@@ -511,7 +511,11 @@ TEST(CoverPieces, ARoundTrunkOfManyFaces) {
 // reaches within `widening`. The fin falls from 1 to 0 across finAngle beyond the lit line.
 TEST(CoverPieces, AShadowEdgesBandAndFin) {
 	const vision::SightTunables tunables;
-	const worldview::ShadowBand far = worldview::shadowBandAt({0.0, 0.0}, {5000.0, 0.0}, 1, 670.0, tunables);
+	// A block's corner at the apex, its solid on the ray's shadow side.
+	std::vector<worldview::HidingFace> hiding;
+	worldview::appendHidingFaces(rectangleBody(5500.0, -1000.0, 1000.0, 2000.0, vision::BodyKind::Opaque), {0.0, 0.0}, hiding);
+	worldview::ShadowBand far = worldview::shadowBandAt({0.0, 0.0}, {5000.0, 0.0}, 1, 670.0, tunables);
+	far.hiding = hiding;
 	const double				spread = std::asin(670.0 / 5000.0);
 	EXPECT_NEAR(far.litAngle, spread, 1e-9);
 	EXPECT_NEAR(far.shadowAngle, spread, 1e-9);
@@ -526,6 +530,8 @@ TEST(CoverPieces, AShadowEdgesBandAndFin) {
 	EXPECT_NEAR(valueOrZero(pieces, along(spread + 0.8 * far.finAngle, 5000.0, apex)), 0.2, 0.02);
 	EXPECT_EQ(valueOrZero(pieces, along(spread + far.finAngle + 0.01, 5000.0, apex)), 0.0) << "past the fin";
 	EXPECT_EQ(valueOrZero(pieces, along(-spread - 0.01, 5000.0, apex)), 0.0) << "past the shadow line";
+
+	EXPECT_EQ(valueOrZero(pieces, {4900.0, -50.0}), 0.0) << "in front of the block";
 
 	// litTurn -1 mirrors it.
 	pieces.clear();
@@ -747,11 +753,13 @@ namespace {
 			}
 			if (rebuilt && frame > 0) {
 				// Both from where he stands now, so his own step is not counted.
+				std::vector<worldview::HidingFace> hiding;
+				worldview::appendHidingFaces(wall, eye, hiding);
 				const auto bandsFrom = [&](const std::vector<glm::dvec2>& corners) {
 					std::vector<ValueTriangle> pieces;
 					for (const glm::dvec2& corner : corners) {
-						const worldview::ShadowBand band =
-							worldview::shadowBandAt(eye, corner, 1, static_cast<double>(kLeadMm), tunables);
+						worldview::ShadowBand band = worldview::shadowBandAt(eye, corner, 1, static_cast<double>(kLeadMm), tunables);
+						band.hiding = hiding;
 						worldview::appendShadowBand(band, 60000.0, pieces);
 					}
 					return pieces;
@@ -821,6 +829,225 @@ TEST(CoverPieces, ABentWallsBandNeverSnapsAsHePassesItsEnd) {
 			}
 		}
 	}
+}
+
+namespace {
+
+	// Two free walls 200 mm thick along y = 5 m with a 900 mm gap between them.
+	std::vector<vision::SightBody> wallsWithAGap() {
+		return {
+			rectangleBody(-39725.0, 5000.0, 2550.0, 200.0, vision::BodyKind::Opaque, 0),
+			rectangleBody(-36275.0, 5000.0, 2550.0, 200.0, vision::BodyKind::Opaque, 1)
+		};
+	}
+
+	// The same gap as the doorway of a closed room north of it, all one body.
+	std::vector<vision::SightBody> roomWithADoorway() {
+		return {bodyOf(
+			{{-37550, 4900},
+			 {-34900, 4900},
+			 {-34900, 10300},
+			 {-41100, 10300},
+			 {-41100, 4900},
+			 {-38450, 4900},
+			 {-38450, 5100},
+			 {-40900, 5100},
+			 {-40900, 10100},
+			 {-35100, 10100},
+			 {-35100, 5100},
+			 {-37550, 5100}},
+			vision::BodyKind::Opaque,
+			0
+		)};
+	}
+
+	// Where he is on a walk, the bright shape of his last build, and what is drawn.
+	class Standing {
+	  public:
+		Standing(glm::dvec2 eyeMm, const geometry::Ring& lastBright, const Drawn& shown) : eye(eyeMm), bright(lastBright), drawn(shown) {}
+
+		glm::dvec2			  eye{0.0};
+		const geometry::Ring& bright;
+		const Drawn&		  drawn;
+
+		// How dark his bands draw the ground at a point of the test's.
+		[[nodiscard]] double darknessAt(glm::dvec2 point) const { return valueOrZero(drawn.shadows.bandPieces(), there(point)); }
+		// The same as the walls beside it take it.
+		[[nodiscard]] double besideWallsAt(glm::dvec2 point) const {
+			const geometry::Ring	everywhere = {{-60000, -60000}, {60000, -60000}, {60000, 60000}, {-60000, 60000}};
+			worldview::DrawnGround ground{.bright = everywhere, .rim = {}, .featherMm = 1500.0, .bands = {}};
+			std::ranges::transform(drawn.shadows.edges(), std::back_inserter(ground.bands), &worldview::DrawnShadows::EdgeDrawn::band);
+			return ground.darknessAt(there(point));
+		}
+
+	  private:
+		[[nodiscard]] glm::dvec2 there(glm::dvec2 point) const {
+			const Vec2i64 place = drawn.shadows.frame().millimeters(testFrame().point(whole(point)));
+			return {static_cast<double>(place.x), static_cast<double>(place.y)};
+		}
+	};
+
+	// Walks an eye straight from `from` to `to`, 100 mm a frame, with a build from its own polygon and tags once it has
+	// gone more than 500 mm since the last, and hands `look` each frame.
+	template <typename Look>
+	void walkThrough(const std::vector<vision::SightBody>& bodies, glm::dvec2 from, glm::dvec2 to, std::int64_t leadMm, Look&& look) {
+		constexpr double					   kStepMm = 100.0;
+		const vision::SightTunables			   tunables;
+		std::vector<geometry::OccluderSegment> occluders;
+		for (const vision::SightBody& body : bodies) {
+			occluders.insert(occluders.end(), body.edges.begin(), body.edges.end());
+		}
+		Drawn							drawn;
+		geometry::Ring					bright;
+		std::vector<vision::ShadowEdge> edges;
+		std::uint64_t					revision = 0;
+		Vec2i64							buildEye{0, 0};
+		const int						steps = static_cast<int>(std::lround(glm::length(to - from) / kStepMm));
+		for (int step = 0; step <= steps; ++step) {
+			const glm::dvec2 eye = glm::round(from + (to - from) * (static_cast<double>(step) / static_cast<double>(steps)));
+			if (step == 0 || glm::length(eye - glm::dvec2(buildEye.x, buildEye.y)) > 500.0) {
+				buildEye = whole(eye);
+				bright = geometry::computeVisibilityPolygon(buildEye, 30000, occluders);
+				edges = vision::tagShadowEdges(bright, buildEye, bodies);
+				++revision;
+			}
+			const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = leadMm, .reachMm = 30800, .eyeCentre = buildEye};
+			drawn.step(sight, revision, eye, step == 0 ? 0.0 : kStepMm, tunables);
+			look(Standing(eye, bright, drawn));
+		}
+	}
+
+} // namespace
+
+// The ground behind him on the middle line of a gap or a doorway he walks through is in his sight all the way, and no
+// band's shadow side sweeps over it, at 1x and 10x.
+TEST(CoverPieces, TheGroundBehindHimStaysLitThroughAGap) {
+	const glm::dvec2 north{-38000.0, 6000.0};
+	const glm::dvec2 south{-38000.0, 4000.0};
+	const auto		 expectLit = [](const std::vector<vision::SightBody>& bodies, glm::dvec2 from, glm::dvec2 to, std::vector<double> behindMm) {
+		  for (const std::int64_t leadMm : {670, 830, 2200}) {
+			  walkThrough(bodies, from, to, leadMm, [&](const Standing& standing) {
+				  for (const double behind : behindMm) {
+					  EXPECT_EQ(standing.darknessAt(standing.eye - glm::normalize(to - from) * behind), 0.0)
+						  << bodies.size() << " bodies, lead " << leadMm << ", at y " << standing.eye.y << ", " << behind << " behind";
+				  }
+			  });
+		  }
+	};
+	expectLit(wallsWithAGap(), north, south, {3000.0, 9000.0});
+	expectLit(wallsWithAGap(), south, north, {3000.0, 9000.0});
+	expectLit(roomWithADoorway(), north, south, {3000.0});
+	expectLit(roomWithADoorway(), south, north, {3000.0, 9000.0});
+}
+
+// What a band's shadow side covers (3.1), against exact sight from where he stands: within the last build's bright shape
+// the ground a wall hides from him inside a band's turn is at 1, and ground in his sight is darkened by nothing but a lit side
+// and its fin.
+TEST(CoverPieces, ABandsShadowSideCoversOnlyHiddenGround) {
+	struct Walk {
+		std::vector<vision::SightBody> bodies;
+		glm::dvec2					   from;
+		glm::dvec2					   to;
+	};
+	const std::vector<Walk> walks = {
+		{wallsWithAGap(), {-37200.0, 6200.0}, {-38700.0, 3800.0}},
+		{wallsWithAGap(), {-38250.0, 3800.0}, {-37750.0, 6200.0}},
+		{wallsWithAGap(), {-34700.0, 3500.0}, {-34500.0, 6500.0}},
+		{roomWithADoorway(), {-37300.0, 6300.0}, {-38800.0, 3700.0}},
+		{roomWithADoorway(), {-38200.0, 3800.0}, {-37800.0, 7000.0}},
+		{{bodyOf(regularRing(-38000.0, 5000.0, 700.0, 12), vision::BodyKind::Opaque, 0)}, {-39200.0, 6500.0}, {-39000.0, 3500.0}},
+		{{bentWall(2, 4000.0, 10.0 * kDegree)}, {-1500.0, -1200.0}, {-1500.0, 1200.0}},
+	};
+	int seenPoints = 0;
+	int hiddenPoints = 0;
+	for (std::size_t index = 0; index < walks.size(); ++index) {
+		const Walk&							   walk = walks[index];
+		std::vector<geometry::OccluderSegment> occluders;
+		for (const vision::SightBody& body : walk.bodies) {
+			occluders.insert(occluders.end(), body.edges.begin(), body.edges.end());
+		}
+		for (const std::int64_t leadMm : {670, 2200}) {
+			walkThrough(walk.bodies, walk.from, walk.to, leadMm, [&](const Standing& standing) {
+				const geometry::Ring sees = geometry::computeVisibilityPolygon(whole(standing.eye), 30000, occluders);
+				const glm::dvec2	 middle = (walk.from + walk.to) / 2.0;
+				for (double x = -7310.0; x < 7500.0; x += 1210.0) {
+					for (double y = -7290.0; y < 7500.0; y += 1190.0) {
+						const glm::dvec2 point = middle + glm::dvec2(x, y);
+						if (geometry::pointInPolygon(whole(point), standing.bright) != geometry::PointInPolygon::Inside) {
+							continue;
+						}
+						// Within 20 mm of a shadow's side rounding may put it on either.
+						double nearestSide = 1e9;
+						for (std::size_t corner = 0; corner < sees.size(); ++corner) {
+							const Vec2i64&	 next = sees[(corner + 1) % sees.size()];
+							const glm::dvec2 start(sees[corner].x, sees[corner].y);
+							const glm::dvec2 way = glm::dvec2(next.x, next.y) - start;
+							const double	 share = std::clamp(glm::dot(point - start, way) / glm::dot(way, way), 0.0, 1.0);
+							nearestSide = std::min(nearestSide, glm::length(point - start - share * way));
+						}
+						if (nearestSide < 20.0) {
+							continue;
+						}
+						bool onLitSide = false;
+						bool inShadowTurn = false;
+						for (const worldview::DrawnShadows::EdgeDrawn& edge : standing.drawn.shadows.edges()) {
+							const glm::dvec2 ray = standing.drawn.told(edge.band.apex) - standing.eye;
+							const glm::dvec2 offset = point - standing.drawn.told(edge.band.apex);
+							const double	 turn = static_cast<double>(edge.band.litTurn) *
+												std::atan2(ray.x * offset.y - ray.y * offset.x, glm::dot(ray, offset));
+							onLitSide = onLitSide || (turn > -1e-3 && turn < edge.band.litAngle + edge.band.finAngle + 1e-3);
+							inShadowTurn = inShadowTurn || (turn > 1e-3 - edge.band.shadowAngle && turn < 0.0);
+						}
+						const double darkness = standing.darknessAt(point);
+						const bool	 seen = geometry::hasLineOfSight(whole(standing.eye), whole(point), 30000, occluders);
+						EXPECT_NEAR(standing.besideWallsAt(point), darkness, 0.02)
+							<< "beside walls, walk " << index << ", lead " << leadMm << ", from " << standing.eye.x << "," << standing.eye.y
+							<< " at " << point.x << "," << point.y;
+						if (seen && !onLitSide) {
+							++seenPoints;
+							EXPECT_EQ(darkness, 0.0) << "seen, walk " << index << ", lead " << leadMm << ", from " << standing.eye.x << ","
+													 << standing.eye.y << " at " << point.x << "," << point.y;
+						} else if (!seen && inShadowTurn) {
+							++hiddenPoints;
+							EXPECT_NEAR(darkness, 1.0, 1e-6) << "hidden, walk " << index << ", lead " << leadMm << ", from " << standing.eye.x
+															 << "," << standing.eye.y << " at " << point.x << "," << point.y;
+						}
+					}
+				}
+			});
+		}
+	}
+	EXPECT_GT(seenPoints, 5000);
+	EXPECT_GT(hiddenPoints, 200);
+}
+
+// A shut door's leaf is a body of its own between corners of the wall, so in line with it no build tags a shadow edge on it. Ground his
+// last build saw round the wall's end, and that the leaf alone now hides from him, is still dark.
+TEST(CoverPieces, AShutDoorHidesTheGroundBehindIt) {
+	const std::vector<vision::SightBody> bodies = {
+		rectangleBody(150.0, 0.0, 300.0, 200.0, vision::BodyKind::Opaque, 0),
+		rectangleBody(2100.0, 0.0, 1800.0, 200.0, vision::BodyKind::Opaque, 1),
+		rectangleBody(750.0, 0.0, 900.0, 200.0, vision::BodyKind::Opaque, 2)
+	};
+	std::vector<geometry::OccluderSegment> occluders;
+	for (const vision::SightBody& body : bodies) {
+		occluders.insert(occluders.end(), body.edges.begin(), body.edges.end());
+	}
+	const Vec2i64						  buildEye{-300, -500};
+	const Vec2i64						  behind{1000, 2500};
+	const geometry::Ring				  bright = geometry::computeVisibilityPolygon(buildEye, 30000, occluders);
+	const std::vector<vision::ShadowEdge> edges = vision::tagShadowEdges(bright, buildEye, bodies);
+	ASSERT_TRUE(std::ranges::none_of(edges, [](const vision::ShadowEdge& edge) { return edge.body == 2; }));
+	ASSERT_EQ(geometry::pointInPolygon(behind, bright), geometry::PointInPolygon::Inside);
+	const Sight sight{.bodies = &bodies, .shadowEdges = &edges, .leadMm = 670, .reachMm = 30800, .eyeCentre = buildEye};
+	const vision::SightTunables tunables;
+	const glm::dvec2			now{250.0, -500.0};
+	Drawn						drawn;
+	drawn.step(sight, 1, {-300.0, -500.0}, 0.0, tunables);
+	drawn.step(sight, 1, now, 550.0, tunables);
+	const Standing standing(now, bright, drawn);
+	EXPECT_EQ(standing.darknessAt({1000.0, 2500.0}), 1.0);
+	EXPECT_EQ(standing.besideWallsAt({1000.0, 2500.0}), 1.0);
 }
 
 // Which notches an ease crosses (3.1): one at most 0.6 m deep, however sharp its bend and however many corners it has.
@@ -1710,7 +1937,10 @@ TEST(CoverPieces, TheGroundBesideAWallFadesAsItIsDrawn) {
 	const geometry::Ring				 bright = {{-9000, -9000}, {9000, -9000}, {9000, 9000}, {-9000, 9000}};
 	const std::vector<worldview::DirectedEdge> rim = {{{9000, -9000}, {9000, 9000}}};
 	const vision::SightTunables			 tunables;
-	const worldview::ShadowBand			 band = worldview::shadowBandAt({0.0, 0.0}, {0.0, 4000.0}, 1, 200.0, tunables);
+	std::vector<worldview::HidingFace>	 hiding;
+	worldview::appendHidingFaces(rectangleBody(150.0, 4100.0, 300.0, 200.0, vision::BodyKind::Opaque), {0.0, 0.0}, hiding);
+	worldview::ShadowBand				 band = worldview::shadowBandAt({0.0, 0.0}, {0.0, 4000.0}, 1, 200.0, tunables);
+	band.hiding = hiding;
 	const worldview::DrawnGround		 ground{.bright = bright, .rim = rim, .featherMm = 1500.0, .bands = {band}};
 	std::vector<ValueTriangle>			 pieces;
 	worldview::appendFeather(rim, 1500.0, 0.0, pieces);
