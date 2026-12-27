@@ -17,6 +17,7 @@
 #include "scenes/game/dev/ItemsStateJson.h"
 #include "scenes/game/dev/RoomStateJson.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/SimulationJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
@@ -270,6 +271,7 @@ namespace world_sim {
 		};
 		verb("freebuild", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
 		verb("construction", {DevParam::flag("on"), DevParam::flag("freebuild")}, &DevCommandHandler::devFreeBuild);
+		verb("cost", {DevParam::flag("movers"), DevParam::flag("reset")}, &DevCommandHandler::devCost);
 		verb("reveal", {DevParam::flag("on")}, &DevCommandHandler::devReveal);
 		verb("colonist", colonistParams(kMostSpawned), &DevCommandHandler::devColonist);
 		verb("need",
@@ -411,6 +413,18 @@ namespace world_sim {
 		registrations.push_back(server.stateProvider("rooms", [this] {
 			return roomStateJson(m_ctx.world->getSystem<ecs::RoomDetectionSystem>().rooms(), *m_ctx.roomFills, *m_ctx.roomShade);
 		}));
+		registrations.push_back(server.stateProvider("cost", [this] {
+			const ecs::World& world = *m_ctx.world;
+			return costJson(
+				world.systemCosts(), {.colonists = world.count<ecs::Colonist>(), .animals = world.count<ecs::WildAnimal>()}, world.timesMovers()
+			);
+		}));
+		registrations.push_back(server.stateProvider("decisions", [this] {
+			return decisionsJson(m_ctx.world->getSystem<ecs::AIDecisionSystem>().decisionCounts());
+		}));
+		registrations.push_back(server.stateProvider("checksum", [this] {
+			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world()));
+		}));
 		view("placement", &DevCommandHandler::serializePlacement);
 		view("stations", &DevCommandHandler::serializeStations);
 		view("storage", &DevCommandHandler::serializeStorage);
@@ -539,6 +553,17 @@ namespace world_sim {
 		m_ctx.world->getSystem<ecs::PlayerVisibilitySystem>().setRevealed(on);
 		LOG_INFO(Game, "[DevAPI] reveal %s", on ? "ON" : "OFF");
 		m_ctx.ui->pushNotification("Dev", on ? "Reveal ON" : "Reveal OFF", sitka::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devCost(const DevCall& cmd) {
+		if (hasParam(cmd, "movers")) {
+			m_ctx.world->timeMovers(devFlag(param(cmd, "movers")));
+		}
+		if (devFlag(param(cmd, "reset"))) {
+			m_ctx.world->resetSystemCosts();
+			m_ctx.world->getSystem<ecs::AIDecisionSystem>().resetDecisionCounts();
+		}
 		return {};
 	}
 
