@@ -94,7 +94,6 @@ namespace worldview {
 			move(ease.target);
 		}
 		move(stillAt);
-		move(bandEye);
 		for (auto& [key, extent] : knownBodies) {
 			move(extent.centre);
 		}
@@ -109,16 +108,7 @@ namespace worldview {
 				}
 			}
 		}
-		for (ValueTriangle& piece : bandTriangles) {
-			for (glm::dvec2& point : piece.points) {
-				move(point);
-			}
-		}
-		for (EdgeDrawn& edge : edgesDrawn) {
-			move(edge.band.apex);
-			edge.band.ray = turn.toView(edge.band.ray);
-		}
-		bandsBuilt = false; // the hidden ground is found afresh in the new frame
+		bandsBuilt = false; // the bands and the hidden ground are found afresh in the new frame
 	}
 
 	void DrawnShadows::takeUpEases(const ecs::VisionSystem::SightBodies& bodies) {

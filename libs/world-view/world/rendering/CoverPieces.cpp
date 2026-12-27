@@ -796,9 +796,9 @@ namespace worldview {
 			}
 		}
 
-		const auto eachSectorOf = [](const Face& face, const auto& visit) {
-			const std::size_t last = sectorOf(face.counterClockwiseRay);
-			for (std::size_t sector = sectorOf(face.clockwiseRay); sector != last; sector = (sector + 1) % kSectors) {
+		const auto eachSectorOf = [eyeMm](const Face& face, const auto& visit) {
+			const std::size_t last = sectorOf(face.counterClockwise - eyeMm);
+			for (std::size_t sector = sectorOf(face.clockwise - eyeMm); sector != last; sector = (sector + 1) % kSectors) {
 				visit(sector);
 			}
 			visit(last);
