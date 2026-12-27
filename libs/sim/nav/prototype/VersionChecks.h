@@ -17,12 +17,16 @@ namespace prototype {
 	// 4. A wall lands after its own work and no more, whether chunks were asked before it or with it. The chunks land too, and
 	//    the patch that gave way is on the books until it was due. While walls keep coming they land in the order they were asked,
 	//    each with one of the four patches with walls after the one it first went out in.
+	// 5. A chunk's water isn't in twice while it goes and comes. And as things are, which is no aim: a wall asked while ground
+	//    is held for room lands after that ground.
+	//
+	// What a play can't show is told as "NOT TRIED", with why.
 	//
 	// And with Kind::Walls, as once is enough, on small meshes made for it:
-	// 5. "No way" is asked again once if something opened, and never more.
-	// 6. A way that is still open isn't asked again, whatever became of the triangles under it; one that is shut or too narrow
+	// 6. "No way" is asked again once if something opened, and never more.
+	// 7. A way that is still open isn't asked again, whatever became of the triangles under it; one that is shut or too narrow
 	//    is, and not for ever.
-	// 7. A patch copies no more after much has come and gone than before.
+	// 8. A patch copies no more after much has come and gone than before.
 	std::vector<CheckResult>
 	checkVersions(const VariantEntry& entry, const CountryMap& map, const Play& play, const Budgets& budgets, int slowSearchPart);
 
