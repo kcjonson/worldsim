@@ -74,6 +74,7 @@
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
+#include <sitka/components/RadioGroup.h>
 #include <sitka/components/Select.h>
 #include <sitka/components/TabBar.h>
 #include <sitka/components/TextInput.h>
@@ -202,6 +203,11 @@ namespace world_sim::testing {
 					.onOpenStorageConfig = [this](ecs::EntityID /*container*/, const std::string& /*defName*/) { calls.emplace_back("configure"); },
 					.onDemolishFoundation = [this] { calls.emplace_back("demolish foundation"); },
 					.onDemolishBuilding = [this] { calls.emplace_back("demolish building"); },
+					.onDoorSetting =
+						[this](construction::OpeningId door, construction::DoorSetting setting) {
+							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
+							drawingSystem->world().setDoorSetting(door, setting);
+						},
 					.onOwnerChosen = [this](ecs::EntityID item, ecs::EntityID colonist) { ecs::setOwner(world, item, colonist); },
 					.onWearerChosen =
 						[this](ecs::EntityID item, ecs::EntityID colonist) { chooseWearer(world, assets::AssetRegistry::Get(), item, colonist); },
@@ -1219,6 +1225,55 @@ namespace world_sim::testing {
 		scene.selection = box;
 		frame();
 		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_place"});
+	}
+
+	// Each of a door's settings is one click, on the door selected now and not one selected before it.
+	TEST_F(SceneLayout, ADoorsSettingIsOneClickInItsPanel) {
+		HudScene&						 scene = openHud();
+		construction::ConstructionWorld& topology = scene.drawing().world();
+		const auto						 wall =
+			topology.commitSegment(construction::test::landingFrame(), {20000, 0}, {28000, 0}, "Wood", "Standard", construction::kInvalidFoundation, topology.version());
+		ASSERT_TRUE(wall.ok());
+		ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
+		const auto selectedOption = [this] {
+			const auto* group = static_cast<const sitka::RadioGroup*>(shown("entity_choice_door_setting"));
+			return group != nullptr ? group->getSelected() : -1;
+		};
+		const auto pressOption = [this](std::size_t option) {
+			frame();
+			const sitka::Component* group = shown("entity_choice_door_setting");
+			ASSERT_NE(group, nullptr);
+			const std::vector<const sitka::Component*> options = childrenOf(*group);
+			ASSERT_EQ(options.size(), 3U);
+			const cedar::Rect bounds = options[option]->screenBounds();
+			const float		  scale = app->uiLayoutScale();
+			const glm::vec2	  point{(bounds.x + (bounds.width * 0.5F)) * scale, (bounds.y + (bounds.height * 0.5F)) * scale};
+			using Type = sitka::InputEvent::Type;
+			for (const Type type : {Type::PointerMove, Type::PointerDown, Type::PointerUp}) {
+				platform->push({.type = type, .position = point});
+			}
+			frame();
+		};
+
+		for (const float along : {0.25F, 0.75F}) {
+			const construction::OpeningId door = topology.addOpening(wall.id, along, "Door", "Wood", "Regular");
+			ASSERT_NE(door, construction::kInvalidOpening);
+			ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+			scene.selection = OpeningSelection{door};
+			frame();
+			EXPECT_EQ(selectedOption(), 0);
+			for (const int option : {2, 1, 0}) {
+				scene.calls.clear();
+				pressOption(static_cast<std::size_t>(option));
+				EXPECT_EQ(scene.calls, std::vector<std::string>{std::format("door {} {}", door, option)});
+				EXPECT_EQ(selectedOption(), option);
+			}
+			topology.setDoorSetting(door, construction::DoorSetting::LockedClosed);
+			frame();
+			EXPECT_EQ(selectedOption(), 2) << "set elsewhere, with the panel up";
+		}
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({}), "");
 	}
 
 	// A storage container's panel with nothing in it, three kinds, and forty, called on for more than its list shows at once,

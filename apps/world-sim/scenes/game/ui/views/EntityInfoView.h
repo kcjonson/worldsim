@@ -61,6 +61,7 @@ namespace world_sim {
 			std::function<void()>				   onModifyFoundation;
 			std::function<void()>				   onDemolishWallSegment;
 			std::function<void()>				   onDemolishOpening;
+			std::function<void(construction::OpeningId door, construction::DoorSetting setting)> onDoorSetting;
 			std::function<void()>				   onCancelRemoval;
 			MarkOrderCallbacks					   markOrders;
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // gives an item to a colonist, or shares it

@@ -162,22 +162,29 @@ struct FoundationActions {
 	bool noGroundToBuildFrom = false
 );
 
+/// What an opening's panel shows besides the store's record of it, and its callbacks.
+struct OpeningPanelArgs {
+	bool				  showsOpen = false; ///< Whether a door is shown open: as the player last saw it, never DoorSystem's state
+	std::function<void()> onDemolish;		 ///< Demolish the opening, or Cancel on a blueprint
+	std::function<void(construction::OpeningId, construction::DoorSetting)> onDoorSetting; ///< Set what a door does
+};
+
 /// Convert a selected opening (door/window) into panel content.
-/// Pulls type (Door/Window), material, pathable, the wall it is in, and build state +
+/// Pulls type (Door/Window), material, the wall it is in, and build state +
 /// progress + delivered/required materials (from the ECS StructureBlueprint on the
 /// opening's mirror entity) from the ConstructionWorld; a built one reads its hit points
-/// and its material's flammability. Emits an ActionButtonSlot wired to onDemolish,
+/// and its material's flammability. A door has the choice of its setting, built or not, and
+/// a built one whether it is open or closed. Emits an ActionButtonSlot wired to onDemolish,
 /// "Cancel" on a blueprint no build work has gone into and "Demolish" otherwise. Mirrors
 /// adaptWallSegment; the opening is the demolition unit.
 /// @param world ECS world (for the blueprint component).
 /// @param constructionWorld Topology store (opening type, material, state).
 /// @param selection The selected opening.
-/// @param onDemolish Callback for the Demolish button (nullable).
 [[nodiscard]] PanelContent adaptOpening(
 	const ecs::World&							   world,
 	const construction::ConstructionWorld& constructionWorld,
 	const OpeningSelection&						   selection,
-	const std::function<void()>&				   onDemolish = {}
+	const OpeningPanelArgs&						   args = {}
 );
 
 /// Convert a selected floor removal into panel content: the area it takes off, the foundation it comes

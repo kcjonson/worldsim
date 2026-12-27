@@ -308,6 +308,7 @@ namespace {
 				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
+				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
 				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
 					return m_placementExecutor->getResourceCount(point, defName);

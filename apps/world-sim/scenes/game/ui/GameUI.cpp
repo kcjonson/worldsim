@@ -162,6 +162,7 @@ namespace world_sim {
 			.onModifyFoundation = args.onModifyFoundation,
 			.onDemolishWallSegment = args.onDemolishWallSegment,
 			.onDemolishOpening = args.onDemolishOpening,
+			.onDoorSetting = args.onDoorSetting,
 			.onCancelRemoval = args.onCancelRemoval,
 			.markOrders = args.markOrders,
 			.onOwnerChosen = args.onOwnerChosen,
