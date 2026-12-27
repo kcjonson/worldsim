@@ -84,7 +84,7 @@ A column with only dashes is left out. An empty container's tab says "Empty".
 
 ## A container somebody owns
 
-The same panel and dialog, with the owner's name in both titles. Nobody stocks it for them, so the panel has no Calling for, and the table no Minimum, nothing on its way, and no problem icon. Its other rules apply to the owner's things.
+The same panel and dialog, with the owner's name in both titles. The owner's things are brought to it, and shared goods never are, so the panel has no Calling for, and the table no Minimum, nothing on its way, and no problem icon. Its other rules apply to the owner's things.
 
 ## Addendum: decisions
 

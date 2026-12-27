@@ -31,7 +31,7 @@ Produce in a container is measured by mass in kilograms, and an entry of Berries
 
 A bench's own container set to Low and fed from a higher store is therefore refilled by the shortage alone, a trip for every draw. Give the bench's container the higher level, and each refill is a full load.
 
-**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. Where the item of a rule that names one can come from is one of these, except in a container somebody owns, which colonists don't stock. The container's dialog shows only the ones where something is wrong, by [an icon that says what](../ui/screens/storage-container.md#configuration):
+**Minimums and sources:** Colonists cut only for a rule that names an item and has a minimum above 0, and only until the container holds it or has no room for more. A minimum above the rule's maximum counts as the maximum. Any other rule takes what turns up: loose items colonists know of, and, for a rule that names an item, stock in containers of lower priority, or of any priority while it is short of its minimum. Where the item of a rule that names one can come from is one of these, except in a container somebody owns, which colonists don't stock with shared goods. The container's dialog shows only the ones where something is wrong, by [an icon that says what](../ui/screens/storage-container.md#configuration):
 
 - Source known: there is some to haul in, or, short of the minimum, some to cut.
 - None to haul yet: the rule has no minimum, or it is met, and there is none to haul in. Nothing is wrong, so there is no warning.
@@ -113,15 +113,15 @@ A colonist who has to put down what it's holding (to free its hands, or because 
 
 ## No Forbidden State
 
-Unlike some games, items are never "forbidden." All items on the ground are fair game for hauling, except things that belong to somebody ([Owned containers](#owned-containers)).
+Unlike some games, items are never "forbidden." All items on the ground are fair game for hauling, things that belong to somebody included ([Owned containers](#owned-containers)).
 
 **Rationale:** Simplifies the system. If you don't want something hauled, don't have storage that accepts it.
 
 ## Owned Containers
 
-A container can belong to one colonist: a personal storage box. Only its owner's things go in, and only its owner puts them in or takes them out. Owned things anywhere are left out of hauling.
+A container can belong to one colonist: a personal storage box. Only its owner's things go in, by its own rules and maximums. A shared container takes shared things and anybody's owned ones. Any colonist may haul an owned thing, and it stays its owner's: a hauler can't use it or equip it. The owner's own container is strongly preferred for it, within the ordinary limits of distance and priority ([Hauling owned things](../game-systems/colonists/ownership.md#hauling-owned-things), and [what of it is built](../game-systems/colonists/ownership.md#build-notes)).
 
-The colony neither stocks an owned container nor cuts for it, and its minimums ask nobody for anything. Shared goods already in it when it's given away are hauled out to any shared container that takes them, by name or by category, whatever the levels of the two, and its minimum holds none back. With no shared container for them they stay. Goods somebody was bringing to it go to another container or are set down. Made shared again, it's stocked by its rules as before. See [Ownership](../game-systems/colonists/ownership.md).
+The colony brings no shared goods to an owned container and cuts nothing for it, and its minimums ask nobody for anything. Shared goods already in it when it's given away are hauled out to any shared container that takes them, by name or by category, whatever the levels of the two, and its minimum holds none back. With no shared container for them they stay. Goods somebody was bringing to it go to another container or are set down. Made shared again, it's stocked by its rules as before. See [Ownership](../game-systems/colonists/ownership.md).
 
 ## Storage Types
 
@@ -143,3 +143,15 @@ Different containers hold different item categories:
 **Phase 2 (implemented, PR #244):** Priority levels, max amounts, and higher-pulls-from-lower pull behavior. A storage container pulls an item from strictly-lower-priority storage (plus loose piles and harvestables), so items flow up the ladder, clamped by the source's own min and the destination's max. One short of its min ranks above every one that isn't, so it pulls from any level. Nothing cycles: such a pull ends a shortage and never starts one, since the source keeps its min. Storage priority orders stocking within the opportunistic work tier, never preempting a need or an active work order. Includes the colony-memory "known source" affordance + unknown-source toast (no magic discovery: a colonist only fetches from a source the colony has seen).
 
 **Phase 3:** Multiple container types. Preservation effects.
+
+## Addendum: decisions
+
+Kevin, 2026-12-26, on what goes in which container: "owned things can go in shared containers, but un-owned things should not go in owned containers. its essentially a "owned only" filter".
+
+On a colonist given a container: "it should prioritize storing their own things there."
+
+On the owner's own container against a shared one: "it should generally always win. but the actual moving things to it needs to respect the distance and priority limits. at the edge boundary of a very high shared one and a low owned one that is far away, if some things stay in shared storage, thats totally ok."
+
+On who carries owned things: "haulers can move owned things around, they just can't use or equip them."
+
+On where an owner with no container and no bed keeps their spare axe, asked whether it goes in shared storage, stays theirs, and stays where it is if no shared container takes it: "yes, it goes in shared storage". And on when it leaves them: "he really shouldn't drop it, but if he needs the slot and no longer needs the axe, it has to go somewhere".

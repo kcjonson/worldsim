@@ -7,7 +7,7 @@
 
 ## What it is
 
-Some things belong to somebody. Ana's coat is Ana's: nobody else wears it, nobody hauls it off to the storeroom, and when she takes it off it goes in her own box. Ownership covers clothes, tools, beds, and the containers people keep their things in.
+Some things belong to somebody. Ana's coat is Ana's: nobody else wears it, and it goes in her own box, whoever carries it there. Ownership covers clothes, tools, beds, and the containers people keep their things in.
 
 A thing has one owner or none. A thing with no owner is **shared**, and any colonist can use it. Everything starts shared unless a rule below says otherwise.
 
@@ -31,7 +31,7 @@ The player can give anything ownable to any colonist, and take it back, at any t
 ## What it changes
 
 - **Nobody else uses it.** Other colonists don't wear it, pick it up to work with, or sleep in it.
-- **Nobody else moves it.** It isn't hauled to shared storage, and storage never pulls it. If it's lying where something is being built, it's set aside and is still owned.
+- **Anyone may haul it, and it stays its owner's.** A hauler can't use it, equip it, or keep it. It goes to its owner's container or to shared storage ([Hauling owned things](#hauling-owned-things)). If it's lying where something is being built, it's set aside and is still owned.
 - **Its owner reaches for it first.** Owning a thing is a strong pull when choosing between things that would do.
 
 This isn't the "forbidden" flag [Storage](../../features/storage-system.md#no-forbidden-state) rules out. The player never has to mark or unmark anything to keep hauling going, and an owned thing is still in use by its owner.
@@ -55,23 +55,34 @@ On the way to a shared one they don't turn back because their own is in reach ag
 
 ## Owned storage
 
-Any storage container can have an owner. A Storage Box given to Bo is Bo's personal storage box: only Bo's things go in, and only Bo puts them in and takes them out. No special container is needed. A wardrobe is a piece of furniture that suits clothes, and follows the same rule.
+Any storage container can have an owner. A Storage Box given to Bo is Bo's personal storage box: only Bo's things go in, whoever carries them there, and only Bo takes them out to use. No special container is needed. A wardrobe is a piece of furniture that suits clothes, and follows the same rule.
 
 What the container can hold is unchanged. The [storage rules](../../features/storage-system.md#container-configuration) set on it still apply, to Bo's things only.
 
-When a container is given to someone, the shared things in it are hauled to shared storage, and anything belonging to somebody else is fetched by its owner.
+When a container is given to someone, the shared things in it are hauled to shared storage, and anything belonging to somebody else is hauled to that person's container or to shared storage.
+
+## Hauling owned things
+
+An owned thing is hauled as a shared one is, by the storage rules of the containers that could take it and by the same limits of distance and priority. A shared container takes anybody's things. An owned one takes only its owner's.
+
+- The owner's own container is strongly preferred. It nearly always wins, over a shared one of any level. A Low one far away can lose to a Critical shared one close by, and what stays in shared storage then is fine.
+- Things in shared storage are moved to the owner's container by the same preference.
+- Nothing goes back and forth. Shared storage never pulls a thing out of its owner's container while that container accepts it. Between two containers of the same owner, or two shared ones, only a higher level pulls.
+- A thing doesn't count toward the minimum of any container while it's owned.
+- Nobody hauls a thing that's on somebody or in their pack, a pack laid beside the bed included, or one its owner is using or on the way to fetch.
+- The owner knows where a hauler put it.
 
 ## Where a thing goes when it's put away
 
-Clothes the owner will want to swap back into stay on them ([Clothing](./clothing/dressing.md#swapping)). Anything else they take off or put down goes to the first of these that's close by and has room:
+Clothes the owner will want to swap back into stay on them ([Clothing](./clothing/dressing.md#swapping)). So do their tools: one leaves them only when they need its slot for something else and no longer need the tool. Anything else they take off or put down goes to the first of these that's close by and has room, and so does a tool that has to leave them:
 
 1. a container they own that accepts it
-2. for clothes, a shared container that accepts them
+2. a shared container that accepts it
 3. their pack
-4. the floor beside their bed
+4. for clothes, the floor beside their bed
 5. the floor where they are
 
-It's still theirs in every case. Things left on the floor don't stay there for good: the owner carries them to their own container when they next have time, or if they have none, clothes to shared storage and the rest to beside their bed. Nobody else does it for them.
+It's still theirs in every case. Things left on the floor don't stay there for good: anyone hauling takes them to storage ([Hauling owned things](#hauling-owned-things)). With no container of their own, that's shared storage, and a thing no container takes stays where it is.
 
 ## Letting go
 
@@ -103,6 +114,10 @@ A garment that becomes shared is hauled to shared storage like anything else.
 
 Rooms, land, money, trade, lending, theft, and inheritance.
 
+## Build notes
+
+Built: owners, and containers that hold only their owner's things. Not built: hauling owned things. Until then they stay where they lie, only clothes go in shared storage, and only when their owner puts them away. Nor does a colonist short of a slot part with a tool they no longer need.
+
 ## Related documents
 
 - [Clothing](./clothing/README.md): choosing and changing clothes
@@ -129,5 +144,15 @@ Kevin, 2026-12-23, on clothes that come off: they stay on the colonist to swap b
 Kevin, 2026-12-26, on a tool its owner can't get back to: "lost axe - yes, there needs to be a heuristic here for when to find another axe. we don't want indefinite waits".
 
 Kevin, 2026-12-26, on whether Bob, given an axe in sleeping Ann's pack, should take a free one instead of waiting for her to wake: "yes, if you manually assign a tool from one person to another as long as the distance check it met, it can be taken." For a tool the player gives, this replaces what they said on 2026-12-22 about a sleeper's axe. One the player hasn't given is still never taken.
+
+Kevin, 2026-12-26, on what goes in which container: "owned things can go in shared containers, but un-owned things should not go in owned containers. its essentially a "owned only" filter".
+
+Kevin, 2026-12-26, on a colonist given a container: "it should prioritize storing their own things there."
+
+Kevin, 2026-12-26, on the owner's own container against a shared one: "it should generally always win. but the actual moving things to it needs to respect the distance and priority limits. at the edge boundary of a very high shared one and a low owned one that is far away, if some things stay in shared storage, thats totally ok."
+
+Kevin, 2026-12-26, on who carries owned things: "haulers can move owned things around, they just can't use or equip them." This replaces "not moved to public storage" in what they said on 2026-12-22.
+
+Kevin, 2026-12-26, on where an owner with no container and no bed keeps their spare axe, asked whether it goes in shared storage, stays theirs, and stays where it is if no shared container takes it: "yes, it goes in shared storage". And on when it leaves them: "he really shouldn't drop it, but if he needs the slot and no longer needs the axe, it has to go somewhere".
 
 Kevin, 2026-12-22, on the rules still marked draft: "Continue as you see fit". The rest were settled on that word as written, all but two, answered the same day. Claiming a bed by sleeping in it: "Yes, but you can hard set a bed to be communal. Great for parties." Letting go of clothes that have been replaced: "Fine".
