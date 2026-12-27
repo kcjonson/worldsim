@@ -4,6 +4,8 @@
 #include "scenes/game/dev/JsonZero.test.h"
 #include <construction/ConstructionPoints.test.h>
 #include <construction/CourtyardFloor.test.h>
+#include <ecs/World.h>
+#include <ecs/systems/DoorSystem.h>
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -147,10 +149,14 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 	world.setOpeningState(built, construction::FoundationState::Built);
 
 	EXPECT_EQ(world_sim::setDoorNamed(world, std::to_string(planned), "locked-closed"), "");
-	const std::string json = world_sim::doorsJson(world);
+	ecs::World ecsWorld;
+	auto&	   doors = ecsWorld.registerSystem<ecs::DoorSystem>();
+	doors.setConstructionWorld(&world);
+	ecsWorld.update(0.1F);
+	const std::string json = world_sim::doorsJson(world, doors);
 	EXPECT_TRUE(contains(json, "{\"settingVersion\":1,\"doors\":[{\"id\":" + std::to_string(built) + ",\"wall\":" + std::to_string(wall))) << json;
-	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":14.000,\"y\":0.500,\"built\":true,\"setting\":\"ordinary\"")) << json;
-	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":16.000,\"y\":0.500,\"built\":false,\"setting\":\"locked-closed\"}]}")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":14.000,\"y\":0.500,\"built\":true,\"setting\":\"ordinary\",\"state\":\"closed\"}")) << json;
+	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":16.000,\"y\":0.500,\"built\":false,\"setting\":\"locked-closed\",\"state\":null}]}")) << json;
 	EXPECT_FALSE(contains(json, "\"id\":" + std::to_string(window) + ",")) << json;
 
 	EXPECT_EQ(world_sim::setDoorNamed(world, "99", "always-open"), "door: no door #99");
@@ -161,7 +167,11 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 	EXPECT_EQ(
 		world_sim::setDoorNamed(world, std::to_string(built), "open"), "door: set= is ordinary, always-open, or locked-closed, not 'open'"
 	);
-	EXPECT_EQ(world_sim::doorsJson(world), json) << "a refusal sets nothing";
+	EXPECT_EQ(world_sim::doorsJson(world, doors), json) << "a refusal sets nothing";
+
+	ASSERT_EQ(world_sim::setDoorNamed(world, std::to_string(built), "always-open"), "");
+	ecsWorld.update(0.1F);
+	EXPECT_TRUE(contains(world_sim::doorsJson(world, doors), "\"setting\":\"always-open\",\"state\":\"open\"}"));
 	assets::ConstructionRegistry::Get().clear();
 }
 

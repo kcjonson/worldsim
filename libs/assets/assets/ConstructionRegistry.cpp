@@ -699,6 +699,8 @@ namespace assets {
 		read.maxAreaSquareMeters = file.number("maxAreaSquareMeters");
 		read.maxPoints = file.wholeNumber("maxPoints");
 		read.openingMarginMeters = file.number("openingMarginMeters");
+		read.openAheadMeters = file.number("openAheadMeters");
+		read.holdOpenSeconds = file.number("holdOpenSeconds");
 		read.refundPercent = file.number("refundPercent");
 		read.builderCapBase = file.wholeNumber("builderCapBase");
 		read.builderCapPerSquareMeter = file.number("builderCapPerSquareMeter");

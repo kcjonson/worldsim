@@ -12343,6 +12343,7 @@ namespace ecs::test {
 		bool				set	  = false;
 		int					stoodWithRouteOut = 0;
 		int					backward		  = 0;
+		std::uint64_t		routeNumber		  = 0;
 		for (int i = 0; i < 2000 && glm::distance(world::offset(kLanding, atLocation.point), kGoal) > 1.0F; ++i) {
 			if (!wallsAt.empty() && world::offset(kLanding, atLocation.point).x >= wallsAt.front() - kAhead) {
 				wallUp(wallsAt.front());
@@ -12359,6 +12360,8 @@ namespace ecs::test {
 				backward += world::offset(kLanding, route->waypoints[1]).x < world::offset(kLanding, atLocation.point).x - 0.1F ? 1 : 0;
 				// It starts where he stood when it landed, a tick's stride behind him now (2 m/s).
 				EXPECT_LE(glm::distance(world::offset(kLanding, route->waypoints.front()), world::offset(kLanding, atLocation.point)), 2.0F * kTick + 0.01F) << "the new route doesn't start where he stands";
+				EXPECT_NE(route->routeNumber, routeNumber) << "the new route passes for the one before";
+				routeNumber = route->routeNumber;
 			}
 		}
 		EXPECT_TRUE(wallsAt.empty());

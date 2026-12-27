@@ -132,6 +132,7 @@
 #include <ecs/systems/CollisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/CraftingGoalSystem.h>
+#include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/MovementSystem.h>
@@ -479,6 +480,8 @@ namespace {
 				ecsWorld->getSystem<ecs::VisionSystem>().setConstructionWorld(&m_drawingSystem->world());
 				// Their footprints join what the player has seen.
 				ecsWorld->getSystem<ecs::PlayerVisibilitySystem>().setConstructionWorld(&m_drawingSystem->world());
+
+				ecsWorld->getSystem<ecs::DoorSystem>().setConstructionWorld(&m_drawingSystem->world());
 
 				// WallCollisionSystem reads the same store for its built-wall safety net.
 				ecsWorld->getSystem<ecs::WallCollisionSystem>().setConstructionWorld(&m_drawingSystem->world());
@@ -1773,6 +1776,7 @@ namespace {
 			}); // Priority 10 - runs first
 			ecsWorld->registerSystem<ecs::ThoughtSystem>(*colonistRules.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
 			ecsWorld->registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());			// Priority 12 - mood follows needs and thoughts
+			ecsWorld->registerSystem<ecs::DoorSystem>();									// Priority 44 - doors open and close before sight
 			ecsWorld->registerSystem<ecs::VisionSystem>();									// Priority 45
 			ecsWorld->registerSystem<ecs::PlayerVisibilitySystem>();							// Priority 46
 			ecsWorld->registerSystem<ecs::NeedsDecaySystem>();								// Priority 50

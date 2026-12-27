@@ -101,6 +101,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/ThoughtSystem.h>
+#include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
@@ -395,7 +396,7 @@ namespace world_sim {
 		view("colonists", &DevCommandHandler::serializeColonists);
 		view("animals", &DevCommandHandler::serializeAnimals);
 		view("construction", &DevCommandHandler::serializeConstruction);
-		registrations.push_back(server.stateProvider("doors", [this] { return doorsJson(m_ctx.drawing->world()); }));
+		registrations.push_back(server.stateProvider("doors", [this] { return doorsJson(m_ctx.drawing->world(), m_ctx.world->getSystem<ecs::DoorSystem>()); }));
 		registrations.push_back(server.stateProvider("items", [this] { return itemsStateJson(*m_ctx.world, m_ctx.queuedItems()); }));
 		registrations.push_back(server.stateProvider("drawing", [this] {
 			return drawingStateJson(

@@ -477,6 +477,10 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsConstraintsOutOfRange) {
 	expectConstraintsRejected("<wallHeightMeters>-1</wallHeightMeters>", "wallHeightMeters");
 	expectConstraintsRejected("<wallHeightMeters>10.5</wallHeightMeters>", "wallHeightMeters");
 	expectConstraintsRejected("<pathingClearanceMeters>1.5</pathingClearanceMeters>", "must be <= segmentClearanceMeters");
+	expectConstraintsRejected("<openAheadMeters>-0.1</openAheadMeters>", "openAheadMeters");
+	expectConstraintsRejected("<openAheadMeters>5.5</openAheadMeters>", "openAheadMeters");
+	expectConstraintsRejected("<holdOpenSeconds>-1</holdOpenSeconds>", "holdOpenSeconds");
+	expectConstraintsRejected("<holdOpenSeconds>61</holdOpenSeconds>", "holdOpenSeconds");
 	expectConstraintsRejected("<maxPoints>2</maxPoints>", "maxPoints");
 	expectConstraintsRejected("<builderSpotMinSpacingMeters>0</builderSpotMinSpacingMeters>", "builderSpotMinSpacingMeters");
 }

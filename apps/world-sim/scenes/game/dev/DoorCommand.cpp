@@ -5,6 +5,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <construction/OpeningGeometry.h>
+#include <ecs/systems/DoorSystem.h>
 
 #include <algorithm>
 #include <array>
@@ -40,7 +41,7 @@ namespace world_sim {
 		return {};
 	}
 
-	std::string doorsJson(const construction::ConstructionWorld& world) {
+	std::string doorsJson(const construction::ConstructionWorld& world, const ecs::DoorSystem& doors) {
 		std::ostringstream out;
 		out << "{\"settingVersion\":" << world.doorSettingVersion() << ",\"doors\":[";
 		const char* separator = "";
@@ -50,9 +51,15 @@ namespace world_sim {
 			}
 			const glm::dvec2 middle = devMetersFromLanding(construction::openingMiddle(world, door));
 			const auto		 named = std::ranges::find(kSettingNames, door.setting, &std::pair<DoorSetting, std::string_view>::first);
+			const auto		 state = doors.stateOf(door.id);
 			out << separator << "{\"id\":" << door.id << ",\"wall\":" << door.segment << ",\"entity\":" << door.entity << ",\"x\":" << jsonNumber(middle.x)
 				<< ",\"y\":" << jsonNumber(middle.y) << ",\"built\":" << (door.state == construction::FoundationState::Built ? "true" : "false")
-				<< ",\"setting\":\"" << named->second << "\"}";
+				<< ",\"setting\":\"" << named->second << "\",\"state\":";
+			if (state.has_value()) {
+				out << (state->isOpen ? "\"open\"}" : "\"closed\"}");
+			} else {
+				out << "null}";
+			}
 			separator = ",";
 		}
 		out << "]}";
