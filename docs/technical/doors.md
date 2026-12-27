@@ -64,11 +64,11 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 ## 4. Sight
 
-**The leaf is a body of its own.** The wall's outline is cut at every built door and never changes when a door does. A closed door whose definition isn't transparent adds one opaque body to `SightBodies`: the opening's footprint, run a few millimetres into each jamb so that no line slips between leaf and wall. It is opaque whatever its size, as the pieces that join two walls are. Opening the door takes the body out. That is four edges in or out of the grid, with no outline worked out and no other body touched. The faces a colonist knows a door by stay where they are, so a closed door is still learned by its own face being seen, and never by its wall.
+**The leaf is a body of its own.** The wall's outline is cut at every built door and never changes when a door does. A closed door whose definition isn't transparent adds one opaque body to `SightBodies`: the opening's footprint, from jamb to jamb by the wall's own corners, so that no line slips between leaf and wall. The ends the two share are inside the solid and no look reads them, so a shut door costs a look its two faces and nothing more. It is opaque whatever its size, as the pieces that join two walls are. Opening the door takes the body out. That is four edges in or out of the grid, with no outline worked out and no other body touched. A wall that is built or taken down leaves the doors of walls it doesn't touch as they are. The faces a colonist knows a door by stay where they are, so a closed door is still learned by its own face being seen, and never by its wall.
 
 **Only those who see it look again.** `VisionSystem` now rebuilds every observer when `wallSight.generation()` moves. A leaf doesn't move it. Instead each build records the doors that its polygon meets, taken before forest thins it, with each one's revision. On a pass, an observer is due if any of those revisions has moved. That covers every case: a door opening was a face they could see, and a door closing was a gap they could see into. A door out of their sight can't change what they see.
 
-**Many at once are spread.** When only doors have made more than 16 observers due, the rest are spread over the frames before the next pass, nearest to the door first, 16 a frame or as many as it takes to be done by then. Any other reason to rebuild is served at once, as now.
+**Many at once are spread.** Looks that only a door asks for are taken 2 a frame, nearest to the door first. A big crowd's go on past the next pass: those an earlier pass asked for come before any newer ones, so a door that never rests leaves nobody waiting. A door shuts only once everybody who was to see it open has looked. Any other reason to rebuild is served at once, as now.
 
 **The sweep of a walk.** Player visibility fills in what was seen between two looks by building sight at points along the walk, some ticks after the look (`SeenArea::queueSweep`). By then the door they walked through may have closed, and a point in the doorway would be inside the leaf. So a sweep carries the ids of the doors he saw open at his looks, and builds with those leaves left out. A door that was open for only part of the walk counts as open for all of it, which can add ground a few ticks early and never takes any away.
 
@@ -118,13 +118,13 @@ Shadows, when they come, read the same state: a closed door casts as wall, and a
 
 ## 7. What it costs
 
-Known figures are from [Player visibility 6.8](./player-visibility.md), measured on the flat map, so they are a guide and not a baseline: about 0.11 ms for one look with some 150 wall faces in range.
+One look costs about 0.4 ms among the houses of a town, and 0.6 ms in a street with a crowd's view of a dozen of them.
 
 | Event | Work |
 |---|---|
 | A door opens or closes, nobody in sight of it | one body in or out of a grid |
-| The same, seen by `n` observers | the above and `n` looks, about 0.11 ms each |
-| 50 observers all in sight of one door | about 5.5 ms of looks, which is why section 4 spreads them over the frames of a pass |
+| The same, seen by `n` observers | the above and `n` looks, 2 a frame |
+| 50 observers all in sight of one door | about 30 ms of looks, which is why section 4 spreads them, over 25 frames |
 | The player changes a setting | the locked list, and new routes for those walking through that door |
 | A door at rest | nothing |
 

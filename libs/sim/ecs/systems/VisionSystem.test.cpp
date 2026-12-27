@@ -624,12 +624,12 @@ TEST_F(SolidDoorTest, ADoorIsMetThroughAnother) {
 	}
 }
 
-// The looks a door asks of a crowd are spread over the frames until the next pass, the nearest to it first, and no pass is
-// over until all of them are.
-TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
+// The looks a door asks of a crowd are spread over the frames that follow, past the next pass when they are many, the nearest to
+// it first, and no pass is over until all of them are.
+TEST_F(SolidDoorTest, ACrowdLooksAgainAFewAFrame) {
 	constexpr std::uint32_t kInterval = 5;
 	constexpr std::size_t	kShare = VisionSystem::kDoorLooksPerFrame;
-	for (const std::size_t crowd : {kShare, (2 * kShare) + 3, 10 * kShare}) {
+	for (const std::size_t crowd : {kShare, (2 * kShare) + 3, 25 * kShare}) {
 		SCOPED_TRACE(crowd);
 		vision.setUpdateInterval(1);
 		std::vector<EntityID> observers;
@@ -650,10 +650,9 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
 			ASSERT_EQ(vision.polygonBuildCount(), buildsBefore) << "frame " << frame;
 			world.update(kFrame);
 		}
-		const double	  passAt = time.simulationSeconds();
-		const std::size_t share = std::max(kShare, (crowd + kInterval - 1) / kInterval);
-		std::size_t		  looked = std::min(share, crowd);
-		std::uint32_t	  frames = 1;
+		double		passAt = time.simulationSeconds();
+		std::size_t looked = std::min(kShare, crowd);
+		std::uint32_t frames = 1;
 		while (true) {
 			ASSERT_EQ(vision.polygonBuildCount(), buildsBefore + looked);
 			for (std::size_t index = 0; index < crowd; ++index) {
@@ -666,10 +665,11 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
 				break;
 			}
 			EXPECT_EQ(vision.lastPassAt(), passBefore) << "looks are waiting";
-			ASSERT_LT(frames, kInterval) << "all before the next pass";
 			world.update(kFrame);
-			++frames;
-			looked = std::min(looked + share, crowd);
+			if (frames++ % kInterval == 0) {
+				passAt = time.simulationSeconds();
+			}
+			looked = std::min(looked + kShare, crowd);
 		}
 		EXPECT_EQ(vision.lastPassAt(), std::optional(passAt)) << "as of when the pass began";
 
@@ -678,6 +678,35 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainOverTheFramesOfThePass) {
 		for (const EntityID observer : observers) {
 			world.destroyEntity(observer);
 		}
+	}
+}
+
+// A door that never rests keeps asking looks of those near it, and the farthest of the crowd still has his in his turn.
+TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
+	constexpr std::uint32_t kInterval = 5;
+	constexpr std::size_t	kCrowd = 20 * VisionSystem::kDoorLooksPerFrame;
+	vision.setUpdateInterval(1);
+	std::vector<EntityID> observers;
+	for (std::size_t index = 0; index < kCrowd; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	world.update(kFrame);
+	world.update(kFrame);
+	std::vector<std::uint64_t> before;
+	for (const EntityID observer : observers) {
+		before.push_back(vision.sightShape(observer)->buildRevision);
+	}
+	vision.setUpdateInterval(kInterval);
+	for (std::uint32_t frame = 0; frame < kInterval + (kCrowd / VisionSystem::kDoorLooksPerFrame); ++frame) {
+		const bool opens = frame / kInterval % 2 == 0;
+		if (frame % kInterval == 0) {
+			ASSERT_TRUE(walls.setDoorSetting(door, opens ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed));
+		}
+		world.update(kFrame);
+		ASSERT_EQ(isOpen(door), opens) << "frame " << frame;
+	}
+	for (std::size_t index = 0; index < kCrowd; ++index) {
+		EXPECT_GT(vision.sightShape(observers[index])->buildRevision, before[index]) << index;
 	}
 }
 

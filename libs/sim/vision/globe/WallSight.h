@@ -43,7 +43,7 @@ namespace vision::globe {
 		void setOpaqueLeastDiameterMm(std::int64_t leastMm);
 
 		// Takes the leaves of the open doors out and puts the others' in. `isOpen` is asked once of each door that has a leaf. A
-		// structure that is put in or changed has all of its doors shut until the next call.
+		// door that is put in, or whose walls change, is shut until the next call.
 		void setOpenDoors(const std::function<bool(construction::OpeningId)>& isOpen);
 
 		// The same for one door. None with a leaf by that id: nothing.
@@ -88,10 +88,16 @@ namespace vision::globe {
 			geometry::globe::Place to;
 		};
 
+		// A face runs from where its first edge starts to where its last ends.
+		struct EdgeRun {
+			std::uint32_t first = 0;
+			std::uint32_t last = 0;
+		};
+
 		struct Body {
 			std::vector<construction::SegmentId> wallOfEdge;
 			std::vector<std::uint32_t>			 previousEdge;
-			std::vector<Face>					 faces;
+			std::vector<EdgeRun>				 faces;
 			geometry::globe::Place				 centre;
 			geometry::Int128					 diameterSquared;
 			std::int64_t						 diameterMm = 0;
@@ -99,6 +105,7 @@ namespace vision::globe {
 		};
 
 		static constexpr std::int32_t kNoBody = -1;
+		static constexpr std::int32_t kNoOpening = -1;
 
 		struct Structure {
 			geometry::globe::Place	  origin;
@@ -128,6 +135,8 @@ namespace vision::globe {
 		void		 removeBody(std::int32_t body);
 		std::int32_t addOpening(const geometry::globe::Frame& frame, const StructureOutline::Opening& opening, StructureKey key, std::size_t index);
 		void		 setOpen(Opening& opening, bool isOpen);
+		// Moves to a structure the openings that are as they were in it before, by the bodies it has kept.
+		void		 keepOpenings(Structure& structure, Structure& before) const;
 		void		 take(Structure& structure);
 		const Body&	 bodyOf(std::int32_t id) const { return *wallBodies[static_cast<std::size_t>(id)]; }
 		bool		 isWall(std::int32_t id) const {

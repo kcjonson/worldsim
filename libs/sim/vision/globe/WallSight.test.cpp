@@ -936,4 +936,65 @@ TEST_P(RoundWallSight, NothingIsSeenPastAShutDoor) {
 	EXPECT_EQ(openLooks, 3 * kSlants * 2) << "an open door is seen through";
 }
 
+// A wall that changes leaves the doors of the others in its structure as they are, open or shut, and shuts its own until the next
+// word of them.
+TEST_P(RoundWallSight, AChangedWallLeavesTheOtherDoorsBe) {
+	ASSERT_TRUE(construction::test::loadWithOpaqueOpenings());
+	ConstructionWorld world;
+	const SegmentId	  changing = build(world, {0, 0}, {8'000, 0});
+	const SegmentId	  other = build(world, {0, -5'000}, {8'000, -5'000});
+	open(world, changing, 0.5F, "SolidDoor");
+	open(world, other, 0.25F, "SolidDoor");
+	open(world, other, 0.75F, "SolidDoor");
+	walls.set(1, ground.frame, outlineOf(ground, world));
+	const Frame eye = ground.eyeAt({4'000, 3'000});
+	const auto	doors = walls.openingsWithin(eye, kSightMm);
+	ASSERT_EQ(doors.size(), 3U);
+	const auto isShut = [&] {
+		std::vector<bool> out;
+		for (const auto& door : walls.openingsWithin(eye, kSightMm)) {
+			out.push_back(door.isShut);
+		}
+		return out;
+	};
+	walls.setOpenDoors([&](construction::OpeningId door) { return door != doors[2].id; });
+	ASSERT_EQ(isShut(), (std::vector<bool>{false, false, true}));
+	const std::vector<std::int32_t> leafBefore = walls.leavesOf(std::array{doors[2].id});
+
+	build(world, {8'000, 0}, {8'000, 3'000});
+	walls.set(1, ground.frame, outlineOf(ground, world));
+	EXPECT_EQ(isShut().size(), 3U);
+	EXPECT_FALSE(isShut()[1]);
+	EXPECT_TRUE(isShut()[2]);
+	EXPECT_EQ(walls.leavesOf(std::array{doors[2].id}), leafBefore);
+
+	walls.setOpenDoors(noDoor);
+	const Ring kept = lookFrom(eye);
+	walls.remove(1);
+	EXPECT_EQ(walls.edgeCount(), 0U);
+	walls.set(1, ground.frame, outlineOf(ground, world));
+	EXPECT_EQ(lookFrom(eye), kept) << "as when it is put in afresh";
+}
+
+// Shut, a door is plain wall to a look: its own face and the wall on either side, with neither its ends nor the jambs they are in.
+TEST_P(RoundWallSight, AShutDoorHidesItsJambs) {
+	ASSERT_TRUE(construction::test::loadWithOpaqueOpenings());
+	for (int slant = 0; slant < 12; ++slant) {
+		SCOPED_TRACE(slant);
+		const double	  turn = 0.05 + 0.5 * slant;
+		const auto		  along = [turn](double far) { return Vec2i64{std::llround(far * std::cos(turn)), std::llround(far * std::sin(turn))}; };
+		ConstructionWorld world;
+		const SegmentId	  wall = build(world, along(-4'000.0), along(4'000.0));
+		const Frame		  eye = ground.eyeAt({std::llround(-3'000.0 * std::sin(turn)), std::llround(3'000.0 * std::cos(turn))});
+		const auto		  edgesMet = [&] { return bodies.facing(eye, kSightMm).edges.size(); };
+		open(world, wall, 0.5F, "SolidDoor");
+		walls.set(1, ground.frame, outlineOf(ground, world));
+		EXPECT_EQ(edgesMet(), 3U);
+		walls.setOpenDoors(everyDoor);
+		EXPECT_EQ(edgesMet(), 4U) << "both jambs are seen";
+		walls.setOpenDoors(noDoor);
+		EXPECT_EQ(edgesMet(), 3U);
+	}
+}
+
 INSTANTIATE_TEST_SUITE_P(Spots, RoundWallSight, ::testing::ValuesIn(kSpots), [](const auto& spot) { return std::string(spot.param.name); });

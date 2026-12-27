@@ -39,7 +39,7 @@ namespace vision::globe {
 			construction::OpeningId id = construction::kInvalidOpening;
 			Face					left;
 			Face					right;
-			// What stops sight there while it is shut, run a little into each jamb of `wall`, with the solid on its left. Empty for
+			// What stops sight there while it is shut, from jamb to jamb of `wall` by the wall's own corners, with the solid on its left. Empty for
 			// one that sight passes even so, or that nobody goes through.
 			geometry::Ring			leaf{};
 			construction::SegmentId wall = construction::kInvalidSegment;
