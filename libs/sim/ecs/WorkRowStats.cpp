@@ -8,12 +8,12 @@
 #include "LoosePileIndex.h"
 #include "Ownership.h"
 #include "WorkPriorities.h"
-#include "WorkServices.h"
 #include "World.h"
 #include "components/DecisionTrace.h"
 #include "components/Inventory.h"
 #include "components/Location.h"
 #include "components/Memory.h"
+#include "components/Packaged.h"
 #include "components/PlayerControlled.h"
 #include "components/ResourceStack.h"
 #include "components/SourceReachMemo.h"
@@ -90,6 +90,57 @@ namespace ecs {
 			const assets::EntryLibrary& library;
 		};
 
+		/// The reason of several pieces of work together (WorkStall).
+		class FirstStall {
+		  public:
+			/// False once no other piece could change it.
+			bool add(const WorkStallReason& piece) {
+				if (piece.stall == WorkStall::EveryoneBusy) {
+					reason = piece;
+					return false;
+				}
+				if (piece.stall == WorkStall::NobodyAllowed) {
+					forbidden = true;
+				} else if (reason.stall == WorkStall::None || piece.stall < reason.stall) {
+					reason = piece;
+				} else if (piece.stall == reason.stall) {
+					reason.missing.insert(reason.missing.end(), piece.missing.begin(), piece.missing.end());
+				}
+				return true;
+			}
+
+			[[nodiscard]] WorkStallReason take() {
+				if (reason.stall == WorkStall::None && forbidden) {
+					reason.stall = WorkStall::NobodyAllowed;
+				}
+				std::ranges::sort(reason.missing);
+				const auto repeats = std::ranges::unique(reason.missing);
+				reason.missing.erase(repeats.begin(), repeats.end());
+				return std::move(reason);
+			}
+
+		  private:
+			WorkStallReason reason;
+			bool			forbidden = false;
+		};
+
+		/// How near work that waits for `stall` is to being done, the nearest highest: which of several is told where any one of
+		/// them would do. One yet to look may take it up at once, as WorkStalls::Standing has it.
+		[[nodiscard]] int nearnessOf(WorkStall stall) {
+			switch (stall) {
+				case WorkStall::NobodyAllowed: return 0;
+				case WorkStall::Unseen: return 1;
+				case WorkStall::Missing: return 2;
+				case WorkStall::Unreachable: return 3;
+				case WorkStall::NotReady: return 4;
+				case WorkStall::NoRoom: return 5;
+				case WorkStall::EveryoneBusy: return 6;
+				case WorkStall::YetToLook: return 7;
+				case WorkStall::None: break;
+			}
+			return 0;
+		}
+
 		class OpenWorkCounter {
 		  public:
 			OpenWorkCounter(World& countedWorld, const assets::EntryLibrary& entryLibrary)
@@ -115,15 +166,22 @@ namespace ecs {
 				return std::move(count);
 			}
 
-			/// An item a storage container is short of its minimum of.
+			/// An item, or a category as a whole, that a storage container is short of its minimum of.
 			struct Shortage {
-				const GoalTask* root = nullptr;
-				uint32_t		item = 0;
-				uint32_t		units = 0;
-				/// Those of them it has room for that the stock doesn't make up.
-				uint32_t toCut = 0;
+				const GoalTask*		 root = nullptr;
+				uint32_t			 item = 0; ///< 0 for a category's
+				assets::ItemCategory category = assets::ItemCategory::None;
+				uint32_t			 units = 0;
 				/// What keeps any from being brought, whatever there is of it; None when nothing does.
 				WorkStall stall = WorkStall::None;
+				/// What would bring some: its place in the count, and how many that would be asked for.
+				struct Piece {
+					std::size_t index = 0;
+					uint32_t	units = 0;
+				};
+				std::vector<Piece> pieces;
+				/// RefillWait::ways.
+				std::vector<std::pair<uint64_t, uint32_t>> ways;
 			};
 
 			/// The shortages no goods on their way make up, and in `count` what would bring each (refillWaits).
@@ -131,59 +189,28 @@ namespace ecs {
 				std::vector<Shortage> shortages;
 				bool				  gathered = false;
 				for (const GoalTask* root : rootsOf(GoalType::Haul)) {
-					const auto* config = world.getComponent<StorageConfiguration>(root->destinationEntity);
-					const auto	lacks = [&](uint32_t item) { return refillLeft(world, definitions, claims, ClaimExclusion{}, *root, item); };
-					// What a category's minimum is short of is only known from what there is of it.
-					if (config == nullptr ||
-						(std::ranges::none_of(config->rules, [](const StorageRule& rule) { return rule.isWildcard() && rule.keptMinimum() > 0; }) &&
-						 std::ranges::none_of(root->acceptedDefNameIds, [&](uint32_t item) { return lacks(item) > 0; }))) {
+					std::vector<Shortage> lacked = shortagesOf(*root, claims);
+					if (lacked.empty()) {
 						continue;
 					}
-					if (!gathered) {
-						gatherCarried();
-						gatherPromised();
-						gatherStored();
-						gathered = true;
-					}
-					std::vector<Stocking> stockings;
-					gatherStockings(*root, stockings);
-					// An item a rule names is short whether or not anybody knows of any.
-					for (const uint32_t item : root->acceptedDefNameIds) {
-						if (std::ranges::find(stockings, item, &Stocking::item) == stockings.end()) {
-							stockings.push_back({.root = root, .item = item});
+					if (root->status == GoalStatus::NowhereToStand) {
+						for (Shortage& each : lacked) {
+							each.stall = WorkStall::Unreachable;
+						}
+					} else {
+						if (!gathered) {
+							gatherCarried();
+							gatherPromised();
+							gatherStored();
+							gathered = true;
+						}
+						std::vector<Stocking> stockings;
+						gatherStockings(*root, stockings);
+						for (Shortage& each : lacked) {
+							judge(each, stockings, claims);
 						}
 					}
-					for (Stocking& each : stockings) {
-						const uint32_t units = lacks(each.item);
-						if (units == 0) {
-							continue;
-						}
-						Shortage& shortage = shortages.emplace_back(Shortage{.root = root, .item = each.item, .units = units});
-						if (root->status == GoalStatus::NowhereToStand) {
-							shortage.stall = WorkStall::Unreachable;
-							continue;
-						}
-						const uint32_t onTheWay = claims.inFlight(root->id, each.item, ClaimExclusion{});
-						const uint32_t room = roomFor(each);
-						if (room <= onTheWay) {
-							shortage.stall = WorkStall::NoRoom;
-							continue;
-						}
-						const uint32_t wanted = std::min(room - onTheWay, units);
-						const uint32_t lying = looseUnits(each.item);
-						const auto	   held = stored.find(each.item);
-						const auto	   storedBefore = held != stored.end() ? held->second : std::vector<Stored>{};
-						const uint8_t  rank = destinationRank(priorityOf(root->destinationEntity, each.item), true);
-						takePromised(*root, each.item);
-						Coming coming;
-						takeStock(coming, *root, each.item, wanted, rank);
-						shortage.toCut = wanted - coming.units;
-						openGoods(*root, each.item, std::move(coming), *root, shortage.toCut > 0 ? each.cut : nullptr);
-						looseUnits(each.item) = lying;
-						if (held != stored.end()) {
-							held->second = storedBefore;
-						}
-					}
+					std::ranges::move(lacked, std::back_inserter(shortages));
 				}
 				return shortages;
 			}
@@ -197,6 +224,8 @@ namespace ecs {
 				uint8_t	 priority = 0;
 				/// What is left of all it holds, its minimum included.
 				uint32_t units = 0;
+				/// What the count has given to other work, `units` being less for it.
+				uint32_t dealt = 0;
 			};
 			/// Goods in one colonist's hands or pack, and the row he brings them under; none for goods an order left him with.
 			struct Load {
@@ -218,10 +247,167 @@ namespace ecs {
 				const GoalTask* root = nullptr;
 				uint32_t		item = 0;
 				const GoalTask* cut = nullptr;
-				/// The units it has room for, asked only once some could come.
-				std::optional<uint32_t> room;
+				/// What the storage container has of it and wants, read once.
+				std::optional<RootNeed> need;
+				bool					roomAsked = false;
 				Coming					coming;
+				bool					opensCut = false;
 			};
+			using InCategory = std::pair<uint64_t, assets::ItemCategory>;
+
+			/// What the storage container of `root` is short of: each item of its own minimum, then each category.
+			[[nodiscard]] std::vector<Shortage> shortagesOf(const GoalTask& root, const ClaimIndex& claims) {
+				std::vector<Shortage> shortages;
+				const EntityID		  container = root.destinationEntity;
+				auto&				  totals = totalsOf[container];
+				for (const uint32_t item : root.acceptedDefNameIds) {
+					const RootNeed need = goals.rootNeed(world, root.id, item, &totals);
+					if (!need.storage.has_value() || need.storage->ownShortage() == 0) {
+						continue;
+					}
+					const uint32_t units = need.storage->ownShortage(arrivingAt(claims, definitions, *need.storage, root.id, item, ClaimExclusion{}));
+					if (units > 0) {
+						shortages.push_back({.root = &root, .item = item, .units = units});
+					}
+				}
+				if (world.hasComponent<Packaged>(container) || ownerOf(world, container) != kInvalidEntity) {
+					return shortages;
+				}
+				for (const StorageLevel& level : categoriesKept(world, definitions, container, &totals)) {
+					const uint32_t units =
+						level.categoryShort() > 0 ? level.categoryShort(arrivingAt(claims, definitions, level, root.id, 0, ClaimExclusion{})) : 0U;
+					if (units > 0) {
+						shortages.push_back({.root = &root, .category = level.category, .units = units});
+					}
+				}
+				return shortages;
+			}
+
+			/// Open what would bring what `lack` is short of, as if the stock were for it alone.
+			void judge(Shortage& lack, std::vector<Stocking>& stockings, const ClaimIndex& claims) {
+				const GoalTask&		   root = *lack.root;
+				Stocking			   unknown{.root = &root, .item = lack.item};
+				std::vector<Stocking*> choices;
+				for (Stocking& each : stockings) {
+					if (lack.item != 0 ? each.item == lack.item : needOf(each).storage.has_value() && needOf(each).storage->category == lack.category) {
+						choices.push_back(&each);
+					}
+				}
+				// Whether there is room for an item is told though nobody knows of any.
+				if (choices.empty() && lack.item != 0) {
+					choices.push_back(&unknown);
+				}
+				struct Choice {
+					Stocking* stocking = nullptr;
+					Moving	  arriving;
+				};
+				std::vector<Choice> fitting;
+				bool				wanted = false;
+				for (Stocking* each : choices) {
+					const RootNeed& need = needOf(*each);
+					const Moving	arriving = arrivingAt(claims, definitions, *need.storage, root.id, each->item, ClaimExclusion{});
+					// One at its own maximum is no way to fill its category.
+					if (need.storage->shortage(arriving) == 0) {
+						continue;
+					}
+					wanted = true;
+					lack.ways.emplace_back(root.id, each->item);
+					if (lack.item == 0 && each->cut != nullptr) {
+						lack.ways.emplace_back(each->cut->id, each->item);
+					}
+					if (need.left(NeedBasis::Stock, arriving) > 0) {
+						fitting.push_back({.stocking = each, .arriving = arriving});
+					}
+				}
+				if (fitting.empty()) {
+					if (wanted || !hasRoomForSome(root.destinationEntity, lack.category)) {
+						lack.stall = WorkStall::NoRoom;
+					}
+					return;
+				}
+
+				struct Before {
+					uint32_t			item = 0;
+					uint32_t			lying = 0;
+					std::vector<Stored> held;
+				};
+				std::vector<Before> before;
+				for (const Choice& each : fitting) {
+					const uint32_t item = each.stocking->item;
+					const auto	   held = stored.find(item);
+					before.push_back({.item = item, .lying = looseUnits(item), .held = held != stored.end() ? held->second : std::vector<Stored>{}});
+				}
+				const auto restoreStock = [&] {
+					for (const Before& each : before) {
+						looseUnits(each.item) = each.lying;
+						if (const auto held = stored.find(each.item); held != stored.end()) {
+							held->second = each.held;
+						}
+					}
+					dealtOf.clear();
+				};
+				const auto takeAllPromised = [&] {
+					for (const Choice& each : fitting) {
+						takePromised(root, each.stocking->item);
+					}
+				};
+				const auto deal = [&](const Choice& each, uint32_t already, uint32_t wanted) {
+					const uint32_t item = each.stocking->item;
+					const uint32_t room = each.stocking->need->left(
+						NeedBasis::Stock, {.ofItem = each.arriving.ofItem, .ofCategory = each.arriving.ofCategory + already}
+					);
+					Coming coming;
+					takeStock(coming, root, item, std::min(room, wanted), destinationRank(priorityOf(root.destinationEntity, item), true));
+					return coming;
+				};
+				// What the stock of them all comes to, which leaves the rest to be cut.
+				takeAllPromised();
+				uint32_t			  left = lack.units;
+				uint32_t			  taken = 0;
+				std::vector<uint32_t> together;
+				for (const Choice& each : fitting) {
+					const uint32_t units = deal(each, taken, left).units;
+					together.push_back(units);
+					left -= units;
+					taken += units;
+				}
+				// Any of them would do, so each is a haul of its own, dealt as if the others weren't there.
+				restoreStock();
+				takeAllPromised();
+				const std::map<InCategory, uint32_t> promisedOf = dealtOf;
+				std::vector<Coming>					 comings;
+				for (const Choice& each : fitting) {
+					dealtOf = promisedOf;
+					comings.push_back(deal(each, 0, lack.units));
+				}
+				for (std::size_t index = 0; index < fitting.size(); ++index) {
+					const Choice&	each = fitting[index];
+					const Stocking& stocking = *each.stocking;
+					// Any of the cuts would do, so each is asked for all that is left.
+					const uint32_t toCut = std::min(
+						left,
+						stocking.need->left(
+							NeedBasis::Stock,
+							{.ofItem = each.arriving.ofItem + together[index], .ofCategory = each.arriving.ofCategory + taken}
+						)
+					);
+					const std::size_t first = count.work.size();
+					openGoods(root, stocking.item, std::move(comings[index]), root, toCut > 0 ? stocking.cut : nullptr);
+					for (std::size_t opened = first; opened < count.work.size(); ++opened) {
+						lack.pieces.push_back({.index = opened, .units = count.work[opened].goalId == root.id ? lack.units : toCut});
+					}
+				}
+				restoreStock();
+			}
+
+			/// Whether any item of `category`, known or not, could go in `container`: a slot is free, or a stack there has room.
+			[[nodiscard]] bool hasRoomForSome(EntityID container, assets::ItemCategory category) const {
+				const auto* store = world.getComponent<Inventory>(container);
+				return store != nullptr && (store->hasSpace() || std::ranges::any_of(store->items, [&](const ItemStack& stack) {
+						   const auto* definition = definitions.getDefinition(stack.defName);
+						   return definition != nullptr && definition->category == category && store->addableCount(stack.defName) > 0;
+					   }));
+			}
 
 			void open(WorkHandle work, const GoalTask& goal, const GoalTask& root) {
 				if (work.valid()) {
@@ -397,19 +583,22 @@ namespace ecs {
 						gatherStockings(*root, stockings);
 					}
 				}
+				// Goods in hand and dealt, of one item or another, are there for every item of the category.
+				const auto arriving = [&](const Stocking& each) {
+					return Moving{.ofItem = each.coming.units, .ofCategory = comingOf[{each.root->id, categoryOf(each.item)}]};
+				};
 				struct Turn {
 					Stocking* stocking = nullptr;
 					uint8_t	  rank = 0;
-					/// The units it is for; none for as many as there is room for.
-					std::optional<uint32_t> shortage;
+					/// What it is short of alone; none for all there is room for.
+					NeedBasis basis = NeedBasis::Stock;
 				};
 				std::vector<Turn> turns;
 				for (Stocking& each : stockings) {
-					const EntityID		  container = each.root->destinationEntity;
-					const StoragePriority level = priorityOf(container, each.item);
-					const uint32_t		  below = unitsBelowMinimum(world, definitions, container, each.item);
-					if (below > each.coming.units) {
-						turns.push_back({.stocking = &each, .rank = destinationRank(level, true), .shortage = below - each.coming.units});
+					const StoragePriority level = priorityOf(each.root->destinationEntity, each.item);
+					const RootNeed&		  need = needOf(each);
+					if (need.storage.has_value() && need.storage->shortage(arriving(each)) > 0) {
+						turns.push_back({.stocking = &each, .rank = destinationRank(level, true), .basis = NeedBasis::Harvest});
 					}
 					turns.push_back({.stocking = &each, .rank = destinationRank(level, false)});
 				}
@@ -419,18 +608,49 @@ namespace ecs {
 					if (!available(*stocking.root, stocking.item, turn.rank)) {
 						continue;
 					}
-					const uint32_t room = roomFor(stocking);
-					const uint32_t wanted = turn.shortage.has_value() ? std::min(room, stocking.coming.units + *turn.shortage) : room;
+					const uint32_t before = stocking.coming.units;
+					const uint32_t wanted = before + roomFor(stocking, turn.basis, arriving(stocking));
 					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank);
+					comingOf[{stocking.root->id, categoryOf(stocking.item)}] += stocking.coming.units - before;
 				}
-				for (Stocking& each : stockings) {
-					const GoalTask* wantsCut = nullptr;
-					if (each.cut != nullptr) {
-						++count.reads.roomChecks;
-						wantsCut = goals.remainingNeed(world, each.root->id, each.item, NeedBasis::Harvest) > each.coming.units ? each.cut : nullptr;
+				// What an item is short of is cut for by itself. Any of a category's cuts would do for what the category alone is: the
+				// first whose row somebody is allowed, or the first of all when nobody is allowed any.
+				std::set<InCategory> cutFor;
+				const auto			 openCuts = [&](const auto& isTurn) {
+					for (Stocking& each : stockings) {
+						const InCategory category{each.root->id, categoryOf(each.item)};
+						if (each.cut != nullptr && !each.opensCut && needOf(each).left(NeedBasis::Harvest, arriving(each)) > 0 && isTurn(each, category)) {
+							each.opensCut = true;
+							cutFor.insert(category);
+						}
 					}
-					openGoods(*each.root, each.item, std::move(each.coming), *each.root, wantsCut);
+				};
+				openCuts([&](const Stocking& each, const InCategory&) {
+					return worked.contains(each.cut->id) || (each.need->storage.has_value() && each.need->storage->ownShortage(arriving(each)) > 0);
+				});
+				openCuts([&](const Stocking& each, const InCategory& category) { return !cutFor.contains(category) && someoneMayCut(each); });
+				openCuts([&](const Stocking&, const InCategory& category) { return !cutFor.contains(category); });
+				for (Stocking& each : stockings) {
+					openGoods(*each.root, each.item, std::move(each.coming), *each.root, each.opensCut ? each.cut : nullptr);
 				}
+			}
+
+			/// Whether any colonist is allowed the row `stocking`'s cut falls under.
+			[[nodiscard]] bool someoneMayCut(const Stocking& stocking) {
+				const WorkHandle work = kinds.forGoal(assets::WorkGoal::Harvest);
+				if (!work.valid()) {
+					return false;
+				}
+				const RowHandle row = goalWorkRow(
+					reading,
+					{.work = work, .goal = *stocking.cut, .root = *stocking.root, .item = stocking.item, .source = sourceOf(stocking.item)}
+				);
+				bool isAllowed = false;
+				world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+					isAllowed = !workPriorityOf(world, colonist, row).setting.forbidden;
+					return !isAllowed;
+				});
+				return isAllowed;
 			}
 
 			/// Things somebody owns that belong in a storage container, each toward the one it is being hauled to or the best
@@ -501,8 +721,12 @@ namespace ecs {
 
 			/// Each item there is any of, or any to cut, that the storage container of `root` takes, with what is in hand for it.
 			void gatherStockings(const GoalTask& root, std::vector<Stocking>& stockings) {
+				// Those its rules name come first, in their order, and the rest by name.
 				std::vector<uint32_t> items = root.acceptedDefNameIds;
-				const auto			  named = static_cast<std::ptrdiff_t>(items.size());
+				const auto			  unnamed = std::ranges::stable_partition(items, [&](uint32_t item) {
+					   return isNamedByRule(world, definitions, root.destinationEntity, item);
+				});
+				const auto			  named = std::ranges::distance(items.begin(), unnamed.begin());
 				for (const uint32_t item : looseItems()) {
 					const assets::AssetDefinition* definition = definitions.getDefinitionById(item);
 					if (definition != nullptr && std::ranges::find(root.acceptedCategories, definition->category) != root.acceptedCategories.end()) {
@@ -537,17 +761,31 @@ namespace ecs {
 					}
 					Stocking& stocking = stockings.emplace_back(Stocking{.root = &root, .item = item, .cut = cut != cuts.end() ? cut->second : nullptr});
 					if (inHand) {
-						stocking.coming = inHandFor(root, item, roomFor(stocking));
+						uint32_t& ofCategory = comingOf[{root.id, categoryOf(item)}];
+						stocking.coming = inHandFor(root, item, roomFor(stocking, NeedBasis::Stock, {.ofCategory = ofCategory}));
+						ofCategory += stocking.coming.units;
 					}
 				}
 			}
 
-			[[nodiscard]] uint32_t roomFor(Stocking& stocking) {
-				if (!stocking.room.has_value()) {
-					++count.reads.roomChecks;
-					stocking.room = goals.remainingNeed(world, stocking.root->id, stocking.item, NeedBasis::Stock);
+			[[nodiscard]] const RootNeed& needOf(Stocking& stocking) {
+				if (!stocking.need.has_value()) {
+					stocking.need = goals.rootNeed(world, stocking.root->id, stocking.item, &totalsOf[stocking.root->destinationEntity]);
 				}
-				return *stocking.room;
+				return *stocking.need;
+			}
+
+			/// How many more it takes once `arriving` is there.
+			[[nodiscard]] uint32_t roomFor(Stocking& stocking, NeedBasis basis, Moving arriving) {
+				if (!std::exchange(stocking.roomAsked, true)) {
+					++count.reads.roomChecks;
+				}
+				return needOf(stocking).left(basis, arriving);
+			}
+
+			[[nodiscard]] assets::ItemCategory categoryOf(uint32_t item) const {
+				const auto* definition = definitions.getDefinitionById(item);
+				return definition != nullptr ? definition->category : assets::ItemCategory::None;
 			}
 
 			/// Goods on their way in a colonist's arms or pack, by the root they are for. Those of one asleep or
@@ -565,6 +803,9 @@ namespace ecs {
 					}
 				};
 				for (auto [colonist, task, member] : world.view<Task, ColonyMember>()) {
+					if (task.chain.active()) {
+						worked.insert(task.chain.goal.goalId);
+					}
 					note(task.claims, task.chain.row);
 					if (task.suspendedHoldsGoods()) {
 						note(task.suspended->claims, task.suspended->row);
@@ -599,17 +840,22 @@ namespace ecs {
 					return;
 				}
 				for (const Claim& share : shares->second) {
-					uint32_t* left = nullptr;
 					if (share.target().place() != nullptr) {
-						left = &looseUnits(item);
+						uint32_t& lying = looseUnits(item);
+						lying -= std::min(lying, share.quantity());
 					} else if (const auto held = stored.find(item); held != stored.end()) {
 						const auto from = std::ranges::find(held->second, share.target().entityId(), &Stored::storageContainer);
-						left = from != held->second.end() ? &from->units : nullptr;
-					}
-					if (left != nullptr) {
-						*left -= std::min(*left, share.quantity());
+						if (from != held->second.end()) {
+							dealFrom(*from, item, std::min(from->units, share.quantity()));
+						}
 					}
 				}
+			}
+
+			void dealFrom(Stored& from, uint32_t item, uint32_t units) {
+				from.units -= units;
+				from.dealt += units;
+				dealtOf[{from.storageContainer, categoryOf(item)}] += units;
 			}
 
 			/// What of `item` is in hand for `root`, up to `wanted` units.
@@ -645,7 +891,7 @@ namespace ecs {
 					for (Stored& each : held->second) {
 						const uint32_t units = std::min(wanted - coming.units, unitsToPull(each, root, item, rank));
 						if (units > 0) {
-							each.units -= units;
+							dealFrom(each, item, units);
 							coming.taken += units;
 							coming.units += units;
 							if (std::ranges::find(coming.stores, each.key) == coming.stores.end()) {
@@ -735,16 +981,26 @@ namespace ecs {
 			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
 			/// from (work/pulling.xml), said here and nowhere else in the count. A craft and a build take from any, down to
 			/// nothing; a storage container only an item its goal names, from one it may pull it out of (mayPull), which keeps its
-			/// own minimum. So one that is short, holding nothing past its minimum, never takes from itself.
-			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) const {
+			/// own minimums, the item's and its category's. So one that is short, holding nothing past them, never takes from
+			/// itself.
+			[[nodiscard]] uint32_t unitsToPull(const Stored& from, const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) {
 				if (rank.has_value()) {
 					const bool named = std::ranges::find(root.acceptedDefNameIds, item) != root.acceptedDefNameIds.end();
 					if (!named || !mayPull(world, definitions, from.storageContainer, from.priority, root.destinationEntity, *rank, item)) {
 						return 0;
 					}
 				}
-				return leavesMinimum(world, root.id) ? unitsAboveMinimum(world, definitions, from.storageContainer, item, from.units)
-													 : from.units;
+				if (!leavesMinimum(world, root.id) || ownerOf(world, from.storageContainer) != kInvalidEntity) {
+					return from.units;
+				}
+				// What the count has dealt already is gone from it, and so is what somebody is on the way to by its id.
+				const StorageLevel level = storageLevelOf(world, definitions, from.storageContainer, item, &totalsOf[from.storageContainer]);
+				Moving			   leaving = claimedByIdIn(world, definitions, level, from.storageContainer, item, claimedById);
+				leaving.ofItem += from.dealt;
+				if (const auto dealt = dealtOf.find({from.storageContainer, level.category}); dealt != dealtOf.end()) {
+					leaving.ofCategory += dealt->second;
+				}
+				return std::min(from.units, level.spare(leaving));
 			}
 
 			[[nodiscard]] StoragePriority priorityOf(EntityID container, uint32_t item) const {
@@ -790,6 +1046,10 @@ namespace ecs {
 			std::map<std::pair<uint64_t, uint32_t>, std::vector<Load>>	carried;
 			std::map<std::pair<uint64_t, uint32_t>, std::vector<Claim>> promised;
 			std::unordered_map<uint32_t, std::vector<Stored>>			stored;
+			std::map<InCategory, uint32_t>								dealtOf;  // out of each storage container
+			std::map<InCategory, uint32_t>								comingOf; // to each root, in hand or dealt
+			std::unordered_map<EntityID, std::optional<CategoryTotals>>	totalsOf; // by storage container
+			std::unordered_set<uint64_t>								worked;	  // the goals colonists are on
 			std::unordered_map<uint32_t, uint32_t>						loose;
 			std::optional<std::vector<uint32_t>>						looseKnown;
 			std::optional<std::unordered_set<PlaceKey>>				knownGone;
@@ -848,7 +1108,6 @@ namespace ecs {
 		const auto							   shortages = counter.takeRefills(claims);
 		const OpenWorkCount&				   count = counter.counted();
 		WorkStalls							   stalls(world, library, count);
-		std::vector<OpenWorkCounter::Shortage> notComing;
 		const auto							   someoneIdle = [&](assets::EntryHandle<assets::WorkRow> row) {
 			bool idle = false;
 			world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
@@ -858,23 +1117,48 @@ namespace ecs {
 			return idle;
 		};
 		for (const OpenWorkCounter::Shortage& each : shortages) {
-			bool comes = false;
-			for (std::size_t index = 0; index < count.work.size(); ++index) {
+			std::vector<std::size_t> hauls; // of a category, one for each of its items there is any of
+			for (const auto& [index, units] : each.pieces) {
 				const OpenWork& work = count.work[index];
-				if (work.rootGoalId == each.root->id && work.item == each.item) {
-					const uint32_t units = work.goalId == each.root->id ? each.units : each.toCut;
-					waits[work.goalId].push_back(
-						{.item = each.item, .units = units, .reason = stalls.ofPiece(index), .someoneIdle = someoneIdle(work.row)}
-					);
-					comes = true;
+				if (work.goalId == each.root->id) {
+					hauls.push_back(index);
+					continue;
 				}
+				// One cut makes up what its item is short of and what the category is, and is asked for the more of the two.
+				std::vector<RefillWait>& ofCut = waits[work.goalId];
+				if (!ofCut.empty()) {
+					ofCut.front().units = std::max(ofCut.front().units, units);
+					continue;
+				}
+				ofCut.push_back({
+					.item = work.item,
+					.category = each.category,
+					.units = units,
+					.ways = each.category != assets::ItemCategory::None ? each.ways : std::vector{std::pair{work.goalId, work.item}},
+					.reason = stalls.ofPiece(index),
+					.someoneIdle = someoneIdle(work.row),
+				});
 			}
-			if (!comes) {
-				notComing.push_back(each);
+			if (hauls.empty()) {
+				continue;
 			}
+			const std::size_t nearest =
+				*std::ranges::max_element(hauls, {}, [&](std::size_t index) { return nearnessOf(stalls.ofPiece(index).stall); });
+			waits[each.root->id].push_back({
+				.item = count.work[nearest].item,
+				.category = each.category,
+				.units = each.units,
+				.ways = each.ways,
+				.reason = stalls.ofPiece(nearest),
+				.someoneIdle = std::ranges::any_of(hauls, [&](std::size_t index) { return someoneIdle(count.work[index].row); }),
+			});
 		}
-		for (const OpenWorkCounter::Shortage& each : notComing) {
-			RefillWait& wait = waits[each.root->id].emplace_back(RefillWait{.item = each.item, .units = each.units});
+		for (const OpenWorkCounter::Shortage& each : shortages) {
+			if (!each.pieces.empty()) {
+				continue;
+			}
+			RefillWait& wait =
+				waits[each.root->id].emplace_back(RefillWait{.item = each.item, .category = each.category, .units = each.units, .ways = each.ways});
 			if (each.stall != WorkStall::None) {
 				wait.reason = WorkStallReason{.stall = each.stall};
 			}
@@ -956,33 +1240,18 @@ namespace ecs {
 
 	template <typename Judge>
 	WorkStallReason WorkStalls::firstOf(RowHandle row, Judge&& judge) const {
-		WorkStallReason	   reason;
-		bool			   forbidden = false;
+		FirstStall			   first;
 		const assets::WorkRow& branch = library.workRows[row.index];
 		for (std::size_t index = 0; index < count.work.size(); ++index) {
 			const uint32_t under = count.work[index].row.index;
 			if (under < row.index || under >= branch.branchEnd) {
 				continue;
 			}
-			const WorkStallReason piece = judge(index);
-			if (piece.stall == WorkStall::EveryoneBusy) {
-				return piece;
-			}
-			if (piece.stall == WorkStall::NobodyAllowed) {
-				forbidden = true;
-			} else if (reason.stall == WorkStall::None || piece.stall < reason.stall) {
-				reason = piece;
-			} else if (piece.stall == reason.stall) {
-				reason.missing.insert(reason.missing.end(), piece.missing.begin(), piece.missing.end());
+			if (!first.add(judge(index))) {
+				break;
 			}
 		}
-		if (reason.stall == WorkStall::None && forbidden) {
-			reason.stall = WorkStall::NobodyAllowed;
-		}
-		std::ranges::sort(reason.missing);
-		const auto repeats = std::ranges::unique(reason.missing);
-		reason.missing.erase(repeats.begin(), repeats.end());
-		return reason;
+		return first.take();
 	}
 
 	WorkStallReason WorkStalls::of(RowHandle row) {

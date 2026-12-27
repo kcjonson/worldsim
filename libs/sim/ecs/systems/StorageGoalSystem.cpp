@@ -7,9 +7,9 @@
 #include "../ClothesChange.h"
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
+#include "../StorageLevels.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
-#include "../WorkServices.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
@@ -23,6 +23,7 @@
 #include <assets/AssetRegistry.h>
 
 #include <algorithm>
+#include <compare>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -50,6 +51,39 @@ namespace ecs {
 			std::ranges::sort(items);
 			items.erase(std::ranges::unique(items).begin(), items.end());
 			return items;
+		}
+
+		/// Goods lying shared in a storage container nobody owns.
+		struct StoredKind {
+			uint32_t item = 0;
+			EntityID container = kInvalidEntity;
+
+			auto operator<=>(const StoredKind&) const = default;
+		};
+
+		/// Every one of them, by item in order. A packaged storage container is no source.
+		[[nodiscard]] std::vector<StoredKind> sharedGoodsInSharedStorage(World& world, const assets::AssetRegistry& registry) {
+			std::vector<StoredKind> stored;
+			for (auto [container, config, store] : world.view<StorageConfiguration, Inventory>()) {
+				if (world.hasComponent<Packaged>(container) || ownerOf(world, container) != kInvalidEntity) {
+					continue;
+				}
+				for (const ItemStack& stack : store.items) {
+					const uint32_t item = mayTake(world, kInvalidEntity, stack.uniqueItem) ? registry.getDefNameId(stack.defName) : 0U;
+					if (item != 0) {
+						stored.push_back({.item = item, .container = container});
+					}
+				}
+			}
+			std::ranges::sort(stored);
+			stored.erase(std::ranges::unique(stored).begin(), stored.end());
+			return stored;
+		}
+
+		/// Whether any category has a minimum, whether or not the category is ticked: an item of it taken by name fills it.
+		[[nodiscard]] bool keepsCategoryMinimum(const StorageConfiguration& config) {
+			const auto keeps = [](const StorageRule& rule) { return rule.isWildcard() && rule.keptMinimum() > 0; };
+			return std::ranges::any_of(config.rules, keeps) || std::ranges::any_of(config.untakenCategories, keeps);
 		}
 	} // namespace
 
@@ -107,6 +141,8 @@ namespace ecs {
 		};
 
 		const std::vector<uint32_t> toMoveOut = sharedGoodsInOwnedStorage(*world, assetRegistry);
+		// What lies in the shared ones, listed at the first with a category's minimum.
+		std::optional<std::vector<StoredKind>> storedKinds;
 
 		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
@@ -144,12 +180,33 @@ namespace ecs {
 					acceptedDefNameIds.push_back(defNameId);
 				}
 			}
-			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own.
+			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own, and, while the category
+			// is short of its minimum, what other storage containers hold of it.
+			const auto accept = [&](uint32_t item) {
+				if (std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
+					acceptedDefNameIds.push_back(item);
+				}
+			};
 			for (const uint32_t item : toMoveOut) {
 				const assets::AssetDefinition* definition = assetRegistry.getDefinitionById(item);
-				if (shared && config.acceptsItem(definition->defName, definition->category) &&
-					std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
-					acceptedDefNameIds.push_back(item);
+				if (shared && config.acceptsItem(definition->defName, definition->category)) {
+					accept(item);
+				}
+			}
+			if (shared && keepsCategoryMinimum(config)) {
+				if (!storedKinds.has_value()) {
+					storedKinds = sharedGoodsInSharedStorage(*world, assetRegistry);
+				}
+				std::optional<CategoryTotals> totals;
+				uint32_t					  weighed = 0;
+				for (const auto& [item, holder] : *storedKinds) {
+					if (item == weighed || holder == entity) {
+						continue;
+					}
+					weighed = item;
+					if (storageLevelOf(*world, assetRegistry, entity, item, &totals).shortage() > 0) {
+						accept(item);
+					}
 				}
 			}
 
@@ -227,7 +284,7 @@ namespace ecs {
 					  if (whose == owner) {
 						  at->second.own = std::max(at->second.own.value_or(level), level);
 					  } else {
-						  const bool isShort = unitsBelowMinimum(*world, registry, container, item) > 0;
+						  const bool isShort = storageLevelOf(*world, registry, container, item).shortage() > 0;
 						  at->second.sharedRank = std::max(at->second.sharedRank, destinationRank(level, isShort));
 					  }
 					  return true;
@@ -268,24 +325,57 @@ namespace ecs {
 		GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId,
 		std::optional<ColonyHarvest>& harvestThisPoll
 	) {
-		// One Harvest child per specific-item rule whose minimum the storage container lacks, while a colonist knows
-		// a harvestable that yields the item. The child only marks that cutting is open for the item;
-		// how much more to cut is the umbrella's remaining need toward the minimum, net of in-flight.
-		// The need to cut is 0 for an item the container doesn't seek (StorageConfiguration::seeksItem).
-		const auto stocksItem = [&](uint32_t itemDefNameId) {
-			if (registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) == 0) {
-				return false;
-			}
-			if (!harvestThisPoll.has_value()) {
-				harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
-			}
-			return harvestThisPoll->knows(itemDefNameId);
+		// A child only marks that cutting is open for its item; how much more to cut is the umbrella's remaining need toward
+		// the minimums, net of in-flight.
+		const EntityID				  container = registry.getGoal(umbrellaId)->destinationEntity;
+		std::optional<CategoryTotals> totals;
+		struct Yield {
+			uint32_t			 item = 0;
+			assets::ItemCategory category = assets::ItemCategory::None;
+			bool				 itemShort = false; // of its own minimum
 		};
+		std::vector<Yield> yields; // those the container is short of, the items its rules name first
+		const auto		   weigh = [&](uint32_t item) {
+			if (item == 0 || std::ranges::find(yields, item, &Yield::item) != yields.end()) {
+				return;
+			}
+			const RootNeed need = registry.rootNeed(*world, umbrellaId, item, &totals);
+			if (need.storage.has_value() && need.left(NeedBasis::Harvest) > 0) {
+				yields.push_back({.item = item, .category = need.storage->category, .itemShort = need.storage->ownShortage() > 0});
+			}
+		};
+		for (const StorageRule& rule : config.rules) {
+			weigh(!rule.isWildcard() && rule.keptMinimum() > 0 ? assetRegistry.getDefNameId(rule.defName) : 0U);
+		}
+		const bool fillsCategory = ownerOf(*world, container) == kInvalidEntity && keepsCategoryMinimum(config);
+		if (!harvestThisPoll.has_value() && (!yields.empty() || fillsCategory)) {
+			harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
+		}
+		if (fillsCategory) {
+			std::vector<uint32_t> known(harvestThisPoll->cuttable.begin(), harvestThisPoll->cuttable.end());
+			for (const auto& [item, tool] : harvestThisPoll->missingTool) {
+				known.push_back(item);
+			}
+			std::ranges::sort(known);
+			std::ranges::for_each(known, weigh);
+		}
+
+		std::vector<uint32_t> wanted;
+		for (const Yield& yield : yields) {
+			const auto otherCanBeCut = [&](const Yield& other) {
+				return other.category == yield.category && harvestThisPoll->cuttable.contains(other.item);
+			};
+			if (harvestThisPoll->cuttable.contains(yield.item) ||
+				(harvestThisPoll->knows(yield.item) && (yield.itemShort || std::ranges::none_of(yields, otherCanBeCut)))) {
+				wanted.push_back(yield.item);
+			}
+		}
+		const auto isWanted = [&](uint32_t item) { return std::ranges::find(wanted, item) != wanted.end(); };
 
 		std::vector<uint32_t> stocked;
 		std::vector<uint64_t> retired;
 		for (const auto* child : registry.getChildGoals(umbrellaId)) {
-			if (child->type == GoalType::Harvest && stocksItem(child->yieldDefNameId) &&
+			if (child->type == GoalType::Harvest && isWanted(child->yieldDefNameId) &&
 				std::find(stocked.begin(), stocked.end(), child->yieldDefNameId) == stocked.end()) {
 				stocked.push_back(child->yieldDefNameId);
 			} else {
@@ -297,12 +387,10 @@ namespace ecs {
 		}
 
 		const auto* umbrella = registry.getGoal(umbrellaId);
-		for (const auto& rule : config.rules) {
-			const uint32_t itemDefNameId = rule.isWildcard() ? 0U : assetRegistry.getDefNameId(rule.defName);
-			if (itemDefNameId == 0 || std::find(stocked.begin(), stocked.end(), itemDefNameId) != stocked.end() || !stocksItem(itemDefNameId)) {
+		for (const uint32_t itemDefNameId : wanted) {
+			if (std::ranges::find(stocked, itemDefNameId) != stocked.end()) {
 				continue;
 			}
-			stocked.push_back(itemDefNameId);
 			GoalTask harvest;
 			harvest.type = GoalType::Harvest;
 			harvest.owner = GoalOwner::StorageGoalSystem;

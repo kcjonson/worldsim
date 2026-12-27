@@ -27,6 +27,13 @@
 #include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <set>
+#include <string>
+#include <string_view>
 #include <ecs/LandingPoints.test.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -904,11 +911,40 @@ TEST_F(MultiSystemGoalTest, MinAmountDoesNotDriveHarvestWithoutKnownSource) {
 	EXPECT_GE(registry.goalCount(GoalOwner::StorageGoalSystem), 1U) << "umbrella Haul still exists";
 }
 
-// A category WILDCARD rule must NOT drive harvest even with minAmount set: wildcards only accept
-// hauled items. (StorageRule.minAmount on a wildcard has no per-item meaning.)
-TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
+// A category's minimum is cut for with whatever of it can be cut, a goal for each: one that waits on a tool only while
+// nothing else can be, or while it is short of a minimum of its own.
+TEST_F(MultiSystemGoalTest, ACategorysMinimumDrivesACutForEachYield) {
 	registerWoodAndTree();
-	giveColonistKnownTree(*world, {5.0F, 5.0F});
+	auto& assetReg = assets::AssetRegistry::Get();
+	for (const auto& [yield, source, tool] :
+		 {std::array{"Reed", "ReedBed", ""}, std::array{"Resin", "Pine", "Axe"}, std::array{"Bread", "BreadTree", ""}}) {
+		assets::AssetDefinition item;
+		item.defName = item.label = yield;
+		item.category = std::string_view(yield) == "Bread" ? assets::ItemCategory::Food : assets::ItemCategory::RawMaterial;
+		item.capabilities.carryable = assets::CarryableCapability{6};
+		item.itemProperties = assets::ItemProperties{};
+		item.itemProperties->stackSize = 40;
+		assetReg.registerTestDefinition(std::move(item));
+		assets::AssetDefinition plant;
+		plant.defName = plant.label = source;
+		plant.capabilities.harvestable = assets::HarvestableCapability{};
+		plant.capabilities.harvestable->yieldDefName = yield;
+		plant.capabilities.harvestable->requiredToolType = tool;
+		assetReg.registerTestDefinition(std::move(plant));
+	}
+	const auto colonist = world->createEntity();
+	joinColony(*world, colonist);
+	world->addComponent<Memory>(colonist);
+	world->addComponent<Inventory>(colonist, Inventory::createForColonist());
+	const auto knows = [&](std::initializer_list<const char*> sources) {
+		auto& memory = *world->getComponent<Memory>(colonist);
+		memory.clear();
+		float across = 0.0F;
+		for (const char* source : sources) {
+			const uint32_t id = assetReg.getDefNameId(source);
+			memory.rememberWorldEntity(fromLanding(5.0F, across += 2.0F), id, assetReg.getCapabilityMask(id));
+		}
+	};
 
 	auto  storage = world->createEntity();
 	ecs::setPosition(*world, storage, fromLanding(0.0F, 0.0F));
@@ -919,14 +955,61 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	    .defName = "*",
 	    .category = assets::ItemCategory::RawMaterial,
 	    .priority = StoragePriority::Medium,
-	    .minAmount = 10, // inert on a wildcard
+	    .minAmount = 10,
 	    .maxAmount = 0});
 
-	runUpdates(60);
+	const auto cuts = [&] {
+		runUpdates(60);
+		std::set<std::string> yields;
+		std::size_t			  goals = 0;
+		for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest)) {
+			yields.insert(assetReg.getDefName(goal->yieldDefNameId));
+			++goals;
+		}
+		EXPECT_EQ(goals, yields.size()) << "one goal for each";
+		return yields;
+	};
+	using Yields = std::set<std::string>;
+	EXPECT_EQ(cuts(), Yields{});
+	knows({"TestTree", "ReedBed", "Pine", "BreadTree"});
+	EXPECT_EQ(cuts(), (Yields{"Reed", "Wood"})) << "not the one that waits on an axe, nor another category's";
+	knows({"Pine"});
+	EXPECT_EQ(cuts(), Yields{"Resin"}) << "nothing else can be cut";
+	knows({"TestTree", "Pine"});
+	EXPECT_EQ(cuts(), Yields{"Wood"});
 
-	auto& registry = GoalTaskRegistry::Get();
-	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U)
-	    << "a category wildcard never drives harvest, even with minAmount";
+	auto& rules = *world->getComponent<StorageConfiguration>(storage);
+	rules.setRule(StorageRule{.defName = "Resin", .category = assets::ItemCategory::RawMaterial, .minAmount = 2});
+	EXPECT_EQ(cuts(), (Yields{"Resin", "Wood"})) << "short of its own minimum";
+	rules.refuseItem("Resin", assets::ItemCategory::RawMaterial);
+	rules.refuseItem("Wood", assets::ItemCategory::RawMaterial);
+	EXPECT_EQ(cuts(), Yields{});
+	rules.takeItem("Wood", assets::ItemCategory::RawMaterial);
+	EXPECT_EQ(cuts(), Yields{"Wood"});
+
+	addItem(*world->getComponent<Inventory>(storage), "Reed", 10);
+	EXPECT_EQ(cuts(), Yields{}) << "ten of anything meet it";
+}
+
+// What a category is short of is asked of storage by name: each kind of it another shared storage container holds, and none
+// once the total is met.
+TEST_F(MultiSystemGoalTest, ACategoryShortOfItsMinimumAsksForWhatOtherStorageHolds) {
+	registerWoodAndTree();
+	const auto	   wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+	const EntityID giver = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 0);
+	addItem(*world->getComponent<Inventory>(giver), "Wood", 12);
+	const EntityID taker = createStorageWithMin(*world, {8.0F, 0.0F}, "Stick", assets::ItemCategory::RawMaterial, 0);
+	auto&		   rules = *world->getComponent<StorageConfiguration>(taker);
+	rules.takeCategory(assets::ItemCategory::RawMaterial);
+	const auto asked = [&] {
+		runUpdates(60);
+		return std::ranges::count(GoalTaskRegistry::Get().getGoalByDestination(taker)->acceptedDefNameIds, wood);
+	};
+	EXPECT_EQ(asked(), 0) << "no minimum";
+	rules.setRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 5});
+	EXPECT_EQ(asked(), 1);
+	addItem(*world->getComponent<Inventory>(taker), "Wood", 5);
+	EXPECT_EQ(asked(), 0) << "at its minimum";
 }
 
 // Once the storage container already holds at least minAmount, no stocking Harvest is emitted.

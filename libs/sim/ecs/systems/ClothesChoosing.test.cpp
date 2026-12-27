@@ -574,6 +574,34 @@ namespace ecs::test {
 			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
 		}
 
+		// A category's minimum is one amount however many of its items could be cut for it: one unit short is one tree's work,
+		// among six of two kinds.
+		TEST_F(ChoosingClothesTest, ACategoryShortOfOneIsOneTreesWork) {
+			world->registerSystem<StorageGoalSystem>();
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
+			registerTree();
+			assets::AssetDefinition item = *assets::AssetRegistry::Get().getDefinition("Stone");
+			assets::AssetDefinition tree = *assets::AssetRegistry::Get().getDefinition("Tree");
+			item.defName = "Resin";
+			tree.defName = "Pine";
+			tree.capabilities.harvestable->yieldDefName = "Resin";
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(item));
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
+			const EntityID box = stoneStore({0.0F, 4.0F}, 0);
+			auto&		   rules = *world->getComponent<StorageConfiguration>(box);
+			const auto	   raw = assets::ItemCategory::RawMaterial;
+			rules.takeCategory(raw);
+			rules.setRule(StorageRule{.defName = "*", .category = raw, .minAmount = 1});
+			for (const float across : {0.0F, 4.0F, 8.0F}) {
+				remember(ada, {70.0F, across}, "Tree", assets::CapabilityType::Harvestable);
+				remember(ada, {74.0F, across}, "Pine", assets::CapabilityType::Harvestable);
+			}
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "harvest"); }, 20000));
+			EXPECT_FALSE(hasOn(ada, gloves));
+		}
+
 		// Back at the container with the first load, she is 60 m from the trees still to cut and is sent for a pile among them.
 		TEST_F(ChoosingClothesTest, HaulingAPileFromAmongTheTreesToAFarContainerIsNoReasonToChangeBack) {
 			world->registerSystem<StorageGoalSystem>();

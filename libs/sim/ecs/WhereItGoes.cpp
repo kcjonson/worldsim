@@ -5,7 +5,6 @@
 #include "Ownership.h"
 #include "StoreOrDrop.h"
 #include "UniqueItems.h"
-#include "WorkServices.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/ClothesChange.h"
@@ -117,7 +116,7 @@ namespace ecs {
 			if (at == nullptr || meters > within || !containerTakes(world, container, item) || nowhereToStand(world, container)) {
 				return true;
 			}
-			const bool isShort = unitsBelowMinimum(world, registry, container, kind) > 0;
+			const bool isShort = storageLevelOf(world, registry, container, kind).shortage() > 0;
 			if (mayPull(world, registry, item, source, container, isShort)) {
 				choices.push_back({
 					.container = container,

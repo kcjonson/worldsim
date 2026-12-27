@@ -30,9 +30,8 @@ namespace ecs {
 	inline constexpr float kStoreWithinReachMeters = 1.5F;
 
 	/// How many more units of `defName` a storage container takes: 0 unless its configuration
-	/// accepts the item; otherwise its physical room (stack headroom + free slots, the Inventory's
-	/// addableCount) clamped to the configured max for the item, against which everybody's units count. The one "what does
-	/// this storage container take" rule, shared by the storage-to-storage pull and storeOrDrop.
+	/// accepts the item; otherwise StorageLevel::room, its physical room held to the maximums of the item and of its
+	/// category, against which everybody's units count. Nothing on its way is counted. What a deposit and storeOrDrop put in.
 	[[nodiscard]] uint32_t storageRoomFor(
 		const StorageConfiguration& config,
 		const Inventory&			inventory,

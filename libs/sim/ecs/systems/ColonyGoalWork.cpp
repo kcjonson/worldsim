@@ -99,8 +99,7 @@ namespace ecs {
 			return GoalItemCount{.onTheWay = onTheWay};
 		}
 		const NeedBasis basis = goal.type == GoalType::Harvest ? harvestBasis(*root) : NeedBasis::Stock;
-		const uint32_t	need = registry.remainingNeed(world, root->id, item, basis);
-		return GoalItemCount{.needed = need - std::min(need, onTheWay), .onTheWay = onTheWay};
+		return GoalItemCount{.needed = registry.needLeft(world, claims, root->id, item, basis, ClaimExclusion{}), .onTheWay = onTheWay};
 	}
 
 } // namespace ecs

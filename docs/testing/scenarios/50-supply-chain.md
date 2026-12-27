@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. Step 23 (WOR-1854) is unverified.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -42,3 +42,7 @@ Thirsty with no water known, in a fresh launch at `speed=1`: `/api/dev/colonist?
 A refill before more stones, in a fresh launch with Bob alone at -20,-25: a `def=StorageBox` at -20,-28 and another at -5,-28, `/api/dev/give?material=Wood&where=storage` for 10 in the first and 60 in the second, and `/api/dev/spawn?def=SmallStone&at=-26,-24&n=8&scatter=3`.
 
 22. Run. As soon as Bob has his first stones (`inventory` in `/api/state?what=colonists`), `/api/dev/storage?at=-20,-28&item=Wood&min=14`: he picks up no more, but for one he may be reaching for already, puts the stones he has in a box, fetches Wood from the far box to the near one, and then goes back for the other stones.
+
+One total between two gatherers, in a fresh launch, paused, with nobody holding an axe: Bob at -20,-25, Ann at -28,-25, a `def=StorageBox` at -20,-28, and `/api/dev/spawn?def=Flora_WoodyBush&at=-26,-30&n=5&scatter=3`. The box: `item=SmallStone&takes=0`, `item=PlantFiber&takes=0`, then `item=*&category=RawMaterial&min=10`.
+
+23. Run. Both pick the bushes and carry in, and neither starts another cut once 10 raw materials are in the box or on their way to it, counting what a cut under way will give. A bush gives one stick a cut, so the storage container ends at exactly 10.

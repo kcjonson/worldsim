@@ -8,7 +8,8 @@
 // item), (Slot, target), (InFlight, root, item), and for inbound (destination, item) to a group whose
 // chain holds that item's entries, with the destination's groups chained off (destination) so the
 // slot query walks one group per item. A second chain links each instance's entries, so a rewrite
-// within an update retires exactly that instance's entries. Every query is one probe plus a walk of
+// within an update retires exactly that instance's entries, and a third every item taken from one
+// source or in flight toward one root, which the total of a category is read from. Every query is one probe plus a walk of
 // the entries under one key. Table slots carry a generation, so a rebuild empties the table without
 // touching it; entries, groups, and table keep their storage across rebuilds.
 
@@ -122,6 +123,23 @@ namespace ecs {
 			return share;
 		}
 
+		/// The same over every item `counts(itemDefNameId)` admits, whoever takes it.
+		template <typename Counts>
+		[[nodiscard]] SourceShare sourceClaimedOf(ClaimTarget source, ClaimExclusion exclude, Counts&& counts) const {
+			uint64_t	total = 0;
+			SourceShare share;
+			forEachItemOf(keyOf(KeyTag::SourceOfAny, source, 0), exclude, [&](const Entry& entry) {
+				if (counts(entry.claim.itemDefNameId())) {
+					total += entry.claim.quantity();
+					if (!share.holder || outranks(entry.holder, *share.holder)) {
+						share.holder = entry.holder;
+					}
+				}
+			});
+			share.quantity = total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
+			return share;
+		}
+
 		/// Units of `item` other tasks will deposit at `destination`.
 		[[nodiscard]] uint32_t inboundItems(EntityID destination, uint32_t itemDefNameId, ClaimExclusion exclude) const;
 
@@ -132,6 +150,24 @@ namespace ecs {
 
 		/// Units of `item` other tasks are bringing toward `rootGoalId`.
 		[[nodiscard]] uint32_t inFlight(uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude) const;
+
+		/// The same over every item `counts(itemDefNameId)` admits.
+		template <typename Counts>
+		[[nodiscard]] uint32_t inFlightOf(uint64_t rootGoalId, ClaimExclusion exclude, Counts&& counts) const {
+			uint64_t total = 0;
+			forEachItemOf(keyOf(KeyTag::InFlightOfAny, ClaimTarget::goal(rootGoalId), 0), exclude, [&](const Entry& entry) {
+				total += counts(entry.claim.itemDefNameId()) ? entry.claim.quantity() : 0U;
+			});
+			return total > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(total);
+		}
+
+		/// Calls `visit(itemDefNameId)` for each claim on goods in flight to the goal, so an item several bring comes up again.
+		template <typename Visit>
+		void forEachItemInFlight(uint64_t rootGoalId, ClaimExclusion exclude, Visit&& visit) const {
+			forEachItemOf(keyOf(KeyTag::InFlightOfAny, ClaimTarget::goal(rootGoalId), 0), exclude, [&](const Entry& entry) {
+				visit(entry.claim.itemDefNameId());
+			});
+		}
 
 		/// The highest-ranked other holder of a Use target, if any.
 		[[nodiscard]] std::optional<ClaimHolder> useHolder(ClaimTarget target, ClaimExclusion exclude) const;
@@ -189,13 +225,14 @@ namespace ecs {
 	  private:
 		static constexpr uint32_t kNone = 0xFFFFFFFF;
 
-		enum class KeyTag : uint8_t { Use, Source, Slot, InboundItem, InboundDestination, InFlight, Instance };
+		enum class KeyTag : uint8_t { Use, Source, SourceOfAny, Slot, InboundItem, InboundDestination, InFlight, InFlightOfAny, Instance };
 
 		struct Entry {
 			Claim		claim;
 			ClaimHolder holder;
 			uint32_t	next = kNone;
 			uint32_t	nextOfInstance = kNone;
+			uint32_t	nextOfAny = kNone; // under SourceOfAny or InFlightOfAny
 			bool		retired = false;
 		};
 
@@ -238,6 +275,15 @@ namespace ecs {
 		template <typename Fn>
 		void forEachUnder(const Key& key, ClaimExclusion exclude, Fn&& fn) const {
 			for (uint32_t index = find(key); index != kNone; index = entries[index].next) {
+				if (!entries[index].retired && !exclude.excludes(entries[index].holder.instanceId)) {
+					fn(entries[index]);
+				}
+			}
+		}
+
+		template <typename Fn>
+		void forEachItemOf(const Key& key, ClaimExclusion exclude, Fn&& fn) const {
+			for (uint32_t index = find(key); index != kNone; index = entries[index].nextOfAny) {
 				if (!entries[index].retired && !exclude.excludes(entries[index].holder.instanceId)) {
 					fn(entries[index]);
 				}

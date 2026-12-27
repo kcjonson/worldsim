@@ -10,6 +10,7 @@
 #include "../EntityPosition.h"
 #include "../GoalWorkRow.h"
 #include "../Ownership.h"
+#include "../StorageLevels.h"
 #include "../UniqueItems.h"
 #include "../Wearing.h"
 #include "../World.h"
@@ -314,6 +315,13 @@ namespace ecs {
 			}
 			if (*type == GoalType::Harvest) {
 				// What is still to be cut for each goal, wherever its goods go, from what they know of near by that gives it.
+				// What a storage container lacks of a category's minimum is one amount, whichever of its items are cut for it.
+				struct CategoryLeft {
+					uint64_t			 root = 0;
+					assets::ItemCategory category = assets::ItemCategory::None;
+					uint32_t			 units = 0;
+				};
+				std::vector<CategoryLeft> categoriesLeft;
 				for (const uint64_t goalId : nearGoals) {
 					const GoalTask* goal = goals.getGoal(goalId);
 					if (goal == nullptr || goal->type != *type || goal->status == GoalStatus::NowhereToStand) {
@@ -321,9 +329,26 @@ namespace ecs {
 					}
 					const GoalTask& root = *goals.getGoal(goals.rootOf(goalId));
 					for (const uint32_t item : goal->acceptedDefNameIds) {
-						const uint32_t need = goals.remainingNeed(*world, root.id, item, NeedBasis::Harvest);
-						const uint32_t coming = m_claims.inFlight(root.id, item, self);
-						uint32_t	   left = need > coming ? need - coming : 0U;
+						uint32_t	  left = goals.needLeft(*world, m_claims, root.id, item, NeedBasis::Harvest, self);
+						CategoryLeft* ofCategory = nullptr;
+						if (left > 0 && root.owner == GoalOwner::StorageGoalSystem) {
+							const StorageLevel level = storageLevelOf(*world, m_registry, root.destinationEntity, item);
+							if (level.categoryMinimum > 0) {
+								const Moving arriving = arrivingAt(m_claims, m_registry, level, root.id, item, self);
+								auto		 known = std::ranges::find_if(categoriesLeft, [&](const CategoryLeft& each) {
+									return each.root == root.id && each.category == level.category;
+								});
+								if (known == categoriesLeft.end()) {
+									categoriesLeft.push_back(
+										{.root = root.id, .category = level.category, .units = level.categoryShort(arriving)}
+									);
+									known = std::prev(categoriesLeft.end());
+								}
+								ofCategory = &*known;
+								left = std::min(left, std::max(level.ownShortage(arriving), ofCategory->units));
+							}
+						}
+						const uint32_t before = left;
 						for (const uint32_t source : decision.memory.definitionsWith(assets::CapabilityType::Harvestable)) {
 							const assets::AssetDefinition* definition = m_registry.getDefinitionById(source);
 							const auto&					   gives = definition->capabilities.harvestable;
@@ -344,6 +369,9 @@ namespace ecs {
 									left -= std::min(left, each);
 								}
 							}
+						}
+						if (ofCategory != nullptr) {
+							ofCategory->units -= std::min(ofCategory->units, before - left);
 						}
 					}
 				}

@@ -147,7 +147,9 @@ namespace world_sim {
 		void fillCallingFor(sitka::Component& list, const std::vector<StorageSlot::Wanted>& items) {
 			list.reconcileChildren(
 				items,
-				[](const StorageSlot::Wanted& item) { return item.defName; },
+				[](const StorageSlot::Wanted& item) {
+					return item.defName.empty() ? std::string("category_") + assets::itemCategoryName(item.category) : item.defName;
+				},
 				[&list](const StorageSlot::Wanted& item) -> sitka::Ref<sitka::Component> {
 					return list.addChild<CountRow>({.label = item.label, .count = countOf(item), .onTheWay = onTheWayOf(item)});
 				},

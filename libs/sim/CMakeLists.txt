@@ -74,6 +74,7 @@ add_library(sim
     ecs/SetDown.cpp
     ecs/SimulationChecksum.cpp
     ecs/StorageChanges.cpp
+    ecs/StorageLevels.cpp
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp

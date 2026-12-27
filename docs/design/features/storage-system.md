@@ -40,7 +40,7 @@ A bench's own container set to Low and fed from a higher store is therefore refi
 - "No known source": short of the minimum, and nobody knows of any it can come from.
 - "No room for more": short of the minimum, and the container is full, so nobody brings or cuts any. It comes before the ones above, in the warning colour, and raises no toast. A container that holds the rule's maximum, or is in its crate, takes no more either, with no warning.
 
-"Needs an Axe" and "No known source" also raise a toast when the open dialog first shows them, and again each time the dialog is reopened or the rule comes back to that state.
+"Needs an Axe" and "No known source" also raise a toast when the open dialog first shows them, and again each time the dialog is reopened or the rule comes back to that state. An item and its category short together raise one toast, the item's, since what fills the item fills the category too. A category that needs a tool raises one toast, though what is learned of meanwhile changes which tool is named.
 
 ## Priority Levels
 

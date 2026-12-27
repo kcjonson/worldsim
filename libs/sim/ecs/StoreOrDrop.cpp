@@ -5,6 +5,7 @@
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StorageChanges.h"
+#include "StorageLevels.h"
 #include "UniqueItems.h"
 #include "WhereItGoes.h"
 #include "World.h"
@@ -35,17 +36,7 @@ namespace ecs {
 		const std::string&			defName,
 		assets::ItemCategory		category
 	) {
-		if (!config.acceptsItem(defName, category)) {
-			return 0;
-		}
-		const uint32_t physical = inventory.addableCount(defName);
-		const uint32_t maxAmount = config.getMaxAmountFor(defName, category);
-		if (maxAmount == 0) {
-			return physical;
-		}
-		const uint32_t held = inventory.getQuantity(defName);
-		const uint32_t underMax = maxAmount > held ? maxAmount - held : 0U;
-		return std::min(physical, underMax);
+		return storageLevel(config, inventory, defName, category, CategoryTotals(config, inventory, assets::AssetRegistry::Get())).room();
 	}
 
 	uint32_t storeOrDrop(

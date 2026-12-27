@@ -1295,10 +1295,9 @@ namespace ecs {
 		}
 		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
+		const bool					  keepsMinimum = leavesMinimum(*world, rootTakenFor(actor.task));
 		const auto					  unitsLeft = [&](const ItemsClaimed& claimed) {
-			   return takeableUnits(
-				   *world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(*world, rootTakenFor(actor.task)), claimed
-			   );
+			   return takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, keepsMinimum, claimed);
 		};
 		const std::optional<uint32_t> live = unitsLeft(claimedItems());
 		// So it is when every unit there is claimed by its id.
@@ -1311,7 +1310,19 @@ namespace ecs {
 			return true;
 		}
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, target.item, reading.self, taker);
-		return live.has_value() && share.holder.has_value() && *live <= share.quantity;
+		if (live.has_value() && share.holder.has_value() && *live <= share.quantity) {
+			return true;
+		}
+		// What the others' takes leave for the minimums is asked as the query that found the source asked it.
+		if (!keepsMinimum || !live.has_value() || *live <= share.quantity || target.kind() != ChainTarget::Kind::StorageContainer ||
+			target.uniqueItem != kInvalidEntity || ownerOf(*world, target.entity()) != kInvalidEntity) {
+			return false;
+		}
+		const uint32_t free = *live - share.quantity;
+		return heldBackByOthers(
+				   *world, assets::AssetRegistry::Get(), ai->claimIndex(), target.entity(), target.item, free, share.quantity, reading.self
+			   )
+				   .units == free;
 	}
 
 	uint32_t ActionSystem::containerUnitsFor(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, uint32_t item) {
@@ -1859,12 +1870,8 @@ namespace ecs {
 		}
 		static const ClaimIndex kNoClaims;
 		const auto				wants = [&](NeedBasis basis) {
-			 return rootAvailable(
-				 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, basis),
-				 decisions != nullptr ? decisions->claimIndex() : kNoClaims,
-				 goal.rootGoalId,
-				 lifted.item,
-				 ClaimExclusion::of(task)
+			 return goals.needLeft(
+				 *world, decisions != nullptr ? decisions->claimIndex() : kNoClaims, goal.rootGoalId, lifted.item, basis, ClaimExclusion::of(task)
 			 );
 		};
 		const uint32_t	   need = wants(harvestBasis(*root));

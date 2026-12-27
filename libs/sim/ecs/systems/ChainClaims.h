@@ -26,12 +26,6 @@ namespace ecs {
 	struct Inventory;
 	struct Memory;
 
-	/// What a root still needs of an item that no other task is bringing: `need`, its remaining need,
-	/// less the in-flight claims of every task `exclude` leaves out (task-claims.md, Availability). The
-	/// AI passes the need its update cached; the deposit leg reads it from the world.
-	[[nodiscard]] uint32_t
-	rootAvailable(uint32_t need, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude);
-
 	/// The basis work toward `root` counts against: cutting to stock a storage container counts toward its minimum,
 	/// everything else toward its stock target.
 	[[nodiscard]] NeedBasis harvestBasis(const GoalTask& root);
@@ -41,6 +35,24 @@ namespace ecs {
 
 	/// The goods a colonist's task, current or suspended, carries toward `rootGoalId`.
 	[[nodiscard]] uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
+
+	/// The same over every item `counts(itemDefNameId)` admits.
+	template <typename Counts>
+	[[nodiscard]] uint32_t claimedCargoOf(const Task& task, uint64_t rootGoalId, Counts&& counts) {
+		uint32_t   cargo = 0;
+		const auto add = [&](const auto& claims) {
+			for (const Claim& claim : claims) {
+				if (claim.kind() == ClaimKind::InFlight && claim.target().goalId() == rootGoalId && counts(claim.itemDefNameId())) {
+					cargo += cargoOnClaims(claims, rootGoalId, claim.itemDefNameId());
+				}
+			}
+		};
+		add(task.claims);
+		if (task.suspended) {
+			add(task.suspended->claims);
+		}
+		return cargo;
+	}
 
 	/// What `task` has promised `rootGoalId` and has yet to fetch: its InFlight beyond the goods it already carries there.
 	[[nodiscard]] uint32_t promisedBeyondCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);

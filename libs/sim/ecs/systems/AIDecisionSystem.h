@@ -1641,11 +1641,12 @@ private:
 	[[nodiscard]] uint64_t carryInRoot(const EvaluatedOption& option) const;
 
 	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as the
-	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take for
-	/// one root and item, the one whose trip costs him least a unit, less what a player's mark and the player's priority for
-	/// the work are worth over the largest of those trips (queries::weighedCostPerUnit), goes before the others. While he
-	/// gathers it tops his trip up, unless coming back for more once his goods are in would take him less, or a storage
-	/// container he could fill is short of its minimum and his trip fills none (endTripsForRefill); then he walks in.
+	/// colonist's task stands toward its root and item. Of the cut, the loose pile, and the stored goods he could take
+	/// for one root and item, or for any of what a category short of its minimum would take, the one whose trip costs
+	/// him least a unit, less what a player's mark and the player's priority for the work are worth over the largest of
+	/// those trips (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless
+	/// coming back for more once his goods are in would take him less, or a storage container he could fill is short of
+	/// its minimum and his trip fills none (endTripsForRefill); then he walks in.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// The carry-in of goods he gathers toward no minimum comes before every source while a refill waits for him
