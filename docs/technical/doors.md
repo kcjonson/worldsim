@@ -68,7 +68,7 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 **Many at once are spread.** When only doors have made more than 16 observers due, the rest are spread over the frames before the next pass, nearest to the door first, 16 a frame or as many as it takes to be done by then. Any other reason to rebuild is served at once, as now.
 
-**The sweep of a walk.** Player visibility fills in what was seen between two looks by building sight at points along the walk, some ticks after the look (`SeenArea::queueSweep`). By then the door they walked through may have closed, and a point in the doorway would be inside the leaf. So a sweep carries the ids of the doors that were open at its look, and builds with those leaves left out. A door that was open for only part of the walk counts as open for all of it, which can add ground a few ticks early and never takes any away.
+**The sweep of a walk.** Player visibility fills in what was seen between two looks by building sight at points along the walk, some ticks after the look (`SeenArea::queueSweep`). By then the door they walked through may have closed, and a point in the doorway would be inside the leaf. So a sweep carries the ids of the doors he saw open at his looks, and builds with those leaves left out. A door that was open for only part of the walk counts as open for all of it, which can add ground a few ticks early and never takes any away.
 
 `SeenGround` only grows, so a closing door costs it nothing.
 
