@@ -27,9 +27,9 @@
 //
 // Which legs are worth a search is worked out as it goes, by a search over the gates that takes a straight line for a leg
 // until it has tried it. That search is let off with a way at most JoinedArgs::within times as long as the best through any
-// gates there are. It looks first at the gates near the way over sparse ground, then at all that a shorter way could go through, and says
-// there is no way only when it has every gate there is. Then each bend at a gate is pulled in. "Gates" are the places to turn
-// round solids too.
+// gates there are. It looks first at the gates near the way over sparse ground, then at all that a shorter way could go
+// through, and says there is no way only when it has every gate there is. Then each bend at a gate is pulled in. "Gates" are
+// the places to turn round solids too.
 
 namespace prototype {
 

@@ -16,6 +16,7 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     Country.cpp
     CountryMap.cpp
     FakeMesh.cpp
+    HandoverCases.cpp
     InPlaceMesh.cpp
     JoinedRoutes.cpp
     JoinedSearch.cpp

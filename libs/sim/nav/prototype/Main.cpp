@@ -1,7 +1,7 @@
 // Plays the recorded play on each variant and measures it, or checks that its answers are right.
 //
 //   mesh-prototype [--list] [--filter text,text] [--cases file] [--smoke] [--part 1/4] [--variants detailed,sparse]
-//                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--by-frame] [--grounds 3]
+//                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--handover-check] [--by-frame] [--grounds 3]
 //                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 1,4] [--search-turn 1,4] [--paced] [--simulation-ms 2] [--details]
 //                  [--note text] [--country folder] [--out folder] [--name run] [--limit-minutes 20]
 //
@@ -10,6 +10,7 @@
 // they begin at the game's own. --span and --search-turn take a list each, and every case is played with each pair of the two.
 
 #include "Checks.h"
+#include "HandoverCases.h"
 #include "Pens.h"
 #include "Runner.h"
 #include "Walls.h"
@@ -58,7 +59,7 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--handover-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
 			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
 		};
@@ -217,6 +218,9 @@ namespace {
 
 	int run(int count, char** arguments) {
 		const Options				options = read(count, arguments);
+		if (options.has("--handover-check")) {
+			return print(checkHandover()) ? 0 : 1;
+		}
 		const std::filesystem::path home = test_support::repoRoot() / "build" / "mesh-prototype";
 		const std::filesystem::path countries = options.get("--country", home.string());
 		const std::filesystem::path out = options.get("--out", home.string());
