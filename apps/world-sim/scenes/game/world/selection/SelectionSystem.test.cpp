@@ -53,6 +53,7 @@
 #include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <fields/FieldTestSupport.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 namespace {
@@ -144,7 +145,7 @@ namespace {
 
 		world_sim::testing::SeenWorld				seen;
 		construction::ConstructionWorld				construction;
-		fields::FieldStore							fieldStore{fields::FieldConfig{}};
+		fields::FieldStore							fieldStore{fields::test::kRules};
 		worldview::DrawnMovers						movers;
 		std::unique_ptr<assets::PlacementExecutor>	placement;
 		std::unique_ptr<world_sim::SelectionSystem> selection;

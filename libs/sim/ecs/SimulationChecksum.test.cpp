@@ -36,6 +36,7 @@
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -98,8 +99,7 @@ namespace ecs {
 			World world;
 			build(world, {0, 1, 2});
 			construction::ConstructionWorld construction;
-			const fields::FieldConfig		rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-			fields::FieldStore				store(rules);
+			fields::FieldStore				store(fields::test::kRules);
 			EntityID						mover = kInvalidEntity;
 			world.visitEach<Task>([&mover](EntityID entity, const Task& /*task*/) {
 				mover = entity;

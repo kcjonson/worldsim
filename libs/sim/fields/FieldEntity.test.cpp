@@ -1,6 +1,7 @@
 #include "FieldEntity.h"
 
 #include "FieldGround.h"
+#include "FieldTestSupport.h"
 
 #include <construction/BuildableGround.h>
 #include <construction/ConstructionPoints.test.h>
@@ -30,8 +31,6 @@ namespace fields {
 			return {{west, north}, {west + side, north}, {west + side, north + side}, {west, north + side}};
 		}
 
-		constexpr FieldConfig kRules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-
 		class FieldEntityTest : public ::testing::Test {
 		  protected:
 			void SetUp() override { world->chunkHolds().attach(&ground.keeper()); }
@@ -49,7 +48,7 @@ namespace fields {
 			// Declared after the ground, so it gives its holds back first.
 			std::unique_ptr<ecs::World>		world = std::make_unique<ecs::World>();
 			construction::ConstructionWorld floors;
-			FieldStore						store{kRules};
+			FieldStore						store{test::kRules};
 			construction::DrawnAreas		areas{floors, store};
 			const world::Frame				frame = world::Frame::at(construction::test::buildableAt(world::test::testPlace()));
 		};

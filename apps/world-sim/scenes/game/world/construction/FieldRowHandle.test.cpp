@@ -4,6 +4,7 @@
 
 #include <construction/ConstructionPoints.test.h>
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 #include <polygon/Polygon.h>
 
 #include <gtest/gtest.h>
@@ -38,7 +39,7 @@ namespace world_sim {
 				.viewportHeight = kViewportHeight,
 				.pixelsPerMeter = testing::kPixelsPerMeter
 			};
-			fields::FieldStore store{fields::FieldConfig{}};
+			fields::FieldStore store{fields::test::kRules};
 			FieldRowHandle	   handle{store};
 			fields::FieldId	   field = fields::kInvalidField;
 		};

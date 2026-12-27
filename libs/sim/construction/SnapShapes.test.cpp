@@ -6,6 +6,7 @@
 #include "SnapTestFixtures.h"
 
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -48,9 +49,8 @@ TEST(SnapShapes, ATieGoesToTheLaterFoundation) {
 
 // Whatever is drawn catches a field's edge as it does a foundation's, in the field's own frame and out of it.
 TEST(SnapShapes, FieldsComeAfterFoundations) {
-	const fields::FieldConfig rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
 	ConstructionWorld		  world;
-	fields::FieldStore		  store(rules);
+	fields::FieldStore		  store(fields::test::kRules);
 	const DrawnAreas		  areas(world, store);
 	const geometry::Ring	  drawn{{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
 	ASSERT_TRUE(world.commitFoundation(landingFrame(), drawn, "Wood").ok());
@@ -73,9 +73,8 @@ TEST(SnapShapes, FieldsComeAfterFoundations) {
 
 // The shapes in reach of the pointer snap a first point as every shape does, guides and common lengths included.
 TEST(SnapShapes, AFirstPointSnapsTheSameToTheShapesInReach) {
-	const fields::FieldConfig rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
 	ConstructionWorld		  world;
-	fields::FieldStore		  store(rules);
+	fields::FieldStore		  store(fields::test::kRules);
 	const DrawnAreas		  areas(world, store);
 	ASSERT_TRUE(world.commitFoundation(landingFrame(), rectangle(0.0, 0.0, 0.0, 5.0, 5.0), "Wood").ok());
 	ASSERT_TRUE(world.commitFoundation(landingFrame(), rectangle(150.0, 0.0, 0.0, 5.0, 5.0), "Wood").ok());

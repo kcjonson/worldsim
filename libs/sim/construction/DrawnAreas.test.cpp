@@ -4,6 +4,7 @@
 #include "ConstructionWorld.h"
 
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -22,12 +23,10 @@ namespace construction {
 			return {{west, north}, {west + side, north}, {west + side, north + side}, {west, north + side}};
 		}
 
-		constexpr fields::FieldConfig kRules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-
 		struct DrawnAreasTest : ::testing::TestWithParam<world::test::TestPlace> {
 			const world::Frame frame = world::Frame::at(world::test::pointAt(GetParam()));
 			ConstructionWorld  floors;
-			fields::FieldStore store{kRules};
+			fields::FieldStore store{fields::test::kRules};
 			DrawnAreas		   areas{floors, store};
 		};
 

@@ -23,6 +23,7 @@
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 
 #include <test-support/RepoRoot.h>
 
@@ -65,7 +66,7 @@ namespace world_sim {
 			ecs::World											entities;
 			assets::PlacementExecutor							placement{assets::AssetRegistry::Get()};
 			construction::ConstructionWorld						construction;
-			fields::FieldStore									fieldStore{fields::FieldConfig{}};
+			fields::FieldStore									fieldStore{fields::test::kRules};
 			std::vector<ecs::RoomDetectionSystem::RoomRecord> rooms;
 		};
 

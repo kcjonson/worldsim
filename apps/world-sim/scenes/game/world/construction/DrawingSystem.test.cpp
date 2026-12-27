@@ -63,6 +63,7 @@
 #include <cmath>
 #include <cstdint>
 #include <ecs/TestPlanetClock.test.h>
+#include <fields/FieldTestSupport.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -1442,8 +1443,7 @@ TEST_F(DrawingFordTest, APointOnSeenGroundNobodyHasBeenNearSaysSo) {
 
 // A foundation is closed on no field, nor is one that stands added to over one, by the tool or by the dev verb.
 TEST_F(DrawingFordTest, AFoundationOverAFieldIsRefusedByItsName) {
-	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-	fields::FieldStore			   store(rules);
+	fields::FieldStore			   store(fields::test::kRules);
 	const construction::DrawnAreas areas(drawing->world(), store);
 	drawing->foundations().setDrawnAreas(&areas);
 	const std::uint64_t before = drawing->foundations().version();
@@ -1476,8 +1476,7 @@ TEST_F(DrawingFordTest, AFoundationOverAFieldIsRefusedByItsName) {
 
 // A foundation's corner lands on a field's edge, and a wall's doesn't: a field holds no wall.
 TEST_F(DrawingFordTest, FoundationsSnapToFieldsAndWallsDoNot) {
-	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-	fields::FieldStore			   store(rules);
+	fields::FieldStore			   store(fields::test::kRules);
 	const construction::DrawnAreas areas(drawing->world(), store);
 	drawing->foundations().setDrawnAreas(&areas);
 	const auto	corner = [](float x, float y) { return geometry::quantize({x, y}); };
@@ -1504,8 +1503,7 @@ TEST_F(DrawingFordTest, FoundationsSnapToFieldsAndWallsDoNot) {
 
 // No field over water, its corners on dry ground or not, and in a field's own words.
 TEST_F(DrawingFordTest, AFieldAcrossTheCreekIsRefused) {
-	const fields::FieldConfig	   rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-	fields::FieldStore			   store(rules);
+	fields::FieldStore			   store(fields::test::kRules);
 	const construction::DrawnAreas areas(drawing->world(), store);
 	drawing->setFields(store, areas);
 	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Freeform);

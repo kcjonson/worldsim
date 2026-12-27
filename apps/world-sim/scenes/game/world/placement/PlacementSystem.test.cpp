@@ -76,6 +76,7 @@
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <fields/FieldTestSupport.h>
 
 namespace {
 
@@ -700,8 +701,7 @@ TEST_F(PlacementFordTest, AGhostOnAFieldIsRefusedByItsName) {
 	loadTestPartsBox();
 	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
 	const construction::ConstructionWorld floors;
-	const fields::FieldConfig			  rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-	fields::FieldStore					  store(rules);
+	fields::FieldStore					  store(fields::test::kRules);
 	const construction::DrawnAreas		  areas(floors, store);
 	placement->setDrawnAreas(&areas);
 	const glm::vec2		corner{6.0F, kCreekY + 2.0F};

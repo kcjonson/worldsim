@@ -68,8 +68,8 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
-#include <fields/FieldConfig.h>
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 #include <nlohmann/json.hpp>
 #include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
@@ -427,7 +427,7 @@ namespace world_sim::testing {
 			Entities						 spawned;
 			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;
-			fields::FieldStore				 fieldStore{fields::FieldConfig{}};
+			fields::FieldStore				 fieldStore{fields::test::kRules};
 			std::optional<construction::DrawnAreas> areas;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;

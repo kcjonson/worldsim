@@ -10,6 +10,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 #include <ecs/LandingPoints.test.h>
+#include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -176,8 +177,7 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 }
 
 TEST_F(ConstructionStateJsonTest, AFieldSaysItsNameItsRowsAndItsCorners) {
-	const fields::FieldConfig rules{.outline = {.maxPoints = 100, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}};
-	fields::FieldStore		  store(rules);
+	fields::FieldStore		  store(fields::test::kRules);
 	EXPECT_EQ(world_sim::fieldsJson(store), "[]");
 	ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}, 30'500).refusal, "");
 	ASSERT_EQ(store.rename(1, "The \"big\" one"), "");

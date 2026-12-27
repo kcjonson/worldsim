@@ -17,6 +17,7 @@
 #include <ecs/components/Transform.h>
 #include <fields/FieldGround.h>
 #include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -91,7 +92,7 @@ TEST_F(GroundRefusalTest, AFieldOverTheCreekIsRefusedForItAndOneFarOffForWantOfA
 	placement.spawnEntity(kStorageContainer, ecs::test::pointFromLanding({10.0F, kCreekY - 4.0F}), 0);
 	world.update(0.016F);
 	const construction::ConstructionWorld floors;
-	const fields::FieldStore			  store(fields::FieldConfig{});
+	const fields::FieldStore			  store(fields::test::kRules);
 	const construction::DrawnAreas		  areas(floors, store);
 	const auto							  refusalAt = [&](glm::vec2 corner) {
 		 const geometry::Ring ring{
