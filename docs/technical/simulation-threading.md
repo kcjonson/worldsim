@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation; the picture shows the newest update until there are ticks. The rest is not built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. The rest is not built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 

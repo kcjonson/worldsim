@@ -1050,7 +1050,7 @@ The mesh build also returns the figure's **outline hulls** when asked (`FigureMe
 
 ### 5.12 Markers above the head
 
-`episodeMarkers` takes the marker's foot from the figure as drawn (`FigureDrawing::placed`): the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies. The crown is the highest point of the head on the screen, so over a sleeper it is the far edge of his head, not its middle.
+`episodeMarkers` takes the marker's foot from the figure as drawn (`FigureDrawing::placed`): the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies. A colonist drawn as a cutout sprite has it over the sprite's top, where `DrawnMovers` has him. The crown is the highest point of the head on the screen, so over a sleeper it is the far edge of his head, not its middle.
 
 ### 5.13 Level of detail
 
