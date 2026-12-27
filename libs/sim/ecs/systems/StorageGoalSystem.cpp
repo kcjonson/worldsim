@@ -121,7 +121,8 @@ namespace ecs {
 			}
 			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own.
 			for (const uint32_t item : toMoveOut) {
-				if (std::ranges::find(acceptedCategories, assetRegistry.getDefinitionById(item)->category) != acceptedCategories.end() &&
+				const assets::AssetDefinition* definition = assetRegistry.getDefinitionById(item);
+				if (config.acceptsItem(definition->defName, definition->category) &&
 					std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
 					acceptedDefNameIds.push_back(item);
 				}
@@ -177,20 +178,15 @@ namespace ecs {
 		// One Harvest child per specific-item rule whose minimum the storage container lacks, while a colonist knows
 		// a harvestable that yields the item. The child only marks that cutting is open for the item;
 		// how much more to cut is the umbrella's remaining need toward the minimum, net of in-flight.
-		// Category wildcard rules never drive harvest.
+		// The need to cut is 0 for an item the container doesn't seek (StorageConfiguration::seeksItem).
 		const auto stocksItem = [&](uint32_t itemDefNameId) {
-			for (const auto& rule : config.rules) {
-				if (!rule.isWildcard() && rule.minAmount > 0 && assetRegistry.getDefNameId(rule.defName) == itemDefNameId) {
-					if (registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) == 0) {
-						return false;
-					}
-					if (!harvestThisPoll.has_value()) {
-						harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
-					}
-					return harvestThisPoll->knows(itemDefNameId);
-				}
+			if (registry.remainingNeed(*world, umbrellaId, itemDefNameId, NeedBasis::Harvest) == 0) {
+				return false;
 			}
-			return false;
+			if (!harvestThisPoll.has_value()) {
+				harvestThisPoll = collectColonyHarvest(*world, assetRegistry);
+			}
+			return harvestThisPoll->knows(itemDefNameId);
 		};
 
 		std::vector<uint32_t> stocked;

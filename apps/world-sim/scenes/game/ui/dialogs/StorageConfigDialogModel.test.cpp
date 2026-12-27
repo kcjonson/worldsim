@@ -140,10 +140,17 @@ namespace world_sim {
 
 			StorageConfigDialogModel::UpdateType refresh() { return model.refresh(world, assets::AssetRegistry::Get()); }
 
-			/// The source line of the selected item's one rule; empty when it has none.
-			[[nodiscard]] std::string sourceLine() const {
+			/// The rule naming the selected item; null when only its category's takes it.
+			[[nodiscard]] const DisplayRule* ownRule() const {
 				const std::vector<DisplayRule>& rules = model.rulesForSelectedItem();
-				return rules.size() == 1U && rules.front().hasSourceLine ? sourceLineText(rules.front().source) : std::string{};
+				const auto						found = std::ranges::find(rules, false, &DisplayRule::isWildcard);
+				return found != rules.end() ? &*found : nullptr;
+			}
+
+			/// The source line of the selected item's own rule; empty when it has none.
+			[[nodiscard]] std::string sourceLine() const {
+				const DisplayRule* rule = ownRule();
+				return rule != nullptr && rule->hasSourceLine ? sourceLineText(rule->source) : std::string{};
 			}
 
 			ecs::World				 world;
@@ -159,8 +166,11 @@ namespace world_sim {
 			ASSERT_TRUE(model.addRule(world));
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High) << "a rule naming the item";
 
+			model.removeRule(world, 1);
+			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "the item's rule removed, its category's governs it again";
+
 			model.removeRule(world, 0);
-			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Low) << "a rule removed";
+			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Low) << "the category's rule removed";
 
 			ASSERT_TRUE(model.addCategoryWildcard(world));
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "a category wildcard";
@@ -182,12 +192,32 @@ namespace world_sim {
 			model.setMaxAmount(900);
 			ASSERT_TRUE(model.addRule(world));
 
-			ASSERT_EQ(config.getRuleCount(), 1U);
+			ASSERT_EQ(config.getRuleCount(), 2U) << "its own, and its category's as it was";
+			EXPECT_EQ(config.getPriorityFor(kWood, assets::ItemCategory::RawMaterial), ecs::StoragePriority::Medium);
 			EXPECT_EQ(config.getMinAmountFor(kStone, assets::ItemCategory::RawMaterial), 800U) << "the second minimum, not the sum";
 			EXPECT_EQ(config.getMaxAmountFor(kStone, assets::ItemCategory::RawMaterial), 900U);
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::High);
 			(void)model.refresh(world, assets::AssetRegistry::Get());
-			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U);
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 2U);
+		}
+
+		TEST_F(StorageConfigDialogModelTest, ARuledOutItemIsListedWithNoRuleThatTakesIt) {
+			auto& config = *world.getComponent<ecs::StorageConfiguration>(container);
+			(void)refresh();
+			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U) << "its category's";
+			config.refuseItem(kStone, assets::ItemCategory::RawMaterial);
+			EXPECT_EQ(refresh(), StorageConfigDialogModel::UpdateType::Rules);
+			EXPECT_TRUE(model.rulesForSelectedItem().empty());
+			ASSERT_NE(model.selectedItemData(), nullptr);
+			EXPECT_FALSE(model.selectedItemData()->hasRules);
+
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(model.rulesForSelectedItem().size(), 1U) << "taken again";
+
+			config.refuseItem(kStone, assets::ItemCategory::RawMaterial);
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			EXPECT_TRUE(config.acceptsItem(kStone, assets::ItemCategory::RawMaterial)) << "with all of its category";
 		}
 
 		TEST_F(StorageConfigDialogModelTest, AddAllTwiceKeepsOneRuleForTheCategory) {
@@ -234,6 +264,7 @@ namespace world_sim {
 		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.
 		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWaitsForLooseItemsWhateverCanBeCut) {
 			selectWood(/*treeKnown=*/true);
+			model.setPriority(ecs::StoragePriority::High);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "None to haul yet") << "a known tree and no axe";
@@ -354,8 +385,8 @@ namespace world_sim {
 			model.setMaxAmount(3);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
-			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
-			EXPECT_EQ(model.rulesForSelectedItem().front().minAmount, 3U);
+			ASSERT_NE(ownRule(), nullptr);
+			EXPECT_EQ(ownRule()->minAmount, 3U);
 			EXPECT_EQ(sourceLine(), "Needs a tool [no Axe]") << "one short of the maximum";
 
 			ASSERT_EQ(addItem(stored, kWood, 1), 1U);
@@ -445,7 +476,7 @@ namespace world_sim {
 			model.setMinAmount(10);
 			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
-			ASSERT_EQ(model.rulesForSelectedItem().size(), 1U);
+			ASSERT_NE(ownRule(), nullptr);
 			EXPECT_EQ(sourceLine(), "");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 

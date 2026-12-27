@@ -2273,6 +2273,74 @@ namespace ecs::test {
 		EXPECT_EQ(axesStored(), 0U);
 	}
 
+	// The storage container reaches its limit of axes while he carries one to it. With no other work he walks on and sets it
+	// down there; other work of the same rung takes him off the delivery, and he sets it down where he stands.
+	TEST_F(EquipmentTest, AToolCarriedToAContainerAtItsLimitIsSetDownThereOrWhereOtherWorkTakesHimOffIt) {
+		for (const bool otherWork : {false, true}) {
+			for (const bool categoryToo : {false, true}) {
+				SCOPED_TRACE(::testing::Message() << "other work " << otherWork << ", its category taken too " << categoryToo);
+				drops.clear();
+				lifted.clear();
+				ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand));
+				if (categoryToo) {
+					world->getComponent<StorageConfiguration>(container)->rules.push_back(StorageRule{.defName = "*", .category = assets::ItemCategory::Tool});
+				}
+				EntityID box = kInvalidEntity;
+				if (otherWork) {
+					const glm::vec2 boxPos{0.0F, -10.0F};
+					box = world->createEntity();
+					ecs::setPosition(*world, box, kLanding + boxPos);
+					world->addComponent<Inventory>(box, Inventory::createForStorage());
+					StorageConfiguration stones;
+					stones.setRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+					world->addComponent<StorageConfiguration>(box, std::move(stones));
+					GoalTask umbrella;
+					umbrella.type = GoalType::Haul;
+					umbrella.owner = GoalOwner::StorageGoalSystem;
+					umbrella.destinationEntity = box;
+					umbrella.destinationPosition = kLanding + boxPos;
+					umbrella.acceptedDefNameIds = {stoneId};
+					GoalTaskRegistry::Get().createGoal(std::move(umbrella));
+					const EntityID pile = world->createEntity();
+					ecs::setPosition(*world, pile, kLanding + glm::vec2{-5.0F, 0.0F});
+					makeLoosePile(*world, pile, stoneId, kLanding + glm::vec2{-5.0F, 0.0F}, 3);
+					remember(colonist, {-5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+				}
+				const glm::vec2 onTheWay{2.0F, 5.0F};
+				ecs::setPosition(*world, colonist, kLanding + onTheWay);
+				getTask(colonist)->state = TaskState::Moving;
+				decide(colonist);
+				ASSERT_TRUE(running(colonist, "haul_from_pile"));
+				ASSERT_EQ(taskCargo(*getTask(colonist)), 1U) << "the stones took him off a delivery that is still wanted";
+
+				addItem(*world, *world->getComponent<Inventory>(container), "Axe", 1);
+				world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
+				storageChanged(*world);
+				decide(colonist);
+				glm::vec2 setDownAt = onTheWay;
+				if (!otherWork) {
+					EXPECT_EQ(taskCargo(*getTask(colonist)), 1U) << "he did not walk on with it";
+					EXPECT_TRUE(drops.empty());
+					act(colonist, kContainerPos);
+					setDownAt = kContainerPos;
+				}
+				decide(colonist);
+				ASSERT_EQ(drops.size(), 1U);
+				EXPECT_EQ(drops[0].uniqueItem, lifted[0]);
+				EXPECT_NEAR(glm::distance(drops[0].position, setDownAt), 0.0F, 0.1F);
+				EXPECT_EQ(axesStored(), 1U);
+				EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
+				for (const EntityID gone : {container, box}) {
+					if (gone != kInvalidEntity) {
+						GoalTaskRegistry::Get().removeGoalByDestination(gone);
+						world->destroyEntity(gone);
+					}
+				}
+				world->destroyEntity(colonist);
+			}
+		}
+	}
+
 	// A delivery that ends with its axe still on him leaves the axe on the ground, a pile the storage container
 	// can ask for again, and never among his own.
 	TEST_F(EquipmentTest, ACancelledToolDeliveryIsSetDownAndHauledAgain) {
@@ -3467,6 +3535,38 @@ namespace ecs::test {
 			<< "wood " << stored(container, "Wood") << ", flour " << stored(container, "Flour");
 	}
 
+	// Ruled out by name, Wood goes in neither from the ground nor from his hands, though its category is taken and short of a
+	// minimum, and nothing waits on it. The rest of the category is stocked as before.
+	TEST_F(ChainFlowTest, AnItemRuledOutByNameIsLeftOutOfItsCategorysStocking) {
+		const EntityID container = ruledStorageContainer({0.0F, 8.0F}, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}});
+		world->getComponent<StorageConfiguration>(container)->refuseItem("Wood", assets::ItemCategory::RawMaterial);
+		makePile({3.0F, 0.0F}, woodId, 3);
+		makePile({-3.0F, 0.0F}, stoneId, 3);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		addItem(*world->getComponent<Inventory>(colonist), "Wood", 2);
+		remember(colonist, {3.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+		remember(colonist, {-3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		ASSERT_TRUE(runUntil([&] { return GoalTaskRegistry::Get().getGoalByDestination(container) != nullptr; }));
+		std::vector<uint32_t> opened;
+		for (const OpenWork& work : countOpenWork(*world, ecs::testing::shippedEntries()).work) {
+			opened.push_back(work.item);
+		}
+		EXPECT_EQ(opened, std::vector{stoneId});
+		std::vector<uint32_t> waited;
+		for (const auto& [goal, items] : refillWaits(*world, ecs::testing::shippedEntries(), ai->claimIndex())) {
+			for (const RefillWait& wait : items) {
+				waited.push_back(wait.item);
+			}
+		}
+		EXPECT_EQ(waited, std::vector{stoneId});
+		EXPECT_FALSE(runUntil([&] { return stored(container, "Wood") > 0; }, 1500));
+		EXPECT_EQ(stored(container, "Stone"), 3U);
+
+		world->getComponent<StorageConfiguration>(container)->takeItem("Wood", assets::ItemCategory::RawMaterial);
+		storageChanged(*world);
+		EXPECT_TRUE(runUntil([&] { return stored(container, "Wood") >= 3; }));
+	}
+
 	// A rule naming an item governs it alone beside the category rules: its maximum holds for it, and a category rule's
 	// maximum holds for each other item of the category, while a second category rule takes its own goods.
 	TEST_F(ChainFlowTest, NamedAndCategoryRulesOnOneStorageContainerEachHoldTheirMaximum) {
@@ -4533,6 +4633,21 @@ namespace ecs::test {
 		EXPECT_EQ(stored(given, "Stone"), 0U);
 		EXPECT_EQ(stored(lower, "Stone"), 4U);
 		EXPECT_TRUE(holdsItem(*world->getComponent<Inventory>(given), axe));
+	}
+
+	// Stones the shared box takes by their category, but for being ruled out by name, stay where they are.
+	TEST_F(OwnedStorageTest, GivenAwayItKeepsWhatTheSharedStorageRulesOut) {
+		const EntityID given = storageHolding({3.0F, 0.0F}, "Stone", 5, {hauler});
+		const EntityID box = storageHolding({0.0F, 8.0F}, "Stone", 0, {hauler});
+		world->getComponent<StorageConfiguration>(box)->refuseItem("Stone", assets::ItemCategory::RawMaterial);
+		giveTo(*world, given, owner);
+		EXPECT_FALSE(runUntil([&] { return hauling(hauler) || stored(given, "Stone") != 5; }, 600));
+		ASSERT_NE(GoalTaskRegistry::Get().getGoalByDestination(box), nullptr);
+		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalByDestination(box)->acceptedDefNameIds.empty());
+
+		world->getComponent<StorageConfiguration>(box)->takeItem("Stone", assets::ItemCategory::RawMaterial);
+		storageChanged(*world);
+		EXPECT_TRUE(settles(box, 5));
 	}
 
 	// A box of the lowest level that names the stones has already looked in vain when the container changes hands.

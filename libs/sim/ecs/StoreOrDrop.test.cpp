@@ -81,6 +81,11 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 
 	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
 	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::Food), 0U);
+
+	config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
+	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 77U);
+	config.refuseItem("Wood", assets::ItemCategory::RawMaterial);
+	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 0U) << "ruled out by name";
 }
 
 // A crafting station in reach only takes its recipe's bill, so store-first passes it for the storage container.

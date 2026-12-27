@@ -3523,6 +3523,9 @@ namespace world_sim::testing {
 		press("storage_category_0");
 		holds("with the category open again");
 
+		press("storage_min");
+		platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'7'});
+		frame();
 		press("storage_add_rule");
 		const auto& rules = scene.ecsWorld().getComponent<ecs::StorageConfiguration>(scene.entities().storageContainer)->rules;
 		ASSERT_TRUE(std::ranges::any_of(rules, [](const ecs::StorageRule& rule) { return rule.defName == "Wood"; }));

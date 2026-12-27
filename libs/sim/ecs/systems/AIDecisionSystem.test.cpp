@@ -4827,11 +4827,7 @@ namespace ecs::test {
 			auto container = world->createEntity();
 			ecs::setPosition(*world, container, kLanding + at);
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
-			StorageConfiguration config;
-			for (StorageRule& rule : rules) {
-				config.setRule(std::move(rule));
-			}
-			world->addComponent<StorageConfiguration>(container, std::move(config));
+			world->addComponent<StorageConfiguration>(container, StorageConfiguration{.rules = std::move(rules)});
 			return container;
 		};
 		const glm::vec2 categoryAt{4.0F, 4.0F};
