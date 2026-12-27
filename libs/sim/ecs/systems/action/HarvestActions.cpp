@@ -263,7 +263,7 @@ namespace ecs {
 				const uint32_t held = sharedQuantity(*world, *sourceInv, source.itemDefName, claimed);
 				const uint32_t takeable =
 					source.leavesMinimum
-						? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held)
+						? unitsAboveMinimum(*world, harvestRegistry, sourceContainer, harvestRegistry.getDefNameId(source.itemDefName), held, claimed)
 						: held;
 				goods = removeShared(*world, *sourceInv, source.itemDefName, std::min(wanted, takeable), claimed);
 			} else if (wanted > 0 && (!source.leavesMinimum || isBeyondMinimum(*world, harvestRegistry, sourceContainer, source.uniqueItem))) {

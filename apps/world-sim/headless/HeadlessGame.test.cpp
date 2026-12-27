@@ -175,6 +175,8 @@ namespace {
 						storage.clear();
 						storage.takeCategory(assets::ItemCategory::Food);
 						storage.refuseItem("Berry", assets::ItemCategory::Food);
+						storage.takeCategory(assets::ItemCategory::RawMaterial);
+						storage.setRule({.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10, .maxAmount = 20});
 						storage.setRule({.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 3, .maxAmount = 9});
 						EXPECT_FALSE(storage.refusedItems.empty() || storage.untakenCategories.empty());
 						ecs::storageChanged(entities);

@@ -163,7 +163,7 @@ same "No known source for" (`SelectionAdapter.cpp`). It does not name a missing 
 
 The storage dialog reads the same things for an item a rule names, with two differences: stored goods count
 only in a storage container of lower priority, and cutting counts only while the container has a need to
-cut for, by the function the goals' own need comes from (`ecs::storageNeed`), since nobody cuts for it
+cut for, by the function the goals' own need comes from (`ecs::StorageLevel::ownShortage`), since nobody cuts for it
 otherwise. It reads "Source known [OK]", "None to haul yet", "Needs a tool [no Axe]", "No known source
 [X]", or, when the container takes no more, "No room for more"; the tool and the unknown source raise a toast
 ([storage-system.md](../design/features/storage-system.md)).

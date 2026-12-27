@@ -461,8 +461,8 @@ A pile leg has the same threshold: room for at least the smaller of what the pil
 what the root still wants, so a gatherer with one unit of room does not walk to a remembered pile for
 it; a pile too big for that room is passed over for the next one, in rank order, that fits. A cut for a storage container, the first of a trip included, also needs the storage container's room for the item,
 beside what the colonist already carries toward it and net of others' inbound, to take at least the
-smaller of the source's largest yield and what the storage container's rules still ask (its named minimum less what
-it holds and what is on its way, whatever its room): a storage container one unit short of full is not cut for with
+smaller of the source's largest yield and what the storage container's rules still ask (the larger of what the item's own minimum and its category's
+lack, less what is on its way, whatever its room): a storage container one unit short of full is not cut for with
 a plant that gives three, which would leave two carried about.
 A cut can still land more than fits (the first cut of a trip into a small pack), and the surplus drops
 as a pile. A source that is regrowing, unreachable, or reserved is passed over at selection, so the
@@ -501,7 +501,8 @@ Q for a pile is the smallest of the root's available need less the colonist's ca
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile
 has left once others' source claims are taken out, so a colonist already carrying something claims no
 more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
-drainable quantity (stock above its own minimum) less others' source claims, the destination's want
+drainable quantity (stock above the item's own minimum and its category's) less others' source claims (for the
+category's, those on any item of it), the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
 unit. Two pulls cannot drain a storage container below its minimum together. A fetch for a craft or a
 build site is sized the same way, except that the source's minimum keeps nothing back from it
@@ -845,7 +846,9 @@ evaluates, claims whose instance id is its own current task or its suspended rec
 would see its own target as claimed and its own in-flight eating the remaining need, the option it is
 executing would vanish, `isSameTask` would fail, and the switch path would clear the task.
 
-- Root available (item) = remaining need (item) - in-flight (root, item) (`rootAvailable`).
+- Root available (item) = remaining need (item) - in-flight (root, item) (`GoalTaskRegistry::needLeft`, and
+  `RemainingNeedCache::left` within an AI update). Toward a storage container whose category has a minimum or a maximum, what
+  is in flight of the category's other items counts against the category's (`arrivingAt`).
 - What a colonist would still go and get (fetch or cut) also nets out what it carries of the item
   toward that root (`offerWork` for the work entries, through `netOfOwnCargo` and `carriedToward` in
   `WorkServices.h`): its own goods are already on their way. Whether it cuts
@@ -874,20 +877,21 @@ Remaining need is target minus what has landed at the destination, per item:
 
 | Root | Target | Landed |
 |---|---|---|
-| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the minimum of the rule naming the item, or its max when that is lower (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
+| Storage umbrella | to haul known stock: the nearer of the item's configured max and its category's, or physical room when neither is set; to stock by harvesting: whichever of the item's own minimum and its category's lacks more, each its max when that is lower, and never past either max | stored quantity of the item in the storage container, and for a category's number of everything under it, taken or not |
 | Craft | the station's next job's bill of materials; for an input that takes any one of a group, the item the job settled on, or while it hasn't, each item there is enough of | station store contents |
 | Construction umbrella | the blueprint manifest, for materials that are due | `delivered[]` |
 
-Storage need is bounded per item and by the storage container's slots through the destination check above, so
+Storage need is bounded per item, by its category's max, and by the storage container's slots through the destination check above, so
 per-item needs cannot sum past what the storage container holds. Either storage target is also capped by the storage container's
-physical room for the item, and a loose haul stops at the configured max, as does a deposit, which
-keeps the surplus carried. A rule naming the item governs it alone: its max, minimum, and priority
-replace a category wildcard's for that item (`StorageConfiguration::governingRule`), and the
-wildcard governs only the items no rule names. An item and a category have one rule each at most, and
-one with no max makes the item unlimited. Setting an item's rule leaves its category's as it was, and an item
-whose priority, minimum, and maximum are its taken category's has no rule of its own, whichever was set last
-(`StorageConfiguration::setRule`). A category that isn't taken still has those three values, kept apart from the rules:
-setting them takes nothing, and changes the items taken in it that had the same three. An item can also be ruled out
+physical room for the item, and a loose haul stops at the nearer max, as does a deposit, which
+keeps the surplus carried. A rule naming the item gives it its priority in place of its category's
+(`StorageConfiguration::governingRule`), and numbers of its own. The category's minimum and max are totals over
+everything under it, and hold beside an item's own (`StorageLevel`, `StorageLevels.h`). An item and a category have one
+rule each at most, and no max is no limit. Setting an item's rule leaves its category's as it was, and an item
+at its taken category's priority with no numbers has no rule of its own, whichever was set last
+(`StorageConfiguration::setRule`). A category that isn't taken still has its three values, kept apart from the rules:
+setting them takes nothing, moves the items taken in it that were at its old priority to the new one, and its numbers
+hold for them. An item can also be ruled out
 by name while its category is taken (`StorageConfiguration::refuseItem`): no rule governs it, so the storage container needs none of it, and what is
 already inside counts as the lowest priority with no minimum, as for any item no rule takes. A packaged storage container (crafted and not
 yet placed, or being moved) needs nothing, is no pull source, and has no umbrella. Each goal system
@@ -900,7 +904,8 @@ room returns. One given to a colonist gets a new umbrella that accepts no shared
 before anybody decides again, and hauls of shared goods bound for it end as any whose root is gone. A put of shared goods into it is
 refused besides. The shared goods in it are pulled out by the other storage goals: each names, beside what its rules name,
 the items lying in owned storage that its category rules take, and `ecs::mayPull` lets those out of an owned container
-whatever the levels, while a category rule still pulls nothing out of a shared one. One helper,
+whatever the levels. Out of a shared one a category rule pulls only while the storage container is short of the
+category's minimum, and the goal then names what other shared ones hold of it. One helper,
 `GoalTaskRegistry::remainingNeed(world, root, item, basis)`, reads the
 target and what has landed from the world on every call (the station's next job and store, the
 manifest, the storage container), so a deposit or a consumed input shows at once with no counter to keep in step;
@@ -909,7 +914,8 @@ of goals or colonists. The AI, the goal systems, the deposit leg, and the task p
 
 The AI asks it per goal, per item, per deciding colonist, so it reads it through a per-update cache
 (`RemainingNeedCache`): each (root, item, basis) is worked out the first time any colonist asks in
-that update and read from the cache after, in reused storage that allocates nothing once warm. Deposits
+that update and read from the cache after, in reused storage that allocates nothing once warm. What a storage container
+holds of each category is counted once for all its items, and only while a category has a minimum or a max. Deposits
 and consumed inputs land in ActionSystem and the goal systems, outside it. The one change inside an AI
 update is a colonist dropping a chain for a need, which puts its goods away in a storage container within reach
 (`storeOrDrop`); the AI then works out again what it cached for that storage container (`AIDecisionSystem::storageContainerChanged`:
@@ -1355,15 +1361,17 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 - The panel lists only goals with something to do: a storage umbrella or stocking cut shows while some
   colonist was offered work toward it or is working it (`ColonyGoalWork::hasWork`), and a
   storage container short of a minimum, net of what is on its way, shows whether or not anybody was, with what waits
-  (`refillWaits`, `WorkRowStats.h`). Each item it is short of is judged by itself, as the work table judges it
-  (`WorkStalls`): the goods in stock and the source to cut that would make the shortage up, each container asked as if it
+  (`refillWaits`, `WorkRowStats.h`). Each item short of its own minimum is judged by itself, and each category short of its
+  as one, whichever of its items would fill it ("needs 8 Raw Materials"), for the reason of the one nearest to being
+  brought, as the work table judges it (`WorkStalls`): the goods in stock and the source to cut that would make the shortage up, each container asked as if it
   were the only one, or "no known source" when no member knows of any. The umbrella speaks for goods in stock and for goods
   nobody knows of, the cut for what is short beyond the stock, so a cut the stock would do for is no row unless somebody
   who could have the tool was offered it. A cut nobody could have the tool for reads "Blocked: needs a tool", after "Working". An item somebody is
-  offered or at work on (`ColonyGoalWork::hasWorkOn`) doesn't wait. With work for the goal the row's status is that work's,
+  offered or at work on (`ColonyGoalWork::hasWorkOn`) doesn't wait, nor does a category while somebody is on any item
+  that would fill it. With work for the goal the row's status is that work's,
   and with none the first item's reason; every other waiting item is in the detail with its own. One with nowhere to stand
   has its umbrella's row alone, "Blocked: nowhere to stand". The waits are read once a pass, when there is a storage goal to
-  list, and the stock only once a container is short, or has a minimum for a category. A
+  list, and the stock only once a container is short. A
   full storage container short of nothing, a storage container with room for goods it has no minimum of that nobody was
   offered, and a stocking cut whose minimum is met all drop out while their goals stay. So does a craft's or a build site's
   cut nobody could have the tool for, while its open Haul of the same item has more of it known, loose or stored, or
@@ -1512,7 +1520,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   rest in the hands they are in, and no unit is lost.
 - A tool carried for a root is never stowed on the belt by an interruption; making room to eat moves
   it to a free hand, and sets it down when none is; cargo that is no tool takes the belt slot.
-- Storage remaining need is item-counted and matches the storage container's per-item room.
+- Storage remaining need is counted by item, and by category where it has a minimum or a max, and matches the storage
+  container's room for the item.
 
 - Bumping, in `LowMoodEpisodes.test.cpp` on test entries: an episode bumping a hungry colonist walking to its bush
   (his claim out of his task and the index at once, his task marked with the bumper, his next decision ending it and

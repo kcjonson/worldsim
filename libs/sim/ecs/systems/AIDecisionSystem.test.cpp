@@ -1429,7 +1429,7 @@ namespace ecs::test {
 	// Twenty colonists decide in one update against ten storage containers, each naming three items and
 	// stocking one of them by cutting, while each colonist carries two of the items and knows a pile of
 	// each and a bush. Every root's remaining need is asked by the loose haul, the pull, the carry-in,
-	// and the cut, by every colonist, yet each (root, item, basis) is worked out once for the update.
+	// and the cut, by every colonist, yet each (root, item) is worked out once for the update.
 	TEST_F(AIDecisionSystemTest, EachRemainingNeedIsWorkedOutOncePerUpdate) {
 		auto& registry = assets::AssetRegistry::Get();
 		for (const char* name : {"Ore", "Clay", "Flint"}) {
@@ -1501,8 +1501,8 @@ namespace ecs::test {
 			decided += trace.options.empty() ? 0 : 1;
 		}
 		ASSERT_EQ(decided, kColonists);
-		// Ore, Clay, and Flint against each storage container's stock target, and Ore against its cutting minimum.
-		EXPECT_EQ(needsWorkedOut() - before, static_cast<uint64_t>(kRoots * 3 + kRoots));
+		// Ore, Clay, and Flint of each storage container, its stock target and its cutting minimum together.
+		EXPECT_EQ(needsWorkedOut() - before, static_cast<uint64_t>(kRoots * 3));
 
 		// The next update works them out again: a deposit between updates shows at once.
 		for (auto [entity, task] : world->view<Task>()) {
@@ -1511,7 +1511,7 @@ namespace ecs::test {
 		}
 		const uint64_t second = needsWorkedOut();
 		world->update(0.016F);
-		EXPECT_EQ(needsWorkedOut() - second, static_cast<uint64_t>(kRoots * 3 + kRoots));
+		EXPECT_EQ(needsWorkedOut() - second, static_cast<uint64_t>(kRoots * 3));
 	}
 #endif
 

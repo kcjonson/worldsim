@@ -111,8 +111,7 @@ namespace world_sim {
 			return tokens::color::statusCrit;
 		}
 
-		// One rule: its summary, priority and amounts, and for a specific item whether the colony has a
-		// source, beside a delete.
+		// One rule: its summary, priority and amounts, and whether the colony has a source, beside a delete.
 		class RuleRow : public sitka::Component {
 		  public:
 			struct Args {
@@ -130,11 +129,11 @@ namespace world_sim {
 				}
 				amounts += rule.maxAmount > 0 ? ", Max: " + std::to_string(rule.maxAmount) : std::string(", Unlimited");
 				details.get()->setText(amounts);
-				// A wildcard names no single item to source, so it shows nothing.
-				source.get()->setVisible(!rule.isWildcard);
+				// A category with no minimum is short of nothing, so it shows nothing.
+				source.get()->setVisible(!rule.isWildcard || rule.hasSourceLine);
 				// With no line, the last text stays unpainted and keeps its room.
 				source.get()->setFade(rule.hasSourceLine ? 1.0F : 0.0F);
-				if (!rule.isWildcard && (rule.hasSourceLine || !shown) && shown != rule.source) {
+				if ((rule.hasSourceLine || !shown) && shown != rule.source) {
 					shown = rule.source;
 					source.get()->setText(sourceLineText(*shown));
 					source.get()->setStyle(smallPrint(theme, sourceColor(shown->state)));
@@ -430,8 +429,8 @@ namespace world_sim {
 		}
 		showHead(newWorld);
 
-		// A toast once per (container, item) whose specific-item rule is short of its minimum and just lost its
-		// source, or waits on a tool; the model de-dupes.
+		// A toast once per (container, item or category) that is short of its own minimum and just lost its source, or
+		// waits on a tool; the model de-dupes.
 		if (onNotify) {
 			for (const UnobtainableItem& item : model.newlyUnobtainableItems()) {
 				if (item.missingTool.empty()) {
