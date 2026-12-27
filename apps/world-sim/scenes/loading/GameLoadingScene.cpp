@@ -161,7 +161,6 @@ namespace {
 
 		void onExit() override {
 			LOG_INFO(Game, "GameLoadingScene - Exiting");
-			planetReader.cancel();
 			siteSurvey.cancel();
 			asyncProcessor.reset();
 		}
@@ -318,14 +317,15 @@ namespace {
 
 			updateStatusText("Loading planet...");
 			progressBeforeRead = progress;
-			planetReader.start(*resolved);
+			world_sim::quickstartPlanetReader().start(*resolved);
 			phase = LoadingPhase::ReadingPlanet;
 		}
 
 		void readPlanet() {
-			progress = std::lerp(progressBeforeRead, kPlanetProgress, planetReader.progress());
-			std::optional<worldgen::PlanetRead> read = planetReader.take();
-			if (!read) {
+			world_sim::PlanetReader& reader = world_sim::quickstartPlanetReader();
+			progress = std::lerp(progressBeforeRead, kPlanetProgress, reader.progress());
+			const worldgen::PlanetRead* const read = reader.result();
+			if (read == nullptr) {
 				return;
 			}
 			if (!read->world) {
@@ -333,7 +333,7 @@ namespace {
 				return;
 			}
 			LOG_INFO(Game, "GameLoadingScene - Loaded quickstart planet (n=%u)", read->world->params.gridSubdivision);
-			adoptQuickstartPlanet(std::move(read->world));
+			adoptQuickstartPlanet(read->world);
 		}
 
 		// Quick Start lands on the first suggested site with its biome preference, found on the survey's worker.
@@ -494,12 +494,8 @@ namespace {
 			world_sim::GameWorldState::HandOver(*owner, std::move(worldState));
 		}
 
-		/// Cancel loading - waits for async tasks to complete with UI feedback
+		/// Cancel loading. The planet's read goes on, for the menu's backdrop.
 		void cancelLoading() {
-			planetReader.requestStop();
-			if (planetReader.reading()) {
-				return;
-			}
 			siteSurvey.cancel();
 			// Waits for the placements that are running, and no more
 			asyncProcessor.reset();
@@ -518,9 +514,6 @@ namespace {
 
 		// World state being built (transferred to GameScene when complete). Before the workers, so its grid outlives them.
 		std::unique_ptr<world_sim::GameWorldState> worldState;
-
-		// Reads Quick Start's planet off the main thread
-		world_sim::PlanetReader planetReader;
 
 		// Finds Quick Start's landing site off the main thread
 		world_sim::LandingSiteSurvey siteSurvey;

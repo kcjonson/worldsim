@@ -50,9 +50,13 @@ Placing works the way the drawing tools do: it snaps by default, and holding **A
 
 The turn snaps whatever the drawing tools' Angle steps setting says: an item at a stray 3 degrees reads as a mistake, and an item has no rectangle tool to square it.
 
+After the click whatever was picked from the Production menu (a Sleeping Spot, a Crafting Area) keeps its ghost on the pointer at the same turn, so several can be placed in a row. Giving a crate its spot ends placement with its one click.
+
 **Esc** or right-click leaves placement. While placing, the key guide panel lists Q/E, drag to turn, and Alt.
 
-A placed item keeps its turn. Moving an item (relocating it) starts the ghost at the item's current turn. A crafted item waiting to be installed shows its ghost, with its use areas and clearance, at the chosen spot and turn until a colonist installs it there.
+A placed item keeps its turn. Moving an item (relocating it) starts the ghost at the item's current turn, or, for one already waiting to be installed, at the turn chosen for its spot. A crafted item waiting to be installed shows its ghost, with its use areas and clearance, at the chosen spot and turn until it is installed there or the placement is cancelled, while a colonist carries it and sets it up included. A click on that ghost selects the item, the same as a click on its crate, and is the way to select it while it is carried; the ghost is picked before furniture, piles, and structures under it, which another click on the spot reaches, and after a colonist, an animal, or a crafting station.
+
+While a spot is chosen the item's panel reads "Packaged (waiting to be installed)" and offers **Cancel** beside Place. Cancel takes the spot back: the ghost goes, the item stays in its crate where it lies, and Place can choose a spot again later. A colonist already carrying it sets it down where he stands, still in its crate; one already setting it up finishes the motion and installs nothing. A new spot or turn chosen while a colonist is setting it up is the one that counts: he finishes the motion, sets the crate down if he carried it, and it is then taken to the new spot. If he installs it before the player has clicked a new spot, choosing one ends by itself.
 
 ## The art contract
 

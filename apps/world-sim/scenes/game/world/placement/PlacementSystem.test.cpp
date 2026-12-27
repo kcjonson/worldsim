@@ -3,6 +3,7 @@
 
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/GroundRefusal.h"
+#include "BaseShader.h"
 #include "scenes/game/world/CreekWorldFixture.test.h"
 #include "scenes/game/world/PlayerVisibilityFixture.test.h"
 
@@ -14,6 +15,8 @@
 #include <assets/TurnQuanta.h>
 #include <assets/UseAreaRoom.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemClearance.h>
 #include <core/Vec2i64.h>
@@ -44,6 +47,7 @@
 #include <ecs/systems/OpenLand.test.h>
 #include <world/globe/MadeUpGround.h>
 #include <world/coordinates/WorldPointTestSupport.h>
+#include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
 #include <world/rendering/TemplateBounds.h>
@@ -456,6 +460,53 @@ TEST_F(PlacementFordTest, TurnKeysTurnTheItemAndItIsPlacedAtThatTurn) {
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(29.0)) << "the last turn used for it";
 }
 
+// After a pick from a panel the pointer is still over the panel: nothing is drawn until it reaches the world, and the turn
+// keys turn the item meanwhile.
+TEST_F(PlacementFordTest, NoGhostIsDrawnUntilThePointerGivesItAPosition) {
+	loadTestPartsBox();
+	cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
+	cedar::Primitives::setViewport(kViewportWidth, kViewportHeight);
+	{
+		const auto views = std::make_unique<worldview::InstancedEntityRenderer>();
+		const auto drawn = [&] {
+			cedar::Primitives::beginFrameStats();
+			cedar::Primitives::beginFrame();
+			placement->render(*views, kViewportWidth, kViewportHeight, 1.0F);
+			cedar::Primitives::endFrame();
+			return cedar::Primitives::getStats().triangleCount;
+		};
+		placement->selectBuildItem("TestPartsBox");
+		EXPECT_EQ(drawn(), 0U);
+		EXPECT_TRUE(placement->handleTurnKey(1, false));
+		EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(15.0));
+		EXPECT_FALSE(placement->ghostValid());
+		EXPECT_EQ(drawn(), 0U);
+
+		hover({10.0F, kCreekY + 3.0F});
+		EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(15.0));
+		EXPECT_GT(drawn(), 0U);
+	}
+	cedar::Primitives::shutdown();
+}
+
+// Whether the last placement was left or finished, a new pick's ghost has no position until the pointer moves.
+TEST_F(PlacementFordTest, ANewPickForgetsWhereTheLastGhostStood) {
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(placement->ghostPosition().isSomewhere());
+	placement->selectBuildItem(kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "picked over one being placed";
+
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kBox);
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(release());
+	ASSERT_FALSE(placement->isActive()) << "finished by the click, not cancelled";
+	placement->beginRelocation(crate, kBox);
+	EXPECT_FALSE(placement->ghostPosition().isSomewhere()) << "a crate's Place after it was given a spot";
+}
+
 // A wall built beside a still ghost reaches it on the next update: the construction world's revision is part of what
 // a move settles on, so the ghost slides flush without the pointer moving.
 TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
@@ -732,6 +783,74 @@ TEST_F(PlacementFordTest, PickingAnotherItemWhileOneIsBeingPlacedPlacesTheNewOne
 	EXPECT_EQ(placedRotation(seen.world, kBox), nullptr);
 }
 
+// A new item stays on the pointer at its turn after each click, so several go down in a row, none on the spot just taken,
+// until Escape; a crate's spot ends placement after one.
+TEST_F(PlacementFordTest, ANewItemStaysOnThePointerOncePlacedAndACrateDoesNot) {
+	hover({10.0F, kCreekY + 3.0F});
+	ASSERT_TRUE(placement->handleTurnKey(1, false));
+	const uint32_t turn = placement->ghostTurnQuanta();
+	ASSERT_NE(turn, 0U);
+	for (const float x : {10.0F, 13.0F, 16.0F}) {
+		hover({x, kCreekY + 3.0F});
+		ASSERT_TRUE(release()) << "at x " << x;
+		EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
+		EXPECT_EQ(placement->selectedDefName(), kBox);
+		EXPECT_EQ(placement->ghostTurnQuanta(), turn);
+		EXPECT_TRUE(placement->ghostPosition().isSomewhere()) << "kept between placings";
+		EXPECT_FALSE(release()) << "a second click on the spot just taken";
+		hover({x, kCreekY + 3.0F});
+		EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem) << "the pointer still";
+	}
+	size_t placed = 0;
+	for (auto [entity, appearance] : seen.world.view<ecs::Appearance>()) {
+		placed += appearance.defName == kBox ? 1U : 0U;
+	}
+	EXPECT_EQ(placed, 3U);
+	placement->cancel();
+	EXPECT_FALSE(placement->isActive());
+
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kBox);
+	hover({13.0F, kCreekY + 6.0F});
+	ASSERT_TRUE(release());
+	EXPECT_FALSE(placement->isActive()) << "a crate is one item";
+}
+
+// Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
+// and can be placed again.
+TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
+	placement->cancel();
+	const world::WorldPoint lies = ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F});
+	const ecs::EntityID		item = seen.world.createEntity();
+	ecs::setPosition(seen.world, item, lies);
+	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{kBox, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{});
+	const ecs::Packaged& packaged = *seen.world.getComponent<ecs::Packaged>(item);
+	const auto			 place = [&] {
+		placement->beginRelocation(item, kBox);
+		hover({10.0F, kCreekY + 3.0F});
+		return release();
+	};
+	ASSERT_TRUE(place());
+	ASSERT_TRUE(packaged.targetPosition.has_value());
+
+	placement->beginRelocation(item, kBox);
+	placement->cancelInstall(item);
+	EXPECT_FALSE(placement->isActive());
+	EXPECT_FALSE(packaged.targetPosition.has_value());
+	EXPECT_FALSE(packaged.targetRotation.has_value());
+	EXPECT_EQ(seen.world.getComponent<ecs::Location>(item)->point, lies);
+
+	ASSERT_TRUE(place());
+	EXPECT_TRUE(packaged.targetPosition.has_value());
+
+	placement->selectBuildItem(kBox);
+	placement->cancelInstall(item);
+	EXPECT_TRUE(placement->isActive()) << "another item on the pointer stays there";
+}
+
 // A pick during an item's move takes over too, and leaves the item as Escape does: a crate with no target. The
 // click that places the new item sets none.
 TEST_F(PlacementFordTest, PickingAnItemDuringAMoveLeavesTheMovedOneAsEscapeDoes) {
@@ -778,6 +897,51 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	ASSERT_TRUE(packaged->targetPosition.has_value());
 	ASSERT_TRUE(packaged->targetRotation.has_value()) << "set with the position";
 	EXPECT_EQ(assets::turnQuantaFromRadians(*packaged->targetRotation), assets::turnQuantaFromDegrees(60.0));
+
+	placement->beginRelocation(item, "TestPartsBox");
+	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(60.0)) << "the turn chosen for the spot it waits for";
+}
+
+// Picking another spot for a crate ends by itself once it is installed or gone: at the next update with the pointer over
+// the world or the interface, during a drag, and at a click that comes before one.
+TEST_F(PlacementFordTest, PickingASpotEndsOnceTheCrateIsInstalledOrGone) {
+	const glm::vec2 spot{10.0F, kCreekY + 3.0F};
+	const auto		beginMove = [&] {
+		placement->cancel();
+		const ecs::EntityID item = seen.world.createEntity();
+		ecs::setPosition(seen.world, item, ecs::test::pointFromLanding(glm::vec2{10.0F, kCreekY + 6.0F}));
+		seen.world.addComponent<ecs::Packaged>(item, ecs::Packaged{});
+		placement->beginRelocation(item, kBox);
+		hover(spot);
+		placement->leftButtonUp();
+		EXPECT_TRUE(placement->isActive()) << "still a crate";
+		return item;
+	};
+
+	seen.world.removeComponent<ecs::Packaged>(beginMove());
+	hover(spot);
+	EXPECT_FALSE(placement->isActive()) << "installed, the pointer still";
+
+	seen.world.destroyEntity(beginMove());
+	placement->leftButtonUp();
+	EXPECT_FALSE(placement->isActive()) << "gone, the pointer over the interface";
+
+	const ecs::EntityID dragged = beginMove();
+	const glm::vec2		press = seen.screenOf(spot);
+	ASSERT_TRUE(placement->handlePress(press.x, press.y, kViewportWidth, kViewportHeight));
+	seen.world.removeComponent<ecs::Packaged>(dragged);
+	hover({12.0F, kCreekY + 3.0F});
+	EXPECT_FALSE(placement->isActive()) << "installed during a drag";
+	EXPECT_TRUE(placement->takeReleaseOfCancelledPress()) << "the drag's release selects nothing";
+
+	seen.world.removeComponent<ecs::Packaged>(beginMove());
+	EXPECT_FALSE(release()) << "nothing to place";
+	EXPECT_FALSE(placement->isActive());
+
+	placement->selectBuildItem(kBox);
+	hover(spot);
+	placement->leftButtonUp();
+	EXPECT_TRUE(placement->isActive()) << "a new item is no crate";
 }
 
 namespace {
@@ -1037,10 +1201,13 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	EXPECT_TRUE(placement->ghostValid());
 }
 
-// A crate set down inside the site lands off it, and the footprint gate refuses inside it.
-TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
+// A crate let go of on a site still being cleared lies there, one let go of beside it keeps off it, and the footprint gate
+// refuses inside it.
+TEST_F(PlacementUnbuiltSiteTest, ACrateLiesOnASiteOnlyWhereItIsLetGoOf) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside)));
+	EXPECT_LE(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside))), inside), 0.001F);
+	const glm::vec2 beside{1.9F, 8.0F};
+	const glm::vec2 spot = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(beside)));
 	EXPECT_FALSE(constructionSites.front().contains(ecs::test::pointFromLanding(worldview::packagedFootprintCenter(spot))));
 	EXPECT_TRUE(navigation->isValidPosition(pointFromLanding(worldview::packagedFootprintCenter(spot))));
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
@@ -1078,8 +1245,9 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
 }
 
-// Only a site that still has its loose things used or carried off takes goods: once building starts, or on a part of a floor
-// being taken up, they would lie there for good, so they go off it.
+// Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie
+// there for good, so they go off it. So does a part of a floor being taken up until its floor work opens, but nothing that came off a
+// structure over it.
 TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMaterials) {
 	using Phase = ecs::StructureBlueprint::BuildPhase;
 	ASSERT_TRUE(assets::loadTestViewConfig());
@@ -1101,34 +1269,54 @@ TEST_F(PlacementUnbuiltSiteTest, GoodsLieOnlyOnASiteStillClearingOrAwaitingMater
 		.worldSeed = 7,
 		.callbacks = {},
 		.constructionSites = [&topology] { return ecs::constructionSiteFootprints(topology); },
-		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); }
+		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); },
+		.partsBeingCleared = [this, &topology] { return ecs::partsBeingCleared(seen.world, topology); }
 	});
 	const glm::vec2 letGo{6.0F, 8.0F};
-	const auto		staysWhenLetGoOf = [&] {
+	const auto		staysWhenLetGoOf = [&](bool offAStructure = false) {
 		 for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
 			 seen.world.destroyEntity(pile);
 		 }
-		 placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo));
+		 placement->dropPiles(
+			 ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::WideFirst, offAStructure
+		 );
 		 const auto piles = lying();
 		 EXPECT_EQ(piles.size(), 1U);
 		 const bool stays = !piles.empty() && glm::distance(piles.front().first, letGo) <= 0.001F;
 		 EXPECT_NE(stays, !piles.empty() && !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), pointFromLanding(piles.front().first)));
 		 return stays;
 	};
+	const auto crateStaysWhenLetGoOf = [&] {
+		for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			seen.world.destroyEntity(pile);
+		}
+		const world::WorldPoint spot = placement->crateSetDownSpot(pointFromLanding(letGo));
+		const bool				stays = glm::distance(metersFromLanding(spot), letGo) <= 0.001F;
+		EXPECT_NE(stays, !ecs::anyFootprintContains(ecs::constructionSiteFootprints(topology), spot));
+		return stays;
+	};
 	for (const auto& [phase, stays] : {std::pair{Phase::Clearing, true}, std::pair{Phase::AwaitingMaterials, true}, std::pair{Phase::UnderConstruction, false}}) {
 		seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = phase;
 		EXPECT_EQ(staysWhenLetGoOf(), stays) << "phase " << static_cast<int>(phase);
+		EXPECT_EQ(crateStaysWhenLetGoOf(), stays) << "a crate, phase " << static_cast<int>(phase);
 	}
 
 	seen.world.getComponent<ecs::StructureBlueprint>(site)->phase = Phase::Complete;
 	ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
-	ASSERT_TRUE(topology
-					.commitRemoval(
-						floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
-						construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
-					)
-					.ok());
-	EXPECT_FALSE(staysWhenLetGoOf()) << "on a part being taken up";
+	const auto removal = topology.commitRemoval(
+		floor.id, construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}),
+		construction::test::points(geometry::Ring{{2000, 10000}, {10000, 10000}, {10000, 14000}, {2000, 14000}})
+	);
+	ASSERT_TRUE(removal.ok());
+	const ecs::EntityID order = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(order, ecs::StructureBlueprint{.demolishing = true});
+	ASSERT_TRUE(topology.setRemovalEntity(removal.id, order));
+	EXPECT_TRUE(staysWhenLetGoOf()) << "on a part being taken up";
+	EXPECT_FALSE(staysWhenLetGoOf(/*offAStructure=*/true)) << "a wall's salvage would hold the floor under it";
+	EXPECT_TRUE(crateStaysWhenLetGoOf()) << "it is carried off before the floor work opens";
+	seen.world.getComponent<ecs::StructureBlueprint>(order)->teardownBegun = true;
+	EXPECT_FALSE(staysWhenLetGoOf());
+	EXPECT_FALSE(crateStaysWhenLetGoOf()) << "nobody would carry it off any more";
 }
 
 // The nav mesh still holds a felled tree's trunk as its goods land: they lie at its stump all the same.

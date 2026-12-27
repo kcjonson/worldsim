@@ -46,6 +46,13 @@
     <chain id="carry_off"/>
   </work>
 
+  <!-- A crate to be carried off: its mark's goal names it, so no query finds it. -->
+  <work id="carry_off_crate" goal="marked" mark="carry_off" category="hauling" rung="committed_work" stopsWhenWithdrawn="true"
+        label="Carrying {} off" card="Clearing">
+    <text root="build" label="Clearing {} from build site"/>
+    <chain id="carry_off_crate"/>
+  </work>
+
   <!-- The cut holds the thing's use, so two colonists never work one mark. -->
   <chain id="cut_marked">
     <have tool="source" fetch="get_tool"/>
@@ -66,6 +73,11 @@
   <chain id="carry_off">
     <go to="source"/>
     <do action="pickup" claims="source_quantity"/>
+    <go to="destination"/>
+    <drop to="ground"/>
+  </chain>
+  <chain id="carry_off_crate">
+    <have item="goal" fetch="lift_packaged"/>
     <go to="destination"/>
     <drop to="ground"/>
   </chain>

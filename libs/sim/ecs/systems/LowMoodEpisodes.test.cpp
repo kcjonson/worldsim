@@ -15,6 +15,7 @@
 #include "../ActionEntries.h"
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
+#include "../RandomDraw.h"
 #include "../ShippedConfig.test.h"
 #include "../SyntheticEntries.test.h"
 #include "../ThoughtTesting.test.h"
@@ -51,6 +52,7 @@
 #include <test-support/TempFolder.h>
 
 #include <glm/vec2.hpp>
+#include <random/SplitMix64.h>
 
 #include <algorithm>
 #include <cmath>
@@ -786,6 +788,7 @@ namespace ecs::test {
 		struct Run {
 			std::vector<ThoughtEventTypeId> episodes;
 			std::vector<glm::vec2>			wanders;
+			double							firstHourIn = 0.0;
 		};
 		const auto run = [&](uint32_t seed, bool withEpisodes) {
 			start(seed);
@@ -802,6 +805,9 @@ namespace ecs::test {
 			for (int step = 0; step < 80 && result.wanders.size() < 8; ++step) {
 				time->skipTime(15.0 * kSimulationSecondsPerGameMinute);
 				world->update(0.6F);
+				if (const auto* tendencies = world->getComponent<MoodTendencies>(low); step == 0 && tendencies != nullptr) {
+					result.firstHourIn = tendencies->lookedAt - (time->simulationSeconds() - kSimulationSecondsPerGameHour);
+				}
 				Task& task = *world->getComponent<Task>(low);
 				if (running(low, "common/wander")) {
 					result.wanders.push_back(world::offset(kLanding, task.targetPosition));
@@ -822,6 +828,8 @@ namespace ecs::test {
 		ASSERT_GE(moody.episodes.size(), 5U) << "episodes came between the wanders";
 		EXPECT_EQ(moody.wanders, quiet.wanders) << "the wanders drew the same places";
 		EXPECT_EQ(run(kSeed, true).episodes, moody.episodes) << "the same seed rolls the same episodes";
+		std::mt19937 raw(static_cast<uint32_t>(foundation::deriveSeed(kSeed, 1)));
+		EXPECT_NEAR(moody.firstHourIn, drawUnit(raw) * kSimulationSecondsPerGameHour, 0.001) << "a raw draw, the same on every machine";
 	}
 
 	// An episode beginning while his order waits put down (here for a meal) ends the order, as one taking him off a running

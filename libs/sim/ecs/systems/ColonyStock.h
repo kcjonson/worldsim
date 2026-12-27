@@ -1,8 +1,10 @@
 #pragma once
 
 // The goods a colonist could fetch for colony work, read alike by the goal systems, the work options, and the dialogs, so
-// what the player is told is in stock is what a colonist would go and get. See
+// what the player is told is in stock is what a colonist would go and get, less what one of them knows is gone. See
 // /docs/technical/crafting-provisioning-architecture.md (Provisioning model).
+
+#include "../PlaceKey.h"
 
 #include <queries/QueryEvaluator.h>
 
@@ -54,15 +56,26 @@ namespace ecs {
 	/// than its own minimum of shared goods.
 	[[nodiscard]] std::vector<queries::KnownStorageContainer> collectPullableStores(World& world, const assets::AssetRegistry& registry);
 
-	/// The items, by defNameId, some colony member remembers lying loose. One lying there that is somebody's is no source.
-	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world);
+	/// `memory`'s colonist took the last of what lay at `at`, or looked and saw it gone: they forget it, and of a thing that
+	/// can be carried they know it is gone (Memory::knownGone) for as long as another member remembers it there.
+	void forgetGone(World& world, Memory& memory, world::WorldPoint at, uint32_t defNameId);
+
+	/// The places some colony member knows to be bare that another still remembers something at.
+	[[nodiscard]] std::unordered_set<PlaceKey> collectKnownGone(World& world);
+
+	/// The items, by defNameId, some colony member remembers lying loose. One lying there that is somebody's is no source,
+	/// nor is one no longer there whose place is in `knownGone`. Only what tells the player passes that (collectKnownGone);
+	/// goals and decisions never do, so whoever still believes in the pile goes to look.
+	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world, const std::unordered_set<PlaceKey>& knownGone = {});
 
 	/// The owner of each `item` the colony knows of, lying loose, in a storage container, or on one of them, when every one
 	/// is somebody's; empty when it knows of none or one is shared.
 	[[nodiscard]] std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item);
 
 	/// The items, by defNameId, a colonist could fetch for a destination that is no storage container: lying loose, or in a
-	/// storage container whatever its priority and its minimum. What a crafting station holds is that station's.
-	[[nodiscard]] std::unordered_set<uint32_t> collectColonyStock(World& world, const assets::AssetRegistry& registry);
+	/// storage container whatever its priority and its minimum. What a crafting station holds is that station's. `knownGone`
+	/// is as for collectLooseSources.
+	[[nodiscard]] std::unordered_set<uint32_t>
+	collectColonyStock(World& world, const assets::AssetRegistry& registry, const std::unordered_set<PlaceKey>& knownGone = {});
 
 } // namespace ecs

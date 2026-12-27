@@ -374,6 +374,8 @@ TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {
 	EXPECT_TRUE(std::get<world_sim::FurnitureSelection>(select(station)).isPackaged);
 	crate.beingCarried = true;
 	EXPECT_FALSE(world_sim::entitySelection(world, station).has_value()) << "in a colonist's hands";
+	crate.targetPosition = ecs::test::pointFromLanding(glm::vec2{4.0F, 1.0F});
+	EXPECT_TRUE(std::holds_alternative<world_sim::FurnitureSelection>(select(station))) << "by its ghost at the spot";
 
 	const ecs::EntityID furniture = turned(kBox);
 	ASSERT_TRUE(std::holds_alternative<world_sim::FurnitureSelection>(select(furniture)));

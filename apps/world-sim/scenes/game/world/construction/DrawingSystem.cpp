@@ -169,6 +169,9 @@ namespace world_sim {
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
 		constexpr float kModifyTargetWidthFactor = 1.5F;
 
+		// How far from a placed point to look for the foundation whose edge it is on: past any rounding.
+		constexpr double kOnEdgeReachMeters = 0.01;
+
 		// Add `from`'s quantities into `into`, per defName.
 		void addManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
 			for (const auto& [defName, qty] : from) {
@@ -626,13 +629,18 @@ namespace world_sim {
 					.originCloseRadiusMeters = modifying ? 0.0F : effectiveOriginCloseRadiusMeters(),
 				}
 			);
-			snapMemoAttachMm_ = modifying ? attachToTarget(snapMemoResult_, snapping) : std::nullopt;
+			snapMemoAttachMm_ =
+				modifying ? attachToTarget(modifyTarget_, points_.empty() ? std::nullopt : modifyStartMm_, snapMemoResult_, snapping) : std::nullopt;
+			snapMemoEdgeClose_ = modifying ? geometry::Ring{} : closeOnEdge(snapMemoResult_, snapping);
 			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_, frame_);
 			snapMemoValidation_ =
 				modifying ? validator.validateModifyPoint(
 								modifyTarget_, modifyChainMm(), snapMemoAttachMm_.value_or(construction::committedPoint(snapMemoResult_))
 							)
 						  : validator.validatePoint(ec::nearestMillimeters(points_), construction::committedPoint(snapMemoResult_));
+			if (!snapMemoValidation_.ok()) {
+				snapMemoEdgeClose_.clear();
+			}
 		}
 		lastSnap_ = snapMemoResult_;
 		cursor_ = placedPoint(lastSnap_);
@@ -646,6 +654,8 @@ namespace world_sim {
 		willClose_ = false;
 		if (modifying) {
 			refreshModifyPreview();
+		} else if (!snapMemoEdgeClose_.empty()) {
+			willClose_ = true;
 		} else if (points_.size() >= kMinClosingShapePoints) {
 			// "Snap not block": with a closeable shape, a click near the start that would
 			// otherwise be rejected closes instead of erroring -- but only when the closed
@@ -698,11 +708,11 @@ namespace world_sim {
 			return true;
 		}
 
-		// Close the shape (>= 3 points) when the click resolves to a close: the explicit
-		// origin-close, or the near-start "snap not block" rescue. willClose_ was set by
+		// Close the shape when the click resolves to a close: the explicit origin-close, a point
+		// back on the edge the shape started on, or the near-start "snap not block" rescue. willClose_ was set by
 		// handleMouseMove (called above) and already requires a valid closed ring for the
 		// rescue case, so this never closes into an invalid foundation.
-		if (points_.size() >= kMinClosingShapePoints && willClose_) {
+		if (willClose_) {
 			commitShape();
 			return true;
 		}
@@ -996,7 +1006,7 @@ namespace world_sim {
 			.canClose = !modifying && points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints
 																					   : kMinClosingShapePoints),
 			.willClose = verdict.closeHalo,
-			.clickCloses = willClose_ && !modifying, // a Modify commit ends the chain on the outline, its last point the snapped one
+			.clickCloses = willClose_ && !modifying && !closesOnEdge(), // a chain that ends on an outline has the snapped point as its last
 			.snappedPointInvalid = verdict.markerInvalid,
 			.invalidColor = invalidColor_,
 			.accentColor = accentColor_,
@@ -1236,7 +1246,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::FoundationRectangle) {
 			return rectangleCorners_;
 		}
-		return ec::metersFloatOf(constructionWorld_.fitted(frame_, ec::nearestMillimeters(points_)));
+		return ec::metersFloatOf(constructionWorld_.fitted(frame_, closesOnEdge() ? snapMemoEdgeClose_ : ec::nearestMillimeters(points_)));
 	}
 
 	ecs::EntityID DrawingSystem::spawnBlueprintEntity(ec::FoundationId id) {
@@ -1995,23 +2005,78 @@ namespace world_sim {
 		return geometry::attachPoint(*region, pointMillimeters, cornerCatchMm, edgeCatchMm);
 	}
 
-	std::optional<geometry::Vec2i64>
-	DrawingSystem::attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
-		const std::optional<geometry::RegionAttach> attach =
-			landOnTarget(modifyTarget_, frame_, ec::unroundedMillimeters(snapped.point), snapping);
+	std::optional<geometry::Vec2i64> DrawingSystem::attachToTarget(
+		construction::FoundationId				target,
+		const std::optional<geometry::Vec2i64>& start,
+		construction::SnapResult&				snapped,
+		const assets::SnappingConfig&			snapping
+	) const {
+		const std::optional<geometry::RegionAttach> attach = landOnTarget(target, frame_, ec::unroundedMillimeters(snapped.point), snapping);
 		if (!attach) {
 			return std::nullopt;
 		}
-		const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(modifyTarget_));
+		const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(target));
 		// Another ring's edge ends no chain: the point there is an ordinary one, as it was snapped.
-		if (!points_.empty() && modifyStartMm_ && geometry::ringHolding(*region, *modifyStartMm_) != attach->ringIndex) {
+		if (start && geometry::ringHolding(*region, *start) != attach->ringIndex) {
 			return std::nullopt;
 		}
 		const geometry::Ring& ring = geometry::RegionRings(*region)[attach->ringIndex];
 		const bool			  corner = std::ranges::find(ring, attach->point) != ring.end();
 		snapped.point = ec::metersFloatOf(attach->point);
+		snapped.construction = ec::SnapConstruction{.from = attach->point, .offsetMillimeters = {}};
 		snapped.kind = corner ? ec::SnapKind::Vertex : ec::SnapKind::Edge;
 		return attach->point;
+	}
+
+	geometry::Ring DrawingSystem::closeOnEdge(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
+		if (points_.empty() || snapped.closesShape()) {
+			return {};
+		}
+		std::vector<ec::FoundationId> nearStart;
+		constructionWorld_.visitPiecesNear(
+			frame_.point(points_.front()),
+			kOnEdgeReachMeters,
+			[&nearStart](const ec::Foundation* foundation, const ec::WallSegment* /*wall*/) {
+				if (foundation != nullptr) {
+					nearStart.push_back(foundation->id);
+				}
+				return false;
+			}
+		);
+		std::ranges::sort(nearStart);
+		const geometry::Ring placed = ec::nearestMillimeters(points_);
+		for (const ec::FoundationId id : nearStart) {
+			const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(id));
+			if (!region || !geometry::ringHolding(*region, placed.front())) {
+				continue;
+			}
+			ec::SnapResult							landed = snapped;
+			const std::optional<geometry::Vec2i64> attach = attachToTarget(id, placed.front(), landed, snapping);
+			if (!attach) {
+				continue;
+			}
+			// Sides drawn along the edge from the first point enclose nothing: the chain starts where the shape leaves it.
+			const geometry::RegionRings rings(*region);
+			std::size_t					leaves = 0;
+			while (leaves + 1 < placed.size() &&
+				   geometry::spliceChain(rings, std::span(placed).subspan(leaves, 2)).status == geometry::ChainSpliceStatus::LiesOnOutline) {
+				++leaves;
+			}
+			geometry::Ring chain(placed.begin() + static_cast<std::ptrdiff_t>(leaves), placed.end());
+			chain.push_back(*attach);
+			geometry::RegionSplice splice = geometry::spliceChain(rings, chain);
+			if (!splice.ok() || splice.side != geometry::ChainSide::Outside) {
+				continue;
+			}
+			const bool holdsEveryPoint = std::ranges::all_of(std::span(placed).first(leaves), [&splice](const geometry::Vec2i64& point) {
+				return geometry::pointOnOutline(splice.piece.outer, point);
+			});
+			if (holdsEveryPoint) {
+				snapped = landed;
+				return std::move(splice.piece.outer);
+			}
+		}
+		return {};
 	}
 
 	geometry::Ring DrawingSystem::modifyChainMm() const {
@@ -3538,7 +3603,8 @@ namespace world_sim {
 		// The foundation tools: the area tracks the shape whatever its validity, once there is
 		// a closed one (three placed points, or a rectangle's two corners).
 		s.foundationTool = activeFoundationTool();
-		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints) {
+		s.finishesOnEdge = closesOnEdge();
+		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints || s.finishesOnEdge) {
 			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ec::nearestMillimeters(closingShape()))));
 		}
 		return s;
@@ -3818,17 +3884,18 @@ namespace world_sim {
 		}
 
 		// Faint fill once >= 3 points (the implied closed polygon). Modify's chain is open.
-		if (!modifying && points_.size() >= 3) {
+		if (!modifying && screen.size() >= 3) {
 			const cedar::Color fillColor{lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
 		}
 
-		// Committed edges between placed points.
+		// Committed edges between placed points. A shape finishing on a foundation's edge has sides not
+		// placed yet among them, so all of it reads the close's verdict.
 		for (std::size_t i = 0; i + 1 < screen.size(); ++i) {
 			cedar::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
-				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
+				.style = {.color = closesOnEdge() ? lineColor : drawnColor, .width = previewStyle.lineWidth},
 				.id = "drawing_edge",
 				.key = 901,
 			});

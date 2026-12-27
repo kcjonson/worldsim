@@ -26,6 +26,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ColonyStock.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
@@ -317,6 +318,13 @@ namespace world_sim::adapters {
 				ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), woodPile, registry.getCapabilityMask(woodPile)
 			);
 			EXPECT_EQ(cutRows(), Rows{}) << "more Wood lies loose";
+			const ecs::EntityID taker = world.createEntity();
+			world.addComponent<ecs::Memory>(taker);
+			ecs::joinColony(world, taker);
+			ecs::forgetGone(world, *world.getComponent<ecs::Memory>(taker), ecs::test::pointFromLanding(glm::vec2{8.0F, 0.0F}), woodPile);
+			EXPECT_EQ(cutRows(), blocked) << "another colonist knows it is gone";
+			world.destroyEntity(taker);
+			EXPECT_EQ(cutRows(), Rows{});
 			setHaul(ecs::GoalStatus::NoSource);
 			EXPECT_EQ(cutRows(), blocked);
 			setHaul(ecs::GoalStatus::Available);

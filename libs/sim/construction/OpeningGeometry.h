@@ -8,7 +8,7 @@
 // millimeters throughout (the topology's space). The placement range, where an
 // opening may sit on its wall, is here too, so the opening tool's snap, the
 // validator, and the dev verb share one rule, and so is the span each opening leaves
-// open along its wall (openingGaps), which the wall render, nav, and sight all cut at.
+// open along its wall (openingGapsBySegment), which the wall render, nav, and sight all cut at.
 
 #include "construction/ConstructionWorld.h"
 #include "construction/WallJoin.h"
@@ -104,7 +104,7 @@ namespace construction {
 	/// centred in the wall. Empty where openingFootprint is, and for an unknown thickness preset.
 	[[nodiscard]] geometry::Ring openingLeafFootprint(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening);
 
-	/// Which of a segment's openings openingGaps reads.
+	/// Which openings openingGapsBySegment reads.
 	struct OpeningGapFilter {
 		bool doorsOnly = false; // pathable openings only, else windows too
 		bool builtOnly = false; // Built openings only, else blueprints too
@@ -119,9 +119,8 @@ namespace construction {
 		std::vector<OpeningId>						openings;
 		std::vector<const assets::OpeningTypeDef*> types; // never null; the registry's, valid until it reloads
 	};
-	[[nodiscard]] OpeningGaps openingGaps(const ConstructionWorld& world, const WallSegment& segment, OpeningGapFilter filter);
 
-	/// openingGaps for every segment at once, one walk over the openings, by segment id. A
+	/// The gaps of every segment, one walk over the openings, by segment id. A
 	/// segment the filter leaves no opening on may be missing or hold none.
 	[[nodiscard]] std::unordered_map<SegmentId, OpeningGaps> openingGapsBySegment(const ConstructionWorld& world, OpeningGapFilter filter);
 

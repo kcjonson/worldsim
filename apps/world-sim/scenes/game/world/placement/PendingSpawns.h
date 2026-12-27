@@ -26,19 +26,25 @@ namespace world_sim {
 			spawns.push_back({.crate = std::move(defName), .goods = {}, .at = station, .fallback = station});
 		}
 
-		/// Goods to land loose, as DropResourceCallback says, searching in `order`.
-		void addDrop(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst) {
-			spawns.push_back({.crate = {}, .goods = std::move(goods), .at = at, .fallback = fallback, .order = order});
+		/// Goods to land loose, as DropResourceCallback says, searching in `order`; `keepsOffParts` as dropPiles has it.
+		void addDrop(
+			ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst,
+			bool keepsOffParts = false
+		) {
+			spawns.push_back(
+				{.crate = {}, .goods = std::move(goods), .at = at, .fallback = fallback, .order = order, .keepsOffParts = keepsOffParts}
+			);
 		}
 
-		/// Hand over everything queued, oldest first: crate(defName, station) and drop(goods, at, fallback, order).
+		/// Hand over everything queued, oldest first: crate(defName, station) and drop(goods, at, fallback, order,
+		/// keepsOffParts).
 		template <typename Crate, typename Drop>
 		void land(Crate&& crate, Drop&& drop) {
 			for (Spawn& spawn : std::exchange(spawns, {})) {
 				if (!spawn.crate.empty()) {
 					crate(spawn.crate, spawn.at);
 				} else {
-					drop(std::move(spawn.goods), spawn.at, spawn.fallback, spawn.order);
+					drop(std::move(spawn.goods), spawn.at, spawn.fallback, spawn.order, spawn.keepsOffParts);
 				}
 			}
 		}
@@ -66,6 +72,7 @@ namespace world_sim {
 			world::WorldPoint at;
 			world::WorldPoint fallback; ///< where a drop's goods came from
 			ecs::DropOrder	  order = ecs::DropOrder::WideFirst;
+			bool			  keepsOffParts = false;
 		};
 		std::vector<Spawn> spawns;
 	};

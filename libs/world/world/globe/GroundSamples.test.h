@@ -1,9 +1,11 @@
 #pragma once
 
+#include "ChunkGround.h"
 #include "GroundChunks.h"
 
 #include <globe/PlaceSamples.test.h>
 
+#include <utility>
 #include <vector>
 
 // Planets and chunks for the ground's tests.
@@ -33,6 +35,23 @@ namespace world::globe::testing {
 			at(rows.poleMeters() - 51'000.0, 0.7),
 			{.band = chunks.lastBand(), .number = 2},
 			{.band = chunks.firstBand(), .number = 0},
+		};
+	}
+
+	// The water of a chunk's ground, and its biomes where it has a sea, a lake, or a wetland, without the rest of it, which takes
+	// most of the time. PlanetWaterChunks.TheWaterAloneIsWhatTheGroundHas has them the same as the whole ground's.
+	inline ChunkGround waterAsGround(const GroundChunks& chunks, ChunkName name, ChunkWater water) {
+		const MeshWindow  points = chunks.window(name);
+		const PointBiomes land(points, points, {Biome::TemperateGrassland});
+		return {
+			.name = name,
+			.points = points,
+			.amounts = {},
+			.biomes = std::move(water.biomes).value_or(land),
+			.edges = {},
+			.water = std::move(water.outline),
+			.deepWater = {},
+			.wadedWater = {}
 		};
 	}
 

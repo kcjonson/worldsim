@@ -301,6 +301,7 @@ namespace {
 				.onMainMenu = [this]() { owner->scenes().switchTo(world_sim::scenes::MainMenu.name); },
 				.onQuitGame = [this]() { owner->requestExit(); },
 				.onPlaceFurniture = [this]() { handlePlaceFurniture(); },
+				.onCancelInstall = [this]() { handleCancelInstall(); },
 				.onMoveFurniture = [this]() { handleMoveFurniture(); },
 				.onDemolishFoundation = [this]() { handleDemolishFoundation(); },
 				.onDemolishBuilding = [this]() { handleDemolishBuilding(); },
@@ -425,6 +426,11 @@ namespace {
 				.sitesBeingCleared =
 					[this] {
 						return m_drawingSystem ? ecs::sitesBeingCleared(*ecsWorld, m_drawingSystem->world())
+											   : std::vector<ecs::FootprintBounds>{};
+					},
+				.partsBeingCleared =
+					[this] {
+						return m_drawingSystem ? ecs::partsBeingCleared(*ecsWorld, m_drawingSystem->world())
 											   : std::vector<ecs::FootprintBounds>{};
 					}
 			});
@@ -567,7 +573,7 @@ namespace {
 							return;
 						}
 						for (const auto& [defName, salvageQty] : *salvage) {
-							m_pendingSpawns.addDrop(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
+							dropOffStructure(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
 						}
 						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 						m_pendingEntityRemoval.push_back(blueprintEntity);
@@ -584,7 +590,7 @@ namespace {
 						blueprint != nullptr && !blueprint->delivered.empty()) {
 						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-							m_pendingSpawns.addDrop(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
+							dropOffStructure(ecs::makeGoods(*ecsWorld, defName, salvageQty), dropPos, dropPos);
 						}
 					}
 
@@ -1874,7 +1880,9 @@ namespace {
 			actionSystem.setLayGearByCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
 				m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::CloseFirst);
 			});
-			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
+			constructionSystem.setDropResourceCallback([this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+				dropOffStructure(std::move(goods), at, fallback);
+			});
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			ecsWorld->getSystem<ecs::CraftingGoalSystem>().setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return m_placementSystem->crateSetDownSpot(at); });
@@ -2243,6 +2251,16 @@ namespace {
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 		}
 
+		/// Cancel on a crate waiting to be installed: it stays a crate, and stays selected.
+		void handleCancelInstall() {
+			const auto* furnitureSel = std::get_if<world_sim::FurnitureSelection>(&m_selectionSystem->current());
+			if (furnitureSel == nullptr) {
+				LOG_WARNING(Game, "Cannot cancel an install: no furniture selected");
+				return;
+			}
+			m_placementSystem->cancelInstall(furnitureSel->entityId);
+		}
+
 		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
 		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
@@ -2383,6 +2401,12 @@ namespace {
 			return m_drawingSystem ? ecs::constructionSiteFootprints(m_drawingSystem->world()) : std::vector<ecs::FootprintBounds>{};
 		}
 
+		/// Queue what comes off a structure, taken down or cancelled: it keeps off a part of a floor being taken up, where it
+		/// would hold the floor under it.
+		void dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+			m_pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::WideFirst, /*keepsOffParts=*/true);
+		}
+
 		/// Destroy the queued entities, then land the queued drops. Systems and input handlers queue both
 		/// rather than destroy or spawn mid-iteration, which would swap-and-pop or reallocate the component
 		/// pools under a live view. DeferredEditsSystem calls this inside the tick, after NavigationSystem has
@@ -2407,8 +2431,8 @@ namespace {
 			// before it is down, so a run of them sits side by side.
 			m_pendingSpawns.land(
 				[this](const std::string& crate, world::WorldPoint station) { m_placementSystem->spawnCrate(crate, station); },
-				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
-					m_placementSystem->dropPiles(std::move(goods), at, fallback, order);
+				[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts) {
+					m_placementSystem->dropPiles(std::move(goods), at, fallback, order, keepsOffParts);
 				}
 			);
 		}

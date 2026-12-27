@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Placing a packaged thing: carried from where it lies to the spot the player chose and installed there. A thing
-  already carried, or already standing at its spot, is not fetched. See /docs/technical/queries-and-chains.md (The
-  other work).
+  already carried, or already standing at its spot, is not fetched. It goes before building, supplying a site, and every
+  other work on its rung the player's numbers don't put above it, and once lifted it is carried to its spot. See
+  /docs/technical/queries-and-chains.md (The other work).
 -->
 <colonyWork>
-  <work id="place_packaged" goal="place_packaged" category="construction" rung="opportunistic_work"
-        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+  <work id="place_packaged" goal="place_packaged" category="construction" rung="committed_work"
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false" goesFirst="true">
     <chain id="place_packaged"/>
   </work>
 

@@ -74,8 +74,8 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 21. Press Q: 15.
 22. Hold Alt and press E: 16. Let go and press E: 30.
 23. Press on the ground and drag 100 px right: the ghost stays at the press and turns its red front to the pointer, 270.
-24. Release: nothing is placed, the ghost keeps 270 and follows the pointer again. Click at the pointer: the box is placed there at 270.
-25. Place again: the ghost starts at 270.
+24. Release: nothing is placed, the ghost keeps 270 and follows the pointer again. Click at the pointer: the box is placed there at 270, and the ghost stays to place another. Press Esc.
+25. Start placing again: the ghost starts at 270.
 26. With the 20 degree wall built, hold the ghost 1 m south of its middle and press E round: it stops at 20, 110, 200 and 290 among the 15 degree steps.
 27. Drag to within 7.5 degrees of one of those four: the turn snaps to it.
 28. Turned square to the wall, bring the long side within 12 pixels of the face (0.15 m at zoom 10): it jumps flush against the face.
@@ -140,15 +140,15 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 87. `reveal?on=1`.
 88. `place?def=CraftingArea` and hold the pointer at PX,PY: a see-through patch of earth follows it, the grass showing through, a broken circle scratched in it, a stone chopper and a stick by its rim, no part outline, its blue use area over the circle and no cyan collider.
 89. Press E twice: `what=placement` reads `turnDegrees` 30.
-90. Click: `what=placement` lists the CraftingArea at 30, `"use":"usable"`.
-91. `place?def=CraftingArea` and hold the pointer on the first one's centre: red, "Overlaps an item".
+90. Click: `what=placement` lists the CraftingArea at 30, `"use":"usable"`, and still reads `placing`, `def` `CraftingArea`.
+91. Leave the pointer where it is, on the first one's centre: the ghost is red, "Overlaps an item".
 92. Move it 0.75 m west, half over the first: still "Overlaps an item".
 93. Move it 1.6 m west of the first's centre, clear of it: valid. Press Esc.
 94. `place?def=StorageBox` and hold it at `<PX+2.5>,<PY>`: a see-through chest under a thin lid, the clasp on its front, its blue use area all round it, no clearance, the collider in cyan.
-95. Press E three times and click: placed at 45, its front and right end showing.
+95. Press E three times and click: placed at 45, its front and right end showing. Press Esc.
 96. `place?def=StorageBox` and hold it on the Crafting Area's centre: red, "Overlaps an item" (a body may not lie on a flat item). Press Esc.
 97. `place?def=Shelf` and hold it at `<PX+5>,<PY>`: an open frame with three boards across its front, its use area and its hatched clearance both running 0.75 m out from its front face.
-98. Press Q twice and click: placed at 330.
+98. Press Q twice and click: placed at 330. Press Esc.
 99. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the patch reads `valid` true (colonists walk over it), the box and the shelf `valid` false.
 100. `teleport?colonist=<BID>&to=<PX+2.5>,<PY>`: a 400 naming a placed obstacle.
 101. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the Storage Box and `what=storage` shows Wood 10 in it. `what=colonists` `task.standPoint` may be on any side of the box.
@@ -230,6 +230,13 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 177. `spawn?def=StorageBox&at=<CX+8>,<CY-2>&n=1&scatter=0`: placed.
 178. `spawn?def=Workbench&at=<CX+8>,<CY-2.85>&n=1&scatter=0&turn=0`, its strip over the box: a 400 naming "Too close".
 179. `spawn?def=Workbench&at=<CX+8>,<CY-3.5>&n=1&scatter=0&turn=180`, its back to the box and its strip facing away: placed.
-180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place, as before.
+180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place and no Cancel.
 181. `ui/lint` reads `"count":0`.
-182. Exit the game.
+182. Click Place, then press E three times and click `<CX-3>,<CY+6>`: a see-through Shelf turned 45 waits there. Click the ghost: the Shelf's panel opens, reading "Packaged (waiting to be installed)", with Place and Cancel, and the outline is on the crate.
+183. Click Cancel: the ghost goes, the crate stays where it is, still selected, and the panel reads "Packaged (ready to place)" with no Cancel.
+184. Click Place, click `<CX-3>,<CY+6>` again, and `time?speed=1`. Once Bob is carrying the crate the see-through Shelf still waits at the spot: click it, and the same panel opens, "Packaged (waiting to be installed)" with Place and Cancel, and no outline. Click Cancel: the ghost goes, he sets the crate down where he stands, and nothing is installed at the spot.
+185. Click Place (the crate is still selected) and click the spot once more. Once Bob is at the spot setting it up (2 game minutes, 2 real seconds at speed 1, so `time?speed=0` as he arrives), click the see-through Shelf beside him, then Cancel, and `time?speed=1`: he finishes, and the crate is beside him, not installed.
+186. Click the crate, then Place, and click the spot. As he sets it up, pause, click the ghost, Place, click `<CX-3>,<CY+4>`, and let time run: nothing is installed at the first spot, and he takes the crate to the second and sets it up there, the see-through Shelf gone once it stands.
+187. `package?def=Shelf&at=<CX+2>,<CY+4>&target=<CX-3>,<CY+7>&turn=45`. As Bob sets it up, pause, click the ghost, then Place, and move the pointer over open ground: the ghost on the pointer is turned 45. Let time run without clicking: as the Shelf is installed the ghost leaves the pointer, and `what=placement` no longer reads `placing`.
+188. Exit the game.
+189. In a fresh game at the setup of step 107, `time?speed=0`, `foundation?pts=<BX+3>,<BY>;<BX+7>,<BY>;<BX+7>,<BY+3>;<BX+3>,<BY+3>&material=Wood&built=0`, `give?material=Wood&n=80&where=site`, `spawn?def=StorageBox&at=<BX-4>,<BY>&n=1&scatter=0`, `give?material=Stick&n=5&where=loose&at=<BX-2>,<BY+2>`, `package?def=Shelf&at=<BX>,<BY+8>&target=<BX>,<BY+12>`, then `time?speed=1`: the first colonist to take work places the shelf, and the foundation and the sticks wait for it or for the others. Exit the game.

@@ -9,6 +9,7 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
+#include "../../RandomDraw.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
@@ -35,7 +36,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <random>
 #include <variant>
 
 namespace ecs {
@@ -400,8 +400,7 @@ namespace ecs {
 			}
 			uint32_t yield = harvestable.amountMin;
 			if (harvestable.amountMax > harvestable.amountMin) {
-				std::uniform_int_distribution<uint32_t> roll(harvestable.amountMin, harvestable.amountMax);
-				yield = roll(m_rng);
+				yield += static_cast<uint32_t>(drawIndex(m_rng, static_cast<std::size_t>(harvestable.amountMax - harvestable.amountMin) + 1U));
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(
@@ -434,7 +433,16 @@ namespace ecs {
 				started.duration = harvestable.durability;
 			}
 			if (!harvestable.requiredToolType.empty()) {
-				ownToolEquipped(*world, actor.entity, sharedToolToEquip(*world, actor.inventory, task, registry, harvestable.requiredToolType));
+				const std::string& toolType = harvestable.requiredToolType;
+				if (const EntityID tool = sharedToolToEquip(*world, actor.inventory, task, registry, toolType); tool != kInvalidEntity) {
+					ownToolEquipped(
+						*world,
+						actor.entity,
+						tool,
+						progress.afterSharedTool ? progress.givenUpOnTools
+												 : ObtainableTools(*world, registry).lostTools(toolType, actor.entity, actor.memory)
+					);
+				}
 			}
 		} else {
 			// A pile of unknown count is bounded by him alone, and the collection lifts what it holds as it lands.
@@ -550,8 +558,8 @@ namespace ecs {
 		} else if (packagedAt(target.entity())) {
 			placing = target.entity();
 		}
-		// At the placement the option took (its destination), position and turn together, so a thing given another spot
-		// since is installed at one of them, never half of each.
+		// At the placement the option took (its destination), position and turn together. A thing cancelled or given another
+		// spot or turn since is not installed: a carried one is set down beside him (applyInstall).
 		const ChainTarget& destination = actor.task.chain.destination;
 		if (placing == kInvalidEntity || !destination.resolved()) {
 			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing, or no placement to put it at");

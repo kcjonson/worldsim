@@ -1245,8 +1245,9 @@ TEST_F(OpeningHostGateTest, DemolishingFoundationGatedWhileExtensionPending) {
 
 // A floor removal (a cut on a built foundation) waits on every wall of its foundation that reaches over the part, the
 // stretch of such a wall on the kept floor included; a wall wholly on the kept floor does not hold it. Once none is left
-// its Deconstruct goal goes Available, and the pile and the crate lying on the part are set down off it then, not before.
-TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt) {
+// its Deconstruct goal goes Available. A pile and a crate nothing could have carried off (no mark system here) neither hold
+// it nor move.
+TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPart) {
 	const cw::CommitResult target = topology.commitFoundation(construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");
 	ASSERT_TRUE(target.ok());
 	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
@@ -1278,6 +1279,7 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Wood"), fromLanding(9.0F, 1.0F), 3);
 	const EntityID crate = world->createEntity();
 	ecs::setPosition(*world, crate, fromLanding(8.0F, 3.0F));
+	world->addComponent<Appearance>(crate, Appearance{"Wood"});
 	world->addComponent<Packaged>(crate, Packaged{});
 
 	auto& registry = GoalTaskRegistry::Get();
@@ -1286,21 +1288,17 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	ASSERT_NE(goal, nullptr);
 	EXPECT_EQ(goal->type, GoalType::Deconstruct);
 	EXPECT_EQ(goal->status, GoalStatus::Blocked) << "a wall reaches over the part";
-	EXPECT_TRUE(drops.empty() && setDowns.empty()) << "nothing moves while the walls stand";
 
 	topology.removeSegment(across);
 	refresh();
 	goal = registry.getGoalByDestination(order);
 	ASSERT_NE(goal, nullptr);
 	EXPECT_EQ(goal->status, GoalStatus::Available) << "the wall on the kept floor does not hold it";
-	ASSERT_EQ(drops.size(), 1U) << "the pile is dropped once, as the work opens";
-	EXPECT_FALSE(world->isAlive(pile));
-	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(kLanding + drops.front().second));
-	ASSERT_EQ(setDowns.size(), 1U);
-	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(world->getComponent<Location>(crate)->point));
 
 	refresh();
-	EXPECT_EQ(drops.size(), 1U) << "not again while it stays open";
+	EXPECT_TRUE(world->isAlive(pile));
+	EXPECT_EQ(world->getComponent<Location>(crate)->point, fromLanding(8.0F, 3.0F));
+	EXPECT_TRUE(drops.empty() && setDowns.empty()) << "nothing moves by itself";
 }
 
 // A floor with no work to undo (a material with no work rate) still waits on the wall over its part, paused or not,

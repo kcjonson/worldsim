@@ -127,6 +127,7 @@ namespace assets::entry_loading {
 			 "delivering",
 			 "deliveringCard",
 			 "ages",
+			 "goesFirst",
 			 "skill",
 			 "mark",
 			 "stopsWhenWithdrawn",
@@ -171,6 +172,7 @@ namespace assets::entry_loading {
 		}
 		optional(node, "skill", entry.skill, label);
 		entry.ages = boolean(node, "ages", label).value_or(true);
+		entry.goesFirst = boolean(node, "goesFirst", label).value_or(false);
 		entry.stopsWhenWithdrawn = boolean(node, "stopsWhenWithdrawn", label).value_or(false);
 		const std::optional<std::size_t> goal = choice(node, "goal", label, kWorkGoalNames, true);
 		if (goal) {

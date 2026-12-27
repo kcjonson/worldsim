@@ -27,6 +27,7 @@
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
@@ -265,7 +266,8 @@ namespace world_sim {
 		const std::function<void()>&		 onMoveFurniture,
 		const std::function<void()>&		 onConfigure,
 		const OwnerChosenCallback&			 onOwnerChosen,
-		const CommunalChosenCallback&		 onCommunalChosen
+		const CommunalChosenCallback&		 onCommunalChosen,
+		const std::function<void()>&		 onCancelInstall
 	) {
 		PanelContent content;
 		content.title = registry.labelOf(selection.defName);
@@ -273,9 +275,12 @@ namespace world_sim {
 		// Look up asset definition for properties
 		const auto* def = registry.getDefinition(selection.defName);
 
+		const auto* packaged = world.getComponent<ecs::Packaged>(selection.entityId);
+		const bool	awaitsInstall = selection.isPackaged && packaged != nullptr && packaged->targetPosition.has_value();
+
 		// Show type info
 		if (selection.isPackaged) {
-			content.slots.push_back(TextSlot{"Status", "Packaged (ready to place)"});
+			content.slots.push_back(TextSlot{"Status", awaitsInstall ? "Packaged (waiting to be installed)" : "Packaged (ready to place)"});
 		} else {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}
@@ -315,6 +320,9 @@ namespace world_sim {
 					.onClick = onPlace,
 				}
 			);
+			if (awaitsInstall && onCancelInstall) {
+				content.slots.push_back(ActionButtonSlot{.role = "cancel_install", .label = "Cancel", .onClick = onCancelInstall});
+			}
 		} else {
 			content.slots.push_back(
 				ActionButtonSlot{

@@ -2290,6 +2290,122 @@ TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
 	EXPECT_EQ(lastToast(), "Cannot close: " + construction::validationReason(construction::ValidationCode::OverlapsExisting));
 }
 
+// WOR-1788: a Freeform shape that starts on a foundation's edge finishes on the click that lands on that edge again,
+// with the edge between the two as its last side, round a corner of the foundation too, and on a courtyard's edge.
+TEST_F(DrawingCloseTest, AFreeformShapeBackOnTheEdgeItStartedOnFinishesThere) {
+	struct Case {
+		const char*					 name;
+		std::vector<glm::vec2>		 placed;
+		glm::vec2					 finish;
+		std::vector<glm::vec2>		 corners;
+		float						 area;
+		bool						 courtyard = false;
+	};
+	const std::vector<Case> cases = {
+		{"square off one edge", {{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}}, {8.0F, 6.0F}, {{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}}, 16.0F},
+		{"a triangle", {{8.0F, 1.0F}, {12.0F, 4.0F}}, {8.0F, 7.0F}, {{8.0F, 1.0F}, {12.0F, 4.0F}, {8.0F, 7.0F}}, 12.0F},
+		{"onto a corner", {{8.0F, 5.0F}, {11.0F, 5.0F}, {11.0F, 0.0F}}, {8.0F, 0.0F}, {{8.0F, 5.0F}, {11.0F, 5.0F}, {11.0F, 0.0F}, {8.0F, 0.0F}}, 15.0F},
+		{"round a corner",
+		 {{8.0F, 5.0F}, {11.0F, 5.0F}, {11.0F, -3.0F}, {5.0F, -3.0F}},
+		 {5.0F, 0.0F},
+		 {{8.0F, 5.0F}, {11.0F, 5.0F}, {11.0F, -3.0F}, {5.0F, -3.0F}, {5.0F, 0.0F}, {8.0F, 0.0F}},
+		 33.0F},
+		{"after a side along the edge",
+		 {{8.0F, 3.0F}, {8.0F, 7.0F}, {12.0F, 7.0F}, {12.0F, 1.0F}},
+		 {8.0F, 1.0F},
+		 {{8.0F, 7.0F}, {12.0F, 7.0F}, {12.0F, 1.0F}, {8.0F, 1.0F}},
+		 24.0F},
+		{"in a courtyard",
+		 {{4.0F, 5.0F}, {6.0F, 5.0F}, {6.0F, 8.0F}},
+		 {4.0F, 8.0F},
+		 {{4.0F, 5.0F}, {6.0F, 5.0F}, {6.0F, 8.0F}, {4.0F, 8.0F}},
+		 6.0F,
+		 true},
+	};
+	for (const Case& shape : cases) {
+		SCOPED_TRACE(shape.name);
+		restartDrawing();
+		if (shape.courtyard) {
+			construction::test::placeFloor(
+				drawing->world(), construction::test::landingFrame(), construction::test::courtyardFloor(), construction::FoundationState::Built
+			);
+		} else {
+			builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+		}
+		drawing->activateFoundationTool();
+		for (const glm::vec2 point : shape.placed) {
+			place({point});
+		}
+		ASSERT_EQ(drawing->status().pointCount, static_cast<int>(shape.placed.size())) << lastToast();
+		hoverFreeform(shape.finish);
+		EXPECT_TRUE(drawing->previewVerdict().closeHalo) << drawing->previewVerdict().refusalReason;
+		EXPECT_TRUE(drawing->snapshot().snap->closesShape);
+		EXPECT_NEAR(drawing->status().areaSquareMeters, shape.area, kFloorAreaRounding);
+		EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Click the edge to finish");
+		place({shape.finish});
+		EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
+		ASSERT_EQ(drawing->world().foundations().size(), 2U) << lastToast();
+		const construction::Foundation& finished = drawing->world().foundations().back();
+		EXPECT_NEAR(drawing->world().areaSquareMeters(finished.id), shape.area, kFloorAreaRounding);
+		EXPECT_EQ(finished.ring.size(), shape.corners.size());
+		for (const glm::vec2 corner : shape.corners) {
+			EXPECT_TRUE(std::ranges::any_of(finished.ring, [corner](const world::WorldPoint& point) {
+				return glm::distance(ecs::test::metersFromLanding(point), corner) < 0.005F;
+			})) << corner.x << ", " << corner.y;
+		}
+	}
+}
+
+// A second point on the first one's edge encloses nothing, so it is a point like any other.
+TEST_F(DrawingCloseTest, TwoPointsOnOneEdgeFinishNothing) {
+	builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	drawing->activateFoundationTool();
+	place({{8.0F, 2.0F}});
+	hoverFreeform({8.0F, 6.0F});
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().refusalReason;
+	place({{8.0F, 6.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
+	EXPECT_EQ(drawing->world().foundations().size(), 1U);
+}
+
+// The finishing click refuses what the close refuses, and doesn't place the point in its stead.
+TEST_F(DrawingCloseTest, AShapeTooSmallIsRefusedWhereItWouldFinishOnTheEdge) {
+	builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	drawing->activateFoundationTool();
+	place({{8.0F, 2.0F}, {9.0F, 2.0F}, {9.0F, 4.0F}});
+	hoverFreeform({8.0F, 4.0F});
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
+	EXPECT_FALSE(drawing->previewVerdict().valid);
+	place({{8.0F, 4.0F}});
+	EXPECT_EQ(lastToast(), "Cannot close: " + construction::validationReason(construction::ValidationCode::AreaTooSmall));
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	EXPECT_EQ(drawing->world().foundations().size(), 1U);
+}
+
+// Two foundations that touch are two until they are built: only then is the neighbour's edge the first point's too.
+TEST_F(DrawingCloseTest, ANeighboursEdgeFinishesAShapeOnlyOnceTheTwoAreOne) {
+	builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	const auto neighbour = drawing->world().commitFoundation(
+		construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 8.0F}, {8.0F, 8.0F}, {8.0F, 14.0F}, {0.0F, 14.0F}}), "Wood"
+	);
+	ASSERT_TRUE(neighbour.ok());
+	drawing->activateFoundationTool();
+	place({{8.0F, 5.0F}, {12.0F, 5.0F}, {12.0F, 11.0F}, {8.0F, 11.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 4) << lastToast();
+	EXPECT_EQ(drawing->world().foundations().size(), 2U);
+	drawing->cancel();
+
+	drawing->world().setState(neighbour.id, construction::FoundationState::Built);
+	(void)drawing->world().mergeTouching({});
+	ASSERT_EQ(drawing->world().foundations().size(), 1U);
+	drawing->activateFoundationTool();
+	place({{8.0F, 5.0F}, {12.0F, 5.0F}, {12.0F, 11.0F}, {8.0F, 11.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
+	ASSERT_EQ(drawing->world().foundations().size(), 2U);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(drawing->world().foundations().back().id), 24.0F, kFloorAreaRounding);
+}
+
 // Zoomed in, the close catch (20 px, 0.42 m at 48 px per metre) is smaller than the rescue's reach (1 m), so
 // a pointer 0.8 m from the first corner, just outside the shape, is past the catch, refused as a point (its
 // edge crosses the first edge), and inside the rescue's reach.

@@ -18,7 +18,7 @@ This is separate from a direct order to one colonist ([Idle and player orders](.
 | Chop | Trees (harvestables whose order kind is chop) | Gathering > Fell trees (a region's: see below) | Fells the tree; its wood drops or is carried in |
 | Harvest | Plants with produce (berries, wild crops) | Food > Foraging | Picks the produce; the plant stays and regrows |
 | Mine | Rocks (harvestables whose order kind is mine) | Gathering > Mine | Breaks the rock out; its stone drops or is carried in |
-| Hunt | Wild animals | Food > Hunting | Kills the animal; its carcass drops or is carried in |
+| Hunt | Wild animals | Hunting | Kills the animal; its carcass drops or is carried in |
 
 Which order a thing takes is data on its definition, the same data that puts its work under a row of the priorities table: every harvestable names its order kind, so the table and the tools never disagree. A thing takes one order. A berry bush is harvested, not chopped; removing bushes is area clearing's job ([Area clearing](./area-clearing.md)).
 
@@ -29,7 +29,7 @@ The Orders menu in the command bar ([In-game screen](../../ui/screens/in-game.md
 A marked job is colony work on the `committed_work` rung, the same rung as builds and crafts, plus a mark bonus in its score worth about one step of priority (60 points, 12 m of walking by default; tuning in `assets/config/arbitration/`). So at similar distances a colonist takes the marked tree before the build, but a build right beside him still wins over a marked tree far away. It never outranks an urgent need, a player order, or work a colonist has started.
 
 - **Demand goes to marked things first.** When a build site, a craft, or a storage container calls for wood and there are marked trees, the colonist cutting for it picks a marked tree before an unmarked one, even one well out of his way: the mark is the player saying which trees to take. Stone from marked rocks and food from marked plants work the same way. Cutting a marked tree for a goal completes its mark.
-- **No demand, still done.** With nothing calling for the yield, marked jobs are still offered, and the colonist does them by the ordinary ranking. The yield goes to whatever wants it (a goal or a storage container with room, as one trip), and otherwise drops as a loose pile at the spot for storage to haul later.
+- **No demand, still done.** With nothing calling for the yield, marked jobs are still offered, and the colonist does them by the ordinary ranking. The yield goes to whatever wants it (a goal or a storage container with room, as one trip), and otherwise drops as a loose pile at the spot for storage to haul later. A colonist with no room for the yield still does the job: he takes what fits and the rest lies there.
 - **Work priorities.** Each order kind's work row governs it like any work: a colonist with Fell trees forbidden never takes a chop mark, and when the table lands, his priority on the row is the score term it is for any work. Until the table is built every colonist takes every mark.
 - **Discovery.** Only things the player can see can be marked, so some colonist knows each of them. A colonist who has never seen a marked thing isn't offered it ([Discovery gating](../colonists/memory.md)).
 - **Tools.** A chop mark waits while no colonist has an axe or could go and get one: a colonist without one fetches it on the way to the tree. Until then the mark stays and its hover says why ("No one can fell trees: needs an axe").
@@ -40,7 +40,7 @@ One colonist works one marked thing at a time; two never fell the same tree.
 ## Life of a mark
 
 - **Done:** the work completes, and the mark goes with it. A harvested plant that regrows is no longer marked; mark it again to harvest it again.
-- **Gone:** the thing is removed some other way (cleared, burnt, wandered off the map), and the mark goes with it.
+- **Gone:** the thing is removed some other way (cleared, burnt), and the mark goes with it. An animal that wanders off keeps its mark.
 - **Taken back:** the player unmarks it (below). A colonist walking to it or working on it stops at once and picks other work; a part-chopped tree loses its progress.
 - **Changed:** a new mark on a marked thing replaces the old one. Only Hunt can be on a moving thing, and its mark follows the animal.
 
@@ -85,14 +85,15 @@ The asset manager shows each asset's marked states beside its normal one, so aut
 
 Hunting is new, so this spec brings its basic form:
 
-- **Animals.** A first wild animal species, placed in suitable biomes, that wanders, eats, and can be selected. It doesn't attack or flee in this first version. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, only those in the visible area are fully simulated.
+- **Animals.** A first wild animal species, placed in suitable biomes, that wanders, eats, and can be selected. It doesn't attack or flee in this first version. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, those on the ground colonists keep active are simulated ([Wild Animals](../../../technical/wild-animals.md)).
 - **The hunt.** A colonist takes a Hunt mark like any marked job once he has seen the animal lately: he walks to where he saw it, following it while it's in sight, and once within reach he hunts it, which takes time scaled by his skill (about 20 game minutes untrained). If it's gone from sight when he gets to where he last saw it, he gives up until someone sees it again. While a hunter is working on it the animal stands still. When the work finishes the animal dies. An animal no one can find a way to shows its mark as can't be reached, as a place does.
 - **A hunt runs to its end.** Like an eat or a harvest cut, the kill is short enough that it isn't broken off: a need that turns critical while he hunts waits until the kill is done. Longer work (crafts) stays interruptible; this is the exception for a short action.
 - **The carcass.** It drops a carcass, an item counted by weight like any other, which storage hauls. Butchering it into meat is a later spec under Cooking > Butchering.
-- **Hunting** is its own row under Food; no weapon is needed yet.
+- **Hunting** is its own row at the top level of the work table, above Food and not under it, since there are reasons to hunt that aren't food, like culling predators, and what is hunted decides what food can be made (Kevin, 2026-12-26). As built it is still under Food. No weapon is needed yet.
 
 ## Not in this design
 
+- Searching for an animal out of sight, hunting together, carrying the kill home, the last-seen badge, and the Animals panel: [Hunting](./hunting.md).
 - Haul orders (in the Orders menu, their own spec).
 - Freeform or Paint for the order tools; Rectangle and clicks only.
 - A mark that repeats (harvest whenever ripe); each mark is one job.

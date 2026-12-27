@@ -1,5 +1,7 @@
 #include "PlacementSystem.h"
 
+#include "PendingInstall.h"
+
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/PartsAsset.h>
@@ -27,6 +29,7 @@
 #include <ecs/WorldSource.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/UseRoom.h>
@@ -228,40 +231,33 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites),
-		  sitesBeingCleared(args.sitesBeingCleared) {
+		  sitesBeingCleared(args.sitesBeingCleared),
+		  partsBeingCleared(args.partsBeingCleared) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
-				// Set target position on packaged item - colonist will carry it there
+				// A colonist will carry it there. It is still a crate: the release that placed it checked (cancelIfCrateGone).
 				auto* packaged = ecsWorld->getComponent<ecs::Packaged>(relocatingEntityId);
-				if (packaged != nullptr) {
-					packaged->targetPosition = point;
-					packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
-					LOG_INFO(
-						Game,
-						"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
-						ecs::pointText(point).c_str(),
-						turnQuanta,
-						static_cast<uint32_t>(relocatingEntityId)
-					);
-					// Clear selection after successfully setting target
-					if (callbacks.onSelectionCleared) {
-						callbacks.onSelectionCleared();
-					}
-					relocatingEntityId = ecs::EntityID{0};
-				} else {
-					// Entity no longer has Packaged component - placement failed
-					// Don't clear selection so user can see the issue and retry
-					LOG_WARNING(
-						Game,
-						"Entity %u no longer has Packaged component - placement failed",
-						static_cast<uint32_t>(relocatingEntityId)
-					);
-					relocatingEntityId = ecs::EntityID{0};
+				packaged->targetPosition = point;
+				packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
+				LOG_INFO(
+					Game,
+					"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
+					ecs::pointText(point).c_str(),
+					turnQuanta,
+					static_cast<uint32_t>(relocatingEntityId)
+				);
+				if (callbacks.onSelectionCleared) {
+					callbacks.onSelectionCleared();
 				}
+				relocatingEntityId = ecs::EntityID{0};
 			} else {
 				// Spawning new entity
 				spawnEntity(defName, point, turnQuanta);
+				// The index sees it at its next refresh; a second click before then must not land on it.
+				if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+					items->items().hold(defName, point, assets::turnRadiansFromQuanta(turnQuanta), assets::AssetRegistry::Get());
+				}
 			}
 		}}};
 	}
@@ -274,7 +270,7 @@ namespace world_sim {
 			return;
 		}
 		const auto last = lastTurns.find(defName);
-		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0);
+		placementMode.selectItem(defName, last != lastTurns.end() ? last->second : 0, AfterPlacing::PlaceAnother);
 		dropPress();
 		LOG_INFO(Game, "Selected '%s' for placement", defName.c_str());
 	}
@@ -290,12 +286,28 @@ namespace world_sim {
 		relocatingEntityId = entityId;
 
 		uint32_t turnQuanta = 0;
-		if (const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entityId); rotation != nullptr) {
+		const auto* packaged = ecsWorld->getComponent<ecs::Packaged>(entityId);
+		if (packaged != nullptr && packaged->targetRotation.has_value()) {
+			turnQuanta = assets::turnQuantaFromRadians(*packaged->targetRotation);
+		} else if (const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entityId); rotation != nullptr) {
 			turnQuanta = assets::turnQuantaFromRadians(rotation->radians);
 		}
-		placementMode.selectItem(defName, turnQuanta);
+		placementMode.selectItem(defName, turnQuanta, AfterPlacing::Leave);
 		dropPress();
 		LOG_INFO(Game, "Placing entity '%s' (entity %u)", defName.c_str(), static_cast<uint32_t>(entityId));
+	}
+
+	void PlacementSystem::cancelInstall(ecs::EntityID entity) {
+		auto* packaged = ecsWorld->getComponent<ecs::Packaged>(entity);
+		if (packaged == nullptr) {
+			return;
+		}
+		if (relocatingEntityId == entity) {
+			cancel();
+		}
+		packaged->targetPosition.reset();
+		packaged->targetRotation.reset();
+		LOG_INFO(Game, "Cancelled the placement of entity %u", static_cast<uint32_t>(entity));
 	}
 
 	PlacementSystem::PointerState PlacementSystem::pointerState(world::WorldPoint pointer, bool freeform) const {
@@ -318,7 +330,14 @@ namespace world_sim {
 		return state;
 	}
 
+	void PlacementSystem::cancelIfCrateGone() {
+		if (relocatingEntityId != ecs::EntityID{0} && !ecsWorld->hasComponent<ecs::Packaged>(relocatingEntityId)) {
+			cancel();
+		}
+	}
+
 	void PlacementSystem::handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform) {
+		cancelIfCrateGone();
 		if (placementMode.state() != PlacementState::Placing || camera == nullptr) {
 			return;
 		}
@@ -369,8 +388,14 @@ namespace world_sim {
 		if (placementMode.state() != PlacementState::Placing) {
 			return false;
 		}
-		const std::optional<uint32_t> alignment = alignmentAt(constructionWorld, rawPoint, snappingAtZoom());
-		settleGhost(construction::stepItemTurn(placementMode.ghostTurnQuanta(), direction, alignment, snappingAtZoom(), freeform));
+		const bool					  hasPosition = placementMode.ghostPosition().isSomewhere();
+		const std::optional<uint32_t> alignment = hasPosition ? alignmentAt(constructionWorld, rawPoint, snappingAtZoom()) : std::nullopt;
+		const uint32_t turnQuanta = construction::stepItemTurn(placementMode.ghostTurnQuanta(), direction, alignment, snappingAtZoom(), freeform);
+		if (hasPosition) {
+			settleGhost(turnQuanta);
+		} else {
+			placementMode.updateGhost({}, turnQuanta, false);
+		}
 		return true;
 	}
 
@@ -620,7 +645,9 @@ namespace world_sim {
 			   });
 	}
 
-	void PlacementSystem::dropPiles(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order) {
+	void PlacementSystem::dropPiles(
+		ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts
+	) {
 		const std::string			   defName = goods.defName();
 		const uint32_t				   quantity = goods.quantity();
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
@@ -629,12 +656,13 @@ namespace world_sim {
 
 		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
 		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
-		if (sitesBeingCleared && (fallback != at || order == ecs::DropOrder::WideFirst)) {
-			const std::vector<ecs::FootprintBounds> cleared = sitesBeingCleared();
-			std::erase_if(sites, [&](const ecs::FootprintBounds& site) {
-				return site.contains(at) &&
-					   std::ranges::any_of(cleared, [&site](const ecs::FootprintBounds& each) { return each.sameOutline(site); });
-			});
+		if (fallback != at || order == ecs::DropOrder::WideFirst) {
+			if (sitesBeingCleared) {
+				sites = ecs::sitesToKeepOff(at, std::move(sites), sitesBeingCleared());
+			}
+			if (partsBeingCleared && !keepsOffParts) {
+				sites = ecs::sitesToKeepOff(at, std::move(sites), partsBeingCleared());
+			}
 		}
 		const GroundSurvey						survey = groundSurvey(defName, sites);
 		const world::Frame						frame = world::Frame::at(at);
@@ -767,7 +795,12 @@ namespace world_sim {
 		// Worked in a frame at the colonist's feet.
 		const world::Frame						frame = world::Frame::at(atPoint);
 		const glm::vec2							at = frame.meters(atPoint);
-		const std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds>		sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		for (const auto* cleared : {&sitesBeingCleared, &partsBeingCleared}) {
+			if (*cleared) {
+				sites = ecs::sitesToKeepOff(atPoint, std::move(sites), (*cleared)());
+			}
+		}
 		const std::vector<ecs::GroundOccupant>	occupants = groundSurvey({}, sites).occupants;
 		const glm::vec2							center = worldview::packagedFootprintCenter(at);
 		const DropReach							within{
@@ -958,6 +991,9 @@ namespace world_sim {
 		// The release position goes through the same move evaluation, so a press, drag and release inside one frame still
 		// count as a turn; then the record can have moved since, so refuse on what is seen now.
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
+		if (!placementMode.isActive()) {
+			return false;
+		}
 		settleGhost(placementMode.ghostTurnQuanta());
 		const bool turnedByDrag = press.has_value() && press->turning;
 		press.reset();
@@ -979,6 +1015,7 @@ namespace world_sim {
 	}
 
 	void PlacementSystem::leftButtonUp() {
+		cancelIfCrateGone();
 		if (press.has_value()) {
 			dropPress();
 		}
@@ -1003,8 +1040,8 @@ namespace world_sim {
 		}
 
 		ghostRenderer.beginFrame();
-		// Render active placement ghost (during placement mode)
-		if (placementMode.state() == PlacementState::Placing) {
+		// Render active placement ghost (during placement mode), once the pointer has given it a position
+		if (placementMode.state() == PlacementState::Placing && placementMode.ghostPosition().isSomewhere()) {
 			ghostRenderer.render(
 				itemViews, placementMode.selectedDefName(), placementMode.ghostPosition(), placementMode.ghostTurnQuanta(), *camera,
 				viewportW, viewportH, true,
@@ -1052,19 +1089,15 @@ namespace world_sim {
 			}
 		}
 
-		// Render ghosts for all packaged items awaiting colonist delivery, at their target's turn
-		// (Skip items already being carried - they'll be placed shortly)
+		// Render ghosts for all packaged items waiting to be installed, carried or not, at their target's turn
 		if (ecsWorld != nullptr) {
 			for (auto [entity, packaged, appearance] : ecsWorld->view<ecs::Packaged, ecs::Appearance>()) {
-				if (packaged.targetPosition.has_value() && !packaged.beingCarried) {
-					const auto& target = packaged.targetPosition.value();
-					const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entity);
-					const float turn = packaged.targetRotation.value_or(rotation != nullptr ? rotation->radians : 0.0F);
+				if (const std::optional<PendingInstall> install = pendingInstall(*ecsWorld, entity, packaged)) {
 					ghostRenderer.render(
 						itemViews,
 						appearance.defName,
-						target,
-						assets::turnQuantaFromRadians(turn),
+						install->point,
+						install->turnQuanta,
 						*camera,
 						viewportW,
 						viewportH,

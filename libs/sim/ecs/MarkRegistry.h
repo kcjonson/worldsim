@@ -59,6 +59,8 @@ namespace ecs {
 		std::vector<EntityID> regions;
 		/// Where a thing a region has carried off is set down (RegionThing::setDownAt).
 		std::optional<world::WorldPoint> setDownAt;
+		/// The crate it is on (RegionThing::crate).
+		EntityID						 crate = kInvalidEntity;
 		uint64_t						 goalId = 0;
 		MarkWait						 wait = MarkWait::None;
 
@@ -84,6 +86,9 @@ namespace ecs {
 		world::WorldPoint					   position;
 		/// The ground off the region to set it down on, for a thing carried off rather than cut; none while there is none.
 		std::optional<world::WorldPoint> setDownAt = std::nullopt;
+		/// The packaged thing it is; none for anything else. Its mark's goal names it, since a crate is known by
+		/// its entity (Memory::knownCrates), apart from the things remembered by place.
+		EntityID crate = kInvalidEntity;
 	};
 
 	static_assert(
@@ -111,7 +116,7 @@ namespace ecs {
 
 		/// Match the marks `region` owns to `things`, what stands on its ground now: each is marked for it, and each it
 		/// marked that is no longer listed is let go. A thing the player marked keeps his kind. Its marks' goals follow its
-		/// root goal and footprint when either moved.
+		/// root goal and footprint when either moved. Of two crates of one kind on one spot, one is marked at a time.
 		void keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now);
 
 		/// Let go every mark `owner`'s region holds, and forget the region.

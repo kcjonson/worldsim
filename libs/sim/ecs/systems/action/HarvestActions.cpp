@@ -10,11 +10,15 @@
 #include "../../PointText.h"
 #include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../World.h"
 #include "../../WorldSource.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
+#include "../../components/LaidByPack.h"
+#include "../../components/Location.h"
 #include "../../components/Memory.h"
+#include "../../components/Needs.h"
 #include "../../components/ResourceStack.h"
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
@@ -95,6 +99,36 @@ namespace ecs {
 		return drawn;
 	}
 
+	bool ActionSystem::stillGivesUp(EntityID source, EntityID item, EntityID taker) const {
+		const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, source));
+		const bool	somebodyElses = laidBy != nullptr ? laidBy->colonist != taker : world->hasComponent<Task>(source);
+		return !somebodyElses || holderToTakeFrom(*world, taker, item) == source;
+	}
+
+	void ActionSystem::takenFrom(EntityID carrier, EntityID item) {
+		const auto* at = world->getComponent<Location>(carrier);
+		auto*		task = world->getComponent<Task>(carrier);
+		auto*		action = world->getComponent<Action>(carrier);
+		auto*		needs = world->getComponent<NeedsComponent>(carrier);
+		auto*		memory = world->getComponent<Memory>(carrier);
+		auto*		inventory = world->getComponent<Inventory>(carrier);
+		if (at == nullptr || task == nullptr || action == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
+			return;
+		}
+		const auto&		 registry = assets::AssetRegistry::Get();
+		const ChainActor actor{
+			.entity = carrier, .position = at->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
+		};
+		const bool haulEnded = ownedThingGone(*world, *task, *inventory, item, registry.getDefNameId(world->getComponent<UniqueItem>(item)->defName));
+		const bool cutEnded = action->isActive() && action->hasTakeSource() &&
+							  !holdsOwnToolToCut(*world, carrier, *inventory, *task, registry, registry.getDefinition(action->takeSource().sourceDefName));
+		if (haulEnded || cutEnded) {
+			endChain(actor, "its owner took what it was done with");
+		} else {
+			fileClaims(actor);
+		}
+	}
+
 	bool ActionSystem::takeFromSource(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
 		const auto&				source = action.takeSource();
 		const bool				clears = source.clears;
@@ -111,14 +145,25 @@ namespace ecs {
 			if (source.sourceStorageId == static_cast<uint64_t>(taker)) {
 				return drawToHand(inventory, source.uniqueItem, colonistPosition);
 			}
+			// Somebody he takes it from may have been told to keep it, or have moved off from where he came up to them.
+			const auto holder = static_cast<EntityID>(source.sourceStorageId);
+			if (holder != kInvalidEntity && world->isAlive(holder)) {
+				const auto* at = world->hasComponent<Task>(holder) ? world->getComponent<Location>(holder) : nullptr;
+				if (!stillGivesUp(holder, source.uniqueItem, taker) ||
+					(at != nullptr && world::distanceMeters(at->point, source.sourcePosition) > kSameSpotMeters)) {
+					LOG_DEBUG(Engine, "[Action] Item %llu can't be taken from entity %llu any more", static_cast<unsigned long long>(source.uniqueItem), static_cast<unsigned long long>(holder));
+					return false;
+				}
+			}
 		}
 
 		// Cap this withdrawal by what the colonist can actually take this action: the carry weight
 		// (tools are equipment and don't count), and the pack's stack/slot headroom or, for a two-hand
 		// good, the armful's. Clamping by it means a pool is only debited by what truly lands in the
-		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: take nothing and leave
-		// the source for the next trip rather than dropping items on the floor. A cut whose goods are left takes none of
-		// them on, so all it cuts drops.
+		// inventory, so a tree's wood is conserved. At the limit `wanted` is 0: a pickup or a
+		// one-hand cut takes nothing and leaves the source for the next trip. A fell, a clear, and a marked thing's cut give
+		// all they would whatever the room, and what won't fit drops. A cut whose goods are left takes none of them on, so all
+		// it cuts drops.
 		const uint32_t room =
 			source.leavesGoods	 ? 0U
 			: source.asEquipment ? (ecs::roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(source.itemDefName)) ? 1U : 0U)
@@ -139,7 +184,8 @@ namespace ecs {
 			  const EntityID item = goods.uniqueItems().empty() ? kInvalidEntity : goods.uniqueItems().front();
 			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
 			  if (goods.empty()) {
-				  ownToolEquipped(*world, taker, item);
+				  const auto* task = world->getComponent<Task>(taker);
+				  ownToolEquipped(*world, taker, item, task != nullptr ? std::span<const EntityID>(task->chain.givenUpOnTools) : std::span<const EntityID>{});
 			  }
 			  return goods;
 		};
@@ -162,7 +208,7 @@ namespace ecs {
 					: SourceState::Ready;
 			removed = removed || (take == SourceTake::Remove && state != SourceState::Gone);
 			if (take == SourceTake::Remove || state == SourceState::Gone) {
-				memory.forgetWorldEntity(source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
+				forgetGone(*world, memory, source.sourcePosition, harvestRegistry.getDefNameId(source.sourceDefName));
 			}
 			if (state != SourceState::Ready) {
 				LOG_DEBUG(
@@ -240,6 +286,13 @@ namespace ecs {
 			// the source storage container, or near him if that has no room.
 			ecs::storeOrDrop(*world, sourceInv->addItem(std::move(goods)), colonistPosition, m_onDropResource);
 			storageChanged(*world);
+			if (source.uniqueItem != kInvalidEntity) {
+				const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, sourceContainer));
+				const EntityID carrier = laidBy != nullptr ? laidBy->colonist : sourceContainer;
+				if (carrier != taker) {
+					takenFrom(carrier, source.uniqueItem);
+				}
+			}
 			LOG_INFO(
 				Engine,
 				"[Action] Withdrew %u x %s from storage container %llu (now carrying %u)",
@@ -250,6 +303,14 @@ namespace ecs {
 			);
 			return added > 0;
 		}
+
+		// A pickup takes the item itself (source and item are one def, a pile or a loose stone), and the player marks no such
+		// thing. A mark asks for the thing to go, so a cut on one gives all it would whatever room he has, as does a cut whose
+		// goods are left: refused for want of room, it would be cut again and again for nothing.
+		const bool	   cut = source.sourceDefName != source.itemDefName;
+		auto*		   marks = cut && world != nullptr ? world->tryGetSystem<MarkSystem>() : nullptr;
+		const PlaceKey sourceKey = placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName));
+		const bool	   givesAll = source.leavesGoods || (marks != nullptr && marks->registry().marked(sourceKey));
 
 		// A loose ground pile: one world entity whose Appearance defName IS the material and
 		// which carries a per-entity ResourceStack (the haulable remainder a fell left behind).
@@ -271,7 +332,7 @@ namespace ecs {
 			const uint32_t item = harvestRegistry.getDefNameId(source.itemDefName);
 			const bool	   somethingLies = m_loosePiles.any(*world, item, source.sourcePosition) != kInvalidEntity;
 			if (source.uniqueItem != kInvalidEntity && !somethingLies) {
-				memory.forgetWorldEntity(source.sourcePosition, item);
+				forgetGone(*world, memory, source.sourcePosition, item);
 			}
 			if (source.uniqueItem != kInvalidEntity || somethingLies) {
 				LOG_DEBUG(Engine, "[Action] No %s he may take at %s", source.itemDefName.c_str(), pointText(sourceAt).c_str());
@@ -305,8 +366,7 @@ namespace ecs {
 				if (m_onRemoveEntityById) {
 					m_onRemoveEntityById(pile.entity);
 				}
-				uint32_t pileDefNameId = harvestRegistry.getDefNameId(source.itemDefName);
-				memory.forgetWorldEntity(source.sourcePosition, pileDefNameId);
+				forgetGone(*world, memory, source.sourcePosition, harvestRegistry.getDefNameId(source.itemDefName));
 				LOG_INFO(
 					Engine,
 					"[Action] Hauled last %u x %s from loose pile at %s - pile removed",
@@ -330,7 +390,7 @@ namespace ecs {
 			// whole pool in one pass and removes the bush: the pack takes all that fits (not one cut's
 			// yield) and the rest drops. The source must still stand before its pool pays, as for a
 			// single-shot source. Removing the source erases its pool, so the removal follows the draw.
-			const uint32_t	  request = clears ? UINT32_MAX : source.leavesGoods ? source.quantity : wanted;
+			const uint32_t	  request = clears ? UINT32_MAX : givesAll ? source.quantity : wanted;
 			const uint32_t	  packRoom = clears ? room : wanted;
 			const SourceState state = takeSource(SourceTake::Keep);
 			if (state != SourceState::Ready) {
@@ -377,8 +437,8 @@ namespace ecs {
 			// always falls -- even if the colonist's hands were already full (added == 0), the
 			// whole yield still drops and the source is removed, so no wood is lost and no stump
 			// lingers. Everything else (one-hand) stacks into the pack and only touches the
-			// source when something fits, except a region's clear, which removes it regardless
-			// and drops what doesn't fit, like a fell.
+			// source when something fits, except a marked thing's cut or a region's clear, which
+			// takes it regardless and drops what doesn't fit, like a fell.
 			const bool isTwoHand = ecs::itemIsTwoHand(harvestRegistry, source.itemDefName);
 
 			if (isTwoHand) {
@@ -418,8 +478,7 @@ namespace ecs {
 				}
 				// A cut gives its whole yield: what the pack can't take drops beside the plant as a loose pile,
 				// as a fell's overflow does, rather than being lost. A loose-item fetch takes only its own item.
-				const bool cut = source.sourceDefName != source.itemDefName;
-				if ((take > 0 || clears || source.leavesGoods) && takeSource(leaves) == SourceState::Ready) {
+				if ((take > 0 || clears || givesAll) && takeSource(leaves) == SourceState::Ready) {
 					const uint32_t yield = cut || clears ? source.quantity : take;
 					Goods		   goods = makeGoods(*world, source.itemDefName, yield);
 					goods.join(seat(goods.split(take)));
@@ -433,12 +492,9 @@ namespace ecs {
 			LOG_INFO(Engine, "[Action] Collected %u of %u x %s", added, source.quantity, source.itemDefName.c_str());
 		}
 		// A cut that landed on a marked thing is the work its mark asked for, whatever goal it was cut for; a pooled
-		// source's, once its pool is drawn dry or it is cleared. A pickup takes the item itself (source and item are one
-		// def, a pile or a loose stone), and the player marks no such thing.
-		if (took && !poolLeft && source.sourceDefName != source.itemDefName && world != nullptr) {
-			if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-				marks->harvested(placeKey(sourceAt, harvestRegistry.getDefNameId(source.sourceDefName)), removed);
-			}
+		// source's, once its pool is drawn dry or it is cleared.
+		if (took && !poolLeft && marks != nullptr) {
+			marks->harvested(sourceKey, removed);
 		}
 		return took;
 	}

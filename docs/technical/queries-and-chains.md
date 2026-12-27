@@ -743,13 +743,13 @@ only an unmet one runs `fetch_food`, whose take puts one meal in the pack. The m
 what takes the need to the bound of the chain's eating (95) at the item's nutrition, at least one unit, capped by what
 a pile or storage container has left for the creature, so one who turns critical on the way takes the larger meal and
 the share of the source it claims follows; a cut makes room for the meal and takes the whole yield. The eat is one
-open-ended action: a unit every 120 game seconds, the first edible unit in the pack by name, until hunger reaches 95
-or the pack holds no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
+open-ended action: a unit every 120 game seconds, the first edible unit he carries by name, out of the pack and then
+the hands, until hunger reaches 95 or he carries no more food, the last unit passing 95 as it may. What a low-mood episode he is in took to set
 down is not his food (Scatter's packful is the episode's, never his meal): the `have` does not count it, and neither
-does `carried_food`, a condition term for the number of edible units in the creature's pack. The `eat` action's
+does `carried_food`, a condition term for the number of edible units in the creature's pack and hands. The `eat` action's
 Digestion effect is why `human/relieving` brings Digestion.
 
-A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
+A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack and the hands, `(harvest)`
 for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
 its option's text for each status: `label` while it can be done, `noRoom`, `reserved` (the holder is named after
 it), `regrowing`, and `noSource`; and `card`, the short text the colonist card reads while its chain runs (left out,
@@ -789,7 +789,7 @@ bed as he falls asleep in it, when it isn't communal and he has none
 ([Gear laid by to sleep](#gear-laid-by-to-sleep)). A bed is claimed (`claims="use"` on both `do` steps) from selection
 until the sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
 is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
-gone (vision does not remember a crated item), and the sleep's `target_gone` ends it with what it has paid
+gone (vision remembers a crated item only as a crate), and the sleep's `target_gone` ends it with what it has paid
 so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
@@ -1133,12 +1133,15 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   loose or stored goods is still a full load, or the shortfall alone while a storage container of a higher level would take
   the rest from where it lies: a cut goes for no more than the minimum, and a pile's walk spread over all the room would pass
   for the cheaper trip.
-- The shortfall is net of what others are bringing, so it drops when one of them sets out. A colonist on his way to a
-  source weighs his choices for no less than he has promised and has yet to lift (`promisedBeyondCargo`), whichever
-  work he runs: a cut, a pile's haul, or a pull. Two colonists filling one minimum would otherwise reprice each other's
-  trips and turn back at every decision. On a refill that holds even when another has promised all that was lacking.
-  While he is on a haul, a cut is still weighed for the shortfall alone, all it
-  would bring.
+- The shortfall is net of what others are bringing, so it drops when one of them sets out. That never reaches a colonist
+  already on his way to a source: the work he is on stays offered for what he has promised and has yet to lift
+  (`promisedBeyondCargo`), though others cover all of it, and he weighs every source for no less than that. Where he
+  promised little because his source holds little, he weighs them for what is still wanted, so one stray log does not
+  hold him from a full load. For a storage container's minimum, a named item's or a category's, that is what the minimum
+  still lacks; once others' promises cover the rest of it he weighs them for what he promised alone, though the container
+  has room for more. He turns only for a source that can give him something and whose trip is cheaper by the
+  in-progress margin, or when his own is gone or can give nothing. While he is on a haul, a cut is still weighed for the
+  shortfall alone, all it would bring.
 - A source with less than that is charged as if the rest took more like it, so one stray log does not pass for a
   full load.
 - A pile holds what is on it, and a storage container everything in it (for a pull, what stands above its minimum),
@@ -1190,9 +1193,7 @@ one query are passed over when forbidden but not weighed by priority; no item ha
 
 While he walks to a source, another source of the same goods for the same goal counts for no better a number than the one he
 is on (`priorityPointsOf`): a cheaper trip or a mark still turns him, a priority never does. That holds for a pull between
-storage containers too, which is weighed against a cut or a pile by score. Two colonists who would both sooner cut
-otherwise trade trips for good. The one on a pile covers what a box is short of, so the other lets go of his cut; the first
-then finds the box short, turns to a cut, and leaves the pile to the other. So where he gets goods, a number the player
+storage containers too, which is weighed against a cut or a pile by score. So where he gets goods, a number the player
 changes counts from his next trip, while a kind of work switched off stops at his next decision, and its number then holds
 nothing else back.
 
@@ -1259,8 +1260,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's sources
    are the exception. A cut's tree he heads for is asked first as if it stood nearer by the in-progress margin (the
    margin's worth in metres of the distance factor, 10 m), and the walk goes on, so another tree
-   takes the cut only by beating it by more than the margin. A pickup's pile and a withdraw's storage container
-   are picked afresh at each decision. Between a cut, a pile, and stored goods, the leg he is walking to has the
+   takes the cut only by beating it by more than the margin, and none does while it could give him nothing.
+   A pickup's pile and a withdraw's storage container
+   hold by the same margin (`turnsFor`): the query is asked afresh, and again for the one he heads for only when it
+   picks another. Between a cut, a pile, and stored goods, the leg he is walking to has the
    same margin. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
@@ -1567,6 +1570,9 @@ which keeps every hard-won fix that lives there:
   named that is gone or claimed against on the way ends the chain; one under a route verdict keeps the task,
   which holds only claims on the goods it carries, and the next decision treats it as a fresh pick, as for any
   chain whose route failed (How the decision offers a chain).
+- A walk to fetch or cut for a storage container ends its chain once the container takes no more of the goods (at its limit,
+  full, or its rule gone), while none of them is in hand. Its minimum met on the way ends nothing, and goods in hand are
+  carried on.
 - A `do` start that finds its thing no longer what it was (no longer remembered as that definition, or
   with nothing a member of its group acts on) forgets it. A start that starts nothing ends the chain, and
   the creature decides again at its normal interval, not at once, so a refusal never repeats every frame.
@@ -1730,7 +1736,8 @@ per goal, item, and work entry to every colony member.
 - The other statuses' texts: `noRoom` when its take has no room to carry what it lifts, `noRoomForCut` when every
   source a gathering's cut knows gives more than his carry has left while he gathers (his carry asked first), and
   `noContainerRoomForCut` when every one gives more than the storage container has room for; each of the two left out
-  reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it.
+  reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it. A cut's
+  shows only to a colonist who knows a thing he may cut for the item and has, or could get, the tool for it.
   `regrowing` is its text while every source it knows regrows; left out, `label`. A Reserved row reads `label` with
   its holder after it, and a no-source row reads `label`. A craft's `awaiting` is its text while its station's store
   lacks an input of the job, and `unexplored` while the room to stand at the station is on ground nobody has seen; each
@@ -1792,6 +1799,14 @@ The gathering and the pull, with their texts:
 </colonyWork>
 ```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
+- `goesFirst="true"` puts the option before the other work of its rung, whatever the scores and the storage containers'
+  minimums, except work the player gives a better number, which it is weighed against by score, and goods in the
+  colonist's hands. While he has goods to deliver, his task's or put aside for a need, it isn't offered at all. It waits
+  for the action he is at. Once the thing is in his arms no number ends the carry, unless its row
+  is forbidden. Left out, it ranks as any other (`EvaluatedOption::leadRank`).
+  A placement whose route to the thing or its spot found no known way is not offered again until a route asked in the
+  background finds one (`SourceReachMemo::failedInstalls`). That route is asked by a decision that would offer it, once
+  the verdict lapses, so at most every 300 AI updates unless his belief moves.
 - `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
   under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
   teardown does.
@@ -1930,8 +1945,10 @@ down ([Cargo whose delivery ends](./task-claims.md#cargo-whose-delivery-ends)). 
 target has room for, and the rest never leaves the hand or slot it is in, so a put never loses goods; a deposit into a full
 storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or where the
-source stood for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
-the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
+source stood for a site clear ([Chain claims](./task-claims.md#chain-claims)). With no room for any of it, one-hand goods
+stay uncut, unless the thing is marked: a mark asks for it to go, so each cut gives all it would and what doesn't fit
+lies beside it. A cut checks its tool at the start. A creature's own food is provisions and its own tools equipment,
+never cargo, in every amount above
 ([Provisions and equipment](./task-claims.md#provisions-and-equipment)). An option whose amount is zero is not offered, and shows
 as NoRoom when the creature's own load is what stands in the way.
 
@@ -2006,24 +2023,50 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - It is one option, and one task, from the walk for the tool on: the work's own row, rung, skill, and label, which names
   the source and not the tool. Hauling forbidden does not stop it; the cut's own row does.
 - The source is picked before the chain's first step is worked out, since the tool depends on it. For each tool type the
-  sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`) and keeps
-  the answer, which is both what the source query's gate says of those sources and what the option's first target is.
-- He goes for his own tool, or owning none, the shared one nearest him, and the source is the best one by way of it. The
-  best tool and source together is not searched for.
+  sources he remembers would take, the decision asks the fetch's query once (`AIDecisionSystem::lookForTool`), once
+  more for every tool there is when the nearest won't do, and the same for the shared ones when he owns such a tool and has
+  to give up on it, and keeps the answers. The one a definition's cut goes for
+  (`AIDecisionSystem::chooseTool`) is both what the source query's gate says of those sources and what the option's first target is.
+- He goes for his own tool, or when he owns none or can't get it, a shared one: of either the nearest him by way of which
+  there is something to cut, and the source is the best one by way of it. The best tool and source together is not searched
+  for.
 - The option is as far as the whole walk: to the tool, to the source, and on to the destination where the entry ranks by
   the trip. The 2 km limit on work holds for the tool and for the walk by way of it to the source. A mark's score ceiling
   and the order marks are read in go by the same walk.
 - It wants one tool, whatever amount the work is for, and takes it from a storage container whatever minimum that keeps,
   as work does.
-- One who owns a tool of the type ([Owner and material](./physical-stack-inventory.md#owner-and-material)), wherever it is,
-  goes for his own alone, on the ground or in storage: a shared one is no candidate for him, however near. With his own, or
-  the walk by way of it, past the 2 km limit, or nowhere he knows of, he does without. He owns none again once it is
-  destroyed, shared, or given away, and one given him on his way to a shared one turns him to it; given the very
-  one he is on his way to, he walks on. He knows where one given him is, and where one of his is set down, seen or not. A two-hand
-  one of his bars him from nothing, as none is ever fetched. A shared one he already has on him, or in the pack he laid by to sleep, he still uses,
-  but not one he is only hauling: he sets that down and goes for his own (`heldToolOf`). One that is somebody else's is never a candidate. The rule is the evaluator's, for any request naming a tool type (`ownsTool`,
-  Ownership.h).
-- A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
+- One who owns a tool of the type ([Owner and material](./physical-stack-inventory.md#owner-and-material)) goes for that,
+  on the ground or in storage, however near a shared one is, until he gives up on it. The request says which it asks for
+  (`QueryRequest::ownToolOnly`): his own, or the shared ones without his own. One that is somebody else's is never a
+  candidate. A two-hand one of his bars him from nothing, as none is ever fetched.
+- He gives up on his own when that first look finds nothing or nothing he could cut now is within the 2 km limit by way of
+  any of them (`worksWithin`: for marked work, no mark). What he could cut now (`canCut`) is what the source query would
+  pass: a thing he remembers, with no verdict and joined to him, ripe, and with nobody else at it. The look fails for the three reasons there are: it is past the limit; it has a
+  route verdict or isn't joined to him; or he knows of no place it is. Then he looks for a shared one. With none he keeps
+  what he has: his own by way of which nothing is near enough, or no tool, and the cut is not offered.
+  One of his that somebody has claimed, to set it aside, is not given up on: he waits the moment that takes. Nor is one
+  about to be set down (`ownToolToBeSetDown`): somebody else has it and is between actions, or they have let go of it and
+  its pile isn't made yet.
+- One the player gave him (`Owner::given`) that a fellow colonist has, he takes from them. While they are at an action,
+  asleep included, it is a row of `<from container="tool"/>` for him alone (`listGivenTools`), at the colonist, or at the
+  pack they laid by, so it is held to the distance, the verdict, and the way there of any other tool, and claimed by its id.
+  He takes it from beside them as he would come up to a creature. They aren't followed: between actions they set it down
+  (`setDownOthersThings`), and should they move, or it leave them, the walk's query is asked again. The
+  take asks once more that it is still his to take from them and that they are where he came up to them, and otherwise
+  fails, so one shared again or given on stays put. The take ends their cut
+  when they have no other tool for it, and a haul that was of nothing else (`ActionSystem::takenFrom`). A sleeper sleeps on.
+- Where he knows it is: in storage, by the colony's list. Loose, where he remembers a pile and it lies there, or the
+  place he last knew it at (`Memory::ownToolPlaces`) with nothing lying there now, which he can't know. That place is
+  noted whenever he is told where one of his is (`rememberOwnTool`: given him, set down, or set aside, seen or not), and
+  goes when he forgets the pile, as he does on seeing the ground bare. So one moved behind his back costs him the walk.
+- On his way to a shared one he keeps to it (`ChainProgress::afterSharedTool`, and `givenUpOnTools`, those he has given up on): his own coming back within the limit, or its
+  route verdict running out, doesn't turn him. One given him since does, in the same task; given the very one he is on his
+  way to, he walks on. A verdict that has run out by a fresh decision has him try his own once more: one route, and with
+  no way still, a new verdict and the shared one again.
+- One he is only hauling is no use to him while he can get his own: he sets that down and goes for his own. With his own
+  given up on he keeps it for the cut (`heldToolOf`). A shared one already his equipment, or in the pack he laid by to
+  sleep, he uses either way.
+- Any other tool on another colonist is no candidate, whatever he is doing and whether or not it has an owner. One given to
   the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only
   carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
   cut he lets the haul go and keeps that one, with no step to walk for it. Carrying several, he keeps one and the rest are
@@ -2040,9 +2083,19 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   the next in the same task, unless the walk by way of it is past the limit; with none left the chain ends and he decides
   again.
 - A tool a start of the cut failed on gives way to the next one for a while, as a refused source does.
-- A shared tool he takes becomes his, the same thing with the same id, unless he owns one of its type already, wherever
-  that lies. So does a shared one he holds as he starts a cut that needs it, if it is none of his goods
-  (`ownToolEquipped`, Ownership.h). Hauling one or having made one doesn't make it his.
+- A shared tool he takes becomes his, the same thing with the same id, and at that moment those he had given up on for it
+  become shared (`letGoFor`, Ownership.h, which a replaced garment goes by too), and no other: one given him since stays his,
+  and the one he took stays shared. So with a shared one he holds as he starts a cut that needs it, if it is none of his
+  goods (`ownToolEquipped`). Going to take one of his own, he lets go
+  of any other of his that he can't get as he has it (`ObtainableTools::lostTools`, its ways asked afresh), and keeps one he
+  could have got. Starting a cut with one that is his already lets go of nothing. One in the pack he laid by is lost only with no way to the pack. One he takes out of his laid-by pack, or
+  holds, while he could still get his own stays shared. Hauling one or having made one doesn't make it his.
+- What the player is told of a missing tool (Tasks, sites, marks, and the crafting and storage dialogs) is
+  `ObtainableTools`, which counts his own and shared ones within the limit, with no verdict and joined to him, by the
+  decision's own tests (`AIDecisionSystem::inReach`), and holds the walk by way of one to the limit as the decision does
+  (`couldCut`, and `ToolWays::lacksFor` for a mark). One he was given counts where its holder is. While one of his is about to be set down, or claimed to
+  be set aside, a shared one doesn't count, nor one he hauls. A thing he couldn't get to with a tool in his hand lacks no tool. It leaves out whether the thing is ripe or
+  somebody is at it. The work table tells one that is there but out of reach as "unreachable".
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
   chain touches it, and he keeps it when the cut is called off. It goes in the pack whatever that is laden with; only
   with every belt slot and pack slot taken does an armful push it out of his hands onto the ground
@@ -2149,9 +2202,10 @@ pulls never drain a storage container below its minimum together. A withdraw lef
 and he goes on with what he already carries.
 
 Work toward a storage container ranks by the storage container's priority for the item, and above every storage container
-that has its minimum while it is short of its own, a category rule's counted for each item. `ecs::destinationRank` is the one
-place that says so: the score within the rung, `below_destination` at the decision and again as he walks, and the storage
-dialog's source line all read it, so what is scored and what is allowed cannot differ.
+that has its minimum while it is short of its own, a category rule's counted for each item. In arbitration that is
+`EvaluatedOption::fillsMinimum`, compared before the score, so no level, number, or distance turns it round; the level is in
+the score. `ecs::destinationRank` gives the same order for what may be pulled: `below_destination` at the decision and again
+as he walks, and the storage dialog's source line, read it.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
 work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.
@@ -2337,14 +2391,14 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 | Work | Goal | Rung | Chain |
 |---|---|---|---|
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
-| `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
+| `place_packaged` | place_packaged | `committed_work`, `goesFirst` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site but one he stands on that is still being cleared |
 
 The placement ships in `assets/config/work/placing.xml`, category `construction`:
 
 ```xml
 <colonyWork>
-  <work id="place_packaged" goal="place_packaged" category="construction" rung="opportunistic_work"
-        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+  <work id="place_packaged" goal="place_packaged" category="construction" rung="committed_work"
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false" goesFirst="true">
     <chain id="place_packaged"/>
   </work>
   <chain id="place_packaged">
@@ -2401,8 +2455,9 @@ completion is cleared.
 
 A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
 spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
-carries, or one with no spot, offers nothing, and a thing the creature carries puts the option on `committed_work` and
-reads its entry's `carrying` text. The install puts it down at that destination, position and turn together. A work
+carries, or one with no spot, offers nothing (for a crate marked to be carried off, whose work is `carry_off_crate`, the
+spot is the ground its mark names, with no turn, and nothing is offered to a creature that hasn't seen it there), and for a thing the creature carries the option
+reads its entry's `carrying` text, on the entry's rung as before he lifted it. The install puts it down at that destination, position and turn together. A work
 chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option
 names. The target an option of work names itself, with no query to pass over what claims take, shows Reserved while
 another colonist holds the use a step of its chain would take on it; a use on a thing the creature carries is not taken,
@@ -2481,8 +2536,11 @@ wanders.
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
-  leaves no verdict. A walk a chain ends with ends where the movement does, not within reach of its point.
-- `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while the pack holds
+  leaves no verdict. Ground is labelled as if every wall were open, so only a route tells him he is shut in: once a
+  wander's finds no known way, his next points are drawn on his side of the built walls
+  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or he is past a wall from where
+  it failed. With none that fits he stands. A walk a chain ends with ends where the movement does, not within reach of its point.
+- `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
 ### The place he idles about
@@ -2536,6 +2594,11 @@ While what he is doing serves another need that is still urgent, no search is of
 sleeps until his energy is no longer urgent, looks for water until he is worn out again, and so on by turns of hours;
 without the rule the search took him out of bed at every decision and the bed took him back at the next. A sleeper who is
 no longer that tired is still woken by a critical thirst.
+
+Of two needs on one rung, the one he has set out to meet comes first while the chain that meets it runs, however near the
+other is met (`orderRank`). Sleep is met where he stands, so without this one tired on his way to far water would lie down, get up
+a little less tired, and turn to the water again, every few steps. A need on a higher rung still takes him off it, and it
+ends if no source is left to him or his way is lost. A search meets no need, so it holds nothing this way.
 
 A try of the search can come to nothing two ways: none of the points it draws will do, or no known way leads to the one
 that did, as when he is walled in (the draw takes walls as open, and only a route knows better). When no point will do he
@@ -2695,7 +2758,8 @@ was on for, so it is offered as soon as they are up to stay up, and before any w
 lying: they go as they are, and tired still, they go back to bed.
 
 - Until then the pack is a place its owner takes things from, food and tools alike, as from a storage container: a
-  `<from container>` row lists it for them and for nobody else, however they are asked for, and the walk, the claim, and
+  `<from container>` row lists it for them and for nobody else (but for a tool in it the player gives to somebody:
+  [A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)), however they are asked for, and the walk, the claim, and
   the take are the ones of any container. Hungry at night they walk to it, eat, and go back to bed. An axe in it is one
   they have, so they don't fetch another. Nothing is ever put in it.
 - It stays theirs, so nobody else takes or hauls it, however long it lies. Only its going on, or its being theirs no
@@ -3853,7 +3917,7 @@ The owner, replacing the 2026-11-17 line that relief is decided when the colonis
 Made in building the eating chains, each matching what colonists did before:
 
 - 2026-12-03: A `<satisfiedBy>` row whose chain acts before it walks with an action that consumes applies only while the creature holds a unit it would use up.
-- 2026-12-03: `carried_food` counts the edible units in the pack, what `<consume>` takes from.
+- 2026-12-03: `carried_food` counts the edible units he carries, what `<consume>` takes from.
 - 2026-12-03: A meal is sized at each decision that keeps its chain, and its source claim follows.
 - 2026-12-03: An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`, `noSource`).
 - 2026-12-03: An idle row whose first query draws nothing from the generator is resolved at each decision; one that draws waits for the selection to reach it.
@@ -4129,6 +4193,14 @@ Choices made in writing this document, not put to the owner:
   put on to eat out of.
 - 2026-12-23: A creature is bound for sleep while its chain has an `asleep` action still to do, whatever steps come first,
   so taking gear off before bed doesn't make its suspended record count again (widens the ruling of 2026-11-30).
+- 2026-12-26: A colonist who can't get his own tool goes for a shared one, and the old one is shared as he takes it
+  (WOR-1802 "A colonist whose own tool is lost or too far away takes another one instead of waiting"). Replaces the rule
+  of 2026-12-23 that an owner goes for no other. Kevin: "we don't want indefinite waits".
+- 2026-12-26: A colonist takes a tool the player gave him from whoever has it, asleep or at work (WOR-1802), where before
+  he waited for them to set it down. Kevin: "if you manually assign a tool from one person to another as long as the
+  distance check it met, it can be taken."
+- 2026-12-26: A pile or a storage container he heads for holds by the in-progress margin, as a cut's tree does, and the work he
+  set out on stays offered for what he promised whatever others claim. This replaces the pick made afresh at each decision.
 
 ## Historical addendum
 

@@ -287,7 +287,6 @@ namespace world_sim {
 			 {DevParam::id("colonist").required(), DevParam::text("wear"), DevParam::text("for"), DevParam::text("off")}, &DevCommandHandler::devDress);
 		verb("outfit",
 			 {DevParam::text("name").required(), DevParam::text("slot"), DevParam::text("types"), DevParam::flag("delete")}, &DevCommandHandler::devOutfit);
-		verb("outfits", {}, &DevCommandHandler::devOutfits);
 		verb("condition",
 			 {DevParam::text("is"), DevParam::text("outfits"), DevParam::text("work"), DevParam::number("from", 0.0, 24.0), DevParam::number("to", 0.0, 24.0),
 			  DevParam::id("colonist"), DevParam::whole("delete")},
@@ -1191,11 +1190,6 @@ namespace world_sim {
 		}));
 	}
 
-	DevRefusal DevCommandHandler::devOutfits(const DevCall& /*cmd*/) {
-		m_ctx.ui->showOutfits();
-		return {};
-	}
-
 	DevRefusal DevCommandHandler::devCondition(const DevCall& cmd) {
 		if (m_ctx.entries == nullptr) {
 			return refuse("condition: no work table");
@@ -1457,9 +1451,12 @@ namespace world_sim {
 		out << "{\"state\":\"" << (placement.state() == PlacementState::Placing ? "placing" : "none") << "\"";
 		if (placement.state() == PlacementState::Placing) {
 			const world::WorldPoint ghost = placement.ghostPosition();
-			const glm::vec2			ghostLanding(devMetersFromLanding(ghost));
-			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost)
-				<< ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
+			out << ",\"def\":\"" << jsonEscape(placement.selectedDefName()) << "\"";
+			if (ghost.isSomewhere()) {
+				const glm::vec2 ghostLanding(devMetersFromLanding(ghost));
+				out << ",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost);
+			}
+			out << ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
 			if (const std::optional<construction::PlacementRefusal> refusal = placement.ghostRefusal()) {
 				out << ",\"reason\":\"" << construction::placementRefusalLabel(*refusal) << "\"";
 			}

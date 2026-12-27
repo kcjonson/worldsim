@@ -158,8 +158,8 @@ colonist works or was offered work toward at the last decision.
   reason: the first is the status, and the others stand in the detail ("needs 10 Wood: no known source"), as all do while
   somebody is offered or at work on something else for it.
 - **Blocked: needs a tool**, with the tool ("Axe"): a cut for a storage container, a craft, or a build site whose every known source
-  needs a tool that none of the colonists who know one holds or could get: there is none lying where he has seen it and
-  none in a storage container the colony knows; one on another colonist is that colonist's. A craft's or a build site's
+  needs a tool that none of the colonists who know one holds or could get: there is none within his reach lying where he has seen it or
+  in a storage container the colony knows; one on another colonist is that colonist's. A craft's or a build site's
   such cut is no row while its Haul of the same item serves instead: more of it is known, loose or stored, or all that is
   still needed is on its way. A storage container's asks for what the known goods don't make up, and is no row when they
   make up all of it.

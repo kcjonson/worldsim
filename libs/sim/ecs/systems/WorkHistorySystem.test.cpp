@@ -8,6 +8,7 @@
 #include "BuildGoalSystem.h"
 #include "ChainClaims.h"
 #include "ChainWiring.test.h"
+#include "ColonyStock.h"
 #include "CraftingGoalSystem.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
@@ -512,6 +513,37 @@ namespace ecs::test {
 			EXPECT_EQ(wait(), (Said{"6 Wood, nobody allowed", "3 Stone, no room"}));
 			inside.maxCapacity = slots;
 			EXPECT_EQ(wait(), (Said{"3 Stone, nobody allowed", "6 Wood, nobody allowed"}));
+		}
+
+		// A pile gone from where somebody remembers it is one piece of work until a colonist has emptied it or seen it gone, and
+		// none from then on, though whoever remembers it still believes in it (WOR-1674).
+		TEST_F(WorkHistoryTest, APileAColonistKnowsIsGoneIsNoWork) {
+			const EntityID ann = colonist();
+			const EntityID bob = colonist();
+			const EntityID box = container({{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
+			forbid(ann, "hauling");
+			knows(ann, "Wood", {4.0F, 0.0F});
+			const EntityID lying = pile("Wood", {4.0F, 0.0F}, 8);
+			raiseGoals();
+			const auto open = [&] { return at(history->table(), "stock_materials").open; };
+			const auto waits = [&] {
+				ClaimIndex claims;
+				claims.rebuild(world);
+				return said(history->refillWaits(claims), goalOf(box));
+			};
+			EXPECT_EQ(open(), 1U);
+			EXPECT_EQ(waits(), Said{"8 Wood, unseen"});
+
+			world.destroyEntity(lying);
+			EXPECT_EQ(open(), 1U) << "gone, and the colony hasn't seen that yet";
+			forgetGone(world, *world.getComponent<Memory>(bob), fromLanding(4.0F, 0.0F), wood());
+			EXPECT_EQ(open(), 0U);
+			EXPECT_EQ(waits(), Said{"8 Wood, no known source"});
+			raiseGoals();
+			EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goalOf(box))->status, GoalStatus::Available) << "whoever believes in it goes to look";
+
+			pile("Wood", {4.0F, 0.0F}, 8);
+			EXPECT_EQ(open(), 1U) << "a new pile there is work";
 		}
 
 		// A category's minimum is for each thing of it there is, so it is short of nothing nobody knows of. They come by name,

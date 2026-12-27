@@ -80,7 +80,7 @@ namespace world_sim {
 
 	/// What select?entity= selects: the selection a click on that entity makes (SelectionSystem), whether or not the
 	/// colony has seen its ground. None for one that is not alive or that a click never picks: a construction record's
-	/// entity, a crate in a colonist's hands, a thing with no panel or no turn.
+	/// entity, a crate in a colonist's hands with no spot to be installed at, a thing with no panel or no turn.
 	std::optional<Selection> entitySelection(const ecs::World& world, ecs::EntityID entity);
 
 	/// Whether `selection` is of that entity, in which case removing it leaves a panel of nothing.

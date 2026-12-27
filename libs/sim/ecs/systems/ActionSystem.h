@@ -491,6 +491,10 @@ private:
 
 	/// The target a `go` walks to: its query's pick, or the option's target it names. Unresolved when there is none.
 	[[nodiscard]] ChainTarget goTarget(const ChainActor& actor, const assets::GoStep& step);
+	/// He is after a shared tool of `toolType` from now on, having given up on those he owns.
+	void setOutForShared(const ChainActor& actor, const std::string& toolType) const;
+	/// The type of the tool `fetching` goes for: what the cut of its source takes.
+	[[nodiscard]] const std::string& toolFetched(const ChainProgress& fetching) const;
 	/// Aims the walk to `target`, a site that takes deliveries anywhere (DeliveryStands.h), at the stand nearest him, and
 	/// names every stand for its route to pick from (Task::sourceChoices), each under the site's own verdict key. A stand he
 	/// was held short of, which has a verdict itself, is left out; with none left he heads for the site's own place. Any
@@ -509,7 +513,14 @@ private:
 	[[nodiscard]] EntityID placedItemAt(const ChainTarget& target) const;
 	/// `step` would use a placed item (a bed) that is another colonist's by now.
 	[[nodiscard]] bool usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const;
-	/// He is beside the creature `target` names: within kActionReachMeters of its edge, where it stands when `follows`, else
+	/// `item` is still `taker`'s to take from `source`, when that is a colonist or somebody else's laid-by pack
+	/// (holderToTakeFrom). Always so of any other source.
+	[[nodiscard]] bool stillGivesUp(EntityID source, EntityID item, EntityID taker) const;
+	/// `item` has been taken off `carrier`, or out of the pack they laid by, by its owner: a cut they are at with it ends, and so does
+	/// a haul of nothing else.
+	void takenFrom(EntityID carrier, EntityID item);
+
+	/// He is beside the creature `target` names, or the colonist it takes a tool from: within kActionReachMeters of its edge, where it stands when `follows`, else
 	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
 	/// reaches the other's own spot.
 	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
@@ -576,6 +587,10 @@ private:
 	/// lifted its goods by a cut, or onto cargo it already carried, asks for a decision at once. False when the chain
 	/// ends there: a take that lifted nothing with no cargo on its claims, or a root that is gone.
 	bool doStepDone(const ChainActor& actor, const assets::DoStep& step, ChainLift lifted, bool took);
+
+	/// `task` is on its way to fetch or cut, with none of the goods in hand, for a storage container that is at its limit,
+	/// has no room, or no longer takes them. Nobody's promise is counted, and a minimum met on the way ends nothing.
+	[[nodiscard]] bool fetchesForAFullContainer(const Task& task) const;
 
 	/// `task` runs a leg of a gathering (AIDecisionSystem::runsGathering): the decision's one definition of a leg, so a take
 	/// the decision ranks as no leg follows no gathering rule here either.
@@ -675,6 +690,8 @@ private:
 	[[nodiscard]] queries::QueryWorld chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId);
 	/// The rows of `creature`'s laid-by pack chainQueryWorld lists.
 	std::vector<queries::KnownStorageContainer> ownPack;
+	/// The rows of its tools on others chainQueryWorld lists.
+	std::vector<queries::KnownStorageContainer> givenTools;
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 
@@ -710,8 +727,8 @@ private:
 	bool applyConsume(const ConsumeRow& row, struct Action& action, struct Inventory& inventory, const struct LowMoodEpisode* episode);
 
 	/// The held unit a `<consume>` row uses up, edible being the one capability the resolver lets it name: `preferred`
-	/// when he holds one, else the first, by name, of the pack's edible units; null when he holds none. A `<consume>` goes
-	/// on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
+	/// when he holds one, else the first, by name, of the edible units in his pack and hands; null when he holds none. A
+	/// `<consume>` goes on eating what it set out to eat, and an eating after a chain's take sets out to eat what the take lifted. Units
 	/// `episode` (his, or null) took to set down are not his food (setAsideUnits).
 	[[nodiscard]] static const std::string* heldEdibleUnit(
 		const struct Inventory& inventory, uint32_t preferred, const struct LowMoodEpisode* episode
