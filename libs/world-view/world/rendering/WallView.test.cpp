@@ -2630,7 +2630,7 @@ namespace {
 	// the screen over a wall north of its own stays in its own wall's strip: of two walls 0.5 m apart at full height
 	// with a door in the southern one, nothing of the door is in the northern wall's strip, which a colonist between
 	// the two draws after. With the door open nothing of the wall is drawn over the doorway's near face from the ground to
-	// the head, and what is drawn beside it, its jambs and the wall over the head, sorts as the shut door did.
+	// the head.
 	TEST_F(WallViewTest, ADoorSortsWithItsWallAtTheDoorway) {
 		config.walls.notchMinimumPixels = 1.0F;
 		static constexpr double kColonistRadius = 0.3;

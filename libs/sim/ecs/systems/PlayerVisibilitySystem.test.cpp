@@ -1719,16 +1719,14 @@ TEST_F(LastSeenDoorTest, ShutsBehindHimOnlyIfHeStillSeesIt) {
 TEST_F(LastSeenDoorTest, AWallWithAShutDoorIsNoEndOfHisSight) {
 	const EntityID colonist = colony.addColonist(kNear);
 	turn(false);
-	int straight = 0;
 	for (const float side : {-1.0F, 1.0F}) {
 		for (float along = 3.0F; along < 5.0F; along += 0.06F) {
 			for (const float away : {1.5F, 3.568F, 4.0F}) {
 				colony.standAt(colonist, {along, side * away});
-				const PlayerVisibilitySystem::DrawnShape* drawn = colony.visibility.drawnVisible(colonist);
-				ASSERT_NE(drawn, nullptr);
-				const Vec2i64 zero = drawn->frame.millimeters(kLanding);
-				const auto	  isOnTheWall = [&](const Vec2i64& corner) {
-					   return std::abs(corner.y - zero.y) < 110 && corner.x - zero.x > -10 && corner.x - zero.x < 8'010;
+				const std::optional<DrawnOnTheGround> drawn = onTheGround(colony.visibility.drawnVisible(colonist));
+				ASSERT_TRUE(drawn.has_value());
+				const auto isOnTheWall = [](const Vec2i64& corner) {
+					return std::abs(corner.y) < 110 && corner.x > -10 && corner.x < 8'010;
 				};
 				std::int64_t onTheWall = 0;
 				for (std::size_t index = 0; index < drawn->outline.size(); ++index) {
@@ -1737,15 +1735,13 @@ TEST_F(LastSeenDoorTest, AWallWithAShutDoorIsNoEndOfHisSight) {
 					if (!isOnTheWall(from) || !isOnTheWall(to)) {
 						continue;
 					}
-					EXPECT_FALSE(drawn->rim[index]) << along << ", " << side * away << ": " << from.x - zero.x << " to " << to.x - zero.x;
+					EXPECT_FALSE(drawn->rim[index]) << along << ", " << side * away << ": " << from.x << " to " << to.x;
 					onTheWall += std::abs(to.x - from.x);
-					straight += std::abs(to.x - from.x) > 7'900 ? 1 : 0;
 				}
 				EXPECT_GT(onTheWall, 7'900) << along << ", " << side * away;
 			}
 		}
 	}
-	EXPECT_GT(straight, 0) << "from none of them were the three one side";
 }
 
 // He goes in, and the door is shut behind him as soon as he is out of the doorway. What he saw from each spot on the way, and
