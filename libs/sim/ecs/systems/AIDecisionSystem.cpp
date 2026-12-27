@@ -952,6 +952,8 @@ namespace ecs {
 					}
 					dropRoute(task);
 					task.clear();
+					// Now, not at the next update: he may fall asleep where he stands and be at that by then.
+					setDownOthersThings(entity, task, inventory);
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
@@ -1046,6 +1048,15 @@ namespace ecs {
 	bool AIDecisionSystem::shouldReEvaluate(
 		EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
 	) {
+		// Somebody's thing in hand with no way to its storage container, or no room to stand there: the haul itself finds it
+		// another, or ends for want of one (ActionSystem::keepsHaulBound). A decision now would only have him put it down.
+		const auto* inventory = world->getComponent<Inventory>(entity);
+		const auto* action = world->getComponent<Action>(entity);
+		if ((action == nullptr || !action->isActive()) && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
+			task.chain.carriesOff && inventory != nullptr && holdsItem(*inventory, task.chain.goal.uniqueItem) &&
+			(task.navState == NavState::CantFindWayTo || nowhereToStand(*world, task.chain.destination.entity()))) {
+			return false;
+		}
 		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
 		// newly critical still decides at once (below).

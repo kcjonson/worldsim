@@ -15,6 +15,7 @@
 #include "../components/Location.h"
 #include "../components/Owner.h"
 #include "../components/Packaged.h"
+#include "../components/ResourceStack.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
 
@@ -48,6 +49,19 @@ namespace ecs {
 			return items;
 		}
 	} // namespace
+
+	bool isStillToHaul(const World& world, const OwnedHaul& haul) {
+		const EntityID owner = ownerOf(world, haul.item);
+		if (owner == kInvalidEntity || isInClothesSteps(world, owner, haul.item)) {
+			return false;
+		}
+		if (haul.from.place == ItemPlace::Pile) {
+			const auto* pile = world.getComponent<ResourceStack>(haul.from.holder);
+			return pile != nullptr && pile->quantity > 0 && pile->uniqueItem == haul.item;
+		}
+		const Inventory* store = goodsAt(world, haul.from.holder);
+		return store != nullptr && holdsItem(*store, haul.item);
+	}
 
 	void StorageGoalSystem::update(float /*deltaTime*/) {
 		if (world == nullptr) {
@@ -188,18 +202,18 @@ namespace ecs {
 
 	void StorageGoalSystem::listOwnedHauls() {
 		hauls.clear();
-		const std::vector<EntityID> changing = itemsInClothesSteps(*world);
 		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
 			const auto* at = world->getComponent<Location>(stack.holder);
 			const bool	rests = stack.place == ItemPlace::Pile || world->hasComponent<StorageConfiguration>(stack.holder);
-			if (ownerOf(*world, stack.uniqueItem) == kInvalidEntity || at == nullptr || !rests ||
-				world->hasComponent<LaidByPack>(stack.uniqueItem) || std::ranges::find(changing, stack.uniqueItem) != changing.end()) {
+			const EntityID owner = ownerOf(*world, stack.uniqueItem);
+			if (owner == kInvalidEntity || at == nullptr || !rests || world->hasComponent<LaidByPack>(stack.uniqueItem) ||
+				isInClothesSteps(*world, owner, stack.uniqueItem)) {
 				return;
 			}
 			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
-			const EntityID best = bestStorageFor(*world, stack.uniqueItem, source, at->point, kWorkDistanceLimitMeters);
-			if (best != kInvalidEntity) {
-				hauls.push_back({.item = stack.uniqueItem, .from = {.holder = stack.holder, .place = stack.place}, .destination = best});
+			std::vector<StorageChoice> choices = storageFor(*world, stack.uniqueItem, source, at->point, kWorkDistanceLimitMeters);
+			if (!choices.empty()) {
+				hauls.push_back({.item = stack.uniqueItem, .from = {.holder = stack.holder, .place = stack.place}, .choices = std::move(choices)});
 			}
 		});
 	}

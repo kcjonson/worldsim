@@ -1236,6 +1236,8 @@ private:
 		enum class Kind : uint8_t { Offered, NotNow, Over };
 		Kind		kind = Kind::Over;
 		const char* givenUp = nullptr;
+		/// Not now, for somebody's work is moving it (isMovingThing): it is to be waited for, and nothing chosen in its place.
+		bool onItsWay = false;
 	};
 	/// Each judges its step and changes nothing; `offer` takes the step's targets when it is Offered. The first is for what
 	/// he goes to and takes up, to put on or to have back, from `where` it is (findItem); `last` says no other step can still make room for it.
@@ -1474,7 +1476,8 @@ private:
 	);
 
 	/// Offer the haul entry `workIndex` for a thing somebody owns that belongs in another storage container
-	/// (StorageGoalSystem::ownedHauls), by its id: the first in rank order that he could fetch, and the one he is on.
+	/// (StorageGoalSystem::ownedHauls), by its id: the first in rank order that he could fetch, to the best container he can
+	/// bring it to, and the one he is on.
 	void offerOwnedHauls(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far

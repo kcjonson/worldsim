@@ -17,6 +17,7 @@
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
 #include "../../WhereItGoes.h"
+#include "../../WorkServices.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -949,6 +950,12 @@ namespace ecs {
 			}
 		}
 
+		const EntityID hauls = task.chain.entryKind == ChainEntryKind::Work && !task.chain.carriesOff ? task.chain.goal.uniqueItem : kInvalidEntity;
+		if (hauls != kInvalidEntity && isInClothesSteps(*world, ownerOf(*world, hauls), hauls)) {
+			endChain(actor, "the owner of what he was to haul is after it");
+			return;
+		}
+
 		const assets::ChainStep& step = currentStep(task);
 		const auto*				 go = std::get_if<assets::GoStep>(&step.step);
 		if (step.ends != 0 && stepEndEvent(actor, step.ends)) {
@@ -1501,7 +1508,9 @@ namespace ecs {
 			return true;
 		}
 		const EntityID owner = ownerOf(*world, item);
-		if (owner == goal.owner && containerTakes(*world, progress.destination.entity(), item)) {
+		const EntityID bound = progress.destination.entity();
+		const bool	   noWay = actor.task.navState == NavState::CantFindWayTo;
+		if (!noWay && owner == goal.owner && containerTakes(*world, bound, item) && !nowhereToStand(*world, bound)) {
 			return true;
 		}
 		if (owner == actor.entity) {
@@ -1511,14 +1520,33 @@ namespace ecs {
 			endChain(actor, "what he hauls is his own now");
 			return false;
 		}
-		const EntityID	container = bestStorageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters);
+		const auto* decisions = decisionSystem();
+		const auto	hasWay = [&](EntityID container) {
+			 if (noWay && container == bound) {
+				 return false;
+			 }
+			 ChainTarget there;
+			 there.identity = EntityKey{container};
+			 there.position = world->getComponent<Location>(container)->point;
+			 return decisions == nullptr || decisions->hasWayTo(actor.entity, there);
+		};
+		const EntityID	container = bestStorageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters, hasWay);
 		const GoalTask* root = container != kInvalidEntity ? GoalTaskRegistry::Get().getGoalByDestination(container) : nullptr;
 		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem) {
-			endChain(actor, "no storage container takes what he hauls any more");
+			endChain(actor, "no storage container he can get to takes what he hauls any more");
 			return false;
 		}
 		goal.owner = owner;
-		if (container != progress.destination.entity()) {
+		if (container != bound) {
+			for (Claim& claim : actor.task.claims) {
+				if (claim.kind() == ClaimKind::Inbound) {
+					claim = Claim::inbound(container, claim.itemDefNameId(), claim.quantity());
+				} else if (claim.kind() == ClaimKind::InFlight) {
+					claim = Claim::inFlight(root->id, claim.itemDefNameId(), claim.quantity());
+				}
+			}
+			goal.refills =
+				ownerOf(*world, container) == kInvalidEntity && unitsBelowMinimum(*world, assets::AssetRegistry::Get(), container, goal.item) > 0;
 			goal.goalId = root->id;
 			goal.rootGoalId = root->id;
 			progress.destination.identity = EntityKey{container};
@@ -1528,6 +1556,8 @@ namespace ecs {
 			progress.stepTarget = progress.destination;
 			progress.targetAtStepStart = standingAt(progress.stepTarget);
 			headToTarget(actor.entity, actor.task, progress.stepTarget);
+			actor.task.navState = NavState::AwaitingRoute;
+			fileClaims(actor);
 		}
 		return true;
 	}
@@ -1615,7 +1645,7 @@ namespace ecs {
 											: sourceQuantity && (!use || target.kind() == ChainTarget::Kind::StorageContainer);
 			const uint32_t quantity = target.claimQuantity > 0 ? target.claimQuantity : std::max(goal.quantity, 1U);
 			const std::optional<Claim> claim =
-				target.uniqueItem != kInvalidEntity ? std::optional(Claim::use(target.uniqueItem)) : claimOn(target, fromSource, quantity);
+				target.uniqueItem != kInvalidEntity ? std::optional(Claim::use(target.uniqueItem, target.item)) : claimOn(target, fromSource, quantity);
 			if (claim.has_value()) {
 				take(*claim);
 			}
@@ -1635,7 +1665,7 @@ namespace ecs {
 				take(Claim::slot(static_cast<uint64_t>(site), spot != nullptr ? static_cast<uint16_t>(spot->value) : kAnySlot));
 			}
 		}
-		if ((step.claims & bit(assets::ClaimKind::Inbound)) != 0 && goal.uniqueItem == kInvalidEntity) {
+		if ((step.claims & bit(assets::ClaimKind::Inbound)) != 0) {
 			const EntityID destination = progress.destination.entity();
 			if (goal.rootGoalId == 0 || goal.item == 0 || destination == kInvalidEntity) {
 				LOG_ERROR(Engine, "[Chain] An inbound claim needs the option's goal and destination");
@@ -1684,10 +1714,13 @@ namespace ecs {
 		const ChainTarget& target = doTarget(task, step);
 		// A step that names either claim holds the one item its target names by a use.
 		const uint8_t naming = bit(assets::ClaimKind::Use) | (target.uniqueItem != kInvalidEntity ? bit(assets::ClaimKind::SourceQuantity) : 0U);
+		// What he hauls by its id stays his until it is put (cargoOnClaims).
+		const bool hauled = task.chain.entryKind == ChainEntryKind::Work && target.uniqueItem != kInvalidEntity &&
+							target.uniqueItem == task.chain.goal.uniqueItem;
 		task.claims.eraseIf([&](const Claim& claim) {
 			switch (claim.kind()) {
 				case ClaimKind::Use:
-					return (step.claims & naming) != 0 && claimsTarget(claim, target);
+					return (step.claims & naming) != 0 && !hauled && claimsTarget(claim, target);
 				case ClaimKind::SourceQuantity:
 					return (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0 && claimsTarget(claim, target);
 				case ClaimKind::Slot:

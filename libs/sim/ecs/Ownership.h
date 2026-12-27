@@ -81,9 +81,13 @@ namespace ecs {
 	/// Who has `tool` on them, or in the pack they laid by to sleep; kInvalidEntity for nobody.
 	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
 
+	/// Whether `mover`'s work is moving `item` itself, on the way to it or with it in hand: it comes to rest by itself, and its
+	/// owner has only to wait.
+	[[nodiscard]] bool isMovingThing(const World& world, EntityID mover, EntityID item);
+
 	/// What `colonist` takes `tool` from while a fellow colonist has it: them, or the pile of the pack they laid by. Only one the
 	/// player gave him, and only while they are at something where they stand, asleep included: on the move they set it down
-	/// (AIDecisionSystem::setDownOthersThings). kInvalidEntity otherwise, and while they carry it off a site.
+	/// (AIDecisionSystem::setDownOthersThings). kInvalidEntity otherwise, and while their work is moving it.
 	[[nodiscard]] EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool);
 
 	/// Whether `tool`, which `colonist` owns, is on somebody else who is about to set it down, or was let go of and doesn't lie

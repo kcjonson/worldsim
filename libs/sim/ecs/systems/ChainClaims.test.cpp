@@ -66,6 +66,7 @@
 #include "NavigationSystem.h"
 #include "OpenLand.test.h"
 #include "PhysicsSystem.h"
+#include "PlacedItemSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
@@ -12978,6 +12979,11 @@ namespace ecs::test {
 			return runLanding([&] { return holderOf(item) == container; });
 		}
 
+		/// `colonist` goes for `item` and lifts it, and is yet to walk on.
+		[[nodiscard]] bool lifts(EntityID colonist, EntityID item) {
+			return runLanding([&] { return taking(colonist, item); }) && runStill([&] { return carries(colonist, item); }, 1000);
+		}
+
 		/// Ten decisions and more, in which `item` never leaves where it is.
 		[[nodiscard]] bool stays(EntityID item) {
 			const EntityID holder = holderOf(item);
@@ -13157,6 +13163,188 @@ namespace ecs::test {
 		world->destroyEntity(ana);
 		EXPECT_TRUE(arrives(axe, box)) << "both are shared now";
 		EXPECT_EQ(ownerOf(*world, axe), kInvalidEntity);
+	}
+
+	// Asleep where he stands, a hauler keeps nothing of hers through the night.
+	TEST_F(HaulForOwnerTest, FallingAsleepWithItHePutsItDown) {
+		shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		ASSERT_TRUE(runLanding([&] { return carries(bob, axe); }));
+		sendToSleep(bob);
+		EXPECT_FALSE(carries(bob, axe));
+		ASSERT_TRUE(findItem(*world, axe).has_value());
+		EXPECT_EQ(findItem(*world, axe)->place, ItemPlace::Pile);
+	}
+
+	// Only what the colony is short of is a refill: her own box asks nothing of it.
+	TEST_F(HaulForOwnerTest, TheMinimumOfHerOwnBoxIsNoRefill) {
+		for (const bool hers : {true, false}) {
+			SCOPED_TRACE(hers);
+			startOver();
+			keepOneAxe(shelf({40.0F, 0.0F}, StoragePriority::Medium, hers ? ana : kInvalidEntity));
+			const EntityID axe = herAxe({5.0F, 0.0F});
+			ASSERT_TRUE(runLanding([&] { return carries(bob, axe); }));
+			EXPECT_EQ(getTask(bob)->chain.goal.refills, !hers);
+		}
+	}
+
+	// The last place on a shelf is spoken for by whichever is on its way there, hers or a shared one, by its slots or by the
+	// most it holds.
+	TEST_F(HaulForOwnerTest, WhatIsComingByItsIdAndByNameShareTheRoom) {
+		for (const bool hersFirst : {true, false}) {
+			for (const bool byRule : {true, false}) {
+				SCOPED_TRACE(hersFirst ? "hers first" : "shared first");
+				SCOPED_TRACE(byRule ? "the most it holds" : "its slots");
+				startOver();
+				const EntityID container = shelf({40.0F, 0.0F});
+				if (byRule) {
+					world->getComponent<StorageConfiguration>(container)->setRule(
+						StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium, .maxAmount = 1}
+					);
+				} else {
+					world->getComponent<Inventory>(container)->maxCapacity = 1;
+				}
+				const auto lay = [&](bool hers) { return hers ? herAxe({5.0F, 0.0F}) : looseAxe({5.0F, 3.0F}, {bob}); };
+				const EntityID first = lay(hersFirst);
+				ASSERT_TRUE(runLanding([&] { return carries(bob, first); }));
+				const uint64_t root = GoalTaskRegistry::Get().getGoalByDestination(container)->id;
+				EXPECT_EQ(ai->claimIndex().inFlight(root, axeId, {}), 1U);
+				EXPECT_EQ(ai->claimIndex().inboundItems(container, axeId, {}), 1U);
+
+				const EntityID cyd = createColonist({0.0F, 5.0F});
+				remember(cyd, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+				remember(cyd, {5.0F, 3.0F}, "Axe", assets::CapabilityType::Carryable);
+				const EntityID second = lay(!hersFirst);
+				EXPECT_FALSE(runStill([&] { return getTask(cyd)->chain.entryKind == ChainEntryKind::Work; }, 400));
+				EXPECT_TRUE(arrives(first, container));
+				EXPECT_TRUE(stays(second));
+			}
+		}
+	}
+
+	// On her way to her axe she holds it by its id, and that alone keeps the haulers off it.
+	TEST_F(HaulForOwnerTest, HerOwnWalkToItKeepsHaulersOff) {
+		shelf({10.0F, 0.0F}, StoragePriority::Critical, ana);
+		const EntityID axe = looseAxe({5.0F, 0.0F}, {ana});
+		setOwner(*world, axe, ana);
+		set(ana, "stock_tools", kWorkForbidden);
+		wantWood(6);
+		remember(ana, {150.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+		world->removeComponent<PlayerControlled>(ana);
+		ASSERT_TRUE(runStill([&] { return fetching(ana); }, 400));
+		remember(bob, {5.0F, 0.0F}, "Axe", assets::CapabilityType::Carryable);
+		EXPECT_FALSE(runStill([&] { return getTask(bob)->chain.goal.uniqueItem == axe; }, 1000));
+		EXPECT_TRUE(fetching(ana));
+		ASSERT_TRUE(runLanding([&] { return carries(ana, axe); }));
+	}
+
+	/// Over ground where a way to a container can be known to fail.
+	class HaulForOwnerOnRealGroundTest : public HaulForOwnerTest {
+	  protected:
+		void SetUp() override {
+			HaulForOwnerTest::SetUp();
+			nav = &world->registerSystem<NavigationSystem>();
+			nav->setGround(ecs::testing::openLand());
+			nav->setPlacementData(&emptyPlacement.executor);
+			ai->setNavigationSystem(nav);
+			nav->finishPendingBuilds();
+		}
+
+		/// A shelf that asks for axes, so it may take one out of a shared shelf of a lower level.
+		EntityID axeRack(glm::vec2 position, StoragePriority priority) {
+			const EntityID container = axeShelf(position, 0, 0, bob);
+			world->getComponent<StorageConfiguration>(container)->rules.front().priority = priority;
+			ecs::storageChanged(*world);
+			return container;
+		}
+
+		void noWayTo(EntityID colonist, EntityID container) {
+			world->getComponent<SourceReachMemo>(colonist)->recordVerdict(
+				verdictKeyOf(EntityKey{container}, world->getComponent<Location>(container)->point),
+				{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+			);
+		}
+
+		EmptyPlacement	  emptyPlacement;
+		NavigationSystem* nav = nullptr;
+	};
+
+	// Bob knows no way to the best shelf, so hers goes on the next one and stays there. Cyd, who can get there, takes it up to the
+	// best, and Bob never brings it back.
+	TEST_F(HaulForOwnerOnRealGroundTest, WithNoWayToTheBestItGoesToTheNextAndOnlyEverUp) {
+		for (const bool onceHeHasIt : {false, true}) {
+			SCOPED_TRACE(onceHeHasIt);
+			startOver();
+			const EntityID best = axeRack({30.0F, 0.0F}, StoragePriority::High);
+			const EntityID next = axeRack({40.0F, 0.0F}, StoragePriority::Medium);
+			const EntityID axe = herAxe({5.0F, 0.0F});
+			if (onceHeHasIt) {
+				ASSERT_TRUE(lifts(bob, axe));
+				ASSERT_EQ(getTask(bob)->chain.destination.entity(), best);
+				ASSERT_TRUE(runStill([&] { return getTask(bob)->navState == NavState::Traveling; }));
+				noWayTo(bob, best);
+				getTask(bob)->navState = NavState::CantFindWayTo;
+				const uint64_t root = GoalTaskRegistry::Get().getGoalByDestination(next)->id;
+				ASSERT_TRUE(runStill([&] { return getTask(bob)->chain.destination.entity() == next; }, 1));
+				EXPECT_TRUE(carries(bob, axe));
+				EXPECT_EQ(ai->claimIndex().inboundItems(next, axeId, {}), 1U);
+				EXPECT_EQ(ai->claimIndex().inboundItems(best, axeId, {}), 0U);
+				EXPECT_EQ(ai->claimIndex().inFlight(root, axeId, {}), 1U);
+			}
+			const auto without = [&](auto done, int frames) {
+				return runLanding(
+					[&] {
+						noWayTo(bob, best);
+						return done();
+					},
+					frames
+				);
+			};
+			ASSERT_TRUE(without([&] { return holderOf(axe) == next; }, 3000));
+			EXPECT_FALSE(without([&] { return holderOf(axe) != next; }, 600));
+			createColonist({0.0F, 5.0F});
+			ASSERT_TRUE(without([&] { return holderOf(axe) == best; }, 3000));
+			EXPECT_FALSE(without([&] { return holderOf(axe) != best; }, 600));
+		}
+	}
+
+	// Nobody can stand at the best shelf: it is passed over before he sets out and as he comes.
+	TEST_F(HaulForOwnerOnRealGroundTest, AShelfNobodyCanStandAtTakesNothingOfHers) {
+		for (const bool onceHeHasIt : {false, true}) {
+			SCOPED_TRACE(onceHeHasIt);
+			startOver();
+			assets::AssetDefinition cramped;
+			cramped.defName = "Cramped";
+			cramped.assetType = assets::AssetType::Parts;
+			cramped.capabilities.storage = assets::StorageCapability{};
+			assets::PartsAsset parts{.bodyTopMeters = 0.6F};
+			parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
+			cramped.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+			cramped.partsColliders.push_back(
+				{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+			);
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(cramped));
+			auto&		   placed = world->registerSystem<PlacedItemSystem>();
+			const EntityID best = axeRack({30.0F, 0.0F}, StoragePriority::High);
+			world->addComponent<Appearance>(best, Appearance{"Cramped"});
+			world->addComponent<Rotation>(best, Rotation{0.0F});
+			const EntityID next = axeRack({40.0F, 0.0F}, StoragePriority::Medium);
+			ASSERT_TRUE(runLanding([&] {
+				nav->finishPendingBuilds();
+				return placed.items().find(best) != nullptr;
+			}));
+			const auto block = [&] { placed.items().setUse(best, false, UseState::Blocked, {}, false); };
+			if (!onceHeHasIt) {
+				block();
+			}
+			const EntityID axe = herAxe({5.0F, 0.0F});
+			ASSERT_TRUE(lifts(bob, axe));
+			block();
+			ASSERT_TRUE(nowhereToStand(*world, best));
+			ASSERT_TRUE(runStill([&] { return getTask(bob)->chain.destination.entity() == next; }, 2));
+			EXPECT_TRUE(carries(bob, axe));
+			EXPECT_TRUE(arrives(axe, next));
+		}
 	}
 
 	/// Bob, his hands, belt, and pack full of tools of his own, each of its own kind, and a tree that takes the axe at (5, 0).

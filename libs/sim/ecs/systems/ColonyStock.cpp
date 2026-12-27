@@ -243,31 +243,31 @@ namespace ecs {
 		return loose;
 	}
 
-	bool anyOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination, uint32_t item) {
-		if (!canHaveOwner(registry.getDefinitionById(item))) {
-			return false;
+	bool isKnownAt(World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, const ItemWhere& where, uint32_t item) {
+		if (where.place == ItemPlace::Pile) {
+			return isRemembered(world, where.holder, item);
 		}
-		const std::string&			name = registry.getDefName(item);
-		const bool					refills = unitsBelowMinimum(world, registry, destination, item) > 0;
-		const std::vector<EntityID> changing = itemsInClothesSteps(world);
-		ColonyStorageKnowledge		knowledge;
-		const auto					atHand = [&](const PlacedStack& stack) {
-			 if (stack.place == ItemPlace::Pile) {
-				 return isRemembered(world, stack.holder, item);
-			 }
-			 return world.hasComponent<StorageConfiguration>(stack.holder) && !world.hasComponent<Packaged>(stack.holder) &&
-					knowledge.knows(world, registry, stack.holder) && !nowhereToStand(world, stack.holder);
-		};
-		bool any = false;
+		return world.hasComponent<StorageConfiguration>(where.holder) && !world.hasComponent<Packaged>(where.holder) &&
+			   knowledge.knows(world, registry, where.holder) && !nowhereToStand(world, where.holder);
+	}
+
+	std::unordered_set<uint32_t> collectOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination) {
+		std::unordered_set<uint32_t> items;
+		ColonyStorageKnowledge		 knowledge;
 		forEachPlacedStack(world, [&](const PlacedStack& stack) {
-			any = any || (stack.defName == name && ownerOf(world, stack.uniqueItem) != kInvalidEntity &&
-						  !world.hasComponent<LaidByPack>(stack.uniqueItem) && std::ranges::find(changing, stack.uniqueItem) == changing.end() &&
-						  atHand(stack) && containerTakes(world, destination, stack.uniqueItem) &&
-						  mayPull(
-							  world, registry, stack.uniqueItem, stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder, destination, refills
-						  ));
+			const EntityID owner = ownerOf(world, stack.uniqueItem);
+			if (owner == kInvalidEntity || world.hasComponent<LaidByPack>(stack.uniqueItem) || isInClothesSteps(world, owner, stack.uniqueItem) ||
+				!containerTakes(world, destination, stack.uniqueItem)) {
+				return;
+			}
+			const uint32_t item = registry.getDefNameId(stack.defName);
+			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
+			if (!items.contains(item) && isKnownAt(world, registry, knowledge, {.holder = stack.holder, .place = stack.place}, item) &&
+				mayPull(world, registry, stack.uniqueItem, source, destination, unitsBelowMinimum(world, registry, destination, item) > 0)) {
+				items.insert(item);
+			}
 		});
-		return any;
+		return items;
 	}
 
 	std::vector<EntityID> ownersOfEveryKnown(World& world, const assets::AssetRegistry& registry, uint32_t item) {

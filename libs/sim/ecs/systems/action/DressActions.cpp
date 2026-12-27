@@ -229,7 +229,7 @@ namespace ecs {
 			garment = actor.inventory.addItem(actor.inventory.pickUp(std::move(garment)));
 			fileAwayStep(*world, actor.entity, item);
 		}
-		// Still his where it lands: what is somebody's goes in no storage by itself.
+		// Still his where it lands, in storage at hand or on the ground until somebody hauls it.
 		storeOrDrop(*world, std::move(garment), actor.position, m_onDropResource);
 	}
 

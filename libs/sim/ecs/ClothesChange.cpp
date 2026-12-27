@@ -79,7 +79,8 @@ namespace ecs {
 		for (const ClothesStep& step : steps) {
 			const std::optional<ItemWhere> where = findItem(world, step.item);
 			const bool on = where.has_value() && where->place == ItemPlace::Worn && where->holder == colonist;
-			const bool onAnother = where.has_value() && where->holder != colonist && world.hasComponent<Colonist>(where->holder);
+			const bool onAnother = where.has_value() && where->holder != colonist && world.hasComponent<Colonist>(where->holder) &&
+								   !isMovingThing(world, where->holder, step.item);
 			// What they have on of somebody else's they may take off.
 			const bool may = mayTake(world, colonist, step.item) || (on && step.kind == ClothesStep::Kind::TakeOff);
 			const bool asked = step.kind == ClothesStep::Kind::PutOn || step.kind == ClothesStep::Kind::TakeOff;
@@ -152,15 +153,9 @@ namespace ecs {
 		return step != change->steps.end() ? &*step : nullptr;
 	}
 
-	std::vector<EntityID> itemsInClothesSteps(const World& world) {
-		std::vector<EntityID> items;
-		world.visitEach<ClothesChange>([&](EntityID, const ClothesChange& change) {
-			for (const ClothesStep& step : change.steps) {
-				items.push_back(step.item);
-			}
-			return true;
-		});
-		return items;
+	bool isInClothesSteps(const World& world, EntityID colonist, EntityID item) {
+		const auto* change = world.getComponent<ClothesChange>(colonist);
+		return change != nullptr && std::ranges::find(change->steps, item, &ClothesStep::item) != change->steps.end();
 	}
 
 	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor) {
@@ -252,7 +247,6 @@ namespace ecs {
 
 	EntityID thingToSetDown(const World& world, EntityID colonist) {
 		const auto* inventory = world.getComponent<Inventory>(colonist);
-		const auto* change = world.getComponent<ClothesChange>(colonist);
 		EntityID	found = kInvalidEntity;
 		if (inventory == nullptr) {
 			return found;
@@ -260,7 +254,7 @@ namespace ecs {
 		forEachStackIn(colonist, *inventory, [&](const PlacedStack& stack) {
 			const bool carried = stack.place != ItemPlace::Worn && stack.place != ItemPlace::BothHands;
 			if (found == kInvalidEntity && carried && stack.uniqueItem != kInvalidEntity && ownerOf(world, stack.uniqueItem) == colonist &&
-				(change == nullptr || std::ranges::find(change->steps, stack.uniqueItem, &ClothesStep::item) == change->steps.end())) {
+				!isInClothesSteps(world, colonist, stack.uniqueItem)) {
 				found = stack.uniqueItem;
 			}
 		});

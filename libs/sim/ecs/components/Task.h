@@ -42,7 +42,10 @@ class Claim {
 
 		/// A remembered thing taken whole, or an entity (a storage container, a creature).
 		[[nodiscard]] static Claim use(PlaceKey thing) { return {ClaimTarget::worldKey(thing), 0, 1, kAnySlot, ClaimKind::Use}; }
-		[[nodiscard]] static Claim use(EntityID entity) { return {ClaimTarget::entity(entity), 0, 1, kAnySlot, ClaimKind::Use}; }
+		/// `itemDefNameId` is what kind of thing `entity` is, for one item taken by its id.
+		[[nodiscard]] static Claim use(EntityID entity, uint32_t itemDefNameId = 0) {
+			return {ClaimTarget::entity(entity), itemDefNameId, 1, kAnySlot, ClaimKind::Use};
+		}
 		/// Units taken from a remembered pile, or from a storage container.
 		[[nodiscard]] static Claim sourceQuantity(PlaceKey pile, uint32_t itemDefNameId, uint32_t quantity) {
 			return {ClaimTarget::worldKey(pile), itemDefNameId, quantity, kAnySlot, ClaimKind::SourceQuantity};
@@ -63,7 +66,7 @@ class Claim {
 	}
 
 		[[nodiscard]] const ClaimTarget& target() const { return on; }
-		[[nodiscard]] uint32_t			 itemDefNameId() const { return item; } // 0 for Use and Slot
+		[[nodiscard]] uint32_t			 itemDefNameId() const { return item; } // 0 for a Slot, and for a Use of anything but one item by its id
 		[[nodiscard]] uint32_t			 quantity() const { return count; }		// 1 for Use and Slot
 		[[nodiscard]] uint16_t			 slotIndex() const { return slotNumber; }
 		[[nodiscard]] ClaimKind			 kind() const { return claimKind; }
@@ -137,7 +140,8 @@ using ClaimList = BasicClaimList<4>;
 /// Units of `itemDefNameId` a claim list carries toward `rootGoalId`, when its InFlight names that
 /// root: its Inbound less what it has still to take from a source. A haul on its way to its pile
 /// carries none of what it will lift there; a delivery leg, a cut carrying what earlier cuts landed,
-/// or a pile pickup that took a gathering over carry what their Inbound names beyond that.
+/// or a pile pickup that took a gathering over carry what their Inbound names beyond that. A thing hauled by its id is held
+/// by a Use until it is put, so it is never goods by name.
 template <uint8_t Capacity>
 [[nodiscard]] uint32_t cargoOnClaims(const BasicClaimList<Capacity>& claims, uint64_t rootGoalId, uint32_t itemDefNameId) {
 	uint32_t inbound = 0;
@@ -147,7 +151,7 @@ template <uint8_t Capacity>
 		if (claim.itemDefNameId() != itemDefNameId) {
 			continue;
 		}
-		if (claim.kind() == ClaimKind::SourceQuantity) {
+		if (claim.kind() == ClaimKind::SourceQuantity || claim.kind() == ClaimKind::Use) {
 			toTake += claim.quantity();
 		} else if (claim.kind() == ClaimKind::Inbound) {
 			inbound += claim.quantity();
@@ -430,7 +434,7 @@ struct Task {
 	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
 	/// goods are sized from its plan until a take rewrites them, so of those only what it holds is cargo: what it
 	/// was handed, what its takes lifted, and for a carry-in chain the amount it planned, which it carried from
-	/// its start. A load being carried off has no claim: all of it is.
+	/// its start. A load being carried off is cargo by no claim: all of it is.
 	void abandonCargo() {
 		if (suspended && suspended->instanceId == instanceId) {
 			return;

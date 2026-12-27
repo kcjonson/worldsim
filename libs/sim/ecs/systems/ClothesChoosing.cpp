@@ -468,9 +468,12 @@ namespace ecs {
 			if (hasOn(decision.inventory, told.item)) {
 				continue;
 			}
-			// Nowhere is on its way between two places: put down, and not yet on the ground.
+			// Nowhere is on its way between two places: put down, and not yet on the ground. One they wait for isn't kept from them.
 			const std::optional<ItemWhere> where = findItem(*world, told.item);
-			if (!where.has_value() || (where->holder != decision.entity && world->hasComponent<Colonist>(where->holder))) {
+			const bool					   kept = where.has_value() ? where->holder != decision.entity && world->hasComponent<Colonist>(where->holder) &&
+																 !isMovingThing(*world, where->holder, told.item)
+															   : clothesStepFor(*world, decision.entity, ClothesStep::Kind::PutOn, told.item) == nullptr;
+			if (kept) {
 				asked.keptFromThem.push_back(told.item);
 			}
 		}
@@ -567,11 +570,16 @@ namespace ecs {
 				continue;
 			}
 			if (inReach && step == nullptr) {
-				ChainOffer offer;
-				if (!knowsPlaceOf(*world, decision.entity, candidate.item, where.holder)) {
+				ChainOffer		  offer;
+				const bool		  known = knowsPlaceOf(*world, decision.entity, candidate.item, where.holder);
+				const StepOutlook outlook =
+					known ? outlookOnFetching(
+								decision, {.kind = ClothesStep::Kind::PutOn, .item = candidate.item, .putOnFor = {}}, where, false, offer
+							)
+						  : StepOutlook{};
+				if (!known) {
 					candidate.distance = kOutOfReach;
-				} else if (outlookOnFetching(decision, {.kind = ClothesStep::Kind::PutOn, .item = candidate.item, .putOnFor = {}}, where, false, offer).kind !=
-						   StepOutlook::Kind::Offered) {
+				} else if (outlook.kind != StepOutlook::Kind::Offered && !outlook.onItsWay) {
 					candidate.distance = kOutOfReach;
 					chosen.lacking.outOfReach.push_back(candidate.item);
 				}
@@ -643,9 +651,10 @@ namespace ecs {
 		lacking.outOfReach.clear();
 		for (const There& each : there) {
 			// One given up on is worth another try only once nothing stands in its way.
-			ChainOffer offer;
-			if (outlookOnFetching(decision, {.kind = ClothesStep::Kind::PutOn, .item = each.item, .putOnFor = {}}, each.where, true, offer).kind ==
-				StepOutlook::Kind::Offered) {
+			ChainOffer		  offer;
+			const StepOutlook outlook =
+				outlookOnFetching(decision, {.kind = ClothesStep::Kind::PutOn, .item = each.item, .putOnFor = {}}, each.where, true, offer);
+			if (outlook.kind == StepOutlook::Kind::Offered || outlook.onItsWay) {
 				std::erase(chosen.gaveUp, each.item);
 				return true;
 			}

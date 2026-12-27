@@ -24,7 +24,8 @@ namespace ecs {
 	/// aren't done; what already came off is still put away, what was set down is still picked up, and what was laid by to
 	/// sleep still goes back on first. One they had taken up to put on and are to no longer is put away, shared again if it
 	/// was. A garment that is on already only has its reason changed, and one that is off already is left. Returns the items
-	/// refused: no garment, somebody else's, on another colonist, or a shared one `colonist` doesn't know the place of.
+	/// refused: no garment, somebody else's, on another colonist who isn't hauling it (isMovingThing), or a shared one
+	/// `colonist` doesn't know the place of.
 	std::vector<EntityID> changeClothes(World& world, EntityID colonist, std::span<const ClothesStep> steps);
 
 	/// Whether `colonist` knows where `item` is, which `holder` has: they do of anything of theirs, and of what they have
@@ -37,8 +38,8 @@ namespace ecs {
 	/// The step of `kind` for `item` `colonist` has still to do; null for none. Good until their steps next change.
 	[[nodiscard]] const ClothesStep* clothesStepFor(const World& world, EntityID colonist, ClothesStep::Kind kind, EntityID item);
 
-	/// The items any colonist's steps name.
-	[[nodiscard]] std::vector<EntityID> itemsInClothesSteps(const World& world);
+	/// Whether any of `colonist`'s steps names `item`. Their work and everybody else's leaves it to them.
+	[[nodiscard]] bool isInClothesSteps(const World& world, EntityID colonist, EntityID item);
 
 	/// Files that `item`, laid by to sleep, goes back on `colonist` before anything else, for `putOnFor` as before.
 	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor);

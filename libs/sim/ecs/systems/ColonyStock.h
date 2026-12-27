@@ -18,6 +18,8 @@ namespace assets {
 
 namespace ecs {
 
+	class ColonyStorageKnowledge;
+	struct ItemWhere;
 	class World;
 
 	/// Whether goods taken from storage for the root goal `rootGoalId` leave the storage container the minimum its own rules
@@ -55,8 +57,8 @@ namespace ecs {
 
 	/// Whether hauling may move the one item `thing` from `source`, the storage container it is in or anything else it lies
 	/// in, to the storage container `destination`, which `refills` while it is short of its minimum. Owned things only
-	/// climb: from lying about, from one that doesn't take them, or from somebody else's, to a shared one, to their owner's
-	/// own. So while rules and owners stand still nothing goes back to where it was.
+	/// climb: from lying about, from one that doesn't take them (none moves to such a one), or from somebody else's, to a
+	/// shared one, to their owner's own. So while rules and owners stand still nothing goes back to where it was.
 	[[nodiscard]] bool
 	mayPull(const World& world, const assets::AssetRegistry& registry, EntityID thing, EntityID source, EntityID destination, bool refills);
 
@@ -81,9 +83,15 @@ namespace ecs {
 	/// goals and decisions never do, so whoever still believes in the pile goes to look.
 	[[nodiscard]] std::unordered_set<uint32_t> collectLooseSources(World& world, const std::unordered_set<PlaceKey>& knownGone = {});
 
-	/// Whether an `item` that is somebody's, lying loose or in a storage container, could be hauled to the storage container
-	/// `destination` now: the colony knows of it, and hauling may move it there (mayPull).
-	[[nodiscard]] bool anyOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination, uint32_t item);
+	/// Whether a colonist could go and get one thing of the kind `item` from `where` it rests: a pile the colony remembers, or
+	/// a storage container it knows, set up, with room to stand at it.
+	[[nodiscard]] bool isKnownAt(
+		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, const ItemWhere& where, uint32_t item
+	);
+
+	/// The items, by defNameId, of which one that is somebody's could be hauled to the storage container `destination` now: the
+	/// colony knows of it (isKnownAt), and hauling may move it there (mayPull). One walk of every thing there is.
+	[[nodiscard]] std::unordered_set<uint32_t> collectOwnedToHaul(World& world, const assets::AssetRegistry& registry, EntityID destination);
 
 	/// The owner of each `item` the colony knows of, lying loose, in a storage container, or on one of them, when every one
 	/// is somebody's; empty when it knows of none or one is shared.

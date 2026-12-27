@@ -402,9 +402,11 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	// out of the toast set (and re-toasts once if added back later while still unsourced).
 	std::unordered_set<std::string> configuredSpecificItems;
 
-	// One memory walk for loose piles, one for cuts, and one storage container listing serve every item this refresh asks about.
+	// One memory walk for loose piles, one for cuts, one storage container listing, and one walk for owned things serve every
+	// item this refresh asks about.
 	std::optional<std::unordered_set<uint32_t>>	looseSources;
 	std::vector<queries::KnownStorageContainer> stores;
+	std::optional<std::unordered_set<uint32_t>>	ownedToHaul;
 	std::optional<ecs::ColonyHarvest>			harvest;
 	std::unordered_map<std::string, std::string> toolOwned; // toolOwnedText by tool type: rules share their tools
 	const auto& registry = assets::AssetRegistry::Get();
@@ -418,8 +420,13 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 			looseSources = ecs::collectLooseSources(world, ecs::collectKnownGone(world));
 			stores = ecs::collectPullableStores(world, registry);
 		}
-		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName) ||
-			ecs::anyOwnedToHaul(world, registry, currentContainerId, item)) {
+		if (isHaulSourceKnown(world, *looseSources, stores, currentContainerId, rule.defName)) {
+			return {.state = SourceState::Known};
+		}
+		if (!ownedToHaul.has_value()) {
+			ownedToHaul = ecs::collectOwnedToHaul(world, registry, currentContainerId);
+		}
+		if (ownedToHaul->contains(item)) {
 			return {.state = SourceState::Known};
 		}
 		if (ecs::storageNeed(world, currentContainerId, item, ecs::NeedBasis::Harvest) == 0) {

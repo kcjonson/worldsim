@@ -117,7 +117,7 @@ namespace ecs {
 		/// storage container above every one that is not short (ecs::destinationRank).
 		bool refills = false;
 		/// The one thing the chain brings to storage by its id, a garment put away or what a hauler moves for its owner; none
-		/// for goods by name. Only the use of the thing is claimed: goods' claims are by name and count shared goods.
+		/// for goods by name. A hauler claims the use of it until it is put (cargoOnClaims), and the room it takes as any goods.
 		EntityID uniqueItem = kInvalidEntity;
 		/// Whose a hauled `uniqueItem` was when the work was offered.
 		EntityID owner = kInvalidEntity;

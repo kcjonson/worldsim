@@ -1,11 +1,11 @@
 #include "Ownership.h"
 
+#include "ClothesChange.h"
 #include "ColonyMembership.h"
 #include "InventoryMass.h"
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Action.h"
-#include "components/ClothesChange.h"
 #include "components/Inventory.h"
 #include "components/LaidByPack.h"
 #include "components/Memory.h"
@@ -132,7 +132,6 @@ namespace ecs {
 	}
 
 	EntityID toolToPartWith(const World& world, EntityID colonist, const Inventory& inventory, EntityID lifted) {
-		const auto*				 change = world.getComponent<ClothesChange>(colonist);
 		const auto*				 task = world.getComponent<Task>(colonist);
 		const EntityID			 hauled = task != nullptr && task->chain.active() ? task->chain.goal.uniqueItem : kInvalidEntity;
 		std::vector<std::string> kept{toolTypeOf(world, lifted)};
@@ -142,7 +141,7 @@ namespace ecs {
 			std::string	   toolType = toolTypeOf(world, item);
 			if (toolType.empty() || item == hauled || ownerOf(world, item) != colonist ||
 				itemIsTwoHand(assets::AssetRegistry::Get(), stack.defName) ||
-				(change != nullptr && std::ranges::find(change->steps, item, &ClothesStep::item) != change->steps.end())) {
+				isInClothesSteps(world, colonist, item)) {
 				return;
 			}
 			if (std::ranges::find(kept, toolType) == kept.end()) {
@@ -175,6 +174,15 @@ namespace ecs {
 		return carrier;
 	}
 
+	bool isMovingThing(const World& world, EntityID mover, EntityID item) {
+		const auto* task = world.getComponent<Task>(mover);
+		if (task == nullptr || !task->chain.active() || item == kInvalidEntity) {
+			return false;
+		}
+		const ChainProgress& doing = task->chain;
+		return (doing.carriesOff && doing.takenUniqueItem == item) || (doing.entryKind == ChainEntryKind::Work && doing.goal.uniqueItem == item);
+	}
+
 	EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool) {
 		const auto* owner = world.getComponent<Owner>(tool);
 		if (owner == nullptr || !owner->given || owner->colonist != colonist) {
@@ -185,8 +193,7 @@ namespace ecs {
 		if (carrier == colonist || action == nullptr || !action->isActive() || !isColonyMember(world, carrier)) {
 			return kInvalidEntity;
 		}
-		const ChainProgress& doing = world.getComponent<Task>(carrier)->chain;
-		if (doing.carriesOff && doing.takenUniqueItem == tool) {
+		if (isMovingThing(world, carrier, tool)) {
 			return kInvalidEntity;
 		}
 		if (holdsItem(*world.getComponent<Inventory>(carrier), tool)) {

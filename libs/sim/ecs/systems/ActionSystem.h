@@ -629,9 +629,9 @@ private:
 		bool									claiming
 	);
 
-	/// Keep a haul of one thing for its owner bound for where it belongs. One whose storage container no longer takes it, or
-	/// whose owner has changed, is headed for the best there is now. False, with the chain ended, when there is none, or
-	/// the thing is now the hauler's own.
+	/// Keep a haul of one thing for its owner bound for where it belongs. One whose storage container no longer takes it, can't
+	/// be stood at, or has no known way to it, or whose owner has changed, is headed for the best there is now that he can
+	/// get to. False, with the chain ended, when there is none, or the thing is now the hauler's own.
 	bool keepsHaulBound(const ChainActor& actor);
 
 	/// Re-query the current `go`'s target: its query asked again, the claims moving from the old target to the new one,

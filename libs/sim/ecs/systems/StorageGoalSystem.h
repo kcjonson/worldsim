@@ -17,6 +17,7 @@
 #include "../EntityID.h"
 #include "../ISystem.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -31,15 +32,21 @@ namespace assets {
 namespace ecs {
 
 	class GoalTaskRegistry;
+	class World;
 	struct ColonyHarvest;
 	struct StorageConfiguration;
 
-	/// A thing somebody owns that belongs in another storage container than where it is (bestStorageFor).
+	/// A thing somebody owns that belongs in another storage container than where it is, and those it could go in, the best
+	/// first (storageFor): whoever hauls it takes it to the first he can get to.
 	struct OwnedHaul {
-		EntityID  item = kInvalidEntity;
-		ItemWhere from;
-		EntityID  destination = kInvalidEntity;
+		EntityID				   item = kInvalidEntity;
+		ItemWhere				   from;
+		std::vector<StorageChoice> choices;
 	};
+
+	/// Whether the thing `haul` names is still somebody's, lies where the last poll found it, and isn't what its owner is
+	/// putting on, taking off, or setting down for a moment.
+	[[nodiscard]] bool isStillToHaul(const World& world, const OwnedHaul& haul);
 
 	/// System that creates Haul goals from storage containers
 	/// Priority: 55 (runs after NeedsDecay, before AIDecision)
