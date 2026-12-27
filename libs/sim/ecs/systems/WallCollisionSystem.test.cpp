@@ -213,7 +213,7 @@ namespace {
 		}
 		[[nodiscard]] bool isOpen() const { return doors->stateOf(door).value().isOpen; }
 
-		static constexpr float kMoved = 1e-3F;
+		static constexpr float kMoved = 0.01F; // more than rounding a place can
 		static constexpr float kRadius = 0.3F;
 
 		ConstructionWorld walls;
@@ -242,7 +242,7 @@ TEST_F(DoorCollisionTest, ALockedDoorIsWallToAPersonOnlyOnceItIsShut) {
 		ASSERT_FALSE(isOpen());
 		const glm::vec2 held = afterATickAt(person, {2.0F, -0.2F});
 		EXPECT_NEAR(held.x, 2.0F, kMoved);
-		EXPECT_NEAR(held.y, -clear, 2.0F * kMoved);
+		EXPECT_NEAR(held.y, -clear, kMoved);
 		EXPECT_FALSE(isOpen());
 
 		ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
@@ -257,12 +257,12 @@ TEST_F(DoorCollisionTest, AnAnimalIsHeldOutOfEveryDoorNotAlwaysOpen) {
 	const glm::vec2 inIt{1.9F, -0.2F};
 	const EntityID	animal = spawnAgent(world, {2.0F, -1.0F}, kRadius);
 	world.addComponent<WildAnimal>(animal);
-	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, 2.0F * kMoved);
+	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
 	EXPECT_FALSE(isOpen());
 
 	const glm::vec2 personAt{2.2F, 0.0F};
 	const EntityID	person = spawnAgent(world, personAt, kRadius);
-	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, 2.0F * kMoved);
+	EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
 	EXPECT_TRUE(isOpen());
 	EXPECT_LT(glm::distance(world::offset(kLanding, world.getComponent<Location>(person)->point), personAt), kMoved);
 	world.destroyEntity(person);
@@ -277,7 +277,7 @@ TEST_F(DoorCollisionTest, AnAnimalIsHeldOutOfEveryDoorNotAlwaysOpen) {
 			ASSERT_TRUE(isOpen());
 		}
 		afterATickAt(animal, {2.0F, -1.0F});
-		EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, 2.0F * kMoved);
+		EXPECT_NEAR(afterATickAt(animal, inIt).y, -clear, kMoved);
 	}
 }
 

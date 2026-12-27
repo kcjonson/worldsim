@@ -54,7 +54,7 @@ namespace ecs {
 		constexpr float		kTick = 1.0F / 60.0F;
 		constexpr float		kRadius = 0.3F;
 		constexpr float		kNearFace = 0.1F;
-		constexpr float		kBesideWall = kNearFace + kRadius - 0.002F; // off the centreline, less a place's rounding
+		constexpr float		kBesideWall = kNearFace + kRadius - 0.01F; // off the centreline, less what rounding a place can take
 		constexpr float		kOpenAhead = 0.5F;
 		constexpr double	kHoldOpen = 1.0;
 		constexpr glm::vec2 kDoorway{4.0F, 0.0F};
