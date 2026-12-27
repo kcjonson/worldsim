@@ -7,6 +7,7 @@
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
 #include "scenes/game/world/HumanFigureFixture.test.h"
 
+#include <world/rendering/DrawnFrame.test.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 #include <world/rendering/TurnedView.test.h>
 
@@ -16,6 +17,7 @@
 #include <ecs/PlaceRounding.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/LowMood.h>
@@ -39,6 +41,7 @@ namespace world_sim {
 			ecs::setPosition(world, colonist, ecs::test::pointFromLanding(at));
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{.name = name});
 			world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});
+			world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{});
 			ecs::joinColony(world, colonist);
 			return colonist;
 		}
@@ -49,6 +52,8 @@ namespace world_sim {
 	// with no episode, and not one who has left the colony.
 	TEST(EpisodeMarkersTest, AMarkerStandsOverEachMemberHoldingAnEpisode) {
 		ecs::World			world;
+		worldview::DrawnMovers movers;
+		const worldview::FigureDrawing figures{};
 		worldview::TemplateBoundsCache boxes;
 		const ecs::EntityID sulking = colonistAt(world, "Bob", {3.0F, 4.0F});
 		colonistAt(world, "Mara", {6.0F, 1.0F});
@@ -56,15 +61,24 @@ namespace world_sim {
 		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
 		world.addComponent<ecs::LowMoodEpisode>(gone, ecs::LowMoodEpisode{});
 		ecs::leaveColony(world, gone);
+		worldview::test::showNow(world, movers);
 
-		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, kGround);
+		const std::vector<EpisodeMarker> markers = episodeMarkers(world, movers, figures, boxes, kGround);
 		ASSERT_EQ(markers.size(), 1U);
 		EXPECT_EQ(markers.front().colonist, sulking);
 		EXPECT_NEAR(ecs::test::metersFromLanding(markers.front().headEnd).x, 3.0F, ecs::test::kPlaceRoundingMeters);
 		EXPECT_LE(ecs::test::metersFromLanding(markers.front().headEnd).y, 4.0F + ecs::test::kPlaceRoundingMeters) << "at or above where he stands";
 
+		const double before = movers.latest();
+		world.addComponent<ecs::Velocity>(sulking, ecs::Velocity{{1.0F, 0.0F}});
+		ecs::setPosition(world, sulking, ecs::test::pointFromLanding({4.0F, 4.0F}));
+		movers.record(world, 1.0);
+		movers.showAt(before);
+		const std::vector<EpisodeMarker> behind = episodeMarkers(world, movers, figures, boxes, kGround);
+		EXPECT_EQ(behind.front().headEnd, markers.front().headEnd) << "over him as he is drawn";
+
 		world.removeComponent<ecs::LowMoodEpisode>(sulking);
-		EXPECT_TRUE(episodeMarkers(world, boxes, kGround).empty()) << "the marker goes as the episode ends";
+		EXPECT_TRUE(episodeMarkers(world, movers, figures, boxes, kGround).empty()) << "the marker goes as the episode ends";
 	}
 
 	// By a skeleton figure the marker stands clear of his head as his pose draws it (skeleton-figures.md, section 5.12):
@@ -75,17 +89,20 @@ namespace world_sim {
 		ecs::World world;
 		worldview::TemplateBoundsCache boxes;
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		worldview::test::lookAt(world.registerSystem<worldview::DynamicEntityRenderSystem>(), ecs::test::kLanding);
+		worldview::DynamicEntityRenderSystem render;
+		worldview::DrawnMovers				 movers;
+		const worldview::FigureDrawing&		 figures = render.figureDrawing();
+		worldview::test::lookAt(render, ecs::test::kLanding);
 		const ecs::EntityID sulking = colonistAt(world, "Bob", {3.0F, 4.0F});
 		testing::drawAsHuman(world, sulking);
 		world.addComponent<ecs::LowMoodEpisode>(sulking, ecs::LowMoodEpisode{});
-		world.update(0.016F);
+		worldview::test::drawFrame(world, movers, render, 0.016F);
 
-		const glm::vec2 standing = ecs::test::metersFromLanding(episodeMarkers(world, boxes, kGround).front().headEnd);
+		const glm::vec2 standing = ecs::test::metersFromLanding(episodeMarkers(world, movers, figures, boxes, kGround).front().headEnd);
 		EXPECT_NEAR(standing.x, 3.0F, 0.1F);
 		EXPECT_LT(standing.y, 4.0F - 0.6F) << "his 1.72 m is 0.6 m up the screen";
 		EXPECT_GT(standing.y, 4.0F - 0.9F);
-		EXPECT_EQ(episodeMarkers(world, boxes, kGround).front().away, glm::vec2(0.0F, -1.0F));
+		EXPECT_EQ(episodeMarkers(world, movers, figures, boxes, kGround).front().away, glm::vec2(0.0F, -1.0F));
 
 		// Asleep where he stood, heading +x: he lies with his head behind his hips.
 		const ecs::ActionValues sleeping{.asleep = true, .motion = "sleep"};
@@ -94,12 +111,12 @@ namespace world_sim {
 		world.addComponent<ecs::Task>(sulking, ecs::Task{});
 		world.getComponent<ecs::Action>(sulking)->values = &sleeping;
 		world.getComponent<ecs::Task>(sulking)->state = ecs::TaskState::Arrived;
-		world.update(0.016F);
-		const glm::vec2 lying = ecs::test::metersFromLanding(episodeMarkers(world, boxes, kGround).front().headEnd);
+		worldview::test::drawFrame(world, movers, render, 0.016F);
+		const glm::vec2 lying = ecs::test::metersFromLanding(episodeMarkers(world, movers, figures, boxes, kGround).front().headEnd);
 		EXPECT_LT(lying.x, 3.0F - 0.5F) << "over his head, not his hips";
 		EXPECT_GT(lying.y, 4.0F - 0.35F) << "his head is on the ground";
 
-		EXPECT_NEAR(episodeMarkers(world, boxes, kGround).front().away.x, -1.0F, 0.05F);
+		EXPECT_NEAR(episodeMarkers(world, movers, figures, boxes, kGround).front().away.x, -1.0F, 0.05F);
 
 		// Posed from his first frame, so he is at his heading at once. Asleep, the marker goes the way his head points,
 		// which is opposite to his heading; at work on his feet it goes up.
@@ -120,8 +137,8 @@ namespace world_sim {
 		const ecs::EntityID headUp = posed("Rin", {9.0F, 4.0F}, kQuarterTurn, sleeping);
 		const ecs::EntityID diagonal = posed("Ada", {12.0F, 4.0F}, -kQuarterTurn / 2.0F, sleeping);
 		const ecs::EntityID worker = posed("Grace", {15.0F, 4.0F}, -kQuarterTurn, working);
-		world.update(0.016F);
-		const std::vector<EpisodeMarker> markers = episodeMarkers(world, boxes, kGround);
+		worldview::test::drawFrame(world, movers, render, 0.016F);
+		const std::vector<EpisodeMarker> markers = episodeMarkers(world, movers, figures, boxes, kGround);
 		const auto markerOf = [&markers](ecs::EntityID colonist) { return *std::ranges::find(markers, colonist, &EpisodeMarker::colonist); };
 		const auto endOf = [&markerOf](ecs::EntityID colonist) { return ecs::test::metersFromLanding(markerOf(colonist).headEnd); };
 
@@ -142,12 +159,15 @@ namespace world_sim {
 	// long ago in game time (fast forward) still flashes its whole real time. An episode with no burst begun never flashes.
 	TEST(EpisodeMarkersTest, TheMarkerFlashesAsABurstBegins) {
 		ecs::World			world;
+		worldview::DrawnMovers movers;
+		const worldview::FigureDrawing figures{};
 		worldview::TemplateBoundsCache boxes;
 		const ecs::EntityID venting = colonistAt(world, "Bob", {0.0F, 0.0F});
 		world.addComponent<ecs::LowMoodEpisode>(venting, ecs::LowMoodEpisode{.bursts = 6});
+		worldview::test::showNow(world, movers);
 		EpisodeMarkers markers;
 		const auto	   flashing = [&](double realSeconds) {
-			  const std::vector<EpisodeMarker> drawn = markers.frame(world, realSeconds, boxes, kGround);
+			  const std::vector<EpisodeMarker> drawn = markers.frame(world, movers, figures, realSeconds, boxes, kGround);
 			  return drawn.size() == 1 && drawn.front().flashing;
 		};
 		EXPECT_FALSE(flashing(100.0)) << "no burst begun";
@@ -159,7 +179,7 @@ namespace world_sim {
 		world.getComponent<ecs::LowMoodEpisode>(venting)->burstBeganAt = 30.25;
 		EXPECT_TRUE(flashing(200.0)) << "again at the next burst";
 		EXPECT_TRUE(flashing(200.0 + (kBurstFlashRealSeconds * 0.9))) << "its whole real time at any speed";
-		EXPECT_EQ(episodeMarkers(world, boxes, kGround).front().flashing, false) << "the plain list flashes nothing";
+		EXPECT_EQ(episodeMarkers(world, movers, figures, boxes, kGround).front().flashing, false) << "the plain list flashes nothing";
 	}
 
 	// The roster card reads the episode as its badge: on while he holds one, off once it ends.

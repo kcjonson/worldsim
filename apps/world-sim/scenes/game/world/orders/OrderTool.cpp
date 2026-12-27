@@ -7,10 +7,10 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/SpawnedThings.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
-#include <ecs/components/Location.h>
 #include <ecs/components/WildAnimal.h>
 #include <world/coordinates/CornerBox.h>
 
@@ -64,7 +64,7 @@ namespace world_sim {
 		return {.change = OrderChange::Mark, .things = {*frontmost}};
 	}
 
-	std::size_t applyOrder(ecs::MarkRegistry& marks, const OrderPlan& plan, double now) {
+	std::size_t applyOrder(const ecs::World& world, ecs::MarkRegistry& marks, const OrderPlan& plan, double now) {
 		std::size_t changed = 0;
 		for (const OrderThing& thing : plan.things) {
 			if (plan.change == OrderChange::Unmark) {
@@ -72,7 +72,7 @@ namespace world_sim {
 				continue;
 			}
 			if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target)) {
-				marks.markCreature(thing.kind, creature->entity, thing.defNameId, thing.point, now);
+				marks.markCreature(thing.kind, creature->entity, thing.defNameId, ecs::placeOf(world, creature->entity), now);
 			} else {
 				marks.mark(thing.kind, thing.defNameId, thing.point, now);
 			}
@@ -155,9 +155,8 @@ namespace world_sim {
 		if (!from.world.isAlive(creature) || !from.world.hasComponent<ecs::WildAnimal>(creature)) {
 			return std::nullopt;
 		}
-		const auto* location = from.world.getComponent<ecs::Location>(creature);
 		const auto* appearance = from.world.getComponent<ecs::Appearance>(creature);
-		if (location == nullptr || appearance == nullptr) {
+		if (appearance == nullptr) {
 			return std::nullopt;
 		}
 		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, appearance->defName, MarkTargetType::Creature);
@@ -167,8 +166,8 @@ namespace world_sim {
 		const ecs::MoverKey				 target{creature};
 		const ecs::Mark*				 mark = from.marks.find(target);
 		std::optional<world::WorldPoint> point;
-		if (from.sight.seesCreature(from.world, creature)) {
-			point = location->point;
+		if (from.sight.seesCreature(from.world, from.movers, creature)) {
+			point = from.movers.shown(creature)->place;
 		} else if (mark != nullptr && mark->owner() == ecs::MarkOwner::Player && from.sightings != nullptr) {
 			point = from.sightings->lastSeen(creature);
 		}
@@ -207,9 +206,11 @@ namespace world_sim {
 
 	std::vector<OrderThing> creatureOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
-		for (auto [entity, animal, location] : from.world.view<ecs::WildAnimal, ecs::Location>()) {
+		for (auto [entity, animal] : from.world.view<ecs::WildAnimal>()) {
 			// A creature is looked at only when its feet, or the badge the player last saw it under, may be in the box.
-			if (!box.holds(location.point) && (from.sightings == nullptr || !from.sightings->lastSeen(entity).has_value())) {
+			const std::optional<worldview::DrawnMover> shown = from.movers.shown(entity);
+			if ((!shown.has_value() || !box.holds(shown->place)) &&
+				(from.sightings == nullptr || !from.sightings->lastSeen(entity).has_value())) {
 				continue;
 			}
 			if (std::optional<OrderThing> thing = orderCreature(from, entity); thing.has_value() && box.holds(thing->point)) {

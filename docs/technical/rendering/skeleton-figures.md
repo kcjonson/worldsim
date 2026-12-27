@@ -856,10 +856,10 @@ The garments themselves are unique items in his `ecs::Inventory::worn` ([Worn](.
 
 ### 5.1 From the sim to a figure key
 
-Each frame, per figure, `DynamicEntityRenderSystem` gathers:
+Each frame, per figure, `DynamicEntityRenderSystem` gathers, from the mover as `DrawnMovers` shows it:
 
 - **Clip and phase.** Above 0.05 m/s `walk`, or the walk of his posture (4.10), else the pose's `motion`, else `stand`; with both arms full and the clip neither lying nor seated, `carry` above that speed and `hold` under it (4.11). Phase advances by time over `period`, or by distance over `stride * (thigh + shin)`, at the player's speed.
-- **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `ecs::AnimationState` beside the phase (`ecs::easedTurn`).
+- **Turn.** `pose.turnRadians` when the pose gives one, else `ecs::Rotation` less a quarter turn (a heading down the screen is turn 0). The drawn turn is eased toward it at no more than 540 degrees a second, the short way round, so neither a change of path nor turning to a bush snaps. It is taken at once when the figure is first drawn and when he lies down or gets up, which are not turns on the spot. The eased turn is kept in `DrawnAnimation` beside the phase (`easedTurn`), which drawing holds and the simulation does not.
 - **Posture and expression** from 4.10.
 - **Pins** from `CreaturePose`.
 - **Body and outfit** from `ecs::Body` and `ecs::Inventory::worn`, read again only when the garments' ids change.
@@ -1050,7 +1050,7 @@ The mesh build also returns the figure's **outline hulls** when asked (`FigureMe
 
 ### 5.12 Markers above the head
 
-`episodeMarkers` takes the marker's foot from the figure as drawn (`FigureDrawing::placed`): the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies. The crown is the highest point of the head on the screen, so over a sleeper it is the far edge of his head, not its middle.
+`episodeMarkers` takes the marker's foot from the figure as drawn (`FigureDrawing::placed`): the top of the head ellipsoid's outline (and of any hair mass above it), in view metres, returned by the build as `crown`. It follows the head when he sits or lies. A colonist drawn as a cutout sprite has it over the sprite's top, where `DrawnMovers` has him. The crown is the highest point of the head on the screen, so over a sleeper it is the far edge of his head, not its middle.
 
 ### 5.13 Level of detail
 
@@ -1233,7 +1233,7 @@ It writes with `cloth`. Points are `{x=, y=, z=}`, and a call with a key it does
 
 **The script's lifetime.** Each cover has one `assets::CoverScript`: its Lua state made, the prelude loaded, and the file compiled, once, at the cover's first run (`FigureDrawing::coverScripts`, dropped with the cloths when the asset registry reloads). A run is one call of the compiled file. Runs are independent, though they share the state: each has a table of globals made for it, holding its own `seed`, `sleeper`, `surface`, `params`, and `cloth`, and reads everything else (the libraries, `math`, `string`, `Color`) through views that refuse a write. A global a script sets is its own run's and gone with it, no asset script has `load`, which would compile against the state's real globals, `setmetatable` refuses every asset script a metatable with `__gc` or `__close` (a finalizer would run in a later sleeper's run with the first one's `cloth` in hand, and outside the budget), and `math.random` is seeded again every run. The state is closed before the writer the `cloth` calls write through, so nothing run at its close reaches a dead one. So one seed and one sleeper give one cloth whatever ran before, which `FigureMesh.test.cpp` holds it to with a script that tries each way to keep something. Before a run the script file's write time is compared with the one it was read at, and a file saved since is readied again: an edit to the script shows the next time someone lies down, with no reload. An edit to a prelude library needs the registry's reload. `AssetRegistry::checkCovers` readies a script of its own for each cover at load, so a script that fails to compile is reported there too.
 
-**The seed** is a hash of the sleeper's entity, the item's place, and how many times he has lain down (`AnimationState::timesLain`, counted where his clip changes from one that is not lying to one that is, so one lying clip giving way to another is the same night). It is the same every frame of one sleep and for every cache rebuild within it, differs between two sleepers and two beds, and differs the next night. A script that draws no random numbers gives every sleeper the same cloth.
+**The seed** is a hash of the sleeper's entity, the item's place, and how many times he has lain down (`DrawnAnimation::timesLain`, counted where his clip changes from one that is not lying to one that is, so one lying clip giving way to another is the same night). It is the same every frame of one sleep and for every cache rebuild within it, differs between two sleepers and two beds, and differs the next night. A script that draws no random numbers gives every sleeper the same cloth.
 
 **Cost.** A run of `blanket.lua` is nearly all the script's own arithmetic, about 415,000 instructions of the Lua machine; making the inputs, the call, and posing the sleeper for it are small beside that. Readying a cover's script (the state, the prelude, the compile) is paid once an asset load, where the first version made a state for every run. `assets-benchmarks` times each: `spreadABlanket`, `poseASleeperForACover`, `readyABlanketScript`, and `buildACoveredSleeper`. The run and the mesh are paid the frame he is covered, one of each a frame at most.
 
@@ -1421,7 +1421,7 @@ These are open work, each to be fixed or accepted in the stage named.
 | A carried crate's deck is as wide as its carrier is tall on the screen: from the front it hides him from the waist down, and from behind it shows past him | accepted, or a smaller pallet (open question 9) |
 | An item too big for the crate is drawn smaller on it than it is installed: the Shelf at 0.6, the Workbench and the Loom at 0.468, the Straw Bed at 0.422. It grows to its size when it is set up | accepted, or a pallet that follows the item (open question 9) |
 | What a seated colonist has in both arms is drawn before him without looking for a wall or furniture there, so it can be drawn into one | not planned |
-| `AnimationState::clip` names `carry` or `hold` only while the carrier is in view; out of view it is `walk` or `stand`. Nothing saves it or decides by it, so only the phase he comes back into view at differs | not planned |
+| `DrawnAnimation::clip` names `carry` or `hold` only while the carrier is in view; out of view it is `walk` or `stand`. Nothing saves it or decides by it, so only the phase he comes back into view at differs | not planned |
 | The hands on a carried thing are mostly not seen, and nothing is drawn in one hand | not planned |
 | Walking with a thing and without are two clips with their own phase, so the legs jump a step as he picks up or puts down | not planned; as any pose change |
 | With both arms full a standing colonist holds it whatever he is doing, so work done with full arms shows no work motion | not planned |

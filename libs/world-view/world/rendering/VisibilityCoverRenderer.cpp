@@ -9,7 +9,6 @@
 #include <construction/WallShape.h>
 #include <ecs/World.h>
 #include <ecs/ColonyMembership.h>
-#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/VisionSystem.h>
@@ -348,6 +347,7 @@ namespace worldview {
 	// and what is drawn of the walls they see (updateWalls).
 	void VisibilityCoverRenderer::gather(
 		ecs::World&					 world,
+		const DrawnMovers&			 movers,
 		ecs::PlayerVisibilitySystem& visibility,
 		const world::WorldCamera&	 camera,
 		int							 viewportWidth,
@@ -367,28 +367,35 @@ namespace worldview {
 		const double				 featherMm	 = static_cast<double>(tunables.sightFeatherMm);
 		const double				 pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0;
 
-		for (auto [entity, member, location, memory] : world.view<ecs::ColonyMember, ecs::Location, ecs::Memory>()) {
+		for (auto [entity, member, memory] : world.view<ecs::ColonyMember, ecs::Memory>()) {
+			const std::optional<DrawnMover> shown = movers.shown(entity);
+			if (!shown.has_value()) {
+				continue;
+			}
+			const world::WorldPoint& standing = shown->place;
 			// A colonist whose sight misses the view draws nothing in it.
-			const cedar::Vec2 stands = camera.worldToScreen(location.point, viewportWidth, viewportHeight, pixelsPerMeter);
+			const cedar::Vec2 stands = camera.worldToScreen(standing, viewportWidth, viewportHeight, pixelsPerMeter);
 			const float		  reach	 = camera.worldDistanceToScreen(memory.sightRadius, pixelsPerMeter);
 			if (!std::isfinite(stands.x) || !std::isfinite(stands.y) || stands.x + reach < view.x || stands.y + reach < view.y || stands.x - reach > view.x + view.width || stands.y - reach > view.y + view.height) {
 				continue;
 			}
 			const auto											   brightStart = std::chrono::steady_clock::now();
-			const ecs::PlayerVisibilitySystem::DrawnShape* const drawn		 = visibility.drawnVisible(entity);
+			const ecs::PlayerVisibilitySystem::DrawnShape* const drawn		 = visibility.drawnVisible(entity, standing);
 			frameCounts.brightMicroseconds += microsecondsSince(brightStart);
 			if (drawn == nullptr) {
 				continue;
 			}
 			ColonistState& state = states[entity];
 			const double   walkedMm =
-				state.lastStanding.isSomewhere() && state.lastStanding != location.point ? world::distanceMeters(state.lastStanding, location.point) * kMillimeters : 0.0;
-			state.lastStanding = location.point;
+				state.lastStanding.isSomewhere() && state.lastStanding != standing
+					? world::distanceMeters(state.lastStanding, standing) * kMillimeters
+					: 0.0;
+			state.lastStanding = standing;
 			const bool movedUnseen = walkedMm > 0.0 && state.lastDrawnFrame + 1 != frameNumber;
 			state.lastDrawnFrame = frameNumber;
 
 			// The feather: the same shape in the frame where he stands needs nothing new, and moves with him.
-			InView colonistInView{.entity = entity, .state = &state, .standing = location.point, .moved = walkedMm > 0.0};
+			InView colonistInView{.entity = entity, .state = &state, .standing = standing, .moved = walkedMm > 0.0};
 			if (!state.featherBuilt || drawn->outline != state.bright || drawn->rim != state.rim || state.featherWidthMm != tunables.sightFeatherMm) {
 				state.bright = drawn->outline;
 				state.rim = drawn->rim;
@@ -433,18 +440,20 @@ namespace worldview {
 
 			const std::optional<ecs::VisionSystem::SightShape>	sight  = vision->sightShape(entity);
 			const std::optional<ecs::VisionSystem::SightBodies> bodies = vision->sightBodies(entity);
-			if (sight.has_value() && bodies.has_value() && bodies->bodies != nullptr && bodies->shadowEdges != nullptr) {
+			if (sight.has_value() && bodies.has_value() && bodies->bodies != nullptr && bodies->shadowEdges != nullptr &&
+				bodies->eye->reaches(standing)) {
 				// His shadows are worked in the frame at his build's eye, where his bodies are.
 				state.brightAtBuild = drawn->frame == *bodies->eye
 										  ? state.bright
 										  : geometry::globe::carried(drawn->frame.globe(), bodies->eye->globe(), state.bright);
-				const glm::dvec2 standing = toDouble(drawn->frame.millimeters(location.point));
+				const glm::dvec2 standingMm = toDouble(drawn->frame.millimeters(standing));
 				double			 brightReachMm = 0.0;
 				for (const geometry::Vec2i64& point : state.bright) {
-					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - standing));
+					brightReachMm = std::max(brightReachMm, glm::length(toDouble(point) - standingMm));
 				}
 				state.shadows.update(
-					*bodies, sight->buildRevision, bodies->eye->millimeters(location.point), walkedMm, movedUnseen, static_cast<double>(frameSeconds), state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
+					*bodies, sight->buildRevision, bodies->eye->millimeters(standing), walkedMm, movedUnseen, static_cast<double>(frameSeconds),
+					state.brightAtBuild, brightReachMm, pixelsPerMm, tunables, frameNumber
 				);
 				colonistInView.hasBodies = true;
 				cover.shadows			 = &state.shadows;
@@ -743,6 +752,7 @@ namespace worldview {
 
 	void VisibilityCoverRenderer::render(
 		ecs::World&				  world,
+		const DrawnMovers&		  movers,
 		const world::WorldCamera& camera,
 		int						  viewportWidth,
 		int						  viewportHeight,
@@ -787,7 +797,7 @@ namespace worldview {
 		frameCounts.seenMicroseconds = microsecondsSince(seenStart);
 
 		const auto buildStart = std::chrono::steady_clock::now();
-		gather(world, *visibility, camera, viewportWidth, viewportHeight, pixelsPerMeter, frameSeconds, wallLook);
+		gather(world, movers, *visibility, camera, viewportWidth, viewportHeight, pixelsPerMeter, frameSeconds, wallLook);
 		frameCounts.buildMicroseconds = microsecondsSince(buildStart);
 
 		const auto			   composeStart = std::chrono::steady_clock::now();

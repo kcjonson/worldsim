@@ -168,6 +168,7 @@ void CachedSelection::update(const Selection& selection) {
 EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	const Selection&							   selection,
 	ecs::World&									   world,
+	const worldview::DrawnMovers&				   movers,
 	const assets::AssetRegistry&		   assetRegistry,
 	const assets::RecipeRegistry&		   recipeRegistry,
 	const Callbacks&							   callbacks,
@@ -267,7 +268,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	} else if (const auto* animalSel = std::get_if<AnimalSelection>(&selection)) {
 		orderOf(selection);
 		contentData = adaptAnimal(
-			world, assetRegistry, *animalSel, PlayerSight::of(world).seesCreature(world, animalSel->entityId), markButton, onMarkButton
+			world, assetRegistry, *animalSel, PlayerSight::of(world).seesCreature(world, movers, animalSel->entityId), markButton,
+			onMarkButton
 		);
 	} else if (const auto* wallSel = std::get_if<WallSegmentSelection>(&selection); wallSel != nullptr && constructionWorld != nullptr) {
 		const auto* segment = constructionWorld->getSegment(wallSel->id);

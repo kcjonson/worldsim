@@ -2,7 +2,6 @@
 
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
-#include <ecs/EntityPosition.h>
 #include <ecs/WorkRowStats.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -144,7 +143,6 @@ namespace world_sim::adapters {
 				.id = entity,
 				.name = colonist.name,
 				.mood = mood.value,
-				.point = ecs::placeOf(world, entity),
 				.activity = std::move(activity.label),
 				.activityProgress = activity.progress,
 				.playerControlled = world.getComponent<ecs::PlayerControlled>(entity) != nullptr,
