@@ -471,11 +471,10 @@ Biomes are large-scale ecosystem types defined by temperature, precipitation, an
 - No transition percentages stored in world data
 - Simple, clean data structure
 
-**2D Rendering**: Blending happens during sampling for 2D gameplay
-- When 2D game queries position near spherical tile boundary
-- Calculates blend based on distance to boundary (~500m transition width)
-- Example: 2D tile 200m from Forest/Grassland boundary → 60% Grassland, 40% Forest
-- Uses existing biome influence system to render smooth transitions
+**On the ground**: Blending happens when the ground is made
+- Near the line between two spherical tiles, a place has a share of both biomes, by its distance to the line
+- About 500m to each side is built. Realistic widths, kilometres and different for each pair, are wanted (WOR-1801, "Biomes blend over realistic distances: kilometres, not 500 m")
+- Example, as built: 200m from the Forest/Grassland line, on the Grassland side → 70% Grassland, 30% Forest
 - See [data-model.md](./data-model.md) for complete explanation
 
 **Result**: Large pure regions (realistic) with narrow smooth transitions at boundaries

@@ -445,7 +445,7 @@ World entities are natural objects in the world: trees, bushes, rocks, animals.
 
 ### 7.6 Terrain (Not Selectable)
 
-Terrain tiles (grass, dirt, water, rock) are **not selectable**. 
+The ground (grass, dirt, water, rock) is **not selectable**. 
 
 **Future consideration:** Mouse-over tooltip showing terrain info without using the inspect panel. This would be a lightweight overlay that appears on hover, not a selection state.
 
@@ -824,9 +824,9 @@ Toggle via `M` key when colonist selected.
 
 ### 16.3 Continuous Position Indicators
 
-Since colonists aren't tile-locked:
+Since colonists walk freely:
 - Precise position shown in debug info and inspect panel
-- Movement paths visualized with smooth curves, not tile-to-tile jumps
+- Movement paths visualized with smooth curves
 - Facing direction visible (colonists rotate freely)
 
 ### 16.4 Social Knowledge Visualization
@@ -1043,8 +1043,8 @@ Components need to handle:
 ## 19. Related Documentation
 
 - The ui's implementation: salal's [ui-design.md](https://github.com/kcjonson/salal/blob/main/docs/ui-design.md) and [ui-plan.md](https://github.com/kcjonson/salal/blob/main/docs/ui-plan.md), the record of the ui every app is built on
-- [Colonist Memory System](/docs/design/systems/colonist-memory.md) — Memory mechanics
-- [Needs System](/docs/design/systems/needs-system.md) — Colonist needs affecting UI
+- [Colonist Memory System](/docs/design/game-systems/colonists/memory.md) — Memory mechanics
+- [Needs System](/docs/design/game-systems/colonists/needs.md) — Colonist needs affecting UI
 - [Game Start](/docs/design/features/game-start/README.md) — Pre-gameplay flow, story scenes, and tutorial
 - [Entity Placement System](/docs/technical/entity-placement-system.md) — How entities are placed in world
 

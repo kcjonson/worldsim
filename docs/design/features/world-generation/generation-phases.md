@@ -264,7 +264,7 @@ The -10 C arctic/boreal cutoff (rather than -5 C) is what keeps the boreal band 
 **Output**:
 - Single biome type per tile
 
-**Note on transitions**: Ecotones are not stored. They are generated during 2D sampling when tiles near spherical boundaries blend neighboring biomes. See [data-model.md](./data-model.md).
+**Note on transitions**: Ecotones are not stored. They are made with the ground, near the lines between tiles, where neighboring biomes blend. See [data-model.md](./data-model.md).
 
 **Visual Result**: Color-coded biomes that track terrain, with biomes bending around mountain ranges (montane-forest flanks, rain-shadow deserts immediately behind belts) rather than running in rigid latitude stripes
 

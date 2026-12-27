@@ -5,7 +5,7 @@ Status: Design
 
 ## Core Concept
 
-World-sim generates **complete 3D spherical planets** using scientifically-grounded procedural generation. Players customize planet parameters, watch the world form from space, and then play on the surface using a 2D tile-based interface that samples the spherical world model.
+World-sim generates **complete 3D spherical planets** using scientifically-grounded procedural generation. Players customize planet parameters, watch the world form from space, and then play on the surface looking straight down on the ground, which is made from the spherical world model.
 
 ## Why Generate Spherical Worlds?
 

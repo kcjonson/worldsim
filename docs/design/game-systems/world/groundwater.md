@@ -30,12 +30,12 @@ A plant has a band of wetness it thrives in. Too little wilts it and too much dr
 
 ## Requirements
 
-- Groundwater and wetness live in the terrain tile data. Their base values are generated when a chunk is generated, alongside surface, biome, and elevation, from the terrain polygons (distance to water, height above it) and world data, deterministic from the world seed.
+- Groundwater and wetness live in the ground data, at each point of the ground mesh. Their base values are generated when a chunk is generated, alongside surface, biome, and elevation, from the terrain polygons (distance to water, height above it) and world data, deterministic from the world seed.
 - Play's changes, such as a watered field or an irrigated one, are kept as a saved layer of changes over the generated values, with their level and how it drains away over time, and applied again when the chunk loads.
-- Rain, drying, and snow melt change each tile day by day from the weather at its centre, kept in the same saved layer; ground that was unloaded catches up over the days it missed ([Weather: what it leaves behind](./weather.md#what-it-leaves-behind)).
+- Rain, drying, and snow melt change each point day by day from the weather there, kept in the same saved layer; ground that was unloaded catches up over the days it missed ([Weather: what it leaves behind](./weather.md#what-it-leaves-behind)).
 - Where water is comes from the terrain polygons alone.
-- Anything that reads groundwater, farming and placement alike, asks for it at a world position or over a polygon, never by tile coordinate, through the same read helper soil uses ([Soil](./soil.md)): a point blends the surrounding tile centres by distance, a polygon averages the tiles it covers by area.
-- The wetness overlay is drawn as vector shapes with soft edges, built from the tile values. The player never sees tiles or pixels.
+- Anything that reads groundwater, farming and placement alike, asks for it at a world position or over a polygon, never by mesh point, through the same read helper soil uses ([Soil](./soil.md)): a position blends the surrounding mesh points by distance, a polygon averages the ground it covers by area.
+- The wetness overlay is drawn as vector shapes with soft edges, built from the values in the ground data. The player never sees points or pixels.
 
 ## Consumers
 

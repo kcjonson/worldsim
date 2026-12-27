@@ -169,7 +169,7 @@ A colonist is a human with colony membership. A colonist who leaves loses that m
 
 - From the moment they leave, the player cannot select them for orders or draft them, they are off the roster, and they are offered no work. Anything they had claimed is released. They add nothing to what the colony can see: ground they pass is not revealed and stays as it was.
 - They are driven with the same simple behavior as a cow or a deer, not a colonist's.
-- They head in one direction, picked at random, walking or running, until they are outside the area the player can see and the game is simulating. They are not exploring: they cause no new ground to be made walkable and no new terrain to load.
+- They head in one direction, picked at random, walking or running, until they are past the explored edge, outside the area the player can see and the game is simulating. They are not exploring: they cause no new ground to be made walkable and no new terrain to load.
 - Once outside that area they are unloaded and no longer exist. A colonist who left does not come back.
 
 ### What the player does about it
@@ -316,7 +316,7 @@ These behaviors are part of the design and each needs a system besides mood. A b
 | Vandalize structure | structure condition |
 | Dirty hands in the food | germs |
 | Walk into the unknown | exploring |
-| Leave the colony | the walk to the map edge |
+| Leave the colony | the walk past the explored edge |
 | Arson | fire |
 | Hide someone's tool | ownership of tools |
 | Soil someone's bed | ownership of beds |
