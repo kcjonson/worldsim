@@ -705,6 +705,9 @@ namespace world_sim {
 		content.title = field.name;
 		content.slots.push_back(TextSlot{"Area", areaText(geometry::signedAreaSquareMeters(field.ring))});
 		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(field.rowMillidegrees)});
+		if (actions.onTurnRows) {
+			content.slots.push_back(ActionButtonSlot{.role = "turn_rows", .label = "Turn rows", .onClick = actions.onTurnRows});
+		}
 		if (actions.onRename) {
 			content.slots.push_back(ActionButtonSlot{.role = "rename_field", .label = "Rename", .onClick = actions.onRename});
 		}

@@ -143,6 +143,7 @@ struct FoundationActions {
 
 /// What a field's panel can do with it; a null callback drops its button.
 struct FieldActions {
+	std::function<void()> onTurnRows;
 	std::function<void()> onRename;
 	std::function<void()> onRemove;
 	/// Remove field has been pressed once, and its button asks for the press that removes it.

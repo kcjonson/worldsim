@@ -68,6 +68,7 @@ namespace world_sim {
 			std::function<void()>				   onDemolishOpening;
 			std::function<void(construction::OpeningId door, construction::DoorSetting setting)> onDoorSetting;
 			std::function<void()>				   onCancelRemoval;
+			std::function<void(fields::FieldId field)> onTurnFieldRows; // puts the handle that turns its rows on it, or takes it off
 			std::function<void(fields::FieldId field, const std::string& name)> onRenameField; // asks for another name than the one it has
 			std::function<void(fields::FieldId field)> onRemoveField;						   // on the button's second press
 			MarkOrderCallbacks					   markOrders;

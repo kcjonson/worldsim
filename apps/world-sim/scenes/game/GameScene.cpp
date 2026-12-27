@@ -19,6 +19,7 @@
 #include "scenes/game/world/GameSimulation.h"
 #include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/FieldRowHandle.h"
 #include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
@@ -260,6 +261,7 @@ namespace {
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.onTurnFieldRows = [this](fields::FieldId field) { rowHandle->toggle(field); },
 				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
 				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
 				.queryResources = [this](const std::string& defName, world::WorldPoint point) -> std::optional<uint32_t> {
@@ -409,6 +411,7 @@ namespace {
 			});
 
 			simulation->connect(*m_drawingSystem, *m_placementSystem);
+			rowHandle.emplace(simulation->fields());
 			if (auto* recordings = app.context<world_sim::GameContext>().orderRecordings; app::kDevServerCompiledIn && recordings != nullptr) {
 				recorder = recordings->next({
 					.start =
@@ -752,6 +755,21 @@ namespace {
 				m_placementSystem->handlePress(event.position.x, event.position.y, logicalW, logicalH)) {
 				return true;
 			}
+			if (rowHandle->isHeld()) {
+				if (event.mouseButton == sitka::MouseButton::Right) {
+					rowHandle->drop();
+				} else if (event.type == Type::PointerUp && event.mouseButton == sitka::MouseButton::Left) {
+					const std::optional<world_sim::FieldRowTurn> turned = rowHandle->release();
+					if (turned.has_value() && target == world_sim::PointerTarget::World) {
+						setFieldRows(*turned);
+					}
+				}
+				return true;
+			}
+			if (event.type == Type::PointerDown && event.mouseButton == sitka::MouseButton::Left &&
+				target == world_sim::PointerTarget::World && !worldToolActive() && rowHandle->press(rowHandleView(), event.position)) {
+				return true;
+			}
 			const bool ordering = orderTool.active();
 			switch (world_sim::toolPointerAction(
 				event.type == Type::PointerDown ? world_sim::PointerInput::Press : world_sim::PointerInput::Release,
@@ -903,6 +921,14 @@ namespace {
 			// Likewise a placement press whose release the interface took or the lost focus swallowed.
 			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
 				m_placementSystem->leftButtonUp();
+			}
+
+			if (rowHandle->isHeld()) {
+				if (frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
+					rowHandle->drag(rowHandleView(), frame.input.pointer, (frame.input.mods & sitka::ModAlt) != 0);
+				} else {
+					rowHandle->letGo();
+				}
 			}
 
 			// The drawing tool pauses while the pointer is not with it, outside the window or with the window in the
@@ -1068,6 +1094,8 @@ namespace {
 				m_selectionSystem->setSelection(live);
 			}
 
+			rowHandle->keepOn(selectedField());
+
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
 			{
@@ -1150,7 +1178,9 @@ namespace {
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
 			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
-			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat(), {});
+			m_drawingSystem->renderCommitted(
+				w, h, m_entityRenderer->wallsDrawnFlat(), {.selected = selectedField(), .turning = rowHandle->turning()}
+			);
 			cedar::Primitives::flush();
 
 			// Time entity rendering (includes dynamic ECS entities)
@@ -1267,6 +1297,9 @@ namespace {
 
 			// Render selection indicator in world-space (after entities, before UI)
 			m_selectionSystem->renderIndicator(w, h);
+			if (!worldToolActive()) {
+				rowHandle->render(rowHandleView());
+			}
 
 			// Player move-order destination marker: a brief gold ring at the last right-click walk
 			// target for the controlled colonist. Drawn in world-space (converted to screen), fading
@@ -1360,6 +1393,7 @@ namespace {
 			entityRender.reset();
 			drawnMovers = {};
 			ecsWorld = nullptr;
+			rowHandle.reset();
 			simulation.reset();
 			rowConditions = {};
 			clothingConditions = {};
@@ -1472,6 +1506,10 @@ namespace {
 		}
 
 		void handleEscape() {
+			if (rowHandle->isHeld()) {
+				rowHandle->drop();
+				return;
+			}
 			// The ui closes a dialog its focus is in; the dossier, opened from the world, has none, so it is closed here.
 			sitka::Component* const overlay = topOverlay();
 			switch (world_sim::escapeAction({
@@ -1844,6 +1882,28 @@ namespace {
 		void despawnCancelledRemoval(ecs::EntityID order) {
 			if (order != ecs::kInvalidEntity) {
 				simulation->removeLater(order);
+			}
+		}
+
+		[[nodiscard]] fields::FieldId selectedField() const {
+			const auto* selected = std::get_if<world_sim::FieldSelection>(&m_selectionSystem->current());
+			return selected != nullptr ? selected->id : fields::kInvalidField;
+		}
+
+		[[nodiscard]] bool worldToolActive() const {
+			return m_drawingSystem->isActive() || m_placementSystem->isActive() || orderTool.active();
+		}
+
+		[[nodiscard]] world_sim::FieldRowHandle::View rowHandleView() const {
+			int logicalW = 0;
+			int logicalH = 0;
+			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
+			return {.camera = *m_camera, .viewportWidth = logicalW, .viewportHeight = logicalH, .pixelsPerMeter = kPixelsPerMeter};
+		}
+
+		void setFieldRows(const world_sim::FieldRowTurn& turned) {
+			if (const std::string refusal = simulation->fields().setRows(turned.field, turned.rowMillidegrees); !refusal.empty()) {
+				LOG_WARNING(Game, "Cannot turn the rows of field #%llu: %s", static_cast<unsigned long long>(turned.field), refusal.c_str());
 			}
 		}
 
@@ -2277,6 +2337,7 @@ namespace {
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
 
 		std::unique_ptr<world_sim::GameSimulation> simulation;
+		std::optional<world_sim::FieldRowHandle>   rowHandle; // reads the simulation's fields
 		std::uint64_t							   sessionSeed = 0; // the simulation's generators start from it
 		std::unique_ptr<world_sim::OrderRecorder>  recorder;		// with --record-orders
 		// The simulation's world of all dynamic entities.

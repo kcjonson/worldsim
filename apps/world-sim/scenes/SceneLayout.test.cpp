@@ -214,6 +214,7 @@ namespace world_sim::testing {
 							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
 							drawingSystem->world().setDoorSetting(door, setting);
 						},
+					.onTurnFieldRows = [this](fields::FieldId field) { calls.push_back("turn rows " + std::to_string(field)); },
 					.onFieldRenamed =
 						[this](fields::FieldId field, const std::string& name) { EXPECT_EQ(fieldStore.rename(field, name), ""); },
 					.onRemoveField =
@@ -1591,6 +1592,9 @@ namespace world_sim::testing {
 		EXPECT_NE(std::ranges::find(rows, "Area: 80.0 m\xC2\xB2"), rows.end());
 		EXPECT_NE(std::ranges::find(rows, "Row direction: 45\xC2\xB0"), rows.end());
 		EXPECT_EQ(lintEverywhere(), "");
+
+		press("entity_action_turn_rows");
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"turn rows 1"});
 
 		press("entity_action_rename_field");
 		frame();
