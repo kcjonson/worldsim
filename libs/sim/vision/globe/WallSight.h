@@ -55,7 +55,8 @@ namespace vision::globe {
 		SightBody sightBody(std::int32_t body, const geometry::globe::Frame& eye) const;
 
 		// The edges of `near`, sightBody's of one eye, within the radius of it and the wall each is of, a wall's together. The
-		// pieces that join walls are none's, and neither are leaves.
+		// pieces that join walls are none's, and neither are leaves. `near` was made since the walls last changed and a door
+		// last opened or shut: it is by its bodies' ids, which others may have by now.
 		struct WallEdge {
 			construction::SegmentId	  wall = construction::kInvalidSegment;
 			geometry::OccluderSegment edge;

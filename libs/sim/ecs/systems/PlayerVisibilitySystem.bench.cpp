@@ -153,7 +153,6 @@ namespace {
 	constexpr std::array<float, 3> kRowsAt{0.0F, 6.0F, 10.5F};
 	constexpr glm::vec2			   kBuildingOrigin{250.0F, -5.0F};
 
-
 	glm::vec2 roomCentre(std::size_t column, std::size_t row) {
 		return kBuildingOrigin + glm::vec2{(kColumnsAt[column] + kColumnsAt[column + 1]) / 2.0F, (kRowsAt[row] + kRowsAt[row + 1]) / 2.0F};
 	}
