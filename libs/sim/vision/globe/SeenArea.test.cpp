@@ -13,10 +13,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <numbers>
 #include <optional>
 #include <random>
 #include <set>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -494,7 +496,7 @@ namespace {
 			  ground(ground),
 			  walls(std::move(walls)),
 			  forest(forest) {
-			seen.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim) {
+			seen.setSightBuilder([this](const Frame& eye, std::int64_t, const SightRanges& rim, std::span<const construction::OpeningId>) {
 				SightRanges ranges = rangesAt(eastFrom(this->ground, eye));
 				std::ranges::transform(ranges, rim, ranges.begin(), [](std::int64_t one, std::int64_t other) {
 					return std::max(geometry::kForestShapeLeastRangeMm, std::min(one, other));
@@ -672,7 +674,7 @@ TEST_P(RoundSeenArea, ALookThatAddsGroundIsSwept) {
 	const auto									 lookFrom = [&](const Frame& eye, std::int64_t reach) {
 		  return geometry::computeVisibilityPolygon({0, 0}, reach, ground.edgesFrom(eye, walls));
 	};
-	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim) {
+	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim, std::span<const construction::OpeningId>) {
 		builtAt.push_back(eye.origin());
 		return SeenArea::BuiltSight{geometry::starClippedToConvex(lookFrom(eye, kSightMm), {0, 0}, vision::rimOf({0, 0}, rim)), rim};
 	});
@@ -699,10 +701,54 @@ TEST_P(RoundSeenArea, ALookThatAddsGroundIsSwept) {
 	EXPECT_EQ(builtAt.size(), 9U);
 }
 
+// What is swept between two looks goes past the doors open at either of them, and the look where he leaves past those of the last.
+TEST_P(RoundSeenArea, WhatIsSweptGoesPastTheDoorsOpenOnTheWay) {
+	using Doors = std::vector<construction::OpeningId>;
+	const std::vector<geometry::OccluderSegment> walls = {{metres(3.0, -10.0), metres(3.0, 10.0)}};
+	std::vector<Doors>							 openAtBuilds;
+	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim, std::span<const construction::OpeningId> openThen) {
+		openAtBuilds.emplace_back(openThen.begin(), openThen.end());
+		const Ring sight = geometry::computeVisibilityPolygon({0, 0}, kSightMm, ground.edgesFrom(eye, walls));
+		return SeenArea::BuiltSight{geometry::starClippedToConvex(sight, {0, 0}, vision::rimOf({0, 0}, rim)), rim};
+	});
+	vision::globe::SightFeed feed;
+	const auto				 look = [&](std::uint64_t revision, const Vec2i64& builtAt, const Vec2i64& at, const Doors& open) {
+		  const Frame eye = ground.eyeAt(builtAt);
+		  const Ring  polygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm, ground.edgesFrom(eye, walls));
+		  feed.follow(
+			  seen,
+			  1,
+			  ground.eyeAt(at),
+			  {.buildRevision = revision,
+			   .polygonRevision = revision,
+			   .eye = &eye,
+			   .sightMm = kSightMm,
+			   .ranges = &kPlainRim,
+			   .polygon = &polygon,
+			   .opaqueWallInReach = true,
+			   .openDoors = open},
+			  500,
+			  400
+		  );
+	};
+	look(1, metres(-0.5, 0.0), metres(-0.5, 0.0), {3, 7});
+	look(1, metres(-0.5, 0.0), metres(0.0, 0.0), {3, 7});
+	look(2, metres(0.5, 0.0), metres(0.5, 0.0), {7, 9});
+	drain(seen);
+	EXPECT_FALSE(openAtBuilds.empty());
+	EXPECT_EQ(std::ranges::count(openAtBuilds, Doors{3, 7, 9}), std::ssize(openAtBuilds));
+
+	openAtBuilds.clear();
+	look(2, metres(0.5, 0.0), metres(0.8, 0.0), {7, 9});
+	feed.leave(seen, 1);
+	ASSERT_FALSE(openAtBuilds.empty());
+	EXPECT_EQ(openAtBuilds.front(), (Doors{7, 9}));
+}
+
 // A full queue thins each run between its ends, and drops the oldest whole when that gives nothing.
 TEST_P(RoundSeenArea, AFullSweepQueueThinsEachRunKeepingItsEnds) {
 	std::vector<double> builtAt;
-	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim) {
+	seen.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim, std::span<const construction::OpeningId>) {
 		builtAt.push_back(static_cast<double>(ground.frame.toMillimeters(eye.origin()).x));
 		return SeenArea::BuiltSight{vision::rimOf({0, 0}, rim), rim};
 	});
@@ -727,7 +773,9 @@ TEST_P(RoundSeenArea, AFullSweepQueueThinsEachRunKeepingItsEnds) {
 	}
 
 	// More runs than there is room for the ends of. What they would see is no matter here.
-	seen.setSightBuilder([](const Frame&, std::int64_t, const SightRanges&) { return SeenArea::BuiltSight{}; });
+	seen.setSightBuilder([](const Frame&, std::int64_t, const SightRanges&, std::span<const construction::OpeningId>) {
+		return SeenArea::BuiltSight{};
+	});
 	constexpr std::int64_t kShortSightMm = 3'000;
 	const SightRanges	   shortRim = vision::equalRanges(kShortSightMm);
 	for (int run = 0; run < 200; ++run) {
@@ -792,7 +840,7 @@ TEST_P(RoundSeenArea, HeLooksWhereHeRestsAndWhereHeLeaves) {
 		SeenArea				 area(ground.planet);
 		vision::globe::SightFeed feed;
 		std::vector<Place>		 builtAt;
-		area.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim) {
+		area.setSightBuilder([&](const Frame& eye, std::int64_t, const SightRanges& rim, std::span<const construction::OpeningId>) {
 			builtAt.push_back(eye.origin());
 			const Ring	  shape = vision::rimOf({0, 0}, rim);
 			const Vec2i64 here = ground.frame.toMillimeters(eye.origin());
@@ -862,7 +910,7 @@ TEST_P(RoundSeenArea, HeLooksWhereHeRestsAndWhereHeLeaves) {
 // The same beside a wall: neither his leg nor the look from before runs on to where he lands, and nothing is swept between.
 TEST_P(RoundSeenArea, AJumpBesideAWallLeavesTheGroundBetweenUnseen) {
 	const Ring look = vision::rimOf({0, 0}, kPlainRim);
-	seen.setSightBuilder([&](const Frame&, std::int64_t, const SightRanges& rim) {
+	seen.setSightBuilder([&](const Frame&, std::int64_t, const SightRanges& rim, std::span<const construction::OpeningId>) {
 		return SeenArea::BuiltSight{vision::rimOf({0, 0}, rim), rim};
 	});
 	vision::globe::SightFeed feed;

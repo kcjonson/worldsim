@@ -3875,7 +3875,7 @@ namespace ecs {
 			// Under the epoch it was searched in, so one that is already out of date lapses.
 			decision.sourceReach.recordVerdict(failed->target, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);
 		} else if (!m_navSystem->routeTicketLive(failed->ticket)) {
-			failed->ticket = m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings});
+			failed->ticket = m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings}, decision.entity);
 			failed->beliefVersion = decision.memory.beliefVersion;
 		}
 		return wayFound ? end : std::nullopt;

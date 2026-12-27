@@ -76,6 +76,46 @@ namespace vision {
 		bool bothWithinDrift(const geometry::Vec2i64& from, const geometry::Vec2i64& to, const geometry::Vec2i64& start, const geometry::Vec2i64& end) {
 			return geometry::withinDistanceOfSegment(from, start, end, kFaceDriftMm) && geometry::withinDistanceOfSegment(to, start, end, kFaceDriftMm);
 		}
+
+		// Whether faces end to end cover the side, each part of it within kFaceDriftMm of one. A shut door's leaf lies a
+		// millimetre behind its wall's faces, so rounded in an eye's frame the three can be one straight side.
+		bool liesOnFaces(const geometry::Vec2i64& from, const geometry::Vec2i64& to, std::span<const SightBody> bodies) {
+			const glm::dvec2 start = toDouble(from);
+			const glm::dvec2 along = toDouble(to) - start;
+			const double	 length = glm::length(along);
+			geometry::Vec2i64 covered = from;
+			double			  coveredTo = 0.0;
+			for (;;) {
+				geometry::Vec2i64 next = covered;
+				double			  farthest = coveredTo;
+				for (const SightBody& body : bodies) {
+					for (const Face& face : body.faces) {
+						if (!geometry::withinDistanceOfSegment(covered, face.from, face.to, kFaceDriftMm)) {
+							continue;
+						}
+						if (geometry::withinDistanceOfSegment(to, face.from, face.to, kFaceDriftMm)) {
+							return true;
+						}
+						const double reach =
+							std::max(glm::dot(toDouble(face.from) - start, along), glm::dot(toDouble(face.to) - start, along)) / length;
+						if (reach <= farthest || reach >= length) {
+							continue;
+						}
+						const glm::dvec2		at = start + along * (reach / length);
+						const geometry::Vec2i64 end{std::llround(at.x), std::llround(at.y)};
+						if (geometry::withinDistanceOfSegment(end, face.from, face.to, kFaceDriftMm)) {
+							next = end;
+							farthest = reach;
+						}
+					}
+				}
+				if (farthest < coveredTo + 1.0) {
+					return false;
+				}
+				covered = next;
+				coveredTo = farthest;
+			}
+		}
 	} // namespace
 
 	std::uint32_t nextEdgeOf(const SightBody& body, std::uint32_t edge) {
@@ -133,10 +173,8 @@ namespace vision {
 				rim[side] = false;
 				continue;
 			}
-			const bool onAFace = std::ranges::any_of(bodies, [&](const SightBody& body) {
-				return std::ranges::any_of(body.faces, [&](const Face& face) { return bothWithinDrift(from, to, face.from, face.to); });
-			});
-			const bool alongARing = onAFace && std::ranges::any_of(rings, [&](std::span<const geometry::Vec2i64> ring) {
+			const bool onFaces = liesOnFaces(from, to, bodies);
+			const bool alongARing = onFaces && std::ranges::any_of(rings, [&](std::span<const geometry::Vec2i64> ring) {
 										for (std::size_t corner = 0; corner < ring.size(); ++corner) {
 											if (bothWithinDrift(from, to, ring[corner], ring[(corner + 1) % ring.size()])) {
 												return true;
@@ -144,7 +182,7 @@ namespace vision {
 										}
 										return false;
 									});
-			rim[side] = !onAFace || alongARing;
+			rim[side] = !onFaces || alongARing;
 		}
 	}
 

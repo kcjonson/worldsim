@@ -33,7 +33,7 @@ namespace nav::globe {
 
 	GroundNear groundNear(const PatchableMesh& mesh, const GroundNearAsk& ask) {
 		const auto isOpen = [&](std::int32_t triangle) {
-			return truthTraversable(taggedWithout(mesh, triangle, ask.isLeftOut));
+			return isCrossed(taggedWithout(mesh, triangle, ask.isLeftOut), ask.closedDoors);
 		};
 		const auto meetsBox = [&ask](std::span<const Vec2i64> corners) {
 			glm::dvec2 low(static_cast<double>(corners.front().x), static_cast<double>(corners.front().y));

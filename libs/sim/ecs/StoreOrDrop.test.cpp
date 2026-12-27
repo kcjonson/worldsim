@@ -140,6 +140,16 @@ TEST_F(StoreOrDropTest, ABuiltWallStopsTheReachButForItsDoor) {
 	ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
 	EXPECT_EQ(storedIn({1.0F, 0.0F}, {0.0F, 0.0F}), 5U) << "through the door";
 	EXPECT_EQ(storedIn({0.5F, 0.0F}, {0.0F, 0.0F}), 5U) << "in the doorway";
+	for (const auto& [setting, stored] : {
+			 std::pair{construction::DoorSetting::LockedClosed, 0U},
+			 std::pair{construction::DoorSetting::AlwaysOpen, 5U},
+			 std::pair{construction::DoorSetting::LockedClosed, 0U},
+			 std::pair{construction::DoorSetting::Ordinary, 5U},
+		 }) {
+		ASSERT_TRUE(topology.setDoorSetting(door, setting));
+		world.getSystem<NavigationSystem>().update(0.016F);
+		EXPECT_EQ(storedIn({1.0F, 0.0F}, {0.0F, 0.0F}), stored) << static_cast<int>(setting);
+	}
 	assets::ConstructionRegistry::Get().clear();
 }
 

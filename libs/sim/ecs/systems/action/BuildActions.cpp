@@ -252,11 +252,13 @@ namespace ecs {
 
 	const construction::WallClosure& ActionSystem::wallClosure(EntityID blueprintEntity, construction::SegmentId segment) {
 		auto cached = wallClosures.find(blueprintEntity);
-		if (cached == wallClosures.end() || cached->second.segment != segment || cached->second.version != constructionWorld->version()) {
+		if (cached == wallClosures.end() || cached->second.segment != segment || cached->second.version != constructionWorld->version() ||
+			cached->second.doorSettingVersion != constructionWorld->doorSettingVersion()) {
 			cached = wallClosures
 						 .insert_or_assign(
 							 blueprintEntity, CachedClosure{.segment = segment,
 															.version = constructionWorld->version(),
+															.doorSettingVersion = constructionWorld->doorSettingVersion(),
 															.closure = std::make_shared<const construction::WallClosure>(*constructionWorld, segment)}
 						 )
 						 .first;

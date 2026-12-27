@@ -3,6 +3,7 @@
 #include "../SeenRules.h"
 #include "SeenArea.h"
 
+#include <construction/ConstructionWorld.h>
 #include <globe/Frame.h>
 #include <globe/Place.h>
 #include <polygon/Polygon.h>
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 // One colonist's sight fed into the seen record each frame (docs/technical/sight-softening.md
@@ -29,6 +31,8 @@ namespace vision::globe {
 		bool				  forest = true;			 // false only for a sight too long for forest depth
 		const geometry::Ring* polygon = nullptr;		 // what he sees round zero in that frame, or null with nothing in the way
 		bool				  opaqueWallInReach = false; // only then is his walk swept
+		// The doors he saw standing open, ascending.
+		std::span<const construction::OpeningId> openDoors{};
 	};
 
 	class SightFeed {
@@ -143,6 +147,8 @@ namespace vision::globe {
 		std::vector<Place>	 walk;				// since the last look that went in, for the sweep
 		SightRanges			 walkStartRanges{}; // by side in the frame at the walk's first place
 		bool				 sweepWanted = false;
+
+		std::vector<construction::OpeningId> openDoors; // at the last look that went in
 		std::int64_t		 sightMm = 0;
 		bool				 wallSight = false;
 		std::uint64_t		 polygonSeen = 0;

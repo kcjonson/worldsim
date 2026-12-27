@@ -35,6 +35,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -53,6 +54,7 @@ namespace ecs {
 		constexpr float		kTick = 1.0F / 60.0F;
 		constexpr float		kRadius = 0.3F;
 		constexpr float		kNearFace = 0.1F;
+		constexpr float		kBesideWall = kNearFace + kRadius - 0.01F; // off the centreline, less what rounding a place can take
 		constexpr float		kOpenAhead = 0.5F;
 		constexpr double	kHoldOpen = 1.0;
 		constexpr glm::vec2 kDoorway{4.0F, 0.0F};
@@ -212,26 +214,35 @@ namespace ecs {
 			}
 		}
 
-		// An animal opens a door neither by its route nor by touching it, but one that is open never shuts on it.
+		// An animal opens a door neither by its route nor by touching it, which only puts it back out. It goes into one kept open,
+		// and that never shuts on it, nor squeezes it out, once it is an ordinary one again.
 		TEST_F(DoorSystemTest, AnAnimalOpensNoDoorButHoldsAnOpenOne) {
 			const EntityID animal = walk({4.0F, -0.45F}, {kInside});
 			world.addComponent<WildAnimal>(animal);
 			world.getComponent<MovementTarget>(animal)->speed = 0.0F;
 			world.update(kTick);
 			EXPECT_FALSE(isOpen());
-			EXPECT_TRUE(doors->doorsOnRoute(animal).empty());
+			ASSERT_EQ(doors->doorsOnRoute(animal).size(), 1U);
+			EXPECT_EQ(doors->doorsOnRoute(animal).front().door, door);
 
 			setPosition(world, animal, kLanding + kDoorway);
 			for (int tick = 0; tick < 10; ++tick) {
 				world.update(kTick);
 				ASSERT_FALSE(isOpen());
 			}
+			EXPECT_GT(std::abs(placeOf(animal).y), kBesideWall);
 
-			const EntityID person = stand(kDoorway);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
 			world.update(kTick);
-			EXPECT_TRUE(isOpen());
-			world.destroyEntity(person);
+			setPosition(world, animal, kLanding + kDoorway);
+			world.update(kTick);
+			setSpeed(GameSpeed::Paused);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
+			world.update(kTick);
+			EXPECT_LT(glm::distance(placeOf(animal), kDoorway), 0.01F) << "the setting waits out the pause";
+			setSpeed(GameSpeed::Normal);
 			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "the animal is in it";
+			EXPECT_LT(glm::distance(placeOf(animal), kDoorway), 0.01F);
 
 			setPosition(world, animal, kLanding + glm::vec2{4.0F, -0.45F});
 			const std::optional<double> shut = secondsUntilShut(5.0);
@@ -326,6 +337,7 @@ namespace ecs {
 				world.update(kTick);
 				ASSERT_FALSE(isOpen());
 			}
+			EXPECT_GT(std::abs(placeOf(body).y), kBesideWall) << "it is wall to him";
 
 			setPosition(world, body, kLanding + kOutside);
 			const EntityID walker = walk({4.0F, -0.45F}, {kInside});
@@ -436,6 +448,82 @@ namespace ecs {
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
 			EXPECT_TRUE(doors->stateOf(second).value().isOpen);
+		}
+
+		// The world's version moves once for each door that opens, shuts, comes, or goes, and at nothing else.
+		TEST_F(DoorSystemTest, TheStateVersionMovesOnlyWithADoor) {
+			world.update(kTick);
+			std::uint64_t version = doors->stateVersion();
+			const auto	  moved = [&] { return doors->stateVersion() - std::exchange(version, doors->stateVersion()); };
+			world.update(kTick);
+			buildWall({0, 6000}, {4000, 6000});
+			world.update(kTick);
+			EXPECT_EQ(moved(), 0U) << "at rest, and a wall built elsewhere";
+
+			const EntityID body = stand(kDoorway);
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "opened";
+			for (int tick = 0; tick < 30; ++tick) {
+				world.update(kTick);
+			}
+			EXPECT_EQ(moved(), 0U) << "held open";
+			setPosition(world, body, kLanding + kOutside);
+			ASSERT_TRUE(secondsUntilShut(2.0).has_value());
+			EXPECT_EQ(moved(), 1U) << "shut";
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
+			world.update(kTick);
+			EXPECT_EQ(moved(), 0U) << "a shut door locked";
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "kept open";
+
+			setSpeed(GameSpeed::Paused);
+			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
+			world.update(kTick);
+			EXPECT_EQ(moved(), 0U) << "paused";
+			const OpeningId second = buildDoor(wall, 0.25F);
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "one built in the pause";
+			walls.removeOpening(second);
+			world.update(kTick);
+			EXPECT_EQ(moved(), 1U) << "and taken out";
+			doors->setConstructionWorld(nullptr);
+			EXPECT_EQ(moved(), 1U) << "and all of them gone";
+		}
+
+		// What reads the doors again after a change goes through these alone, and through every door where there are none.
+		TEST_F(DoorSystemTest, TellsWhichDoorsChangedUntilOneComesOrGoes) {
+			const OpeningId second = buildDoor(wall, 0.25F);
+			world.update(kTick);
+			const std::uint64_t start = doors->stateVersion();
+			const auto			changed = [&](std::uint64_t version) -> std::optional<std::vector<OpeningId>> {
+				 const auto since = doors->changedSince(version);
+				 return since.has_value() ? std::optional(std::vector<OpeningId>(since->begin(), since->end())) : std::nullopt;
+			};
+			const auto set = [&](OpeningId which, DoorSetting setting) {
+				ASSERT_TRUE(walls.setDoorSetting(which, setting));
+				world.update(kTick);
+			};
+			EXPECT_EQ(changed(start), std::vector<OpeningId>{});
+			set(second, DoorSetting::AlwaysOpen);
+			set(door, DoorSetting::AlwaysOpen);
+			set(second, DoorSetting::LockedClosed);
+			EXPECT_EQ(changed(start), (std::vector<OpeningId>{second, door, second}));
+			EXPECT_EQ(changed(start + 2), std::vector<OpeningId>{second});
+			EXPECT_EQ(changed(start - 1), std::nullopt) << "from before the second was built";
+
+			for (int turn = 0; turn < 600; ++turn) {
+				set(second, DoorSetting::AlwaysOpen);
+				set(second, DoorSetting::LockedClosed);
+			}
+			EXPECT_EQ(changed(start), std::nullopt) << "too long ago";
+			EXPECT_EQ(changed(doors->stateVersion() - 1), std::vector<OpeningId>{second});
+
+			const std::uint64_t both = doors->stateVersion();
+			walls.removeOpening(second);
+			world.update(kTick);
+			EXPECT_EQ(changed(both), std::nullopt);
+			EXPECT_EQ(changed(doors->stateVersion()), std::vector<OpeningId>{});
 		}
 
 		// It stays open until vision has looked since it was last needed, however long that is.

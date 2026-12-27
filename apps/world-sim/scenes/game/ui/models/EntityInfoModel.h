@@ -115,6 +115,7 @@ class EntityInfoModel {
 		std::function<void()>	   onModifyFoundation;	  // Activate Modify on the selected foundation
 		std::function<void()> onDemolishWallSegment; // Demolish the selected wall segment
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
+		std::function<void(construction::OpeningId, construction::DoorSetting)> onDoorSetting; // Set what a door does
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
 		MarkOrderCallbacks		   markOrders;		  // A world thing's order button and its press
 		std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // Give an item to a colonist, or share it

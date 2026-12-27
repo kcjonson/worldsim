@@ -73,12 +73,13 @@ namespace {
 			return kInvalidSegment;
 		}
 
-		void opening(SegmentId host, float fraction, const char* type, bool built = true) {
+		OpeningId opening(SegmentId host, float fraction, const char* type, bool built = true) {
 			const OpeningId id = world.addOpening(host, fraction, type, "Wood", "Regular");
-			ASSERT_NE(id, kInvalidOpening);
+			EXPECT_NE(id, kInvalidOpening);
 			if (built) {
 				world.setOpeningState(id, FoundationState::Built);
 			}
+			return id;
 		}
 
 		// Three built walls of the square from (left, bottom) to (right, top) and the fourth, its left side
@@ -145,12 +146,21 @@ namespace {
 		EXPECT_EQ(wallStands(world, closing).size(), 2U);
 	}
 
-	// A door blueprint is no door until it is built, and a window lets nobody through.
-	TEST_F(WallStandTest, ADoorBlueprintOrAWindowIsNoWayOut) {
+	// A door blueprint is no door until it is built, and a window and a locked door let nobody through.
+	TEST_F(WallStandTest, ADoorBlueprintAWindowOrALockedDoorIsNoWayOut) {
 		const SegmentId closing = squareClosedBy(0, 0, 4000, 4000);
 		opening(between({0, 0}, {4000, 0}), 0.3F, "Door", false);
 		opening(between({4000, 4000}, {0, 4000}), 0.5F, "Window");
 		expectOneStandToward(wallStands(world, closing), {-1.0F, 0.0F});
+
+		const OpeningId door = opening(between({4000, 0}, {4000, 4000}), 0.5F, "Door");
+		ASSERT_TRUE(world.setDoorSetting(door, DoorSetting::LockedClosed));
+		expectOneStandToward(wallStands(world, closing), {-1.0F, 0.0F});
+		EXPECT_TRUE(WallClosure(world, closing).shutsIn(pointAt({2.0F, 2.0F})));
+		for (const DoorSetting setting : {DoorSetting::Ordinary, DoorSetting::AlwaysOpen}) {
+			ASSERT_TRUE(world.setDoorSetting(door, setting));
+			EXPECT_EQ(wallStands(world, closing).size(), 2U);
+		}
 	}
 
 	// Doors join room to room: the divider's west side opens through a door into a room with a door

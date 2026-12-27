@@ -46,6 +46,8 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -54,6 +56,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -742,6 +745,55 @@ namespace world_sim {
 		EXPECT_EQ(textOf(panel, "Flammability"), "80%");
 	}
 
+	// A door's panel has the choice of its setting, blueprint or built, and once built whether it is open, as the caller
+	// says it is shown. A window's has neither.
+	TEST_F(StructurePanelTest, ADoorsPanelHasTheChoiceOfItsSetting) {
+		using construction::DoorSetting;
+		const auto wall = topology.commitSegment(construction::test::landingFrame(), {1000, 1000}, {7000, 1000}, "Wood", "Standard", foundation, topology.version());
+		ASSERT_TRUE(wall.ok());
+		ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
+		const construction::OpeningId door = topology.addOpening(wall.id, 0.25F, "Door", "Wood", "Regular");
+		const construction::OpeningId window = topology.addOpening(wall.id, 0.75F, "Window", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_NE(window, construction::kInvalidOpening);
+		const auto choiceOf = [](const PanelContent& panel) -> std::optional<RadioSlot> {
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* choice = std::get_if<RadioSlot>(&slot)) {
+					return *choice;
+				}
+			}
+			return std::nullopt;
+		};
+
+		const PanelContent blueprint = adaptOpening(world, topology, {door}, {.showsOpen = true});
+		EXPECT_TRUE(choiceOf(blueprint).has_value());
+		EXPECT_EQ(textOf(blueprint, "Door"), "(none)") << "a blueprint is neither open nor closed";
+		ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+		ASSERT_TRUE(topology.setOpeningState(window, construction::FoundationState::Built));
+
+		std::vector<std::pair<construction::OpeningId, DoorSetting>> chosen;
+		const OpeningPanelArgs args{.onDoorSetting = [&chosen](construction::OpeningId id, DoorSetting setting) { chosen.emplace_back(id, setting); }};
+		const std::array settings{DoorSetting::Ordinary, DoorSetting::AlwaysOpen, DoorSetting::LockedClosed};
+		for (std::size_t option = 0; option < settings.size(); ++option) {
+			topology.setDoorSetting(door, settings[option]);
+			const PanelContent			   panel = adaptOpening(world, topology, {door}, args);
+			const std::optional<RadioSlot> choice = choiceOf(panel);
+			ASSERT_TRUE(choice.has_value());
+			EXPECT_EQ(choice->options, (std::vector<std::string>{"Open and close", "Keep open", "Lock closed"}));
+			EXPECT_EQ(choice->selected, static_cast<int>(option));
+			EXPECT_EQ(textOf(panel, "Door"), "Closed") << "as it is shown, whatever its setting";
+			EXPECT_EQ(textOf(panel, "Pathable"), "(none)");
+			choice->onChoose(static_cast<int>(option));
+			ASSERT_EQ(chosen.size(), option + 1);
+			EXPECT_EQ(chosen.back(), (std::pair{door, settings[option]}));
+		}
+		EXPECT_EQ(textOf(adaptOpening(world, topology, {door}, {.showsOpen = true}), "Door"), "Open");
+
+		const PanelContent glass = adaptOpening(world, topology, {window}, {.showsOpen = true});
+		EXPECT_FALSE(choiceOf(glass).has_value());
+		EXPECT_EQ(textOf(glass, "Door"), "(none)");
+	}
+
 	// A foundation blueprint reads Cancel whichever order its button gives until work goes into it; a built one reads
 	// Demolish foundation while clear and Demolish building while walls stand, with its own hit points, beauty, and walls.
 	TEST_F(StructurePanelTest, TheFoundationPanelReadsCancelOnABlueprintAndItsBuildingOnceBuilt) {
@@ -1109,14 +1161,8 @@ namespace world_sim {
 		nowMs += 10.0;
 		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
 
-		// Within the interval from here on: each change to the container is counted at once.
+		// Within the interval from here on: each change to what is in the container is counted at once.
 		auto& claims = world.getComponent<ecs::Task>(bo)->claims;
-		claims.clear();
-		keep("Test_PanelStick", 25);
-		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 25, 0", "Wood 0 / 10, 0"})) << "its rules changed";
-		keep("Test_PanelStick", 20);
-		ASSERT_TRUE(claims.push(ecs::Claim::inFlight(root, registry.getDefNameId("Test_PanelStick"), 4)));
-		EXPECT_EQ(callingFor(), (Lines{"Stick 14 / 20, 4", "Wood 0 / 10, 0"}));
 		put("Test_PanelStick", 4);
 		claims.clear();
 		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 0", "Wood 0 / 10, 0"})) << "what arrived is not on its way too";

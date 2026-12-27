@@ -10,6 +10,7 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
+#include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/WallStandPoint.h>
 
 #include <algorithm>
@@ -275,7 +276,14 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			segment != nullptr && wallHasNoGround(world, *constructionWorld, segment->entity)
 		);
 	} else if (const auto* openingSel = std::get_if<OpeningSelection>(&selection); openingSel != nullptr && constructionWorld != nullptr) {
-		contentData = adaptOpening(world, *constructionWorld, *openingSel, callbacks.onDemolishOpening);
+		contentData = adaptOpening(
+			world,
+			*constructionWorld,
+			*openingSel,
+			{.showsOpen = ecs::PlayerVisibilitySystem::showsDoorOpen(world, openingSel->id),
+			 .onDemolish = callbacks.onDemolishOpening,
+			 .onDoorSetting = callbacks.onDoorSetting}
+		);
 	} else if (const auto* foundationSel = std::get_if<FoundationSelection>(&selection);
 			   foundationSel != nullptr && constructionWorld != nullptr) {
 		contentData = adaptFoundation(

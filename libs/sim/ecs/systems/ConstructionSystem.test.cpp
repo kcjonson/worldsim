@@ -30,6 +30,7 @@
 #include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <limits>
@@ -1406,6 +1407,11 @@ TEST_F(OpeningHostGateTest, AFloorRemovalThatTakesNoWallIsAvailableAtOnce) {
 namespace {
 	class BuilderSpotEmissionTest : public OpeningHostGateTest {
 	  protected:
+		void TearDown() override {
+			OpeningHostGateTest::TearDown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+
 		/// A blueprint of `kind` on topology node `graphId` whose Wood manifest is still due.
 		EntityID createBlueprint(StructureKind kind, uint64_t graphId) {
 			auto entity = world->createEntity();
@@ -1613,7 +1619,7 @@ TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaHasNoSpots) {
 }
 
 // A wall's umbrella carries the sides its builders may stand on, worked out again on the next frame once
-// a wall completing beside it closes its loop.
+// a wall completing beside it closes its loop, or the door that leads out of it is locked or unlocked.
 TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaTakesItsSidesAndFollowsTheWallsRoundIt) {
 	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
 	ASSERT_TRUE(topology.setState(foundationId, cw::FoundationState::Built));
@@ -1629,18 +1635,33 @@ TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaTakesItsSidesAndFollowsTheWallsRou
 	ASSERT_EQ(goal->status, GoalStatus::Available);
 	EXPECT_EQ(goal->wallStands.size(), 2U) << "a lone wall closes nothing: either side";
 
+	cw::SegmentId last = cw::kInvalidSegment;
 	for (const auto& [from, to] : {std::pair<geometry::Vec2i64, geometry::Vec2i64>{{4000, 0}, {4000, 5000}},
 								   {{4000, 5000}, {0, 5000}},
 								   {{0, 5000}, {0, 0}}}) {
 		const cw::SegmentCommitResult other = topology.commitSegment(construction::test::landingFrame(), from, to, "wood", "thin", foundationId, topology.version());
 		ASSERT_TRUE(other.ok());
 		topology.setSegmentState(other.id, cw::FoundationState::Built);
+		last = other.id;
 	}
 	world->update(0.016F);
 
 	const auto* closing = GoalTaskRegistry::Get().getGoalByDestination(blueprint);
 	ASSERT_EQ(closing->wallStands.size(), 1U) << "it now closes a doorless room";
 	EXPECT_LT(closing->wallStands.front().outward.y, 0.0F) << "its builders stand outside the room, which lies at y > 0";
+
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+	const cw::OpeningId door = topology.addOpening(last, 0.5F, "Door", "Wood", "Regular");
+	ASSERT_TRUE(topology.setOpeningState(door, cw::FoundationState::Built));
+	const auto sidesNextFrame = [&] {
+		world->update(0.016F);
+		return GoalTaskRegistry::Get().getGoalByDestination(blueprint)->wallStands.size();
+	};
+	EXPECT_EQ(sidesNextFrame(), 2U) << "the door leads out";
+	ASSERT_TRUE(topology.setDoorSetting(door, cw::DoorSetting::LockedClosed));
+	EXPECT_EQ(sidesNextFrame(), 1U) << "locked";
+	ASSERT_TRUE(topology.setDoorSetting(door, cw::DoorSetting::Ordinary));
+	EXPECT_EQ(sidesNextFrame(), 2U) << "unlocked";
 }
 
 // ============================================================================

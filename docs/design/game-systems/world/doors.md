@@ -1,6 +1,6 @@
 # Doors
 
-**Status:** approved by Kevin, 2026-12-27. Nothing here is built: today every door is drawn shut, and everyone walks and sees straight through it.
+**Status:** approved by Kevin, 2026-12-27. Built; its scenario hasn't been played yet, and it hasn't been timed.
 **Created:** 2026-12-26
 **Companions:** [Doors: technical design](../../../technical/doors.md) (storage, cost, tests, order of work), [Building and construction](./building-construction.md#doors--windows) (placing and building a door), [Wall look](./wall-look.md#doors-and-windows) (how it's drawn), [Memory](../colonists/memory.md) (who knows of it)
 

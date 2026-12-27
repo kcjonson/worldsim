@@ -22,6 +22,8 @@ namespace nav::globe {
 		const RouteTicket id = nextTicket++;
 		++counts.requests;
 		Ticket&			   ticket = tickets[id];
+		ticket.mover = ask.mover;
+		ticket.askedBy = ask.askedBy;
 		SearchArgs		   search{.start = ask.start, .goals = {}, .agentRadiusMm = ask.radiusMillimeters};
 		const NavView	   view = mesh.view();
 		const std::int32_t start = standingTriangle(view, ask.start, ask.belief);
@@ -64,6 +66,20 @@ namespace nav::globe {
 		tickets.erase(ticket);
 		std::erase_if(inbox, [ticket](const Route& route) { return route.ticket == ticket; });
 		counts.outstanding = tickets.size();
+	}
+
+	void RouteQueue::dropWhere(const std::function<bool(const Ticket&)>& isDropped) {
+		std::erase_if(tickets, [&isDropped](const auto& each) { return isDropped(each.second); });
+		std::erase_if(inbox, [this](const Route& route) { return !isLive(route.ticket); });
+		counts.outstanding = tickets.size();
+	}
+
+	void RouteQueue::dropFor(RouteMover mover) {
+		dropWhere([mover](const Ticket& ticket) { return ticket.mover == mover; });
+	}
+
+	void RouteQueue::dropAskedBy(std::uint64_t asker) {
+		dropWhere([asker](const Ticket& ticket) { return ticket.askedBy == asker; });
 	}
 
 	std::optional<RouteAnswer> RouteQueue::take(RouteTicket ticket) {

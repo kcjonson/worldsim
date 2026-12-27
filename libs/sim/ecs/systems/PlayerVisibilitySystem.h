@@ -10,6 +10,7 @@
 
 #include "../EntityID.h"
 #include "../ISystem.h"
+#include "LastSeenDoors.h"
 #include "VisionSystem.h"
 
 #include <construction/ConstructionWorld.h>
@@ -32,11 +33,13 @@
 #include <set>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace ecs {
 
+	class DoorSystem;
 	class World;
 
 	class PlayerVisibilitySystem : public ISystem {
@@ -88,6 +91,11 @@ namespace ecs {
 		[[nodiscard]] const DrawnShape* drawnVisible(EntityID colonist) const;
 		// What DrawnShape::walls are walls of; null with no structures.
 		[[nodiscard]] const construction::ConstructionWorld* construction() const { return constructionWorld; }
+		// Whether the player sees `door` as open (rule 13, 3.6): as the last look of a player colonist that saw it did.
+		// False for one never seen or gone.
+		[[nodiscard]] bool isDoorSeenOpen(construction::OpeningId door) const { return doorsSeen.isOpen(door); }
+		// Moves when an answer of isDoorSeenOpen changes, and only then.
+		[[nodiscard]] std::uint64_t doorsSeenRevision() const { return doorsSeen.revision(); }
 		// The whole outline is seen.
 		[[nodiscard]] bool covers(const std::vector<world::WorldPoint>& outline) const;
 		// The seen point on the segment from `from` to `to` nearest `to`; `to` when it is seen. None
@@ -121,6 +129,10 @@ namespace ecs {
 		// The system when the player's input and sight rules apply: null when none is registered or reveal
 		// is on, so a caller gates exactly when it is handed one.
 		[[nodiscard]] static const PlayerVisibilitySystem* gate(World& world);
+		// Whether to show `door` open: isDoorSeenOpen where gate() hands one, else its true state, or shut with no DoorSystem.
+		[[nodiscard]] static bool showsDoorOpen(World& world, construction::OpeningId door);
+		// Every door showsDoorOpen is true of.
+		[[nodiscard]] static std::unordered_set<construction::OpeningId> doorsShownOpen(World& world);
 
 		// The walls and openings whose footprints join the record once a colonist has seen them
 		// (player-visibility.md 3.3, rule 22). Null: no structures. Does not take ownership.
@@ -137,8 +149,11 @@ namespace ecs {
 		struct Observer {
 			vision::globe::SightFeed feed;
 			bool					 present = false;
+			// The build of his sight whose doors were last read.
+			std::optional<std::uint64_t> doorsBuild;
 		};
 
+		void seeDoors(const VisionSystem::SightShape& shape, bool isNewLook, const DoorSystem& doors);
 		// Queues the footprint of every structure the polygon of `shape` touched that has not gone in.
 		void enterStructures(const VisionSystem::SightShape& shape);
 		using Footprint = std::vector<geometry::globe::Place>; // closed
@@ -184,6 +199,8 @@ namespace ecs {
 		const VisionSystem*			 sweepVision = nullptr; // the vision the record's sweeps build their polygons with
 		std::map<EntityID, Observer> observers;
 		bool						 revealedFlag = false;
+		LastSeenDoors				 doorsSeen;
+		std::optional<std::uint64_t> doorsVersion; // DoorSystem::stateVersion as last read
 
 		const construction::ConstructionWorld*								 constructionWorld = nullptr;
 		std::uint64_t														 footprintVersion  = ~std::uint64_t{0};

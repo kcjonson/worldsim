@@ -6,6 +6,9 @@
 
 #include <sitka/Component.h>
 #include <sitka/components/Select.h>
+#include <sitka/shapes/Text.h>
+
+#include <vector>
 
 namespace world_sim {
 
@@ -28,8 +31,11 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
+		void offer(const std::vector<ChoiceSlot::Option>& options);
+
 		ChoiceSlot				  choice;
 		sitka::Ref<sitka::Select> select;
+		sitka::Ref<sitka::Text>	  probe; // measures the labels for cutSelectLabel
 	};
 
 } // namespace world_sim

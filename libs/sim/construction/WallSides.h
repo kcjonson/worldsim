@@ -7,6 +7,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <vector>
@@ -21,12 +22,18 @@ namespace construction {
 	// has no thickness, or the frame does not reach the wall and the line it was drawn as.
 	[[nodiscard]] std::optional<WallBand> wallBand(const ConstructionWorld& world, const world::Frame& frame, const WallSegment& segment);
 
+	// A point just off the centreline on each side of an opening's wall, beside the opening, in `frame`'s millimetres: where
+	// the regions it opens onto are read. No opening stands in walls back to back, so neither point is in a slot between two.
+	// nullopt when its wall is missing, or out of the frame's reach.
+	[[nodiscard]] std::optional<std::array<geometry::Vec2i64, 2>>
+	pointsBesideOpening(const ConstructionWorld& world, const world::Frame& frame, const Opening& opening);
+
 	// What completing a segment closes. Nothing, unless it closes a loop: its two ends, or the wall ends closing a
 	// seam against its side, already joined through built walls and seam closures (SeamClosure.h); then each side is
 	// judged by the region it opens onto once the segment is built (past a neighbour's wall back to back with it):
 	// open ground, or a room
-	// joined to open ground through built doors (pathable openings) room to room, is a way out; a room whose
-	// only openings are windows or door blueprints is not.
+	// joined to open ground through built doors that are not locked, room to room, is a way out; a room whose
+	// only openings are windows, door blueprints, or locked doors is not.
 	class WallClosure {
 	  public:
 		WallClosure(const ConstructionWorld& world, SegmentId segment);

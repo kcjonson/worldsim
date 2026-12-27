@@ -74,6 +74,7 @@
 #include <theme/Theme.h>
 #include <sitka/components/Dialog.h>
 #include <sitka/components/DropdownButton.h>
+#include <sitka/components/RadioGroup.h>
 #include <sitka/components/Select.h>
 #include <sitka/components/TabBar.h>
 #include <sitka/components/TextInput.h>
@@ -202,6 +203,11 @@ namespace world_sim::testing {
 					.onOpenStorageConfig = [this](ecs::EntityID /*container*/, const std::string& /*defName*/) { calls.emplace_back("configure"); },
 					.onDemolishFoundation = [this] { calls.emplace_back("demolish foundation"); },
 					.onDemolishBuilding = [this] { calls.emplace_back("demolish building"); },
+					.onDoorSetting =
+						[this](construction::OpeningId door, construction::DoorSetting setting) {
+							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
+							drawingSystem->world().setDoorSetting(door, setting);
+						},
 					.onOwnerChosen = [this](ecs::EntityID item, ecs::EntityID colonist) { ecs::setOwner(world, item, colonist); },
 					.onWearerChosen =
 						[this](ecs::EntityID item, ecs::EntityID colonist) { chooseWearer(world, assets::AssetRegistry::Get(), item, colonist); },
@@ -1221,6 +1227,49 @@ namespace world_sim::testing {
 		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_place"});
 	}
 
+	// Each of a door's settings is one click, on the door selected now and not one selected before it.
+	TEST_F(SceneLayout, ADoorsSettingIsOneClickInItsPanel) {
+		HudScene&						 scene = openHud();
+		construction::ConstructionWorld& topology = scene.drawing().world();
+		const auto						 wall =
+			topology.commitSegment(construction::test::landingFrame(), {20000, 0}, {28000, 0}, "Wood", "Standard", construction::kInvalidFoundation, topology.version());
+		ASSERT_TRUE(wall.ok());
+		ASSERT_TRUE(topology.setSegmentState(wall.id, construction::FoundationState::Built));
+		const auto selectedOption = [this] {
+			const auto* group = static_cast<const sitka::RadioGroup*>(shown("entity_choice_door_setting"));
+			return group != nullptr ? group->getSelected() : -1;
+		};
+		const auto pressOption = [this](std::size_t option) {
+			frame();
+			const sitka::Component* group = shown("entity_choice_door_setting");
+			ASSERT_NE(group, nullptr);
+			const std::vector<const sitka::Component*> options = childrenOf(*group);
+			ASSERT_EQ(options.size(), 3U);
+			const cedar::Rect bounds = options[option]->screenBounds();
+			clickAt({bounds.x + (bounds.width * 0.5F), bounds.y + (bounds.height * 0.5F)});
+		};
+
+		for (const float along : {0.25F, 0.75F}) {
+			const construction::OpeningId door = topology.addOpening(wall.id, along, "Door", "Wood", "Regular");
+			ASSERT_NE(door, construction::kInvalidOpening);
+			ASSERT_TRUE(topology.setOpeningState(door, construction::FoundationState::Built));
+			scene.selection = OpeningSelection{door};
+			frame();
+			EXPECT_EQ(selectedOption(), 0);
+			for (const int option : {2, 1, 0}) {
+				scene.calls.clear();
+				pressOption(static_cast<std::size_t>(option));
+				EXPECT_EQ(scene.calls, std::vector<std::string>{std::format("door {} {}", door, option)});
+				EXPECT_EQ(selectedOption(), option);
+			}
+			topology.setDoorSetting(door, construction::DoorSetting::LockedClosed);
+			frame();
+			EXPECT_EQ(selectedOption(), 2) << "set elsewhere, with the panel up";
+		}
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({}), "");
+	}
+
 	// A storage container's panel with nothing in it, three kinds, and forty, called on for more than its list shows at once,
 	// under a long name, and with the note of a blocked one: it holds together, stays under the top bar and the roster with its
 	// buttons in the window, and scrolls only its lists. What comes and goes updates it in place, wherever a list was scrolled to.
@@ -1406,6 +1455,52 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("task_list"), nullptr);
 		EXPECT_NE(shown("tasks_scroll"), nullptr);
 		EXPECT_NE(shown("toast_stack"), nullptr);
+	}
+
+	// The standing warning comes up with the stack already full, outlasts any number of other toasts, kept up or not, and only the player's closing it is heard as
+	// his: not its being taken down, or another taking its place. A press on it is heard, and closes it.
+	TEST_F(SceneLayout, TheStandingWarningOutlastsTheOtherToasts) {
+		HudScene&				 scene = openHud();
+		std::vector<std::string> heard;
+		const auto				 warnOf = [&](const std::string& names) {
+			  scene.hud().showStandingWarning(
+				  "Locked in", names, [&heard, names] { heard.push_back("press " + names); }, [&heard, names] { heard.push_back("dismiss " + names); }
+			  );
+			  frame();
+		};
+		const auto message = [this] {
+			const auto* toast = static_cast<const sitka::Toast*>(shown("standing_warning"));
+			return toast != nullptr ? toast->getMessage() : std::string{"(none)"};
+		};
+
+		for (int pushed = 0; pushed < 5; ++pushed) {
+			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, 0.0F);
+			frame();
+		}
+		ASSERT_EQ(shown("toast_stack")->getChildren().size(), 5U);
+		warnOf("Ada Lovelace");
+		EXPECT_EQ(message(), "Ada Lovelace") << "with five up already";
+		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
+		for (int pushed = 0; pushed < 12; ++pushed) {
+			scene.hud().pushNotification("Construction complete", "Wall built", sitka::ToastSeverity::Info, pushed % 2 == 0 ? 5.0F : 0.0F);
+			frame();
+			EXPECT_EQ(message(), "Ada Lovelace") << pushed;
+		}
+		EXPECT_EQ(shown("toast_stack")->getChildren().size(), 5U);
+		EXPECT_EQ(lintEverywhere(), "");
+
+		warnOf("Ada Lovelace and Grace Hopper");
+		EXPECT_EQ(message(), "Ada Lovelace and Grace Hopper");
+		EXPECT_EQ(shownCount("standing_warning"), 1U);
+		scene.hud().takeDownStandingWarning();
+		frame();
+		EXPECT_EQ(message(), "(none)");
+		EXPECT_TRUE(heard.empty()) << heard.front();
+
+		warnOf("Grace Hopper");
+		press("standing_warning");
+		EXPECT_EQ(message(), "(none)");
+		EXPECT_EQ(heard, (std::vector<std::string>{"press Grace Hopper", "dismiss Grace Hopper"}));
 	}
 
 	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
@@ -2092,10 +2187,8 @@ namespace world_sim::testing {
 		}
 		hud.hideCraftingDialog();
 		hud.showStorageConfigDialog(scene.entities().storageContainer, "StorageBox");
-		press("storage_item_Wood");
-		for (const char* id : {"storage_items", "storage_form", "storage_rules"}) {
-			scrollsFromAGap(id);
-		}
+		frame();
+		scrollsFromAGap("configuration_rows");
 		hud.hideStorageConfigDialog();
 		hud.showWorkPriorities();
 		frame();
@@ -2172,7 +2265,7 @@ namespace world_sim::testing {
 		ASSERT_TRUE(scene.hud().isStorageConfigVisible());
 		EXPECT_EQ(lintEverywhere(), "");
 		// A Storage Box holds more items than the dialog has rows for.
-		EXPECT_EQ(unexpectedScrollbars({{.id = "storage_items"}}), "");
+		EXPECT_EQ(unexpectedScrollbars({{.id = "configuration_rows"}}), "");
 		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
 	}
 
@@ -3658,38 +3751,227 @@ namespace world_sim::testing {
 		EXPECT_EQ(lintEverywhere(), "");
 	}
 
-	// As tall as the item list with every category open or the form needs, it keeps that size as an item is chosen, a
-	// category is closed and opened again, and rules are added; nothing it can show then scrolls.
-	TEST_F(SceneLayout, TheStorageDialogIsSizedByItsOpenListAndItsFormAndHoldsIt) {
+	// As tall as Configuration needs with every category open, it keeps that size as a category is closed and opened again,
+	// rows are unticked, and the container becomes somebody's with a long name. Only the rows ever scroll.
+	TEST_F(SceneLayout, TheStorageDialogIsSizedByItsOpenRowsAndHoldsIt) {
 		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		const ecs::EntityID				   box = scene.entities().storageContainer;
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("storage_dialog");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
-		const auto		  holds = [&](const char* after) {
-			   frame();
-			   EXPECT_EQ(panel.get()->getSize().x, opened.x) << after;
-			   EXPECT_EQ(panel.get()->getSize().y, opened.y) << after;
-			   EXPECT_EQ(unexpectedScrollbars({}), "") << after;
+		ASSERT_LT(opened.y, kDialogMaxHeightShare * app->scenes().top()->ui().getCanvas().y) << "pinned to the cap on the reference";
+		const auto holds = [&](const char* after) {
+			SCOPED_TRACE(after);
+			frame();
+			EXPECT_EQ(panel.get()->getSize().x, opened.x);
+			EXPECT_EQ(panel.get()->getSize().y, opened.y);
+			EXPECT_EQ(unexpectedScrollbars({{.id = "configuration_rows", .belowCanvasHeight = opened.y / kDialogMaxHeightShare}}), "");
+			EXPECT_EQ(lintEverywhere(), "");
 		};
 		holds("as it opened");
-		press("storage_item_Wood");
-		holds("with an item chosen");
-		const sitka::Component& items = *shown("storage_category_0")->parent().get();
-		EXPECT_NEAR(std::min(emptyUnder("storage_form"), emptyUnder(items)), 0.0F, 0.5F) << "the taller column fills the dialog";
-		press("storage_category_0");
-		EXPECT_EQ(shown("storage_item_Wood"), nullptr);
+		EXPECT_EQ(shown("configuration_rows")->getScrollMax().y, 0.0F);
+		EXPECT_NEAR(emptyUnder("configuration_rows"), shown("configuration_rows")->getLayout().padding.bottom, 1.0F)
+			<< "just as tall as its rows";
+		press("configuration_category_RawMaterial_fold");
+		EXPECT_EQ(shown("configuration_item_Wood"), nullptr);
 		holds("with a category closed");
-		press("storage_category_0");
-		holds("with the category open again");
+		press("configuration_category_RawMaterial_name");
+		ASSERT_NE(shown("configuration_item_Wood"), nullptr) << "its name opens it as its arrow does";
+		EXPECT_NE(shown("configuration_item_Wood_priority"), nullptr) << "and unticks nothing";
+		holds("with it open again");
 
-		press("storage_min");
-		platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'7'});
+		press("configuration_everything_tick");
 		frame();
-		press("storage_add_rule");
-		const auto& rules = scene.ecsWorld().getComponent<ecs::StorageConfiguration>(scene.entities().storageContainer)->rules;
-		ASSERT_TRUE(std::ranges::any_of(rules, [](const ecs::StorageRule& rule) { return rule.defName == "Wood"; }));
-		holds("with a rule added");
-		EXPECT_EQ(lintEverywhere(), "");
+		if (shown("configuration_item_Wood_priority") != nullptr) {
+			press("configuration_everything_tick");
+			frame();
+		}
+		EXPECT_EQ(shown("configuration_item_Wood_priority"), nullptr) << "nothing to set on a row that isn't ticked";
+		holds("with nothing ticked");
+		press("configuration_everything_tick");
+		holds("with everything ticked");
+		EXPECT_NE(shown("configuration_item_Wood_minimum"), nullptr);
+
+		scene.ecsWorld().getComponent<ecs::Colonist>(scene.entities().colonist)->name = "Bartholomew Maximilian Montgomery Featherstonhaugh";
+		ecs::setOwner(scene.ecsWorld(), box, scene.entities().colonist);
+		frame();
+		EXPECT_EQ(shownWords("configuration_headings"), (std::vector<std::string>{"Takes", "Current", "Priority", "Maximum"}));
+		EXPECT_EQ(shown("configuration_item_Wood_minimum"), nullptr);
+		EXPECT_NE(shown("configuration_item_Wood_maximum"), nullptr);
+		holds("somebody's");
+	}
+
+	// What is typed in a row, its focus, and its open menu are the player's while the world changes the row under them.
+	TEST_F(SceneLayout, ARowOfTheStorageDialogIsEditedInPlace) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID box = scene.entities().storageContainer;
+		sitka::Context&		context = app->scenes().top()->ui();
+		const auto			ruleOf = [&] {
+			 return *world.getComponent<ecs::StorageConfiguration>(box)->governingRule("Wood", assets::ItemCategory::RawMaterial);
+		};
+		const auto textOf = [this](const char* id) { return static_cast<const sitka::TextInput*>(shown(id))->getText(); };
+		const auto type = [this](std::u32string_view text) {
+			for (const char32_t character : text) {
+				platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = character});
+			}
+			frame();
+		};
+		const auto key = [this](sitka::Key pressed) {
+			platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = pressed});
+			frame();
+			platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = pressed});
+			frame();
+		};
+		press("configuration_everything_tick");
+		frame();
+		if (shown("configuration_item_Wood_minimum") == nullptr) {
+			press("configuration_everything_tick");
+			frame();
+		}
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_minimum"))->focus();
+		frame();
+		type(U"1x-2");
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "12") << "only digits";
+		EXPECT_EQ(ruleOf().minAmount, 0U) << "half typed";
+		addItem(*world.getComponent<ecs::Inventory>(box), "Wood", 3);
+		frame();
+		EXPECT_EQ(shownWords("configuration_item_Wood_current").front(), "3");
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "12");
+		EXPECT_TRUE(shown("configuration_item_Wood_minimum")->isFocused());
+		key(sitka::Key::Escape);
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "0");
+		EXPECT_TRUE(scene.hud().isStorageConfigVisible()) << "the number's escape, not the dialog's";
+		type(U"12");
+		key(sitka::Key::Enter);
+		EXPECT_EQ(ruleOf().minAmount, 12U);
+
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_maximum"))->focus();
+		frame();
+		type(U"8");
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_priority"))->focus();
+		frame();
+		frame();
+		EXPECT_EQ(ruleOf().maxAmount, 8U) << "counted on leaving the field";
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "8") << "what the maximum leaves of the minimum";
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_maximum"))->focus();
+		frame();
+		key(sitka::Key::Backspace);
+		key(sitka::Key::Enter);
+		frame();
+		EXPECT_EQ(ruleOf().maxAmount, 0U) << "emptied";
+		EXPECT_EQ(textOf("configuration_item_Wood_minimum"), "12");
+
+		const std::size_t overlaysBefore = context.overlays().size();
+		press("configuration_item_Wood_priority");
+		ASSERT_GT(context.overlays().size(), overlaysBefore);
+		addItem(*world.getComponent<ecs::Inventory>(box), "Wood", 1);
+		frame();
+		EXPECT_EQ(shownWords("configuration_item_Wood_current").front(), "4");
+		EXPECT_GT(context.overlays().size(), overlaysBefore) << "its menu stays open";
+		key(sitka::Key::Escape);
+
+		// Paste goes over a 0 as typing does.
+		static_cast<sitka::Component*>(shown("configuration_item_Stick_minimum"))->focus();
+		frame();
+		key(sitka::Key::Home);
+		platform->setClipboardText("25");
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
+		frame();
+		EXPECT_EQ(textOf("configuration_item_Stick_minimum"), "25");
+		key(sitka::Key::Escape);
+
+		// A number longer than the field is left as it is by going through the field.
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 12345678}
+		);
+		frame();
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_minimum"))->focus();
+		frame();
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_maximum"))->focus();
+		frame();
+		EXPECT_EQ(ruleOf().minAmount, 12345678U);
+	}
+
+	// A number half typed counts for the container it was typed for, whatever takes the dialog off it.
+	TEST_F(SceneLayout, AHalfTypedNumberCountsAsTheStorageDialogGoes) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID box = scene.entities().storageContainer;
+		const ecs::EntityID other = world.createEntity();
+		world.addComponent<ecs::Appearance>(other, ecs::Appearance{"StorageBox"});
+		world.addComponent<ecs::Inventory>(other, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(
+			other, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial})
+		);
+		const auto woodIn = [&world](ecs::EntityID container) {
+			return *world.getComponent<ecs::StorageConfiguration>(container)->governingRule("Wood", assets::ItemCategory::RawMaterial);
+		};
+		const auto type = [this](const char* id, char32_t digit) {
+			press(id);
+			platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = digit});
+			frame();
+		};
+
+		type("configuration_item_Wood_minimum", U'7');
+		ASSERT_EQ(woodIn(box).minAmount, 0U);
+		clickAt({3.0F, 3.0F});
+		EXPECT_FALSE(scene.hud().isStorageConfigVisible());
+		EXPECT_EQ(woodIn(box).minAmount, 7U) << "closed by a press beside it";
+
+		scene.hud().showStorageConfigDialog(box, "StorageBox");
+		frame();
+		frame();
+		type("configuration_item_Wood_maximum", U'9');
+		ASSERT_EQ(woodIn(box).maxAmount, 0U);
+		scene.hud().showStorageConfigDialog(other, "StorageBox");
+		frame();
+		frame();
+		EXPECT_EQ(woodIn(box).maxAmount, 9U) << "moved to another container";
+		EXPECT_EQ(woodIn(other).maxAmount, 0U);
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("configuration_item_Wood_maximum"))->getText(), "");
+	}
+
+	// The icon says under a resting pointer what is wrong now, in the critical colour or, for a full container, the warning's.
+	TEST_F(SceneLayout, TheStorageDialogsIconSaysWhatIsWrong) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID box = scene.entities().storageContainer;
+		auto&				stored = *world.getComponent<ecs::Inventory>(box);
+		constexpr const char* kIcon = "configuration_item_SmallStone_current_problem";
+		using Words = std::vector<std::string>;
+		const auto isColored = [&](sitka::ColorToken token) {
+			const cedar::Color color = shown(kIcon)->getStyle().color.value_or(cedar::Color::white());
+			return color.toVec4() == app->scenes().top()->ui().getTheme().get(token).toVec4();
+		};
+		addItem(stored, "Stick", 1);
+		frame();
+		EXPECT_EQ(shown(kIcon), nullptr);
+
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "SmallStone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5}
+		);
+		frame();
+		ASSERT_NE(shown(kIcon), nullptr);
+		EXPECT_TRUE(isColored(tokens::color::statusCrit));
+		const cedar::Rect icon = shown(kIcon)->screenBounds();
+		restAt({icon.x + (icon.width * 0.5F), icon.y + (icon.height * 0.5F)});
+		EXPECT_EQ(hoverWords(), Words{"No known source"});
+
+		stored.maxCapacity = 1;
+		frame();
+		frame();
+		ASSERT_NE(shown(kIcon), nullptr);
+		EXPECT_TRUE(isColored(tokens::color::statusWarn));
+		EXPECT_EQ(hoverWords(), Words{"No room for more"}) << "the open hover follows";
+
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "SmallStone", .category = assets::ItemCategory::RawMaterial, .priority = ecs::StoragePriority::High}
+		);
+		frame();
+		frame();
+		EXPECT_EQ(shown(kIcon), nullptr);
+		EXPECT_EQ(tooltip(), nullptr);
 	}
 
 	// The Contents tab empty, with three kinds, and with forty under long names and an owner's: it holds together, in the
@@ -3714,12 +3996,12 @@ namespace world_sim::testing {
 			   EXPECT_EQ(lintEverywhere(), "");
 		};
 		EXPECT_EQ(shownWords("storage_dialog_fullness"), (Words{"Empty", "0 / " + std::to_string(stored.maxCapacity) + " slots"}));
-		EXPECT_NE(shown("storage_items"), nullptr) << "Configure opens it on Configuration";
+		EXPECT_NE(shown("configuration_rows"), nullptr) << "Configure opens it on Configuration";
 		EXPECT_EQ(shown("storage_contents_table"), nullptr);
 
 		press("tab_storage_contents");
 		frame();
-		EXPECT_EQ(shown("storage_items"), nullptr);
+		EXPECT_EQ(shown("configuration_rows"), nullptr);
 		EXPECT_EQ(shownWords("storage_contents_table"), Words{"Empty"});
 		holds("nothing in it");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
@@ -3868,7 +4150,7 @@ namespace world_sim::testing {
 
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
-		EXPECT_NE(shown("storage_items"), nullptr);
+		EXPECT_NE(shown("configuration_rows"), nullptr);
 	}
 
 	// A press on a garment's row closes the dialog and opens the garment's own panel, whose arrow over the title goes back to
@@ -4031,15 +4313,13 @@ namespace world_sim::testing {
 		const auto			storageEndsWhen = [&](const auto& taken) {
 			 scene.hud().showStorageConfigDialog(container, "StorageBox");
 			 frame();
-			 press("storage_item_Wood");
-			 const auto* minimum = static_cast<const sitka::TextInput*>(shown("storage_min"));
+			 const auto* minimum = static_cast<const sitka::TextInput*>(shown("configuration_item_Wood_minimum"));
 			 ASSERT_NE(minimum, nullptr);
-			 EXPECT_EQ(minimum->getText(), "0") << "left from the last time it was open";
-			 press("storage_min");
+			 press("configuration_item_Wood_minimum");
 			 platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'7'});
 			 frame();
 			 ASSERT_NE(minimum->getText(), "0");
-			 press("storage_priority");
+			 press("configuration_item_Wood_priority");
 			 ASSERT_GT(context.overlays().size(), overlaysBefore + 1) << "the priority menu over the dialog";
 			 taken(container);
 			 frame();

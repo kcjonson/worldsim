@@ -853,6 +853,38 @@ namespace ecs::test {
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete) << "those staying inside are not waited for";
 	}
 
+	// A wall already waiting, on a controlled colonist in its band, goes by the room's door as it is set now: locked, it is no
+	// way out for the one leaving, and unlocked it is one again.
+	TEST_F(WallBandHoldTest, AWaitingWallTakesUpItsRoomsDoorBeingLockedAndUnlocked) {
+		const construction::SegmentId closing = closingWallOfASquare();
+		const construction::OpeningId door = construction.addOpening(construction.segments().front().id, 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		const EntityID blueprint = wallSite(closing);
+		const EntityID standing = colonistAt({1.0F, 0.35F}, true);
+		const EntityID leaving = colonistAt({2.0F, 1.0F}, false);
+		Task		   walkOut;
+		ASSERT_TRUE(ecs::testing::holdChain(walkOut, ecs::testing::shippedEntries(), "human/stroll"));
+		walkOut.chain.entryKind = ChainEntryKind::Idle;
+		walkOut.state = TaskState::Moving;
+		walkOut.targetPosition = fromLanding(2.0F, -3.0F);
+		world->addComponent<Task>(leaving, walkOut);
+		for (int tick = 0; tick < 4; ++tick) {
+			world->update(0.5F);
+		}
+		const auto* site = world->getComponent<StructureBlueprint>(blueprint);
+		ASSERT_FLOAT_EQ(site->workDone, site->workTotal);
+		ASSERT_EQ(site->phase, StructureBlueprint::BuildPhase::UnderConstruction) << "held by the one in its band";
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		ecs::setPosition(*world, standing, fromLanding(1.0F, 0.6F));
+		world->update(0.5F);
+		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction) << "it would shut in the one leaving";
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
+		world->update(0.5F);
+		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete) << "he can leave by the door";
+	}
+
 	// Neither someone inside whose route out was found wanting, nor a builder of another wall whose route
 	// there was, nor a colonist the player controls inside (out of the band), is waited for.
 	TEST_F(WallBandHoldTest, AClosingWallDoesNotWaitForAFailedRouteOrAControlledColonistInside) {

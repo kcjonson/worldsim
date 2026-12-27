@@ -29,6 +29,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/components/SpeedButton.cpp
     scenes/game/ui/components/DayDial.cpp
     scenes/game/ui/components/ChoiceRow.cpp
+    scenes/game/ui/components/FoldControl.cpp
     scenes/game/ui/components/FullnessBar.cpp
     scenes/game/ui/components/StorageSummary.cpp
     scenes/game/ui/components/ThoughtLogList.cpp
@@ -78,8 +79,10 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
     scenes/game/ui/dialogs/storage/GarmentPictures.cpp
+    scenes/game/ui/dialogs/storage/StorageConfigurationTable.cpp
     scenes/game/ui/dialogs/storage/StorageContents.cpp
     scenes/game/ui/dialogs/storage/StorageContentsTable.cpp
+    scenes/game/ui/dialogs/storage/StorageTableParts.cpp
     scenes/game/ui/dialogs/WorkPrioritiesDialog.cpp
     scenes/game/ui/dialogs/WorkPrioritiesModel.cpp
     scenes/game/ui/dialogs/work/HeldPlace.cpp
@@ -102,6 +105,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/tabs/LogTabView.cpp
     # Game scene UI - main container
     scenes/game/ui/GameUI.cpp
+    scenes/game/ui/LockedInWarning.cpp
     # Game scene - world subsystems
     scenes/game/world/Arrival.cpp
     scenes/game/world/GameSimulation.cpp
@@ -128,6 +132,7 @@ add_library(world-sim-game STATIC
     scenes/game/world/construction/DrawingStatusHint.cpp
     scenes/game/world/construction/DrawingSystem.cpp
     scenes/game/world/construction/KeyGuideVisibility.cpp
+    scenes/game/world/construction/LockMarks.cpp
     scenes/game/world/rooms/RoomOverlay.cpp
     scenes/game/world/nav/NavOverlay.cpp
     scenes/game/world/vision/VisionOverlay.cpp
@@ -305,6 +310,7 @@ if(BUILD_TESTING)
         scenes/game/world/construction/DrawingFeedback.test.cpp
         scenes/game/world/construction/DrawingSeams.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
+        scenes/game/world/construction/LockMarks.test.cpp
         scenes/game/world/mood/EpisodeMarkers.test.cpp
         scenes/game/world/orders/BadgeClusters.test.cpp
         scenes/game/world/orders/HuntSightings.test.cpp
@@ -316,6 +322,7 @@ if(BUILD_TESTING)
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
+        scenes/game/ui/LockedInWarning.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/clothing/ClothingTypes.test.cpp
