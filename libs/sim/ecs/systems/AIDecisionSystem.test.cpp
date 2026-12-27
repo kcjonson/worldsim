@@ -195,6 +195,8 @@ namespace ecs::test {
 	// Test fixture for AIDecisionSystem tests
 	class AIDecisionSystemTest : public ::testing::Test {
 	  protected:
+		[[nodiscard]] uint64_t storageRequestsRead() const { return world->getSystem<AIDecisionSystem>().storageRequestsRead; }
+
 		void SetUp() override {
 			// Create ECS world
 			world = std::make_unique<World>();
@@ -2605,11 +2607,11 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {-5.0F, 0.0F}, nutId, assets::CapabilityType::Carryable);
 		const auto readsInADecision = [&] {
-			const uint64_t before = world->getSystem<AIDecisionSystem>().storageRequestsRead;
+			const uint64_t before = storageRequestsRead();
 			getTask(colonist)->clear();
 			requestDecision(*getTask(colonist));
 			world->update(0.016F);
-			return world->getSystem<AIDecisionSystem>().storageRequestsRead - before;
+			return storageRequestsRead() - before;
 		};
 		EXPECT_EQ(readsInADecision(), 5U);
 		for (int index = 0; index < 50; ++index) {
