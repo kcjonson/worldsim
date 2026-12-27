@@ -1145,6 +1145,7 @@ namespace worldview {
 				++wall;
 			}
 		}
+		std::ranges::sort(allDoors);
 	}
 
 	// The footprints near each seen wall, those of walls that are not covered among them.
@@ -1267,7 +1268,10 @@ namespace worldview {
 		std::vector<double> ends{wall.low.x, wall.high.x};
 		for (const WallOpening& opening : openings) {
 			const auto [from, to] = std::minmax({wall.alongOf(run.place(opening.from)), wall.alongOf(run.place(opening.to))});
-			wall.openings.push_back({.from = from, .to = to, .sill = opening.sill, .head = opening.head});
+			wall.openings.push_back({.from = from, .to = to, .sill = opening.sill, .head = opening.head, .door = opening.door});
+			if (opening.door != construction::kInvalidOpening) {
+				allDoors.push_back(opening.door);
+			}
 			ends.push_back(from);
 			ends.push_back(to);
 		}
@@ -1382,8 +1386,9 @@ namespace worldview {
 					return;
 				}
 				Part through = whole;
-				through.before = before.readings;
-				through.after = after.readings;
+				through.door = opening->door;
+				through.before[1] = before.readings[1 - side];
+				through.after[1] = after.readings[1 - side];
 				addPart(faces, whole, between(part, -kEverywhere, opening->sill, raiseOf));
 				addPart(faces, through, between(part, opening->sill, opening->head, raiseOf));
 				addPart(faces, whole, between(part, opening->head, kEverywhere, raiseOf));
@@ -1431,7 +1436,9 @@ namespace worldview {
 		}
 	};
 
-	void StandingWalls::append(std::span<const double> darkness, glm::dvec2 lift, std::vector<ValueTriangle>& out) const {
+	void StandingWalls::append(
+		std::span<const double> darkness, std::span<const construction::OpeningId> openDoors, glm::dvec2 lift, std::vector<ValueTriangle>& out
+	) const {
 		std::vector<Tops> topsOf;
 		topsOf.reserve(walls.size());
 		for (const Wall& wall : walls) {
@@ -1497,9 +1504,11 @@ namespace worldview {
 		}
 		std::ranges::sort(shown);
 		for (const auto& [nearness, index] : shown) {
-			const Part&	 part = faces[index];
-			double		 before = std::min(darkness[part.before[0]], darkness[part.before[1]]);
-			double		 after = std::min(darkness[part.after[0]], darkness[part.after[1]]);
+			const Part&		  part = faces[index];
+			const bool		  isShut = part.door != construction::kInvalidOpening && !std::ranges::binary_search(openDoors, part.door);
+			const std::size_t other = isShut ? 0 : 1;
+			double			  before = std::min(darkness[part.before[0]], darkness[part.before[other]]);
+			double			  after = std::min(darkness[part.after[0]], darkness[part.after[other]]);
 			if (part.isInGap) {
 				const Tops& top = topsOf[part.wall];
 				before = top.darkness[part.station - 1];

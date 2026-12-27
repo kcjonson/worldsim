@@ -1425,7 +1425,9 @@ namespace {
 	}
 
 	// By viewers who see the first `seenWalls` walls, or all.
-	std::vector<ValueTriangle> drawnWalls(const std::vector<PlanWall>& plan, const std::vector<Viewer>& viewers, std::size_t seenWalls = 100) {
+	std::vector<ValueTriangle> drawnWalls(
+		const std::vector<PlanWall>& plan, const std::vector<Viewer>& viewers, std::size_t seenWalls = 100, const std::vector<construction::OpeningId>& openDoors = {}
+	) {
 		const worldview::StandingWalls		walls = standingWalls(plan, seenWalls, viewers);
 		std::vector<construction::SegmentId> seen(std::min(seenWalls, plan.size()));
 		std::iota(seen.begin(), seen.end(), construction::SegmentId{1});
@@ -1441,7 +1443,7 @@ namespace {
 			}
 		}
 		std::vector<ValueTriangle> pieces;
-		walls.append(darkness, kWallLift, pieces);
+		walls.append(darkness, openDoors, kWallLift, pieces);
 		return pieces;
 	}
 
@@ -1601,21 +1603,24 @@ TEST(CoverPieces, AnInnerCornersFacesAreLitByTheGroundInTheRoom) {
 	}
 }
 
-// From inside, only the glass of a window is lit on a wall's face, and a doorway down to the ground, though the ground
-// before them is bright too.
+// From inside, only the glass of a window is lit on a wall's face, and an open doorway down to the ground, though the ground
+// before them is bright too. A shut door is lit as the wall round it is, from inside and out, whichever way the wall was drawn.
 TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
+	constexpr construction::OpeningId		  kDoor = 7;
 	const std::vector<worldview::WallOpening> openings = {
 		{.from = {1000.0, 100.0}, .to = {1600.0, 100.0}, .sill = 0.4, .head = 0.8},
-		{.from = {3300.0, 100.0}, .to = {2400.0, 100.0}, .sill = 0.0, .head = 0.8},
+		{.from = {3300.0, 100.0}, .to = {2400.0, 100.0}, .sill = 0.0, .head = 0.8, .door = kDoor},
 	};
 	// The bright shape goes out through both openings, wider the farther out.
 	const Viewer inside{
 		.eye = {2000.0, -3000.0},
 		.bright = {{-9000, -9000}, {9000, -9000}, {9000, 0}, {3300, 0}, {5000, 9000}, {2400, 9000}, {2400, 0}, {1600, 0}, {1600, 9000}, {-1000, 9000}, {1000, 0}, {-9000, 0}},
 	};
-	const std::vector<ValueTriangle> pieces = drawnWalls({{.from = {0, 100}, .to = {5000, 100}, .openings = openings}}, {inside});
-	const auto						 onFace = [&pieces](double along, double share) {
-		  return paintedAt(pieces, {along, 200.0 + share * (-900.0 - 40.0)});
+	const Viewer			   outside{.eye = {2000.0, 3000.0}, .bright = {{-9000, 200}, {9000, 200}, {9000, 9000}, {-9000, 9000}}};
+	const PlanWall			   wall{.from = {0, 100}, .to = {5000, 100}, .openings = openings};
+	std::vector<ValueTriangle> pieces = drawnWalls({wall}, {inside}, 1, {kDoor});
+	const auto				   onFace = [&pieces](double along, double share) {
+		return paintedAt(pieces, {along, 200.0 + share * (-900.0 - 40.0)});
 	};
 	EXPECT_EQ(onFace(1300.0, 0.6), 0.0) << "the glass";
 	EXPECT_EQ(onFace(1010.0, 0.42), 0.0) << "to its lower corner";
@@ -1627,6 +1632,24 @@ TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
 	EXPECT_EQ(onFace(2850.0, 0.78), 0.0) << "and at its head";
 	EXPECT_EQ(onFace(2850.0, 0.82), 1.0) << "the wall over it";
 	EXPECT_EQ(onFace(3310.0, 0.3), 1.0) << "past its jamb";
+
+	const PlanWall otherWay{.from = {5000, 100}, .to = {0, 100}, .openings = openings};
+	EXPECT_EQ(standingWalls({wall}).doors(), std::vector{kDoor});
+	EXPECT_TRUE(standingWalls({wall}, 0, {inside}).doors().empty()) << "of a wall nobody sees";
+	for (const PlanWall& drawn : {wall, otherWay}) {
+		SCOPED_TRACE(drawn.from.x);
+		pieces = drawnWalls({drawn}, {inside}, 1, {kDoor});
+		EXPECT_EQ(onFace(2850.0, 0.3), 0.0) << "open, from inside";
+		pieces = drawnWalls({drawn}, {inside});
+		EXPECT_EQ(onFace(1300.0, 0.6), 0.0) << "the glass, beside a shut door";
+		for (const double share : {0.01, 0.3, 0.78, 0.82}) {
+			EXPECT_EQ(onFace(2850.0, share), 1.0) << "shut, from inside, at " << share;
+		}
+		pieces = drawnWalls({drawn}, {outside});
+		for (const double share : {0.01, 0.3, 0.78, 0.82}) {
+			EXPECT_EQ(onFace(2850.0, share), 0.0) << "shut, from outside, at " << share;
+		}
+	}
 }
 
 // A street of joined walls with a room at its near end, one wall of it seen: what is covered is what is drawn by that wall and over

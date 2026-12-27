@@ -143,6 +143,7 @@ namespace worldview {
 			std::size_t bandRebuilds	= 0;
 			std::size_t wallReadings	= 0; // places beside walls whose darkness was worked out this frame, over every colonist
 			std::size_t wallPieces		= 0; // built this frame
+			std::size_t wallRuns		= 0; // graphs of walls taken apart anew this frame (standingRun)
 			std::size_t softRingsBuilt	= 0; // colonists' rings of soft bodies built this frame
 			std::size_t softRingsDue	= 0; // rings due, built or carried over
 			std::size_t softBodiesBuilt = 0; // soft bodies those rings built
@@ -245,6 +246,8 @@ namespace worldview {
 			world::WorldPoint						place;	   // on the first of them
 			world::Frame							frame;	   // at it
 			StandingWalls							standing;
+			std::vector<construction::OpeningId>	openDoors; // of `standing`'s doors, those that show open, as last drawn
+			std::uint64_t							doorsRevision = 0; // PlayerVisibilitySystem::doorsSeenRevision when they were read
 			WallLook								look = WallLook::ShortWalls;
 			glm::dvec2								lift{0.0}; // as last drawn
 			std::vector<cedar::InstancedMeshHandle> meshes;
@@ -262,7 +265,9 @@ namespace worldview {
 			std::uint64_t							frameNumber = 0;
 		};
 
-		void updateWalls(const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook);
+		void updateWalls(
+			ecs::World& world, const ecs::PlayerVisibilitySystem& visibility, const world::GroundTurn& ground, double featherMm, WallLook wallLook
+		);
 		void updateBlocks(const vision::globe::SeenArea& seen);
 		void retire(std::vector<cedar::InstancedMeshHandle>& uploaded);
 		void uploadPieces(std::span<const ValueTriangle> pieces, std::vector<cedar::InstancedMeshHandle>& into);
@@ -295,6 +300,7 @@ namespace worldview {
 		// Reused each frame.
 		std::vector<InView>					inView;
 		std::vector<construction::SegmentId> wallScratch;
+		std::vector<construction::OpeningId> doorScratch;
 		std::vector<double>					darknessScratch;
 		std::vector<DrawnShadows::Due>		dueOfOne;
 		std::vector<DueBody>				due;
