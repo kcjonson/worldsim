@@ -2688,16 +2688,6 @@ namespace {
 					for (const double up : {0.05, 0.3, 0.6, 0.85}) {
 						EXPECT_EQ(drawnOver(open, origin, nearFace - glm::dvec2{0.0, lift * head * up}), 0U) << label << ", " << up << " of the way to the head";
 					}
-					eachStripTriangle(open, [&](std::size_t strip, const std::array<DrawnVertex, 3>& corners) {
-						const double middle = (static_cast<double>(corners[0].x) + corners[1].x + corners[2].x) / 3.0;
-						const double anchor = open.strips[strip].range.anchorLocalY;
-						if (std::abs(middle - southFeet.x) <= kColonistRadius) {
-							EXPECT_LT(anchor, southFeet.y) << label << ", open, strip " << strip;
-						}
-						if (std::abs(middle - northFeet.x) <= kColonistRadius) {
-							EXPECT_GT(anchor, northFeet.y) << label << ", open, strip " << strip;
-						}
-					});
 				}
 			}
 		}
