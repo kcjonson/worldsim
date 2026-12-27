@@ -67,7 +67,7 @@ class WorldCamera {
 	/// GroundTurn::setRedrawTurn, for the dev tools and tests.
 	void setRedrawTurn(double degrees) { groundTurn.setRedrawTurn(degrees); }
 
-	/// Set pan speed (world units per second)
+	/// Set pan speed, in metres a second at zoom 1.
 	void setPanSpeed(float speed) { m_panSpeed = speed; }
 	[[nodiscard]] float panSpeed() const { return m_panSpeed; }
 

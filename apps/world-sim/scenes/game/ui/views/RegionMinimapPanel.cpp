@@ -19,7 +19,7 @@ namespace world_sim {
 
 	namespace {
 
-		// The map window's width in world metres. The default 100% view is about 128 m wide, so 256 m
+		// The map window's width in metres. The default 100% view is about 128 m wide, so 256 m
 		// shows it at half scale with working room around the clearing; the window's height follows the
 		// map's aspect (about 163 m).
 		constexpr float kWindowMeters = 256.0F;

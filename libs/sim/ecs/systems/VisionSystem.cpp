@@ -782,7 +782,7 @@ namespace ecs {
 					continue; // unknown id -> can't verify -> keep
 				}
 
-				constexpr float kPresenceEpsilon = 0.2F; // tiles; covers the 0.1m memory quantization
+				constexpr float kPresenceEpsilon = 0.2F; // metres; covers memory's 0.1 m cell
 				// hasNearby is the allocation-free presence check (queryRadius would
 				// build a vector just to test emptiness).
 				const auto own = chunksInSight.size() == 1
