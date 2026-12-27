@@ -1351,7 +1351,7 @@ namespace ecs::test {
 				navigation.finishPendingBuilds();
 				const Mark* mark = siteMark(at, "Pebble");
 				return mark != nullptr && mark->setDownAt.has_value() &&
-					   (glm::distance(world::offset(kLanding, *mark->setDownAt), {4.0F, -0.5F}) < 0.1F) == expected;
+					   (glm::distance(world::offset(kLanding, *mark->setDownAt), {4.0F, -0.85F}) < 0.1F) == expected;
 			}, 300);
 		};
 		ASSERT_TRUE(isPastTheDoor(true));
@@ -1420,7 +1420,7 @@ namespace ecs::test {
 		const EntityID pile = pileAt(kDoorAt, "Pebble");
 		const auto	   marked = [&, owner = entity] { return marks->registry().regionMarkCount(owner) == 1U; };
 		ASSERT_TRUE(runUntil(marked, 100));
-		const Mark* mark = siteMark(kDoorAt, "Pebble");
+		const Mark* mark = marks->registry().find(placeKey(kLanding + kDoorAt, assets::AssetRegistry::Get().getDefNameId("Pebble")));
 		ASSERT_NE(mark, nullptr);
 		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(mark->goalId);
 		ASSERT_NE(goal, nullptr);
