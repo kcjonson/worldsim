@@ -72,7 +72,7 @@ namespace construction {
 		for (const DrawnArea* area : areas.areasNear(frame.origin(), reachMeters)) {
 			if (area->kind == AreaKind::Field) {
 				addField(result, *area);
-			} else if (const Foundation* foundation = world.find(static_cast<FoundationId>(area->id))) {
+			} else if (const Foundation* foundation = world.get(static_cast<FoundationId>(area->id))) {
 				addFoundation(result, world, *foundation);
 			}
 		}
