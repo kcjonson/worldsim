@@ -311,7 +311,7 @@ namespace {
 	// one of its inputs moved. Each case changes one input and counts evaluations.
 	class DrawingSnapMemoTest : public DrawingVisibilityTest {
 	  protected:
-		// The viewport's centre, which maps to the camera's position (the world origin)
+		// The viewport's centre, which maps to the camera's position (the landing)
 		// at every zoom, so a zoom change moves nothing else.
 		void hoverCentre(bool freeform = false) {
 			drawing->handleMouseMove(kViewportWidth / 2.0F, kViewportHeight / 2.0F, kViewportWidth, kViewportHeight, freeform);
@@ -1788,30 +1788,33 @@ TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) 
 	EXPECT_EQ(drawing->world().get(target)->ring.size(), 4U);
 }
 
-// The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
-// 40 km out a float's step is about 4 mm, so an end landed just beyond a corner's spacing would come
-// back from its float inside it, or off the edge. The chain keeps the millimetre each end landed on:
-// no landed end is refused, and a chain from one commits.
-TEST_F(DrawingCloseTest, FarFromTheOriginAnEndIsJudgedWhereItLanded) {
+// As far out as a building reaches from where it began, where a float's step is the coarsest the tool draws with,
+// an end landed just beyond a corner's spacing is judged on the millimetre it landed on: none is refused, and a
+// chain from one commits.
+TEST_F(DrawingCloseTest, AtABuildingsReachAnEndIsJudgedWhereItLanded) {
 	seen.visibility.setRevealed(true);
-	seen.camera.setCenter(pointFromLanding(glm::vec2(40005.0F, 40000.0F)));
+	seen.camera.setCenter(pointFromLanding(glm::vec2(1405.0F, 1400.0F)));
 	const auto far = drawing->world().commitFoundation(
-		construction::test::points(geometry::Ring{{40000000, 40000000}, {40010000, 40001000}, {40010000, 40010000}, {40000000, 40010000}}), "Wood"
+		construction::test::drawing::landingFrame(),
+		geometry::Ring{{1400000, 1400000}, {1410000, 1401000}, {1410000, 1410000}, {1400000, 1410000}},
+		"Wood"
 	);
 	ASSERT_TRUE(far.ok());
+	ASSERT_EQ(drawing->world().structures().front().frame, construction::test::drawing::landingFrame());
 	drawing->spawnBlueprintEntity(far.id);
 	drawing->activateModifyTool(far.id);
 	int refused = 0;
 	for (int millimetres = 480; millimetres <= 540; ++millimetres) {
 		const float along = static_cast<float>(millimetres) / 1000.0F;
-		hoverFreeform({40000.0F + along * 0.995F, 40000.0F + along * 0.0995F});
+		hoverFreeform({1400.0F + along * 0.995F, 1400.0F + along * 0.0995F});
 		refused += drawing->status().valid ? 0 : 1;
 	}
 	EXPECT_EQ(refused, 0) << "the last refusal: " << drawing->status().message;
-	place({{40002.0F, 40000.2F}, {40002.0F, 39998.0F}, {40005.0F, 39998.0F}, {40005.0F, 40000.5F}});
+	place({{1402.0F, 1400.2F}, {1402.0F, 1398.0F}, {1405.0F, 1398.0F}, {1405.0F, 1400.5F}});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
 }
 
+// The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
 TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
 	const construction::FoundationId target = blueprintFloor();
 	drawing->activateModifyTool(target);
@@ -2984,7 +2987,7 @@ TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
 	order->workDone = 0.0F;
-	// A wall over the part, committed past the tools as only a dev verb or an older save could.
+	// A wall over the part, committed past the tools as only a dev verb could.
 	const auto wall =
 		drawing->world().commitSegment(construction::test::landingFrame(), geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
 	ASSERT_TRUE(wall.ok());

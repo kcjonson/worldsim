@@ -572,15 +572,10 @@ namespace construction {
 		return kInvalidRemoval;
 	}
 
-	RemovalId ConstructionWorld::removalMeeting(const world::PointRing& ring) const {
-		if (ring.empty()) {
-			return kInvalidRemoval;
-		}
-		const world::Frame	 frame = ringFrame(ring);
-		const geometry::Ring local = frame.millimeters(ring);
+	RemovalId ConstructionWorld::removalMeeting(const world::Frame& frame, const geometry::Ring& ring) const {
 		for (const FloorRemoval& removal : removals_) {
 			const std::optional<RemovalInFrame> stored = inFrame(frame, *this, removal);
-			if (stored && geometry::ringsInteriorOverlap(local, stored->piece)) {
+			if (stored && geometry::ringsInteriorOverlap(ring, stored->piece)) {
 				return removal.id;
 			}
 		}

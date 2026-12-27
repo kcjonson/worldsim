@@ -2201,7 +2201,7 @@ namespace construction {
 		std::int64_t			 halfThicknessMillimeters
 	) const {
 		const geometry::Ring band = halfThicknessMillimeters > 0 ? geometry::band(a, b, halfThicknessMillimeters) : geometry::Ring{a, b};
-		return world_->removalMeeting(frame_.ring(band)) != kInvalidRemoval;
+		return world_->removalMeeting(frame_, band) != kInvalidRemoval;
 	}
 
 	bool ConstructionValidator::bandContainedInFoundation(

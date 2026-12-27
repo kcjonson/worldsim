@@ -1513,7 +1513,7 @@ namespace world_sim {
 
 			// `normal` (the segment's, on screen) or its reverse, whichever points away from the
 			// placed points' center; with no center off the line, the fixed side. The center's
-			// offset is measured from the previous point in world meters and doubles: along a ray
+			// offset is measured from the previous point in frame meters and doubles: along a ray
 			// from the previous point it then moves only with the ray's direction, which the
 			// snapped point's rounding barely turns, so a center near look.sideMinimumPx off the
 			// line stays on one side of that threshold. Measured from screen floats and the segment's

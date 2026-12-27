@@ -1196,8 +1196,8 @@ TEST(ConstructionWorldRemovalTests, CommitKeepsTheOutlineUntilTheRemovalComplete
 	EXPECT_EQ(world.removalAt(at({3500, 1000})), removal.id);
 	EXPECT_EQ(world.removalAt(at({2000, 1000})), cw::kInvalidRemoval);
 	EXPECT_EQ(world.removalAt(at({3000, 1000})), cw::kInvalidRemoval) << "on the cut line";
-	EXPECT_EQ(world.removalMeeting(points(box(2500, 500, 3500, 1500))), removal.id);
-	EXPECT_EQ(world.removalMeeting(points(box(2000, 500, 3000, 1500))), cw::kInvalidRemoval) << "flush along the cut line";
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(2500, 500, 3500, 1500)), removal.id);
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(2000, 500, 3000, 1500)), cw::kInvalidRemoval) << "flush along the cut line";
 
 	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 	EXPECT_EQ(world.pendingRemovalOf(target), cw::kInvalidRemoval);
@@ -1425,8 +1425,8 @@ TEST(ConstructionWorldHoleTests, ARemovalTakesACourtyardWithIt) {
 	EXPECT_FLOAT_EQ(world.removalAreaSquareMeters(removal.id), 54.0F);
 	EXPECT_EQ(world.removalAt(at({4500, 4500})), cw::kInvalidRemoval);
 	EXPECT_EQ(world.removalAt(at({7500, 4500})), removal.id);
-	EXPECT_EQ(world.removalMeeting(points(box(4000, 4000, 5000, 5000))), cw::kInvalidRemoval);
-	EXPECT_EQ(world.removalMeeting(points(box(5000, 4000, 7000, 5000))), removal.id);
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(4000, 4000, 5000, 5000)), cw::kInvalidRemoval);
+	EXPECT_EQ(world.removalMeeting(construction::test::landingFrame(), box(5000, 4000, 7000, 5000)), removal.id);
 	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
 	EXPECT_TRUE(world.get(floor)->holesMillimeters.empty());
 	EXPECT_TRUE(world.get(floor)->holes.empty());

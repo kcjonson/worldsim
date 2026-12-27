@@ -498,9 +498,9 @@ namespace construction {
 		// The removal whose piece holds `point` strictly inside, or kInvalidRemoval.
 		RemovalId removalAt(const world::WorldPoint& point) const;
 
-		// The first removal whose piece shares area with `ring` (sharing an edge or
-		// a point does not count), or kInvalidRemoval.
-		RemovalId removalMeeting(const world::PointRing& ring) const;
+		// The first removal whose piece shares area with `ring`, in `frame`'s millimetres (sharing an
+		// edge or a point does not count), or kInvalidRemoval.
+		RemovalId removalMeeting(const world::Frame& frame, const geometry::Ring& ring) const;
 
 		// --- Queries --------------------------------------------------------
 
