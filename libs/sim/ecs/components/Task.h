@@ -178,18 +178,20 @@ struct SuspendedWork {
 	/// He is out searching for a need's source, which may take hours, so the record holds its goods for no one until another
 	/// chain starts. On the record, not read off the running chain, so it lasts from one leg of a search to the next.
 	bool letGo = false;
-	/// ChainGoal::stocks and Task::pulledFrom of the task it was.
+	/// ChainGoal::stocks, Task::pulledFrom, and Task::fetchedForMinimum of the task it was.
 	bool	 stocks = false;
 	EntityID pulledFrom = kInvalidEntity;
+	bool	 fetchedForMinimum = false;
 };
 
 /// Where goods on a colonist were bound.
 struct GoodsBound {
 	/// For storage: brought in before a better haul.
 	bool stocks = false;
-	/// Taken out of this storage container for that one; none for goods gathered.
+	/// The storage container they were taken out of; none for goods gathered.
 	EntityID pulledFrom = kInvalidEntity;
-	EntityID pulledFor = kInvalidEntity;
+	/// The storage container they were pulled for, or gathered for the minimum of; none for others, which go wherever scores best.
+	EntityID boundFor = kInvalidEntity;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
@@ -342,6 +344,10 @@ struct Task {
 	/// chosen at the take. Any other storage container, this one too, would only have them pulled again. None for other goods.
 	EntityID pulledFrom = kInvalidEntity;
 
+	/// The goods it carries for its root were cut or picked up to fill the minimum of the storage container they go to. Put into
+	/// another while that one is short, they would have him cut for it again and again.
+	bool fetchedForMinimum = false;
+
 	/// The chain's progress: its chain and step, its targets, and what its takes lifted; the task is active while its chain
 	/// is. Reset by clear().
 	ChainProgress chain;
@@ -451,14 +457,16 @@ struct Task {
 		return {
 			.stocks = chain.goal.stocks,
 			.pulledFrom = pulledFrom,
-			.pulledFor = pulledFrom != kInvalidEntity ? chain.destination.entity() : kInvalidEntity
+			.boundFor = pulledFrom != kInvalidEntity || fetchedForMinimum ? chain.destination.entity() : kInvalidEntity
 		};
 	}
 	[[nodiscard]] GoodsBound suspendedBound() const {
 		return {
 			.stocks = suspended->stocks,
 			.pulledFrom = suspended->pulledFrom,
-			.pulledFor = suspended->pulledFrom != kInvalidEntity ? inboundOf(suspended->claims, suspended->itemDefNameId) : kInvalidEntity
+			.boundFor = suspended->pulledFrom != kInvalidEntity || suspended->fetchedForMinimum
+							? inboundOf(suspended->claims, suspended->itemDefNameId)
+							: kInvalidEntity
 		};
 	}
 
@@ -473,7 +481,9 @@ struct Task {
 				cargo.bound.stocks = cargo.bound.stocks || bound.stocks;
 				if (bound.pulledFrom != kInvalidEntity) {
 					cargo.bound.pulledFrom = bound.pulledFrom;
-					cargo.bound.pulledFor = bound.pulledFor;
+				}
+				if (bound.boundFor != kInvalidEntity) {
+					cargo.bound.boundFor = bound.boundFor;
 				}
 				return;
 			}
@@ -527,6 +537,7 @@ struct Task {
 		targetPosition = {};
 		deliveryChosen = false;
 		pulledFrom = kInvalidEntity;
+		fetchedForMinimum = false;
 		chain = ChainProgress{};
 		boundForSleep = false;
 		bumpedBy = kInvalidEntity;

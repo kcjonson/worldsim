@@ -3008,7 +3008,7 @@ namespace ecs {
 			if (offer.gatheringLeg == GatheringLeg::CarryIn) {
 				const EntityID					into = offer.destination.entity();
 				const std::optional<GoodsBound> bound = offer.goal.stocks ? boundForStorage(task, item) : std::nullopt;
-				const bool						pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->pulledFor == into;
+				const bool						pulledForIt = bound.has_value() && bound->pulledFrom != kInvalidEntity && bound->boundFor == into;
 				option.gatheringRank = gatheringRank(
 					GatheringLeg::CarryIn,
 					{.deliveryChosen = pulledForIt || (deliveringTo(task, root, item) &&
@@ -3236,9 +3236,17 @@ namespace ecs {
 			const bool elsewhere = std::ranges::any_of(options, [&](const EvaluatedOption& option) {
 				return option.tier == delivery.tier && bringsIn(option, goal.item) && !wherePulledFrom(option);
 			});
+			// Goods gathered for a minimum go there while it is short of it, or he would gather for it again.
+			const auto fillsItsMinimum = [&](const EvaluatedOption& option) {
+				const ChainOffer& into = chainOffers[option.chainOffer];
+				return bound.has_value() && bound->boundFor != kInvalidEntity && into.destination.entity() == bound->boundFor && into.missingShare > 0.0F;
+			};
+			const bool minimumFirst = std::ranges::any_of(options, [&](const EvaluatedOption& option) {
+				return option.tier == delivery.tier && bringsIn(option, goal.item) && fillsItsMinimum(option);
+			});
 			for (EvaluatedOption& carryIn : options) {
 				if (carryIn.tier == delivery.tier && bringsIn(carryIn, goal.item) && carryIn.gatheringRank == 0 &&
-					!(elsewhere && wherePulledFrom(carryIn))) {
+					(minimumFirst ? fillsItsMinimum(carryIn) : !(elsewhere && wherePulledFrom(carryIn)))) {
 					carryIn.gatheringRank = gatheringRank(GatheringLeg::CarryIn, {.addsNoMore = true});
 				}
 			}
@@ -5092,12 +5100,15 @@ namespace ecs {
 			lies != nullptr && memory.getWorldEntity(*lies) == nullptr && ownerOf(*world, offer.target.uniqueItem) == entity) {
 			memory.rememberWorldEntity(offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId));
 		}
-		// Goods left of a pull keep where they came from, unless they go back there.
+		// Goods left of a pull keep where they came from, unless they go back there, and goods gathered for a minimum that they
+		// are for it, unless they go elsewhere.
 		const std::optional<GoodsBound> bound = offer.carriesIn && offer.goal.stocks ? boundForStorage(task, offer.goal.item) : std::nullopt;
 		EntityID						pulledFrom = bound.has_value() ? bound->pulledFrom : cargo ? cargo->pulledFrom : kInvalidEntity;
 		if (pulledFrom == offer.destination.entity()) {
 			pulledFrom = kInvalidEntity;
 		}
+		const bool fetchedForMinimum =
+			bound.has_value() ? bound->boundFor != kInvalidEntity && bound->boundFor == offer.destination.entity() : cargo && cargo->fetchedForMinimum;
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
 		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
@@ -5123,6 +5134,9 @@ namespace ecs {
 		}
 		if (run == ChainRun::Running && pulledFrom != kInvalidEntity) {
 			task.pulledFrom = pulledFrom;
+		}
+		if (run == ChainRun::Running && fetchedForMinimum) {
+			task.fetchedForMinimum = true;
 		}
 		if (task.suspended) {
 			m_claims.suspend(entity, task);

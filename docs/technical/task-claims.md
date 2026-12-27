@@ -360,8 +360,8 @@ with an id that is set down is the same thing where it lies.
 So a marked bush's sticks that nothing takes lie beside the bush, and he goes on to the next mark. Sticks something takes
 stay with him from mark to mark, since marked work outranks stocking, and go in after the last.
 
-A note keeps where the goods were bound (`GoodsBound`): for storage or not, and for goods pulled out of a storage container
-which one that was and which they were for. A carry-in takes that on again.
+A note keeps where the goods were bound (`GoodsBound`): for storage or not, for goods pulled out of a storage container
+which one that was, and for those and goods gathered for a minimum which one they are for. A carry-in takes that on again.
 
 Goods no work of his gathered (a dev verb's gift) carry no note and stay with him until a put of the same item.
 

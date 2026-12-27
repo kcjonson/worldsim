@@ -2240,6 +2240,8 @@ the carry-ins aside. While he holds goods he could bring in, a stocking option i
 whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
+Goods cut or picked up while it was short of its minimum (`Task::fetchedForMinimum`, kept as `Task::pulledFrom` is) go to that
+one alone while it takes them and is still short, and by score after that.
 The delivery is chosen from then on, so nothing on its rung turns him from it, and he never puts his goods down to go sooner.
 A load for storage (`boundForStorage`) whose claims ended with it still on him (the player took him over; `Task::abandoned`),
 or whose storage container takes no more of it, is brought in the same way, with nothing added to it. What is left of a craft

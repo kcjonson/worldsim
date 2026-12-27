@@ -1725,8 +1725,8 @@ private:
 
 	/// With goods in hand for storage, the source he would add more from is weighed by its score against every other option he
 	/// could do on its rung, carry-ins aside. Where another wins, or none is worth adding from, he brings in what he holds,
-	/// to the best storage container that takes it, and his next decision takes the other: he never puts goods down to go
-	/// sooner. Gathering for a craft or a build site is left as it is.
+	/// to the best storage container that takes it, or to the one whose minimum he gathered it for while that is short, and his
+	/// next decision takes the other: he never puts goods down to go sooner. Gathering for a craft or a build site is left as it is.
 	void weighTopUps(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
 	/// The work `option` stands for once the colonist has put down all he holds of `delivered`: work of this decision for

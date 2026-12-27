@@ -486,11 +486,11 @@ namespace ecs {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
 							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
-							   task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
+							   task.fetchedForMinimum, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
 							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
-							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.pulledFor);
+							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.boundFor);
 						   });
 						   add(hash, task.chain);
 					   }
@@ -579,7 +579,7 @@ namespace ecs {
 				const SuspendedWork& suspended = *task.suspended;
 				hash.addAll(
 					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
-					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom
+					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom, suspended.fetchedForMinimum
 				);
 				add(hash, suspended.claims);
 			}

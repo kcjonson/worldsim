@@ -5628,6 +5628,76 @@ namespace ecs::test {
 		}
 	}
 
+	// Sticks he cuts for the minimum of a Low box far off go there and not into the Critical one beside the bush, though that
+	// scores better, a need or the player taking him off them or not. Emptied, it is filled the same way again.
+	TEST_F(HaulingScoreTest, SticksCutForAMinimumGoToTheBoxThatIsShort) {
+		enum class TakenOffBy : uint8_t { Nothing, Need, Player };
+		for (const TakenOffBy takenOffBy : {TakenOffBy::Nothing, TakenOffBy::Need, TakenOffBy::Player}) {
+			SCOPED_TRACE(static_cast<int>(takenOffBy));
+			startOver();
+			registerHarvestable("FullStickBush", "Stick", 5, 5);
+			// Nobody has seen the Critical box, so no Sticks are pulled out of it.
+			const EntityID critical = boxFor({0.0F, 0.0F}, "Stick", 40);
+			world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
+			const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
+			world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+			const EntityID cutter = createColonist({-3.0F, 0.0F});
+			remember(cutter, {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+			for (int round = 0; round < 2; ++round) {
+				SCOPED_TRACE(::testing::Message() << "round " << round);
+				ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 20; }));
+				if (round == 0 && takenOffBy == TakenOffBy::Need) {
+					auto& needs = *world->getComponent<NeedsComponent>(cutter);
+					needs.get("digestion").value = 5.0F;
+					decide(cutter);
+					ASSERT_NE(getTask(cutter)->chain.needs, 0U);
+					ASSERT_TRUE(getTask(cutter)->suspended.has_value());
+				}
+				if (round == 0 && takenOffBy == TakenOffBy::Player) {
+					ai->enterControl(cutter);
+					world->update(0.016F);
+					ai->releaseControl(cutter);
+				}
+				ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 0; }));
+				EXPECT_EQ(stored(low, "Stick"), 20U);
+				EXPECT_EQ(stored(critical, "Stick"), 40U);
+				takeOut(low, "Stick", 20);
+			}
+		}
+	}
+
+	// Another fills the Low box while he is cutting for it: what he has cut goes to the better one.
+	TEST_F(HaulingScoreTest, SticksCutForAMinimumAnotherMeetsCompeteByScore) {
+		registerHarvestable("FullStickBush", "Stick", 5, 5);
+		const EntityID critical = boxFor({0.0F, 0.0F}, "Stick", 40);
+		world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
+		const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
+		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+		const EntityID cutter = createColonist({-3.0F, 0.0F});
+		remember(cutter, {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 5; }));
+		addItem(*world->getComponent<Inventory>(low), "Stick", 20);
+		ecs::storageChanged(*world);
+		ASSERT_TRUE(runUntil([&] { return carried(cutter, "Stick") == 0; }));
+		EXPECT_EQ(stored(low, "Stick"), 20U);
+		EXPECT_GT(stored(critical, "Stick"), 40U);
+	}
+
+	// A pile fetched for a minimum is bound the same way: from where he sets out the empty box scores best, and at the pile the
+	// High one beside it does.
+	TEST_F(HaulingScoreTest, APileFetchedForAMinimumGoesToTheBoxThatIsShort) {
+		const EntityID high = boxFor({5.0F, 0.0F}, "Stick", 0);
+		world->getComponent<StorageConfiguration>(high)->rules.back().priority = StoragePriority::High;
+		const EntityID low = boxFor({45.0F, 0.0F}, "Stick", 0, 5);
+		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+		const std::array<EntityID, 1> hauler{createColonist({-60.0F, 0.0F})};
+		lay(hauler, {0.0F, 0.0F}, stickId, 5);
+		ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(low));
+		ASSERT_TRUE(runUntil([&] { return stored(low, "Stick") + stored(high, "Stick") > 0; }));
+		EXPECT_EQ(stored(low, "Stick"), 5U);
+	}
+
 	// Stones fetched for a craft that is cancelled were never for storage: they wait in his pack for a Stick close by that scores
 	// better, and go in after it.
 	TEST_F(HaulingScoreTest, WhatIsLeftOfACraftCompetesByScore) {

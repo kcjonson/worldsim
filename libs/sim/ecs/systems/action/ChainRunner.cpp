@@ -1791,6 +1791,8 @@ namespace ecs {
 		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
 		if (goods && lifted.quantity > 0 && decisions != nullptr && decisions->pulls(task)) {
 			task.pulledFrom = progress.source.entity();
+		} else if (goods && lifted.quantity > 0 && goal.refills) {
+			task.fetchedForMinimum = true;
 		}
 		if (lifted.quantity == 0 && !leaves) {
 			// A take that lifted nothing ends the task at the source, unless it carries cargo on to deliver.
@@ -2225,6 +2227,7 @@ namespace ecs {
 			progress.goodsTaken = false;
 			progress.goodsClaimed = 0;
 			actor.task.pulledFrom = kInvalidEntity;
+			actor.task.fetchedForMinimum = false;
 		}
 		progress.takenItem = 0;
 		progress.takenUniqueItem = kInvalidEntity;
