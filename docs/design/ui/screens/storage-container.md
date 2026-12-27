@@ -13,7 +13,7 @@ The info panel's place and width. From top to bottom:
 5. **Calling for**: what it is short of.
 6. Configure and Move.
 
-A container still in its crate says so in place of the bar and both lists, and has no Configure.
+A container still in its crate says so in place of the bar and both lists, and has Place in place of Configure and Move.
 
 ### Current
 
@@ -48,7 +48,9 @@ A [dialog](../design-system/components.md) titled with the container's name, hol
 | Maximum | a number, or "No limit" |
 | (no heading) | the problem icon |
 
-**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. An unticked row is dim and has no priority, minimum, or maximum.
+**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim and has no priority, minimum, or maximum.
+
+**Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
 **Following the category.** Every ticked row has the same controls, at full strength, and any of them can be changed at any time. An item starts with its category's priority, minimum, and maximum, and changing the category's changes every item under it that still has the same three. Changing an item's own affects no other item: setting Wood to High leaves Stick and Small Stone as they were, and Wood then keeps its own when the category's change. An item whose three values are all the same as its category's follows the category again.
 
