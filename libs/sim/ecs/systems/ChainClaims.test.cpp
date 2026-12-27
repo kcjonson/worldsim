@@ -3554,13 +3554,17 @@ namespace ecs::test {
 			opened.push_back(work.item);
 		}
 		EXPECT_EQ(opened, std::vector{stoneId});
-		std::vector<uint32_t> waited;
-		for (const auto& [goal, items] : refillWaits(*world, ecs::testing::shippedEntries(), ai->claimIndex())) {
-			for (const RefillWait& wait : items) {
-				waited.push_back(wait.item);
-			}
-		}
-		EXPECT_EQ(waited, std::vector{stoneId});
+		// The three Stone he has set out for leave seven to find, and more Stone is all that would do: not the Wood there is.
+		const uint64_t	  root = GoalTaskRegistry::Get().getGoalByDestination(container)->id;
+		const RefillWaits waits = refillWaits(*world, ecs::testing::shippedEntries(), ai->claimIndex());
+		ASSERT_EQ(waits.size(), 1U);
+		ASSERT_TRUE(waits.contains(root));
+		ASSERT_EQ(waits.at(root).size(), 1U);
+		const RefillWait& wait = waits.at(root).front();
+		EXPECT_EQ(wait.category, assets::ItemCategory::RawMaterial);
+		EXPECT_EQ(wait.item, 0U);
+		EXPECT_EQ(wait.units, 7U);
+		EXPECT_EQ(wait.ways, (std::vector{std::pair{root, stoneId}}));
 		EXPECT_FALSE(runUntil([&] { return stored(container, "Wood") > 0; }, 1500));
 		EXPECT_EQ(stored(container, "Stone"), 3U);
 
@@ -11171,12 +11175,11 @@ namespace ecs::test {
 		for (const EntityID each : {pines, carrier}) {
 			remember(each, {10.0F, 0.0F}, "Pine", assets::CapabilityType::Harvestable);
 		}
-		const auto pineIsCut = [&] { return running(pines, "cut_and_leave") || running(carrier, "cut_and_carry_in"); };
-		EXPECT_FALSE(runStill(pineIsCut));
+		EXPECT_FALSE(runStill([&] { return running(pines, "cut_and_leave") || running(carrier, "cut_and_carry_in"); }));
 		world->destroyEntity(carrier);
 		bool cut = false;
 		runLanding([&] {
-			cut = cut || pineIsCut();
+			cut = cut || running(pines, "cut_and_leave");
 			return false;
 		});
 		EXPECT_FALSE(cut);
