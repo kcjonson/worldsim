@@ -1,7 +1,7 @@
 #pragma once
 
 // GarmentPictures - the garments' pictures a list shows beside their names, each built the first time it is asked for.
-// They all go when the assets reload and when the ui's scale changes.
+// They all go when the assets or the view config reload and when the ui's scale changes.
 
 #include <cedar/vector/Types.h>
 
@@ -35,7 +35,8 @@ namespace world_sim {
 		};
 
 		std::map<Key, cedar::TessellatedMesh> pictures;
-		std::uint64_t						  builtGeneration = 0;
+		std::uint64_t						  builtGeneration = 0; // the registry's
+		std::uint64_t						  builtRevision = 0;   // the view config's
 		float								  builtScale = 0.0F;
 	};
 

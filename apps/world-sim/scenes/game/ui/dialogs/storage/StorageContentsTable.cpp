@@ -28,27 +28,56 @@ namespace world_sim {
 			return world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = color});
 		}
 
-		void addCell(sitka::Component& row, const sitka::Theme& theme, float width, const std::string& text) {
-			if (text.empty()) {
-				row.addChild<sitka::Text>(
-					{.size = {width, sitka::kAuto},
-					 .style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}),
-					 .text = "-"}
-				);
-				return;
-			}
-			row.addChild<sitka::Text>(
-				{.size = {width, sitka::kAuto},
-				 .style = cellText(theme),
-				 .text = text,
-				 .wrap = true,
-				 .overflowWrap = sitka::OverflowWrap::BreakWord}
+		// `text`, or a faint dash for none.
+		void setCell(sitka::Text& cell, const sitka::Theme& theme, const std::string& text) {
+			cell.setText(text.empty() ? "-" : text);
+			cell.setStyle(
+				text.empty() ? world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}) : cellText(theme)
 			);
+		}
+
+		sitka::Ref<sitka::Text> addCell(sitka::Component& row, const sitka::Theme& theme, float width) {
+			const sitka::Ref<sitka::Text> cell =
+				row.addChild<sitka::Text>({.size = {width, sitka::kAuto}, .wrap = true, .overflowWrap = sitka::OverflowWrap::BreakWord});
+			setCell(*cell.get(), theme, {});
+			return cell;
 		}
 
 		sitka::Layout rowLayout(sitka::Edges padding) {
 			return {.display = sitka::Display::Flex, .gap = kCellGap, .padding = padding, .alignItems = sitka::AlignItems::Center};
 		}
+
+		// A line's cells after Count, one for each column shown, which come and go in place.
+		class ColumnCells : public sitka::Component {
+		  public:
+			struct Args {
+				UI_COMMON_ARGS
+			};
+
+			// `row` is null for a category's line, all dashes.
+			void show(const std::vector<ContentsColumn>& columns, const ContentsRow* row) {
+				setVisible(!columns.empty()); // with none it would still take a gap
+				const sitka::Theme& theme = getContext()->getTheme();
+				const auto			fill = [&](sitka::Component& cell, const ContentsColumn& column) {
+					 setCell(static_cast<sitka::Text&>(cell), theme, row != nullptr ? row->*column.cell : std::string{});
+				};
+				reconcileChildren(
+					columns,
+					[](const ContentsColumn& column) { return std::string(column.heading); },
+					[&](const ContentsColumn& column) -> sitka::Ref<sitka::Component> {
+						const sitka::Ref<sitka::Text> cell = addCell(*this, theme, column.width);
+						fill(*cell.get(), column);
+						return cell;
+					},
+					fill
+				);
+			}
+
+			[[nodiscard]] const char* typeName() const override { return "ColumnCells"; }
+
+		  protected:
+			void onMount() override { setLayout(rowLayout({})); }
+		};
 
 		class GarmentPictureBox : public sitka::Component {
 		  public:
@@ -113,17 +142,18 @@ namespace world_sim {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
-				std::string					label;
-				std::vector<ContentsColumn> columns;
-				std::function<void()>		onPress;
+				std::string			  label;
+				std::function<void()> onPress;
 			};
 
 			explicit CategoryLine(const Args& args)
 				: label(args.label),
-				  columns(args.columns),
 				  onPress(args.onPress) {}
 
-			void setOpen(bool open) { arrow.get()->setPointing(open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right); }
+			void show(const std::vector<ContentsColumn>& columns, bool open) {
+				arrow.get()->setPointing(open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right);
+				cells.get()->show(columns, nullptr);
+			}
 
 			[[nodiscard]] const char*	 typeName() const override { return "CategoryLine"; }
 			[[nodiscard]] sitka::StyleId themeStyle() const override { return sitka::styles::listRow.theme; }
@@ -145,36 +175,35 @@ namespace world_sim {
 				);
 				arrow = item.addChild<sitka::Component>({.size = {kArrowSide, kArrowSide}}).addChild<sitka::Chevron>({});
 				item.addChild<sitka::Text>({.style = cellText(theme, tokens::color::textBright), .text = label});
-				addCell(*this, theme, kCountWidth, {});
-				for (const ContentsColumn& column : columns) {
-					addCell(*this, theme, column.width, {});
-				}
+				addCell(*this, theme, kCountWidth);
+				cells = addChild<ColumnCells>({});
 			}
 
 			void activate() override { onPress(); }
 
 		  private:
-			std::string					label;
-			std::vector<ContentsColumn> columns;
-			std::function<void()>		onPress;
-			sitka::Ref<sitka::Chevron>	arrow;
+			std::string				   label;
+			std::function<void()>	   onPress;
+			sitka::Ref<sitka::Chevron> arrow;
+			sitka::Ref<ColumnCells>	   cells;
 		};
 
 		class ItemLine : public sitka::Component {
 		  public:
 			struct Args {
 				UI_COMMON_ARGS
-				ContentsRow					row;
-				std::vector<ContentsColumn> columns;
-				GarmentPictures*			pictures = nullptr;
+				ContentsRow		 row;
+				GarmentPictures* pictures = nullptr;
 			};
 
 			explicit ItemLine(const Args& args)
 				: row(args.row),
-				  columns(args.columns),
 				  pictures(args.pictures) {}
 
-			void setCount(std::uint32_t shown) { count.get()->setText(std::to_string(shown)); }
+			void show(const std::vector<ContentsColumn>& columns, const ContentsRow& shown) {
+				setCell(*count.get(), getContext()->getTheme(), std::to_string(shown.count));
+				cells.get()->show(columns, &shown);
+			}
 
 			[[nodiscard]] const char* typeName() const override { return "ItemLine"; }
 
@@ -208,19 +237,15 @@ namespace world_sim {
 					 .wrap = true,
 					 .overflowWrap = sitka::OverflowWrap::BreakWord}
 				);
-				count = addChild<sitka::Text>(
-					{.size = {kCountWidth, sitka::kAuto}, .style = cellText(theme), .text = std::to_string(row.count)}
-				);
-				for (const ContentsColumn& column : columns) {
-					addCell(*this, theme, column.width, row.*column.cell);
-				}
+				count = addCell(*this, theme, kCountWidth);
+				cells = addChild<ColumnCells>({});
 			}
 
 		  private:
-			ContentsRow					row;
-			std::vector<ContentsColumn> columns;
-			GarmentPictures*			pictures;
-			sitka::Ref<sitka::Text>		count;
+			ContentsRow				row;
+			GarmentPictures*		pictures;
+			sitka::Ref<sitka::Text> count;
+			sitka::Ref<ColumnCells> cells;
 		};
 
 		// The line of a garment or a tool, which a press opens.
@@ -237,9 +262,9 @@ namespace world_sim {
 				  opens(args.line.row.opens),
 				  onOpen(args.onOpen) {}
 
-			void show(const ContentsRow& row) {
-				opens = row.opens;
-				line.get()->setCount(row.count);
+			void show(const std::vector<ContentsColumn>& columns, const ContentsRow& shown) {
+				opens = shown.opens;
+				line.get()->show(columns, shown);
 			}
 
 			[[nodiscard]] const char*	 typeName() const override { return "OpeningLine"; }
@@ -311,18 +336,16 @@ namespace world_sim {
 		headings.get()->setVisible(!contents->categories().empty());
 		showHeadings(columns);
 
-		std::string columnsKey; // a line has a cell a column, so another set of columns is another line
-		for (const ContentsColumn& column : columns) {
-			columnsKey += std::string("|") + column.heading;
-		}
 		std::vector<Line> lines;
 		for (const ContentsCategory& category : contents->categories()) {
-			lines.push_back({.key = categoryId(category.category) + columnsKey, .category = category.category});
+			lines.push_back({.key = categoryId(category.category), .category = category.category});
 			if (closed.contains(category.category)) {
 				continue;
 			}
 			for (const ContentsRow& row : category.rows) {
-				lines.push_back({.key = rowId(row.key) + columnsKey, .category = category.category, .row = &row});
+				// Pressed or not, a line is one class or the other for good.
+				const char* const kind = row.opens != ecs::kInvalidEntity ? "|opens" : "";
+				lines.push_back({.key = rowId(row.key) + kind, .category = category.category, .row = &row});
 			}
 		}
 		sitka::Component& list = *rows.get();
@@ -333,28 +356,30 @@ namespace world_sim {
 				if (line.row != nullptr) {
 					const std::string id = rowId(line.row->key);
 					if (line.row->opens != ecs::kInvalidEntity) {
-						return list.addChild<OpeningLine>(
-							{.id = id, .line = {.row = *line.row, .columns = columns, .pictures = pictures}, .onOpen = onOpenItem}
-						);
+						const sitka::Ref<OpeningLine> made =
+							list.addChild<OpeningLine>({.id = id, .line = {.row = *line.row, .pictures = pictures}, .onOpen = onOpenItem});
+						made.get()->show(columns, *line.row);
+						return made;
 					}
-					return list.addChild<ItemLine>({.id = id, .row = *line.row, .columns = columns, .pictures = pictures});
+					const sitka::Ref<ItemLine> made = list.addChild<ItemLine>({.id = id, .row = *line.row, .pictures = pictures});
+					made.get()->show(columns, *line.row);
+					return made;
 				}
 				sitka::Ref<CategoryLine> made = list.addChild<CategoryLine>({
 					.id = categoryId(line.category),
 					.label = assets::itemCategoryLabel(line.category),
-					.columns = columns,
 					.onPress = [this, category = line.category] { toggle(category); },
 				});
-				made.get()->setOpen(!closed.contains(line.category));
+				made.get()->show(columns, !closed.contains(line.category));
 				return made;
 			},
-			[this](sitka::Component& child, const Line& line) {
+			[&](sitka::Component& child, const Line& line) {
 				if (line.row != nullptr && line.row->opens != ecs::kInvalidEntity) {
-					static_cast<OpeningLine&>(child).show(*line.row);
+					static_cast<OpeningLine&>(child).show(columns, *line.row);
 				} else if (line.row != nullptr) {
-					static_cast<ItemLine&>(child).setCount(line.row->count);
+					static_cast<ItemLine&>(child).show(columns, *line.row);
 				} else {
-					static_cast<CategoryLine&>(child).setOpen(!closed.contains(line.category));
+					static_cast<CategoryLine&>(child).show(columns, !closed.contains(line.category));
 				}
 			}
 		);
@@ -409,8 +434,6 @@ namespace world_sim {
 			if (row == category.rows.end()) {
 				continue;
 			}
-			closed.erase(category.category);
-			show();
 			getContext()->layout(); // a row's place is known, and how far the list scrolls
 			for (const sitka::ComponentId id : rows.get()->getChildren()) {
 				if (const sitka::Component* line = getContext()->find(id); line->getId() == rowId(row->key)) {

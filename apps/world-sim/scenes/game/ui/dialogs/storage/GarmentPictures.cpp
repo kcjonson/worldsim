@@ -1,6 +1,7 @@
 #include "GarmentPictures.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/ViewConfig.h>
 #include <assets/figure/GarmentPicture.h>
 #include <cedar/graphics/Rect.h>
 
@@ -13,8 +14,10 @@ namespace world_sim {
 		float				   side,
 		float				   pixelScale
 	) {
-		if (builtGeneration != registry.generation() || builtScale != pixelScale) {
+		const std::uint64_t revision = assets::GameViewConfig::Get().revision();
+		if (builtGeneration != registry.generation() || builtRevision != revision || builtScale != pixelScale) {
 			pictures.clear();
+			builtRevision = revision;
 			builtGeneration = registry.generation();
 			builtScale = pixelScale;
 		}

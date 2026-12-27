@@ -35,7 +35,7 @@ namespace world_sim {
 		void show();
 		// Opens every category, for a container the dialog has just opened on.
 		void openEveryCategory();
-		// Scrolls to the first row of `defName`, with its category open; nothing when there is none.
+		// Scrolls to the first row of `defName`, whose category is open; nothing when there is none.
 		void reveal(const std::string& defName);
 
 		// What the rows scroll in, for DialogSize.

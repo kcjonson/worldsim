@@ -24,6 +24,7 @@
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/ViewConfig.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -3692,7 +3693,7 @@ namespace world_sim::testing {
 	}
 
 	// The Contents tab empty, with three kinds, and with forty under long names and an owner's: it holds together, in the
-	// size the dialog opened with, and only its rows scroll.
+	// size the dialog opened with, and only its rows scroll. Opened with the forty in it, the dialog is as tall as they need.
 	TEST_F(SceneLayout, TheStorageDialogsContentsHoldTogether) {
 		HudScene&			scene = openHud();
 		ecs::World&			world = scene.ecsWorld();
@@ -3728,6 +3729,20 @@ namespace world_sim::testing {
 		ASSERT_TRUE(stored.addItem(ecs::makeGoods(world, "Shirt", 1, "MaterialOne")).empty());
 		frame();
 		EXPECT_EQ(shownWords("contents_headings"), (Words{"Item", "Count", "Material"}));
+		press("contents_category_RawMaterial");
+		const sitka::Component* const category = shown("contents_category_RawMaterial");
+		ASSERT_TRUE(category->isFocused());
+		ecs::setOwner(world, stored.items.back().uniqueItem, scene.entities().colonist);
+		frame();
+		EXPECT_EQ(shownWords("contents_headings").back(), "Owner");
+		EXPECT_EQ(shownWords("contents_category_RawMaterial"), (Words{"Raw Materials", "-", "-", "-"}));
+		EXPECT_EQ(shown("contents_category_RawMaterial"), category);
+		EXPECT_TRUE(category->isFocused()) << "as the Owner column comes";
+		ecs::setOwner(world, stored.items.back().uniqueItem, ecs::kInvalidEntity);
+		frame();
+		EXPECT_TRUE(category->isFocused()) << "and goes";
+		press("contents_category_RawMaterial");
+		frame();
 		EXPECT_EQ(
 			shownWords("contents_rows"),
 			(Words{"Raw Materials", "-", "-", "Stick", "3", "-", "Wood", "7", "-", "Clothing", "-", "-", "Shirt", "1", "Material One"})
@@ -3749,10 +3764,23 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_EQ(panel.get()->getSize().x, opened.x) << "back on Configuration";
 		EXPECT_EQ(panel.get()->getSize().y, opened.y) << "back on Configuration";
+
+		scene.hud().hideStorageConfigDialog();
+		frame();
+		scene.hud().showStorageConfigDialog(box, "StorageBox");
+		frame();
+		frame();
+		const cedar::Vec2 taller = dialogPanel("storage_dialog").get()->getSize();
+		EXPECT_EQ(taller.x, opened.x);
+		EXPECT_GT(taller.y, opened.y) << "Contents is the larger tab";
+		press("tab_storage_contents");
+		frame();
+		EXPECT_EQ(dialogPanel("storage_dialog").get()->getSize().y, taller.y);
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
-	// A press on an entry in the panel's Current opens the dialog on Contents at the item's first row, in an open category.
-	// What comes and goes from there on leaves the rows where they are scrolled to, and a closed category closed.
+	// A press on an entry in the panel's Current opens the dialog on Contents at the item's first row. What comes and goes from
+	// there on leaves the rows where they are scrolled to, and a closed category closed until the dialog is opened again.
 	TEST_F(SceneLayout, AnEntryInThePanelOpensTheContentsAtItsRow) {
 		HudScene&			scene = openHud();
 		ecs::World&			world = scene.ecsWorld();
@@ -3804,10 +3832,10 @@ namespace world_sim::testing {
 		addItem(stored, "Stick", 1);
 		frame();
 		EXPECT_EQ(rowOf("Stick"), nullptr) << "still closed";
-		scene.hud().showStorageContents(box, "StorageBox", "Wood");
+		scene.hud().showStorageContents(box, "StorageBox", "Kind of thing number 44");
 		frame();
-		ASSERT_NE(rowOf("Wood"), nullptr);
-		EXPECT_TRUE(inSight(rowOf("Wood")));
+		EXPECT_NE(rowOf("Wood"), nullptr) << "every category is open again, not only the item's";
+		EXPECT_TRUE(inSight(rowOf("Kind of thing number 44")));
 
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
@@ -3908,7 +3936,7 @@ namespace world_sim::testing {
 		EXPECT_NE(std::ranges::find(words, "Storage Box (" + name + "'s)"), words.end());
 	}
 
-	// A picture is built once and kept until the ui's scale changes.
+	// A picture is built once and kept until the ui's scale changes, or the view config or the assets reload.
 	TEST_F(SceneLayout, AGarmentsPictureIsKept) {
 		auto&			registry = assets::AssetRegistry::Get();
 		GarmentPictures pictures;
@@ -3919,6 +3947,24 @@ namespace world_sim::testing {
 		EXPECT_EQ(pictures.size(), 2U);
 		EXPECT_FALSE(pictures.picture(registry, "Shirt", "", 20.0F, 2.0F).indices.empty());
 		EXPECT_EQ(pictures.size(), 1U) << "none is kept from the other scale";
+
+		const auto addTrousers = [&] { (void)pictures.picture(registry, "Trousers", "", 20.0F, 2.0F); };
+		addTrousers();
+		ASSERT_EQ(pictures.size(), 2U);
+		const assets::ViewConfig before = assets::GameViewConfig::Get().config();
+		assets::ViewConfig		 wider = before;
+		wider.outlineWidthMeters *= 2.0F;
+		assets::GameViewConfig::Get().run(wider);
+		addTrousers();
+		EXPECT_EQ(pictures.size(), 1U) << "none is kept from the other view config";
+		assets::GameViewConfig::Get().run(before);
+
+		(void)pictures.picture(registry, "Shirt", "", 20.0F, 2.0F);
+		addTrousers();
+		ASSERT_EQ(pictures.size(), 2U);
+		registry.overrideGeneratorParams("Shirt", {}); // moves the generation, as a reload does
+		addTrousers();
+		EXPECT_EQ(pictures.size(), 1U) << "none is kept from the assets before a reload";
 	}
 
 	// Packed into its crate or destroyed, a station or a storage container takes the dialog open on it the same frame,
