@@ -11,7 +11,7 @@ How agents see: wall occlusion, windows, discovery, witnessing, and player visib
 ## 1. Requirements
 
 1. **Belief's write path.** Memory is only ever written by observation ([Memory System](../design/game-systems/colonists/memory.md)); vision is where discovery, witnessing, and stale-memory reconciliation actually happen. Belief-filtered navigation is only as honest as this system.
-2. **Occlusion.** Walls block sight. Windows pass sight while blocking movement (the designed security tradeoff). Door openings pass sight in v1 (no open/close simulation yet, consistent with always-pathable doors).
+2. **Occlusion.** Walls block sight. Windows pass sight while blocking movement (the designed security tradeoff). An open door passes sight and a closed one blocks it. As built, doors have no open or closed state and every built door passes sight; the change is planned in [Doors](./doors.md) (not built).
 3. **Player visibility is a design goal.** "Areas not visible to the character are hidden" ([Game Overview](../design/game-overview.md)). The same data that feeds simulation must be drawable as the player's visible, seen, and unseen areas ([Player Visibility](./player-visibility.md)) and the per-colonist memory debug overlay.
 4. **Scale.** Dozens of observers, hundreds of candidate entities in radius, already throttled to every 5 frames. The outdoor case (no occluders anywhere near) is the overwhelmingly common one and must stay as cheap as today's radius query.
 5. **Vector-native.** Occluders are exact segments from the construction graph; no raster visibility grid.
@@ -65,12 +65,14 @@ One assumption to not bake in: sight symmetry. With circles-and-walls, A-sees-B 
 
 | Opening state | Sight | Movement |
 |---------------|-------|----------|
-| Doorway / door (v1, no open/close sim) | passes | passes |
+| Any built door, as built today | passes | passes |
+| Open door (planned) | passes | passes |
+| Closed door (planned) | blocked | passes, since it opens for the walker |
+| Door locked closed (planned) | blocked | blocked |
 | Window | passes | blocked |
 | Wall segment | blocked | blocked |
-| Closed solid door (future) | blocked | blocked per permissions |
 
-Transparency is a flag on the opening's construction definition, carried into the GeometryIndex; future door states just flip it at runtime.
+Transparency is a flag on the opening's construction definition (`transparentToSight`), and the wall's sight outline is cut at every built opening that has it. [Doors](./doors.md) (not built) keeps the cut at every door and makes a closed door's leaf a body of its own, so that opening one works out no outline again; the flag then says whether sight passes when the opening is closed.
 
 ## 4. Consumers and Contracts
 
@@ -114,6 +116,7 @@ Two separately planned pieces, deliberately:
 - [Building & Construction Architecture](./building-construction-architecture.md) — the structure publication (IDs, transparency) the GeometryIndex ingests
 - [Technology Discovery](../design/game-systems/colonists/technology-discovery.md) — proximity-triggered discovery riding this system
 - [Game Overview](../design/game-overview.md): player visibility as a design goal
+- [Doors](./doors.md): open, closed, and locked doors, and what sight reads of them (not built)
 - [Player Visibility](./player-visibility.md): the seen record, the cover, and what the player can click
 
 ## Historical Addendum
