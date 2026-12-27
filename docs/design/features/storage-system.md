@@ -44,7 +44,7 @@ A bench's own container set to Low and fed from a higher store is therefore refi
 
 ## Priority Levels
 
-Five priority levels for each item type:
+Four priority levels for each item type:
 
 | Level | Name | Behavior |
 |-------|------|----------|
@@ -52,7 +52,8 @@ Five priority levels for each item type:
 | 2 | High | Fill before normal |
 | 3 | Medium | Default |
 | 4 | Low | Fill last |
-| - | Not Allowed | Cannot store this item |
+
+What a container may not hold isn't a level: it is an item left unticked in the [container's dialog](../ui/screens/storage-container.md#configuration).
 
 ## Priority-Based Movement
 
@@ -81,7 +82,7 @@ Goods leave Crate A only down to its own minimum for wood. Containers of equal p
 
 **Crafting and building take from storage:** a colonist provisioning a craft or a construction site fetches its materials from any container the colony knows, whatever the container's priority and whatever its minimum, down to nothing. The colonist picks between stored goods, loose ones, and a fresh cut as a person would, by how long the whole trip takes him: a bush beside him goes before a Stick across the map, and a full box a short walk off goes before four slow cuts. Goods already harvested win a close call ([What a source costs](../../technical/queries-and-chains.md#what-a-source-costs)).
 
-## Allowed vs Not Allowed
+## Ticked and unticked items
 
 Containers only show items they CAN hold in their configuration UI.
 
@@ -91,7 +92,7 @@ Containers only show items they CAN hold in their configuration UI.
 
 Player cannot add "Wood" to a Textile Bin - it's not in the list.
 
-**Not Allowed** means: remove from the allowed list. The item will not be stored here even if space exists.
+An unticked item isn't stored here even if space exists.
 
 ## Hauling Task Generation
 

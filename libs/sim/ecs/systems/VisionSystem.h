@@ -74,7 +74,7 @@ struct Memory;
 /// or soft, shortens his range as forest depth (sight-softening.md 4).
 ///
 /// Doors are read from the world's DoorSystem at each pass; without one all are shut. One that opens or shuts asks a new
-/// look only of those whose last look met it, and when those are many they are spread over the frames of the pass
+/// look only of those whose last look met it, and when those are many they are spread over the frames that follow
 /// (docs/technical/doors.md section 4).
 ///
 /// A look is worked out in whole millimetres of the frame at its eye, with the eye at zero.
@@ -86,8 +86,8 @@ class VisionSystem : public ISystem {
 	static constexpr std::int64_t kSightRebuildStepMm = 500;
 	/// A colonist's walk until the next pass is taken up to whole steps of this in `lead`.
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
-	/// The most looks that only a door asks for in one frame, unless more have to be to be done by the next pass.
-	static constexpr std::size_t kDoorLooksPerFrame = 16;
+	/// The most looks that only a door asks for in one frame.
+	static constexpr std::size_t kDoorLooksPerFrame = 2;
 
 	VisionSystem();
 	VisionSystem(const VisionSystem&) = delete;
@@ -134,8 +134,9 @@ class VisionSystem : public ISystem {
 	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
 
 	/// The game time (TimeSystem::simulationSeconds) the last pass began at, once every look of it is over, those spread over
-	/// the frames after it too: each saw the doors as they stood then. A mover seen in a pass is stamped then or later, so a
-	/// sighting stamped no earlier is one an observer's sight holds now. None before the first pass.
+	/// the frames after it too: each saw the doors as they stood then or later. A mover seen in a pass is stamped then or
+	/// later, so a sighting stamped no earlier is one an observer's sight holds now, or held a few passes ago while a crowd
+	/// looks again at a door. None before the first pass.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
 
 	/// Set the placement executor for entity queries, read only in chunks whose things are placed
@@ -273,8 +274,9 @@ class VisionSystem : public ISystem {
 	void meetDoors(const geometry::Ring& hard, std::int64_t reachMm, VisibilityCache& entry) const;
 	/// How far the nearest door that has opened or shut since his shape met it was from its eye. None when none has.
 	[[nodiscard]] std::optional<std::int64_t> nearestMovedDoorMm(const VisibilityCache& entry) const;
-	/// This frame's share of the looks a door asked for.
-	void takeWaitingLooks(const PassTerms& terms);
+	/// This frame's share of the looks a door asked for. What is in sight is taken in on a pass, by everybody waiting, whether
+	/// his turn has come or not: going through all there is to see costs too much for the frames between.
+	void takeWaitingLooks(const PassTerms& terms, bool isPass);
 
 	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
 	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
@@ -330,19 +332,24 @@ class VisionSystem : public ISystem {
 	std::optional<std::pair<std::uint64_t, std::uint64_t>>	   doorsTaken;
 	std::unordered_map<construction::OpeningId, std::uint64_t> doorRevisions; // as of then
 
-	// The observers with nothing but a door to look again for, nearest to theirs first, until they have. All of them have
-	// before the next pass.
+	// The observers with nothing but a door to look again for, until they have: those of an earlier pass first, and of one
+	// pass the nearest to their door.
 	struct WaitingLook {
-		EntityID	 observer = kInvalidEntity;
-		std::int64_t doorMm = 0;
+		EntityID			  observer = kInvalidEntity;
+		std::int64_t		  doorMm = 0;
+		double				  askedAt = 0.0; // the game time of the pass that found it
+		std::optional<double> passBefore;	 // and of the one before that
 	};
 	std::vector<WaitingLook> waitingLooks;
-	double					 passAt = 0.0; // the game time of the last pass begun
+	// The first of those built since the last pass, until the next one takes in what they show.
+	std::optional<WaitingLook> oldestUntaken;
+	std::optional<double>	 passAt; // the game time of the last pass begun
 
 	// Reused across observers.
 	std::vector<const vision::globe::PlacedOccluder*> placedScratch;
 	std::vector<std::uint64_t>						  serialScratch;
 	std::vector<geometry::ForestBody>				  forestScratch;
+	std::vector<geometry::globe::SightBodies::Flat>	  opaqueScratch;
 
 	vision::SightTunables tunables;
 	// Bumped by every change of the tunables: a shape built before it is rebuilt.

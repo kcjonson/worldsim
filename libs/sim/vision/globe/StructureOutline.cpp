@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -22,9 +23,10 @@ namespace vision::globe {
 		// eye sees are each rounded, by up to 0.71 mm toward the wall.
 		constexpr std::int64_t kOutsideMillimeters = 3;
 
-		// How far a leaf runs into the wall at each end, past what any rounding can part them by. Openings are kept far further
-		// from each other and from a wall's ends (openingMarginMeters).
+		// How far a leaf runs into the wall at each end before it is fitted to the wall's own corners, and within what of one a
+		// corner of it is. Openings are kept far further from each other and from a wall's ends (openingMarginMeters).
 		constexpr std::int64_t kIntoJambMillimeters = 5;
+		constexpr std::int64_t kFitMillimeters = kIntoJambMillimeters + 3;
 
 		// The gap's stretch along a wall, `out` to the left of its middle, or to the right of it below zero.
 		StructureOutline::Opening::Face stretchOf(const geometry::WallSegment& wall, const geometry::WallGap& gap, std::int64_t out) {
@@ -49,6 +51,24 @@ namespace vision::globe {
 			const StructureOutline::Opening::Face left = stretchOf(wall, fitted, wall.halfThicknessMm);
 			const StructureOutline::Opening::Face right = stretchOf(wall, fitted, -wall.halfThicknessMm);
 			return {right.start, right.end, left.end, left.start};
+		}
+
+		// Moves each corner of a leaf to its wall's corner there, so that nothing slips between them however an eye's frame rounds
+		// them, and the ends the two share are inside the solid.
+		void fitLeaf(geometry::Ring& leaf, construction::SegmentId wall, const std::vector<std::vector<StructureOutline::Edge>>& graphs) {
+			for (Vec2i64& corner : leaf) {
+				geometry::Int128 nearest = geometry::Int128::product(kFitMillimeters, kFitMillimeters);
+				Vec2i64			 fitted = corner;
+				for (const StructureOutline::Edge& edge : graphs | std::views::join) {
+					const Vec2i64		   off = edge.from - corner;
+					const geometry::Int128 squared = geometry::dot(off, off);
+					if (edge.wall == wall && squared < nearest) {
+						nearest = squared;
+						fitted = edge.from;
+					}
+				}
+				corner = fitted;
+			}
 		}
 
 		void addSolids(WallGraphOutline& graph, std::vector<geometry::Ring> more) {
@@ -169,6 +189,9 @@ namespace vision::globe {
 			if (!graphs.back()->edges.empty()) {
 				outline.graphs.push_back(graphs.back()->edges);
 			}
+		}
+		for (StructureOutline::Opening& opening : outline.openings) {
+			fitLeaf(opening.leaf, opening.wall, outline.graphs);
 		}
 		for (std::size_t first = 0; first < graphs.size(); ++first) {
 			for (std::size_t second = first + 1; second < graphs.size(); ++second) {

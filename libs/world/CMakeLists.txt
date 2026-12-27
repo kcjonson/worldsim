@@ -1,3 +1,21 @@
+# Tests spend most of their time making ground, so Debug optimizes this library and keeps its asserts, debug info, and
+# debug runtime.
+option(WORLDSIM_OPTIMIZE_WORLD "Optimize the world library in Debug builds; OFF to step through it" ON)
+
+# On MSVC, /RTC1 can't be combined with /O2 (D8016) and /Od under it warns (D9025). CMAKE_CXX_FLAGS_DEBUG holds for every
+# target of this directory, so these come out of it here and each target takes back what it wants.
+if(MSVC)
+    string(REGEX REPLACE "/(Od|Ob0|RTC1)" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+    set(worldDebugChecks "$<$<CONFIG:Debug>:/Od;/Ob0;/RTC1>")
+    set(worldDebugOptimize "$<$<CONFIG:Debug>:/O2>")
+else()
+    set(worldDebugChecks "")
+    set(worldDebugOptimize "$<$<CONFIG:Debug>:-O2>")
+endif()
+if(NOT WORLDSIM_OPTIMIZE_WORLD)
+    set(worldDebugOptimize "${worldDebugChecks}")
+endif()
+
 add_library(world
     world/Surface.cpp
     world/chunk/ChunkJobs.cpp
@@ -49,6 +67,7 @@ target_include_directories(world
 )
 
 target_compile_features(world PUBLIC cxx_std_20)
+target_compile_options(world PRIVATE "${worldDebugOptimize}")
 
 # The game world: places, chunks, the ground and the world camera. No renderer, no ui.
 target_link_libraries(world
@@ -79,7 +98,7 @@ if(BUILD_TESTING)
                 GTest::gtest_main
         )
         if(MSVC)
-            target_compile_options(world-tests PRIVATE /Od)
+            target_compile_options(world-tests PRIVATE /Od "$<$<CONFIG:Debug>:/Ob0;/RTC1>")
         else()
             target_compile_options(world-tests PRIVATE -O0 -g)
         endif()
@@ -108,7 +127,9 @@ if(BUILD_TESTING)
         )
         # MSVC: per-config defaults (/O2 in Release); forcing /O2 collides with
         # Debug's /RTC1 (D8016).
-        if(NOT MSVC)
+        if(MSVC)
+            target_compile_options(world-benchmarks PRIVATE "${worldDebugChecks}")
+        else()
             target_compile_options(world-benchmarks PRIVATE -O3)
         endif()
         worldsim_add_test(world-benchmarks world-benchmarks)

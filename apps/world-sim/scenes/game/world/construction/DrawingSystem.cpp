@@ -618,7 +618,7 @@ namespace world_sim {
 		const SnapMemoKey key = snapMemoKey({world.x, world.y}, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
 			const assets::SnappingConfig snapping = snappingAtZoom();
-			const ec::SnapEngine		 snap(snapping, constructionWorld_, frame_);
+			const ec::SnapEngine		 snap(snapping, snapShapes());
 			snapMemoResult_ = snap.snap(
 				points_,
 				key.cursorWorld,
@@ -892,7 +892,7 @@ namespace world_sim {
 			const std::optional<geometry::Vec2i64> firstCorner =
 				points_.empty() ? std::nullopt : std::optional(ec::nearestMillimeter(points_.front()));
 			const construction::RectangleCornerSnap corner =
-				construction::snapRectangleCorner(constructionWorld_, frame_, snappingAtZoom(), key.aids, world, firstCorner, freeform);
+				construction::snapRectangleCorner(snapShapes(), snappingAtZoom(), key.aids, world, firstCorner, freeform);
 			snapMemoResult_ = construction::SnapResult{
 				.point = corner.point,
 				.construction = construction::SnapConstruction{.from = corner.placed, .offsetMillimeters = {}},
@@ -933,6 +933,14 @@ namespace world_sim {
 
 	float DrawingSystem::effectiveOriginCloseRadiusMeters() const {
 		return snappingAtZoom().originCloseRadiusMeters;
+	}
+
+	const ec::SnapShapes& DrawingSystem::snapShapes() const {
+		if (!snapShapes_ || snapShapesVersion_ != constructionWorld_.version() || snapShapes_->frame != frame_) {
+			snapShapes_ = ec::foundationSnapShapes(constructionWorld_, frame_);
+			snapShapesVersion_ = constructionWorld_.version();
+		}
+		return *snapShapes_;
 	}
 
 	DrawingSystem::SnapMemoKey
@@ -2215,9 +2223,10 @@ namespace world_sim {
 	) const {
 		const auto&					 registry = ConstructionRegistry::Get();
 		const assets::SnappingConfig snapping = snappingAtZoom();
-		const ec::SnapEngine		 snap(snapping, constructionWorld_, frame_);
+		const ec::SnapEngine		 snap(snapping, snapShapes());
 		WallPointCheck				 check;
 		check.snap = snap.snapWall(
+			constructionWorld_,
 			chain,
 			pointer,
 			ec::SnapInput{
@@ -3319,8 +3328,7 @@ namespace world_sim {
 		}
 
 		const assets::SnappingConfig snapping = snappingAtZoom();
-		ec::SnapEngine				 snap(snapping, constructionWorld_, frame_);
-		openingSnap_ = snap.snapOpening(world, type->widthMeters);
+		openingSnap_ = ec::snapOpening(constructionWorld_, frame_, snapping, world, type->widthMeters);
 		cursor_ = openingSnap_.point;
 		openingUnexplored_ = openingSnap_.valid && !openingSeen(type->widthMeters);
 		openingHostDemolishing_ = openingSnap_.valid && wallIsDemolishing(openingSnap_.segment);
