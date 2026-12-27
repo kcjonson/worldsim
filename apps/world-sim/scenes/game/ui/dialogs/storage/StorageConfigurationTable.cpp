@@ -137,12 +137,6 @@ namespace world_sim {
 				unedited = getText();
 			}
 
-			// TextInput selects its text by key alone.
-			void selectAll() {
-				sitka::KeyEvent press{.key = sitka::Key::A, .mods = sitka::ModControl};
-				sitka::TextInput::handleKey(press);
-			}
-
 			void dropPastedText(const std::string& before) {
 				std::string digits = getText();
 				if (std::erase_if(digits, [](char character) { return !isDigit(static_cast<unsigned char>(character)); }) == 0) {
