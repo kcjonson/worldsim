@@ -115,9 +115,8 @@ namespace worldview {
 			return {screen.data() + first, points.size()};
 		}
 
-		// Per segment of a shape, its built doors and windows that sight passes through, a door while it is open, up to where the
-		// wall view draws them.
-		std::vector<std::vector<WallOpening>> openingsSeenThrough(
+		// Per segment of a shape, its built windows, and its built doors open or shut, up to where the wall view draws them.
+		std::vector<std::vector<WallOpening>> openingsSightCanPass(
 			const construction::ConstructionWorld& construction, const construction::WallGraphShape& shape, WallLook look, double heightMm
 		) {
 			std::vector<std::vector<WallOpening>> openings(shape.segments.size());
@@ -615,7 +614,7 @@ namespace worldview {
 				StandingStructure& standing = seenWalls.structures.emplace_back(StandingStructure{.id = structure.id, .frame = structure.frame, .runs = {}});
 				for (const construction::WallGraphShape& shape :
 					 construction::wallGraphShapes(*construction, structure, static_cast<double>(viewConfig.walls.taperFraction))) {
-					standing.runs.push_back(standingRun(shape, openingsSeenThrough(*construction, shape, wallLook, heightMm)));
+					standing.runs.push_back(standingRun(shape, openingsSightCanPass(*construction, shape, wallLook, heightMm)));
 					++frameCounts.wallRuns;
 				}
 			}

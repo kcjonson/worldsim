@@ -1636,6 +1636,17 @@ TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
 	const PlanWall otherWay{.from = {5000, 100}, .to = {0, 100}, .openings = openings};
 	EXPECT_EQ(standingWalls({wall}).doors(), std::vector{kDoor});
 	EXPECT_TRUE(standingWalls({wall}, 0, {inside}).doors().empty()) << "of a wall nobody sees";
+
+	// Another wall well behind him, whose door is the older.
+	constexpr construction::OpeningId kOlderDoor = 3;
+	const PlanWall					  behind{
+		.from = {0, -6000}, .to = {5000, -6000}, .openings = {{.from = {2400.0, -6000.0}, .to = {3300.0, -6000.0}, .head = 0.8, .door = kOlderDoor}}
+	};
+	const std::vector<construction::OpeningId> bothDoors = standingWalls({wall, behind}).doors();
+	EXPECT_EQ(bothDoors, (std::vector{kOlderDoor, kDoor})) << "ascending, whichever wall comes first";
+	pieces = drawnWalls({wall, behind}, {inside}, 2, bothDoors);
+	EXPECT_EQ(onFace(2850.0, 0.3), 0.0) << "open, with both of them open";
+
 	for (const PlanWall& drawn : {wall, otherWay}) {
 		SCOPED_TRACE(drawn.from.x);
 		pieces = drawnWalls({drawn}, {inside}, 1, {kDoor});
