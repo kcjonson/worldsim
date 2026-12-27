@@ -38,22 +38,22 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 
 ## Steps
 
-1. Pick Build, then Foundation, and move to (40, 10) (the menu pick leaves the pointer over the river): `tool` is `foundationRectangle`, `status.hint` is "Click or drag from a corner".
+1. Pick Build, then Foundation, and move to (40, 10) (the menu pick leaves the pointer over the river): `tool` is `rectangle`, `status.hint` is "Click or drag from a corner".
 2. Click (40, 10), then press Backspace: `rectangle.firstCorner` is null and `points` is empty.
 3. Click (40, 10), then right-click open ground, say (44, 12): the same.
 4. Click (40, 10), then click (44, 10), level with it: no rectangle, the first corner waits, no toast, nothing red (`rectangle.corners` empty, `rectangle.firstCorner` still (40, 10)).
 5. Click (40, 13), level with the corner the other way: the same.
-6. Press Esc: `rectangle.firstCorner` is null and `tool` is still `foundationRectangle`.
-7. Pick Freeform in the strip's picker: `tool` is `foundationFreeform`, `status.hint` is "Ready".
+6. Press Esc: `rectangle.firstCorner` is null and `tool` is still `rectangle`.
+7. Pick Freeform in the strip's picker: `tool` is `freeform`, `status.hint` is "Ready".
 8. Click (40, 10), then move to (45.37, 10.31): `lengthIncrementMeters` is 0.500 at the default zoom, `snap.lengthSnap` is `Rounded` and `snap.segmentLengthMeters` is 5.500. Zoom in to 6 (`control?action=camera&x=40&y=10&zoom=6`) and move there again: `lengthIncrementMeters` is 0.100 and `snap.segmentLengthMeters` 5.400; zoom back to 3.
 9. Click there, then press Backspace: `points` has two points, then one.
-10. Click (46, 12) and (44, 15): `status.pointCount` is 3, and the points, the edges, and the faint fill are light blue, not green. Press Esc: `status.pointCount` is 0 with `tool` still `foundationFreeform`. Press Esc again: `tool` is `none`.
+10. Click (46, 12) and (44, 15): `status.pointCount` is 3, and the points, the edges, and the faint fill are light blue, not green. Press Esc: `status.pointCount` is 0 with `tool` still `freeform`. Press Esc again: `tool` is `none`.
 11. Pick Build, then Foundation (Freeform opens again). Click (40, 10), (46, 10) and (43, 14), then move to (40.2, 10.2): `snap.closesShape` is true and `status.hint` is "Click origin to close". Click: `?what=construction` lists only that one foundation, with `"area":12`.
 12. Pick Build, then Wall: the strip shows the material and thickness cards and no Rectangle or Freeform cards.
 13. Pick Build, then Door, and move the pointer to (45, 12): the strip reads "Opening: Door" with no Rectangle or Freeform cards, the key guide lists two rows, "Click a wall" and "Esc / Right-click", and `status.hint` is "no wall in range", with nothing beside the pointer. Pick Window: the same with "Opening: Window".
 14. Move the pointer out of the window (`ev=move,-5,-5`, raw window pixels, not a world point): `followingPointer` is false and `status.hint` is "Hover a wall". Move back over the ground: "no wall in range". Press Esc: `tool` is `none`.
 15. Click the foundation at (43, 11), and again if a tree on the spot takes the first click: its panel shows Modify and Cancel.
-    - Pick Modify: `tool` is `foundationModify`, `modify.target` is the foundation's id and `modify.subtract` false.
+    - Pick Modify: `tool` is `modify`, `modify.target` is the foundation's id and `modify.subtract` false.
     - `status.hint` is "Start on the foundation's edge" and the foundation's outline is highlighted.
     - The strip reads "Modify foundation (wood)" with the Add and Subtract cards, Add picked, and no Rectangle, Freeform, or material cards.
     - The key guide lists six rows: "Click the edge, points outside, the edge again: Add", "Ctrl: Hold to subtract (points inside)", "Backspace: Undo a point", "Esc / Right-click: Cancel the edit", "Esc again: Stop modifying" and "Alt: Hold to turn snapping off".
@@ -62,7 +62,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 18. Press `?` (inject `char,63`): `keyGuide.collapsed` is true and the guide is a "Keys ?" chip. Press Esc once: `tool` is `none`.
 19. Open the top bar's Menu, then pick Settings: the Settings screen replaces the game view, with the Drawing Settings section on it, and the game clock stays stopped.
 20. Switch Align to existing buildings on and Round lengths off: the two switches read on and off.
-21. Pick Back, then the pause menu's Main Menu, then Quick Start: a new game shows without step 11's foundation, and `settings.roundLengths` is false and `settings.foundationTool` is `Freeform`.
+21. Pick Back, then the pause menu's Main Menu, then Quick Start: a new game shows without step 11's foundation, and `settings.roundLengths` is false and `settings.foundationMode` is `Freeform`.
 22. Centre the camera again, then make a triangle with a slanting edge as a built foundation (`curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=30,6;36,6;33,10&material=Wood&built=1"`, quoted so the shell leaves the `;` alone): `?what=construction` lists it `Built`.
 23. Pick Build, then Foundation (Freeform opens, the tool picked in step 7), then Rectangle in the strip's picker, and move to (46.37, 8.21): `snap.kind` is `None` and `snap.point` is (46.37, 8.21), where the pointer is. Click, then move to (50.81, 12.43): `snap.kind` is `None` (Round lengths is off) and `rectangle.sizeLabel` reads about 4.44 m x 4.22 m (the click lands on a pixel, 0.04 m at this zoom, so the digits after the first decimal can differ; the label prints to the millimetre). Press Esc.
 24. Pick Freeform and click (40, 12), then move to (46.37, 12.31): `snap.lengthSnap` is `None` and `snap.segmentLengthMeters` is not a multiple of 0.1.
@@ -88,9 +88,9 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 44. Pick Build, then Wall and move the pointer twice to the door's centre (DOOR_X, 10): `status.message` reads "an opening is in the way". Click: `status.pointCount` stays 0 and the same toast shows. Press Esc until `tool` is `none`.
 45. Open the top bar's Menu, then Settings: under "// DRAWING SETTINGS" three buttons sit in a row, Basic, Freeform and Freeform with helpers, with a line under them. Pick Freeform with helpers: the eight helper switches (Angle steps to Angle readout) and Round lengths read on, Show key guide is as it was, and no button stays highlighted.
 46. Pick Freeform: the eight helper switches read off, Round lengths on, and Show key guide as before.
-47. Pick Basic: the switches read as after step 46. Pick Freeform again, Back, then Resume: `settings.foundationTool` is `Freeform`, the eight helpers false and `settings.roundLengths` true. Pick Build, then Foundation: `tool` is `foundationFreeform`.
-48. With that tool on and nothing placed, open the Menu, then Settings, pick Basic, then Back: `tool` is `foundationRectangle` and `settings.foundationTool` is `Rectangle`. Pick Resume, press Esc, then pick Build, Foundation: `tool` is `foundationRectangle`. Pick Freeform in the strip's picker: `settings.foundationTool` is `Freeform`.
-49. Click (40, 10) and (46, 10): `status.pointCount` is 2. Open the Menu, then Settings, pick Basic, Back, then Resume: `tool` is still `foundationFreeform` with `status.pointCount` 2, and `settings.foundationTool` is `Rectangle`. Press Esc: `status.pointCount` is 0 and `tool` is `foundationRectangle`, the preset's, now that the shape has ended. Press Esc again, then pick Build, Foundation: `tool` is `foundationRectangle`. Press Esc until `tool` is `none`.
+47. Pick Basic: the switches read as after step 46. Pick Freeform again, Back, then Resume: `settings.foundationMode` is `Freeform`, the eight helpers false and `settings.roundLengths` true. Pick Build, then Foundation: `tool` is `freeform`.
+48. With that tool on and nothing placed, open the Menu, then Settings, pick Basic, then Back: `tool` is `rectangle` and `settings.foundationMode` is `Rectangle`. Pick Resume, press Esc, then pick Build, Foundation: `tool` is `rectangle`. Pick Freeform in the strip's picker: `settings.foundationMode` is `Freeform`.
+49. Click (40, 10) and (46, 10): `status.pointCount` is 2. Open the Menu, then Settings, pick Basic, Back, then Resume: `tool` is still `freeform` with `status.pointCount` 2, and `settings.foundationMode` is `Rectangle`. Press Esc: `status.pointCount` is 0 and `tool` is `rectangle`, the preset's, now that the shape has ended. Press Esc again, then pick Build, Foundation: `tool` is `rectangle`. Press Esc until `tool` is `none`.
 50. Open the Menu, then Settings, pick Freeform with helpers, Back, then Resume. Pick Build, Foundation (Freeform opens, the preset's tool), click (40, 10) and (46, 10), then move to (49.1, 6.9): `snap.kind` is `Angle`, with an `AngleStep` guide from (46, 10), and `snap.segmentLengthMeters` is 4.500 (the 0.5 m step at the default zoom). Press Esc until `tool` is `none`.
 51. Pick Build, then Wall, collapse the key guide (`?`, `char,63`), which covers these points, and click (26, 15.5), (34, 15.5) and (34, 17) on step 36's foundation, south of step 43's walls and clear of the guide through its end at x = MID, then move the pointer to (28, 17) and right-click there: `tool` is `none`, and `?what=construction` lists two new wall blueprints, (26, 15.5) to (34, 15.5) and (34, 15.5) to (34, 17), and none to (28, 17).
 52. Pick Build, then Wall, click (26, 17), move to (30, 17) and right-click: `tool` is `none` and no wall is added.
@@ -100,13 +100,13 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 56. Click (36.37, 22.21), then move to (38.2, 18.25): `snap.kind` is `Vertex` and `snap.point` is (38, 18). Move to (38.15, 14.43): `snap.kind` is `Edge` and `snap.point` is (38, 14.43), on the edge and not rounded from the first corner. Press Esc twice: `tool` is `none`.
 57. Make a foundation blueprint (`/api/dev/foundation?pts=60,5;68,5;68,11;60,11&material=Wood`): `?what=construction` lists it with `"area":48`. Note its id, BLUE_ID.
 58. Click it at (64, 8), and again if a tree takes the first click: its panel shows.
-59. Pick Modify: `tool` is `foundationModify` with `modify.target` BLUE_ID, and `/api/ui/lint` reads `"count":0`.
+59. Pick Modify: `tool` is `modify` with `modify.target` BLUE_ID, and `/api/ui/lint` reads `"count":0`.
 60. Move to (64, 3), off the foundation: `verdict.valid` is false, and "start on the foundation's edge" shows beside the pointer and in the strip (`status.hint`).
 61. Click there: `status.pointCount` stays 0 and a toast reads "Can't modify foundation: start on the foundation's edge".
 62. Click (68, 6), on the east edge: `status.pointCount` is 1 and `status.hint` reads "Ctrl to subtract".
 63. Click (71, 6), then (71, 10): `status.pointCount` is 3.
 64. Move to (68, 10): `snap.closesShape` is true, `verdict.valid` true, `status.areaSquareMeters` 60.000 and `status.areaDeltaSquareMeters` 12.000, and the piece shows faintly filled and outlined in blueprint blue.
-65. Click: a toast reads "Foundation reshaped: area added", BLUE_ID reads `"area":60`, `tool` is still `foundationModify` and `status.pointCount` 0.
+65. Click: a toast reads "Foundation reshaped: area added", BLUE_ID reads `"area":60`, `tool` is still `modify` and `status.pointCount` 0.
 66. Pick the strip's Subtract card (`config_strip_modify_Subtract`): `modify.subtract` and `status.subtractToggle` read true.
 67. Click (60, 7), on the west edge, then (62, 7).
 68. Move to (62, 5), on the north edge: the chain, its points, and the piece show in the subtract colour, `status.areaSquareMeters` is 56.000 and `status.areaDeltaSquareMeters` -4.000.
@@ -341,7 +341,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 295. Move to (-16.1, -26.709): `verdict.valid` is true. Click: a toast reads "Wall placed" with "4 segments (Wood)".
 296. Press Esc until `tool` is `none`: `?what=construction` lists four new walls, each `Blueprint`, on the foundation, one along each of its edges, the last ending where the first starts.
 297. Open the Menu, then Settings, pick Freeform with helpers, then Back and Resume.
-298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationTool` is `Rectangle`. Press Esc until `tool` is `none`.
+298. Pick Build, then Foundation, then Rectangle in the strip's picker: `settings.foundationMode` is `Rectangle`. Press Esc until `tool` is `none`.
 299. In a fresh game, open the Menu, then Settings, pick Basic, then Back and Resume. Make a foundation and a corner of two walls on it: `/api/dev/foundation?pts=38,3;44,3;44,9;38,9&material=Wood&built=1`, note its id, CORNER_ID, then `/api/dev/walls?pts=39,6;42,6;42,8&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Wall at zoom 12, click (41.75, 6), 0.25 m from the corner, and move to (42.811, 4.939), 45 degrees off the wall on the side away from the other: `verdict.valid` is false with the reason "too close to another join". Press Esc once.
 300. Click (41.25, 6), 0.75 m from the corner, and move to (42.311, 4.939): `verdict.valid` is true. Press Esc until `tool` is `none`.
 301. Put step 299's wall in with the dev verb, which doesn't check it: `/api/dev/walls?pts=41.75,6;42.811,4.939&material=Wood&thickness=Standard&host=<CORNER_ID>&built=1&close=0`. Pick Build, then Door, and move to (40.5, 6): `verdict.valid` is true. All the walls stand solid, none a bare line. Press Esc until `tool` is `none`.
@@ -375,7 +375,7 @@ GET /api/state?what=drawing
   -> tool == "none"
   -> every helper false (step 299's Basic), settings.roundLengths == true
   -> settings.showKeyGuide == true
-  -> settings.foundationTool == "Rectangle" (step 299's Basic)
+  -> settings.foundationMode == "Rectangle" (step 299's Basic)
 ```
 
 ---

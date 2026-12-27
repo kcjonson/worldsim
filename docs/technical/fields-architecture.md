@@ -88,34 +88,43 @@ The other way round, nothing new is installed on a field: `PlacementSystem::refu
 
 ```cpp
 class AreaTarget {
+    virtual AreaUse            use() const = 0;                   // whose drawing mode setting this is
     // what is on the ground already
-    virtual world::Frame               frameAt(world::WorldPoint first) const = 0;
-    virtual const SnapShapes&          snapShapes() const = 0;
-    virtual std::uint64_t              version() const = 0;       // part of the snap memo's key
+    virtual world::Frame       frameAt(const world::WorldPoint& first) const = 0;
+    virtual SnapShapes         snapShapes(const world::Frame&) const = 0;
+    virtual std::uint64_t      version() const = 0;               // part of the snap memo's key
     // what a shape must be
-    virtual geometry::Ring             fitted(const world::Frame&, geometry::Ring) const = 0;
-    virtual ShapeVerdict               judge(const world::Frame&, const geometry::Ring&) const = 0;
-    virtual ShapeVerdict               judgePoint(const world::Frame&, const geometry::Ring&, geometry::Vec2i64) const = 0;
+    virtual geometry::Ring     fitted(const world::Frame&, geometry::Ring) const = 0;
+    virtual RectangleShape     fittedRectangle(const world::Frame&, const RectangleShape&, bool turns) const = 0;
+    virtual std::int64_t       leastPointDistanceMm() const = 0;
+    virtual float              sideClearanceMeters() const = 0;
+    virtual ValidationResult   judgePoint(const world::Frame&, const geometry::Ring& placed, geometry::Vec2i64) const = 0;
+    virtual std::string        choiceRefusal() const = 0;
+    virtual std::string        shapeRefusal(const world::Frame&, const geometry::Ring&) const = 0;
+    virtual std::string        groundRefusal(const world::PointRing&) const = 0;
+    virtual AreaNotice         refusedNotice(const std::string& reason) const = 0;
     // what a click does
-    virtual CommitOutcome              commit(const world::Frame&, const geometry::Ring&) = 0;
+    virtual AreaCommit         commit(const world::Frame&, const geometry::Ring&) = 0;
     // its Modify; null for a use that has none yet
-    virtual AreaModify*                modify() = 0;
+    virtual AreaModify*        modify() = 0;
     // the strip
-    virtual void                       describe(const ShapeInProgress&, DrawingStatus&) const = 0;
+    virtual void               describe(DrawingStatus&) const = 0;
 };
 ```
 
-`AreaModify` holds what only Modify asks: the target's outline, the verdict on an attached chain, and its commit. `FoundationTarget` has one and `FieldTarget` gives null, so the shared code never offers it for a field.
+A finished shape is judged in three parts, asked in this order, because they are kept for different times. The choice (a foundation's material) costs nothing. The shape is the expensive one, and its answer is kept in the snap memo until the points or `version()` change. The ground reads player visibility and the navigation mesh, which no version covers, so it is asked on every move, and with places on the planet since both read those.
+
+`DrawingSystem` keeps the last `snapShapes()` and asks again when the target, its `version()`, or the frame changes, so `version()` moves with everything the shapes, the fits, `judgePoint`, and `shapeRefusal` read. `leastPointDistanceMm` and `sideClearanceMeters` are what closing on an edge and near the first point need of the use's own limits.
+
+`AreaModify` holds what only Modify asks: whether the target is still there, its outline, the verdicts on the change, on each point, and on the finished chain, the commit, and the strip's readouts. `FoundationTarget` is its own `AreaModify`, and `FieldTarget` gives null, so the shared code never offers it for a field. It speaks of a chain's result as `construction::FoundationModifyResult`, since foundations are its only user.
 
 `FoundationTarget` and `FieldTarget` are the two. The interface is as wide as these two need and no wider; dumping zones and paths should fit it, but nothing is added for them now.
 
-`ToolKind` becomes `Rectangle, Freeform, Modify, Wall, Opening`, and an `AreaUse { Foundation, Field }` beside it says which target is on. Walls and openings aren't areas and keep their code as it is, still reading the `ConstructionWorld`.
+`ToolKind` becomes `Rectangle, Freeform, Modify, Wall, Opening`, and `AreaTarget::use()`, an `AreaUse { Foundation, Field }`, says what the target on is for. A tool is started on a target (`pickAreaTool(target, mode)`), which the memo's key holds. Walls and openings aren't areas and keep their code as it is, still reading the `ConstructionWorld`.
 
-**What moves out of `DrawingSystem`** into `FoundationTarget`: the material and its refusal, `closingShape`'s fitting onto neighbours, `commitShape`'s commit and blueprint entity, `placementRefusal`'s area half, `modifyRefusal`, `applyValidatedModify`, `commitModify`, what a cut takes with it, and the foundation half of `status()`. The words in toasts and reasons come from the target ("Overlaps Field 2"), so the shared code names neither use.
+**What moved out of `DrawingSystem`** into `FoundationTarget`: the material and its refusal, the fitting onto neighbours, the commit and the blueprint entity, the ground check of an area, everything Modify asks and does, what a cut takes with it, and the foundation half of `status()`. The words in toasts and reasons come from the target ("Overlaps Field 2"), but for the titles over a point or a shape refused, which name no use. What a foundation's size needs in materials and work, and where its entity stands, is in `FoundationSizing`, which removals and merges read too.
 
 **What stays with construction in `DrawingSystem`**: the wall and opening tools, removal orders, demolition, merging, and drawing committed construction.
-
-The foundation path is moved, never copied. The same change deletes `FoundationRectangle`, `FoundationModify`, `pickFoundationTool`, and `followFoundationToolSetting`.
 
 ### Snapping
 
@@ -186,8 +195,8 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 ### Menu, strip, panel, and picking
 
 - **Zones menu.** The Growing placeholder becomes Field, enabled. Stockpile and Dumping stay disabled.
-- **Mode.** `DrawingSettings::foundationTool` becomes one mode for each use (`assets::DrawingMode`), Rectangle by default. A preset sets both.
-- **Strip.** The shared mode picker, area, and message, then the row direction and `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only.
+- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode`, and one for a field beside it. A preset sets both.
+- **Strip.** The shared mode picker, area, and message, then the row direction and `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only, so the strip needs the use, which `DrawingStatus` doesn't carry yet.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
 - **Panel.** Name (editable), area, State, Row direction, and Remove field, which asks for a second click. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
@@ -385,8 +394,8 @@ Each item merges alone and leaves the game working. The first four stay out of `
 
 **Pure refactor.** `AreaTarget` and `FoundationTarget`; `ToolKind` loses the foundation's names; the drawing mode is kept for each use.
 
-- **Files:** in `world/construction/`, new `AreaTarget.h` (with `AreaModify`) and `FoundationTarget.h/.cpp`; `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `KeyGuideVisibility`, and their tests. `world/WorldPointer`, `GameScene.cpp`, `ui/GameUI`, `ui/views/ConstructionConfigStrip`, `ui/views/DrawingKeyGuide`, `dev/DrawingStateJson`, `dev/DevCommandHandler`, `scenes/SceneLayout.test.cpp`, `scenes/settings/SettingsScene.cpp`, `UserSettings`. `libs/assets/assets/ConstructionRegistry`, `assets/config/construction/snapping.xml`, `libs/sim/construction/SnapLengths.test.cpp`. `apps/world-sim/CMakeLists.txt`. Docs that name the old tools and setting: `docs/technical/building-construction-architecture.md`, `docs/testing/README.md`, and scenarios 03 and 20.
-- **Tests:** the existing drawing tests, unchanged in intent. Scenarios 03, 20, and 30.
+- **Files:** in `world/construction/`, new `AreaTarget.h/.cpp` (with `AreaModify`), `FoundationTarget.h/.cpp`, and `FoundationSizing.h/.cpp`; `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `KeyGuideVisibility`, and their tests. `world/WorldPointer`, `GameScene.cpp`, `ui/GameUI`, `ui/views/ConstructionConfigStrip`, `ui/views/DrawingKeyGuide`, `dev/DrawingStateJson`, `dev/DevCommandHandler`, `dev/TestBase.cpp`, `world/recording/OrderReplay.cpp`, `headless/MadeUpWork.cpp`, `scenes/SceneLayout.test.cpp`, `scenes/settings/SettingsScene.cpp`, `UserSettings`. `libs/assets/assets/ConstructionRegistry`, `assets/config/construction/snapping.xml`, `libs/sim/construction/SnapLengths.test.cpp`. `apps/world-sim/CMakeLists.txt`. Docs that name the old tools and setting: `docs/technical/building-construction-architecture.md`, `docs/testing/README.md`, and scenarios 03 and 20.
+- **Tests:** the existing drawing tests, unchanged in intent, and `AreaTarget.test.cpp`, the shared gestures over a target that is no foundation. Scenarios 03, 20, and 30.
 - **Benchmark:** none; it runs only while drawing.
 - **Depends on:** 1.
 

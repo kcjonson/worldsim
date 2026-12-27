@@ -623,7 +623,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 `what=drawing` answers what the drawing tools hold, so a check reads it instead of the screen. It is built when asked for and costs nothing between requests. The game scene answers it; any other scene answers 404. Every number is printed to three decimals, lengths and areas are in meters and square meters, points are `{x, y}` in meters east and south of the landing's origin, and the enum names are the engine's own. Under the dev server's `control?action=pause` the view still answers, but injected input waits, so it shows the state before the pause.
 
 - `lengthIncrementMeters`: what Round lengths rounds to at the camera's zoom, from the rounding bands: 0.1 m from 48 px per metre (zoom 6 and closer), 0.5 m from 16 (zoom 2 to 4, the default zoom 3 among them), 1 m from 6 (zoom 0.75 to 1.5), 5 m below.
-- `tool`: `none`, `foundationRectangle`, `foundationFreeform`, `foundationModify`, `wall` or `opening`. The foundation tool the Build menu's Foundation entry opens is `settings.foundationTool`. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
+- `tool`: `none`, `rectangle`, `freeform`, `modify`, `wall` or `opening`. The foundation tool the Build menu's Foundation entry opens is `settings.foundationMode`. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
 - `followingPointer`: false while the tool is paused (the pointer is outside the window, or the window is unfocused) and before its first move. Then `snap` and `pointer` are null and `verdict.proposed` is false, and the placed `points` stay.
 - `pointer`: the pointer's world position as the tool last saw it, before any snap, or null when the tool is not following the pointer. A move over a HUD panel (the top bar, the zoom buttons, the strip, the key guide) leaves `pointer` and `snap` at their last values, and a click there is taken by the ui.
 - `points`: the placed points. In the Rectangle tool, its first corner.
@@ -663,7 +663,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 A Freeform shape with two points placed and the pointer on a third, after the Freeform preset turned the helpers off:
 
 ```json
-{"tool":"foundationFreeform","lengthIncrementMeters":0.100,"followingPointer":true,
+{"tool":"freeform","lengthIncrementMeters":0.100,"followingPointer":true,
  "pointer":{"x":26.248,"y":-2.304},
  "points":[{"x":16.875,"y":-8.625},{"x":26.275,"y":-8.625}],
  "snap":{"point":{"x":26.250,"y":-2.325},"kind":"None","guides":[],"lengthSnap":"Rounded",
@@ -672,7 +672,7 @@ A Freeform shape with two points placed and the pointer on a third, after the Fr
  "status":{"active":true,"material":"Wood","pointCount":2,"areaSquareMeters":0.000,"valid":true,"message":"","hint":"Keep placing points"},
  "settings":{"angleSteps":false,"guidesFromShape":false,"alignToExistingBuildings":false,"guidesFromNorthAndSouth":false,"guideCrossings":false,
              "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,
-             "foundationTool":"Freeform"},
+             "foundationMode":"Freeform"},
  "keyGuide":{"shown":true,"collapsed":false},"dialogOpen":false}
 ```
 
@@ -694,9 +694,9 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 | `angleReadout` | true | Angle readout |
 | `roundLengths` | true | Round lengths |
 | `showKeyGuide` | true | Show key guide while drawing |
-| `foundationTool` | Rectangle | No row: the presets and the config strip's tool picker set it |
+| `foundationMode` | Rectangle | No row: the presets and the config strip's tool picker set it |
 
-Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
+Every key but the last is true or false, and `foundationMode` is `Rectangle` or `Freeform`, the mode Build > Foundation opens. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
