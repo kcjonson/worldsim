@@ -415,7 +415,7 @@ namespace ecs::test {
 				const auto offSites = [this](world::WorldPoint at) {
 					std::vector<FootprintBounds> sites = sitesToKeepOff(at, constructionSiteFootprints(topology), sitesBeingCleared(*world, topology));
 					sites = sitesToKeepOff(at, std::move(sites), partsBeingCleared(*world, topology));
-					return anyFootprintContains(sites, at) ? groundOffSites(at, sites, topology, nullptr, 0.5F).value_or(at) : at;
+					return anyFootprintContains(sites, at) ? groundOffSites(at, sites, topology, nullptr, 0.5F, true).value_or(at) : at;
 				};
 				world->getSystem<ActionSystem>().setSetDownSpotCallback(offSites);
 				world->getSystem<AIDecisionSystem>().setSetDownSpotCallback(offSites);
@@ -1429,6 +1429,24 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !marked(); }, 100));
 		EXPECT_FALSE(runUntil(marked, 100));
 		EXPECT_TRUE(world->isAlive(pile));
+	}
+
+	// What lies in an indoor doorway goes down on the floor beside it, though ground off the floor is not far.
+	TEST_F(FootprintClearingTest, AnIndoorDoorwayIsClearedOntoTheFloorBesideIt) {
+		layDrops();
+		placeBareChunk({4.0F, 4.0F});
+		const construction::CommitResult floor = topology.commitFoundation(
+			construction::test::landingFrame(), {{0, -6000}, {8000, -6000}, {8000, -1000}, {0, -1000}}, "wood"
+		);
+		ASSERT_TRUE(floor.ok());
+		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+		builtDoor();
+		pileAt(kDoorAt, "Pebble");
+		const auto mark = [&] {
+			return marks->registry().find(placeKey(kLanding + kDoorAt, assets::AssetRegistry::Get().getDefNameId("Pebble")));
+		};
+		ASSERT_TRUE(runUntil([&] { return mark() != nullptr && mark()->setDownAt.has_value(); }, 100));
+		EXPECT_LT(glm::distance(world::offset(kLanding, *mark()->setDownAt), kDoorAt), 0.9F);
 	}
 
 	// A door ordered down, or gone, has nothing carried out of its doorway.

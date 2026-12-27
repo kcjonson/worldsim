@@ -444,7 +444,7 @@ namespace ecs {
 	ConstructionSystem::pastSites(const world::WorldPoint& from, const FootprintBounds& site) const {
 		std::vector<FootprintBounds> sites = groundKeptClear();
 		sites.push_back(site);
-		return groundOffSites(from, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin)
+		return groundOffSites(from, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin, true)
 			.value_or(site.nearestOutside(from, kPileMoveMargin));
 	}
 
@@ -519,8 +519,10 @@ namespace ecs {
 				if (sites.empty()) {
 					sites = groundKeptClear();
 				}
-				setDownAt =
-					groundOffSites(thing.position, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin);
+				// A doorway, the one region no goal waits on, is mostly indoors: the floor beside it will do.
+				setDownAt = groundOffSites(
+					thing.position, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kPileMoveMargin, rootGoalId.has_value()
+				);
 			}
 			things.push_back({
 				.kind = thing.crate != kInvalidEntity ? marks->crateKind() : marks->regionKindOf(thing.defNameId),

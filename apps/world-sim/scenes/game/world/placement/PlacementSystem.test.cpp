@@ -2192,8 +2192,6 @@ TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
 	EXPECT_FALSE(meetsAny(groundBox(spot), construction::wallOutlines(walls, construction::test::landingFrame())));
 }
 
-// A colonist standing in a doorway sets a crate down: the wall he stands in reads open to him, so the crate goes to
-// buildable ground on one side rather than to the last resort, which here is the ford.
 // With piles laid so close about a doorway that only a strip along its edge is free, wood let go of in it, or a crate set
 // down there, lies on one of them before it reaches back into the doorway.
 TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
@@ -2239,6 +2237,8 @@ TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
 	}
 }
 
+// A colonist standing in a doorway sets a crate down: the wall he stands in reads open to him, so the crate goes to
+// buildable ground on one side rather than to the last resort, which here is the ford.
 TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround) {
 	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
 	navigation->setConstructionWorld(&walls);

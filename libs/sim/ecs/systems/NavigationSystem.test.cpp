@@ -5438,6 +5438,17 @@ TEST_F(NavigationSystemTest, AnAnimalGoesOnlyThroughADoorSetAlwaysOpen) {
 	ecs::setPosition(rig.world, animal, kLanding + kOutside);
 	step(rig.world, rig.nav);
 	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value()) << "it is out of the doorway";
+
+	const EntityID thing = rig.world.createEntity();
+	ecs::setPosition(rig.world, thing, kLanding + glm::vec2{2.0F, 0.0F});
+	rig.world.addComponent<ecs::ResourceStack>(thing, ecs::ResourceStack{.quantity = 1});
+	step(rig.world, rig.nav);
+	step(rig.world, rig.nav);
+	EXPECT_TRUE(rig.wayOf(animal, kOutside, kInside).has_value()) << "what lies in it holds it open";
+	rig.world.destroyEntity(thing);
+	step(rig.world, rig.nav);
+	step(rig.world, rig.nav);
+	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value());
 }
 
 // On its way through a door left always open, an animal stands once the door is an ordinary one, and a person walks on.

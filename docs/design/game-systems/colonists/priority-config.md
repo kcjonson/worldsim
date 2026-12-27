@@ -164,7 +164,7 @@ The "hauling problem" (from RimWorld) is colonists hauling everything before oth
    - skill bonus, `min(skillLevel * 10, 100)`;
    - hysteresis, +50 on the option the colonist is already doing;
    - for a stocking option only, the four terms of [Stocking storage](#stocking-storage): the level, a minimum it is short of, more of the same, and waiting;
-   - the mark bonus, +60 on a thing the player marked;
+   - the mark bonus, +60 on a thing the player marked, and +600 on a thing lying in a doorway;
    - work priority, the player's for the row the option falls under, 0 for a row at the middle. A row they forbade is not offered at all.
 5. **Ties** break on `tiebreakId`, a stable id, never container order.
 
