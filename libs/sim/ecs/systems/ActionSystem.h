@@ -850,6 +850,8 @@ private:
 	/// when the craft is interrupted, up to the recipe's work amount.
 	void addCraftWork(float gameSeconds, const CraftAtStation& craft);
 
+	void startCutWork(const struct TakeSource& source);
+
 	/// A running cut's tick: `gameSeconds` of its work onto the thing it cuts, which keeps it when the cut is interrupted.
 	/// The cut that finishes leaves none: a bush that stands is cut from the start next time.
 	void addCutWork(float gameSeconds, const struct Action& action);

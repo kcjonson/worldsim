@@ -105,6 +105,7 @@ namespace ecs {
 			action.duration /= rate;
 			if (action.hasTakeSource()) {
 				action.takeSource().workPerSecond = rate;
+				startCutWork(action.takeSource());
 			}
 		}
 		LOG_INFO(

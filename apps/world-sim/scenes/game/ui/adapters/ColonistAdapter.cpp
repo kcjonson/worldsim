@@ -86,6 +86,30 @@ namespace world_sim::adapters {
 		return label != nullptr ? *label : task.reason;
 	}
 
+	float actionProgress(const ecs::World& world, const ecs::Action& action) {
+		if (action.hasWorkedBlueprint()) {
+			// A `<work>` advances its blueprint's workDone, not the action clock. Work counting
+			// down (a teardown) shows the complement (StructureBlueprint::displayProgress), or
+			// raw progress() would run backwards.
+			const auto& work = std::get<ecs::WorkRow>(action.values->effects[action.values->boundRow]);
+			const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(action.workedBlueprint().targetEntityId));
+			return blueprint != nullptr ? blueprint->displayProgress(work.down) : -1.0F;
+		}
+		if (action.hasCraftAtStation()) {
+			// A craft resumed after an interruption runs only the work left, so its own clock would restart at 0; the
+			// job's work is the unit's real progress, as the station panel shows it.
+			const auto&				 craft = action.craftAtStation();
+			const auto*				 queue = world.getComponent<ecs::WorkQueue>(static_cast<ecs::EntityID>(craft.stationEntityId));
+			const ecs::CraftingJob*	 job = queue != nullptr ? queue->getNextJob() : nullptr;
+			const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(craft.recipeDefName);
+			return job != nullptr && recipe != nullptr && job->isFor(craft.recipeDefName, craft.material) ? job->progress(recipe->workAmount)
+																										 : action.progress();
+		}
+		// A cut taken up part-way runs only the work left, as a craft does; the plant's own is the progress.
+		const auto* actions = world.tryGetSystem<ecs::ActionSystem>();
+		return (actions != nullptr ? actions->cutProgress(action) : std::nullopt).value_or(action.progress());
+	}
+
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
 		// The card reads "Idle" for an empty label (ColonistListItem).
 		if (ecs::standsIdle(world, colonist)) {
@@ -104,28 +128,7 @@ namespace world_sim::adapters {
 		float progress = -1.0F;
 		if (const auto* action = world.getComponent<ecs::Action>(colonist);
 			action != nullptr && action->isActive() && world.getComponent<ecs::LowMoodEpisode>(colonist) == nullptr) {
-			if (action->hasWorkedBlueprint()) {
-				// A `<work>` advances its blueprint's workDone, not the action clock. Work counting
-				// down (a teardown) shows the complement (StructureBlueprint::displayProgress), or
-				// raw progress() would run backwards.
-				const auto& work = std::get<ecs::WorkRow>(action->values->effects[action->values->boundRow]);
-				if (const auto* blueprint = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(action->workedBlueprint().targetEntityId))) {
-					progress = blueprint->displayProgress(work.down);
-				}
-			} else if (action->hasCraftAtStation()) {
-				// A craft resumed after an interruption runs only the work left, so its own clock would restart at 0; the
-				// job's work is the unit's real progress, as the station panel shows it.
-				const auto&				 craft = action->craftAtStation();
-				const auto*				 queue = world.getComponent<ecs::WorkQueue>(static_cast<ecs::EntityID>(craft.stationEntityId));
-				const ecs::CraftingJob*	 job = queue != nullptr ? queue->getNextJob() : nullptr;
-				const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(craft.recipeDefName);
-				progress = job != nullptr && recipe != nullptr && job->isFor(craft.recipeDefName, craft.material) ? job->progress(recipe->workAmount)
-																										   : action->progress();
-			} else {
-				// A cut taken up part-way runs only the work left, as a craft does; the plant's own is the progress.
-				const auto* actions = world.tryGetSystem<ecs::ActionSystem>();
-				progress = (actions != nullptr ? actions->cutProgress(*action) : std::nullopt).value_or(action->progress());
-			}
+			progress = actionProgress(world, *action);
 		}
 
 		return {taskLabel(world, colonist, *task), progress};

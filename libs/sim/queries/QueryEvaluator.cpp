@@ -2428,7 +2428,7 @@ namespace queries {
 				return;
 			}
 			for (const auto& [key, done] : world.cutWork->all()) {
-				const ecs::KnownWorldEntity* known = key.defNameId == seed.definition ? memory.getWorldEntity(key) : nullptr;
+				const ecs::KnownWorldEntity* known = done > 0.0F && key.defNameId == seed.definition ? memory.getWorldEntity(key) : nullptr;
 				if (known != nullptr) {
 					considerRemembered(*known, key, seed, fallbackPhase);
 				}

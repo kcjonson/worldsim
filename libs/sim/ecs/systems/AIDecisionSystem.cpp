@@ -194,9 +194,14 @@ namespace ecs {
 			// Decreasing with distance, so of two alike the nearer wins within a tier.
 			const bool addsToWalkIn = loadWalk.has_value() && stockingChain != nullptr && stockingChain->wholeTrip;
 			const float metersSaved = option.chainOffer < offers.size() ? offers[option.chainOffer].metersSaved : 0.0F;
-			option.distanceFactor = priorityConfig.calculateDistanceFactor(
-				(addsToWalkIn ? loadWalk->addedBy(option.distanceToTarget, stockingChain->destination.position) : option.distanceToTarget) - metersSaved
-			);
+			const float meters =
+				(addsToWalkIn ? loadWalk->addedBy(option.distanceToTarget, stockingChain->destination.position) : option.distanceToTarget) - metersSaved;
+			option.distanceFactor = priorityConfig.calculateDistanceFactor(meters);
+			if (metersSaved > 0.0F && meters < 0.0F) {
+				// Work begun that saves more than its walk still ranks by how much more, by too little to outweigh a priority.
+				constexpr float kPointsPerMeterPastWalk = 0.01F;
+				option.distanceFactor -= meters * kPointsPerMeterPastWalk;
+			}
 
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
 			// by more than this to win (prevents thrashing). Only matters within a tier. Assigned, not

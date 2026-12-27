@@ -126,7 +126,7 @@ namespace ecs {
 		int16_t skillBonus = 0;	   // Calculated skill bonus (a within-tier score term)
 
 		// Within-tier score breakdown (kept as separate fields for the UI bonus display).
-		float	distanceFactor = 0.0F; // 0 at his feet, and falling for good with distance
+		float	distanceFactor = 0.0F; // 0 at his feet, and falling for good with distance; a little above 0 for a part-cut thing worth more than its walk
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
 		// Work stocking a storage container only (ChainGoal::stocks): destination storage container's level (0..3) *

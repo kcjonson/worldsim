@@ -3801,34 +3801,37 @@ namespace ecs::test {
 		const uint32_t bushId = registry.getDefNameId("Flora_BerryBush");
 		rewireChains();
 
-		const auto colonist = createColonist({0.0F, 0.0F});
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding, bushId, registry.getCapabilityMask(bushId));
-		setNeedValue(colonist, "hunger", 20.0F);
+		EntityID   colonist = kInvalidEntity;
 		const auto picking = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest"); };
 		const auto step = [&](int frames) {
 			for (int frame = 0; frame < frames; ++frame) {
 				world->update(0.1F);
 			}
 		};
-		for (int frame = 0; frame < 20 && !picking(); ++frame) {
-			step(1);
-		}
-		ASSERT_TRUE(picking()) << "precondition: he picks to eat";
+		const auto pickHungry = [&] {
+			colonist = createColonist({0.0F, 0.0F});
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding, bushId, registry.getCapabilityMask(bushId));
+			setNeedValue(colonist, "hunger", 20.0F);
+			for (int frame = 0; frame < 20 && !picking(); ++frame) {
+				step(1);
+			}
+			return picking();
+		};
+		ASSERT_TRUE(pickHungry()) << "precondition: he picks to eat";
 
 		setNeedValue(colonist, "bladder", 11.0F);
 		step(10);
 		EXPECT_TRUE(picking()) << "a need as urgent as his hunger took him off the bush";
-		setNeedValue(colonist, "bladder", 100.0F);
+		setNeedValue(colonist, "bladder", 5.0F);
+		step(2);
+		EXPECT_FALSE(picking()) << "a critical need waited for the picking";
 
+		world->destroyEntity(colonist);
+		ASSERT_TRUE(pickHungry()) << "precondition: another picks to eat";
 		addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
 		setNeedValue(colonist, "hunger", 5.0F);
 		step(10);
 		EXPECT_TRUE(picking()) << "the hunger he was picking for took him off the bush";
-
-		setNeedValue(colonist, "hunger", 20.0F);
-		setNeedValue(colonist, "bladder", 5.0F);
-		step(2);
-		EXPECT_FALSE(picking()) << "a critical need waited for the picking";
 	}
 
 	/// Test that a colonist can complete a full need-fulfill cycle:

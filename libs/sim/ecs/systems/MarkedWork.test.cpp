@@ -1699,17 +1699,47 @@ namespace ecs::test {
 		marks->registry().unmark(keyOf(kBegun, kOak));
 		ASSERT_TRUE(runUntil([&] { return !chopping(second); }, 10));
 		EXPECT_GT(workDone(), done) << "a mark taken off took the work with it";
-		executor.removeEntity((kLanding + kBegun).chunk(), kLanding + kBegun, kOak);
-		world->update(0.016F);
-		EXPECT_EQ(workDone(), 0.0F);
+		// Removed while its mark stands, then with no mark left, and nothing is added to one that is gone.
+		markTree(kFresh, "chop", kOak);
+		const PlaceKey fresh = keyOf(kFresh, kOak);
+		cutWork().start(fresh);
+		cutWork().add(fresh, 100.0F);
+		world->destroyEntity(second);
+		for (const glm::vec2 tree : {kFresh, kBegun}) {
+			executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kOak);
+			world->update(0.016F);
+			cutWork().add(keyOf(tree, kOak), 1.0F);
+			EXPECT_FALSE(cutWork().all().contains(keyOf(tree, kOak)));
+		}
 	}
 
-	// Other work never leaves a tree half felled, whatever its rung: a site's clearing, which his next decision would take
-	// first, waits for it.
+	// Two trees both begun, each with more work saved than the walk to it: the walk and the work left still decide.
+	TEST_F(PutDownCutTest, OfTwoBegunTreesTheWalkAndTheWorkLeftDecide) {
+		markTree(kFresh, "chop", kOak); // the lower goal id, which wins a tie
+		markTree(kBegun, "chop", kOak);
+		for (const glm::vec2 tree : {kFresh, kBegun}) {
+			cutWork().start(keyOf(tree, kOak));
+			cutWork().add(keyOf(tree, kOak), 400.0F);
+		}
+		const EntityID first = createChopper({0.0F, 0.0F});
+		ASSERT_TRUE(decide(first));
+		EXPECT_EQ(selectedGoal(first), markOn(kBegun, kOak).goalId) << "as much left on both, and he went to the farther";
+		world->destroyEntity(first);
+
+		cutWork().add(keyOf(kFresh, kOak), 190.0F);
+		const EntityID second = createChopper({0.0F, 0.0F});
+		ASSERT_TRUE(decide(second));
+		EXPECT_EQ(selectedGoal(second), markOn(kFresh, kOak).goalId) << "the nearer has far more left";
+	}
+
+	// Other work never leaves a tree half felled, however much better it scores: a site's clearing, which his next decision
+	// would take first, waits for it.
 	TEST_F(PutDownCutTest, OtherWorkWaitsForAFelling) {
 		const EntityID colonist = createChopper({0.0F, 0.0F});
 		ASSERT_NO_FATAL_FAILURE(fellHalf(colonist));
 		clearTreeForASite(kFresh, kOak);
+		setPriority(colonist, "clear_site", workPriorityAt(1));
+		setPriority(colonist, "fell_trees", workPriorityAt(9));
 		runUntil([] { return false; }, 10);
 		EXPECT_EQ(selectedGoal(colonist), markOn(kFresh, kOak).goalId) << "precondition: the site's clearing outranks it";
 		EXPECT_TRUE(cuttingBegun(colonist)) << "other work took him off a tree half felled";

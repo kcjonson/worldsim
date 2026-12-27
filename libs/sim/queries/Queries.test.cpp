@@ -997,6 +997,7 @@ namespace queries::test {
 					sources.push_back({at, keyOf(at, plant.definition), pool > 0.0F ? pool : aCut, aCut, &plant});
 					if (index % 4 == 0) {
 						sources.back().workDone = between(0.1F, 0.95F) * plant.durability;
+						cutWork.start(keyOf(at, plant.definition));
 						cutWork.add(keyOf(at, plant.definition), sources.back().workDone);
 					}
 				}
@@ -1095,14 +1096,19 @@ namespace queries::test {
 								(withinMeters < kUnbounded ? ", within 45 m" : "")
 							);
 							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(costs.size(), 6));
+							// To the source and back once a load, to the tool, and to the goal
+							const float rounding = ecs::test::kPlaceRoundingMeters * kSecondsPerMeter * (mostLoads + 2.0F);
+							const auto	slack = [&](float cost) { return 0.05F + (std::abs(cost) * 1.0e-4F) + rounding; };
 							for (std::size_t index = 0; index < result.ranked.size(); ++index) {
-								const float expected = costs[index].first;
-								// To the source and back once a load, to the tool, and to the goal
-								const float rounding = ecs::test::kPlaceRoundingMeters * kSecondsPerMeter * (mostLoads + 2.0F);
-								ASSERT_NEAR(-result.ranked[index].score, expected, 0.05F + (std::abs(expected) * 1.0e-4F) + rounding) << index;
+								ASSERT_NEAR(-result.ranked[index].score, costs[index].first, slack(costs[index].first)) << index;
 							}
 							if (!costs.empty()) {
-								EXPECT_EQ(result.ranked.front().identity, costs.front().second->identity);
+								// Two sources may cost the same within the rounding.
+								const auto picked = std::ranges::find_if(costs, [&](const auto& cost) {
+									return cost.second->identity == result.ranked.front().identity;
+								});
+								ASSERT_NE(picked, costs.end());
+								EXPECT_NEAR(picked->first, costs.front().first, slack(costs.front().first));
 							}
 						}
 					}

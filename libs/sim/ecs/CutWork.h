@@ -12,7 +12,15 @@ namespace ecs {
 
 	class CutWork {
 	  public:
-		void add(const PlaceKey& thing, float work) { done[thing] += work; }
+		/// A cut of the thing starts, on whatever was done before.
+		void start(const PlaceKey& thing) { done.try_emplace(thing); }
+
+		/// Nothing for a thing forgotten since the cut started: it is gone, or another's cut finished it.
+		void add(const PlaceKey& thing, float work) {
+			if (const auto found = done.find(thing); found != done.end()) {
+				found->second += work;
+			}
+		}
 
 		/// The thing's cut is finished, or the thing is gone.
 		void forget(const PlaceKey& thing) { done.erase(thing); }
@@ -22,7 +30,7 @@ namespace ecs {
 			return found != done.end() ? found->second : 0.0F;
 		}
 
-		/// Every part-cut thing, in place key order.
+		/// Every thing a cut was started on, in place key order.
 		[[nodiscard]] const std::map<PlaceKey, float>& all() const { return done; }
 
 	  private:

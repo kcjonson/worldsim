@@ -1513,7 +1513,8 @@ State survives in two places only, and both belong to the world or the goods rat
   `ActionSystem::cutWork` what was cut of a plant or a rock, by its place key, in units of its durability. That
   outlives its chunk unloading and the mark on it, and goes when the cut is finished or the plant is gone. Nothing sends
   a colonist back to a part-cut plant: his next pick finds it cheaper by the work done. A source query prices it so ([What a source costs](#what-a-source-costs)), and a marked thing, which is
-  picked by distance, counts as nearer by the metres he would walk in that time.
+  picked by distance, counts as nearer by the metres he would walk in that time. Where the work saves more than the whole
+  walk, the mark that saves the most beyond it wins, but by less than a step of priority, so other work keeps its place.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
   carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
   the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
