@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -18,8 +17,8 @@ namespace world_sim {
 		using ecs::ChecksumPart;
 
 		struct Reach {
-			std::string_view					verb;
-			std::initializer_list<ChecksumPart> parts;
+			std::string_view		  verb;
+			std::vector<ChecksumPart> parts;
 		};
 
 		/// The parts of the simulation each order changes before the next update.
