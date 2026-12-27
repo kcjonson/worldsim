@@ -147,6 +147,13 @@ namespace world_sim {
 			std::function<void()> onClick = nullptr
 		);
 
+		/// The one warning that stays until the player closes it or it is taken down, whatever else is pushed; another shown
+		/// takes its place. `onDismissed` is called when the player closes it, `onPress` before that when he presses it.
+		void showStandingWarning(
+			const std::string& title, const std::string& message, std::function<void()> onPress, std::function<void()> onDismissed
+		);
+		void takeDownStandingWarning();
+
 		// What the bottom dock offers: the stations the player places directly, the construction materials, the
 		// wall thicknesses of `wallMaterial`, and the door and window thicknesses.
 		/// The Orders menu: each kind the order tools can pick things for, then Cancel.
@@ -206,6 +213,8 @@ namespace world_sim {
 		// What depends on the viewport's size: the most the bottom left takes of the left column.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
+		// Puts a toast up, the oldest but the standing warning making room for it.
+		sitka::Ref<sitka::Toast> addToast(sitka::Toast::Args args);
 
 		sitka::Ref<sitka::Component>				   root;
 		sitka::Ref<TopBar>						   topBar;
@@ -222,6 +231,7 @@ namespace world_sim {
 		sitka::Ref<ResourcesPanel>				   resourcesPanel;
 		sitka::Ref<GlobalTaskListView>			   globalTaskList;
 		sitka::Ref<sitka::ToastStack>				   toastStack;
+		sitka::Ref<sitka::Toast>				   standingWarning;
 		std::unique_ptr<ColonistDetailsDialog> colonistDetailsDialog;
 		std::unique_ptr<CraftingDialog>		   craftingDialog;
 		std::unique_ptr<StorageConfigDialog>   storageConfigDialog;
@@ -236,6 +246,7 @@ namespace world_sim {
 		ResourcesModel		resourcesModel;
 
 		bool				  taskListExpanded = false;
+		bool				  standingWarningUp = false;
 		ecs::EntityID		  selectedColonistId{0};
 		float				  worldPixelsPerMeter = 0.0F;
 		world::WorldPoint	  minimapSite;

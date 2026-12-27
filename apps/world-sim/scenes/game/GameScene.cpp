@@ -17,6 +17,7 @@
 #include "scenes/game/world/Arrival.h"
 #include "scenes/game/world/DeferredEditsSystem.h"
 #include "scenes/game/world/EscapeKey.h"
+#include "scenes/game/ui/LockedInWarning.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
@@ -902,6 +903,14 @@ namespace {
 
 			gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), m_drawingSystem->activeMaterial());
 			gameUI->showOrders(entries.marks);
+
+			lockedInWarning = std::make_unique<world_sim::LockedInWarning>(world_sim::LockedInWarning::Args{
+				.show =
+					[this](ecs::EntityID first, const std::string& names, std::function<void()> onDismissed) {
+						gameUI->showStandingWarning("Locked in", names, [this, first] { goToColonist(first); }, std::move(onDismissed));
+					},
+				.takeDown = [this] { gameUI->takeDownStandingWarning(); },
+			});
 		}
 
 		// The pointer, in the window's logical px, on the world, on the ui, or outside the window.
@@ -1291,6 +1300,7 @@ namespace {
 			if (moveOrderWatch.takeNoWay(*ecsWorld)) {
 				toastNoWay(m_controlledColonist);
 			}
+			lockedInWarning->update(*ecsWorld, m_drawingSystem->world());
 			m_drawingSystem->mergeTouchingFloors();
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
@@ -1573,6 +1583,7 @@ namespace {
 			m_selectionSystem.reset();
 			m_drawingSystem.reset();
 
+			lockedInWarning.reset();
 			gameUI.reset();
 			m_pendingSpawns.discard(*ecsWorld);
 			ecsWorld.reset();
@@ -2321,16 +2332,19 @@ namespace {
 				message,
 				level == assets::ToastLevel::Crit ? sitka::ToastSeverity::Critical : sitka::ToastSeverity::Warning,
 				kColonistToastSeconds,
-				[this, colonist]() {
-					if (!ecsWorld->isAlive(colonist)) {
-						return;
-					}
-					m_selectionSystem->selectColonist(colonist);
-					if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
-						m_camera->setCenter(location->point);
-					}
-				}
+				[this, colonist] { goToColonist(colonist); }
 			);
+		}
+
+		/// Selects a colonist and moves the camera to him, if he is still there.
+		void goToColonist(ecs::EntityID colonist) {
+			if (!ecsWorld->isAlive(colonist)) {
+				return;
+			}
+			m_selectionSystem->selectColonist(colonist);
+			if (const auto* location = ecsWorld->getComponent<ecs::Location>(colonist)) {
+				m_camera->setCenter(location->point);
+			}
 		}
 
 		/// Tells the player that the colonist can't walk where he was ordered, in the words of his card.
@@ -2848,6 +2862,7 @@ namespace {
 		float												frameSeconds = 0.0F; // the last update's, for the cover's stop
 		std::unique_ptr<assets::PlacementExecutor>		   m_placementExecutor;
 		std::unique_ptr<world_sim::GameUI>				   gameUI;
+		std::unique_ptr<world_sim::LockedInWarning>		   lockedInWarning;
 
 		// ECS World containing all dynamic entities
 		std::unique_ptr<ecs::World> ecsWorld;
