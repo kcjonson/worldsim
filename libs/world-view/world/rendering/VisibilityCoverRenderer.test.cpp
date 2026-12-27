@@ -17,6 +17,7 @@
 #include <ecs/EntityPosition.h>
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
@@ -44,6 +45,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <ecs/TestPlanetClock.test.h>
 #include <map>
 #include <memory>
@@ -145,7 +147,7 @@ namespace {
 		void frame(float pixelsPerMeter = kPixelsPerMeter) {
 			cedar::Primitives::beginFrameStats();
 			cedar::Primitives::beginFrame();
-			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F);
+			cover->render(world, camera, kViewportWidth, kViewportHeight, pixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
 			cedar::Primitives::endFrame();
 			// A rect whose mask cedar refuses is never drawn.
 			EXPECT_EQ(cedar::Primitives::getStats().instanceCount, cover->layers().drawn ? 2U : 0U) << "the tint and the unseen fill";
@@ -476,7 +478,7 @@ namespace {
 			 ecs::setPosition(world, colonist, at(x, 0.0));
 			 world.update(0.016F);
 			 cedar::Primitives::beginFrame();
-			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F);
+			 cover.render(world, camera, kViewportWidth, kViewportHeight, kPixelsPerMeter, 1.0F / 60.0F, worldview::WallLook::ShortWalls);
 			 cedar::Primitives::endFrame();
 			 ASSERT_EQ(cover.colonists().size(), 1U);
 			 ASSERT_NE(cover.colonists().front().shadows, nullptr) << "a frame drew no shadows";
@@ -676,6 +678,39 @@ TEST_F(VisibilityCoverTest, LeavingTheViewKeepsHisPieces) {
 	ASSERT_EQ(cover->colonists().size(), 1U);
 	EXPECT_EQ(cover->counts().piecesBuilt, 0U);
 	EXPECT_EQ(cover->counts().meshUploads, 0U);
+}
+
+// Moved while out of view, by less than an ease's walk and across a face's line: back in view, his shadow edges
+// start at their own corners.
+TEST_F(VisibilityCoverTest, AMoveOutOfViewStartsNoEase) {
+	place({6.0F, 0.0F}, 3.0F);
+	const ecs::EntityID colonist = addColonist({0.0F, 1.2F});
+	const auto			settle = [&] {
+		 for (int i = 0; i < 10; ++i) {
+			 world.update(0.016F);
+			 frame();
+		 }
+	};
+	const auto apices = [&] {
+		std::vector<glm::dvec2> told;
+		for (const worldview::DrawnShadows::EdgeDrawn& edge : cover->colonists().at(0).shadows->edges()) {
+			EXPECT_EQ(edge.ease, 1.0);
+			told.push_back(edge.band.apex);
+		}
+		return told;
+	};
+	settle();
+	const std::vector<glm::dvec2> before = apices();
+	ASSERT_EQ(before.size(), 2U);
+	camera.setCenter(kLanding + glm::vec2(400.0F, 0.0F));
+	frame();
+	ecs::setPosition(world, colonist, kLanding + glm::vec2(0.0F, 1.9F));
+	world.update(0.016F);
+	camera.setCenter(kLanding);
+	frame();
+	const std::vector<glm::dvec2> after = apices();
+	ASSERT_EQ(after.size(), 2U);
+	EXPECT_GT(std::max(glm::length(after[0] - before[0]), glm::length(after[1] - before[1])), 2000.0) << "a corner switched";
 }
 
 // Fifty colonists walking 2 m/s through trunks 4 m apart: no frame builds more soft pieces than
@@ -930,7 +965,7 @@ namespace {
 			}
 		}
 
-		std::vector<std::uint8_t> drawn(float pixelsPerMeter) {
+		std::vector<std::uint8_t> drawn(float pixelsPerMeter, worldview::WallLook look = worldview::WallLook::FullHeight) {
 			cedar::RenderTarget target =
 				cedar::RenderTarget::create(kSide, kSide, cedar::TextureFormat::Rgba8, cedar::RenderTarget::Attachments::ColourAndStencil);
 			target.begin();
@@ -938,7 +973,7 @@ namespace {
 			do {
 				cedar::Primitives::clear(cedar::Color::white());
 				cedar::Primitives::beginFrame();
-				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F);
+				cover->render(world, camera, kSide, kSide, pixelsPerMeter, 1.0F / 60.0F, look);
 				cedar::Primitives::endFrame();
 			} while (cover->seenFeather().counts().cellsWaiting > 0);
 			std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSide) * kSide * 4);
@@ -1016,8 +1051,37 @@ namespace {
 			return told;
 		}
 
+		// A built wall through the points, in millimetres from the landing; its segments.
+		std::vector<construction::SegmentId> buildWall(
+			std::span<const Vec2i64> points, const std::string& thickness = "Standard", construction::FoundationId foundation = construction::kInvalidFoundation
+		) {
+			std::vector<construction::SegmentId> segments;
+			for (std::size_t side = 0; side + 1 < points.size(); ++side) {
+				const auto built = walls.commitSegment(
+					world::Frame::at(kLanding), points[side], points[side + 1], "Wood", thickness, foundation, walls.version()
+				);
+				EXPECT_TRUE(built.ok());
+				for (const construction::SegmentId segment : built.createdSegments) {
+					walls.setSegmentState(segment, construction::FoundationState::Built);
+					segments.push_back(segment);
+				}
+			}
+			return segments;
+		}
+		void startWalls() {
+			const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((config / "construction").string()));
+			ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(config, assets::kViewConfigFile));
+			vision.setConstructionWorld(&walls);
+			visibility.setConstructionWorld(&walls);
+			camera.setCenter(kLanding);
+			visibility.revealLanding(kLanding, 60.0F);
+		}
+
 		static constexpr int kSteps = 12;
 
+		construction::ConstructionWorld walls;
 		GLFWwindow* window = nullptr;
 		bool		ok = false;
 		std::string failure;
@@ -1066,6 +1130,345 @@ TEST_F(VisibilityCoverPixelsTest, SeenGroundIsDimWithATallBodyInSight) {
 	EXPECT_EQ(lightAt(shadowed, {12.0F, 0.0F}), dim) << "behind it";
 	EXPECT_EQ(lightAt(shadowed, {5.0F, 0.0F}), 255) << "on it";
 	EXPECT_EQ(lightAt(shadowed, {-5.0F, 0.0F}), 255) << "the other way";
+}
+
+// A room 6 m by 4 m whose south wall, drawn over the floor behind it, has a window: the wall is lit or dark as one, from
+// its foot to the top it is drawn at, by who sees it from which side, and the window is lit from inside too.
+TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
+	startWalls();
+	const std::vector<construction::SegmentId> built =
+		buildWall(std::array<Vec2i64, 5>{{{-3000, 0}, {3000, 0}, {3000, -4000}, {-3000, -4000}, {-3000, 0}}});
+	const construction::OpeningId window = walls.addOpening(built.front(), 0.5F, "Window", "Wood", "Regular");
+	ASSERT_TRUE(walls.setOpeningState(window, construction::FoundationState::Built));
+	constexpr float kScale = 60.0F;
+	std::vector<std::uint8_t> pixels;
+	const auto				  draw = [&] {
+		   world.update(0.016F);
+		   world.update(0.016F);
+		   pixels = drawn(kScale);
+	};
+	const auto lightAt = [&pixels](glm::vec2 meters) {
+		const glm::ivec2 at(glm::vec2(kSide * 0.5F) + meters * kScale);
+		return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+	};
+	constexpr std::array kUpTheFace{0.0F, -0.2F, -0.45F, -0.7F};
+
+	const ecs::EntityID inside = addColonist({0.0F, -2.0F});
+	draw();
+	const int dim = lightAt({3.8F, 1.0F});
+	ASSERT_LT(dim, 200) << "the ground beside the house";
+	EXPECT_EQ(cover->tintShape().walls, 8U) << "four walls and four corners";
+	EXPECT_EQ(lightAt({1.0F, -1.2F}), 255) << "the floor";
+	EXPECT_EQ(lightAt({1.0F, -0.87F}), 255) << "the wall's top";
+	for (const float up : kUpTheFace) {
+		EXPECT_EQ(lightAt({1.0F, up}), dim) << "its face, from inside alone, at " << up;
+	}
+	EXPECT_EQ(lightAt({0.0F, -0.45F}), 255) << "the window's glass";
+	EXPECT_EQ(lightAt({0.0F, 0.0F}), dim) << "the wall under it";
+	EXPECT_EQ(lightAt({0.0F, 0.6F}), 255) << "the ground seen through it";
+
+	ecs::setPosition(world, inside, kLanding + glm::vec2(0.05F, -2.0F));
+	draw();
+	EXPECT_GT(cover->counts().wallReadings, 0U) << "a step, which leaves every wall as lit as it was,";
+	EXPECT_EQ(cover->counts().wallPieces, 0U) << "builds none of them again";
+
+	const ecs::EntityID outside = addColonist({0.0F, 3.0F});
+	draw();
+	for (const float up : kUpTheFace) {
+		EXPECT_EQ(lightAt({1.0F, up}), 255) << "its face, from both sides, at " << up;
+	}
+
+	world.destroyEntity(inside);
+	draw();
+	for (const float up : kUpTheFace) {
+		EXPECT_EQ(lightAt({1.0F, up}), 255) << "its face, from outside alone, at " << up;
+	}
+	EXPECT_EQ(lightAt({1.0F, -0.87F}), 255) << "its top";
+	EXPECT_EQ(lightAt({1.0F, -1.2F}), dim) << "the floor just past its top";
+
+	world.destroyEntity(outside);
+	draw();
+	EXPECT_EQ(lightAt({1.0F, -0.45F}), dim) << "with nobody left to see it";
+
+	addColonist({0.0F, 3.0F});
+	world.update(0.016F);
+	for (const construction::SegmentId wall : built) {
+		ASSERT_TRUE(walls.removeSegment(wall));
+	}
+	drawn(kScale);
+	EXPECT_EQ(cover->tintShape().walls, 0U) << "every wall he last saw gone before the first frame that draws them";
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// Rooms turned to the screen, with sharp corners, with a wall ending on another, and with a few millimetres between their walls,
+// and thick walls meeting thin ones, seen from inside and all round, full height and short: no pixel of their walls is dark, at a
+// corner, along a foot, or where two pieces meet.
+TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
+	startWalls();
+	struct Plan {
+		const char*						  name;
+		std::vector<std::vector<Vec2i64>> walls;
+		std::vector<glm::vec2>			  inside;
+		std::vector<std::string>		  thicknesses = {}; // Standard where it names none
+		std::vector<std::vector<Vec2i64>> foundations = {}; // the one each wall is on, where they are on any
+	};
+	const auto turnedRoom = [](double degrees) {
+		const double		 angle = degrees * std::numbers::pi / 180.0;
+		std::vector<Vec2i64> room;
+		for (const glm::dvec2 corner : {glm::dvec2{-2000, -1500}, {2000, -1500}, {2000, 1500}, {-2000, 1500}, {-2000, -1500}}) {
+			room.emplace_back(
+				std::llround(corner.x * std::cos(angle) - corner.y * std::sin(angle)), std::llround(corner.x * std::sin(angle) + corner.y * std::cos(angle))
+			);
+		}
+		return room;
+	};
+	std::vector<Plan> plans;
+	for (const double degrees : {0.0, 7.0, 13.0, 20.0, 45.0, 88.0}) {
+		plans.push_back({.name = "a room", .walls = {turnedRoom(degrees)}, .inside = {{0.0F, 0.0F}}});
+	}
+	plans.push_back({.name = "a triangle", .walls = {{{-2200, -1500}, {2200, -1500}, {0, 2300}, {-2200, -1500}}}, .inside = {{0.0F, 0.0F}}});
+	plans.push_back({.name = "a triangle point up", .walls = {{{-2200, 1500}, {2200, 1500}, {0, -2300}, {-2200, 1500}}}, .inside = {{0.0F, 0.0F}}});
+	plans.push_back({.name = "a sharp triangle", .walls = {{{-2600, 300}, {2400, 1500}, {2000, -1500}, {-2600, 300}}}, .inside = {{1.0F, 0.0F}}});
+	plans.push_back({.name = "a turned triangle", .walls = {{{-2506, -27}, {1334, 2121}, {1101, -1970}, {-2506, -27}}}, .inside = {{0.0F, 0.0F}}});
+	plans.push_back({.name = "a triangle nearly on its side", .walls = {{{-907, -2336}, {-1473, 2028}, {2238, 291}, {-907, -2336}}}, .inside = {{0.0F, 0.0F}}});
+	for (const std::int64_t slant : {100, 200, 300, 900, 1500}) {
+		plans.push_back(
+			{.name = "two rooms",
+			 .walls = {{{-2500, -1500}, {2500, -1500}, {2500, 1500}, {-2500, 1500}, {-2500, -1500}}, {{slant, -1500}, {-slant, 1500}}},
+			 .inside = {{-1.8F, 0.0F}, {1.8F, 0.0F}}}
+		);
+	}
+	const auto turnedWall = [](std::vector<Vec2i64> wall, double degrees) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		for (Vec2i64& point : wall) {
+			const glm::dvec2 at(static_cast<double>(point.x), static_cast<double>(point.y));
+			point = {std::llround(at.x * std::cos(angle) - at.y * std::sin(angle)), std::llround(at.x * std::sin(angle) + at.y * std::cos(angle))};
+		}
+		return wall;
+	};
+	for (const double degrees : {0.0, 20.0, 90.0, 110.0, 160.0, 180.0, 255.0}) {
+		const auto mixed = [&](const char* name, std::vector<Vec2i64> heavy, std::vector<Vec2i64> light) {
+			plans.push_back(
+				{.name = name,
+				 .walls = {turnedWall(std::move(heavy), degrees), turnedWall(std::move(light), degrees)},
+				 .inside = {},
+				 .thicknesses = {"Heavy", "Light"}}
+			);
+		};
+		mixed("thick straight into thin", {{-2000, 0}, {0, 0}}, {{0, 0}, {2000, 0}});
+		mixed("thick bending a little into thin", {{-2000, 0}, {0, 0}}, {{0, 0}, {1992, 174}});
+		mixed("thick bending into thin", {{-2000, 0}, {0, 0}}, {{0, 0}, {1956, 416}});
+		mixed("a thick and a thin corner", {{-2000, 0}, {0, 0}}, {{0, 0}, {0, 2000}});
+		mixed("a thick wall on a thin", {{0, 0}, {0, 2000}}, {{-2000, 0}, {2000, 0}});
+		mixed("a thin wall on a thick", {{-2000, 0}, {2000, 0}}, {{0, 0}, {0, 2000}});
+	}
+	const auto towards = [](double degrees, double millimeters) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		return std::vector<Vec2i64>{{0, 0}, {std::llround(millimeters * std::cos(angle)), std::llround(millimeters * std::sin(angle))}};
+	};
+	for (const double degrees : {0.0, 30.0, 90.0, 160.0, 200.0, 270.0}) {
+		plans.push_back(
+			{.name = "thick becoming thin at a T",
+			 .walls = {towards(degrees, 2000.0), towards(degrees + 180.0, 2000.0), towards(degrees + 90.0, 1500.0)},
+			 .inside = {},
+			 .thicknesses = {"Heavy", "Light", "Light"}}
+		);
+		plans.push_back(
+			{.name = "four walls crossing at a skew",
+			 .walls = {towards(degrees + 40.0, 2000.0), towards(degrees + 110.0, 2000.0), towards(degrees + 220.0, 2000.0), towards(degrees + 290.0, 2000.0)},
+			 .inside = {},
+			 .thicknesses = {"Light", "Standard", "Heavy", "Heavy"}}
+		);
+	}
+	// Two rooms on foundations that touch, the one set along from the other: the seam between their walls is closed.
+	struct Seam {
+		double		along;
+		double		degrees;
+		const char* thickness;
+		double		halfMm;
+	};
+	for (const Seam& seam : {Seam{0.0, 45.0, "Standard", 100.0}, {1300.0, 33.0, "Heavy", 150.0}}) {
+		Plan plan{.name = "two rooms and a seam", .walls = {}, .inside = {}};
+		for (const glm::dvec2 low : {glm::dvec2{-1500.0, -3000.0}, glm::dvec2{-1500.0 + seam.along, 0.0}}) {
+			const auto room = [&](double inset) {
+				const glm::dvec2 from = low + inset;
+				const glm::dvec2 to = low + 3000.0 - inset;
+				std::vector<Vec2i64> corners;
+				for (const glm::dvec2 corner : {from, glm::dvec2{to.x, from.y}, to, glm::dvec2{from.x, to.y}, from}) {
+					corners.emplace_back(std::llround(corner.x), std::llround(corner.y));
+				}
+				return turnedWall(std::move(corners), seam.degrees);
+			};
+			plan.walls.push_back(room(seam.halfMm + 2.0));
+			plan.foundations.push_back(room(0.0));
+			plan.foundations.back().pop_back();
+			plan.thicknesses.emplace_back(seam.thickness);
+			const Vec2i64 middle = turnedWall({{std::llround(low.x) + 1500, std::llround(low.y) + 1500}}, seam.degrees).front();
+			plan.inside.push_back(glm::vec2(static_cast<float>(middle.x), static_cast<float>(middle.y)) * 0.001F);
+		}
+		plans.push_back(std::move(plan));
+	}
+	for (const glm::vec2 round : {glm::vec2{6.0F, 6.0F}, {-6.0F, 6.0F}, {6.0F, -6.0F}, {-6.0F, -6.0F}, {0.0F, 7.0F}, {0.0F, -7.0F}, {7.0F, 0.0F}, {-7.0F, 0.0F}}) {
+		addColonist(round);
+	}
+	constexpr float kScale = 80.0F;
+	for (const Plan& plan : plans) {
+		std::vector<ecs::EntityID> insiders;
+		std::vector<construction::FoundationId> foundations;
+		for (const std::vector<Vec2i64>& outline : plan.foundations) {
+			const auto foundation = walls.commitFoundation(world::Frame::at(kLanding), geometry::Ring(outline.begin(), outline.end()), "Wood");
+			ASSERT_TRUE(foundation.ok());
+			walls.setState(foundation.id, construction::FoundationState::Built);
+			foundations.push_back(foundation.id);
+		}
+		for (std::size_t wall = 0; wall < plan.walls.size(); ++wall) {
+			buildWall(
+				plan.walls[wall], wall < plan.thicknesses.size() ? plan.thicknesses[wall] : "Standard",
+				foundations.empty() ? construction::kInvalidFoundation : foundations[wall]
+			);
+		}
+		for (const glm::vec2 at : plan.inside) {
+			insiders.push_back(addColonist(at));
+		}
+		world.update(0.016F);
+		world.update(0.016F);
+		for (const worldview::WallLook look : {worldview::WallLook::FullHeight, worldview::WallLook::ShortWalls}) {
+			const std::string				which = std::string(plan.name) + (look == worldview::WallLook::ShortWalls ? ", short" : ", full height");
+			const std::vector<std::uint8_t> pixels = drawn(kScale, look);
+			int								dark = 0;
+			for (int y = 0; y < kSide; ++y) {
+				for (int x = 0; x < kSide; ++x) {
+					const int light = pixels[(static_cast<std::size_t>(kSide - 1 - y) * kSide + static_cast<std::size_t>(x)) * 4];
+					if (light < 253 && dark++ < 4) {
+						ADD_FAILURE() << which << ", from " << plan.walls[0][0].x << ", " << plan.walls[0][0].y << ": light " << light << " at "
+									  << (x - kSide / 2) / kScale << ", " << (y - kSide / 2) / kScale;
+					}
+				}
+			}
+			EXPECT_EQ(dark, 0) << which << ", from " << plan.walls[0][0].x << ", " << plan.walls[0][0].y;
+		}
+		for (const ecs::EntityID insider : insiders) {
+			world.destroyEntity(insider);
+		}
+		while (!walls.segments().empty()) {
+			ASSERT_TRUE(walls.removeSegment(walls.segments().back().id));
+		}
+		for (const construction::FoundationId foundation : foundations) {
+			walls.removeFoundation(foundation);
+		}
+	}
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A short thick wall running straight on into a longer thin one, seen from the north alone: the walls and what they hide are dark,
+// and nothing of the ground he sees past their ends.
+TEST_F(VisibilityCoverPixelsTest, AWallsDarkSideEndsWhereTheWallDoes) {
+	startWalls();
+	const glm::dvec2 along{std::cos(20.0 * std::numbers::pi / 180.0), std::sin(20.0 * std::numbers::pi / 180.0)};
+	const auto		 end = [along](double millimeters) {
+		  return Vec2i64{std::llround(along.x * millimeters), std::llround(along.y * millimeters)};
+	};
+	buildWall(std::array<Vec2i64, 2>{{{0, 0}, end(-800.0)}}, "Heavy");
+	buildWall(std::array<Vec2i64, 2>{{{0, 0}, end(1700.0)}}, "Light");
+	addColonist({0.3F, -8.0F});
+	world.update(0.016F);
+	world.update(0.016F);
+	constexpr float kScale = 80.0F;
+	for (const worldview::WallLook look : {worldview::WallLook::FullHeight, worldview::WallLook::ShortWalls}) {
+		const std::vector<std::uint8_t> pixels = drawn(kScale, look);
+		const auto						lightAt = [&pixels](glm::dvec2 meters) {
+			 const glm::ivec2 at(glm::dvec2(kSide * 0.5) + meters * static_cast<double>(kScale));
+			 return int{pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4]};
+		};
+		EXPECT_LT(lightAt({0.0, 0.0}), 200) << "their south face";
+		int dark = 0;
+		// Clear of the thick wall's end and of all that is behind it, and as far to the other side.
+		for (double x = -3.9; x < 3.9; x += 0.0125) {
+			for (double y = -3.9; y < 3.9; y += 0.0125) {
+				const bool isPastTheWest = x < -1.0 && y < -0.35;
+				const bool isPastTheEast = x > 1.75 && y < 0.5;
+				if ((isPastTheWest || isPastTheEast) && lightAt({x, y}) < 253 && dark++ < 4) {
+					ADD_FAILURE() << "light " << lightAt({x, y}) << " at " << x << ", " << y;
+				}
+			}
+		}
+		EXPECT_EQ(dark, 0) << (look == worldview::WallLook::ShortWalls ? "short" : "full height");
+	}
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A house of two rooms with a colonist in the west one: the outer face of the south wall, which nobody sees, is dark along both
+// rooms, where it is drawn over the floor he sees too.
+TEST_F(VisibilityCoverPixelsTest, AnUnseenWallOverLitGroundIsDark) {
+	startWalls();
+	constexpr float kScale = 80.0F;
+	for (const double degrees : {0.0, 20.0, -30.0}) {
+		const double angle = degrees * std::numbers::pi / 180.0;
+		const auto	 turned = [angle](glm::dvec2 meters) {
+			  return glm::dvec2(meters.x * std::cos(angle) - meters.y * std::sin(angle), meters.x * std::sin(angle) + meters.y * std::cos(angle));
+		};
+		const auto build = [&](std::vector<glm::dvec2> points, const std::string& thickness) {
+			std::vector<Vec2i64> corners;
+			for (const glm::dvec2 point : points) {
+				const glm::dvec2 at = turned(point) * 1000.0;
+				corners.emplace_back(std::llround(at.x), std::llround(at.y));
+			}
+			buildWall(corners, thickness);
+		};
+		build({{-3.4, 0.0}, {-3.4, -4.2}, {3.4, -4.2}, {3.4, 0.0}}, "Light");
+		build({{3.4, 0.0}, {-3.4, 0.0}}, "Heavy");
+		build({{0.5, 0.0}, {0.5, -4.2}}, "Light");
+		const ecs::EntityID inside = addColonist(glm::vec2(turned({-1.5, -2.4})));
+		world.update(0.016F);
+		world.update(0.016F);
+		const std::vector<std::uint8_t> pixels = drawn(kScale);
+		const double liftMeters = static_cast<double>(worldview::wallLiftFor(worldview::WallLook::FullHeight, assets::GameViewConfig::Get().config())) *
+								  static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters);
+		int			 lit = 0;
+		for (double along = -2.8; along <= 2.8; along += 0.0125) {
+			for (double up = 0.08; up < 0.95; up += 0.03) {
+				const glm::ivec2 at(glm::dvec2(kSide * 0.5) + (turned({along, 0.15 - 0.06 * up}) - glm::dvec2(0.0, liftMeters * up)) * static_cast<double>(kScale));
+				const int		 light = pixels[(static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4];
+				if (light > 145 && lit++ < 4) {
+					ADD_FAILURE() << "light " << light << " at " << along << " along, " << up << " up, turned by " << degrees;
+				}
+			}
+		}
+		EXPECT_EQ(lit, 0) << "turned by " << degrees;
+		world.destroyEntity(inside);
+		while (!walls.segments().empty()) {
+			ASSERT_TRUE(walls.removeSegment(walls.segments().back().id));
+		}
+	}
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A room at the edge of the seen ground, with a wall running on from it out over ground nobody has seen: the wall is as black
+// as that ground, though it is joined to walls the colonist inside sees.
+TEST_F(VisibilityCoverPixelsTest, AnUnseenWallOverUnseenGroundIsHidden) {
+	startWalls();
+	buildWall(std::array<Vec2i64, 6>{{{59000, 0}, {59000, 2000}, {55000, 2000}, {55000, -2000}, {59000, -2000}, {59000, 0}}});
+	buildWall(std::array<Vec2i64, 2>{{{59000, 0}, {63800, 0}}});
+	addColonist({57.0F, 0.0F});
+	camera.setCenter(kLanding + glm::dvec2(60.0, 0.0));
+	world.update(0.016F);
+	world.update(0.016F);
+	constexpr float					kScale = 80.0F;
+	const std::vector<std::uint8_t> pixels = drawn(kScale);
+	const auto						pixelAt = [&](glm::dvec2 meters) {
+		 const glm::ivec2 at(glm::dvec2(kSide * 0.5) + meters * static_cast<double>(kScale));
+		 return std::span(pixels).subspan((static_cast<std::size_t>(kSide - 1 - at.y) * kSide + static_cast<std::size_t>(at.x)) * 4, 3);
+	};
+	ASSERT_GT(int{pixelAt({-3.0, 1.0})[0]}, 250) << "the room";
+	EXPECT_LT(pixelAt({-0.6, 0.0})[0], 60) << "the wall over seen ground nobody sees, as dim as it";
+	int shown = 0;
+	for (double x = 1.5; x < 3.95; x += 0.0125) {
+		for (double y = -2.0; y < 2.0; y += 0.0125) {
+			shown += std::ranges::equal(pixelAt({x, y}), pixelAt({3.9, 3.9})) ? 0 : 1;
+		}
+	}
+	EXPECT_EQ(shown, 0) << "pixels of the wall past the seen ground";
+	assets::ConstructionRegistry::Get().clear();
 }
 
 // Seen ground far off the middle of a wide view, where each piece stands turned as its own ground does.

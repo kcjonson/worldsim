@@ -209,7 +209,7 @@ namespace ecs {
 	bool ObtainableTools::hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory) {
 		const auto&					   inventory = *world.getComponent<Inventory>(colonist);
 		const std::optional<Inventory> dressed = withLaidByPacks(world, colonist, inventory);
-		const auto					   fits = [&](uint32_t item) { return roomForTool(dressed.has_value() ? *dressed : inventory, registry, item); };
+		const auto					   fits = [&](uint32_t item) { return canTakeTool(world, colonist, dressed.has_value() ? *dressed : inventory, item); };
 		const Kind*					   kind = kindOf(toolType);
 		return heldToolOf(world, colonist, inventory, registry, toolType) != 0 || (kind != nullptr && std::ranges::any_of(kind->carried, fits)) ||
 			   anyPlaced(toolType, colonist, memory, false, [&fits](uint32_t item, world::WorldPoint, const PlaceKey&) { return fits(item); });
