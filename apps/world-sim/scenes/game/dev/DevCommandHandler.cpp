@@ -360,7 +360,7 @@ namespace world_sim {
 		route("ground", {DevParam::text("pts").required()}, [this](const DevCall& cmd) { return devGround(cmd); });
 		route("storage",
 			 {DevParam::text("at"), DevParam::text("item"), DevParam::text("category"), DevParam::text("priority"),
-			  DevParam::whole("min"), DevParam::whole("max")},
+			  DevParam::whole("min"), DevParam::whole("max"), DevParam::flag("takes")},
 			 [this](const DevCall& cmd) { return devStorage(cmd); });
 		route("thought",
 			 {DevParam::id("colonist").required(), DevParam::text("type").required(), DevParam::id("subject")},
@@ -2329,6 +2329,16 @@ namespace world_sim {
 			return reject(refusal);
 		}
 
+		if (!devFlag(param(cmd, "takes", "1"))) {
+			if (defName == "*") {
+				storageConfig->refuseCategory(category);
+			} else {
+				storageConfig->refuseItem(defName, category);
+			}
+			ecs::storageChanged(*m_ctx.world);
+			return app::DevResponse{.body = R"({"status":"ok","verb":"storage"})"};
+		}
+
 		ecs::StoragePriority priority = ecs::StoragePriority::Medium;
 		const std::string	 priorityStr = param(cmd, "priority", "Medium");
 		if (equalsIgnoreCase(priorityStr, "Low")) {
@@ -2345,11 +2355,6 @@ namespace world_sim {
 
 		const auto minAmount = static_cast<uint32_t>(std::strtol(param(cmd, "min", "0").c_str(), nullptr, 10));
 		const auto maxAmount = static_cast<uint32_t>(std::strtol(param(cmd, "max", "0").c_str(), nullptr, 10));
-
-		// As the storage dialog does: a rule naming an item replaces its category's wildcard.
-		if (defName != "*") {
-			std::erase_if(storageConfig->rules, [&](const ecs::StorageRule& existing) { return existing.isWildcard() && existing.category == category; });
-		}
 
 		ecs::StorageRule rule;
 		rule.defName = defName;
@@ -2957,6 +2962,12 @@ namespace world_sim {
 				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
 					<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
 					<< ",\"max\":" << rule.maxAmount << "}";
+			}
+			out << "],\"refused\":[";
+			bool firstRefused = true;
+			for (const ecs::RefusedItem& refused : storageConfig.refusedItems) {
+				out << (firstRefused ? "" : ",") << "\"" << jsonEscape(refused.defName) << "\"";
+				firstRefused = false;
 			}
 			out << "]}";
 		}

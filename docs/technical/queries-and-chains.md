@@ -1758,7 +1758,8 @@ per goal, item, and work entry to every colony member.
   every category its category rules take (`GoalTask::acceptedCategories`), so a Storage Box with the rules it starts
   with, one for raw materials and one for food, has loose goods of both hauled to it. A category rule's minimum and
   maximum hold for each item of the category on its own, as the storage container's rules read them for any item
-  (`StorageConfiguration::governingRule`); a rule naming an item governs that item alone.
+  (`StorageConfiguration::governingRule`); a rule naming an item governs that item alone. An item ruled out by name
+  while its category is taken is governed by none, so the root needs none of it and no work is offered for it.
 
 The gathering and the pull, with their texts:
 

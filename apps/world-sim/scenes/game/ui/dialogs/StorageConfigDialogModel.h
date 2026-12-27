@@ -140,8 +140,7 @@ class StorageConfigDialogModel {
 	/// Set unlimited flag for new rule
 	void setUnlimited(bool unlimited) { pendingUnlimited = unlimited; }
 
-	/// Set the currently selected item's rule from the pending settings, in place of any it has and of
-	/// its category's wildcard
+	/// Set the currently selected item's rule from the pending settings, in place of any it has
 	/// @return true if the rule was set
 	bool addRule(ecs::World& world);
 

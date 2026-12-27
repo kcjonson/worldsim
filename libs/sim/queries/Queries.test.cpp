@@ -3133,8 +3133,8 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).entity(), 50U) << "a destination that is no storage container takes from the nearest, whatever its priority";
 	}
 
-	// A category's rule pulls nothing out of shared storage; one naming the item, at the same level, does. The crated one is
-	// passed over, so that there is a wait.
+	// A category's rule pulls nothing out of shared storage; one naming the item, at the same level but with
+	// a maximum of its own, does. The crated one is passed over, so that there is a wait.
 	TEST_F(QueriesTest, ADestinationsRuleComingToNameTheItemEndsTheWait) {
 		behaviorQuery = false;
 		load(
@@ -3171,7 +3171,7 @@ namespace queries::test {
 		asked.goal = &goal;
 		EXPECT_EQ(run(asked).target(), nullptr);
 		ASSERT_TRUE(run(asked).fromWait);
-		rules.setRule({.defName = "Berry", .category = category, .priority = ecs::StoragePriority::High});
+		rules.setRule({.defName = "Berry", .category = category, .priority = ecs::StoragePriority::High, .maxAmount = 40});
 		const QueryResult named = run(asked);
 		EXPECT_FALSE(named.fromWait);
 		EXPECT_EQ(pickOf(named).entity(), source);

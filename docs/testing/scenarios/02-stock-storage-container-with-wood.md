@@ -45,8 +45,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/storage?at=<BX+8>,<BY>&item=Wood&prior
 
 `min=200` is how far Bob cuts trees for the storage container. `max=0` sets no limit, so past 200 he stops
 cutting but still carries any wood he knows of lying loose (a fell's leftover heap) into the storage container,
-until it is full. The verb removes the storage container's default "all raw materials" rule, as the storage dialog
-does when a named rule is added.
+until it is full. The verb leaves the storage container's default "all raw materials" rule in place, as the storage
+dialog does when a named rule is added.
 
 The natural forest has trees. Optionally spawn a few `Flora_TreeOak` nearby if the nearest
 natural trees are far away — but **do not cram many into a small area**, since that can trigger
@@ -71,7 +71,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/time?speed=3"
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
-# -> storages[0].rules has an entry with item == "Wood", min == 200, and the "*" rules for Food and Clothing (a Storage Box starts with a "*" rule each for RawMaterial, Food, and Clothing, and the verb removed the RawMaterial one)
+# -> storages[0].rules has an entry with item == "Wood", min == 200, and the "*" rules a Storage Box starts with, one each for RawMaterial, Food, and Clothing
 ```
 
 2. Watch Bob chop a tree. After a fell, poll colonist state:
@@ -187,7 +187,7 @@ On a fresh launch with no axe.
 On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
 
 42. Pause. Spawn Ann beside Bob, forbid her `hauling` and him `gathering`, and spawn a `StorageBox` 5 m off. Open the Tasks panel and run two seconds: the box has a row ("Unassigned - known to Bob") only if Bob has seen something loose.
-43. Give it `item=Wood&min=60&max=100` and `item=MushroomStew&min=4&max=10` and run two seconds: its row "Haul Wood, Mushroom Stew, Clothing" reads "Waiting (no known source) - needs 4 Mushroom Stew", dimmed; while Bob still brings in something he had picked up, "Working - Bob; needs 4 Mushroom Stew: no known source". "Cut for Wood" reads "Blocked: needs a tool - Axe; needs 60": there are trees.
+43. Give it `item=Wood&min=60&max=100` and `item=MushroomStew&min=4&max=10` and run two seconds: its row "Haul Wood, Mushroom Stew, Raw Materials, Food, Clothing" reads "Waiting (no known source) - needs 4 Mushroom Stew", dimmed; while Bob still brings in something he had picked up, "Working - Bob; needs 4 Mushroom Stew: no known source". "Cut for Wood" reads "Blocked: needs a tool - Axe; needs 60": there are trees.
 44. Teleport Ann 60 m off, drop 64 loose Wood by her (`give?material=Wood&n=64&where=loose&at=...`), and run three seconds: the box's row reads "Waiting (nobody allowed has seen it) - needs 60 Wood; needs 4 Mushroom Stew: no known source", and the "Cut for Wood" row is gone, as the Wood there is would do. Nothing in the panel says where it is.
 45. Forbid Bob `hauling` too: "Waiting (nobody allowed)". Set it back to `on`: as before.
 46. Teleport Bob to the Wood: the row reads "Working - Bob; needs 4 Mushroom Stew: no known source", and there is no "Cut for Wood" row. Once the box holds 60 neither row speaks of Wood; the box's is back to the Mushroom Stew, as in step 43.

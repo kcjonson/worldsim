@@ -208,9 +208,6 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 		return false;
 	}
 
-	// Adding "Stone: max 10" removes "All Raw Materials: unlimited", so the container takes only what is named.
-	std::erase_if(config->rules, [&](const ecs::StorageRule& rule) { return rule.isWildcard() && rule.category == itemData->category; });
-
 	ecs::StorageRule rule{
 		.defName = selectedItem,
 		.category = itemData->category,
@@ -487,6 +484,11 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 			selectedCategory = item.category;
 			break;
 		}
+	}
+
+	// No rule takes a ruled-out item, its category's included
+	if (!config->acceptsItem(selectedItem, selectedCategory)) {
+		return;
 	}
 
 	// Find all rules that match the selected item

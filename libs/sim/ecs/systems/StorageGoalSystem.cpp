@@ -121,7 +121,8 @@ namespace ecs {
 			}
 			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own.
 			for (const uint32_t item : toMoveOut) {
-				if (std::ranges::find(acceptedCategories, assetRegistry.getDefinitionById(item)->category) != acceptedCategories.end() &&
+				const assets::AssetDefinition* definition = assetRegistry.getDefinitionById(item);
+				if (config.acceptsItem(definition->defName, definition->category) &&
 					std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
 					acceptedDefNameIds.push_back(item);
 				}

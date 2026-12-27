@@ -265,6 +265,16 @@ namespace ecs::test {
 
 		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "the named rule's minimum only";
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U) << "no rule names Stone";
+		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
+
+		// Ruled out by name, neither is wanted at all, though their category is taken and had a minimum.
+		auto& rules = *world.getComponent<StorageConfiguration>(container);
+		rules.refuseItem("Stone", assets::ItemCategory::RawMaterial);
+		rules.refuseItem("Stick", assets::ItemCategory::RawMaterial);
+		for (const uint32_t item : {stone, stick}) {
+			EXPECT_EQ(registry.remainingNeed(world, root, item, NeedBasis::Stock), 0U);
+			EXPECT_EQ(registry.remainingNeed(world, root, item, NeedBasis::Harvest), 0U);
+		}
 	}
 
 	// A rule naming an item governs it alone: an unlimited category wildcard beside it lifts neither its
