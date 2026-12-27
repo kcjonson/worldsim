@@ -4,6 +4,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/StorageLevels.h>
 #include <ecs/UniqueItems.h>
+#include <ecs/WorkRowStats.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -42,22 +44,33 @@ namespace world_sim::adapters {
 			return held;
 		}
 
-		/// The items `container` is called on to be brought, by name: those short of a minimum of their own while neither their
-		/// own maximum nor their category's keeps more out.
+		/// What `container` is short of, by name: each item below a minimum of its own while neither its own maximum nor its
+		/// category's keeps more out, and each category whose total is below its minimum.
 		std::vector<StorageSlot::Wanted> wantedBy(
 			const ecs::World& world, const assets::AssetRegistry& registry, ecs::EntityID container, const ecs::StorageConfiguration& config
 		) {
-			std::vector<StorageSlot::Wanted> wanted;
+			std::vector<StorageSlot::Wanted>   wanted;
+			std::optional<ecs::CategoryTotals> totals;
 			for (const ecs::StorageRule& rule : config.rules) {
 				const assets::AssetDefinition* definition = registry.getDefinition(rule.defName);
 				if (definition == nullptr) {
 					continue;
 				}
-				const ecs::StorageLevel level = ecs::storageLevelOf(world, registry, container, registry.getDefNameId(rule.defName));
+				const ecs::StorageLevel level = ecs::storageLevelOf(world, registry, container, registry.getDefNameId(rule.defName), &totals);
 				if (level.ownShortage() > 0) {
 					wanted.push_back(
 						{.defName = rule.defName, .label = registry.labelOf(rule.defName), .held = level.held, .minimum = level.minimum}
 					);
+				}
+			}
+			for (const ecs::StorageLevel& level : ecs::categoriesKept(world, registry, container, &totals)) {
+				if (level.categoryShort() > 0) {
+					wanted.push_back({
+						.category = level.category,
+						.label = assets::itemCategoryLabel(level.category),
+						.held = level.categoryHeld,
+						.minimum = level.categoryMinimum,
+					});
 				}
 			}
 			std::ranges::sort(wanted, [](const StorageSlot::Wanted& first, const StorageSlot::Wanted& second) {
@@ -95,7 +108,12 @@ namespace world_sim::adapters {
 		if (!summary.callingFor.empty() && root != nullptr && root->owner == ecs::GoalOwner::StorageGoalSystem) {
 			claims.rebuild(world);
 			for (StorageSlot::Wanted& item : summary.callingFor) {
-				item.onTheWay = claims.inFlight(root->id, registry.getDefNameId(item.defName), ecs::ClaimExclusion{});
+				if (item.defName.empty()) {
+					const ecs::StorageLevel level{.category = item.category, .categoryMinimum = item.minimum};
+					item.onTheWay = ecs::arrivingAt(claims, registry, level, root->id, 0, ecs::ClaimExclusion{}).ofCategory;
+				} else {
+					item.onTheWay = claims.inFlight(root->id, registry.getDefNameId(item.defName), ecs::ClaimExclusion{});
+				}
 			}
 		}
 		return summary;

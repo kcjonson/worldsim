@@ -11,6 +11,7 @@
 #include <ecs/InventoryMass.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ColonyGoalWork.h>
@@ -130,13 +131,18 @@ namespace world_sim::adapters {
 			}
 
 			// A Haul names what it takes: the first items it names, then every category it takes by its label ("Haul
-			// Wood", "Haul Stone, Wood +1", "Haul Raw Materials, Food, Clothing").
+			// Wood", "Haul Stone, Wood +1", "Haul Raw Materials, Food, Clothing"). A storage container's goal also lists goods it
+			// pulls for a category, which no rule names and the category's label covers.
 			if (goal.type == ecs::GoalType::Haul) {
 				if (const assets::RecipeInput* choice = choiceWaitedOn(world, goalRegistry, goal)) {
 					return prefix + " " + assets::RecipeRegistry::labelOf(*choice) + context;
 				}
+				const bool				 hasRules = world.hasComponent<ecs::StorageConfiguration>(goal.destinationEntity);
 				std::vector<std::string> accepted;
 				for (const uint32_t item : goal.acceptedDefNameIds) {
+					if (hasRules && !ecs::isNamedByRule(world, assets::AssetRegistry::Get(), goal.destinationEntity, item)) {
+						continue;
+					}
 					if (std::string label = getAssetLabel(item); std::ranges::find(accepted, label) == accepted.end()) {
 						accepted.push_back(std::move(label));
 					}
@@ -265,6 +271,11 @@ namespace world_sim::adapters {
 			return text;
 		}
 
+		/// Whether somebody is offered, or at, any of what would bring what `wait` is short of.
+		bool isComing(const ecs::ColonyGoalWork& work, const ecs::RefillWait& wait) {
+			return std::ranges::any_of(wait.ways, [&](const auto& way) { return work.hasWorkOn(way.first, way.second); });
+		}
+
 		/// Add to a storage goal's row what its container is short of that nobody is offered. With nobody at any work for the
 		/// goal, the row's status is why the first of it waits; what waits for another reason has it beside it.
 		void addWaits(TaskRowFacts& facts, const ecs::ColonyGoalWork& work, const ecs::GoalTask& goal, std::span<const ecs::RefillWait> waits) {
@@ -276,10 +287,12 @@ namespace world_sim::adapters {
 				std::vector<std::string> items;
 			};
 			std::vector<Group> groups;
+			bool			   ofCategory = false;
 			for (const ecs::RefillWait& wait : waits) {
-				if (work.hasWorkOn(goal.id, wait.item)) {
+				if (isComing(work, wait)) {
 					continue;
 				}
+				ofCategory = ofCategory || wait.category != assets::ItemCategory::None;
 				if (facts.missingTool.empty() && wait.reason.has_value() && !wait.reason->missing.empty()) {
 					facts.missingTool = wait.reason->missing.front().tool;
 				}
@@ -288,12 +301,17 @@ namespace world_sim::adapters {
 				if (group == groups.end()) {
 					group = groups.insert(groups.end(), Group{.reason = reason});
 				}
-				group->items.push_back(std::format("{} {}", wait.units, getAssetLabel(wait.item)));
+				group->items.push_back(std::format(
+					"{} {}", wait.units,
+					wait.category != assets::ItemCategory::None ? std::string(assets::itemCategoryLabel(wait.category)) : getAssetLabel(wait.item)
+				));
 			}
 			std::span<const Group> beside = groups;
 			if (!work.hasWork(goal) && !groups.empty()) {
 				facts.waitsOn = groups.front().reason;
-				if (goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategories.empty()) {
+				const bool oneItem = goal.type == ecs::GoalType::Harvest ||
+									 (!ofCategory && goal.acceptedDefNameIds.size() == 1 && goal.acceptedCategories.empty());
+				if (oneItem) {
 					facts.needed = waits.front().units;
 				} else {
 					facts.neededItems = joinNames(groups.front().items);
@@ -436,7 +454,11 @@ namespace world_sim::adapters {
 						if (!waits.has_value()) {
 							waits = world.getSystem<ecs::WorkHistorySystem>().refillWaits(claims);
 						}
-						if (const auto found = waits->find(goal->id); found != waits->end()) {
+						// What other work toward a category's minimum brings is no reason to list this goal.
+						if (const auto found = waits->find(goal->id);
+							found != waits->end() && !std::ranges::all_of(found->second, [&](const ecs::RefillWait& wait) {
+								return wait.category != assets::ItemCategory::None && isComing(work, wait);
+							})) {
 							waiting = found->second;
 						}
 						const bool toolless = !missingTool.empty() && workers.empty();

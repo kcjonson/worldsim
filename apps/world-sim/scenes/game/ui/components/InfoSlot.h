@@ -6,6 +6,7 @@
 // (stations, storage, construction, world entities) into slot lists; colonists
 // get the richer ColonistPanelData that drives the tabbed layout.
 
+#include <assets/AssetDefinition.h>
 #include <ecs/EntityID.h>
 
 #include <cstdint>
@@ -70,14 +71,15 @@ namespace world_sim {
 			std::uint32_t count = 0;
 			bool		  operator==(const Held&) const = default;
 		};
-		/// An item short of its minimum
+		/// An item, or a category as a whole, short of its minimum
 		struct Wanted {
-			std::string	  defName;
-			std::string	  label;
-			std::uint32_t held = 0; // how many count toward the minimum
-			std::uint32_t minimum = 0;
-			std::uint32_t onTheWay = 0;
-			bool		  operator==(const Wanted&) const = default;
+			std::string			 defName;									 // empty for a category
+			assets::ItemCategory category = assets::ItemCategory::None; // None for an item
+			std::string			 label;
+			std::uint32_t		 held = 0; // how many count toward the minimum
+			std::uint32_t		 minimum = 0;
+			std::uint32_t		 onTheWay = 0;
+			bool				 operator==(const Wanted&) const = default;
 		};
 		using OpenItemCallback = std::function<void(const std::string& defName)>;
 

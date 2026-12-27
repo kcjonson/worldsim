@@ -278,6 +278,41 @@ namespace world_sim {
 			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kWood, 1)) << "crafting says the same";
 		}
 
+		// A category's minimum is short, met, and sourced as a whole, and an item under it is told by its own alone.
+		TEST_F(StorageConfigDialogModelTest, ACategoryAndAnItemUnderItAreEachToldByTheirOwnMinimum) {
+			selectWood(/*treeKnown=*/false);
+			const auto categoryLine = [&] {
+				const std::vector<DisplayRule>& rules = model.rulesForSelectedItem();
+				const auto						found = std::ranges::find(rules, true, &DisplayRule::isWildcard);
+				return found != rules.end() && found->hasSourceLine ? sourceLineText(found->source) : std::string{};
+			};
+			model.setPriority(ecs::StoragePriority::High);
+			ASSERT_TRUE(model.addRule(world));
+			(void)refresh();
+			EXPECT_EQ(categoryLine(), "") << "it has no minimum";
+
+			model.setPriority(ecs::StoragePriority::Medium);
+			model.setMinAmount(10);
+			ASSERT_TRUE(model.addCategoryWildcard(world));
+			(void)refresh();
+			EXPECT_EQ(categoryLine(), "No known source [X]");
+			EXPECT_EQ(sourceLine(), "None to haul yet") << "Wood has no minimum of its own";
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
+			EXPECT_EQ(model.newlyUnobtainableItems().front().label, "Raw Materials");
+
+			remember(kTree);
+			(void)refresh();
+			EXPECT_EQ(categoryLine(), "Needs a tool [no Axe]");
+			EXPECT_EQ(sourceLine(), "None to haul yet");
+			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
+			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Raw Materials: Axe");
+
+			addItem(*world.getComponent<ecs::Inventory>(container), kStone, 6);
+			(void)refresh();
+			EXPECT_EQ(categoryLine(), "None to haul yet") << "ten Stone are its minimum";
+			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
+		}
+
 		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.
 		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWaitsForLooseItemsWhateverCanBeCut) {
 			selectWood(/*treeKnown=*/true);

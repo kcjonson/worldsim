@@ -52,9 +52,10 @@ struct OwnedItem {
 	bool operator==(const OwnedItem&) const = default;
 };
 
-/// Where a rule's item can come from, for a container that takes more of it. Colonists cut for a rule only while
-/// its minimum is unmet; past that, and for a rule with no minimum, they haul in what they know of and nothing is
-/// wanting.
+/// Where a rule's item, or any item of a category with a minimum, can come from, for a container that takes more of it.
+/// Each is told by its own minimum: an item short of none reads so though its category is short. Colonists cut for a rule
+/// only while its minimum is unmet; past that, and for a rule with no minimum, they haul in what they know of and nothing
+/// is wanting.
 enum class SourceState : uint8_t {
 	Known,		// Some to haul in, or, short of the minimum, to cut
 	NoneToHaul, // None to haul in, and nobody will cut any: the rule has no minimum, or it is met
@@ -83,7 +84,7 @@ struct DisplayRule {
 	bool						   isWildcard; // defName == "*"
 	assets::ItemCategory category;
 	ItemSource source;
-	bool	   hasSourceLine = false; // Not for a wildcard, which names no single item, nor in a container somebody owns
+	bool	   hasSourceLine = false; // Not for a category with no minimum, nor in a container somebody owns
 
 	bool operator==(const DisplayRule&) const = default;
 };
@@ -180,9 +181,9 @@ class StorageConfigDialogModel {
 		return selectedItemRules;
 	}
 
-	/// The items of specific-item rules short of their minimum that the last refresh() found without a
+	/// The items and categories short of their own minimum that the last refresh() found without a
 	/// source, or waiting on another tool than before, and that have not yet been toasted. The view drains this to
-	/// fire one warning toast per (container, item, reason); an item that recovers a source, meets its
+	/// fire one warning toast per (container, item or category, reason); one that recovers a source, meets its
 	/// minimum, or has no room left is erased so a future loss re-toasts once, and setContainer forgets them all.
 	[[nodiscard]] const std::vector<UnobtainableItem>& newlyUnobtainableItems() const {
 		return newlyUnobtainable;
@@ -212,7 +213,7 @@ class StorageConfigDialogModel {
 	/// Gather what in the container is somebody's
 	void updateOwnedItems(const ecs::World& world, const assets::AssetRegistry& registry);
 
-	/// Compute each configured specific-item rule's ItemSource; drive the toast de-dup from it.
+	/// Compute the ItemSource of each item a rule names and each category with a minimum; drive the toast de-dup from it.
 	void updateKnownSources(ecs::World& world);
 
 	/// Update rules for selected item
@@ -236,15 +237,15 @@ class StorageConfigDialogModel {
 	std::string				 selectedItem;
 	std::vector<DisplayRule> selectedItemRules;
 
-	// Toast de-dup. Items whose configured rule is short and has no source, with the reason each waits (so
+	// Toast de-dup. Items and categories that are short and have no source, with the reason each waits (so
 	// a toast already fired and shouldn't repeat). `newlyUnobtainable` is the subset that lost its source,
 	// or changed reason, on the last refresh; the view drains it. Both reset on container change.
 	std::unordered_map<std::string, std::string> toastedReasons;
 	std::vector<UnobtainableItem>				 newlyUnobtainable;
 
-	// Per-refresh cache of defName -> source for every configured specific-item rule, so the
-	// right-column DisplayRule build reuses the world scan refresh() already paid for.
-	std::unordered_map<std::string, ItemSource> sourceByDefName;
+	// Per-refresh cache of source by an item's defName or a category's key, so the right-column DisplayRule
+	// build reuses the world scan refresh() already paid for.
+	std::unordered_map<std::string, ItemSource> sourceByKey;
 
 	// Pending rule settings (center column form state)
 	ecs::StoragePriority pendingPriority = ecs::StoragePriority::Medium;
