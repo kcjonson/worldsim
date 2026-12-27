@@ -298,7 +298,7 @@ TEST_F(StorageItemRulesTest, ACategorysRefusalsGoWithItsRuleAndItsValuesStay) {
 	config.setRule({.defName = "*", .category = kFood, .priority = StoragePriority::High});
 	config.refuseItem("Stick", kRaw);
 	config.refuseItem("Berry", kFood);
-	config.removeRule(1);
+	config.refuseCategory(kFood);
 	EXPECT_EQ(config.categoryRule(kFood), nullptr);
 	config.takeItem("Berry", kFood);
 	EXPECT_EQ(config.getPriorityFor("Berry", kFood), StoragePriority::High);

@@ -1,5 +1,7 @@
 #include "StorageContentsTable.h"
 
+#include "StorageTableParts.h"
+
 #include "scenes/shared/SalalUi.h"
 
 #include <assets/AssetRegistry.h>
@@ -15,37 +17,14 @@
 
 namespace world_sim {
 
+	using namespace storage_table;
+
 	namespace {
 
-		constexpr float kCellGap = 12.0F;
 		constexpr float kCountWidth = 56.0F;
-		constexpr float kScrollbarReserve = 16.0F; // so a cell never sits under the scrollbar
 		constexpr float kPictureSide = 20.0F;	   // a line of the row's text, with its leading
 		constexpr float kArrowSide = 10.0F;
 		constexpr float kItemIndent = 16.0F; // an item's name under its category's
-
-		sitka::Style cellText(const sitka::Theme& theme, sitka::ColorToken color = tokens::color::text) {
-			return world_sim::text(theme, {.size = tokens::fontSize::fsSm, .color = color});
-		}
-
-		// `text`, or a faint dash for none.
-		void setCell(sitka::Text& cell, const sitka::Theme& theme, const std::string& text) {
-			cell.setText(text.empty() ? "-" : text);
-			cell.setStyle(
-				text.empty() ? world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}) : cellText(theme)
-			);
-		}
-
-		sitka::Ref<sitka::Text> addCell(sitka::Component& row, const sitka::Theme& theme, float width) {
-			const sitka::Ref<sitka::Text> cell =
-				row.addChild<sitka::Text>({.size = {width, sitka::kAuto}, .wrap = true, .overflowWrap = sitka::OverflowWrap::BreakWord});
-			setCell(*cell.get(), theme, {});
-			return cell;
-		}
-
-		sitka::Layout rowLayout(sitka::Edges padding) {
-			return {.display = sitka::Display::Flex, .gap = kCellGap, .padding = padding, .alignItems = sitka::AlignItems::Center};
-		}
 
 		// A line's cells after Count, one for each column shown, which come and go in place.
 		class ColumnCells : public sitka::Component {
@@ -150,7 +129,8 @@ namespace world_sim {
 				: label(args.label),
 				  onPress(args.onPress) {}
 
-			void show(const std::vector<ContentsColumn>& columns, bool open) {
+			void show(const std::vector<ContentsColumn>& columns, bool open, bool isFirst) {
+				setMargin(categoryMargin(getContext()->getTheme(), isFirst));
 				arrow.get()->setPointing(open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right);
 				cells.get()->show(columns, nullptr);
 			}
@@ -174,7 +154,7 @@ namespace world_sim {
 					 }}
 				);
 				arrow = item.addChild<sitka::Component>({.size = {kArrowSide, kArrowSide}}).addChild<sitka::Chevron>({});
-				item.addChild<sitka::Text>({.style = cellText(theme, tokens::color::textBright), .text = label});
+				item.addChild<sitka::Text>({.style = categoryText(theme, tokens::color::textBright), .text = label});
 				addCell(*this, theme, kCountWidth);
 				cells = addChild<ColumnCells>({});
 			}
@@ -232,7 +212,7 @@ namespace world_sim {
 				item.addChild<sitka::Text>(
 					{.size = {0.0F, sitka::kAuto},
 					 .layout = {.flexGrow = 1.0F},
-					 .style = cellText(theme),
+					 .style = cellText(theme, tokens::color::text),
 					 .text = row.label,
 					 .wrap = true,
 					 .overflowWrap = sitka::OverflowWrap::BreakWord}
@@ -310,30 +290,18 @@ namespace world_sim {
 	void StorageContentsTable::onMount() {
 		sitka::Component::onMount();
 		const sitka::Theme& theme = getContext()->getTheme();
-		sitka::Layout		column = getLayout();
-		column.display = sitka::Display::Flex;
-		column.flexDirection = sitka::FlexDirection::Column;
-		column.gap = theme.get(tokens::spacing::space1);
-		setLayout(column);
+		layOut(*this);
 		empty = addChild<sitka::Text>({.id = "contents_empty", .style = cellText(theme, tokens::color::textDim), .text = "Empty"});
 		headings = addChild<sitka::Component>({.id = "contents_headings", .layout = rowLayout({0.0F, kScrollbarReserve, 0.0F, 0.0F})});
-		rows = addChild<sitka::Component>({
-			.id = "contents_rows",
-			.size = {sitka::kAuto, 0.0F},
-			.layout =
-				{.display = sitka::Display::Flex,
-				 .flexDirection = sitka::FlexDirection::Column,
-				 .padding = {0.0F, kScrollbarReserve, 0.0F, 0.0F},
-				 .flexGrow = 1.0F},
-			.overflow = sitka::Overflow::Scroll,
-			.pointerEvents = sitka::PointerEvents::Auto, // for the wheel between what is in it
-		});
+		rule = addRule(*this);
+		rows = addRows(*this, "contents_rows", 0.0F);
 	}
 
 	void StorageContentsTable::show() {
 		const std::vector<ContentsColumn> columns = contents->columns();
 		empty.get()->setVisible(contents->categories().empty());
 		headings.get()->setVisible(!contents->categories().empty());
+		rule.get()->setVisible(!contents->categories().empty());
 		showHeadings(columns);
 
 		std::vector<Line> lines;
@@ -370,7 +338,7 @@ namespace world_sim {
 					.label = assets::itemCategoryLabel(line.category),
 					.onPress = [this, category = line.category] { toggle(category); },
 				});
-				made.get()->show(columns, !closed.contains(line.category));
+				made.get()->show(columns, !closed.contains(line.category), line.key == lines.front().key);
 				return made;
 			},
 			[&](sitka::Component& child, const Line& line) {
@@ -379,7 +347,7 @@ namespace world_sim {
 				} else if (line.row != nullptr) {
 					static_cast<ItemLine&>(child).show(columns, *line.row);
 				} else {
-					static_cast<CategoryLine&>(child).show(columns, !closed.contains(line.category));
+					static_cast<CategoryLine&>(child).show(columns, !closed.contains(line.category), line.key == lines.front().key);
 				}
 			}
 		);
@@ -394,8 +362,7 @@ namespace world_sim {
 			return;
 		}
 		headed = std::move(wanted);
-		const sitka::Style heading =
-			world_sim::text(getContext()->getTheme(), {.size = tokens::fontSize::fsXs, .color = tokens::color::textDim});
+		const sitka::Style heading = headingText(getContext()->getTheme());
 		headings.get()->reconcileChildren(
 			headed,
 			[](const std::string& name) { return name; },

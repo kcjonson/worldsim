@@ -258,20 +258,6 @@ struct StorageConfiguration {
 		keepUntaken(std::move(values));
 	}
 
-	/// Remove a rule by index: an item then goes by its category's, and a category, which keeps its values, is taken only for
-	/// the items rules name
-	void removeRule(size_t index) {
-		if (index >= rules.size()) {
-			return;
-		}
-		StorageRule removed = std::move(rules[index]);
-		rules.erase(rules.begin() + static_cast<std::ptrdiff_t>(index));
-		if (removed.isWildcard()) {
-			std::erase_if(refusedItems, [&](const RefusedItem& refused) { return refused.category == removed.category; });
-			keepUntaken(std::move(removed));
-		}
-	}
-
 	/// Take nothing at all; each category keeps its values
 	void clear() {
 		while (!rules.empty()) {

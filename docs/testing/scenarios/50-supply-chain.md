@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. Step 23 (WOR-1854) is unverified.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. Step 23 (WOR-1854) is unverified, and steps 1 and 16 were changed on 2026-12-27 and not run since.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -11,7 +11,7 @@ Three colonists feed each other without a click: Ann fells trees, Bob stocks the
 
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Pause (`/api/dev/time?speed=0`). With `/api/dev/spawn?n=1&scatter=0`, a `def=StorageBox` at -20,-28 and a `def=Workbench` at -24,-27. `/api/dev/colonist?n=1&name=Ann&at=-28,-25`, then `/api/dev/give?material=AxePrimitive&n=1&where=colonist&slot=belt&at=-28,-25` for her axe; Cid at -22,-25.5. Teleport Bob to -20,-25. Run at `speed=3`, and fill their needs (`/api/dev/need?colonist=<id>&need=<name>&value=100`) every few game hours so that nobody stops to sleep. From here on nobody is moved by hand: with no work they stroll about where they last worked, ate, or slept, near enough for Bob to see the logs.
 
-1. Select the box and press Configure. Pick Wood, set Min 60 and Max 100, and press Add Rule: the rule reads "Source known [OK]". Close it.
+1. Select the box and press Configure. Type 60 in Wood's Minimum and 100 in its Maximum, and press Enter: Wood's count is amber, with no icon. Close it.
 2. P opens the work table. Tick Show all work, then P twice, so it opens with every row in view. Set the three as in [scenario 44](44-work-priorities-table.md), steps 4 to 6: Ann without Hauling, Crafting, or Construction; Bob with Stock alone; Cid with Crafting and Workbenches alone. Everyone reads `~` in Food, Crafting, Gathering, and Hauling. Close it.
 3. Run. Ann fells a tree, the logs lie at its stump, and she walks to the next with no logs on her.
 4. Bob carries the logs to the box, 13 at most a trip.
@@ -29,7 +29,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 
 From nothing, in a fresh launch with nobody holding an axe: the same setup without the `give`, a `def=CraftingArea` at -21.5,-31.5, and the rule and the roles of steps 1 and 2. Then with `/api/dev/give?where=loose`, 2 `SmallStone` at -18,-31, 1 `Stick` at -18,-30.4, and 1 `PlantFiber` at -18,-31.8.
 
-16. The box's rule reads "Needs a tool [no Axe]".
+16. In the box's Configure dialog Wood has a red icon that says "Needs an Axe".
 17. Queue 1 Primitive Axe at the crafting area and 15 Wooden Chairs at the bench. Cid carries the four things in and makes the axe, which ends on the ground beside the crafting area.
 18. Ann fetches the axe untold and fells a tree with it.
 19. Cid starts on the chairs with the first logs. Bob fills the box, and Cid draws on it.

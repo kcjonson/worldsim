@@ -1,7 +1,7 @@
 # Scenario 29: Crafting dialog
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, steps 1 to 25. 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03
+**Last verified:** 2026-12-25, on the round planet, steps 1 to 25. 2026-12-23, steps 1 to 5, 7 to 9, and 12 to 15, with the game paused but for 8 and 9; 2026-12-22, 16 to 25; 6, 10, and 11 2026-12-03. Changed on 2026-12-27 and not run since: steps 12 to 15
 
 The crafting dialog shows a recipe's work time in game time. A material known only through sources
 whose tool none of the colonists who know them has or could get reads as blocked with the tool's name, here
@@ -45,10 +45,10 @@ the window.
 9. Press Esc: the panel has no Blocked line.
 10. Resume and wait: Bob, "Cutting ... for Wood" from the first step, picks the axe up, cuts a tree, brings 6 Wood, and crafts; `what=stations` lists no job left at the patch, and he still has the axe.
 11. `ui/lint` reads `"count":0`.
-12. Relaunch, so Bob has no axe, `reveal?on=1`, `spawn?def=StorageBox&at=<CX+4>,<CY>&n=1&scatter=0`, and fill it: `give?material=SmallStone&n=2000&where=storage&at=<CX+4>,<CY>` adds 500. Click it, then Configure, then Wood: Small Stone reads "500/~" in the list. Type 10 in Min and click Add Rule: the rule reads a grey "No room for more" and no toast comes. Press Esc.
-13. `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click Tasks, then this box, then Configure, then Wood. (Open Tasks first: a click on it while the dialog is open only closes the dialog. Its rows show, dimmed, beside the dialog.) Set Priority to High and click Add Rule with Min left at 0: the Wood rule reads a grey "None to haul yet" (a green "Source known [OK]" if Bob has seen loose Wood) and no toast comes. Set Priority back to Medium.
-14. Type 10 in Min and click Add Rule: the rule reads "Medium, Min: 10, Unlimited" over a red "Needs a tool [no Axe]", a toast reads "Needs a tool" over "Wood: Axe", and in Tasks one "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
-15. With the dialog open, `spawn?def=Shelf&at=<CX>,<CY+4>&n=1&scatter=0` where Bob sees it, and `give?material=AxePrimitive&n=1&where=storage&at=<CX>,<CY+4>` (a Storage Box takes no tools): with no click, the rule reads a green "Source known [OK]", and within a second or two the row no longer reads "Blocked". Type 0 in Min, set Priority to High, and click Add Rule: the Wood rule reads "None to haul yet" again, axe or not.
+12. Relaunch, so Bob has no axe, `reveal?on=1`, `spawn?def=StorageBox&at=<CX+4>,<CY>&n=1&scatter=0`, and fill it: `give?material=SmallStone&n=2000&where=storage&at=<CX+4>,<CY>` adds 500. Click it, then Configure: Small Stone reads 500. Type 10 in Wood's Minimum and press Enter: Wood has an amber icon that says "No room for more", and no toast comes. Press Esc.
+13. `spawn?def=StorageBox&at=<CX>,<CY>&n=1&scatter=0`. Click Tasks, then this box, then Configure. (Open Tasks first: a click on it while the dialog is open only closes the dialog. Its rows show, dimmed, beside the dialog.) Set Wood's Priority to High with its Minimum left at 0: Wood has no icon, and no toast comes. Set it back to Medium.
+14. Type 10 in Wood's Minimum and press Enter: Wood's count is amber, with a red icon that says "Needs an Axe", a toast reads "Needs a tool" over "Wood: Axe", and in Tasks one "Cut for Wood" row reads "Blocked: needs a tool - Axe; needs 10".
+15. With the dialog open, `spawn?def=Shelf&at=<CX>,<CY+4>&n=1&scatter=0` where Bob sees it, and `give?material=AxePrimitive&n=1&where=storage&at=<CX>,<CY+4>` (a Storage Box takes no tools): with no click, the icon goes, and within a second or two the row no longer reads "Blocked". Set Wood's Minimum to 0 and its Priority to High: the count is no longer amber.
 16. Relaunch, set up as in the preconditions, pause, and `spawn?def=StorageBox&at=<CX+5>,<CY>&n=1&scatter=0`. Put a Workbench's materials in it with `give?material=<item>&n=<count>&where=storage&at=<CX+5>,<CY>`: Wood 6, Stick 4, PlantFiber 4. `craft?recipe=Workbench&n=1&at=<CX>,<CY>`.
 17. Resume at `time?speed=1`: once Bob is done with any food gathering he was on, his card reads "Hauling" and the task in his selection panel "Fetching Wood from storage for crafting"; he brings all three from the Storage Box and cuts nothing, `what=stations` shows Wood 6, Stick 4, PlantFiber 4 in the store, and nothing goes back into the box.
 18. While he crafts, the dialog's Workbench reads "6x Wood [OK]". `time?speed=3` until the job is done; then, with no axe anywhere, Wood reads "6x Wood [no Axe]" again.
