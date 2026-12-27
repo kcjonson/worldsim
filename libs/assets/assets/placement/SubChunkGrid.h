@@ -1,8 +1,7 @@
 #pragma once
 
 // The grid of sub-regions a chunk's short statics are grouped by: what the baked mesh is culled
-// and re-baked by, what PlacementExecutor counts its edits by, and what the groundcover lists are
-// in order of (GroundcoverRenderer).
+// and re-baked by, and what PlacementExecutor counts its edits by.
 
 #include <glm/vec2.hpp>
 

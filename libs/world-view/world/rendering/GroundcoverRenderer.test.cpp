@@ -94,7 +94,7 @@ namespace {
 			return tuft;
 		}
 
-		/// Tufts all over the chunk, with some at the borders of sub-regions, two on one spot, and a bush.
+		/// Tufts all over the chunk, with some at the borders of index cells, two on one spot, and a bush.
 		std::vector<assets::PlacedEntity> meadow() {
 			std::vector<assets::PlacedEntity> placed{
 				tuftAt({64.0, 10.0}),	   tuftAt({63.997999, 10.0}), tuftAt({-64.0, -64.0}), tuftAt({-64.002001, -64.002001}),

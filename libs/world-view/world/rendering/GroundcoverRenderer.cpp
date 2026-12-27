@@ -6,12 +6,10 @@
 #include "world/rendering/GroundcoverUniforms.h"
 
 #include <algorithm>
-#include <array>
 #include <cedar/primitives/Primitives.h>
 #include <cmath>
 #include <cstddef>
 #include <glm/vec2.hpp>
-#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -50,61 +48,28 @@ namespace {
 		const auto		row = static_cast<uint32_t>(static_cast<int32_t>(std::floor(place.y / kVariantCellMeters)));
 		return ((column * 73856093U) ^ (row * 19349663U)) % static_cast<uint32_t>(variantCount);
 	}
-
-	/// Always from the place as an instance holds it: the offset it was made from can round over a border.
-	size_t subRegionAt(glm::vec2 place) {
-		return static_cast<size_t>(assets::subChunkIndexOf(glm::dvec2(place)));
-	}
 } // namespace
 
 GroundcoverRenderer::GroundcoverRenderer(assets::PlacementExecutor& placement)
 	: executor(placement),
 	  removals(placement.followRemovals()) {}
 
-void GroundcoverRenderer::VariantTufts::groupBySubRegion() {
-	starts.fill(0);
-	for (const cedar::InstanceData& instance : instances) {
-		++starts[subRegionAt(instance.worldPosition) + 1];
-	}
-	std::partial_sum(starts.begin(), starts.end(), starts.begin());
-	auto							 next = starts;
-	std::vector<cedar::InstanceData> grouped(instances.size());
-	for (const cedar::InstanceData& instance : instances) {
-		grouped[next[subRegionAt(instance.worldPosition)]++] = instance;
-	}
-	instances = std::move(grouped);
-}
-
-void GroundcoverRenderer::VariantTufts::take(glm::vec2 place) {
-	const size_t region = subRegionAt(place);
-	for (uint32_t tuft = starts[region]; tuft < starts[region + 1]; ++tuft) {
-		if (instances[tuft].worldPosition == place && std::ranges::find(taken, tuft) == taken.end()) {
-			taken.push_back(tuft);
-			return;
+void GroundcoverRenderer::VariantTufts::dropTaken() {
+	const auto before = [](glm::vec2 one, glm::vec2 other) {
+		return one.x != other.x ? one.x < other.x : one.y < other.y;
+	};
+	std::ranges::sort(taken, before);
+	std::vector<bool> dropped(taken.size()); // two tufts can stand on one spot, and each removal takes one of them
+	std::erase_if(instances, [&](const cedar::InstanceData& instance) {
+		const glm::vec2 place = instance.worldPosition;
+		for (auto at = std::ranges::lower_bound(taken, place, before); at != taken.end() && *at == place; ++at) {
+			if (const auto removal = static_cast<size_t>(at - taken.begin()); !dropped[removal]) {
+				dropped[removal] = true;
+				return true;
+			}
 		}
-	}
-}
-
-void GroundcoverRenderer::VariantTufts::closeGaps() {
-	if (taken.empty()) {
-		return;
-	}
-	std::ranges::sort(taken);
-	uint32_t takenBefore = 0;
-	for (uint32_t& start : starts) {
-		while (takenBefore < taken.size() && taken[takenBefore] < start) {
-			++takenBefore;
-		}
-		start -= takenBefore;
-	}
-	size_t kept = taken.front();
-	for (size_t gap = 0; gap < taken.size(); ++gap) {
-		const size_t nextGap = gap + 1 < taken.size() ? taken[gap + 1] : instances.size();
-		for (size_t tuft = static_cast<size_t>(taken[gap]) + 1; tuft < nextGap; ++tuft) {
-			instances[kept++] = instances[tuft];
-		}
-	}
-	instances.resize(kept);
+		return false;
+	});
 	taken.clear();
 }
 
@@ -165,16 +130,11 @@ void GroundcoverRenderer::buildGroundcoverChunk(const world::ChunkCoordinate& co
 			cedar::Vec2(local.x, local.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
 	});
-	for (auto& [defName, buckets] : cache.byDef) {
-		for (VariantTufts& tufts : buckets) {
-			tufts.groupBySubRegion();
-		}
-	}
 }
 
 void GroundcoverRenderer::dropRemovedTufts() {
-	// Closed up once each however many went, since a bared site takes thousands at once.
-	std::vector<VariantTufts*> gapped;
+	// Each list is swept once however many went from it, since a bared site takes thousands at once.
+	std::vector<VariantTufts*> toSweep;
 	executor.readRemovals(removals, [&](const assets::PlacementExecutor::RemovedEntity& removed) {
 		const auto chunk = m_groundcoverChunkCache.find(removed.coord);
 		if (chunk == m_groundcoverChunkCache.end()) {
@@ -187,12 +147,12 @@ void GroundcoverRenderer::dropRemovedTufts() {
 		const glm::vec2 place(removed.storedOffset.meters());
 		VariantTufts&	tufts = variants->second[variantAt(removed.coord, place, variants->second.size())];
 		if (tufts.taken.empty()) {
-			gapped.push_back(&tufts);
+			toSweep.push_back(&tufts);
 		}
-		tufts.take(place);
+		tufts.taken.push_back(place);
 	});
-	for (VariantTufts* tufts : gapped) {
-		tufts->closeGaps();
+	for (VariantTufts* tufts : toSweep) {
+		tufts->dropTaken();
 	}
 }
 

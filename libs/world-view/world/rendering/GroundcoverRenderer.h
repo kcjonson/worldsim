@@ -12,14 +12,12 @@
 #include "assets/placement/PlacementExecutor.h"
 #include "assets/placement/RemovalCursor.h"
 #include "assets/placement/RenderContext.h"
-#include "assets/placement/SubChunkGrid.h"
 #include <cedar/primitives/InstanceData.h>
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/RenderStats.h"
 
 #include <glm/vec2.hpp>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -46,21 +44,14 @@ class GroundcoverRenderer {
 	void forgetChunk(const world::ChunkCoordinate& coord) { m_groundcoverChunkCache.erase(coord); }
 
   private:
-	/// One variant's tufts in a chunk, in one list drawn at once, in order of sub-region (subChunkIndexOf) so that a
-	/// removed one is looked for in its own sub-region alone.
+	/// One variant's tufts in a chunk, in one list drawn at once.
 	struct VariantTufts {
 		std::vector<cedar::InstanceData> instances;
-		/// Where each sub-region's tufts start; the last is the end of the list
-		std::array<uint32_t, static_cast<size_t>(assets::kSubChunkCount) + 1> starts{};
-		/// The places in the list of tufts taken out and not closed up yet; empty between frames
-		std::vector<uint32_t> taken;
+		/// Where the tufts to take out stand, in metres from the chunk's middle; empty between frames
+		std::vector<glm::vec2> taken;
 
-		/// Put the tufts in order of sub-region, those of one in the order they were in.
-		void groupBySubRegion();
-		/// Mark the tuft at `place` taken, if there is one.
-		void take(glm::vec2 place);
-		/// Close the gaps the taken tufts leave. The rest keep their order, so nothing else changes on screen.
-		void closeGaps();
+		/// Take out one tuft for each place in `taken`. The rest keep their order, so nothing else changes on screen.
+		void dropTaken();
 	};
 
 	/// Per-chunk groundcover instances: defName -> per-variant tufts. Built lazily
