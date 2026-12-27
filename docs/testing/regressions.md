@@ -12,7 +12,7 @@ See [README.md](./README.md) for the environment setup and dev API reference.
 ### On-water placement refused
 
 - [ ] `foundation?pts=<coords that land over the river>&material=Wood&built=0` answers 400
-  (`{"error":"foundation: footprint not on buildable ground ..."}`) and `?what=construction`
+  (`{"error":"foundation: not on buildable ground"}`) and `?what=construction`
   stays empty (no foundations created).
 - [ ] Whole-footprint check: a footprint whose corners are on land but which spans water is also
   refused. Place corners on land, center over the river; same result expected.

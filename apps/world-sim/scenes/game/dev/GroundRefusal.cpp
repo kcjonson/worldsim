@@ -4,6 +4,7 @@
 #include "scenes/game/world/placement/PlacementSystem.h"
 
 #include <assets/AssetRegistry.h>
+#include <construction/BuildableGround.h>
 #include <ecs/systems/NavigationSystem.h>
 
 namespace world_sim {
@@ -19,15 +20,8 @@ namespace world_sim {
 	} // namespace
 
 	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts) {
-		switch (navigation != nullptr ? navigation->areaOnceCleared(pts) : ecs::Buildability::Buildable) {
-			case ecs::Buildability::Unbuildable:
-				return "foundation: footprint not on buildable ground (water or a fordable stream)";
-			case ecs::Buildability::NotMeshed:
-				return "foundation: footprint not on ground a mover has meshed (off the nav mesh)";
-			case ecs::Buildability::Buildable:
-				break;
-		}
-		return {};
+		const std::string refusal = construction::groundRefusal(nullptr, navigation, pts);
+		return refusal.empty() ? refusal : "foundation: " + refusal;
 	}
 
 	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts) {
