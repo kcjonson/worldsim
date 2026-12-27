@@ -75,7 +75,7 @@ struct Stretch {                     // a strip somebody is working
 
 ### Finishing a stretch
 
-`reached` moves on every tick, as a blueprint's `workDone` does, so no code has to save progress when a task ends, however it ends. When the stretch is done, or its worker's running action no longer names it, the ground from `from` to `reached` joins the patch with that frame, direction, and state, and the stretch goes.
+`reached` moves on every tick, as a blueprint's `workDone` does, so no code has to save progress when a task ends, however it ends. When the stretch is done, or its worker's running action no longer names it, the ground from `from` to `reached` joins the patch with that frame, direction, and state, and the stretch goes. With [Crops](./crops.md), it also leaves the patch it was cut from.
 
 ### Growth
 
@@ -103,7 +103,7 @@ Rows run along the field's direction from its frame's origin, which is the first
 struct StripKey { ecs::EntityID field; std::int32_t rowMillidegrees; std::int32_t band; std::int32_t segment; };
 ```
 
-The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something stands or whose chunk isn't placed yet, where `clearAt` says no as well. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and so does an unplaced chunk. The action asks `clearAt` by the same half metres, so the two never disagree about a length.
+The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something stands or whose chunk isn't placed yet, where `clearAt` says no as well. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and so does an unplaced chunk. The action asks `clearAt` by the same half metres, so the two never disagree about a length. With [Crops](./crops.md), the key also names its work (till, sow, or harvest), and which ground is open depends on that.
 
 - **Concave fields.** An outline that leaves a band and comes back gives two open lengths. A notch that only narrows it leaves one.
 - **Slivers** need no rule. Work goes by area, so a band a third inside the field takes a third of the time.
@@ -126,7 +126,7 @@ It also joins stretches nobody is working to their patch, and keeps the goal.
 
 ### Goal, query, and chain
 
-Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip is open or any stretch is held. So the colonist on the last strip keeps their goal to the end of it.
+Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip is open or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. With [Crops](./crops.md), a field is tilled only once a crop is chosen, and only as far as the seed in storage covers.
 
 ```xml
 <colonyWork>
@@ -199,7 +199,7 @@ Sowing joins Plant. Tend and Harvest Crops come with their work.
 
 ### Panel
 
-A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area.
+A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area. With [Crops](./crops.md), Sown ground counts as tilled and Worked ground as still to till.
 
 ## The look
 
@@ -209,7 +209,7 @@ A row under State: `Tilled: 45%`, the field's area less what is still to till, o
 - **Furrows:** lines along the patch's rows, 0.25 m apart, in a darker and a lighter tone, cut by the shape. They fade out where they would fall closer together than a few pixels, and the fill is their average, so nothing jumps.
 - **Edges** are clean, the one at the worker's feet included. Tufts beside the ground lean over its edge and break it up.
 
-A patch's soil and furrows are one mesh, in metres from the patch's frame, uploaded once and drawn through the world camera, as `FloorViews` draws a floor. It is made again when that patch changes, at most one patch a frame. A stretch being worked is a few quads made each frame, up to `reached`.
+A patch's soil and furrows are one mesh, in metres from the patch's frame, uploaded once and drawn through the world camera, as `FloorViews` draws a floor. It is made again when that patch changes, at most one patch a frame. A stretch being worked is a few quads made each frame, up to `reached`. Sown and Worked ground get their looks with [Crops](./crops.md).
 
 ### Grass
 
@@ -237,7 +237,6 @@ Step 4 adds a Sow goal beside Till, with the same strips, claims, and walk, over
 |---|---|
 | A seed item, and how much a square metre takes | A `<have>` step before the walk. The action uses seed as it goes and ends when it runs out |
 | The distance between rows, and the layout | The strip's width: the whole number of rows nearest 1 m. The key then says which work it is for |
-| A sowing rate | The action's pace |
 | Whether it may be sown now | Whether the goal is there at all, from [Air temperature](./air-temperature.md) |
 
 | A sown stretch hands the crop | |
@@ -245,7 +244,7 @@ Step 4 adds a Sow goal beside Till, with the same strips, claims, and walk, over
 | Its exact ground, frame, and row direction | Where stands go |
 | When it was finished, and by whom | When growth starts, and how well it was sown |
 
-The ground moves from Tilled to Sown in this store, with the planting it carries. Harvest makes it Worked, which tills again at the faster rate. Step 4 also limits the Till goal to the area the seed will cover.
+The ground moves from Tilled to Sown in this store, with the planting it carries. Harvest makes it Worked, which tills again at the faster rate. Step 4 also limits the Till goal to the area the seed in storage covers. The sowing rate is the action's, as tilling's is. The design is [Crops](./crops.md).
 
 ## Cost
 
