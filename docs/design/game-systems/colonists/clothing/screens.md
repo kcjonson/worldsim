@@ -1,6 +1,6 @@
 # Clothing screens
 
-Part of [Clothing](./README.md). What the player can do on each. All are built, but nothing opens Outfits yet ([Open](#open)).
+Part of [Clothing](./README.md). What the player can do on each. All are built.
 
 ## Colonist details, Equipped tab
 
@@ -19,6 +19,8 @@ What's in their hands, the tools hanging on the belt, and the backpack aren't he
 The tree is types, with Nothing above them: it doesn't say which exist in the colony, how many, or where. The pane doesn't explain what Auto chooses. It does say why when an outfit asks for something in a slot and they aren't wearing it, in a few words: "no gloves in the colony".
 
 ## Outfits
+
+It opens from the main menu bar, next to Conditions.
 
 - See the list of [outfits](./outfits.md), each one an item in it.
 - Make, name, copy, and delete them.
@@ -82,11 +84,9 @@ Nearly all the scenarios for the whole colony need Outfits and Conditions togeth
 
 Selecting a garment, on the ground or [in a container](../../../ui/screens/storage-container.md#contents), shows its owner, and the owner can be changed there ([Ownership](../ownership.md)). The player can also tell a colonist to [wear it](./dressing.md#told-to-wear-one-thing) from there.
 
-## Open
-
-- Where Outfits opens from. Proposed: the main menu bar, next to Conditions.
-
 ## Decisions
+
+Kevin, 2026-12-26, on where Outfits opens from: "main nav for now, we'll need to adjust it later".
 
 Kevin, 2026-12-23, went through wireframes of all of these. On a slot's choices in a sidebar: "which is better than the context menu". On the Outfits screen: "could have a dummy in the middle, and have the same layout as the colonist details". On both Conditions screens: "They're right".
 

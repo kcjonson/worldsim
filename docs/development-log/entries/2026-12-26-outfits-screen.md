@@ -2,7 +2,7 @@
 
 ## Summary
 
-A screen for the colony's outfits: make, name, copy, and delete them, and tick what is in each, slot by slot. This is WOR-1605, the Outfits screen. Nothing in the game opens it yet, since where from isn't settled; the dev server's `outfits` verb does, and `GameUI::showOutfits` is what a button would call.
+A screen for the colony's outfits: make, name, copy, and delete them, and tick what is in each, slot by slot. This is WOR-1605, the Outfits screen. It opens from the bottom bar's Outfits button, next to Conditions.
 
 ## Details
 
@@ -20,4 +20,4 @@ A screen for the colony's outfits: make, name, copy, and delete them, and tick w
 
 ## Next Steps
 
-Kevin says where it opens from.
+Kevin has the button in the main nav "for now, we'll need to adjust it later".

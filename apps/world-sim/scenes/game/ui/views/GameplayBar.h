@@ -2,8 +2,9 @@
 
 // GameplayBar - the action bar along the bottom of the screen: the Orders, Build, Production and
 // Zones dropdowns, each opening its menu upward, then the Work button, which opens the work table, the Conditions button,
-// which opens what sets off a change of clothes, the Rooms overlay toggle and the wall view button, which steps through
-// the wall views and names the one shown. A panel-surface row hugging its buttons, kHeight tall.
+// which opens what sets off a change of clothes, the Outfits button, which opens the colony's outfits, the Rooms overlay
+// toggle and the wall view button, which steps through the wall views and names the one shown. A panel-surface row
+// hugging its buttons, kHeight tall.
 
 #include <sitka/components/Button.h>
 #include <sitka/components/DropdownButton.h>
@@ -32,6 +33,7 @@ namespace world_sim {
 			std::function<void(const std::string&)> onStructureSelected; // a structure tool, such as "foundation"
 			std::function<void()>					onWork;				 // opens the work table, as the P hotkey does
 			std::function<void()>					onConditions;		 // opens the colony's conditions
+			std::function<void()>					onOutfits;			 // opens the colony's outfits
 			std::function<void()>					onRoomsToggle;		 // the rooms overlay, as the R hotkey flips it
 			std::function<void()>					onWallViewStep;		 // to the next wall view
 		};
@@ -62,6 +64,7 @@ namespace world_sim {
 		std::function<void(const std::string&)>	 onStructureSelected;
 		std::function<void()>					 onWork;
 		std::function<void()>					 onConditions;
+		std::function<void()>					 onOutfits;
 		std::function<void()>					 onRoomsToggle;
 		std::function<void()>					 onWallViewStep;
 		bool									 roomsActive = false;

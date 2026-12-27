@@ -42,6 +42,7 @@ namespace world_sim {
 		  onStructureSelected(args.onStructureSelected),
 		  onWork(args.onWork),
 		  onConditions(args.onConditions),
+		  onOutfits(args.onOutfits),
 		  onRoomsToggle(args.onRoomsToggle),
 		  onWallViewStep(args.onWallViewStep),
 		  wallLook(worldview::WallLook::ShortWalls) {}
@@ -109,6 +110,14 @@ namespace world_sim {
 			.label = "Conditions",
 			.variant = sitka::ButtonVariant::Secondary,
 			.onPress = onConditions,
+		});
+		addChild<sitka::Button>({
+			.id = "outfits_button",
+			.enabled = static_cast<bool>(onOutfits),
+			.size = {sitka::kAuto, kButtonHeight},
+			.label = "Outfits",
+			.variant = sitka::ButtonVariant::Secondary,
+			.onPress = onOutfits,
 		});
 		rooms = addChild<sitka::Button>({
 			.id = "rooms_toggle",
