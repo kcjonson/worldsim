@@ -3,6 +3,7 @@
 #include "Checks.h"
 #include "InPlaceMesh.h"
 #include "Memory.h"
+#include "VersionCounts.h"
 #include "VersionMesh.h"
 #include "WorkBook.h"
 
@@ -26,7 +27,7 @@ namespace prototype {
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Apart); }},
 			{"merged", "the same with one kind of ground: a floor under the edge's cost, with colonists' answers wrong", true, false, true,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<InPlaceMesh>(args, SparseGround::Merged); }},
-			{"versions", "variant two, one mesh with both kinds of ground, in versions and by area", true, true, false,
+			{"versions", "variant two, one mesh with both kinds of ground, in versions", true, true, false,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<VersionMesh>(args, false); }},
 			{"versions-first", "the same with colonists' searches before animals'", true, true, false,
 			 [](const VariantArgs& args) -> std::unique_ptr<MeshVariant> { return std::make_unique<VersionMesh>(args, true); }},
@@ -351,6 +352,8 @@ namespace prototype {
 		const std::vector<PatchRecord> patches = books.patches;
 		const std::vector<SliceRecord> slices = books.slices;
 		const std::set<std::uint32_t>  awaitingAtEnd = books.awaiting;
+		VersionCounts				   versions;
+		variant->takeVersionCounts(versions);
 
 		// Nothing more is asked, and what is still out may come in: late is one thing, and never another.
 		const auto isOpen = [](const Wait& wait) { return wait.askedAt != kNever && wait.doneAt == kNever; };
@@ -483,6 +486,13 @@ namespace prototype {
 			searchWork += slice.work;
 			lateSearches += slice.isLate ? 1 : 0;
 		}
+		double freeingProcessor = 0.0;
+		double freeingElapsed = 0.0;
+		for (const WorkTime& each : versions.freeing) {
+			worked.emplace_back(each.began, each.ended);
+			freeingProcessor += each.processorSeconds;
+			freeingElapsed += each.elapsedSeconds();
+		}
 
 		const auto inMilliseconds = [](std::vector<double> values) {
 			for (double& value : values) {
@@ -549,8 +559,8 @@ namespace prototype {
 		put("caller_max_ms", text(most(callMs)));
 		put("cover_tests", std::to_string(tests.count - testsBefore.count));
 		put("cover_tests_ms", text((tests.seconds - testsBefore.seconds) * 1000.0));
-		put("worker_processor_ms", text((patchProcessor + searchProcessor) * 1000.0));
-		put("worker_elapsed_ms", text((sum(patchMs) + searchElapsed * 1000.0)));
+		put("worker_processor_ms", text((patchProcessor + searchProcessor + freeingProcessor) * 1000.0));
+		put("worker_elapsed_ms", text((sum(patchMs) + (searchElapsed + freeingElapsed) * 1000.0)));
 		put("worker_busy_share", text(secondsCovered(worked) / clock));
 		put("other_work_ms", text(busyWork * 1000.0));
 		put("play_ms", text(clock * 1000.0));
@@ -609,6 +619,7 @@ namespace prototype {
 		put("widths_total_ms", text(widthsSeconds * 1000.0));
 		put("copy_total_ms", text(copySeconds * 1000.0));
 		put("copied_bytes", std::to_string(copiedBytes));
+		putVersionColumns(put, versions, patches);
 		put("lines_cut", std::to_string(linesCut));
 		put("triangles_changed", std::to_string(changed));
 		put("triangles", std::to_string(size.triangles));
