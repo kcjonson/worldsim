@@ -562,7 +562,9 @@ namespace ecs {
 	}
 
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
-		const auto* at = target.kind() == ChainTarget::Kind::Mover && world->isAlive(target.entity())
+		const bool	alive = target.entity() != kInvalidEntity && world->isAlive(target.entity());
+		const bool	carrier = alive && target.kind() == ChainTarget::Kind::StorageContainer && world->hasComponent<Task>(target.entity());
+		const auto* at = alive && (carrier || target.kind() == ChainTarget::Kind::Mover)
 							 ? world->getComponent<Location>(target.entity())
 							 : nullptr;
 		if (at == nullptr) {
@@ -971,7 +973,10 @@ namespace ecs {
 				const auto* live = target.entity() != kInvalidEntity && world->isAlive(target.entity())
 									   ? world->getComponent<Location>(target.entity())
 									   : nullptr;
-				const bool gone =
+				const bool	byId = target.kind() == ChainTarget::Kind::StorageContainer && target.uniqueItem != kInvalidEntity;
+				const auto* goods = byId ? goodsAt(*world, target.entity()) : nullptr;
+				const bool	gone =
+					(byId && (goods == nullptr || !holdsItem(*goods, target.uniqueItem))) ||
 					(target.thing() != nullptr && actor.memory.getWorldEntity(*target.thing()) == nullptr) ||
 					((target.kind() == ChainTarget::Kind::StorageContainer || target.kind() == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
@@ -1193,7 +1198,7 @@ namespace ecs {
 			if (const auto pick = std::ranges::find_if(result.ranked, serves); pick != result.ranked.end()) {
 				return chainTargetOf(*pick);
 			}
-			if (whose == ToolsLookedFor::His && (result.reserved.has_value() || ownToolOnAnother(*world, actor.entity, toolType))) {
+			if (whose == ToolsLookedFor::His && (result.reserved.has_value() || ownToolToBeSetDown(*world, actor.entity, toolType))) {
 				break;
 			}
 		}
@@ -1485,6 +1490,8 @@ namespace ecs {
 		if (readsStorageContainers) {
 			query.ownPackStamp = listOwnPack(*world, assets::AssetRegistry::Get(), creature, ownPack);
 			query.ownPack = ownPack;
+			query.givenToolsStamp = listGivenTools(*world, assets::AssetRegistry::Get(), creature, givenTools);
+			query.givenTools = givenTools;
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;

@@ -199,6 +199,33 @@ namespace ecs {
 		});
 	}
 
+	bool ownedThingGone(const World& world, Task& task, const Inventory& inventory, EntityID item, uint32_t itemDefNameId) {
+		// The one he lifted for the haul is the haul's loss. Of another, a haul loses only what the rest he holds doesn't cover.
+		const uint32_t left = sharedQuantity(world, inventory, assets::AssetRegistry::Get().getDefName(itemDefNameId));
+		const bool	   wasLifted = std::erase(task.liftedTools, item) > 0;
+		const auto	   cargoLost = [left, wasLifted](uint32_t cargo) {
+			return std::min(cargo, std::max(cargo - std::min(cargo, left), wasLifted ? 1U : 0U));
+		};
+		if (task.suspended && task.suspended->itemDefNameId == itemDefNameId) {
+			const uint32_t cargo = cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemDefNameId);
+			const uint32_t lost = cargoLost(cargo);
+			for (Claim& claim : task.suspended->claims) {
+				claim.setQuantity(claim.quantity() - std::min(claim.quantity(), lost));
+			}
+			if (cargo == lost) {
+				task.discardSuspended();
+			}
+		}
+		if (chainItem(task) != itemDefNameId) {
+			return false;
+		}
+		const uint32_t cargo = taskCargo(task);
+		const uint32_t lost = cargoLost(cargo);
+		cargoGone(task, itemDefNameId, lost);
+		task.chain.goodsClaimed -= std::min(task.chain.goodsClaimed, lost);
+		return lost > 0 && lost == cargo && task.chain.goodsTaken;
+	}
+
 	uint32_t goodsOf(const Task& task, uint32_t item) {
 		uint32_t goods = cargoClaimed(task, item);
 		for (const AbandonedCargo& cargo : task.abandoned) {

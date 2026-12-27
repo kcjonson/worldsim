@@ -86,7 +86,7 @@ namespace ecs {
 			return decisions == nullptr || task == nullptr ||
 				   !ItemsClaimed{.index = &decisions->claimIndex(), .self = ClaimExclusion::of(*task)}.holderOf(tool).has_value();
 		});
-		const bool	waitsForHis = !setAside.empty() || ownToolOnAnother(world, colonist, toolType);
+		const bool	waitsForHis = !setAside.empty() || ownToolToBeSetDown(world, colonist, toolType);
 		const Kind* kind = kindOf(toolType);
 		ways.has = !waitsForHis && (heldToolOf(world, colonist, *inventory, registry, toolType) != 0 || (kind != nullptr && !kind->carried.empty()));
 		if (ways.has) {
@@ -130,8 +130,8 @@ namespace ecs {
 	std::vector<EntityID> ObtainableTools::lostTools(const std::string& toolType, EntityID colonist, const Memory& memory) {
 		std::vector<EntityID> tools = ownTools(world, colonist, toolType);
 		std::erase_if(tools, [&, reaches = inReachOf(world, colonist, nullptr, standsIn[colonist])](EntityID tool) {
-			if (const EntityID carrier = carrierOf(world, tool); carrier != kInvalidEntity) {
-				if (carrier != colonist || holdsItem(*world.getComponent<Inventory>(colonist), tool)) {
+			if (carrierOf(world, tool) == colonist) {
+				if (holdsItem(*world.getComponent<Inventory>(colonist), tool)) {
 					return true;
 				}
 				const std::optional<ItemWhere> where = findItem(world, tool);
@@ -193,7 +193,7 @@ namespace ecs {
 			return ToolAccess::None;
 		}
 		const Kind* kind = kindOf(toolType);
-		const bool	waitsForHis = ownToolOnAnother(world, colonist, toolType);
+		const bool	waitsForHis = ownToolToBeSetDown(world, colonist, toolType);
 		if ((waitsForHis || (heldToolOf(world, colonist, *inventory, registry, toolType) == 0 && (kind == nullptr || kind->carried.empty()))) &&
 			!anyPlaced(toolType, colonist, *memory, waitsForHis, [](uint32_t, world::WorldPoint, const PlaceKey&) { return true; })) {
 			return ToolAccess::None;
@@ -281,7 +281,7 @@ namespace ecs {
 			listStorageContainers(world, registry, knowledge, listed);
 			stores = listed;
 		}
-		for (const queries::KnownStorageContainer& stored : stores) {
+		const auto keep = [&](const queries::KnownStorageContainer& stored) {
 			if (!stored.packaged && !stored.nowhereToStand && stored.quantity > 0) {
 				if (Kind* kind = itemIsTwoHand(registry, stored.item) ? nullptr : kindFor(stored.item); kind != nullptr) {
 					kind->stored.push_back(
@@ -294,7 +294,11 @@ namespace ecs {
 					);
 				}
 			}
-		}
+		};
+		std::ranges::for_each(stores, keep);
+		std::vector<queries::KnownStorageContainer> given;
+		listGivenTools(world, registry, kInvalidEntity, given);
+		std::ranges::for_each(given, keep);
 		std::vector<queries::KnownStorageContainer> inPack;
 		for (const auto [holder, member, inventory] : world.view<ColonyMember, Inventory>()) {
 			const Task* task = world.getComponent<Task>(holder);

@@ -315,6 +315,12 @@ uint64_t listOwnPack(
 	const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
 );
 
+/// The one-hand tools the player gave `colonist`, or anybody for kInvalidEntity, while a fellow colonist has them, each where its
+/// owner takes it (holderToTakeFrom), as listStorageContainers lists what a storage container holds.
+uint64_t listGivenTools(
+	const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
+);
+
 /// The chance per game hour of an episode at `mood`, the curve slid up the mood axis by `shift`: 0 at the roll's line
 /// (plus the shift) and above, ((below - mood + shift) / span)^exponent x maxChance under it, at most maxChance (mood.md,
 /// When a colonist rolls).
@@ -1035,6 +1041,9 @@ private:
 		/// What he can take out of the pack he laid by to sleep (listOwnPack), and its stamp; found with the runner.
 		std::vector<queries::KnownStorageContainer> ownPack;
 		uint64_t									ownPackStamp = 0;
+		/// His that others have on them (listGivenTools), and its stamp; found with the runner.
+		std::vector<queries::KnownStorageContainer> givenTools;
+		uint64_t									givenToolsStamp = 0;
 		/// What he carries once that pack is on again (withLaidByPacks), as he puts it on before any work while there is a way
 		/// to it; none laid by, nothing.
 		std::optional<Inventory> dressed;

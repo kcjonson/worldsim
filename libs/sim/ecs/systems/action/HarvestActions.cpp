@@ -10,11 +10,15 @@
 #include "../../PointText.h"
 #include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
+#include "../../UniqueItems.h"
 #include "../../World.h"
 #include "../../WorldSource.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
+#include "../../components/LaidByPack.h"
+#include "../../components/Location.h"
 #include "../../components/Memory.h"
+#include "../../components/Needs.h"
 #include "../../components/ResourceStack.h"
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
@@ -93,6 +97,30 @@ namespace ecs {
 		// His hands are full of what can't be stowed: back it goes, to the pack or the belt slot it left.
 		ecs::storeOrDrop(*world, inventory.stowToBelt(inventory.addItem(std::move(goods))), colonistPosition, m_onDropResource);
 		return drawn;
+	}
+
+	void ActionSystem::takenFrom(EntityID carrier, EntityID item) {
+		const auto* at = world->getComponent<Location>(carrier);
+		auto*		task = world->getComponent<Task>(carrier);
+		auto*		action = world->getComponent<Action>(carrier);
+		auto*		needs = world->getComponent<NeedsComponent>(carrier);
+		auto*		memory = world->getComponent<Memory>(carrier);
+		auto*		inventory = world->getComponent<Inventory>(carrier);
+		if (at == nullptr || task == nullptr || action == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
+			return;
+		}
+		const auto&		 registry = assets::AssetRegistry::Get();
+		const ChainActor actor{
+			.entity = carrier, .position = at->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
+		};
+		const bool haulEnded = ownedThingGone(*world, *task, *inventory, item, registry.getDefNameId(world->getComponent<UniqueItem>(item)->defName));
+		const bool cutEnded = action->isActive() && action->hasTakeSource() &&
+							  !holdsOwnToolToCut(*world, carrier, *inventory, *task, registry, registry.getDefinition(action->takeSource().sourceDefName));
+		if (haulEnded || cutEnded) {
+			endChain(actor, "its owner took what it was done with");
+		} else {
+			fileClaims(actor);
+		}
 	}
 
 	bool ActionSystem::takeFromSource(EntityID taker, const Action& action, world::WorldPoint colonistPosition, Inventory& inventory, Memory& memory) {
@@ -241,6 +269,13 @@ namespace ecs {
 			// the source storage container, or near him if that has no room.
 			ecs::storeOrDrop(*world, sourceInv->addItem(std::move(goods)), colonistPosition, m_onDropResource);
 			storageChanged(*world);
+			if (source.uniqueItem != kInvalidEntity) {
+				const auto* laidBy = world->getComponent<LaidByPack>(ownedThing(*world, sourceContainer));
+				const EntityID carrier = laidBy != nullptr ? laidBy->colonist : sourceContainer;
+				if (carrier != taker) {
+					takenFrom(carrier, source.uniqueItem);
+				}
+			}
 			LOG_INFO(
 				Engine,
 				"[Action] Withdrew %u x %s from storage container %llu (now carrying %u)",

@@ -1113,7 +1113,7 @@ namespace queries {
 			if (consideredStorage != nullptr && isOf(*consideredStorage)) {
 				return consideredStorage;
 			}
-			for (const std::span<const KnownStorageContainer> rows : {world.storageContainers, ownPack()}) {
+			for (const std::span<const KnownStorageContainer> rows : {world.storageContainers, ownPack(), givenTools()}) {
 				if (const auto row = std::ranges::find_if(rows, isOf); row != rows.end()) {
 					return &*row;
 				}
@@ -1148,11 +1148,16 @@ namespace queries {
 			return taker() != ecs::kInvalidEntity ? world.ownPack : std::span<const KnownStorageContainer>{};
 		}
 
+		[[nodiscard]] std::span<const KnownStorageContainer> givenTools() const {
+			return request.ownToolOnly ? world.givenTools : std::span<const KnownStorageContainer>{};
+		}
+
 		/// Each row a `<from container>` row reads.
 		template <typename Visit>
 		void eachStorageContainer(const Visit& visit) const {
 			std::ranges::for_each(world.storageContainers, visit);
 			std::ranges::for_each(ownPack(), visit);
+			std::ranges::for_each(givenTools(), visit);
 		}
 
 		// --- Pass-overs ---
@@ -2625,6 +2630,7 @@ namespace queries {
 				.verdictGeneration = request.reach != nullptr ? request.reach->verdictChanges().version() : 0,
 				.storageContainersStamp = world.storageContainersStamp,
 				.ownPackStamp = world.ownPackStamp,
+				.givenToolsStamp = world.givenToolsStamp,
 				.requestStamp = requestStamp,
 			};
 			if (passedOverClaimed) {
@@ -2648,8 +2654,8 @@ namespace queries {
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
 			return memory.worldEntityChanges.version() == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
 				   (request.reach != nullptr ? request.reach->verdictChanges().version() : 0) == wait.verdictGeneration &&
-				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp && requestStamp == wait.requestStamp && epochHolds &&
-				   placeHolds;
+				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp &&
+				   world.givenToolsStamp == wait.givenToolsStamp && requestStamp == wait.requestStamp && epochHolds && placeHolds;
 		}
 
 		QueryEvaluator&				  evaluator;

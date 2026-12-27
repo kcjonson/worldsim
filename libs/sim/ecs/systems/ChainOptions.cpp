@@ -672,6 +672,38 @@ namespace ecs {
 		return listPacks(world, registry, laidByPacks(world, colonist), rows);
 	}
 
+	uint64_t listGivenTools(
+		const World& world, const assets::AssetRegistry& registry, EntityID colonist, std::vector<queries::KnownStorageContainer>& rows
+	) {
+		rows.clear();
+		uint64_t stamp = 0;
+		world.visitEach<Owner>([&](EntityID tool, const Owner& owner) {
+			const auto*	   thing = owner.given && (colonist == kInvalidEntity || owner.colonist == colonist) ? world.getComponent<UniqueItem>(tool) : nullptr;
+			const uint32_t item = thing != nullptr ? registry.getDefNameId(thing->defName) : 0U;
+			if (item == 0 || registry.getToolType(item).empty() || itemIsTwoHand(registry, item)) {
+				return true;
+			}
+			const EntityID holder = holderToTakeFrom(world, owner.colonist, tool);
+			const auto*	   at = holder != kInvalidEntity ? world.getComponent<Location>(holder) : nullptr;
+			if (at == nullptr) {
+				return true;
+			}
+			const auto* look = world.getComponent<Appearance>(holder);
+			rows.push_back({
+				.storageContainer = holder,
+				.key = placeKey(at->point, look != nullptr ? registry.getDefNameId(look->defName) : 0U),
+				.position = at->point,
+				.item = item,
+				.quantity = 1,
+				.uniqueItem = tool,
+				.owner = owner.colonist,
+			});
+			stamp = stamp * 31 + std::hash<world::WorldPoint>{}(at->point);
+			return true;
+		});
+		return rows.empty() ? 0 : stampOf(rows) ^ stamp;
+	}
+
 	bool AIDecisionSystem::storageContainersCurrent() {
 		bool	   current = knownStorageContainersBuilt;
 		const auto keep = [&current](uint64_t& kept, uint64_t now) {
@@ -1032,6 +1064,7 @@ namespace ecs {
 		decision.priorities = prioritiesOf(decision.entity);
 		std::vector<LaidByAt> packs = laidByPacks(*world, decision.entity);
 		decision.ownPackStamp = listPacks(*world, m_registry, packs, decision.ownPack);
+		decision.givenToolsStamp = listGivenTools(*world, m_registry, decision.entity, decision.givenTools);
 		// hasWayToPack, by the routes this decision keeps.
 		std::erase_if(packs, [&](const LaidByAt& laidBy) {
 			const std::optional<ChainTarget> target = targetOfItem(*world, m_registry, decision.entity, laidBy.pack, laidBy.where);
@@ -3421,9 +3454,9 @@ namespace ecs {
 					break;
 				}
 			}
-			// One of his that is being set aside, or is on somebody who will set it down, he hasn't lost.
+			// One of his that is being set aside or set down he hasn't lost.
 			if (served || (whose == ToolsLookedFor::His && (toolsLooked[lookForTool(decision, step, toolType, whose, false)].reserved ||
-															ownToolOnAnother(*world, decision.entity, toolType)))) {
+															ownToolToBeSetDown(*world, decision.entity, toolType)))) {
 				break;
 			}
 		}
@@ -3557,6 +3590,8 @@ namespace ecs {
 		};
 		queryWorld.ownPack = decision.ownPack;
 		queryWorld.ownPackStamp = decision.ownPackStamp;
+		queryWorld.givenTools = decision.givenTools;
+		queryWorld.givenToolsStamp = decision.givenToolsStamp;
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			queryWorld.placedItems = &items->items();
 		}

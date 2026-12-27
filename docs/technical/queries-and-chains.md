@@ -2028,10 +2028,14 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   route verdict or isn't joined to him; or he knows of no place it is. Then he looks for a shared one. With none he keeps
   what he has: his own by way of which nothing is near enough, or no tool, and the cut is not offered.
   One of his that somebody has claimed, to set it aside, is not given up on: he waits the moment that takes. Nor is one
-  somebody else carries, or has in the pack they laid by to sleep (`ownToolOnAnother`), as when the player gives him the axe
-  another is felling with. The cut is
-  offered to him once they have set it down, which they do when that action ends (one in a laid-by pack goes down beside it), and he does other work till then. The
-  moment between their letting go of it and its pile being made counts as the same wait.
+  about to be set down (`ownToolToBeSetDown`): somebody else has it and is between actions, or they have let go of it and
+  its pile isn't made yet.
+- One the player gave him (`Owner::given`) that a fellow colonist has, he takes from them. While they are at an action,
+  asleep included, it is a row of `<from container="tool"/>` for him alone (`listGivenTools`), at the colonist, or at the
+  pack they laid by, so it is held to the distance, the verdict, and the way there of any other tool, and claimed by its id.
+  He takes it from beside them as he would come up to a creature. They aren't followed: between actions they set it down
+  (`setDownOthersThings`), and should they move, or it leave them, the walk's query is asked again. The take ends their cut
+  when they have no other tool for it, and a haul that was of nothing else (`ActionSystem::takenFrom`). A sleeper sleeps on.
 - Where he knows it is: in storage, by the colony's list. Loose, where he remembers a pile and it lies there, or the
   place he last knew it at (`Memory::ownToolPlaces`) with nothing lying there now, which he can't know. That place is
   noted whenever he is told where one of his is (`rememberOwnTool`: given him, set down, or set aside, seen or not), and
@@ -2043,7 +2047,7 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - One he is only hauling is no use to him while he can get his own: he sets that down and goes for his own. With his own
   given up on he keeps it for the cut (`heldToolOf`). A shared one already his equipment, or in the pack he laid by to
   sleep, he uses either way.
-- A tool on another colonist is no candidate either, whatever he is doing and whether or not it has an owner. One given to
+- Any other tool on another colonist is no candidate, whatever he is doing and whether or not it has an owner. One given to
   the colonist himself is his however he carries it, and one he carries that is somebody else's is not. A shared one he only
   carries as goods for a goal isn't his (`holdsOwnTool`, ChainClaims.h). It is the nearest there is, though: turning to the
   cut he lets the haul go and keeps that one, with no step to walk for it. Carrying several, he keeps one and the rest are
@@ -2070,7 +2074,7 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
 - What the player is told of a missing tool (Tasks, sites, marks, and the crafting and storage dialogs) is
   `ObtainableTools`, which counts his own and shared ones within the limit, with no verdict and joined to him, by the
   decision's own tests (`AIDecisionSystem::inReach`), and holds the walk by way of one to the limit as the decision does
-  (`couldCut`, and `ToolWays::lacksFor` for a mark). While he waits for one of his on somebody else, or claimed to
+  (`couldCut`, and `ToolWays::lacksFor` for a mark). One he was given counts where its holder is. While one of his is about to be set down, or claimed to
   be set aside, a shared one doesn't count, nor one he hauls. A thing he couldn't get to with a tool in his hand lacks no tool. It leaves out whether the thing is ripe or
   somebody is at it. The work table tells one that is there but out of reach as "unreachable".
 - What he takes is his equipment, and none of the chain's goods: the goods' claims stay as planned, no put or drop of the
@@ -2725,7 +2729,8 @@ was on for, so it is offered as soon as they are up to stay up, and before any w
 lying: they go as they are, and tired still, they go back to bed.
 
 - Until then the pack is a place its owner takes things from, food and tools alike, as from a storage container: a
-  `<from container>` row lists it for them and for nobody else, however they are asked for, and the walk, the claim, and
+  `<from container>` row lists it for them and for nobody else (but for a tool in it the player gives to somebody:
+  [A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)), however they are asked for, and the walk, the claim, and
   the take are the ones of any container. Hungry at night they walk to it, eat, and go back to bed. An axe in it is one
   they have, so they don't fetch another. Nothing is ever put in it.
 - It stays theirs, so nobody else takes or hauls it, however long it lies. Only its going on, or its being theirs no
@@ -4162,6 +4167,9 @@ Choices made in writing this document, not put to the owner:
 - 2026-12-26: A colonist who can't get his own tool goes for a shared one, and the old one is shared as he takes it
   (WOR-1802 "A colonist whose own tool is lost or too far away takes another one instead of waiting"). Replaces the rule
   of 2026-12-23 that an owner goes for no other. Kevin: "we don't want indefinite waits".
+- 2026-12-26: A colonist takes a tool the player gave him from whoever has it, asleep or at work (WOR-1802), where before
+  he waited for them to set it down. Kevin: "if you manually assign a tool from one person to another as long as the
+  distance check it met, it can be taken."
 
 ## Historical addendum
 

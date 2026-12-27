@@ -513,7 +513,11 @@ private:
 	[[nodiscard]] EntityID placedItemAt(const ChainTarget& target) const;
 	/// `step` would use a placed item (a bed) that is another colonist's by now.
 	[[nodiscard]] bool usesSomebodyElses(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target) const;
-	/// He is beside the creature `target` names: within kActionReachMeters of its edge, where it stands when `follows`, else
+	/// `item` has been taken off `carrier`, or out of the pack they laid by, by its owner: a cut they are at with it ends, and so does
+	/// a haul of nothing else.
+	void takenFrom(EntityID carrier, EntityID item);
+
+	/// He is beside the creature `target` names, or the colonist it takes a tool from: within kActionReachMeters of its edge, where it stands when `follows`, else
 	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
 	/// reaches the other's own spot.
 	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
@@ -679,6 +683,8 @@ private:
 	[[nodiscard]] queries::QueryWorld chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId);
 	/// The rows of `creature`'s laid-by pack chainQueryWorld lists.
 	std::vector<queries::KnownStorageContainer> ownPack;
+	/// The rows of its tools on others chainQueryWorld lists.
+	std::vector<queries::KnownStorageContainer> givenTools;
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 

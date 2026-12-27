@@ -87,17 +87,17 @@ namespace ecs {
 		/// Whether `colonist`, a member of the colony whose memory this is, holds a tool of `toolType`, in a hand, on the belt,
 		/// or in the pack, or could get one: his own or a shared one, lying loose where he himself remembers it, or in a storage
 		/// container the colony knows, set up and with room to stand at it, whatever minimum it keeps, and in his reach
-		/// (AIDecisionSystem::inReach). One another colonist holds is that colonist's, unless he only carries it as goods, and one
-		/// that belongs to somebody is fetched by nobody else; one of two hands counts only for whoever holds it. Always so for no
-		/// tool; never for one with no inventory.
+		/// (AIDecisionSystem::inReach). One another colonist holds is that colonist's, unless he only carries it as goods or the
+		/// player gave it to this one (listGivenTools), and one that belongs to somebody is fetched by nobody else; one of two
+		/// hands counts only for whoever holds it. Always so for no tool; never for one with no inventory.
 		///
 		/// Left out, as they change from one decision to the next: whether another is on his way to a shared one, and whether he
 		/// has a hand, belt slot, or pack slot for it.
 		[[nodiscard]] bool couldHave(const std::string& toolType, EntityID colonist, const Memory& memory) {
 			return waysTo(toolType, colonist, memory).any();
 		}
-		/// Those ways, worked out once for each colonist and type. While one of his own is on somebody else, who will set it down
-		/// (ownToolOnAnother), or claimed by one who sets it aside, a shared one is none, one he hauls included: he waits for his.
+		/// Those ways, worked out once for each colonist and type. While one of his own is about to be set down
+		/// (ownToolToBeSetDown), or claimed by one who sets it aside, a shared one is none, one he hauls included: he waits for his.
 		[[nodiscard]] const ToolWays& waysTo(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 		/// Whether `colonist` could get what a cut of `definition` takes, and by way of it one of those he remembers, as
@@ -115,8 +115,8 @@ namespace ecs {
 		/// for one he knows of.
 		[[nodiscard]] bool hasRoomForOne(const std::string& toolType, EntityID colonist, const Memory& memory);
 
-		/// The tools of `toolType` that `colonist` owns and can't get: not on him, nor on somebody who will set it down, and lying
-		/// where he can't go or where he doesn't know. The ways are asked afresh, whatever reach memory there is.
+		/// The tools of `toolType` that `colonist` owns and can't get: not on him, nor about to be set down, and on somebody
+		/// or lying where he can't go or where he doesn't know. The ways are asked afresh, whatever reach memory there is.
 		[[nodiscard]] std::vector<EntityID> lostTools(const std::string& toolType, EntityID colonist, const Memory& memory);
 
 	  private:

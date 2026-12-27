@@ -2016,8 +2016,7 @@ namespace ecs {
 		const world::WorldPoint position = standing->point;
 		bool					haulEnded = false;
 		for (const EntityID item : others) {
-			const std::string name = world->getComponent<UniqueItem>(item)->defName;
-			const uint32_t	  itemId = m_registry.getDefNameId(name);
+			const uint32_t itemId = m_registry.getDefNameId(world->getComponent<UniqueItem>(item)->defName);
 			LOG_INFO(
 				Engine, "[AI] Entity %llu: set down item %llu, given to somebody else", static_cast<unsigned long long>(entity),
 				static_cast<unsigned long long>(item)
@@ -2025,29 +2024,7 @@ namespace ecs {
 			const auto resting = std::ranges::find(inPack, item, &Resting::item);
 			const world::WorldPoint at = resting != inPack.end() ? resting->at : position;
 			onDropResource(takeItem(resting != inPack.end() ? world->getComponent<LaidByPack>(resting->pack)->goods : inventory, item), at, at);
-			// The one he lifted for the haul is the haul's loss. Of another, a haul loses only what the rest he holds doesn't cover.
-			const uint32_t left = sharedQuantity(*world, inventory, name);
-			const bool	   wasLifted = std::erase(task.liftedTools, item) > 0;
-			const auto	   cargoLost = [left, wasLifted](uint32_t cargo) {
-				return std::min(cargo, std::max(cargo - std::min(cargo, left), wasLifted ? 1U : 0U));
-			};
-			if (task.suspended && task.suspended->itemDefNameId == itemId) {
-				const uint32_t cargo = cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemId);
-				const uint32_t lost = cargoLost(cargo);
-				for (Claim& claim : task.suspended->claims) {
-					claim.setQuantity(claim.quantity() - std::min(claim.quantity(), lost));
-				}
-				if (cargo == lost) {
-					task.discardSuspended();
-				}
-			}
-			if (chainItem(task) == itemId) {
-				const uint32_t cargo = taskCargo(task);
-				const uint32_t lost = cargoLost(cargo);
-				cargoGone(task, itemId, lost);
-				task.chain.goodsClaimed -= std::min(task.chain.goodsClaimed, lost);
-				haulEnded = haulEnded || (lost > 0 && lost == cargo && task.chain.goodsTaken);
-			}
+			haulEnded = ownedThingGone(*world, task, inventory, item, itemId) || haulEnded;
 		}
 		// With none of its goods left there is nothing to deliver.
 		if (haulEnded) {

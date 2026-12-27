@@ -4,6 +4,7 @@
 #include "InventoryMass.h"
 #include "UniqueItems.h"
 #include "World.h"
+#include "components/Action.h"
 #include "components/Inventory.h"
 #include "components/LaidByPack.h"
 #include "components/Memory.h"
@@ -144,16 +145,38 @@ namespace ecs {
 		return carrier;
 	}
 
+	EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool) {
+		const auto* owner = world.getComponent<Owner>(tool);
+		if (owner == nullptr || !owner->given || owner->colonist != colonist) {
+			return kInvalidEntity;
+		}
+		const EntityID carrier = carrierOf(world, tool);
+		const auto*	   action = world.getComponent<Action>(carrier);
+		if (carrier == colonist || action == nullptr || !action->isActive() || !isColonyMember(world, carrier)) {
+			return kInvalidEntity;
+		}
+		const ChainProgress& doing = world.getComponent<Task>(carrier)->chain;
+		if (doing.carriesOff && doing.takenUniqueItem == tool) {
+			return kInvalidEntity;
+		}
+		if (holdsItem(*world.getComponent<Inventory>(carrier), tool)) {
+			return carrier;
+		}
+		const std::optional<ItemWhere> pack = findItem(world, tool);
+		const std::optional<ItemWhere> where = pack.has_value() ? findItem(world, pack->holder) : std::nullopt;
+		return where.has_value() && where->place == ItemPlace::Pile ? where->holder : kInvalidEntity;
+	}
+
 	bool isToBeSetDown(const World& world, EntityID colonist, EntityID tool) {
 		if (const EntityID carrier = carrierOf(world, tool); carrier != kInvalidEntity) {
-			return carrier != colonist;
+			return carrier != colonist && holderToTakeFrom(world, colonist, tool) == kInvalidEntity;
 		}
 		const auto* memory = world.getComponent<Memory>(colonist);
 		return memory != nullptr && std::ranges::find(memory->ownToolPlaces, tool, &Memory::OwnToolPlace::tool) == memory->ownToolPlaces.end() &&
 			   !findItem(world, tool).has_value();
 	}
 
-	bool ownToolOnAnother(const World& world, EntityID colonist, std::string_view toolType) {
+	bool ownToolToBeSetDown(const World& world, EntityID colonist, std::string_view toolType) {
 		return std::ranges::any_of(ownTools(world, colonist, toolType), [&](EntityID tool) { return isToBeSetDown(world, colonist, tool); });
 	}
 

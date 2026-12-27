@@ -85,6 +85,10 @@ namespace ecs {
 	/// still name is cargo he still holds, and a unit already on the ground is never noted as abandoned as well.
 	void cargoGone(Task& task, uint32_t itemDefNameId, uint32_t quantity);
 
+	/// `item`, one of `itemDefNameId`, has left the carrier for its owner: it is off `inventory`. What they carried it for loses
+	/// what the rest they hold doesn't cover. True when that is all their chain had taken, so it has nothing left to deliver.
+	[[nodiscard]] bool ownedThingGone(const World& world, Task& task, const Inventory& inventory, EntityID item, uint32_t itemDefNameId);
+
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
 

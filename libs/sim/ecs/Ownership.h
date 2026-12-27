@@ -70,12 +70,17 @@ namespace ecs {
 	/// Who has `tool` on them, or in the pack they laid by to sleep; kInvalidEntity for nobody.
 	[[nodiscard]] EntityID carrierOf(const World& world, EntityID tool);
 
-	/// Whether `tool`, which `colonist` owns, is on somebody else, who sets it down once what they are doing ends
-	/// (AIDecisionSystem::setDownOthersThings), or was let go of and doesn't lie anywhere yet. Either way he hasn't lost it.
+	/// What `colonist` takes `tool` from while a fellow colonist has it: them, or the pile of the pack they laid by. Only one the
+	/// player gave him, and only while they are at something where they stand, asleep included: on the move they set it down
+	/// (AIDecisionSystem::setDownOthersThings). kInvalidEntity otherwise, and while they carry it off a site.
+	[[nodiscard]] EntityID holderToTakeFrom(const World& world, EntityID colonist, EntityID tool);
+
+	/// Whether `tool`, which `colonist` owns, is on somebody else who is about to set it down, or was let go of and doesn't lie
+	/// anywhere yet. Either way he hasn't lost it, and there is nowhere to go for it this moment.
 	[[nodiscard]] bool isToBeSetDown(const World& world, EntityID colonist, EntityID tool);
 
 	/// Whether that is so of any tool of `toolType` he owns.
-	[[nodiscard]] bool ownToolOnAnother(const World& world, EntityID colonist, std::string_view toolType);
+	[[nodiscard]] bool ownToolToBeSetDown(const World& world, EntityID colonist, std::string_view toolType);
 
 	/// `colonist` has equipped `item` for his work: a shared tool is his from now on, and those of its type in `givenUpOn` he
 	/// lets go of. While he owns one he hasn't given up on, a shared one stays shared. Nothing for anything else.
