@@ -31,8 +31,9 @@ namespace geometry::globe {
 		// from joinPieces is always opaque, however small.
 		bool isOpaque = true;
 
-		// The opaque body this one is let into: a door's leaf and its wall. The two overlap, and their faces run on from one
-		// another, so nothing slips between them and no corner of what is seen lies where they cross.
+		// The opaque body this one is let into: a door's leaf and its wall, whose faces run on from one another. An edge of the
+		// one that is an edge of the other the other way round is inside the two when both are opaque, so no look from
+		// outside them meets it. Anywhere else they overlap, and no corner of what is seen lies where they cross.
 		std::optional<std::int32_t> letInto = std::nullopt;
 	};
 
@@ -59,6 +60,15 @@ namespace geometry::globe {
 		};
 		Occluders facing(const Frame& eye, std::int64_t radiusMillimeters, std::span<const std::int32_t> leftOut = {}) const;
 
+		// The same edges, in another order, by bodies already worked out in the eye's frame, each with its edges in the order
+		// it was added with: a look has them all, and working them out again is a good part of its cost. `near` has every
+		// opaque body within the radius.
+		struct Flat {
+			std::int32_t					 body = 0;
+			std::span<const OccluderSegment> edges;
+		};
+		Occluders facing(const Frame& eye, std::int64_t radiusMillimeters, std::span<const Flat> near) const;
+
 		// Whether a place is inside an opaque body or on its edge.
 		bool insideSolid(const Place& place, std::span<const std::int32_t> leftOut = {}) const;
 
@@ -71,19 +81,26 @@ namespace geometry::globe {
 			std::vector<std::int32_t> edges; // by the drawn one's
 		};
 
+		static constexpr std::int32_t kNone = -1;
+
 		struct Edge {
 			Segment		 line;
 			std::int32_t body = 0;
 			// How many others it crosses or touches, but for one that runs on from its end, or one of a body let into its own or
 			// that its own is let into. A back face there is what makes the crossing a corner of what is seen.
 			std::int32_t contacts = 0;
+			// The body let into its own, or that its own is let into, that has this edge the other way round.
+			std::int32_t coveredBy = kNone;
 		};
 
 		// An edge in the eye's frame, or nothing for one too short to be there.
 		static std::optional<OccluderSegment> inFrame(const Frame& frame, const Segment& line);
 
 		bool isLetInto(std::int32_t body, std::int32_t other) const;
+		Occluders withoutBacks(Occluders found, bool backsNeeded, const Frame& eye, std::span<const std::int32_t> leftOut) const;
 		bool touch(std::int32_t first, std::int32_t second) const;
+		// Marks the edges it shares with the body it is let into, or takes the marks off those.
+		void cover(std::int32_t body, bool isIn);
 		void countContacts(std::int32_t edge, std::int32_t change);
 
 		Planet planet;

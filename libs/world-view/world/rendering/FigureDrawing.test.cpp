@@ -676,8 +676,8 @@ TEST_F(FigureDrawingTest, TheWalkRunsOnGameTimeByItsStride) {
 	EXPECT_NEAR(animation().phase - before, 3.0F * normal, 1e-5F);
 }
 
-// A time between two updates is drawn whole: where a mover is, its side, what is in its arms, and how far its cycle has
-// run are the time's, whatever the world has come to since.
+// A time between two updates is drawn whole: where a mover is, its side and turn, what it is doing, what is in its arms,
+// and how far its cycle has run are the time's, whatever the world has come to since.
 TEST_F(FigureDrawingTest, ATimeBetweenTwoUpdatesIsDrawnWhole) {
 	const ecs::EntityID animal = world.createEntity();
 	const auto			animalAt = [&](glm::vec2 at, ecs::CardinalDirection side) {
@@ -706,6 +706,8 @@ TEST_F(FigureDrawingTest, ATimeBetweenTwoUpdatesIsDrawnWhole) {
 	movers.record(world, 1.0);
 	walking({0.0F, 0.0F});
 	ecs::setPosition(world, colonist, kLanding + glm::vec2{3.0F, 3.0F});
+	world.getComponent<ecs::Rotation>(colonist)->radians = kPi;
+	asleepWhereHeStands();
 	animalAt({9.0F, 3.0F}, ecs::CardinalDirection::Up);
 	movers.record(world, 1.0);
 
@@ -724,6 +726,7 @@ TEST_F(FigureDrawingTest, ATimeBetweenTwoUpdatesIsDrawnWhole) {
 	EXPECT_LT(glm::distance(sided->position, glm::vec2(5.5F, 0.0F)), 2.0F * ecs::test::kPlaceRoundingMeters);
 
 	EXPECT_EQ(animation().clip, "carry");
+	EXPECT_NEAR(animation().turnRadians.value_or(kPi), 0.0F, 1e-5F) << "he turns only in the last update";
 	const assets::FigureBody body = assets::resolveBody(*human->figure, human->figure->body.base);
 	const float				 leg = body.value("thigh") + body.value("shin");
 	const float				 walked = 0.5F / (human->figure->clip("carry")->stride * leg);

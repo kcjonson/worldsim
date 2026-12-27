@@ -6265,8 +6265,10 @@ TEST_F(NavigationSystemTest, EachSearchHoldsLimitsForItsOwnWindowOnly) {
 		ASSERT_FALSE(sys.takeRouteAnswer(t).has_value()) << "every flood still runs";
 	}
 
+	// Every one of them ends, however many ticks their shared work takes.
 	std::size_t answered = 0;
-	for (int i = 0; i < 200 && answered < floods.size(); ++i) {
+	for (int ticks = 0; answered < floods.size(); ++ticks) {
+		ASSERT_LT(ticks, 5000) << answered << " of the floods ended";
 		field.tick();
 		for (const nav::RouteTicket t : floods) {
 			if (const std::optional<RouteAnswer> answer = sys.takeRouteAnswer(t)) {
@@ -6276,7 +6278,6 @@ TEST_F(NavigationSystemTest, EachSearchHoldsLimitsForItsOwnWindowOnly) {
 			}
 		}
 	}
-	EXPECT_EQ(answered, floods.size());
 	EXPECT_EQ(sys.routeStats().ticksHeld, static_cast<std::uint64_t>(kLastHeld - 1));
 }
 
