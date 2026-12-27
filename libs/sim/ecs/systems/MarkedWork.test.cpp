@@ -513,22 +513,23 @@ namespace ecs::test {
 			return offered;
 		}
 
-		/// markScoreCeiling for `colonist`, his skill read as offerMarkedWork reads it, and the player's priority: that of
-		/// `goal`'s row, `row`, or with no goal the most of any mark he could take.
+		/// markScoreCeiling for `colonist`, his skill read as offerMarkedWork reads it: of `goal`, whose row is `row`, alone, or of
+		/// any mark in the walk that takes it.
 		static float ceiling(
-			World& world, EntityID colonist, std::size_t workIndex, float meters, const GoalTask* goal, assets::EntryHandle<assets::WorkRow> row = {}
+			World& world, EntityID colonist, std::size_t workIndex, float meters, const GoalTask& goal, assets::EntryHandle<assets::WorkRow> row, bool alone
 		) {
 			AIDecisionSystem&  system = world.getSystem<AIDecisionSystem>();
 			const std::string* skill = system.workChains[workIndex].skill;
 			const float bonus = skill != nullptr ? static_cast<float>(SkillBonus::of(world.getComponent<Skills>(colonist), *skill).bonus) : 0.0F;
-			float		priority = 0.0F;
-			if (goal != nullptr) {
-				priority = workPriorityPoints(workPriorityOf(world, colonist, row).setting);
-			} else {
-				system.readMarkGroups(decisionOf(world, colonist), workIndex);
-				priority = system.markGroups.empty() ? 0.0F : system.markGroups.front().priority;
+			if (alone) {
+				const float priority = workPriorityPoints(workPriorityOf(world, colonist, row).setting);
+				return system.markScoreCeiling(workIndex, bonus, meters, &goal, static_cast<float>(markBonusOf(goal)), priority);
 			}
-			return system.markScoreCeiling(workIndex, bonus, meters, goal, priority);
+			system.readMarkGroups(decisionOf(world, colonist), workIndex);
+			const std::optional<MarkedPlaceGroup> its = MarkedPlaceGroup::of(goal);
+			const auto found = std::ranges::find_if(system.markGroups, [&its](const auto& taken) { return taken.group == its; });
+			EXPECT_NE(found, system.markGroups.end());
+			return found == system.markGroups.end() ? 0.0F : system.markScoreCeiling(workIndex, bonus, meters, nullptr, found->markBonus, found->priority);
 		}
 
 #ifdef DEVELOPMENT_BUILD
@@ -885,9 +886,9 @@ namespace ecs::test {
 				}
 				const GoalTask& goal = *GoalTaskRegistry::Get().getGoal(option.chainGoalId);
 				const float		meters = metersApart(from, placeKeyCentre(std::get<PlaceKey>(goal.marked->key)));
-				const float		own = MarkPruning::ceiling(*world, colonist, workIndex, meters, &goal, option.row);
+				const float		own = MarkPruning::ceiling(*world, colonist, workIndex, meters, goal, option.row, true);
 				EXPECT_GE(own, option.score) << "goal " << goal.id << " at " << meters << " m";
-				EXPECT_GE(MarkPruning::ceiling(*world, colonist, workIndex, meters, nullptr), own) << "goal " << goal.id;
+				EXPECT_GE(MarkPruning::ceiling(*world, colonist, workIndex, meters, goal, option.row, false), own) << "goal " << goal.id;
 				++checked;
 				(markedFor(goal) == MarkedFor::Player ? playerChecked : regionChecked) = true;
 			}

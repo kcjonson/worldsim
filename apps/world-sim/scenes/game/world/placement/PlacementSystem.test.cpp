@@ -1215,51 +1215,6 @@ TEST_F(PlacementUnbuiltSiteTest, ACrateLiesOnASiteOnlyWhereItIsLetGoOf) {
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, pointFromLanding({inside.x, inside.y}), 0));
 }
 
-// With piles laid so close about a doorway that only a strip along its edge is free, wood let go of in it, or a crate set
-// down there, lies on one of them before it reaches back into the doorway.
-TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
-	ASSERT_TRUE(assets::loadTestViewConfig());
-	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
-		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
-	));
-	constructionSites.clear();
-	const glm::vec2				 center{-4.0F, 8.0F};
-	const std::vector<glm::vec2> doorway{
-		center + glm::vec2{-0.5F, -0.1F}, center + glm::vec2{0.5F, -0.1F}, center + glm::vec2{0.5F, 0.1F}, center + glm::vec2{-0.5F, 0.1F}
-	};
-	doorways.emplace_back(pointsFromLanding(doorway));
-	for (const bool isCrowded : {false, true}) {
-		SCOPED_TRACE(isCrowded ? "crowded" : "open ground");
-		for (int column = -14; isCrowded && column <= 14; ++column) {
-			for (int row = -14; row <= 14; ++row) {
-				if (std::abs(column) > 1 || std::abs(row) > 1) {
-					const ecs::EntityID crate = seen.world.createEntity();
-					ecs::setPosition(seen.world, crate, pointFromLanding(center + glm::vec2{static_cast<float>(column), static_cast<float>(row)} * 0.6F));
-					seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
-				}
-			}
-		}
-		const glm::vec2 crate = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(center))));
-		EXPECT_FALSE(construction::ringsMeet(groundBox(crate), doorway)) << "crate at (" << crate.x << ", " << crate.y << ")";
-		placement->dropPiles(ecs::GoodsForTest::of("Wood", 12), pointFromLanding(center), pointFromLanding(center));
-		std::vector<ecs::EntityID> piles;
-		for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
-			const ecs::GroundBox covered = placement->groundCoveredBy(pile);
-			const glm::vec2		 at = metersFromLanding(location.point) + covered.center;
-			const std::vector<glm::vec2> box{
-				at - covered.half, {at.x + covered.half.x, at.y - covered.half.y}, at + covered.half, {at.x - covered.half.x, at.y + covered.half.y}
-			};
-			EXPECT_FALSE(construction::ringsMeet(box, doorway)) << "wood at (" << at.x << ", " << at.y << ")";
-			EXPECT_LT(glm::distance(at, center), 9.0F);
-			piles.push_back(pile);
-		}
-		EXPECT_FALSE(piles.empty());
-		for (const ecs::EntityID pile : piles) {
-			seen.world.destroyEntity(pile);
-		}
-	}
-}
-
 // Goods cut or let go of on a site lie on it where they were, and join a pile there; the site beside it still keeps them
 // off, and gear laid by for the night goes off every site.
 TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
@@ -2239,6 +2194,51 @@ TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
 
 // A colonist standing in a doorway sets a crate down: the wall he stands in reads open to him, so the crate goes to
 // buildable ground on one side rather than to the last resort, which here is the ford.
+// With piles laid so close about a doorway that only a strip along its edge is free, wood let go of in it, or a crate set
+// down there, lies on one of them before it reaches back into the doorway.
+TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	constructionSites.clear();
+	const glm::vec2				 center{-4.0F, 8.0F};
+	const std::vector<glm::vec2> doorway{
+		center + glm::vec2{-0.5F, -0.1F}, center + glm::vec2{0.5F, -0.1F}, center + glm::vec2{0.5F, 0.1F}, center + glm::vec2{-0.5F, 0.1F}
+	};
+	doorways.emplace_back(pointsFromLanding(doorway));
+	for (const bool isCrowded : {false, true}) {
+		SCOPED_TRACE(isCrowded ? "crowded" : "open ground");
+		for (int column = -14; isCrowded && column <= 14; ++column) {
+			for (int row = -14; row <= 14; ++row) {
+				if (std::abs(column) > 1 || std::abs(row) > 1) {
+					const ecs::EntityID crate = seen.world.createEntity();
+					ecs::setPosition(seen.world, crate, pointFromLanding(center + glm::vec2{static_cast<float>(column), static_cast<float>(row)} * 0.6F));
+					seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+				}
+			}
+		}
+		const glm::vec2 crate = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(center))));
+		EXPECT_FALSE(construction::ringsMeet(groundBox(crate), doorway)) << "crate at (" << crate.x << ", " << crate.y << ")";
+		placement->dropPiles(ecs::GoodsForTest::of("Wood", 12), pointFromLanding(center), pointFromLanding(center));
+		std::vector<ecs::EntityID> piles;
+		for (auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+			const ecs::GroundBox covered = placement->groundCoveredBy(pile);
+			const glm::vec2		 at = metersFromLanding(location.point) + covered.center;
+			const std::vector<glm::vec2> box{
+				at - covered.half, {at.x + covered.half.x, at.y - covered.half.y}, at + covered.half, {at.x - covered.half.x, at.y + covered.half.y}
+			};
+			EXPECT_FALSE(construction::ringsMeet(box, doorway)) << "wood at (" << at.x << ", " << at.y << ")";
+			EXPECT_LT(glm::distance(at, center), 9.0F);
+			piles.push_back(pile);
+		}
+		EXPECT_FALSE(piles.empty());
+		for (const ecs::EntityID pile : piles) {
+			seen.world.destroyEntity(pile);
+		}
+	}
+}
+
 TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround) {
 	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
 	navigation->setConstructionWorld(&walls);
