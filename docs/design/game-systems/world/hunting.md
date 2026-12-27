@@ -12,14 +12,14 @@ Each is Kevin's, with the date it was given.
 
 1. A colonist can hunt from a sighting a few game days old. Hunting is pretty high priority, since it is time sensitive, but nobody drops everything for it. (2026-12-26)
 2. Hunting skill decides how well a hunter finds an animal he can't see. "a really really good hunter would be able to follow it to its current location even if he can't see it and a really crappy hunter might set off in the wrong direction to search for it and everything in between." (2026-12-26)
-3. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26; replaced the same day by requirement 10)
+3. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26; still so, with requirement 10 as an enhancement)
 4. A hunter guesses only after going to the last known location. "maybe at extremely high skill levels the hunter could skip that?" (2026-12-26; the second part is offered as "maybe")
 5. A hunter searches for as long as no need calls him away: "eventually they'll get tired and need to poop/eat/sleep/drink etc". (2026-12-26)
 6. Colonists who know of the same animal can hunt it together. With the whole colony set to hunting at high priority and one deer marked, "I would expect the whole colony goes at once to that one deer". With five deer marked, five colonists should take one each. (2026-12-26)
 7. The hunter can bring his kill home, "but perhaps thats its own priority work item", and the player can set it either way. (2026-12-26)
 8. A hunted animal's badge stays where it was last seen, and changes to show that. (2026-12-26)
 9. An Animals panel lists the animals being hunted and those the colonists remember. (2026-12-26)
-10. "We will need the recent path that movers took for footprints. And tracks, so hunters could follow those". (2026-12-26)
+10. "We will need the recent path that movers took for footprints. And tracks, so hunters could follow those". "It's not necessary, but it's an enhancement". (2026-12-26)
 
 Everything below is proposed, to meet them.
 
@@ -35,7 +35,7 @@ What is built: a colonist takes a hunt if he saw the animal in the last 30 game 
 Proposed, in place of giving up at once:
 
 1. He goes to the last known spot first, and looks round from there. Only a hunter in about the top tenth of the skill's range skips this, and makes his first guess from where he stands when he takes the hunt.
-2. If he finds its tracks there, he follows them (below). If he finds none, or loses them, he guesses where the animal is now. The guess is its real place, moved by an error in any direction.
+2. He guesses where the animal is now. The guess is its real place, moved by an error in any direction.
 3. He walks to the guess, looking as he goes. If he sees the animal, the hunt goes on as usual.
 4. If he gets there and doesn't, he guesses again, for as long as no urgent need calls him away. From the last known spot on, the hunt counts as his own unfinished work, as a craft under way does, so ordinary jobs don't draw him off it.
 5. When one does, the search is over: he forgets the sighting. The mark stays, and he goes again only once he has seen the animal again.
@@ -55,6 +55,8 @@ The error slides between these with no steps; skipping the last known spot is th
 - **The limit on how far he goes for work** is measured to where he last saw the animal, not to where it is.
 
 ### Following tracks
+
+An enhancement for later. Everything above works without it, and is built first. With it, a hunter who finds the animal's tracks at the last known spot follows them, and guesses only when there are none or he loses them.
 
 Every mover leaves tracks: where it really walked, for a limited time ([Far Simulation](../../../technical/far-simulation.md), 3.2).
 

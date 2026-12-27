@@ -146,7 +146,7 @@ It is built with sleeping and waking, step 3 of [Simulation Threading](./simulat
 
 ### 3.2 Tracks
 
-Proposed, for requirement 18 as Kevin has since made it firm: "We will need the recent path that movers took for footprints. And tracks, so hunters could follow those" (2026-12-26).
+Proposed, for requirement 18, as an enhancement that nothing else waits for: "We will need the recent path that movers took for footprints. And tracks, so hunters could follow those" (2026-12-26).
 
 - **Every mover keeps the path it has just walked**: the corners it passed, and when. Not a mark for each step. Footprints along the way are worked out from it when they are drawn.
 - **It costs almost nothing out of sight**, since a mover there already is a route and a time it set out. When it takes a new route, the part it walked is kept.
