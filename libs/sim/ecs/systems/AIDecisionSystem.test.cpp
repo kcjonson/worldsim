@@ -3760,7 +3760,7 @@ namespace ecs::test {
 		// 0.1 s frames at 10x: one game minute a frame, against an hour of regrowth.
 		for (int frame = 0; frame < 55; ++frame) {
 			world->update(0.1F);
-			ASSERT_FALSE(ecs::testing::isPerforming(*getAction(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
+			ASSERT_FALSE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
 		}
 		EXPECT_TRUE(getTask(colonist)->isActive()) << "it took another option rather than standing idle";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
@@ -3771,7 +3771,7 @@ namespace ecs::test {
 		bool harvested = false;
 		for (int frame = 0; frame < 20 && !harvested; ++frame) {
 			world->update(0.1F);
-			harvested = ecs::testing::isPerforming(*getAction(colonist), "harvest");
+			harvested = ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest");
 		}
 		ASSERT_TRUE(harvested) << "the bush is harvested once it is ready";
 		EXPECT_GE(time.simulationSeconds(), 60.0) << "and not before its regrowth time";
@@ -3804,7 +3804,7 @@ namespace ecs::test {
 		const auto colonist = createColonist({0.0F, 0.0F});
 		world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding, bushId, registry.getCapabilityMask(bushId));
 		setNeedValue(colonist, "hunger", 20.0F);
-		const auto picking = [&] { return ecs::testing::isPerforming(*getAction(colonist), "harvest"); };
+		const auto picking = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest"); };
 		const auto step = [&](int frames) {
 			for (int frame = 0; frame < frames; ++frame) {
 				world->update(0.1F);
