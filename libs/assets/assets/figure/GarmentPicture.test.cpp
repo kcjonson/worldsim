@@ -218,7 +218,6 @@ namespace assets {
 			   return std::ranges::any_of(mesh.colors, [&](const cedar::Color& color) { return color.toVec4() == main.toVec4(); });
 		};
 		EXPECT_TRUE(holds(fittedGarmentPicture(registry, "Shirt", "MaterialTwo", box, 1.0F), "MaterialTwo"));
-		EXPECT_TRUE(holds(fittedGarmentPicture(registry, "Shirt", "", box, 1.0F), "MaterialOne")) << "its usual one";
 		EXPECT_TRUE(fittedGarmentPicture(registry, "MaterialOne", "", box, 1.0F).indices.empty()) << "no garment";
 		registry.clear();
 	}

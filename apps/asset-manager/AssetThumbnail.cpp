@@ -242,7 +242,8 @@ namespace asset_manager {
 			};
 		}
 		const std::string key = defName + "@" + std::to_string(static_cast<int>(size.x)) + "x" + std::to_string(static_cast<int>(size.y)) +
-								"#" + std::to_string(seed) + "*" + std::to_string(repeat) + (ground || garment ? "/" + std::to_string(scale) : "") + "!" + markKind + "=" + material;
+								"#" + std::to_string(seed) + "*" + std::to_string(repeat) +
+								(ground || garment ? "/" + std::to_string(scale) : "") + "!" + markKind + "=" + material;
 		auto it = cache.entries.find(key);
 		if (it == cache.entries.end()) {
 			auto built = std::make_shared<ThumbnailMesh>();

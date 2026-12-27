@@ -373,8 +373,8 @@ namespace asset_manager {
 		definitionWell(column, true);
 	}
 
-	// A garment's facts, its picture in each material, its validation issues, and its files as they are on disk: the XML, each slot's drawings, and any
-	// script.
+	// A garment's facts, its picture in each material, its validation issues, and its files as they are on disk: the XML, each slot's
+	// drawings, and any script.
 	void AssetDetailView::garmentInfo(sitka::Ref<sitka::Component> column) {
 		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const assets::GarmentDef&	   garment = *def.garment;
