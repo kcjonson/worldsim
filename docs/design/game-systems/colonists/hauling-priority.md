@@ -3,7 +3,7 @@
 **Status:** Proposed, not built (WOR-1862)
 **Created:** 2026-12-27
 
-What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already has in his arms. No haul goes first by rule, whatever the distance.
+What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
 
 Hauling for a craft or a building site isn't covered: that is work on an order, and comes before stocking storage. Needs come before both.
 
@@ -34,28 +34,32 @@ What is missing below a minimum leaves out what others are already bringing, as 
 
 The weights go in `priority-tuning.xml`.
 
-## Filling his arms
+## Filling a load
 
-With goods in hand he goes for more of the same as long as that outscores every other haul open to him, and as long as fetching it now costs less than coming back for it (as today). When another haul scores more, he brings in what he holds, then goes for that one. He never drops goods to go sooner.
+What he can carry is as in [Equipment](./equipment.md): both arms hold one stack of one bulky thing, like Wood, and the pack holds a stack of anything smaller in each slot, up to the weight he can bear. So arms never mix, and a pack may.
 
-That one rule covers a container that falls short while he is out, so the separate rule for it (WOR-1860) goes.
+- With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
+- What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
+- When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner.
 
-A trip still carries one kind of thing.
+That covers a container that falls short while he is out, so the separate rule for it (WOR-1860) goes.
+
+Today every haul carries one kind of thing, pack or not. The inventory already allows a mix; the hauling job, which follows one kind of goods to one place, is what has to change.
 
 ## Examples
 
-All for containers at Medium, for a hauler with three stones in his arms unless it says otherwise.
+All for containers at Medium, for a hauler with three small stones in his pack unless it says otherwise. The coat and the stones go to one container.
 
 | Choice | Scores | He |
 |---|---|---|
 | A stone 15 m off, or a coat 6 m off | 353, 259 | takes the stone |
-| A stone 40 m off, or the coat | 229, 259 | brings the stones in, then takes the coat |
-| A stone 150 m off, or the coat | -92, 259 | the same |
-| A stone 15 m off, or the coat after a day on the ground | 353, 459 | the same |
+| A stone 40 m off, or the coat | 229, 259 | adds the coat to his load |
+| The same, but the coat goes to another container | 229, 259 | brings the stones in, then takes the coat |
+| A stone 150 m off, or the coat | -92, 259 | adds the coat, and leaves the far stone for another trip |
+| A stone 15 m off, or the coat after a day on the ground | 353, 459 | adds the coat first, then the stone |
 | Empty hands: an empty container with a minimum, goods 200 m off, or goods 10 m off for a Critical container above its minimum | 865, 833 | fills the empty one |
 | Empty hands: a container 1 short of 20, goods 500 m off, or goods 10 m off for a Low container | -322, -67 | does the near one |
 
-## Open questions
+## Open question
 
-1. Should a hauler pick up a different thing that lies on his way, when he has room for it? Proposed: not in the first version. It would mean trips with several kinds of goods and several destinations, which the sim doesn't have.
-2. Is it right that a container barely below its minimum can wait for closer work? Until now one below its minimum always came first.
+Is it right that a container barely below its minimum can wait for closer work? Until now one below its minimum always came first.
