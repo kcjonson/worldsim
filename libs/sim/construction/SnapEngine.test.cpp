@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numeric>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -2200,11 +2201,13 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 	const std::vector<std::pair<std::string, std::string>> standingThenDrawn{
 		{"Light", "Light"}, {"Standard", "Light"}, {"Standard", "Standard"}, {"Heavy", "Light"}, {"Heavy", "Standard"}, {"Heavy", "Heavy"},
 	};
-	int			placed = 0;
-	int			refused = 0;
-	std::string refusedLabels;
+	const std::vector<std::pair<double, double>> places{{0, 0}, {1400, 1200}, {-1400, 1200}};
+	int							   placed = 0;
+	std::vector<int>			   refusedAt(places.size(), 0);
+	std::string					   refusedLabels;
 	for (const auto& [standing, drawn] : standingThenDrawn) {
-		for (const auto& [dx, dy] : std::vector<std::pair<double, double>>{{0, 0}, {1400, 1200}, {-1400, 1200}}) {
+		for (std::size_t place = 0; place < places.size(); ++place) {
+			const auto [dx, dy] = places[place];
 			for (const bool closeA : {true, false}) {
 				for (const float pixelsPerMeter : {160.0F, 96.0F, 48.0F}) {
 					preset = standing;
@@ -2235,7 +2238,7 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 							if (!why) {
 								++placed;
 							} else {
-								++refused;
+								++refusedAt[place];
 								refusedLabels += "\n  " + drawn + " onto " + standing + (closeA ? ", room A at (" : ", room C at (") + std::to_string(dx) +
 												 ", " + std::to_string(dy) + "), " + std::to_string(pixelsPerMeter) + " px/m, step " +
 												 std::to_string(step) + ", " + std::to_string(across) + " across: " + *why;
@@ -2249,8 +2252,10 @@ TEST_F(WallRoomDrawing, ClosingWallIsPlacedWhereverThePointerMeetsTheLastCorner)
 	// Six pairs, three places, both rooms, three scales, 75 pointers each. The same 6 are refused at each place,
 	// all a Light wall onto a Heavy corner in room C: a guide takes the pointer, and moving that point out of the
 	// edge's band slides it 0.28 m away from the corner.
-	EXPECT_EQ(placed + refused, 8100);
-	EXPECT_LE(refused, 18) << "refused:" << refusedLabels;
+	EXPECT_EQ(placed + std::accumulate(refusedAt.begin(), refusedAt.end(), 0), 8100);
+	for (std::size_t place = 0; place < places.size(); ++place) {
+		EXPECT_LE(refusedAt[place], 6) << "place " << place << ", refused:" << refusedLabels;
+	}
 }
 
 // A wall drawn from a short wall's start at an angle to it: its end is nearer that wall's far end than the reach onto a
