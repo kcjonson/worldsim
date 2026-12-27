@@ -2843,6 +2843,7 @@ namespace ecs {
 				});
 			}
 		}
+		endTripsForRefill(decision, trace);
 		for (SupplyLeg& leg : supplyLegs) {
 			leg.weighedPerUnit = weighedCostPerUnit(leg.trip, leg.secondsPerUnit, mostWanted(supplyLegs, leg.root, leg.item));
 		}
@@ -2854,10 +2855,14 @@ namespace ecs {
 		for (std::size_t first = 0; first < supplyLegs.size();) {
 			const SupplyLeg& cheapest = supplyLegs[first];
 			const bool		 gathering = gathersFor(task, cheapest.root, cheapest.item);
+			const bool		 tripEnds = std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+				  return option.gatheringRank == kGatheringRankEndsTrip && carriesIn(option, cheapest.item) && carryInRoot(option) == cheapest.root;
+			  });
 			// With goods in hand he adds more only from a source that costs no more now than coming back for it would.
 			const bool worthIt =
 				!gathering ||
-				queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace));
+				(!tripEnds &&
+				 queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
 			std::size_t at = first;
 			for (; at < supplyLegs.size() && supplyLegs[at].root == cheapest.root && supplyLegs[at].item == cheapest.item; ++at) {
 				const bool		 taken = at == first && worthIt;
@@ -2872,6 +2877,92 @@ namespace ecs {
 					gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = taken && gathering, .dearer = !taken && !putFirst});
 			}
 			first = at;
+		}
+	}
+
+	void AIDecisionSystem::endTripsForRefill(const ChainDecision& decision, DecisionTrace& trace) const {
+		const Task& task = decision.currentTask;
+		for (const EvaluatedOption& delivery : trace.options) {
+			if (delivery.status != OptionStatus::Available || delivery.chainOffer >= chainOffers.size()) {
+				continue;
+			}
+			const ChainOffer& offer = chainOffers[delivery.chainOffer];
+			const uint32_t	  item = offer.goal.item;
+			if (offer.gatheringLeg != GatheringLeg::CarryIn || offer.goal.refills || !gathersFor(task, offer.goal.rootGoalId, item) ||
+				std::ranges::none_of(trace.options, [&](const EvaluatedOption& option) {
+					return option.tier == delivery.tier && refillOnceDelivered(decision, option, item).has_value();
+				})) {
+				continue;
+			}
+			// Every storage container that takes these goods, so that one short of them gets them before the one he set out for.
+			for (EvaluatedOption& carryIn : trace.options) {
+				if (carryIn.status == OptionStatus::Available && carryIn.tier == delivery.tier && carriesIn(carryIn, item) &&
+					chainOffers[carryIn.chainOffer].gatheringLeg == GatheringLeg::CarryIn && carryIn.gatheringRank == 0) {
+					carryIn.gatheringRank = gatheringRank(GatheringLeg::CarryIn, {.endsTrip = true});
+				}
+			}
+		}
+	}
+
+	std::optional<DecisionTrace::RefillNext>
+	AIDecisionSystem::refillOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered) const {
+		if (option.chainOffer >= chainOffers.size()) {
+			return std::nullopt;
+		}
+		const ChainOffer& offer = chainOffers[option.chainOffer];
+		const ChainGoal&  goal = offer.goal;
+		// An option with no room has had its source and its way tested only once its first target is set.
+		const bool noRoom = option.status == OptionStatus::NoRoom && offer.first.resolved();
+		if (!goal.refills || (option.status != OptionStatus::Available && !noRoom)) {
+			return std::nullopt;
+		}
+		const GoalTask* root = GoalTaskRegistry::Get().getGoal(goal.rootGoalId);
+		if (root == nullptr) {
+			return std::nullopt;
+		}
+		const uint32_t brought = claimedCargo(decision.currentTask, root->id, goal.item);
+		uint32_t left = netOfOwnCargo(refillLeft(*world, m_registry, m_claims, ClaimExclusion::of(decision.currentTask), *root, goal.item), brought);
+		for (auto [other, trace] : world->view<DecisionTrace>()) {
+			const auto& next = trace.refillNext;
+			if (other != decision.entity && next.has_value() && next->rootGoalId == root->id && next->item == goal.item) {
+				left = netOfOwnCargo(left, next->units);
+			}
+		}
+		if (left == 0) {
+			return std::nullopt;
+		}
+		uint32_t units = goal.quantity;
+		if (noRoom || (!offer.carriesIn && units >= liftForWork(decision, goal.item))) {
+			Inventory	rest = decision.forWork();
+			const auto	putDown = [&name = m_registry.getDefName(delivered)](const ItemStack& stack) {
+				 return stack.uniqueItem == kInvalidEntity && stack.defName == name;
+			};
+			std::erase_if(rest.items, putDown);
+			for (std::optional<ItemStack>* hand : {&rest.leftHand, &rest.rightHand}) {
+				if (hand->has_value() && putDown(**hand)) {
+					hand->reset();
+				}
+			}
+			units = pickupUnitsThatFit(rest, m_registry, goal.item, carriedCargoMassKg(rest, m_registry));
+		}
+		return units > 0 ? std::optional(DecisionTrace::RefillNext{.rootGoalId = root->id, .item = goal.item, .units = units}) : std::nullopt;
+	}
+
+	void AIDecisionSystem::noteRefillNext(const ChainDecision& decision, DecisionTrace& trace) const {
+		const EvaluatedOption* selected = trace.getSelected();
+		if (selected == nullptr || selected->chainOffer >= chainOffers.size() ||
+			chainOffers[selected->chainOffer].gatheringLeg != GatheringLeg::CarryIn) {
+			return;
+		}
+		for (const EvaluatedOption& option : trace.options) {
+			// The delivery itself may fill a minimum: his claim says so already.
+			if (&option == selected || option.tier != selected->tier) {
+				continue;
+			}
+			trace.refillNext = refillOnceDelivered(decision, option, chainOffers[selected->chainOffer].goal.item);
+			if (trace.refillNext.has_value()) {
+				return;
+			}
 		}
 	}
 

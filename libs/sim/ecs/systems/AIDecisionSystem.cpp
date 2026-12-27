@@ -1266,6 +1266,7 @@ namespace ecs {
 			trace.options[at].status = OptionStatus::Selected;
 			break;
 		}
+		noteRefillNext(chainDecision, trace);
 
 		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
 		// does, and m_elapsedTime is one.
