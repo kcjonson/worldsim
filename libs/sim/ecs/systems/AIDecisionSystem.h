@@ -606,8 +606,8 @@ public:
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
 
 	/// The most of its goods a load of `task`, brought for a storage container's minimum, puts down there: what that one is
-	/// short of while another within his work's distance is short of the item too, and else all it has room for. None for any
-	/// other put, and for food and tools, of which what he kept would pass for his own.
+	/// short of while the rest scores better elsewhere (restGoesElsewhere), and else all it has room for. None for any other
+	/// put, and for food and tools, of which what he kept would pass for his own.
 	[[nodiscard]] std::optional<uint32_t> mostToPutIn(EntityID colonist, const Task& task) const;
 
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
@@ -1600,14 +1600,34 @@ private:
 		const ChainDecision& decision, uint32_t containerRoom, uint32_t underWay, EvaluatedOption& option, ChainOffer& offer
 	);
 
+	/// What a load brought for a storage container's minimum holds past it, where he stands with it.
+	struct Rest {
+		uint32_t		  item = 0;
+		world::WorldPoint at;
+		EntityID		  pulledFrom = kInvalidEntity; ///< it never goes back there
+		bool			  wasStored = false;
+	};
+	/// Whether bringing `rest` in to another storage container, for its minimum or to store it, scores better than storing it
+	/// in `here`'s, at its level and with no walk. The terms are populatePriorityBonuses's for a carry-in: one added there that
+	/// differs between storage containers is added here.
+	[[nodiscard]] bool restGoesElsewhere(EntityID colonist, const GoalTask& here, const Rest& rest, ClaimExclusion self) const;
+
 	/// The pile of `item` lying `at`; null for none.
 	[[nodiscard]] const struct ResourceStack* pileAt(uint32_t item, world::WorldPoint at) const;
 	/// What the piles of an item he remembers could add to a score: the game hours the longest there has waited, and the
 	/// storage containers they were cut for.
 	struct PilesKnown {
-		uint32_t			  item = 0;
-		double				  longestWait = 0.0;
-		std::vector<EntityID> boundFor;
+		struct BoundPile {
+			EntityID container = kInvalidEntity;
+			PlaceKey key;
+			float	 meters = 0.0F;
+		};
+		uint32_t			   item = 0;
+		double				   longestWait = 0.0;
+		std::vector<BoundPile> bound;
+
+		/// The pile nearest him of those cut for `container`.
+		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;
 	};
 	/// Worked out once a decision for each item.
 	[[nodiscard]] const PilesKnown& pilesKnown(const ChainDecision& decision, uint32_t item);
@@ -1725,12 +1745,6 @@ private:
 	/// those trips (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless
 	/// coming back for more once his goods are in would take him less.
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
-
-	/// `option` brings his goods of `item`, `bound` for storage, in to a storage container short of a minimum, and not back
-	/// where they were pulled from.
-	[[nodiscard]] bool isShortOfThem(const struct EvaluatedOption& option, const struct GoodsBound& bound, uint32_t item) const;
-	/// Whether any of `options` does so for another than the one they are bound for.
-	[[nodiscard]] bool anotherIsShort(const std::vector<struct EvaluatedOption>& options, const struct GoodsBound& bound, uint32_t item) const;
 
 	/// Score every option of this decision (rankChainOption), then rank what goes before the score: what goes first
 	/// (EvaluatedOption::leadRank), and what a gathering toward storage does next (weighTopUps).

@@ -500,7 +500,7 @@ site, and storage container to storage container (storage-to-storage pull, sourc
 |---|---|
 | Accept | SourceQuantity(source, item, Q), Inbound(destination, item, Q), In-flight(root, item, Q) |
 | Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item as cargo skips the pickup and rewrites the same way, to what is carried; food or a tool of the colonist's own is not cargo ([Provisions and equipment](#provisions-and-equipment)), so the colonist picks up all the same |
-| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for a minimum puts in the shortage alone while another storage container is short; the rest is claimed toward that one only at his next decision. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
+| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for a minimum puts in the shortage alone while the rest scores better elsewhere, and that is claimed toward the other only at his next decision. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
 
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile

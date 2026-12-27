@@ -53,7 +53,7 @@ Other work before a far stone, in a fresh launch, paused, with Bob alone at -20,
 
 Two boxes short of one load, in a fresh launch, paused, with Bob alone at -20,-25: a `def=StorageBox` at -20,-28 and another at 10,-28, and with `/api/dev/give?where=loose&n=12` a `Stick` pile at -22,-25. Then `/api/dev/storage?at=-20,-28&item=Stick&min=2` and `/api/dev/storage?at=10,-28&item=Stick&min=10`.
 
-25. Run. Bob takes all 12, puts 2 in the near box and 10 in the far one. Again in a fresh launch without the far box's minimum: all 12 go in the near box.
+25. Run. Bob takes all 12, puts 2 in the near box and 10 in the far one. Again in a fresh launch with `item=Stick&priority=Critical` for the far box and no minimum: the same. With neither, all 12 go in the near box.
 
 Goods cut for a far box, in a fresh launch, paused: Ann at -28,-30 with Hauling off, a `def=StorageBox` at 40,-28, one `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0` at -30,-30, and `/api/dev/storage?at=40,-28&item=Stick&min=1`.
 
