@@ -1,7 +1,7 @@
 # Scenario 27: Landing sites
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, a RelWithDebInfo build by injected input: steps 7 to 13, 16 to 20, 22 and 23; 2026-11-20, every other step (steps 1 to 6, 14, 15 and 21)
+**Last verified:** 2026-12-26, steps 2 to 5, 15 to 20, and a landing on the preselected site as in step 14 (the worlds folder not looked at). 2026-12-25, on the round planet, a RelWithDebInfo build by injected input: steps 7 to 13, 16 to 20, 22 and 23; 2026-11-20, every other step (steps 1 to 6, 14, 15 and 21)
 
 The world creator suggests good landing sites as markers on the globe, and a landing comes down beside the river or lake that made the spot good. Spec: [landing-sites.md](../../technical/landing-sites.md).
 

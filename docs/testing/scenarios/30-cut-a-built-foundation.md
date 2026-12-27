@@ -1,7 +1,7 @@
 # Scenario 30: Cut a built foundation
 
 **Status:** ready  
-**Last verified:** 2026-12-25, setup and every step on the round planet; step 20 failed (19 Wood for the 9 m² part). 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists. Steps 7 to 9, 16 to 18, 20, 22, 23, and 27 to 34 on 2026-12-11 in a Debug build, the cuts placed with `foundation-modify` rather than the tool, the double-click (31 to 34) run six times; steps 35 and 36 on 2026-12-11 in an earlier build of the same change, with the cut cancelled after wall 2 had begun.
+**Last verified:** 2026-12-26, setup and every step, by injected input and dev verbs. 2026-12-25, setup and every step on the round planet; step 20 failed (19 Wood for the 9 m² part). 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists. Steps 7 to 9, 16 to 18, 20, 22, 23, and 27 to 34 on 2026-12-11 in a Debug build, the cuts placed with `foundation-modify` rather than the tool, the double-click (31 to 34) run six times; steps 35 and 36 on 2026-12-11 in an earlier build of the same change, with the cut cancelled after wall 2 had begun.
 
 A cut on a built foundation places a removal order: the walls over the part come down first, then colonists take the floor
 off, and only then does the outline shrink. While the order is pending the part takes nothing new. Spec:
@@ -33,7 +33,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 7. A wall on B: `/api/dev/walls?pts=-39,21;-35,21&material=Wood&thickness=Standard&host=2&built=1&close=0`.
 8. A workbench to be installed on the floor that stays: `/api/dev/package?def=Workbench&at=-26,6&target=-37,7`; the colonists set it up there once time runs (step 17).
 9. `/api/control?action=camera&x=-35&y=10&zoom=4`.
-10. Goods and a crate on the part to be cut: `/api/dev/give?material=Stone&n=5&where=loose&at=-33,1.5` and `/api/dev/package?def=Chair&at=-31,4.6`.
+10. Goods and a crate on the part to be cut: `/api/dev/give?material=SmallStone&n=5&where=loose&at=-33,1.5` and `/api/dev/package?def=Chair&at=-31,4.6`.
 
 ---
 
