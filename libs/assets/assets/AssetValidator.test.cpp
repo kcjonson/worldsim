@@ -696,6 +696,7 @@ TEST(AssetValidatorTest, AnAssetsRootBehindALinkLoads) {
 
 TEST(AssetValidatorTest, GroundPeriodMustBeAPositiveLengthTheBakerTakes) {
 	EXPECT_EQ(validateGround("<surface>Grass</surface><period>0.5</period>").errorCount(), 0);
+	EXPECT_EQ(validateGround("<surface>Grass</surface><period>3</period>").errorCount(), 0);
 	EXPECT_EQ(validateGround("<surface>Grass</surface><period>64</period><pixelsPerMeter>16</pixelsPerMeter>").errorCount(), 0);
 	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>1000</period>"), Severity::Error, "period"));
 	EXPECT_TRUE(hasIssue(validateGround("<surface>Grass</surface><period>0</period>"), Severity::Error, "period"));

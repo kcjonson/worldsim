@@ -12,6 +12,7 @@
 #include "world/globe/Groves.h"
 
 #include <cedar/vector/Types.h>
+#include <core/IntegerDivision.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -70,6 +71,34 @@ namespace assets {
 		for (const world::WorldPoint& spot : spreadSpots(200)) {
 			EXPECT_EQ(traitsAt(def, spot), traitsAt(def, spot));
 		}
+	}
+
+	// Only the plant's own draws are its cell's: the age field is read at the place itself, so the def here has
+	// one age class.
+	TEST(TreeTraits, PlacesInOneTenCentimeterCellShareTheirTraits) {
+		AssetDefinition def;
+		def.defName = "Flora_TestPlain";
+		def.variantCount = 1000;
+		const auto sameCell = [](const geometry::globe::Place& one, const geometry::globe::Place& other) {
+			const auto same = [](std::int64_t a, std::int64_t b) { return geometry::floorDiv(a, 100) == geometry::floorDiv(b, 100); };
+			return same(one.x, other.x) && same(one.y, other.y) && same(one.z, other.z);
+		};
+		int together = 0;
+		int apart = 0;
+		int differing = 0;
+		for (const world::WorldPoint& spot : spreadSpots(200)) {
+			const world::WorldPoint beside = spot + glm::dvec2(0.03, 0.0);
+			if (sameCell(spot.place(), beside.place())) {
+				++together;
+				EXPECT_EQ(traitsAt(def, spot), traitsAt(def, beside));
+			} else {
+				++apart;
+				differing += traitsAt(def, spot) == traitsAt(def, beside) ? 0 : 1;
+			}
+		}
+		EXPECT_GT(together, 50);
+		EXPECT_GT(apart, 10);
+		EXPECT_GT(differing, apart * 9 / 10) << "of " << apart << " pairs across a cell's edge";
 	}
 
 	// Over 10,000 trees the age mix is the def's weights within 0.03 each, and every

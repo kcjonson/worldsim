@@ -114,9 +114,8 @@ namespace {
 	// Each slot's component by a from-scratch flood of the live passable triangles across
 	// shared edges; -1 for a dead or blocked slot.
 	std::vector<std::int32_t> floodComponents(const PatchableMesh& mesh) {
-		const auto			  view	= mesh.view();
-		const MeshComponents& comps = mesh.components();
-		const std::int32_t	  slots = view.triangleSlots();
+		const auto				  view	= mesh.view();
+		const std::int32_t		  slots = view.triangleSlots();
 		std::vector<std::int32_t> flood(static_cast<std::size_t>(slots), -1);
 		std::int32_t			  count = 0;
 		for (std::int32_t s = 0; s < slots; ++s) {
@@ -602,6 +601,7 @@ namespace {
 		constexpr std::int64_t kClearMillimeters = 5;
 		PatchableMesh		   mesh(earth());
 		patch(mesh, adding(polygons));
+		EXPECT_EQ(mesh.validate(), "");
 		EXPECT_TRUE(matchesFlood(mesh));
 
 		const std::vector<Vec2i64>& ground = polygons.front().ring;
