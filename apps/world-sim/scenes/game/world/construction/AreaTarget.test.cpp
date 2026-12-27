@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +35,9 @@ namespace {
 
 	using Toast = std::pair<std::string, std::string>;
 
+	// Where the target's fits put a shape: a metre along x for a ring, a metre along y for a rectangle.
+	constexpr std::int64_t kFitMillimeters = 1000;
+
 	// Takes any shape it isn't told to refuse, and keeps the rings it is handed.
 	class PlainTarget final : public world_sim::AreaTarget {
 	  public:
@@ -44,6 +48,8 @@ namespace {
 		std::string							 shapeReason;
 		std::string							 groundReason;
 		std::vector<geometry::Ring>			 committed;
+		float								 clearanceMeters = 0.0F;
+		mutable std::optional<bool>			 rectangleTurns; // what the last rectangle fit was asked
 		mutable int							 shapesJudged = 0;
 		mutable int							 snapShapesRead = 0;
 
@@ -54,13 +60,23 @@ namespace {
 			return {.frame = frame, .shapes = neighbours};
 		}
 		[[nodiscard]] std::uint64_t	 version() const override { return changes; }
-		[[nodiscard]] geometry::Ring fitted(const world::Frame& /*frame*/, geometry::Ring ring) const override { return ring; }
+		[[nodiscard]] geometry::Ring fitted(const world::Frame& /*frame*/, geometry::Ring ring) const override {
+			for (geometry::Vec2i64& point : ring) {
+				point.x += kFitMillimeters;
+			}
+			return ring;
+		}
 		[[nodiscard]] construction::RectangleShape
-		fittedRectangle(const world::Frame& /*frame*/, const construction::RectangleShape& drawn, bool /*turns*/) const override {
-			return drawn;
+		fittedRectangle(const world::Frame& /*frame*/, const construction::RectangleShape& drawn, bool turns) const override {
+			rectangleTurns = turns;
+			construction::RectangleShape beside = drawn;
+			for (geometry::Vec2i64& point : beside.ring) {
+				point.y += kFitMillimeters;
+			}
+			return beside;
 		}
 		[[nodiscard]] std::int64_t leastPointDistanceMm() const override { return 0; }
-		[[nodiscard]] float		   sideClearanceMeters() const override { return 0.0F; }
+		[[nodiscard]] float		   sideClearanceMeters() const override { return clearanceMeters; }
 		[[nodiscard]] construction::ValidationResult
 		judgePoint(const world::Frame& /*frame*/, const geometry::Ring& /*placed*/, geometry::Vec2i64 /*candidate*/) const override {
 			return {.code = pointCode};
@@ -95,16 +111,25 @@ namespace {
 				drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			}
 		}
-		void pressAndRelease(glm::vec2 pressed, glm::vec2 released) {
+		void pressAndRelease(glm::vec2 pressed, glm::vec2 released, bool alt) {
 			const glm::vec2 from = seen.screenOf(pressed);
 			const glm::vec2 to = seen.screenOf(released);
-			drawing->handlePress(from.x, from.y, kViewportWidth, kViewportHeight, true);
-			drawing->handleClick(to.x, to.y, kViewportWidth, kViewportHeight, true);
+			drawing->handlePress(from.x, from.y, kViewportWidth, kViewportHeight, alt);
+			drawing->handleClick(to.x, to.y, kViewportWidth, kViewportHeight, alt);
 		}
-		static void expectOneShape(const PlainTarget& target, double squareMeters) {
+		// One ring of four corners was handed over, the least x and y of them at `least`.
+		static void expectOneShape(const PlainTarget& target, double squareMeters, geometry::Vec2i64 least) {
 			ASSERT_EQ(target.committed.size(), 1U);
-			EXPECT_EQ(target.committed.front().size(), 4U);
-			EXPECT_NEAR(std::abs(geometry::signedAreaSquareMeters(target.committed.front())), squareMeters, 0.1);
+			const geometry::Ring& ring = target.committed.front();
+			ASSERT_EQ(ring.size(), 4U);
+			EXPECT_NEAR(std::abs(geometry::signedAreaSquareMeters(ring)), squareMeters, 0.1);
+			geometry::Vec2i64 found = ring.front();
+			for (const geometry::Vec2i64& point : ring) {
+				found.x = std::min(found.x, point.x);
+				found.y = std::min(found.y, point.y);
+			}
+			EXPECT_NEAR(static_cast<double>(found.x), static_cast<double>(least.x), 2.0);
+			EXPECT_NEAR(static_cast<double>(found.y), static_cast<double>(least.y), 2.0);
 		}
 		static construction::SnapShape squareWithCornerAt(std::uint64_t id, float x, float y) {
 			const std::vector<glm::vec2> corners{{x, y}, {x + 4.0F, y}, {x + 4.0F, y + 4.0F}, {x, y + 4.0F}};
@@ -128,7 +153,7 @@ TEST_F(AreaTargetTest, AFreeformShapeClosedOnItsFirstPointGoesToTheTarget) {
 	ASSERT_EQ(drawing->status().pointCount, 4);
 	EXPECT_TRUE(target.committed.empty());
 	click({0.0F, 0.0F});
-	expectOneShape(target, 48.0);
+	expectOneShape(target, 48.0, {kFitMillimeters, 0});
 	EXPECT_EQ(toasts, (std::vector<Toast>{{"Shape placed", "as drawn"}}));
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform) << "ready for the next shape";
@@ -137,11 +162,49 @@ TEST_F(AreaTargetTest, AFreeformShapeClosedOnItsFirstPointGoesToTheTarget) {
 
 TEST_F(AreaTargetTest, ARectangleDraggedOutGoesToTheTarget) {
 	drawing->activateAreaTool(target, assets::DrawingMode::Rectangle);
-	pressAndRelease({0.0F, 0.0F}, {8.0F, 6.0F});
-	expectOneShape(target, 48.0);
+	pressAndRelease({0.0F, 0.0F}, {8.0F, 6.0F}, true);
+	expectOneShape(target, 48.0, {0, kFitMillimeters});
+	EXPECT_EQ(target.rectangleTurns, false) << "Alt keeps it as drawn";
 	EXPECT_EQ(toasts, (std::vector<Toast>{{"Shape placed", "as drawn"}}));
 	EXPECT_TRUE(drawing->isRectangleTool());
 	EXPECT_TRUE(drawing->world().foundations().empty());
+}
+
+TEST_F(AreaTargetTest, ARectangleOfTwoClicksGoesToTheTarget) {
+	drawing->activateAreaTool(target, assets::DrawingMode::Rectangle);
+	pressAndRelease({0.0F, 0.0F}, {0.0F, 0.0F}, false);
+	EXPECT_EQ(drawing->status().pointCount, 1);
+	EXPECT_TRUE(target.committed.empty());
+	pressAndRelease({8.0F, 6.0F}, {8.0F, 6.0F}, false);
+	expectOneShape(target, 48.0, {0, kFitMillimeters});
+	EXPECT_EQ(target.rectangleTurns, true);
+}
+
+// From one side of a neighbour, round, and back to it: the neighbour's edge closes the shape.
+TEST_F(AreaTargetTest, AShapeBackOnTheEdgeItStartedOnGoesToTheTarget) {
+	target.neighbours = {squareWithCornerAt(1, 0.0F, 0.0F)};
+	drawing->activateAreaTool(target, assets::DrawingMode::Freeform);
+	click({1.0F, 0.0F});
+	place({{1.0F, -3.0F}, {3.0F, -3.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3);
+	hover({3.0F, 0.0F});
+	EXPECT_TRUE(drawing->status().finishesOnEdge);
+	click({3.0F, 0.0F});
+	expectOneShape(target, 6.0, {1000 + kFitMillimeters, -3000});
+}
+
+// Past the close radius of the first point (20 px, 0.42 m here), within the target's side clearance.
+TEST_F(AreaTargetTest, ARefusedPointWithinTheSideClearanceOfTheFirstClosesTheShape) {
+	drawing->activateAreaTool(target, assets::DrawingMode::Freeform);
+	place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 6.0F}, {0.0F, 6.0F}});
+	target.pointCode = construction::ValidationCode::EdgeClearanceTooSmall;
+	++target.changes;
+	place({{0.5F, 0.5F}});
+	EXPECT_TRUE(target.committed.empty()) << "no clearance, so only a refused point";
+	EXPECT_EQ(drawing->status().pointCount, 4);
+	target.clearanceMeters = 1.0F;
+	place({{0.5F, 0.5F}});
+	expectOneShape(target, 48.0, {kFitMillimeters, 0});
 }
 
 // The choice, then the shape, then the ground, each in the target's words. The shape's answer is kept until the target
@@ -222,6 +285,6 @@ TEST_F(AreaTargetTest, PickingAnotherAreaInTheSameModeDropsTheShapeInProgress) {
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 6.0F}, {0.0F, 6.0F}});
 	click({0.0F, 0.0F});
-	expectOneShape(target, 48.0);
+	expectOneShape(target, 48.0, {kFitMillimeters, 0});
 	EXPECT_TRUE(drawing->world().foundations().empty());
 }

@@ -76,7 +76,6 @@ namespace assets {
 namespace ecs {
 	class NavigationSystem;
 	class PlayerVisibilitySystem;
-	struct StructureBlueprint;
 } // namespace ecs
 
 namespace world_sim {

@@ -19,10 +19,10 @@
 #include <ecs/ChunkHolding.h>
 #include <ecs/WorldSource.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
-#include <ecs/PlacedItemIndex.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
@@ -867,9 +867,9 @@ namespace world_sim {
 	DrawingSystem::snapMemoKey(cedar::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const {
 		return SnapMemoKey{
 			.tool = activeTool_,
+			.area = area_,
 			.cursorWorld = cursorWorld,
 			.aids = UserSettings::Get().drawingAids(),
-			.area = area_,
 			.areaVersion = area_->version(),
 			.freeform = freeform,
 			.zoom = camera_ != nullptr ? camera_->zoom() : 0.0F,
