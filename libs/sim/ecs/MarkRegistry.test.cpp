@@ -267,6 +267,29 @@ namespace ecs::test {
 		EXPECT_TRUE(registry.empty());
 	}
 
+	// The player's mark taken on by a site, then left by it, is filed by what it is for all along, and is gone when it goes.
+	TEST_F(MarkRegistryTest, AMarkIsFiledByWhatItIsForAsItsOwnersChange) {
+		const auto filed = [&] {
+			std::vector<MarkedFor> purposes;
+			GoalTaskRegistry::Get().forEachMarkedPlaceGroup(kChop, [&](MarkedPlaceGroup group, const GoalTask&) { purposes.push_back(group.purpose); });
+			return purposes;
+		};
+		for (const bool rooted : {true, false}) {
+			MarkRegion site = region(kLowSite, buildRoot());
+			if (!rooted) {
+				site.rootGoalId.reset();
+			}
+			(void)registry.mark(kChop, kBush, kLanding + glm::vec2{1.0F, 1.0F}, 0.0);
+			EXPECT_EQ(filed(), std::vector{MarkedFor::Player});
+			registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 0.0);
+			EXPECT_EQ(filed(), std::vector{rooted ? MarkedFor::BuildSite : MarkedFor::Doorway});
+			registry.dropRegion(kLowSite);
+			EXPECT_EQ(filed(), std::vector{MarkedFor::Player});
+			registry.unmarkAll();
+			EXPECT_TRUE(filed().empty());
+		}
+	}
+
 	// A region with no root, a doorway: its marks' goals have no parent, and stay while others' goals go, until it is dropped.
 	TEST_F(MarkRegistryTest, ARegionWithNoRootKeepsItsMarksUntilItIsDropped) {
 		MarkRegion doorway = region(kLowSite, 0);

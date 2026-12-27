@@ -268,7 +268,9 @@ namespace ecs {
 	} // namespace
 
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
-	float AIDecisionSystem::markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const {
+	float AIDecisionSystem::markScoreCeiling(
+		std::size_t workIndex, float skill, float meters, const GoalTask* goal, float markBonus, float priority
+	) const {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const assets::WorkEntry&	  work = library->work[workIndex];
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
@@ -276,11 +278,9 @@ namespace ecs {
 		// No goal is made before the clock starts, so none is older than it.
 		const float createdAt = goal != nullptr ? goal->createdAt : 0.0F;
 		const float age = work.ages ? static_cast<float>(tuning.calculateTaskAgeBonus(m_elapsedTime - createdAt)) : 0.0F;
-		const float mark = goal == nullptr ? static_cast<float>(std::max({int16_t{0}, tuning.getMarkBonus(), tuning.getDoorwayBonus()}))
-										   : static_cast<float>(markBonusOf(*goal));
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's, offered before any
 		// is read.
-		return distance + skill + age + mark + priority;
+		return distance + skill + age + markBonus + priority;
 	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {

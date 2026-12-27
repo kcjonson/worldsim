@@ -234,8 +234,9 @@ namespace ecs {
 		/// @param updater Function to modify the goal
 		void updateGoal(uint64_t goalId, const std::function<void(GoalTask&)>& updater);
 
-		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on.
-		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent);
+		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on. A mark's takes
+		/// `region` with it (none for the player's alone): the two say what the mark is for, which files it.
+		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<FootprintBounds> region);
 
 		/// Remove a goal (e.g., storage destroyed). Never a mark's: that goes with its mark, through removeMarkGoal.
 		void removeGoal(uint64_t goalId);
@@ -394,10 +395,11 @@ namespace ecs {
 
 		// Index: destination entity → goalId
 		std::unordered_map<EntityID, uint64_t> destinationToGoal;
-		// Top-level goals on an entity; a goal on a place (a mark's) is told apart by its own data. Only Marked goals are
-		// made top-level with no destination entity (GoalTaskRegistry.test.cpp pins it).
+		// Top-level goals on an entity. A mark's is told apart by its own data, one on a crate too, so the crate's placement
+		// goal stands beside it. Only Marked goals are made top-level with no destination entity (GoalTaskRegistry.test.cpp
+		// pins it).
 		[[nodiscard]] static bool indexedByDestination(const GoalTask& goal) {
-			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity;
+			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity && goal.type != GoalType::Marked;
 		}
 
 		// Index: GoalType → set of goalIds

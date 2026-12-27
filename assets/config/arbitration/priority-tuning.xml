@@ -85,8 +85,9 @@
       <bonus>60</bonus>
     </MarkBonus>
 
-    <!-- Clearing a doorway (doors.md): what lies in one is carried off before any other committed work but what is much
-         nearer. -->
+    <!-- Clearing a doorway (doors.md): more than distance, skill, age, and a player's mark can add up to, so what
+         lies in one is carried off before other committed work, unless the player's priorities say otherwise. A crate
+         waiting to be installed still goes first. -->
     <DoorwayBonus>
       <bonus>600</bonus>
     </DoorwayBonus>

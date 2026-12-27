@@ -236,7 +236,7 @@ class PlacementSystem {
 	/// Lays `goods` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
 	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
-	/// wall that `at` or `fallback` is on, off every construction site but one `at` is on that is still being cleared (gear laid by keeps off that too, and
+	/// wall that `at` or `fallback` is on, off every doorway, and every construction site but one `at` is on that is still being cleared (gear laid by keeps off that too, and
 	/// with `keepsOffParts`, for what comes off a structure, so do goods on a part of a floor being taken up), and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
 	/// it lies on top of something before that rectangle crosses a wall. A def with no

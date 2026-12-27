@@ -71,8 +71,8 @@ namespace ecs {
 	};
 
 	/// A region that clears its ground through marks: a foundation blueprint, or a built door's doorway, by its entity. Its
-	/// marks' goals are children of its root goal, if it has one, so their work falls under the region's row, and what their cuts can't carry off drops where it
-	/// stood.
+	/// marks' goals are children of its root goal, if it has one, so their work falls under the region's row, and what their
+	/// cuts can't carry off drops where it stood.
 	struct MarkRegion {
 		EntityID				owner = kInvalidEntity;
 		std::optional<uint64_t> rootGoalId; // none for a doorway, which no work waits on

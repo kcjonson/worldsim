@@ -360,9 +360,9 @@ namespace ecs {
 		}
 	}
 
-	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent) {
+	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<FootprintBounds> region) {
 		auto it = goals.find(goalId);
-		if (it == goals.end() || it->second.parentGoalId == parent) {
+		if (it == goals.end()) {
 			return;
 		}
 #ifndef NDEBUG
@@ -374,6 +374,9 @@ namespace ecs {
 #endif
 		removeFromIndices(it->second);
 		it->second.parentGoalId = parent;
+		if (it->second.marked.has_value()) {
+			it->second.marked->region = std::move(region);
+		}
 		noteRoot(it->second);
 		addToIndices(it->second);
 	}

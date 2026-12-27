@@ -1516,8 +1516,10 @@ private:
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).
 	void offerMarkedWork(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 	/// The most an option of marked work `workIndex` on a placed thing `meters` of walk from him scores, his skill bonus `skill`:
-	/// for `goal`, or with `goal` null, for any mark of the work's kind that the player's priority adds `priority` to.
-	[[nodiscard]] float markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float priority) const;
+	/// for `goal`, or with `goal` null, for any mark of the work's kind, of those that `markBonus` and the player's `priority`
+	/// add to.
+	[[nodiscard]] float
+	markScoreCeiling(std::size_t workIndex, float skill, float meters, const GoalTask* goal, float markBonus, float priority) const;
 
 	/// Whether a storage container within his work's distance, of a higher level for `item` than `root`'s, would take more of
 	/// it from where the goods lie: the rest of a load brought for a minimum belongs there. `stored` goods, in another storage
@@ -1789,10 +1791,11 @@ private:
 	std::vector<ToolToGet> toolsToGet;
 	std::vector<ToolLook> toolsLooked;
 	std::vector<ToolChoice> toolChoices;
-	/// The groups of marks he could take one of (readMarkGroups), what the player's priority for each adds, and the tool he
-	/// goes for first, by its place in toolsToGet; reused across work entries.
+	/// The groups of marks he could take one of (readMarkGroups), what its mark bonus and the player's priority for each
+	/// add, and the tool he goes for first, by its place in toolsToGet; reused across work entries.
 	struct TakenMarkGroup {
 		MarkedPlaceGroup		   group;
+		float					   markBonus = 0.0F;
 		float					   priority = 0.0F;
 		std::optional<std::size_t> tool;
 

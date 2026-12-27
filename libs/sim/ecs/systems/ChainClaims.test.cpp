@@ -10320,7 +10320,7 @@ namespace ecs::test {
 		const uint64_t other = goal(GoalType::Build, std::nullopt);
 		Task carrying = workOn(moved, moved);
 		ASSERT_TRUE(carrying.claims.push(Claim::inFlight(other, stoneId, 3)));
-		goals.reparentGoal(moved, build);
+		goals.reparentGoal(moved, build, std::nullopt);
 		followMovedRoots(carrying);
 		EXPECT_EQ(carrying.chain.goal.rootGoalId, build);
 		const bool otherKept = std::ranges::any_of(carrying.claims, [&](const Claim& claim) {

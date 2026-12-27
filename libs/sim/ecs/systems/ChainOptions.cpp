@@ -2217,10 +2217,12 @@ namespace ecs {
 				}
 				priority = workPriorityPoints(decision.priorities->settings[row.index]);
 			}
-			markGroups.push_back({.group = group, .priority = priority, .tool = tool});
+			markGroups.push_back({.group = group, .markBonus = static_cast<float>(markBonusOf(one)), .priority = priority, .tool = tool});
 		});
 		std::ranges::sort(markGroups, [](const TakenMarkGroup& first, const TakenMarkGroup& second) {
-			return first.priority != second.priority ? first.priority > second.priority : first.tool < second.tool;
+			const float firstAdds = first.markBonus + first.priority;
+			const float secondAdds = second.markBonus + second.priority;
+			return firstAdds != secondAdds ? firstAdds > secondAdds : std::tie(first.priority, first.tool) < std::tie(second.priority, second.tool);
 		});
 	}
 
@@ -2869,26 +2871,27 @@ namespace ecs {
 				offer(goal);
 			}
 		});
-		// One walk for each priority he has among them, the most first, so what he favors sets the score the rest must reach;
-		// and of one priority, a walk from where he stands and one from each tool he would go for first.
+		// One walk for each mark bonus and priority among them, what they add most to first, so what he favors sets the score
+		// the rest must reach; and of one pair, a walk from where he stands and one from each tool he would go for first.
 		readMarkGroups(decision, workIndex);
 		for (auto first = markGroups.cbegin(); first != markGroups.cend();) {
+			const float						 markBonus = first->markBonus;
 			const float						 priority = first->priority;
 			const std::optional<std::size_t> tool = first->tool;
 			const queries::WayPoint			 from = tool.has_value() ? toolsToGet[*tool].through : queries::WayPoint{.position = decision.position};
 			const auto last = std::find_if(first, markGroups.cend(), [&](const TakenMarkGroup& each) {
-				return each.priority != priority || each.tool != tool;
+				return each.markBonus != markBonus || each.priority != priority || each.tool != tool;
 			});
-			const auto takes = [&](MarkedPlaceGroup group) { return std::find(first, last, TakenMarkGroup{group, priority, tool}) != last; };
+			const auto takes = [&](MarkedPlaceGroup group) { return std::find(first, last, TakenMarkGroup{group, markBonus, priority, tool}) != last; };
 			goals.forEachMarkedPlaceNearestFirst(work.mark->handle, from.position, takes, [&](const GoalTask& goal, float metersFrom) {
 				const float meters = from.meters + metersFrom;
-				if (meters > kWorkDistanceLimitMeters || outranked(markScoreCeiling(workIndex, skill, meters, nullptr, priority), 0)) {
+				if (meters > kWorkDistanceLimitMeters || outranked(markScoreCeiling(workIndex, skill, meters, nullptr, markBonus, priority), 0)) {
 					return false;
 				}
 #ifdef DEVELOPMENT_BUILD
 				++marksRead;
 #endif
-				if (goal.id != running && !outranked(markScoreCeiling(workIndex, skill, meters, &goal, priority), goal.id) && canTake(goal)) {
+				if (goal.id != running && !outranked(markScoreCeiling(workIndex, skill, meters, &goal, markBonus, priority), goal.id) && canTake(goal)) {
 					offer(goal);
 				}
 				return true;

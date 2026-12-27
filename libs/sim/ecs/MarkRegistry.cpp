@@ -55,8 +55,8 @@ namespace ecs {
 																			   : mark.position;
 		// The goal keeps its id across a change of owner, so work under way on it carries on.
 		if (const GoalTask* goal = goals.getGoal(mark.goalId); goal != nullptr && goal->marked.has_value() && goal->marked->kind == mark.kind) {
-			if (goal->parentGoalId != parent) {
-				goals.reparentGoal(mark.goalId, parent);
+			if (goal->parentGoalId != parent || goal->marked->region.has_value() != (region != nullptr)) {
+				goals.reparentGoal(mark.goalId, parent, region != nullptr ? std::optional(region->footprint) : std::nullopt);
 			}
 			const bool sameRegion = region != nullptr
 										? goal->marked->region.has_value() && goal->marked->region->sameOutline(region->footprint)
