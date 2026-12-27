@@ -346,7 +346,9 @@ namespace worldview {
 		}
 	}
 
-	void FigureDrawing::add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const DrawnMover& mover, DrawnAnimation& animation) {
+	void FigureDrawing::add(
+		ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const DrawnMover& mover, DrawnAnimation& animation
+	) {
 		if (def.figure == nullptr) {
 			return;
 		}

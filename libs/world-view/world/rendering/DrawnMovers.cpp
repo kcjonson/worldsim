@@ -47,7 +47,9 @@ namespace worldview {
 			if (!left.has_value() || !right.has_value() || left->defName != right->defName) {
 				return std::nullopt;
 			}
-			return DrawnMover::Load{.defNameId = registry.getDefNameId(left->defName), .quantity = left->quantity, .uniqueItem = left->uniqueItem};
+			return DrawnMover::Load{
+				.defNameId = registry.getDefNameId(left->defName), .quantity = left->quantity, .uniqueItem = left->uniqueItem
+			};
 		}
 
 		DrawnMover moverNow(const ecs::World& world, ecs::EntityID entity, const world::WorldPoint& place) {
@@ -67,7 +69,7 @@ namespace worldview {
 	} // namespace
 
 	void DrawnMovers::record(ecs::World& world, double seconds) {
-		// A pose views its item's definition, which goes with the registry's.
+		// The poses kept view definitions, which are gone with the registry's.
 		if (const uint64_t loaded = assets::AssetRegistry::Get().generation(); loaded != registryGeneration) {
 			histories.clear();
 			registryGeneration = loaded;

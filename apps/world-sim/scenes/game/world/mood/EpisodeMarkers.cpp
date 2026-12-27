@@ -4,6 +4,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/LowMood.h>
+#include <world/rendering/FigureDrawing.h>
 #include <world/rendering/PosedSprite.h>
 
 #include <cedar/primitives/Primitives.h>
@@ -24,8 +25,9 @@ namespace world_sim {
 		constexpr float kGapUiPx = 6.0F;
 	} // namespace
 
-	std::vector<EpisodeMarker>
-	episodeMarkers(ecs::World& world, const worldview::FigureDrawing& figures, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
+	std::vector<EpisodeMarker> episodeMarkers(
+		ecs::World& world, const worldview::FigureDrawing& figures, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground
+	) {
 		std::vector<EpisodeMarker> markers;
 		for (auto [entity, episode, location] : world.view<ecs::LowMoodEpisode, ecs::Location>()) {
 			if (!ecs::isColonyMember(world, entity)) {
@@ -48,8 +50,10 @@ namespace world_sim {
 		return markers;
 	}
 
-	std::vector<EpisodeMarker>
-	EpisodeMarkers::frame(ecs::World& world, const worldview::FigureDrawing& figures, double realSeconds, worldview::TemplateBoundsCache& boxes, const world::GroundTurn& ground) {
+	std::vector<EpisodeMarker> EpisodeMarkers::frame(
+		ecs::World& world, const worldview::FigureDrawing& figures, double realSeconds, worldview::TemplateBoundsCache& boxes,
+		const world::GroundTurn& ground
+	) {
 		std::vector<EpisodeMarker> markers = episodeMarkers(world, figures, boxes, ground);
 		std::vector<SeenBurst>	   seen;
 		for (EpisodeMarker& marker : markers) {
@@ -68,8 +72,8 @@ namespace world_sim {
 	}
 
 	void EpisodeMarkers::render(
-		ecs::World& world, const worldview::FigureDrawing& figures, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look,
-		double realSeconds, worldview::TemplateBoundsCache& boxes
+		ecs::World& world, const worldview::FigureDrawing& figures, const world::WorldCamera& camera, int viewportW, int viewportH,
+		float pixelsPerMeter, float uiScale, const Look& look, double realSeconds, worldview::TemplateBoundsCache& boxes
 	) {
 		for (const EpisodeMarker& marker : frame(world, figures, realSeconds, boxes, camera.ground())) {
 			const float radius = kRadiusUiPx * (marker.flashing ? kFlashGrowth : 1.0F) * uiScale;

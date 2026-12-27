@@ -62,7 +62,8 @@ public:
     [[nodiscard]] const FigureDrawing::Counters& figureCounters() const { return figures.counters(); }
     /// The last collect's skeleton figures as drawn, for a click, the selection outline, and a marker over a head.
     [[nodiscard]] FigureDrawing& figureDrawing() { return figures; }
-    /// Where `entity`'s clip and turn have got to; null for one not drawn yet.
+    /// Where `entity`'s clip and turn have got to; null for one not drawn yet. Only tests ask: a record has the shape the
+    /// cycle makes and not how far round it is, and a mover out of sight, whose cycle runs on, has no record.
     [[nodiscard]] const DrawnAnimation* animationOf(ecs::EntityID entity) const {
         const auto found = animations.find(entity);
         return found != animations.end() ? &found->second : nullptr;

@@ -102,7 +102,8 @@ namespace worldview {
 		/// advanced and its turn eased in `animation`, and its key's mesh asked for when it is not the one it holds.
 		/// In view is with its origin no further from the visible ground than its own height and a half. A mesh that
 		/// cannot be built is logged once a person and not tried again until the registry is cleared.
-		void add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const DrawnMover& mover, DrawnAnimation& animation);
+		void
+		add(ecs::World& world, ecs::EntityID entity, const assets::AssetDefinition& def, const DrawnMover& mover, DrawnAnimation& animation);
 
 		/// Once every figure of the frame is in: builds, all together, the meshes that figures in view cannot be drawn
 		/// without.
@@ -307,7 +308,8 @@ namespace worldview {
 		/// for the sleeper who has waited longest. False leaves him waiting.
 		[[nodiscard]] bool clothReady(const ClothKey& key, const Look& look);
 		/// Looks up what `mine` draws for what he has in both arms (4.11): a packaged thing he has lifted is that item on
-		/// its crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on the ground. Anything else he has (in one hand, on the belt, in the pack) is not drawn.
+		/// its crate, and an armful, one two-hand good mirrored in both hands, is the pile it would be on the ground.
+		/// Anything else he has (in one hand, on the belt, in the pack) is not drawn.
 		void lookUpCarried(const ecs::World& world, const std::optional<DrawnMover::Load>& load, Held& mine);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> crateLook(const std::string& itemDefName);
 		[[nodiscard]] std::shared_ptr<const CarriedLook> pileLook(const ecs::World& world, const std::string& defName, ecs::EntityID uniqueItem, uint32_t quantity);

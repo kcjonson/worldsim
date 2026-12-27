@@ -45,6 +45,9 @@ namespace worldview {
 
 	/// The last updates of every mover. Times are seconds of play since the record began, which stand still in a pause.
 	/// A mover is an entity with an AgentRadius; one that is gone from the world is gone from here at the next record.
+	/// A pose views action values and item definitions (ecs::CreaturePose), so those must outlive the records. The asset
+	/// registry's may be cleared or loaded again: the next record() drops every older one, and until then nothing may be
+	/// asked for.
 	class DrawnMovers {
 	  public:
 		/// Takes every mover as it is now, `seconds` of play after the last record. One of no time (a pause) replaces the

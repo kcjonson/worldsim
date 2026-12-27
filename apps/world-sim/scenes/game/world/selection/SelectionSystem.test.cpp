@@ -681,7 +681,12 @@ namespace {
 			ASSERT_NE(registry.getDefinition("Test_Still"), nullptr);
 			render.setOrigin(seen.camera.currentChunk(), seen.camera.ground());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
-				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .renderSystem = &render, .callbacks = {}
+				.world = &seen.world,
+				.camera = &seen.camera,
+				.placementExecutor = nullptr,
+				.constructionWorld = &construction,
+				.renderSystem = &render,
+				.callbacks = {}
 			});
 		}
 
@@ -767,7 +772,12 @@ namespace {
 			ASSERT_TRUE(human.loaded);
 			render.setOrigin(seen.camera.currentChunk(), seen.camera.ground());
 			selection = std::make_unique<world_sim::SelectionSystem>(world_sim::SelectionSystem::Args{
-				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .constructionWorld = &construction, .renderSystem = &render, .callbacks = {}
+				.world = &seen.world,
+				.camera = &seen.camera,
+				.placementExecutor = nullptr,
+				.constructionWorld = &construction,
+				.renderSystem = &render,
+				.callbacks = {}
 			});
 			colonist = seen.addColonist(kStands, 5.0F);
 			world_sim::testing::drawAsHuman(seen.world, colonist);
