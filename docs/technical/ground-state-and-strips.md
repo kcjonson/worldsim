@@ -320,6 +320,6 @@ The `<till>` effect, the moving action, the shipped work, the Plant row, and the
 - **Files:** new `libs/sim/ecs/systems/action/FieldActions.cpp`, `assets/config/actions/farming.xml`, and `assets/config/work/farming.xml`; `ActionEntries`, `components/Action.h`, `ActionSystem`, `action/ChainRunnerActions.cpp`, `AIDecisionSystem::workRefused`, `CreaturePose.cpp`, `WorkRowStats.cpp`, `SimulationChecksum.cpp` (the action's target), `libs/assets/assets/Entries.h` (`EffectRow`), `EntryActionReading.cpp`, `tree.xml`, `ui/adapters/SelectionAdapter`, `docs/technical/queries-and-chains.md`, `docs/technical/task-claims.md`, and `docs/public/data/`.
 - **Tests:** a strip takes the time its area says, at every game speed; a worker deciding on every tick stays on their strip to its end, the field's last one included, with other work near; a walk that ends 0.4 m short, beside a trunk and beside a wall, still starts; hunger mid-strip, then another colonist finishing it; a pile, a controlled colonist, and an animal in the way; rows turned and a field removed mid-strip; tilling at one end while trees fall at the other; the row off; grass gone up to the worker and still gone after a reload; a replay to the same checksum. A scenario, "Till a field".
 - **Benchmark:** 20 colonists tilling, for the whole update.
-- **Depends on:** 2, 3, and 4, and the depth sort no longer re-reads a chunk's plants when grass goes.
+- **Depends on:** 2, 3, and 4.
 
 Items 1 and 2 can go side by side, and so can 3 and 4.
