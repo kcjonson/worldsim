@@ -3330,7 +3330,16 @@ namespace ecs {
 		return DecisionTrace::NextWork{.rootGoalId = goal.rootGoalId, .item = goal.item, .units = units, .source = source};
 	}
 
-	uint32_t AIDecisionSystem::liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item) const {
+	uint32_t AIDecisionSystem::liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item) {
+		const LeftOnceDelivered& left = leftOnceDelivered(decision, delivered);
+		return pickupUnitsThatFit(left.carried, m_registry, item, left.cargoKg);
+	}
+
+	const AIDecisionSystem::LeftOnceDelivered& AIDecisionSystem::leftOnceDelivered(const ChainDecision& decision, uint32_t delivered) {
+		const auto known = std::ranges::find(leftAfterDeliveries, delivered, &LeftOnceDelivered::delivered);
+		if (known != leftAfterDeliveries.end()) {
+			return *known;
+		}
 		Inventory  rest = decision.forWork();
 		const auto putDown = [&name = m_registry.getDefName(delivered)](const ItemStack& stack) {
 			return stack.uniqueItem == kInvalidEntity && stack.defName == name;
@@ -3341,10 +3350,12 @@ namespace ecs {
 				hand->reset();
 			}
 		}
-		return pickupUnitsThatFit(rest, m_registry, item, carriedCargoMassKg(rest, m_registry));
+		const float cargoKg = carriedCargoMassKg(rest, m_registry);
+		leftAfterDeliveries.push_back({.delivered = delivered, .carried = std::move(rest), .cargoKg = cargoKg});
+		return leftAfterDeliveries.back();
 	}
 
-	uint32_t AIDecisionSystem::roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item) const {
+	uint32_t AIDecisionSystem::roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item) {
 		const Task& task = decision.currentTask;
 		const bool	goesForItNext =
 			decision.nextBefore.has_value() && decision.nextBefore->rootGoalId == root.id && decision.nextBefore->item == item;

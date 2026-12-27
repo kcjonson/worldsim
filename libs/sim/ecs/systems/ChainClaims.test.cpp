@@ -5335,6 +5335,7 @@ namespace ecs::test {
 			system.loadWalk.reset();
 			system.awaitingRoom.clear();
 			system.longestWaits.clear();
+			system.leftAfterDeliveries.clear();
 			system.returnTrips.clear();
 			system.cutShortfalls.clear();
 			system.toolsToGet.clear();

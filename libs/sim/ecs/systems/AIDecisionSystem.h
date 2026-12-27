@@ -1737,12 +1737,21 @@ private:
 	workOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered);
 
 	/// The units of `item` he could lift once he has put down all he holds of `delivered`.
-	[[nodiscard]] uint32_t liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item) const;
+	[[nodiscard]] uint32_t liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item);
+
+	/// What he carries once he has put down all he holds of `delivered`, and its cargo mass.
+	struct LeftOnceDelivered {
+		uint32_t  delivered = 0;
+		Inventory carried;
+		float	  cargoKg = 0.0F;
+	};
+	/// Worked out once a decision for each `delivered`; good until the next is asked for.
+	[[nodiscard]] const LeftOnceDelivered& leftOnceDelivered(const ChainDecision& decision, uint32_t delivered);
 
 	/// For `item` toward the storage container of `root`, which he has no room for now: what he could lift of it with the goods
 	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more of those goods, or he
 	/// is bringing them in to go for this next.
-	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item) const;
+	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item);
 
 	/// Note in `trace`, its selection made, the work he goes for after the carry-in into storage he selected.
 	void noteNextWork(const ChainDecision& decision, struct DecisionTrace& trace);
@@ -1869,6 +1878,8 @@ private:
 		double	 hours = 0.0;
 	};
 	std::vector<LongestWait> longestWaits;
+	/// What leftOnceDelivered has worked out this decision; reused across colonists.
+	std::vector<LeftOnceDelivered> leftAfterDeliveries;
 	/// The arbitration key of a chain option `currentTask`'s creature is offered, as the decision sets it.
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The same for one whose offer is among `offers`.
