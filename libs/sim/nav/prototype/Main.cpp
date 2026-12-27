@@ -3,7 +3,7 @@
 //   mesh-prototype [--list] [--filter text,text] [--cases file] [--smoke] [--part 1/4] [--variants detailed,sparse]
 //                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--by-frame] [--grounds 3]
 //                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 4] [--paced] [--simulation-ms 2] [--details]
-//                  [--note text] [--country folder] [--out folder] [--name run]
+//                  [--note text] [--country folder] [--out folder] [--name run] [--limit-minutes 20]
 //
 // Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv. Without --seeds a
 // case has those of its own (Scenario.cpp). The budgets are for each tick of play, or with --by-frame for each frame, where
@@ -25,6 +25,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -58,7 +59,7 @@ namespace {
 	Options read(int count, char** arguments) {
 		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
-			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one"
+			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
 		};
 		Options options;
 		for (int at = 1; at < count; ++at) {
@@ -158,8 +159,18 @@ namespace {
 		return isPassed;
 	}
 
+	// A search on a mesh that changed under it can go round for ever, and would hold up every run after it.
+	void failAfter(double minutes) {
+		std::thread([minutes] {
+			std::this_thread::sleep_for(std::chrono::duration<double, std::ratio<60>>(minutes));
+			std::fprintf(stderr, "FAIL  not done after %g minutes\n", minutes);
+			std::_Exit(4);
+		}).detach();
+	}
+
 	// One case, seed, and variant, in this process.
 	int runOne(const Options& options, const std::filesystem::path& countries, const std::filesystem::path& out) {
+		failAfter(std::stod(options.get("--limit-minutes", "20")));
 		Scenario	   scenario = chosen(options).at(0);
 		scenario.ticks = static_cast<std::uint32_t>(std::stoul(options.get("--ticks", std::to_string(scenario.ticks))));
 		Country		   country = loadCountry(countries / (scenario.country + ".country"));
@@ -239,7 +250,7 @@ namespace {
 		for (const char* flag : {"--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
 			more += options.has(flag) ? std::string(" ") + flag : "";
 		}
-		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--simulation-ms", "--note", "--name"}) {
+		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--simulation-ms", "--note", "--name", "--limit-minutes"}) {
 			more += options.has(name) ? std::string(" ") + name + " " + quoted(options.get(name)) : "";
 		}
 		const bool isTimed = !options.has("--check") && !options.has("--feed-check") && !options.has("--interface-check");

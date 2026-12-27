@@ -375,7 +375,8 @@ namespace prototype {
 	}
 
 	bool AskQueue::isCoveredByGrounds(const GroundAsk& ask) const {
-		constexpr double				  kSlackMeters = 0.005;
+		constexpr double				  kSlackMeters = 0.004; // the mesh's own, kCoverSlackMillimeters
+		constexpr double				  kRoundingMeters = 0.001;
 		const geometry::globe::Frame	  frame(play.planet, ask.centre);
 		std::vector<std::vector<glm::dvec2>> rings;
 		const auto						  add = [&](const GroundAsk& ground) {
@@ -410,7 +411,7 @@ namespace prototype {
 				std::vector<std::pair<double, double>> covered;
 				for (std::size_t other = 1; other < rings.size(); ++other) {
 					if (other != of) {
-						if (const auto part = partInside(rings[other], from, to, kSlackMeters)) {
+						if (const auto part = partInside(rings[other], from, to, of == 0 ? kSlackMeters : kRoundingMeters)) {
 							covered.push_back(*part);
 						}
 					}
@@ -418,12 +419,12 @@ namespace prototype {
 				std::ranges::sort(covered);
 				double reached = own->first;
 				for (const auto& [begins, ends] : covered) {
-					if ((begins - reached) * length > kSlackMeters) {
+					if ((begins - reached) * length > kRoundingMeters) {
 						break;
 					}
 					reached = std::max(reached, ends);
 				}
-				if ((own->second - reached) * length > kSlackMeters) {
+				if ((own->second - reached) * length > kRoundingMeters) {
 					return false;
 				}
 			}
