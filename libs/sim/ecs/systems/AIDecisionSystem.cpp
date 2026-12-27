@@ -1160,6 +1160,16 @@ namespace ecs {
 			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
 			return at != nullptr ? std::optional(at->point) : std::nullopt;
 		});
+		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
+			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
+			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
+				return false;
+			}
+			if (m_navSystem != nullptr) {
+				m_navSystem->cancelRoute(way.ticket);
+			}
+			return true;
+		});
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
@@ -1620,6 +1630,14 @@ namespace ecs {
 		return end;
 	}
 
+	bool AIDecisionSystem::knowsNoWay(const ChainDecision& decision, const ChainTarget& target) {
+		if (decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+			return true;
+		}
+		return !routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target.position).has_value() &&
+			   !isRouteEndUnknown(*m_navSystem, itemUsedAt(*world, target.position), decision.hisLabel, target.position);
+	}
+
 	bool AIDecisionSystem::sourceHeldAgainst(EntityID entity, const Task& task, const SourceChoice& choice) {
 		if (!task.chain.active() || task.chain.needs == 0) {
 			return false;
@@ -1698,7 +1716,9 @@ namespace ecs {
 				const bool			 bringsOwned = chain.active() && chain.entryKind == ChainEntryKind::Work && chain.goal.uniqueItem != kInvalidEntity &&
 										 chain.stepTarget.entity() != kInvalidEntity && chain.stepTarget.entity() == chain.destination.entity();
 				if ((installsWork(task) || bringsOwned) && !memo->hasWayToProve(key)) {
-					memo->waysToProve.push_back({key, {}});
+					const EntityID container = bringsOwned ? chain.destination.entity() : kInvalidEntity;
+					const auto*	   at = world->getComponent<Location>(container);
+					memo->waysToProve.push_back({.target = key, .container = container, .at = at != nullptr ? at->point : world::WorldPoint{}});
 				}
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {

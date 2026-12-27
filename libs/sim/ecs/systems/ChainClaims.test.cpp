@@ -9287,7 +9287,7 @@ namespace ecs::test {
 		// The door opens as a route to the spot is out, asked before he knew of it, and nothing else moves after.
 		const auto askedAgain = [&] {
 			const auto& failed = world->getComponent<SourceReachMemo>(colonist)->waysToProve;
-			return !failed.empty() && nav->routeTicketLive(failed.front().second.first);
+			return !failed.empty() && nav->routeTicketLive(failed.front().ticket);
 		};
 		const Site later = buildSite({-4.0F, 9.0F}, {{-3.0F, 9.0F}});
 		world->getComponent<StructureBlueprint>(later.blueprint)->workTotal = 100000.0F;
@@ -13497,6 +13497,24 @@ namespace ecs::test {
 		EXPECT_EQ(holderOf(axe), box);
 		nav->setConstructionWorld(nullptr);
 		assets::ConstructionRegistry::Get().clear();
+	}
+
+	// A shelf that is gone, or stands elsewhere, is forgotten; one that is still there isn't.
+	TEST_F(HaulForOwnerOnRealGroundTest, OnlyAShelfStillThereHasAWayToProve) {
+		const EntityID gone = shelf({30.0F, 0.0F});
+		const EntityID moved = shelf({40.0F, 0.0F});
+		const EntityID stays = shelf({50.0F, 0.0F});
+		auto&		   ways = world->getComponent<SourceReachMemo>(bob)->waysToProve;
+		for (const EntityID each : {gone, moved, stays}) {
+			const world::WorldPoint at = world->getComponent<Location>(each)->point;
+			ways.push_back({.target = verdictKeyOf(EntityKey{each}, at), .container = each, .at = at});
+		}
+		world->destroyEntity(gone);
+		ecs::setPosition(*world, moved, kLanding + glm::vec2(40.0F, 10.0F));
+		runStill([] { return false; }, 100);
+		const auto& left = world->getComponent<SourceReachMemo>(bob)->waysToProve;
+		ASSERT_EQ(left.size(), 1U);
+		EXPECT_EQ(left.front().container, stays);
 	}
 
 	// Nobody can stand at the best shelf: it is passed over before he sets out and as he comes.

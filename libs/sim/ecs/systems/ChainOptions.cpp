@@ -1482,7 +1482,7 @@ namespace ecs {
 		}
 		if (!chainRouteEnd(decision, *target).has_value()) {
 			// What was laid by to sleep goes back on before anything else does, so it waits for a way.
-			return step.laidBy ? kNotNow : StepOutlook{.givenUp = "there is no way to it"};
+			return step.laidBy || !knowsNoWay(decision, *target) ? kNotNow : StepOutlook{.givenUp = "there is no way to it"};
 		}
 		return isMoving ? kOnItsWay : StepOutlook{StepOutlook::Kind::Offered};
 	}
@@ -1508,8 +1508,16 @@ namespace ecs {
 			target.goal = at->point;
 			return target;
 		};
+		// The best one waits for word of the way there, and nothing worse is taken in its place.
+		EntityID   awaited = kInvalidEntity;
 		const auto reaches = [&](EntityID container) {
-			return !nowhereToStand(*world, container) && chainRouteEnd(decision, placeOf(container)).has_value();
+			if (nowhereToStand(*world, container)) {
+				return false;
+			}
+			const ChainTarget there = placeOf(container);
+			const bool		  hasWay = chainRouteEnd(decision, there).has_value();
+			awaited = hasWay || knowsNoWay(decision, there) ? kInvalidEntity : container;
+			return hasWay || awaited != kInvalidEntity;
 		};
 		// The one he is walking to stays his pick while it takes it, or two at like distances would turn him back and forth.
 		const ChainProgress& running = decision.currentTask.chain;
@@ -1519,6 +1527,9 @@ namespace ecs {
 		const PutAwayPlace	 place = heading != kInvalidEntity && containerTakes(*world, heading, step.item) && reaches(heading)
 										 ? PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = heading}
 										 : whereItGoes(*world, decision.entity, step.item, row.putAwayWithin, reaches);
+		if (awaited != kInvalidEntity) {
+			return {StepOutlook::Kind::NotNow};
+		}
 		if (place.kind == PutAwayPlace::Kind::Container) {
 			offer.chain = row.putAway.handle;
 			offer.destination = placeOf(place.container);
@@ -3488,20 +3499,21 @@ namespace ecs {
 		const std::optional<world::WorldPoint> end = routeEndFor(here, decision.hisLabel, decision.agentRadius, target.position);
 		// Where he once found no way for a thing he lifts first is offered again only when a route, asked while he does other
 		// work and no oftener than its verdict lapses, finds one: he would lift the thing only to set it down.
-		const auto failed = std::ranges::find(decision.sourceReach.waysToProve, verdictKeyOf(target.identity, target.position), &decltype(SourceReachMemo::waysToProve)::value_type::first);
+		const auto failed = std::ranges::find(decision.sourceReach.waysToProve, verdictKeyOf(target.identity, target.position), &SourceReachMemo::WayToProve::target);
 		if (failed == decision.sourceReach.waysToProve.end() || !end.has_value()) {
 			return end;
 		}
-		const std::optional<NavigationSystem::RouteAnswer> answer = m_navSystem->takeRouteAnswer(failed->second.first);
+		const std::optional<NavigationSystem::RouteAnswer> answer = m_navSystem->takeRouteAnswer(failed->ticket);
 		// An answer under a belief he has left since says nothing, and the route is asked again.
-		const bool wayFound = answer.has_value() && answer->outcome == nav::RouteOutcome::Routed && failed->second.second == decision.memory.beliefVersion;
+		const bool wayFound = answer.has_value() && answer->outcome == nav::RouteOutcome::Routed && failed->beliefVersion == decision.memory.beliefVersion;
 		if (wayFound) {
 			decision.sourceReach.waysToProve.erase(failed);
-		} else if (answer.has_value() && failed->second.second == decision.memory.beliefVersion) {
+		} else if (answer.has_value() && failed->beliefVersion == decision.memory.beliefVersion) {
 			// Under the epoch it was searched in, so one that is already out of date lapses.
-			decision.sourceReach.recordVerdict(failed->first, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);
-		} else if (!m_navSystem->routeTicketLive(failed->second.first)) {
-			failed->second = {m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings}), decision.memory.beliefVersion};
+			decision.sourceReach.recordVerdict(failed->target, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);
+		} else if (!m_navSystem->routeTicketLive(failed->ticket)) {
+			failed->ticket = m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings});
+			failed->beliefVersion = decision.memory.beliefVersion;
 		}
 		return wayFound ? end : std::nullopt;
 	}

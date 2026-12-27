@@ -67,4 +67,10 @@ namespace ecs {
 															  world::WorldPoint from, geometry::nav::ComponentLabel his, float radius,
 															  world::WorldPoint target);
 
+	/// Whether that says nothing yet of the way to `target`: he is joined to nothing himself, as inside a placed obstacle, or
+	/// the ground to stand on there isn't meshed.
+	[[nodiscard]] bool isRouteEndUnknown(
+		const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, geometry::nav::ComponentLabel his, world::WorldPoint target
+	);
+
 } // namespace ecs

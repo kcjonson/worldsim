@@ -1579,6 +1579,9 @@ private:
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
 	[[nodiscard]] std::optional<world::WorldPoint> chainRouteEnd(const ChainDecision& decision, const ChainTarget& target);
+	/// Whether chainRouteEnd, having found none, is sure of it. It isn't while the route that would prove a way is out, nor
+	/// when he or the ground there is off the mesh (isRouteEndUnknown): then it is none for now.
+	[[nodiscard]] bool knowsNoWay(const ChainDecision& decision, const ChainTarget& target);
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
 	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does

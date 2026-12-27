@@ -463,6 +463,58 @@ namespace ecs {
 			}
 		}
 
+		// Caught in a rock she is joined to nothing, which says nothing of the way to her axe: she takes it back once she is out. A
+		// garment she has in hand for storage stays with her meanwhile.
+		TEST_F(DressingTest, CaughtInARockSheGivesUpNothing) {
+			constexpr glm::vec2 kRock{0.0F, 30.0F};
+			assets::AssetDefinition rock;
+			rock.defName = "Rock";
+			rock.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {6.0F, 6.0F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+			registerItem("Axe", assets::ItemCategory::Tool, 1);
+			const world::WorldPoint			  middle = kLanding + kRock;
+			assets::AsyncChunkPlacementResult placed;
+			placed.coord = middle.chunk();
+			placed.spatialIndex.insert({.defName = "Rock", .offset = assets::ChunkOffset::of(middle)});
+			placement.executor.storeChunkResult(std::move(placed));
+			meshGround();
+
+			const EntityID box = wardrobe({10.0F, 30.0F});
+			const EntityID axe = lying("Axe", {0.0F, 20.0F});
+			setOwner(*world, axe, ada);
+			Goods		   goods = makeGoods(*world, "Shirt", 1);
+			const EntityID shirt = goods.uniqueItems().front();
+			setOwner(*world, shirt, ada);
+			inventoryOf(ada).addItem(std::move(goods));
+			wearing(ada, "Shirt");
+			setPosition(*world, ada, middle);
+			fileAwayStep(*world, ada, shirt);
+			fileTakeBackStep(*world, ada, axe, ClothesStep::Kind::PutOn, kInvalidEntity);
+			runFrames(1000);
+			ASSERT_TRUE(nav->snapHolds(ada));
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::TakeBack, axe), nullptr);
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::PutAway, shirt), nullptr);
+
+			setPosition(*world, ada, kLanding + (kRock + glm::vec2{0.0F, -10.0F}));
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_TRUE(holdsItem(inventoryOf(ada), axe));
+			EXPECT_EQ(whereIs(shirt).holder, box);
+		}
+
+		// She once found no way to the near wardrobe, and there is one now: she asks for it before she takes the shirt elsewhere.
+		TEST_F(DressingOnGroundTest, AWardrobeWhoseWayIsBeingAskedIsWaitedFor) {
+			const EntityID near = wardrobe({6.0F, 0.0F});
+			wardrobe({12.0F, 0.0F});
+			const EntityID old = wearing(ada, "Shirt");
+			const auto	   at = world->getComponent<Location>(near)->point;
+			world->getComponent<SourceReachMemo>(ada)->waysToProve.push_back(
+				{.target = verdictKeyOf(EntityKey{near}, at), .container = near, .at = at}
+			);
+			tellAda({on(store(ada, "Shirt"))});
+			ASSERT_TRUE(runUntilChanged(ada));
+			EXPECT_EQ(whereIs(old).holder, near);
+		}
+
 		// ===== No room =====
 
 		// Hands, belt, and pack full of her own things: she sets one down for the coat and picks it up again after.

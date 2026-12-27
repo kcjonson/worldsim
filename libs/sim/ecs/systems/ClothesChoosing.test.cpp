@@ -423,15 +423,16 @@ namespace ecs::test {
 			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
 		}
 
-		// Nobody is moving them: she gives them up, and they are anybody's to haul again.
-		TEST_F(ShoesOutOfHerReachTest, GivenUpOnTheyAreHauled) {
-			tellAda({on(hers)});
+		// Nobody is moving them: she gives them up, and they are anybody's to haul again. Told to wear them, she goes for those
+		// very ones once there is a way, though she has others on by then.
+		TEST_F(ShoesOutOfHerReachTest, GivenUpOnTheyAreHauledAndWornOnceThereIsAWay) {
+			colony().tellToWear(ada, {.item = hers, .slots = {ClothingSlot::Footwear}});
 			world->removeComponent<PlayerControlled>(ada);
-			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box; }));
+			EXPECT_TRUE(runWithNoWay([&] { return whereIs(hers).holder == box && hasOn(ada, shared); }));
 			EXPECT_FALSE(isAfter(hers));
 			EXPECT_EQ(ownerOf(*world, hers), ada);
 			++world->getComponent<Memory>(ada)->beliefVersion;
-			EXPECT_TRUE(runUntil([&] { return hasOn(ada, hers) || hasOn(ada, shared); }));
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, hers); }, framesOfHours(1.5)));
 		}
 
 		// ===== Work =====
