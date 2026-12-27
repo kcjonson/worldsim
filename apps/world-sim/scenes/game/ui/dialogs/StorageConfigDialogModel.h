@@ -33,20 +33,18 @@ struct ConfigurationKey {
 /// How much of what is under a row the container takes.
 enum class Taken : uint8_t { None, Some, All };
 
-/// Where an item, or any item of a category, can come from, for a container that takes more of it. Each is told by its own
-/// minimum: an item short of none reads so though its category is short. Colonists cut for a rule only while its minimum is
-/// unmet; past that, and for a rule with no minimum, they haul in what they know of and nothing is wanting.
+/// What keeps an item, or every item of a category, from being brought to a container that is short of it. Each is told by
+/// its own minimum: an item short of none has nothing wrong though its category is short.
 enum class SourceState : uint8_t {
-	Known,		// Some to haul in, or, short of the minimum, to cut
-	NoneToHaul, // None to haul in, and nothing is wrong: the minimum is met, or there is none, or no more may be brought
-	NeedsTool,	// Short of the minimum, and all anyone knows of has to be cut with a tool they could not have
-	Owned,		// Short of the minimum, and every one anyone knows of is somebody's, with none to haul in
-	Unknown,	// Short of the minimum, and nobody knows of any it can come from
-	NoRoom,		// Short of the minimum, and the container is full
+	NothingWrong, // Short of no minimum, or with some to haul in or cut, or no more may be brought
+	NeedsTool,	  // Short of the minimum, and all anyone knows of has to be cut with a tool they could not have
+	Owned,		  // Short of the minimum, and every one anyone knows of is somebody's, with none to haul in
+	Unknown,	  // Short of the minimum, and nobody knows of any it can come from
+	NoRoom,		  // Short of the minimum, and the container is full
 };
 
 struct ItemSource {
-	SourceState state = SourceState::NoneToHaul;
+	SourceState state = SourceState::NothingWrong;
 	std::string missingTool; // NeedsTool's tool type
 	std::string owned;		 // ownedText's clause: Owned's items, or NeedsTool's tools when every one is somebody's
 

@@ -78,7 +78,12 @@ namespace world_sim::adapters {
 		}
 	} // namespace
 
-	void StorageArrivals::refresh(ecs::World& world, ecs::EntityID container, double nowMs) {
+	void StorageArrivals::refresh(ecs::World& world, ecs::EntityID container, bool isAnyShort, double nowMs) {
+		if (!isAnyShort) {
+			root = 0;
+			counted = ecs::kInvalidEntity;
+			return;
+		}
 		static const std::vector<ecs::ItemStack> kNothing;
 		const auto*								 inventory = world.getComponent<ecs::Inventory>(container);
 		const std::vector<ecs::ItemStack>&		 stacks = inventory != nullptr ? inventory->items : kNothing;
@@ -125,11 +130,11 @@ namespace world_sim::adapters {
 		if (const auto* inventory = world.getComponent<ecs::Inventory>(container); inventory != nullptr) {
 			summary.current = heldIn(registry, *inventory);
 		}
-		arrivals.refresh(world, container, nowMs);
 		const auto* config = world.getComponent<ecs::StorageConfiguration>(container);
 		if (config != nullptr && ecs::ownerOf(world, container) == ecs::kInvalidEntity) {
 			summary.callingFor = wantedBy(world, registry, container, *config);
 		}
+		arrivals.refresh(world, container, !summary.callingFor.empty(), nowMs);
 		for (StorageSlot::Wanted& item : summary.callingFor) {
 			item.onTheWay = item.defName.empty() ? arrivals.ofCategory(registry, item.category) : arrivals.ofItem(registry, item.defName);
 		}

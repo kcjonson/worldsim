@@ -31,8 +31,9 @@ namespace world_sim::adapters {
 	/// clock's own fifths, so two of these refreshed in one frame agree.
 	class StorageArrivals {
 	  public:
-		/// Called every frame, at `nowMs` on a clock that only goes forward.
-		void refresh(ecs::World& world, ecs::EntityID container, double nowMs);
+		/// Called every frame, at `nowMs` on a clock that only goes forward. Nothing is counted, and nothing reads as on its
+		/// way, while the container isn't short of any minimum.
+		void refresh(ecs::World& world, ecs::EntityID container, bool isAnyShort, double nowMs);
 
 		[[nodiscard]] std::uint32_t ofItem(const assets::AssetRegistry& registry, const std::string& defName) const;
 		/// Everything under it together.

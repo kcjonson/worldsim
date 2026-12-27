@@ -77,12 +77,13 @@ namespace world_sim {
 				const bool wasTyping = isTyping();
 				shown = value;
 				if (!wasTyping) {
-					setText(textOf(value));
+					putBack();
 				}
 			}
 
 			void take() {
 				if (!isTyping()) {
+					putBack();
 					return;
 				}
 				uint32_t		   typed = 0;
@@ -90,7 +91,7 @@ namespace world_sim {
 				std::from_chars(digits.data(), digits.data() + digits.size(), typed);
 				const bool isNew = typed != shown;
 				shown = typed;
-				setText(textOf(typed));
+				putBack();
 				if (isNew) {
 					onSet(typed);
 				}
@@ -111,16 +112,22 @@ namespace world_sim {
 					take();
 					event.consume();
 				} else if (event.type == Type::Cancel && isTyping()) {
-					setText(textOf(*shown));
+					putBack();
 					event.consume();
 				} else if (event.type == Type::Char && !isDigit(event.codepoint)) {
 					event.consume();
 				} else {
-					if (event.type == Type::Char && getText() == "0") {
-						setText({}); // or 25 typed before it would be 250
+					const bool isPaste =
+						event.type == Type::Down && event.key == sitka::Key::V && (event.mods & (sitka::ModControl | sitka::ModSuper)) != 0;
+					const bool isOverZero = (event.type == Type::Char || isPaste) && getText() == "0";
+					if (isOverZero) {
+						setText({}); // or 25 put before it would be 250
 					}
 					sitka::TextInput::handleKey(event);
 					dropPastedText();
+					if (isOverZero && getText().empty()) {
+						setText("0"); // nothing in what was pasted was a digit
+					}
 				}
 			}
 
@@ -128,7 +135,13 @@ namespace world_sim {
 			[[nodiscard]] std::string textOf(uint32_t value) const {
 				return value == 0 && isNoneEmpty ? std::string{} : std::to_string(value);
 			}
-			[[nodiscard]] bool isTyping() const { return shown.has_value() && getText() != textOf(*shown); }
+			// Against the text as the field has it, which cuts a number longer than it holds.
+			[[nodiscard]] bool isTyping() const { return getText() != unedited; }
+
+			void putBack() {
+				setText(shown.has_value() ? textOf(*shown) : std::string{});
+				unedited = getText();
+			}
 
 			void dropPastedText() {
 				std::string digits = getText();
@@ -140,6 +153,7 @@ namespace world_sim {
 			bool						  isNoneEmpty;
 			std::function<void(uint32_t)> onSet;
 			std::optional<uint32_t>		  shown;
+			std::string					  unedited; // the field's text for `shown`
 		};
 
 		// How many are there, how many more are on their way, and the problem icon, which says what is wrong under the pointer.
@@ -164,7 +178,11 @@ namespace world_sim {
 				problem.get()->setVisible(!text.empty());
 				if (text != problemShown) {
 					problemShown = text;
-					problem.get()->setTooltip(sitka::tooltip({.description = text}));
+					getContext()->closeOverlay(openTooltip); // the pointer still on the icon opens the new one
+					problem.get()->setTooltip([this, open = sitka::tooltip({.description = text})](sitka::Component& icon, cedar::Vec2 at) {
+						openTooltip = open(icon, at);
+						return openTooltip;
+					});
 					problem.get()->setStyle(
 						{.color = theme.get(row.source.state == SourceState::NoRoom ? tokens::color::statusWarn : tokens::color::statusCrit)
 						}
@@ -193,10 +211,11 @@ namespace world_sim {
 			}
 
 		  private:
-			std::string				problemShown;
-			sitka::Ref<sitka::Text> count;
-			sitka::Ref<sitka::Text> onTheWay;
-			sitka::Ref<sitka::Icon> problem;
+			std::string					 problemShown;
+			sitka::Ref<sitka::Text>		 count;
+			sitka::Ref<sitka::Text>		 onTheWay;
+			sitka::Ref<sitka::Icon>		 problem;
+			sitka::Ref<sitka::Component> openTooltip; // the icon's
 		};
 
 		class ConfigurationLine : public sitka::Component {
@@ -268,10 +287,11 @@ namespace world_sim {
 						 }}
 				);
 				name = item.addChild<sitka::Text>({
+					.id = getId() + "_name",
 					.size = {0.0F, sitka::kAuto},
 					.layout = {.flexGrow = 1.0F},
 					.cursor = sitka::Cursor::Pointer,
-					.onClick = [this](sitka::PointerEvent& /*press*/) { take(taken != Taken::All); },
+					.onClick = [this](sitka::PointerEvent& /*press*/) { key.isCategory() ? onFold() : take(taken != Taken::All); },
 					.text = label,
 					.wrap = true,
 					.overflowWrap = sitka::OverflowWrap::BreakWord,

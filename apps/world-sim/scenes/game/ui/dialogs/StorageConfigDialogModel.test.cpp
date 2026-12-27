@@ -181,7 +181,6 @@ namespace world_sim {
 			}
 			[[nodiscard]] ConfigurationRow row(const char* defName) const { return row(key(defName)); }
 			[[nodiscard]] std::string	   problem(const char* defName) const { return problemText(row(defName).source); }
-			[[nodiscard]] SourceState	   source(const char* defName) const { return row(defName).source.state; }
 
 			[[nodiscard]] ecs::StorageConfiguration& config() { return *world.getComponent<ecs::StorageConfiguration>(container); }
 
@@ -327,7 +326,7 @@ namespace world_sim {
 
 			addItem(world, *world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
 			EXPECT_TRUE(refresh());
-			EXPECT_EQ(source(kWood), SourceState::Known);
+			EXPECT_EQ(problem(kWood), "");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kWood, 1)) << "crafting says the same";
 		}
@@ -343,14 +342,14 @@ namespace world_sim {
 			model.setMinimum(world, kRawMaterials, 10);
 			(void)refresh();
 			EXPECT_EQ(categoryProblem(), "No known source");
-			EXPECT_EQ(source(kWood), SourceState::NoneToHaul) << "Wood has no minimum of its own";
+			EXPECT_EQ(problem(kWood), "") << "Wood has no minimum of its own";
 			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
 			EXPECT_EQ(model.newlyUnobtainableItems().front().label, "Raw Materials");
 
 			remember(kTree);
 			(void)refresh();
 			EXPECT_EQ(categoryProblem(), "Needs an Axe");
-			EXPECT_EQ(source(kWood), SourceState::NoneToHaul);
+			EXPECT_EQ(problem(kWood), "");
 			ASSERT_EQ(model.newlyUnobtainableItems().size(), 1U);
 			EXPECT_EQ(missingToolText(model.newlyUnobtainableItems().front()), "Raw Materials: Axe");
 
@@ -418,22 +417,12 @@ namespace world_sim {
 			}
 		}
 
-		// Nobody cuts for a rule with no minimum, so a tree, with an axe or without, is neither its source nor a warning.
-		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWaitsForLooseItemsWhateverCanBeCut) {
+		TEST_F(StorageConfigDialogModelTest, ARuleWithNoMinimumWarnsOfNothing) {
 			addWood(/*treeKnown=*/true);
 			model.setPriority(world, key(kWood), ecs::StoragePriority::High);
 			(void)refresh();
-			EXPECT_EQ(source(kWood), SourceState::NoneToHaul) << "a known tree and no axe";
+			EXPECT_EQ(problem(kWood), "") << "a known tree and no axe";
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
-
-			addItem(world, *world.getComponent<ecs::Inventory>(colonist), kAxe, 1);
-			(void)refresh();
-			EXPECT_EQ(source(kWood), SourceState::NoneToHaul) << "an axe nobody will swing for it";
-			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
-
-			remember(kWood);
-			EXPECT_TRUE(refresh());
-			EXPECT_EQ(source(kWood), SourceState::Known) << "a loose pile";
 		}
 
 		TEST_F(StorageConfigDialogModelTest, AMetMinimumWarnsOfNothingUntilItIsShortAgain) {
@@ -442,7 +431,7 @@ namespace world_sim {
 			ASSERT_EQ(addItem(stored, kWood, 3), 3U);
 			model.setMinimum(world, key(kWood), 3);
 			(void)refresh();
-			EXPECT_EQ(source(kWood), SourceState::NoneToHaul);
+			EXPECT_EQ(problem(kWood), "");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
 			removeItem(stored, kWood, 1);
@@ -451,25 +440,19 @@ namespace world_sim {
 			EXPECT_EQ(model.newlyUnobtainableItems().size(), 1U);
 		}
 
-		// Short of its minimum a container takes from one of a higher level, and says so; at its minimum it does not.
-		TEST_F(StorageConfigDialogModelTest, AHigherContainerIsASourceUntilTheMinimumIsMet) {
+		// Short of its minimum a container takes from one of any level.
+		TEST_F(StorageConfigDialogModelTest, AHigherContainerIsASourceWhileTheMinimumIsShort) {
 			const ecs::EntityID full = storageContainerAt({8.0F, 0.0F});
-			addItem(*world.getComponent<ecs::Inventory>(full), kStone, 50);
 			world.getComponent<ecs::StorageConfiguration>(full)->rules[0].priority = ecs::StoragePriority::Critical;
 
 			model.setMinimum(world, key(kStone), 10);
 			(void)refresh();
-			EXPECT_EQ(source(kStone), SourceState::Known);
-			addItem(*world.getComponent<ecs::Inventory>(container), kStone, 6);
+			EXPECT_EQ(problem(kStone), "No known source");
+			addItem(*world.getComponent<ecs::Inventory>(full), kStone, 50);
+			ecs::storageChanged(world);
 			(void)refresh();
-			EXPECT_EQ(source(kStone), SourceState::NoneToHaul) << "no longer short, and the other is above it";
-
-			// Shared goods don't belong in an owned container, so they are hauled out of it whatever the levels.
-			const ecs::EntityID bo = world.createEntity();
-			world.addComponent<ecs::Colonist>(bo, ecs::Colonist{"Bo"});
-			ecs::setOwner(world, full, bo);
-			(void)refresh();
-			EXPECT_EQ(source(kStone), SourceState::Known);
+			EXPECT_TRUE(row(kStone).isShort);
+			EXPECT_EQ(problem(kStone), "");
 		}
 
 		// Goods somebody remembers and another colonist knows are gone are no source.
@@ -478,7 +461,8 @@ namespace world_sim {
 			remember(kStone);
 			world.getComponent<ecs::Inventory>(container)->items.clear();
 			(void)refresh();
-			EXPECT_EQ(source(kStone), SourceState::Known);
+			EXPECT_TRUE(row(kStone).isShort);
+			EXPECT_EQ(problem(kStone), "");
 			EXPECT_TRUE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kStone, 1)) << "crafting says the same";
 			const ecs::EntityID taker = world.createEntity();
 			world.addComponent<ecs::Memory>(taker);
@@ -488,7 +472,7 @@ namespace world_sim {
 				assets::AssetRegistry::Get().getDefNameId(kStone)
 			);
 			(void)refresh();
-			EXPECT_NE(source(kStone), SourceState::Known);
+			EXPECT_EQ(problem(kStone), "No known source");
 			EXPECT_FALSE(isMaterialObtainable(collectObtainableMaterials(world, ecs::kInvalidEntity), kStone, 1)) << "crafting says the same";
 		}
 
@@ -856,7 +840,7 @@ namespace world_sim {
 			EXPECT_EQ(problem(kAxe), "No known source");
 			remember(kAxe);
 			EXPECT_TRUE(refresh()) << "an open dialog follows it";
-			EXPECT_EQ(source(kAxe), SourceState::Known);
+			EXPECT_EQ(problem(kAxe), "");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
 			const auto moveTo = [&](ecs::EntityID holder) {
@@ -880,7 +864,7 @@ namespace world_sim {
 			};
 			const ecs::EntityID other = storageContainerAt({10.0F, 0.0F});
 			moveTo(other);
-			EXPECT_EQ(source(kAxe), SourceState::Known) << "it doesn't belong there";
+			EXPECT_EQ(problem(kAxe), "") << "it doesn't belong there";
 			world.getComponent<ecs::StorageConfiguration>(other)->setRule({.defName = kAxe, .category = assets::ItemCategory::Tool, .minAmount = 1});
 			ecs::storageChanged(world);
 			(void)refresh();

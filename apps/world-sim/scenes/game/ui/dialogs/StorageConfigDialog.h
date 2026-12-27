@@ -34,8 +34,8 @@ namespace world_sim {
 		struct Args {
 			// The player closed it: its close button, cancel or a press on the scrim. Not called by close().
 			std::function<void()> onClose;
-			// Once per (container, item) when a specific-item rule short of its minimum has no colony-known source;
-			// the toast stack's.
+			// Once per (container, item or category) that is short of its own minimum with no source, or only one that needs
+			// a tool nobody could have; the toast stack's.
 			std::function<void(const std::string& title, const std::string& message)> onNotify;
 			// The owner menu's; with none, there is no menu.
 			OwnerChosenCallback onOwnerChosen;

@@ -3676,8 +3676,9 @@ namespace world_sim::testing {
 		press("configuration_category_RawMaterial_fold");
 		EXPECT_EQ(shown("configuration_item_Wood"), nullptr);
 		holds("with a category closed");
-		press("configuration_category_RawMaterial_fold");
-		ASSERT_NE(shown("configuration_item_Wood"), nullptr);
+		press("configuration_category_RawMaterial_name");
+		ASSERT_NE(shown("configuration_item_Wood"), nullptr) << "its name opens it as its arrow does";
+		EXPECT_NE(shown("configuration_item_Wood_priority"), nullptr) << "and unticks nothing";
 		holds("with it open again");
 
 		press("configuration_everything_tick");
@@ -3769,6 +3770,109 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_EQ(shownWords("configuration_item_Wood_current").front(), "4");
 		EXPECT_GT(context.overlays().size(), overlaysBefore) << "its menu stays open";
+		key(sitka::Key::Escape);
+
+		// Paste goes over a 0 as typing does.
+		static_cast<sitka::Component*>(shown("configuration_item_Stick_minimum"))->focus();
+		frame();
+		key(sitka::Key::Home);
+		platform->setClipboardText("25");
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .mods = sitka::ModControl, .key = sitka::Key::V});
+		frame();
+		EXPECT_EQ(textOf("configuration_item_Stick_minimum"), "25");
+		key(sitka::Key::Escape);
+
+		// A number longer than the field is left as it is by going through the field.
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 12345678}
+		);
+		frame();
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_minimum"))->focus();
+		frame();
+		static_cast<sitka::Component*>(shown("configuration_item_Wood_maximum"))->focus();
+		frame();
+		EXPECT_EQ(ruleOf().minAmount, 12345678U);
+	}
+
+	// A number half typed counts for the container it was typed for, whatever takes the dialog off it.
+	TEST_F(SceneLayout, AHalfTypedNumberCountsAsTheStorageDialogGoes) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID box = scene.entities().storageContainer;
+		const ecs::EntityID other = world.createEntity();
+		world.addComponent<ecs::Appearance>(other, ecs::Appearance{"StorageBox"});
+		world.addComponent<ecs::Inventory>(other, ecs::Inventory::createForStorage());
+		world.addComponent<ecs::StorageConfiguration>(
+			other, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial})
+		);
+		const auto woodIn = [&world](ecs::EntityID container) {
+			return *world.getComponent<ecs::StorageConfiguration>(container)->governingRule("Wood", assets::ItemCategory::RawMaterial);
+		};
+		const auto type = [this](const char* id, char32_t digit) {
+			press(id);
+			platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = digit});
+			frame();
+		};
+
+		type("configuration_item_Wood_minimum", U'7');
+		ASSERT_EQ(woodIn(box).minAmount, 0U);
+		clickAt({3.0F, 3.0F});
+		EXPECT_FALSE(scene.hud().isStorageConfigVisible());
+		EXPECT_EQ(woodIn(box).minAmount, 7U) << "closed by a press beside it";
+
+		scene.hud().showStorageConfigDialog(box, "StorageBox");
+		frame();
+		frame();
+		type("configuration_item_Wood_maximum", U'9');
+		ASSERT_EQ(woodIn(box).maxAmount, 0U);
+		scene.hud().showStorageConfigDialog(other, "StorageBox");
+		frame();
+		frame();
+		EXPECT_EQ(woodIn(box).maxAmount, 9U) << "moved to another container";
+		EXPECT_EQ(woodIn(other).maxAmount, 0U);
+		EXPECT_EQ(static_cast<const sitka::TextInput*>(shown("configuration_item_Wood_maximum"))->getText(), "");
+	}
+
+	// The icon says under a resting pointer what is wrong now, in the critical colour or, for a full container, the warning's.
+	TEST_F(SceneLayout, TheStorageDialogsIconSaysWhatIsWrong) {
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		ecs::World&			world = scene.ecsWorld();
+		const ecs::EntityID box = scene.entities().storageContainer;
+		auto&				stored = *world.getComponent<ecs::Inventory>(box);
+		constexpr const char* kIcon = "configuration_item_SmallStone_current_problem";
+		using Words = std::vector<std::string>;
+		const auto isColored = [&](sitka::ColorToken token) {
+			const cedar::Color color = shown(kIcon)->getStyle().color.value_or(cedar::Color::white());
+			return color.toVec4() == app->scenes().top()->ui().getTheme().get(token).toVec4();
+		};
+		addItem(stored, "Stick", 1);
+		frame();
+		EXPECT_EQ(shown(kIcon), nullptr);
+
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "SmallStone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5}
+		);
+		frame();
+		ASSERT_NE(shown(kIcon), nullptr);
+		EXPECT_TRUE(isColored(tokens::color::statusCrit));
+		const cedar::Rect icon = shown(kIcon)->screenBounds();
+		restAt({icon.x + (icon.width * 0.5F), icon.y + (icon.height * 0.5F)});
+		EXPECT_EQ(hoverWords(), Words{"No known source"});
+
+		stored.maxCapacity = 1;
+		frame();
+		frame();
+		ASSERT_NE(shown(kIcon), nullptr);
+		EXPECT_TRUE(isColored(tokens::color::statusWarn));
+		EXPECT_EQ(hoverWords(), Words{"No room for more"}) << "the open hover follows";
+
+		world.getComponent<ecs::StorageConfiguration>(box)->setRule(
+			{.defName = "SmallStone", .category = assets::ItemCategory::RawMaterial, .priority = ecs::StoragePriority::High}
+		);
+		frame();
+		frame();
+		EXPECT_EQ(shown(kIcon), nullptr);
+		EXPECT_EQ(tooltip(), nullptr);
 	}
 
 	// The Contents tab empty, with three kinds, and with forty under long names and an owner's: it holds together, in the

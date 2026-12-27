@@ -39,8 +39,7 @@ namespace {
 
 std::string problemText(const ItemSource& source) {
 	switch (source.state) {
-		case SourceState::Known:
-		case SourceState::NoneToHaul:
+		case SourceState::NothingWrong:
 			return {};
 		case SourceState::NeedsTool:
 			if (source.owned.empty()) {
@@ -91,8 +90,9 @@ bool StorageConfigDialogModel::refresh(ecs::World& world, const assets::AssetReg
 	}
 	owned = ecs::ownerOf(world, currentContainerId) != ecs::kInvalidEntity;
 	std::string name = oneLine({.kind = registry.labelOf(currentContainerDefName), .owner = ownerMark(world, currentContainerId)});
-	arrivals.refresh(world, currentContainerId, nowMs);
 	updateNeeds(world, registry);
+	const bool isAnyShort = std::ranges::any_of(needs, [](const auto& need) { return need.second.isShort; });
+	arrivals.refresh(world, currentContainerId, isAnyShort, nowMs);
 	std::vector<ConfigurationRow> now = readRows(world, registry);
 	if (now == shownRows && name == containerLabel) {
 		return false;
@@ -221,13 +221,13 @@ StorageConfigDialogModel::readRows(const ecs::World& world, const assets::AssetR
 		const ecs::StorageRule	categoryValues = config->categoryValues(category.category);
 		ConfigurationRow		whole{.key = {.category = category.category}, .label = assets::itemCategoryLabel(category.category)};
 		fill(whole, categoryKey(category.category), categoryValues);
-		whole.onTheWay = owned ? 0U : arrivals.ofCategory(registry, category.category);
+		whole.onTheWay = arrivals.ofCategory(registry, category.category);
 		rows.push_back(std::move(whole));
 		std::size_t taken = 0;
 		for (const ListedItem& item : category.items) {
 			ConfigurationRow row{.key = {.category = category.category, .defName = item.defName}, .label = item.label};
 			row.current = inventory->getQuantity(item.defName);
-			row.onTheWay = owned ? 0U : arrivals.ofItem(registry, item.defName);
+			row.onTheWay = arrivals.ofItem(registry, item.defName);
 			if (const ecs::StorageRule* rule = config->governingRule(item.defName, category.category); rule != nullptr) {
 				++taken;
 				row.taken = Taken::All;
@@ -271,10 +271,11 @@ void StorageConfigDialogModel::updateNeeds(ecs::World& world, const assets::Asse
 	std::optional<ecs::ColonyHarvest>			harvest;
 	std::unordered_map<std::string, std::string> toolOwned; // toolOwnedText by tool type: rules share their tools
 
-	// Where any of `choices`, the items there is room for, can come from: a rule's one item, or any of a category's.
-	const auto sourceOf = [&](const std::vector<uint32_t>& choices, bool isShort, bool isFull) -> ItemSource {
+	// Where any of `choices`, the items there is room for, can come from, for a minimum that is short: a rule's one item, or
+	// any of a category's.
+	const auto sourceOf = [&](const std::vector<uint32_t>& choices, bool isFull) -> ItemSource {
 		if (choices.empty()) {
-			return {.state = isShort && isFull ? SourceState::NoRoom : SourceState::NoneToHaul};
+			return {.state = isFull ? SourceState::NoRoom : SourceState::NothingWrong};
 		}
 		if (!looseSources.has_value()) {
 			looseSources = ecs::collectLooseSources(world, ecs::collectKnownGone(world));
@@ -283,22 +284,19 @@ void StorageConfigDialogModel::updateNeeds(ecs::World& world, const assets::Asse
 		if (std::ranges::any_of(choices, [&](uint32_t item) {
 				return isHaulSourceKnown(world, *looseSources, stores, currentContainerId, registry.getDefName(item));
 			})) {
-			return {.state = SourceState::Known};
+			return {.state = SourceState::NothingWrong};
 		}
 		if (!ownedToHaul.has_value()) {
 			ownedToHaul = ecs::collectOwnedToHaul(world, registry, currentContainerId);
 		}
 		if (std::ranges::any_of(choices, [&](uint32_t item) { return ownedToHaul->contains(item); })) {
-			return {.state = SourceState::Known};
-		}
-		if (!isShort) {
-			return {.state = SourceState::NoneToHaul};
+			return {.state = SourceState::NothingWrong};
 		}
 		if (!harvest.has_value()) {
 			harvest = ecs::collectColonyHarvest(world, registry);
 		}
 		if (std::ranges::any_of(choices, [&](uint32_t item) { return harvest->cuttable.contains(item); })) {
-			return {.state = SourceState::Known};
+			return {.state = SourceState::NothingWrong};
 		}
 		for (const uint32_t item : choices) {
 			if (const std::string& tool = harvest->missingToolFor(item); !tool.empty()) {
@@ -348,7 +346,7 @@ void StorageConfigDialogModel::updateNeeds(ecs::World& world, const assets::Asse
 			choices.push_back(registry.getDefNameId(rule.defName));
 		}
 		const bool		 isShort = level.ownShortage() > 0;
-		const ItemSource source = sourceOf(choices, isShort, !isPackaged && level.addable == 0);
+		const ItemSource source = isShort ? sourceOf(choices, !isPackaged && level.addable == 0) : ItemSource{};
 		if (isMissing(source)) {
 			warnedByItem.insert(rule.category);
 		}
@@ -357,10 +355,11 @@ void StorageConfigDialogModel::updateNeeds(ecs::World& world, const assets::Asse
 		warn(rule.defName, registry.labelOf(rule.defName), source, source.missingTool + (source.owned.empty() ? "" : " owned"));
 	}
 	for (const ecs::StorageLevel& category : ecs::categoriesKept(world, registry, currentContainerId, &totals)) {
+		const bool			  isShort = category.categoryShort() > 0;
 		std::vector<uint32_t> choices;
 		bool				  isFull = false; // there is an item that only wants a slot, as no maximum keeps it out
 		const auto			  under = std::ranges::find(listed, category.category, &ListedCategory::category);
-		if (under != listed.end() && !isPackaged) {
+		if (isShort && under != listed.end() && !isPackaged) {
 			for (const ListedItem& item : under->items) {
 				const ecs::StorageLevel level = levelOf(item.defName);
 				if (level.room() > 0) {
@@ -370,8 +369,7 @@ void StorageConfigDialogModel::updateNeeds(ecs::World& world, const assets::Asse
 			}
 		}
 		const std::string key = categoryKey(category.category);
-		const bool		  isShort = category.categoryShort() > 0;
-		const ItemSource  source = sourceOf(choices, isShort, isFull);
+		const ItemSource  source = isShort ? sourceOf(choices, isFull) : ItemSource{};
 		list(key, isShort, source);
 		// What an item under it waits on would fill the category too, so the item's toast speaks for both.
 		if (isMissing(source) && warnedByItem.contains(category.category)) {
