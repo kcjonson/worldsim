@@ -1495,8 +1495,10 @@ TEST_F(DrawingFordTest, FoundationsSnapToFieldsAndWallsDoNot) {
 	drawing->activateWallTool();
 	hover(besideTheEdge);
 	ASSERT_TRUE(drawing->snapshot().snap.has_value());
-	EXPECT_NE(drawing->snapshot().snap->kind, construction::SnapKind::Edge);
-	EXPECT_FALSE(drawing->status().valid && drawing->snapshot().verdict.proposed) << "a wall starts on a foundation";
+	EXPECT_EQ(drawing->snapshot().snap->kind, construction::SnapKind::None);
+	click(besideTheEdge);
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(lastToast(), "No foundation: walls must start on a foundation");
 	drawing->foundations().setDrawnAreas(nullptr);
 }
 

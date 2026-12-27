@@ -46,7 +46,7 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.showKeyGuide = !start.showKeyGuide,
 		.foundationMode =
 			start.foundationMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
-		.fieldMode = start.fieldMode,
+		.fieldMode = start.fieldMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
 	};
 	const world_sim::LandingSettings storedLanding{.showSuggestedSites = true};
 	settings.drawing = stored;

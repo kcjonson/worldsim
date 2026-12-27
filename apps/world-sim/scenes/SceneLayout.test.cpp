@@ -1611,6 +1611,17 @@ namespace world_sim::testing {
 		EXPECT_EQ(scene.fields().get(added.id)->name, "Field 1 east");
 		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1 east"});
 
+		press("entity_action_rename_field");
+		frame();
+		ASSERT_NE(shown("rename_field_name"), nullptr);
+		platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'!'});
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Enter});
+		platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Enter});
+		frame();
+		frame();
+		EXPECT_EQ(shown("rename_field_name"), nullptr) << "Enter renames too";
+		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1 east!"});
+
 		press("entity_action_remove_field");
 		frame();
 		EXPECT_NE(scene.fields().get(added.id), nullptr);
