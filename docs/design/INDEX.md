@@ -74,7 +74,7 @@ Everything about colonist behavior, needs, and mechanics.
 | [Heads](./game-systems/colonists/heads.md) | Head shapes: jaws, chins, and face length, and how colonists get them |
 | [Clothing](./game-systems/colonists/clothing/README.md) | Slots, how colonists dress themselves, outfits, conditions, player scenarios, the screens, garments, drawing them, and the proofs |
 | [Ownership](./game-systems/colonists/ownership.md) | Whose clothes, tools, beds, and storage a thing is, and what that changes |
-| [Hauling priority](./game-systems/colonists/hauling-priority.md) | Proposed: what a hauler does next, as one weighted score |
+| [Hauling priority](./game-systems/colonists/hauling-priority.md) | What a hauler does next, as one weighted score |
 | [Equipment & Inventory](./game-systems/colonists/equipment.md) | Hands, belt slots, weight-based pack, item size |
 
 ### World

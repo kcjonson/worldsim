@@ -1,6 +1,6 @@
 # Hauling priority
 
-**Status:** Proposed, not built (WOR-1862)
+**Status:** Design, not built (WOR-1862)
 **Created:** 2026-12-27
 
 What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
