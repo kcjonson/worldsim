@@ -3,6 +3,7 @@
 #include "../SeenRules.h"
 #include "LegHull.h"
 
+#include <construction/ConstructionWorld.h>
 #include <globe/Frame.h>
 #include <globe/Place.h>
 #include <globe/SeenGround.h>
@@ -48,8 +49,11 @@ namespace vision::globe {
 			Ring		shape;
 			SightRanges rimRanges{};
 		};
-		// The look from the frame's origin. Its rim is on each side the lesser of `rimRanges` and what the forest there allows.
-		using SightBuilder = std::function<BuiltSight(const Frame& eye, std::int64_t sightRadiusMm, const SightRanges& rimRanges)>;
+		// The look from the frame's origin, past `openDoors` whether they still stand open or not. Its rim is on each side the
+		// lesser of `rimRanges` and what the forest there allows.
+		using SightBuilder = std::function<BuiltSight(
+			const Frame& eye, std::int64_t sightRadiusMm, const SightRanges& rimRanges, std::span<const construction::OpeningId> openDoors
+		)>;
 
 		// The rim of some ranges as it lies on the ground, round a place that need not be the eye they were worked out at.
 		struct Rim {
@@ -95,6 +99,9 @@ namespace vision::globe {
 			std::int64_t sightRadiusMm = 0;
 			SightRanges	 rimRanges{};
 			Walk		 walk;
+			// The doors that stood open on the way. What is built later for it goes past them, for one may be shut by then, with
+			// a point of the walk in its doorway.
+			std::vector<construction::OpeningId> openDoors{};
 		};
 		void queueSightPolygon(const Frame& eye, Ring polygon, Look look);
 		// The same for a look built now: where a walk comes to rest, or ends, away from vision's own.
@@ -169,6 +176,8 @@ namespace vision::globe {
 			std::int64_t  sightRadiusMm = 0;
 			SightRanges	  rimRanges{};
 			std::uint64_t run = 0;
+
+			std::vector<construction::OpeningId> openDoors;
 		};
 
 		// A rim as a convex ring round zero, in `frame`.

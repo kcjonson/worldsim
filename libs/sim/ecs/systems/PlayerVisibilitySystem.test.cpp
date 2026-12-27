@@ -21,6 +21,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/OpaqueOpenings.test.h>
 #include <globe/SeenCells.h>
 #include <globe/SpaceGrid.h>
 #include <predicates/Predicates.h>
@@ -1620,7 +1621,8 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 
 namespace {
 
-	// A wall 8 m long along y = 0 with a door in the middle of it, at x = 4: a doorway 0.9 m wide and 0.2 m deep.
+	// A wall 8 m long along y = 0 with a door in the middle of it, at x = 4, that stops sight while it is shut: a doorway 0.9 m
+	// wide and 0.2 m deep.
 	class LastSeenDoorTest : public ::testing::Test {
 	  protected:
 		static constexpr glm::vec2 kDoorway{4.0F, 0.0F};
@@ -1628,10 +1630,9 @@ namespace {
 		static constexpr glm::vec2 kFar{4.0F, -200.0F};
 
 		void SetUp() override {
-			assets::ConstructionRegistry::Get().clear();
-			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			ASSERT_TRUE(construction::test::loadWithOpaqueOpenings());
 			buildWall(walls, {0, 0}, {8000, 0});
-			door = walls.addOpening(walls.segments().front().id, 0.5F, "Door", "Wood", "Regular");
+			door = walls.addOpening(walls.segments().front().id, 0.5F, "SolidDoor", "Wood", "Regular");
 			ASSERT_TRUE(walls.setOpeningState(door, construction::FoundationState::Built));
 			doors.setConstructionWorld(&walls);
 			colony.vision.setConstructionWorld(&walls);
@@ -1711,6 +1712,71 @@ TEST_F(LastSeenDoorTest, ShutsBehindHimOnlyIfHeStillSeesIt) {
 	colony.standAt(colonist, kFar);
 	waitUntilShut();
 	EXPECT_TRUE(seenOpen());
+}
+
+// He goes in, and the door is shut behind him as soon as he is out of the doorway. What he saw from each spot on the way, and
+// what is drawn round him now, is all seen ground.
+TEST_F(LastSeenDoorTest, AWalkThroughLeavesNothingHeSawUnseen) {
+	// A room behind it.
+	buildWall(walls, {0, 0}, {0, 6000});
+	buildWall(walls, {8000, 0}, {8000, 6000});
+	buildWall(walls, {0, 6000}, {8000, 6000});
+	const EntityID colonist = colony.addColonist({3.0F, -1.5F});
+	colony.world.addComponent<AgentRadius>(colonist, AgentRadius{0.3F});
+	colony.tick();
+	EXPECT_FALSE(colony.visibility.isSeen(fromLanding(4.0F, 3.0F)));
+
+	std::vector<world::WorldPoint> sawFromTheWay;
+	std::mt19937				   random(31);
+	std::uniform_real_distribution<float> unit(-1.0F, 1.0F);
+	const auto stepTo = [&](glm::vec2 at) {
+		colony.standAt(colonist, at);
+		// What he sees from here itself, not from vision's last build.
+		const world::Frame					 here = world::Frame::at(kLanding + at);
+		std::vector<construction::OpeningId> open;
+		if (isOpen()) {
+			open.push_back(door);
+		}
+		const geometry::Ring sight = colony.vision.hardPolygon(here.globe(), 12'000, open);
+		for (int sample = 0; sample < 40; ++sample) {
+			const float	  alongX = unit(random);
+			const float	  alongY = unit(random);
+			const Vec2i64 point = here.millimeters(kLanding + (at + glm::vec2{alongX, alongY} * 12.0F));
+			bool		  deep = geometry::pointInPolygon(point, sight) == geometry::PointInPolygon::Inside;
+			for (std::size_t corner = 0; corner < sight.size() && deep; ++corner) {
+				deep = !geometry::withinDistanceOfSegment(
+					point, sight[corner], sight[(corner + 1) % sight.size()], 100
+				);
+			}
+			if (deep) {
+				sawFromTheWay.push_back(here.point(point));
+			}
+		}
+	};
+	bool wasOpen = false;
+	for (int step = 0; step <= 20; ++step) {
+		stepTo({3.0F + (0.05F * static_cast<float>(step)), -1.5F});
+	}
+	for (int step = 0; step <= 70; ++step) {
+		stepTo({4.0F, -1.5F + (0.05F * static_cast<float>(step))});
+		if (isOpen() && !wasOpen) {
+			wasOpen = true;
+			ASSERT_TRUE(walls.setDoorSetting(door, construction::DoorSetting::LockedClosed)); // held while he is in it
+		}
+	}
+	ASSERT_TRUE(wasOpen);
+	ASSERT_FALSE(isOpen());
+	EXPECT_FALSE(colony.visibility.isVisible(kLanding + kNear)) << "behind him, shut out";
+	EXPECT_TRUE(colony.visibility.isSeen(kLanding + kNear));
+	EXPECT_TRUE(colony.visibility.isSeen(fromLanding(4.0F, 3.0F)));
+
+	colony.remove(colonist);
+	EXPECT_GT(colony.visibility.seenArea().sweepsBuilt(), 0U);
+	EXPECT_GT(sawFromTheWay.size(), 500U);
+	for (const world::WorldPoint& point : sawFromTheWay) {
+		const Vec2i64 at = fromLandingMm(point);
+		EXPECT_TRUE(colony.visibility.isSeen(point)) << at.x << ", " << at.y;
+	}
 }
 
 // A wall across his view hides the middle of the doorway and leaves one side of it.

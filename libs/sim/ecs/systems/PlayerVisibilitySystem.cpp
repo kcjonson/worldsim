@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <span>
 
 namespace ecs {
 
@@ -164,7 +165,12 @@ namespace ecs {
 		const VisionSystem* vision = world->tryGetSystem<VisionSystem>();
 		if (vision != nullptr && sweepVision != vision) {
 			sweepVision = vision;
-			seen.setSightBuilder([vision](const geometry::globe::Frame& eye, std::int64_t sightRadiusMm, const vision::SightRanges& rimRanges) {
+			seen.setSightBuilder([vision](
+									 const geometry::globe::Frame&			  eye,
+									 std::int64_t							  sightRadiusMm,
+									 const vision::SightRanges&				  rimRanges,
+									 std::span<const construction::OpeningId> openDoors
+								 ) {
 				const vision::SightRanges		    own = vision->forestRangesAt(eye, sightRadiusMm);
 				vision::globe::SeenArea::BuiltSight built;
 				for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
@@ -172,7 +178,7 @@ namespace ecs {
 				}
 				// The visibility polygon is cut to its own sight polygon already, which is the rim when
 				// every range is equal.
-				built.shape = vision->hardPolygon(eye, std::ranges::max(built.rimRanges));
+				built.shape = vision->hardPolygon(eye, std::ranges::max(built.rimRanges), openDoors);
 				if (!vision::allEqual(built.rimRanges)) {
 					built.shape = geometry::starClippedToConvex(built.shape, {0, 0}, vision::rimOf({0, 0}, built.rimRanges));
 				}
@@ -210,6 +216,7 @@ namespace ecs {
 					.forest			   = shape->forest != nullptr,
 					.polygon		   = shape->polygon,
 					.opaqueWallInReach = shape->polygon != nullptr && opaqueWallInReach(*vision, entity),
+					.openDoors		   = *shape->openDoors,
 				};
 				const std::int64_t tolerance =
 					vision::legToleranceMm(vision->sightTunables().softLegToleranceMm, static_cast<double>(shape->walkMetersPerSecond) * timeScale);
