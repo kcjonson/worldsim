@@ -304,7 +304,7 @@ The world creator's globe already works from latitude and longitude, and the day
 - No feature knows a pole exists. Rivers, ponds, woods, and plant density are laid out in true metres on the globe.
 - A river 20 m wide is 20 m wide everywhere. A wood has as many trees to the hectare at 70 degrees as at 10.
 - What a chunk holds is a function of the planet and the seed. It never depends on which neighbours are loaded. Each candidate tree has its own random draws, so removing one moves no other. A rule that reaches over a border is tested against what the neighbour would try to place, which the chunk works out for itself. This is built today; the border strips have to take any number of neighbours.
-- **Herds.** A chunk is cut (`WildAnimals.cpp`) into four strips of 128 rows, and each strip into whole pieces about 128 m wide. Each piece draws its own herd, and the chance goes by its area, so there are as many animals to the hectare everywhere. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, only those in the visible area are fully simulated.
+- **Herds.** A chunk is cut (`WildAnimals.cpp`) into four strips of 128 rows, and each strip into whole pieces about 128 m wide. Each piece draws its own herd, and the chance goes by its area, so there are as many animals to the hectare everywhere. No animals live in the world for now, at the owner's word (2026-12-25); when they come back, those on the ground colonists keep active are simulated ([Wild Animals](./wild-animals.md)).
 
 Rivers and ponds are laid out by `PlanetWater` (`libs/worldgen/worldgen/globe/`), and noise reads `RowLattice`, `CoarseLattice`, and `GlobeLattice` (`libs/world/world/globe/`).
 
@@ -327,7 +327,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 
 | Kind | Who | What it holds |
 |---|---|---|
-| Mover | Every colonist and animal | Chunks near it: taken within 128 m or its own range, whichever is more; given back past 256 m or twice its range |
+| Mover | Every colonist, and any other mover but a wild animal | Chunks near it: taken within 128 m or its own range, whichever is more; given back past 256 m or twice its range |
 | Building | Foundations, walls, openings, rooms | The chunks under its outline |
 | Site | Construction and removal orders | The same, plus as far as it looks for things in the way |
 | Furniture, Crate | Things set up, and things waiting to be | The chunks under it |
