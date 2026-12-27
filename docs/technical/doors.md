@@ -88,12 +88,17 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 
 ## 6. Drawing
 
-[Walls with height, section 13](./rendering/walls-with-height.md#13-what-later-work-adds) has an open door's notch running clear from the ground to its head, with no leaf. A flag in the graph's `shapeHash`, as that section first had it, would rebuild the whole graph's view on the main thread each time anybody used a door. So the state stays out of the hash:
+[Walls with height, section 7.10](./rendering/walls-with-height.md#710-open-doors) is how an open door is drawn: clear from the ground to its head, with a jamb each side and the wall standing over the head in the full-height view. A door is drawn in the state the player last saw it in (`PlayerVisibilitySystem::showsDoorOpen`).
 
-- every graph is built with its door notches clear
-- each leaf is a range of triangles of its own, in the depth strips it stands in, drawn or skipped by the state that frame
-- where walls are drawn as lines, the leaf's own band is skipped the same way
-- a locked door's mark is an overlay on the leaf
+A flag in the graph's `shapeHash` would rebuild the whole graph's view on the main thread each time anybody used a door, so the state is in no hash or key:
+
+- each view is built with every door shut, and holds beside that what is drawn of each doorway while its door is open
+- a frame draws a shut door's ranges of triangles or its open ones, in the depth strips they stand in, by the state shown
+- where walls are drawn as lines, a door's band is left out while it is open, and in the full-height view the wall's face under its head is too
+
+The leaf alone can't be the part that is drawn or skipped. The outline, the highlight, and the cap turn in along a clear doorway's jambs, and at a shut door they run past it or step in only as far as its leaf. A leaf laid over a clear doorway would leave the jambs' lines showing at its ends, and a shut door would not look as it should. So the wall just round the door changes with it.
+
+A locked door's mark is an overlay on the leaf, not built.
 
 Shadows, when they come, read the same state: a closed door casts as wall, and an open one lets light through by the window rule with its sill at 0.
 
