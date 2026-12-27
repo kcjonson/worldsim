@@ -1054,10 +1054,8 @@ namespace world_sim {
 				ASSERT_EQ(ecs::addItem(store, defName, quantity), quantity);
 			}
 		}
-		void keep(const char* defName, std::uint32_t minimum) {
-			world.getComponent<ecs::StorageConfiguration>(box)->setRule(
-				{.defName = defName, .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}
-			);
+		void keep(const char* defName, std::uint32_t minimum, assets::ItemCategory category = assets::ItemCategory::RawMaterial) {
+			world.getComponent<ecs::StorageConfiguration>(box)->setRule({.defName = defName, .category = category, .minAmount = minimum});
 		}
 
 		using Lines = std::vector<std::string>;
@@ -1127,6 +1125,12 @@ namespace world_sim {
 		EXPECT_EQ(callingFor(), (Lines{"Stick 18 / 20, 2", "Wood 0 / 10, 0"})) << "another container was selected";
 		put("Test_PanelStick", 2);
 		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"});
+
+		keep("Test_PanelAxe", 1, assets::ItemCategory::Tool);
+		EXPECT_EQ(callingFor(), (Lines{"Axe 0 / 1, 0", "Wood 0 / 10, 0"}));
+		put("Test_PanelAxe", 1);
+		ecs::setOwner(world, world.getComponent<ecs::Inventory>(box)->items.back().uniqueItem, bo);
+		EXPECT_EQ(callingFor(), Lines{"Wood 0 / 10, 0"}) << "somebody's own counts toward the minimum";
 
 		ecs::setOwner(world, box, bo);
 		EXPECT_EQ(panel().title, "Storage Box (Bo's)");

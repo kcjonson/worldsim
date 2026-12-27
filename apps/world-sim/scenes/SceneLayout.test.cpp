@@ -3727,6 +3727,7 @@ namespace world_sim::testing {
 		addItem(stored, "Stick", 3);
 		addItem(stored, "Wood", 7);
 		ASSERT_TRUE(stored.addItem(ecs::makeGoods(world, "Shirt", 1, "MaterialOne")).empty());
+		const ecs::EntityID shirt = stored.items.back().uniqueItem;
 		frame();
 		EXPECT_EQ(shownWords("contents_headings"), (Words{"Item", "Count", "Material"}));
 		press("contents_category_RawMaterial");
@@ -3760,6 +3761,34 @@ namespace world_sim::testing {
 		EXPECT_EQ(shownWords("contents_headings").back(), "Owner");
 		holds("forty kinds");
 		EXPECT_EQ(unexpectedScrollbars({{.id = "contents_rows"}, {.id = "container_current_list"}, {.id = "colonist_list"}}), "");
+
+		// The Owner column comes and goes with an axe's owner, and the shirt's row keeps the focus and the list its place.
+		ecs::setOwner(world, shirt, ecs::kInvalidEntity);
+		ASSERT_TRUE(stored.addItem(ecs::makeGoods(world, "AxePrimitive", 1)).empty());
+		const ecs::EntityID axe = stored.items.back().uniqueItem;
+		frame();
+		sitka::Component* const shirtRow = shown("contents_row_Shirt_MaterialOne_0");
+		ASSERT_NE(shirtRow, nullptr);
+		const sitka::ComponentId shirtRowId = shirtRow->self().componentId();
+		shirtRow->focus();
+		frame();
+		ASSERT_TRUE(shirtRow->isFocused());
+		sitka::Component* const rows = shown("contents_rows");
+		rows->scrollTo({0.0F, 200.0F});
+		frame();
+		ASSERT_EQ(rows->getScroll().y, 200.0F);
+		for (const ecs::EntityID owner : {scene.entities().colonist, ecs::kInvalidEntity}) {
+			SCOPED_TRACE(owner != ecs::kInvalidEntity ? "as the Owner column comes" : "and goes");
+			ecs::setOwner(world, axe, owner);
+			frame();
+			EXPECT_EQ(shownWords("contents_headings").back(), owner != ecs::kInvalidEntity ? "Owner" : "Material");
+			const sitka::Component* const row = shown("contents_row_Shirt_MaterialOne_0");
+			ASSERT_NE(row, nullptr);
+			EXPECT_EQ(row->self().componentId(), shirtRowId);
+			EXPECT_TRUE(row->isFocused());
+			EXPECT_EQ(rows->getScroll().y, 200.0F);
+		}
+		ecs::setOwner(world, shirt, scene.entities().colonist);
 		press("tab_storage_configuration");
 		frame();
 		EXPECT_EQ(panel.get()->getSize().x, opened.x) << "back on Configuration";

@@ -11,6 +11,7 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/Goods.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/Wearing.h>
 #include <ecs/WorldSource.h>
 #include <ecs/World.h>
@@ -173,9 +174,10 @@ namespace world_sim {
 			expectEndsWith(RoomSelection{7}, [&] { rooms.clear(); });
 		}
 
-		// A garment opened from a storage container's contents stays selected wherever it goes, until it is gone. The way back
-		// to the container lasts while the garment is in it.
+		// A garment opened from a storage container's contents stays selected wherever it goes, until it is gone, with the
+		// container if it is still inside. The way back to the container lasts while the garment is in it.
 		TEST_F(LiveSelectionTest, AnItemOpenedFromAContainerIsFollowedWhereverItGoes) {
+			ecs::followDestroyedHoldersAndOwners(entities);
 			auto& registry = assets::AssetRegistry::Get();
 			registry.clear();
 			auto garment = std::make_shared<assets::GarmentDef>();
@@ -221,6 +223,7 @@ namespace world_sim {
 			ASSERT_TRUE(held(otherBox).addItem(held(box).takeFromSlot(0, 1)).empty());
 			entities.destroyEntity(box);
 			EXPECT_TRUE(live(ItemSelection{.entityId = last, .container = box}) == Selection(ItemSelection{.entityId = last}));
+			expectEndsWith(ItemSelection{.entityId = last, .container = otherBox}, [&] { entities.destroyEntity(otherBox); });
 			registry.clear();
 		}
 
