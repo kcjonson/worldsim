@@ -83,6 +83,8 @@ Clothes the owner will want to swap back into stay on them ([Clothing](./clothin
 4. for clothes, the floor beside their bed
 5. the floor where they are
 
+Their own container nearly always comes first, but a Low one of theirs far off can lose to a Critical shared one close by, as in [Hauling owned things](#hauling-owned-things).
+
 It's still theirs in every case. Things left on the floor don't stay there for good: anyone hauling takes them to storage ([Hauling owned things](#hauling-owned-things)). With no container of their own, that's shared storage, and a thing no container takes stays where it is.
 
 ## Letting go
@@ -117,9 +119,9 @@ Rooms, land, money, trade, lending, theft, and inheritance.
 
 ## Build notes
 
-Built: owners, containers that hold only their owner's things, hauling owned things, and counting them toward minimums and maximums. A tool's owner waits for a hauler who has it or is on the way to it, and doesn't give it up for another; a garment's owner waits too.
+Built: owners, containers that hold only their owner's things, hauling owned things, and counting them toward minimums and maximums. A tool's owner waits for a hauler who has it or is on the way to it, and doesn't give it up for another; a garment's owner waits too, if they could get to it where it is or where it's going.
 
-Only a spare counts as a tool no longer needed: a colonist short of a slot parts with one when they have another tool of the same type on them. Not built: parting with the only one of its type because no work calls for it.
+Only a spare counts as a tool no longer needed: a colonist short of a slot parts with one when they have another tool of the same type on them. One the player gave them stays, and so does the one in use. Not built: parting with the only one of its type because no work calls for it.
 
 ## Related documents
 

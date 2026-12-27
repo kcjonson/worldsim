@@ -1810,7 +1810,7 @@ The gathering and the pull, with their texts:
   for the action he is at. Once the thing is in his arms no number ends the carry, unless its row
   is forbidden. Left out, it ranks as any other (`EvaluatedOption::leadRank`).
   A placement whose route to the thing or its spot found no known way is not offered again until a route asked in the
-  background finds one (`SourceReachMemo::failedInstalls`). That route is asked by a decision that would offer it, once
+  background finds one (`SourceReachMemo::waysToProve`). That route is asked by a decision that would offer it, once
   the verdict lapses, so at most every 300 AI updates unless his belief moves.
 - `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
   under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
@@ -2081,7 +2081,7 @@ it on the way. A chain with no such line is offered only to one who holds it. Th
   numbers put the haul's row first, they decide, and a haul of a tool no cut open to him wants is as any other.
 - He is offered it only with somewhere to put the tool: a free hand, a free belt slot, or room in the pack, or, short of
   those, a spare to part with for its slot: a one-hand tool of his with another of its type on him (`toolToPartWith`,
-  Ownership.h). The take puts the spare in a storage container within reach that takes it, or at his feet, still his. A
+  Ownership.h), but never one the player gave him or the one in use, in his hand. The take puts the spare in a storage container within reach that takes it, or at his feet, still his. A
   two-hand tool has nowhere to go while he works, so none is fetched.
 - The task's claims from the start are the source's use, the tool's one unit, and the goods' inbound and in-flight: four,
   all a task holds. A second colonist finds the tool taken, and is offered no source that takes it unless there is
@@ -2238,7 +2238,9 @@ its destination.
 
 - `StorageGoalSystem::ownedHauls` lists what there is to haul, made at each poll and at once when an owner changes: each
   owned thing lying loose or in a storage container, with the containers within 2 km of it that it could go in, the best
-  first (`storageFor`). What is on somebody, a pack laid by, and what a step of its owner's change of clothes names are left out.
+  first (`storageFor`). What is on somebody, a pack laid by, and what a step of its owner's change of clothes names are left out, and so is
+  one already in its best container: its owner's own of the highest level that accepts it, or, with none of theirs, the
+  shared one that ranks highest.
 - A container takes it (`containerTakes`) when it accepts the kind, has room under its maximum, and is shared or the
   owner's own. One nobody can stand at is left out.
 - `mayPull` with the thing says which moves are allowed, and they only go up: from the ground, a container that doesn't
@@ -2249,16 +2251,22 @@ its destination.
 - `storageWorth` is the level times the StoragePriority weight, the distance factor from the thing to the container, and
   the OwnContainer weight (1000) for the owner's own. `rankStorage` puts the shared ones short of their minimum before
   the other shared ones, and weighs the owner's own by worth against the shared one whose turn it is.
+- `OpenStorage::waysFor` (ColonyStock.h) says which of them it may still go to, the best first, counting what others are
+  bringing as there: room, maximum, shortage, and `mayPull`. The pick, the turn to another container on the way, and the
+  work table all ask it.
 - That picks the place alone. Which job he does next goes by the container's level and the walk, as for shared goods, and
   only a shared container is refilled ahead of the rest.
 - He is offered a loose one only if he remembers it, and one in storage if the colony knows the container. He takes it to
   the first container he has a way to. On the walk `keepsHaulBound` asks again, and turns to the next best when the
   first no longer takes it, can't be stood at, or has no way to it. With none left, he sets it down.
+- A container he finds no way to on such a trip is kept in `SourceReachMemo::waysToProve`. It is one failed trip, and then
+  he is offered none there until a route, asked in the background, finds a way. He takes the thing to the next best meanwhile.
 - He holds a Use on the thing until it is put, and Inbound and In-flight as any haul does, so shared hauls and refills
   count it as coming. Another's claim on it, its owner's own walk to it included, keeps it from being offered.
 - It is never his to use, wear, or keep. Called away, he sets it down at once (`setDownOthersThings`). Given to him on
   the way, it is his and the haul ends.
-- Its owner waits while a hauler has it (`isMovingThing`). A haul that hasn't lifted a garment ends when its owner's
+- Its owner waits while a hauler has it or is on the way to it (`isMovingThing`), for a garment only if they could fetch
+  it from where it lies, or, once it is carried, from the container it is going to. A haul that hasn't lifted a garment ends when its owner's
   change of clothes names it. A tool's owner knows where it was put (`rememberOwnTool`).
 
 ### The harvest for a goal
@@ -2762,11 +2770,14 @@ the sleep takes them from, and not once they are about to drop.
 
 - A step whose garment is gone, given to somebody else, on somebody else who isn't hauling it, or needs both hands to
   carry is over, with a line in the log.
-- One whose garment there is no way to just now, another colonist has claimed or is hauling, or is on its way between two places waits,
-  and the next step is taken meanwhile.
+- One whose garment there is no way to is over too, and haulers may take the garment. One laid by to sleep waits instead.
+  What they were told to wear is chosen again once there is a way.
+- One whose garment another colonist has claimed, or is on its way between two places, waits, and the next step is taken
+  meanwhile. One a hauler has waits only while they could fetch it from where it lies, or, once it is carried, from
+  where it is going.
 - An owner knows where their own things are, wherever those were moved to. A shared garment is only fetched from where
   they remember a pile or a storage container; once they remember neither, the step is over.
-- With no hand, belt, or pack slot free for the garment, a spare tool goes for good (`toolToPartWith`). Without one they set
+- With no hand, belt, or pack slot free for the garment, a spare tool goes for good (`toolToPartWith`), not one the player gave them or the one in use. Without one they set
   one thing of their own down, fetch it, and pick that up
   again right after (`TakeBack`). With nothing they can set down, the step is over once it is the last.
 - One dropped from the list after they had taken it up, or while they are taking it, is put away like anything that came

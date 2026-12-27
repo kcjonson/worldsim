@@ -10,12 +10,12 @@ Anybody hauls what a colonist owns, to that colonist's own storage container or 
 - `mayPull` (`ColonyStock.cpp`) lets an owned thing go up only: to a shared container, then to its owner's own. So nothing is hauled back and forth.
 - `StorageGoalSystem` lists the things to haul, and they are carried by id through the ordinary haul chains.
 - Owned things count toward a container's minimum and maximum, and in its dialog. The Storage panel still lists shared goods only.
-- An owner waits for a hauler who has their thing. A hauler called away sets it down at once.
-- A colonist short of a slot parts with a spare tool, a second of the same type (`toolToPartWith`).
+- An owner waits for a hauler who has their thing, a garment only if they could get to it. A container a hauler finds no way to is tried once, then not until a route finds one. A hauler called away sets it down at once.
+- A colonist short of a slot parts with a spare tool, a second of the same type (`toolToPartWith`), but not one the player gave them or the one in use.
 
 Not verified:
 
-- Scenario 47's changed steps (3 to 9) and new ones (19 to 25) have not been run in the game, nor the changed steps of scenarios 46, 48, and 51.
+- Scenario 47's changed steps (3 to 9) and new ones (19 to 26) have not been run in the game, nor the changed steps of scenarios 46, 48, and 51.
 - The cost of a decision with many owned things has not been timed.
 - A spare making room for a tool that work takes is covered by unit tests alone, since the axe is the only tool in the game.
 
