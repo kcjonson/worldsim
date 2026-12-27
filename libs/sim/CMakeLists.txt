@@ -171,6 +171,8 @@ target_link_libraries(sim
         assets
 )
 
+add_subdirectory(nav/prototype)
+
 # Tests
 if(BUILD_TESTING)
     file(GLOB_RECURSE SIM_TEST_SOURCES CONFIGURE_DEPENDS
