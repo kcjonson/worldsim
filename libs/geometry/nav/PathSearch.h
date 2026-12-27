@@ -581,17 +581,29 @@ namespace geometry::nav::search {
 		return {p, p, p, 0.0, state, state, state};
 	}
 
+	// Whether a portal's right end, inside the right bound, is past the left one, and the same the
+	// other way round. An end that is the bound already is not: from an apex on a portal the bounds
+	// are half a turn apart, which turn() reads as no angle at all.
+	template <typename Surface, typename Spot>
+	inline bool crossesLeft(const Surface& surface, const Funnel<Spot>& f, const Spot& right) {
+		return !surface.same(f.apex, f.right) && !surface.same(f.right, right) && surface.turn(f.apex, f.left, right) <= 0.0;
+	}
+	template <typename Surface, typename Spot>
+	inline bool crossesRight(const Surface& surface, const Funnel<Spot>& f, const Spot& right, const Spot& left) {
+		return !surface.same(f.apex, f.left) && !surface.same(f.left, left) && surface.turn(f.apex, right, left) >= 0.0;
+	}
+
 	// One portal into a funnel that needs no bend for it: narrow the bounds and say so,
 	// or leave the funnel as it was and say a bend is due.
 	template <typename Surface, typename Spot>
 	inline bool narrow(const Surface& surface, Funnel<Spot>& f, const Portal<Spot>& p) {
 		const bool rightTightens = surface.turn(f.apex, f.right, p.right) <= 0.0;
-		if (rightTightens && !surface.same(f.apex, f.right) && surface.turn(f.apex, f.left, p.right) <= 0.0) {
+		if (rightTightens && crossesLeft(surface, f, p.right)) {
 			return false;
 		}
 		const bool leftTightens = surface.turn(f.apex, f.left, p.left) >= 0.0;
 		const Spot right	   = rightTightens ? p.right : f.right;
-		if (leftTightens && !surface.same(f.apex, f.left) && surface.turn(f.apex, right, p.left) >= 0.0) {
+		if (leftTightens && crossesRight(surface, f, right, p.left)) {
 			return false;
 		}
 		if (rightTightens) {
@@ -630,7 +642,7 @@ namespace geometry::nav::search {
 			const Portal<Spot>& p = portals[static_cast<std::size_t>(i)];
 			// Tighten the right bound.
 			if (surface.turn(f.apex, f.right, p.right) <= 0.0) {
-				if (surface.same(f.apex, f.right) || surface.turn(f.apex, f.left, p.right) > 0.0) {
+				if (!crossesLeft(surface, f, p.right)) {
 					f.right		= p.right;
 					f.rightFrom = p.label;
 					rightIdx	= i;
@@ -642,7 +654,7 @@ namespace geometry::nav::search {
 			}
 			// Tighten the left bound.
 			if (surface.turn(f.apex, f.left, p.left) >= 0.0) {
-				if (surface.same(f.apex, f.left) || surface.turn(f.apex, f.right, p.left) < 0.0) {
+				if (!crossesRight(surface, f, f.right, p.left)) {
 					f.left	   = p.left;
 					f.leftFrom = p.label;
 					leftIdx	   = i;
@@ -1059,7 +1071,7 @@ namespace geometry::nav::search {
 		// crosses it; else the right one, which is the step's own right end when that end
 		// tightened the cone before the left end crossed it.
 		const bool		   rightTightens	= surface.turn(funnel.apex, funnel.right, step.right) <= 0.0;
-		const bool		   rightCrossesLeft = rightTightens && !surface.same(funnel.apex, funnel.right) && surface.turn(funnel.apex, funnel.left, step.right) <= 0.0;
+		const bool		   rightCrossesLeft = rightTightens && crossesLeft(surface, funnel, step.right);
 		const Spot		   bound			= rightCrossesLeft ? funnel.left : (rightTightens ? step.right : funnel.right);
 		const std::int32_t from				= rightCrossesLeft ? funnel.leftFrom : (rightTightens ? step.label : funnel.rightFrom);
 		funnel.length += surface.distance(funnel.apex, bound);

@@ -271,23 +271,22 @@ namespace {
 		double shortest = std::numeric_limits<double>::infinity();
 
 	  private:
-		// The walk through the portals so far and straight on to the goal: no way on from here is shorter.
-		double lengthSoFar() {
-			portals.push_back({goalSpot, goalSpot, -1});
+		// To the last corner the portals bend it at, and straight on from there.
+		double pulledLength() const {
 			auto funnel = nav::search::funnelAt(startSpot, -1);
 			nav::search::pull(surface, funnel, portals, [](const auto&) {});
-			portals.pop_back();
 			return funnel.length + surface.distance(funnel.apex, goalSpot);
 		}
 
 		void follow(std::int32_t triangle, int entry) {
-			const double length = lengthSoFar();
-			if (length >= shortest) {
+			if (triangle == goalTriangle) {
+				portals.push_back({goalSpot, goalSpot, -1});
+				shortest = std::min(shortest, pulledLength());
+				portals.pop_back();
 				return;
 			}
-			if (triangle == goalTriangle) {
-				shortest = length;
-				return;
+			if (pulledLength() >= shortest) {
+				return; // no way on from here is shorter
 			}
 			entered.insert(triangle);
 			const nav::NavTriangle& face = mesh.triangle(triangle);
@@ -785,6 +784,29 @@ TEST(GlobePathQuery, TheShorterWayRoundIsKept) {
 			  EXPECT_NEAR(back.cost, shortest, 0.01);
 		  }
 	};
+	{
+		// The start is on an edge of the mesh, as near as a place can be.
+		SCOPED_TRACE("four huts in a row");
+		const Frame frame(planet, placeToward(planet, glm::dvec3{1.0, -1.0, 0.3}));
+		const auto	square = [&](const Meters& middle, double reach) {
+			 return outline(
+						frame,
+						{middle + Meters{-reach, -reach},
+						 middle + Meters{reach, -reach},
+						 middle + Meters{reach, reach},
+						 middle + Meters{-reach, reach}},
+						false,
+						1
+			 )
+				 .ring;
+		};
+		expectShortestBothWays(
+			frame.toPlace(Meters{0.0, -16.0}),
+			frame.toPlace(Meters{0.0, 16.0}),
+			{square({0.0, 0.0}, 36.0)},
+			{square({-0.2, -8.0}, 1.0), square({0.16, -4.0}, 1.0), square({-0.07, 0.0}, 1.0), square({0.12, 4.0}, 1.0)}
+		);
+	}
 	{
 		SCOPED_TRACE("two huts in the open");
 		expectShortestBothWays(
