@@ -215,6 +215,9 @@ namespace worldview {
 		if (!changing) {
 			return false;
 		}
+		bandsBuilt = true;
+		bandEye = frameEye;
+		bandTunables = frameTunables;
 		const double widening = std::max(static_cast<double>(bodies.leadMm), glm::length(frameEye));
 		double		 brightReachMm = 0.0;
 		for (const geometry::Vec2i64& point : frameBright) {
@@ -263,9 +266,6 @@ namespace worldview {
 			);
 		}
 		appendHiddenGround(hidden, brightReachMm + kBandPastBrightMm, bandTriangles);
-		bandsBuilt = true;
-		bandEye = frameEye;
-		bandTunables = frameTunables;
 		return true;
 	}
 
