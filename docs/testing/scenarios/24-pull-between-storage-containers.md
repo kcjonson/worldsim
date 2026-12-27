@@ -6,7 +6,7 @@
 A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
 up to the higher storage container's limit, never below the lower storage container's own minimum, an item's or a category's
 total, and never sideways or
-down, except into a storage container short of its minimum, which ranks above every one that isn't.
+down, except into a storage container short of its minimum, which takes from one of any priority.
 A build site takes what it needs from a storage container of any priority, its minimum included, and the storage container
 is then filled up again.
 Spec: [storage-system.md](../../design/features/storage-system.md#priority-based-movement).
