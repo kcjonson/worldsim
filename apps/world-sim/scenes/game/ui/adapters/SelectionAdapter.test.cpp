@@ -278,6 +278,39 @@ namespace world_sim {
 		};
 		EXPECT_TRUE(hasWornBy(pile, "Shirt"));
 		EXPECT_FALSE(hasWornBy(axe, "Axe"));
+
+		// By itself, wherever it is, a thing has the panel it has on the ground, and its menus do the same.
+		const auto rowsOf = [](const PanelContent& panel) {
+			std::vector<std::string> rows{panel.title};
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* text = std::get_if<TextSlot>(&slot)) {
+					rows.push_back(text->label + " " + text->value);
+				} else if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					rows.push_back(choice->label + " " + choice->value + " of " + std::to_string(choice->options.size()));
+				}
+			}
+			return rows;
+		};
+		const WearerChosenCallback wear = [this, &registry](ecs::EntityID item, ecs::EntityID wearer) { chooseWearer(world, registry, item, wearer); };
+		for (const auto& [entity, defName, menus] : {std::tuple{pile, "Shirt", 2}, std::tuple{axe, "Axe", 1}}) {
+			const ecs::EntityID item = world.getComponent<ecs::ResourceStack>(entity)->uniqueItem;
+			const auto			byItself = [&, thing = ItemSelection{.entityId = item}] { return adaptItem(world, registry, thing, give, wear); };
+			const auto			onGround = [&, name = std::string(defName), laid = entity] {
+				 return adaptResourcePile(world, registry, ResourcePileSelection{.entityId = laid, .defName = name, .point = {}}, give, wear);
+			};
+			EXPECT_EQ(rowsOf(byItself()), rowsOf(onGround()));
+			int chosen = 0;
+			for (const InfoSlot& slot : byItself().slots) {
+				if (const auto* choice = std::get_if<ChoiceSlot>(&slot)) {
+					choice->onChoose(std::to_string(static_cast<uint64_t>(bo)));
+					++chosen;
+				}
+			}
+			EXPECT_EQ(chosen, menus);
+			EXPECT_EQ(ecs::ownerOf(world, item), bo);
+			EXPECT_EQ(rowsOf(byItself()), rowsOf(onGround()));
+		}
+		EXPECT_EQ(ecs::colonyOutfits(world)->toldToWear(world.getComponent<ecs::ResourceStack>(pile)->uniqueItem), bo);
 		registry.clearDefinitions();
 	}
 

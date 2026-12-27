@@ -1,7 +1,7 @@
 # Scenario 48: Garments are things
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 15; the Contents tab in step 4 is unverified  
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 15; the Contents tab in step 4, and steps 16 to 18, are unverified  
 
 A shirt is one thing with its own id, material, and owner, worn, in a pack, or in a Storage Box ([Worn](../../technical/physical-stack-inventory.md#worn)). On the ground it is drawn by itself, from the front, nobody in it.
 
@@ -26,3 +26,6 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 13. Zoom out and in: each keeps its shape. `/api/dev/teleport` Bob onto the coat: he stands on it, all of him over it.
 14. `/api/control?action=reload`: the game loads again. Lay a shirt and a coat down as in step 11: both are drawn. The log has no error about a garment's template or picture.
 15. Lay a shared Shirt down 3 m from a Storage Box and run `time?speed=1`: a colonist picks it up, the ground is bare where it lay, and it ends in the box, the same `id` and `material`.
+16. At speed 0, select the Storage Box, open Contents, and click the Shirt's row: its panel is the one it had on the ground, with an arrow over the title. Pick Bob under Worn by.
+17. `time?speed=1`: Bob takes it out of the box and puts it on. The panel stays on it throughout, and the arrow goes as he takes it.
+18. Put another Shirt in the box, open its panel from Contents, and `/api/dev/kill?colonist=<the box's id>`: the shirt goes with the box, and its panel closes.

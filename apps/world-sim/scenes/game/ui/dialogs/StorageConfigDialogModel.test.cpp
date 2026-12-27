@@ -468,6 +468,7 @@ namespace world_sim {
 				 definition.capabilities.carryable = assets::CarryableCapability{1};
 				 definition.itemProperties = assets::ItemProperties{};
 				 definition.itemProperties->stackSize = stackSize;
+				 definition.toolType = category == assets::ItemCategory::Tool ? defName : "";
 				 registry.registerTestDefinition(std::move(definition));
 			};
 			define(kAxe, "Axe", assets::ItemCategory::Tool, 1);
@@ -509,6 +510,19 @@ namespace world_sim {
 			EXPECT_EQ(listed(), (Words{std::string("Raw Materials: ") + kStone + " 60", "Tools: Axe 4", "Tools: Axe 1 of Wood"}));
 			EXPECT_EQ(headings(), Words{"Material"}) << "no Owner while nothing is anybody's";
 			EXPECT_FALSE(reread()) << "nothing has changed";
+
+			// A press on a tool's row opens the first of its stack, and the next once that one has gone.
+			EXPECT_EQ(contents.categories().front().rows.front().opens, ecs::kInvalidEntity) << "goods open nothing";
+			const auto opened = [&contents] { return contents.categories().back().rows.front().opens; };
+			const auto firstAxe = [&] { return std::ranges::find(stored.items, std::string(kAxe), &ecs::ItemStack::defName); };
+			const ecs::EntityID first = firstAxe()->uniqueItem;
+			EXPECT_EQ(opened(), first);
+			ecs::spend(world, stored.takeFromSlot(static_cast<std::size_t>(firstAxe() - stored.items.begin()), 1));
+			EXPECT_TRUE(reread());
+			EXPECT_NE(opened(), first);
+			EXPECT_EQ(opened(), firstAxe()->uniqueItem);
+			ASSERT_EQ(addItem(world, stored, kAxe, 1), 1U);
+			(void)reread();
 
 			std::vector<ecs::EntityID> axes;
 			for (const ecs::ItemStack& stack : stored.items) {

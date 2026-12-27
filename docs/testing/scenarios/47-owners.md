@@ -1,7 +1,7 @@
 # Scenario 47: Owners
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. 2026-12-26 (RelWithDebInfo), steps 13 to 18, and 18 again with Ana asleep on a Straw Bed in a walled room. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground. The Contents tab in step 6 and the dialog's menu in step 12 are unverified
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo), steps 1 to 10. 2026-12-23 (RelWithDebInfo), steps 1 to 10 in this order in one launch; 2026-12-26, steps 11 and 12 on their own. 2026-12-26 (RelWithDebInfo), steps 13 to 18, and 18 again with Ana asleep on a Straw Bed in a walled room. The menus, Configure, and the rows were clicked with injected input; piles, step 10's sticks among them, were selected with the dev verb and not by a click on the ground. The Contents tab in step 6 and the dialog's menu in step 12, and steps 19 to 23, are unverified
 
 A thing that belongs to a colonist is left alone by everybody else, and a shared one is hauled and stored as ever ([Ownership](../../design/game-systems/colonists/ownership.md)).
 
@@ -32,3 +32,11 @@ Steps 13 to 18 start from a fresh launch, with the first colonist, Bob, awake be
 16. The same for Ana with `set=inherit`. `time?speed=1`: Ana leaves the third axe where it is and goes for the one she was given. If Bob is still chopping when she gets to him she takes it and his chop ends; if he finished first he set it down, and she picks it up there. Its `owner` is Ana throughout, and the third axe has none.
 17. Set Ana's energy to 3, and at `time?speed=2` wait until she sleeps; `time?speed=0`. `/api/dev/colonist?at=X,Y&n=1&name=Cyd`, mark a tree near, put another shared axe at `<X-3>,Y` if Ana has taken the third, and give Ana's axe to Cyd with `/api/dev/owner`.
 18. `time?speed=1`: Cyd leaves the third axe where it is, walks to Ana, or to her pack if the axe is in it, takes the axe, and chops the tree. Ana sleeps on. The axe is on Cyd alone, and `faults` is empty.
+
+Steps 19 to 23 start from a fresh launch at speed 0, with Ana beside Bob as in step 1.
+
+19. `/api/dev/spawn?def=StorageBox&at=<X+6>,Y`, then `/api/dev/give?where=storage&at=<X+6>,Y` with `material=Shirt&n=1` and again with `material=Stick&n=5`. Select the box, press Configure, then Contents, and click the Stick row: nothing happens, and it doesn't light up under the pointer.
+20. Click the Shirt row: the dialog closes, and the shirt's panel opens with "Owner:", "Worn by:", and an arrow over its title.
+21. Pick Ana under Owner: the menu shows her, and the shirt's `owner` is her id.
+22. Click the arrow: the box's panel is back, with no arrow.
+23. Open the shirt from Contents again and `/api/dev/stow?item=<the shirt>&in=<Ana>`: its panel stays open on it, and the arrow is gone.

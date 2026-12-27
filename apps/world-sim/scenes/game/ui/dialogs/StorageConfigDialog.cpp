@@ -209,7 +209,8 @@ namespace world_sim {
 	StorageConfigDialog::StorageConfigDialog(const Args& args)
 		: onClose(args.onClose),
 		  onNotify(args.onNotify),
-		  onOwnerChosen(args.onOwnerChosen) {}
+		  onOwnerChosen(args.onOwnerChosen),
+		  onOpenItem(args.onOpenItem) {}
 
 	void StorageConfigDialog::open(sitka::Component& opener, ecs::EntityID containerId, const std::string& containerDefName) {
 		contentsAt.reset();
@@ -290,7 +291,12 @@ namespace world_sim {
 		});
 		buildConfiguration(configurationTab);
 		contentsTab = shown.content().addChild<StorageContentsTable>(
-			{.id = "storage_contents_table", .visible = false, .layout = {.flexGrow = 1.0F}, .contents = &contents, .pictures = &pictures}
+			{.id = "storage_contents_table",
+			 .visible = false,
+			 .layout = {.flexGrow = 1.0F},
+			 .contents = &contents,
+			 .pictures = &pictures,
+			 .onOpenItem = onOpenItem}
 		);
 	}
 

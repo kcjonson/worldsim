@@ -65,6 +65,7 @@ namespace world_sim {
 			std::function<void()>					onZoomReset;
 			std::function<void()>					onSelectionCleared;
 			std::function<void(ecs::EntityID)>		onColonistSelected;
+			std::function<void(const Selection&)>	onSelected; ///< Called to select a thing from the ui: one a container holds, or that container again
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
 			std::function<void(const std::string&)> onOrderSelected;		 ///< Called when an order tool is picked: a mark kind's id, "" for Cancel

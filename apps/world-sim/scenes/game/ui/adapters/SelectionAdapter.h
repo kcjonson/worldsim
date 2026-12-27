@@ -90,6 +90,15 @@ struct WorldEntityPanelArgs {
 	const WearerChosenCallback& onWearerChosen = {}
 );
 
+/// Convert one garment or tool into the panel it has as a pile on the ground, wherever it is.
+[[nodiscard]] PanelContent adaptItem(
+	const ecs::World& world,
+	const assets::AssetRegistry& registry,
+	const ItemSelection& selection,
+	const OwnerChosenCallback& onOwnerChosen = {},
+	const WearerChosenCallback& onWearerChosen = {}
+);
+
 /// Convert a loose ground thing (a bio pile) into panel content: its label.
 [[nodiscard]] PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection);
 

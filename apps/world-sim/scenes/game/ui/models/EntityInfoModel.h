@@ -40,6 +40,7 @@ struct CachedSelection {
 		Furniture,
 		ResourcePile,
 		GroundThing,
+		Item,
 		WallSegment,
 		Opening,
 		Foundation,
@@ -53,6 +54,7 @@ struct CachedSelection {
 	ecs::EntityID	  furnitureId{0};	 // For Furniture selection
 	ecs::EntityID	  pileId{0};		 // For ResourcePile selection
 	ecs::EntityID	  groundThingId{0}; // For GroundThing selection
+	ecs::EntityID	  itemId{0};		 // For Item selection
 	ecs::EntityID	  animalId{0};		 // For Animal selection
 	std::string		  worldEntityDef;	 // For WorldEntity selection
 	std::string		  stationDefName;	 // For CraftingStation selection
@@ -118,6 +120,7 @@ class EntityInfoModel {
 		std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // Give an item to a colonist, or share it
 		std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; // Tell a colonist to wear a garment, or nobody
 		std::function<void(ecs::EntityID bed)> onCommunalChosen; // Set a bed communal
+		std::function<void(const Selection&)> onSelected; // Select something else: the container an item was opened from
 	};
 
 	/// Refresh model with current selection state

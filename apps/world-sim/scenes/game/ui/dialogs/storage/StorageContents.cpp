@@ -2,6 +2,7 @@
 
 #include "scenes/game/ui/adapters/ItemLabel.h"
 
+#include <ecs/Ownership.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/components/Inventory.h>
 
@@ -47,6 +48,7 @@ namespace world_sim {
 					.material = key.material.empty() ? std::string{} : registry.labelOf(key.material),
 					.owner = ownerName(world, stack.uniqueItem),
 					.isGarment = definition != nullptr && definition->assetType == assets::AssetType::Garment,
+					.opens = ecs::canHaveOwner(definition) ? stack.uniqueItem : ecs::kInvalidEntity,
 				};
 			}
 			row->second.count += stack.quantity;

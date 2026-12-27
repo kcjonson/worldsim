@@ -223,6 +223,48 @@ namespace world_sim {
 			sitka::Ref<sitka::Text>		count;
 		};
 
+		// The line of a garment or a tool, which a press opens.
+		class OpeningLine : public sitka::Control {
+		  public:
+			struct Args {
+				UI_COMMON_ARGS
+				ItemLine::Args							line;
+				std::function<void(ecs::EntityID item)> onOpen;
+			};
+
+			explicit OpeningLine(const Args& args)
+				: lineArgs(args.line),
+				  opens(args.line.row.opens),
+				  onOpen(args.onOpen) {}
+
+			void show(const ContentsRow& row) {
+				opens = row.opens;
+				line.get()->setCount(row.count);
+			}
+
+			[[nodiscard]] const char*	 typeName() const override { return "OpeningLine"; }
+			[[nodiscard]] sitka::StyleId themeStyle() const override { return sitka::styles::listRow.theme; }
+
+		  protected:
+			void onMount() override {
+				sitka::Control::onMount();
+				setLayout({.display = sitka::Display::Flex, .flexDirection = sitka::FlexDirection::Column});
+				line = addChild<ItemLine>(lineArgs);
+			}
+
+			void activate() override {
+				if (onOpen) {
+					onOpen(opens);
+				}
+			}
+
+		  private:
+			ItemLine::Args							lineArgs;
+			ecs::EntityID							opens;
+			std::function<void(ecs::EntityID item)> onOpen;
+			sitka::Ref<ItemLine>					line;
+		};
+
 		// A category's line, or one of its rows when `row` is set.
 		struct Line {
 			std::string			 key;
@@ -289,9 +331,13 @@ namespace world_sim {
 			[](const Line& line) { return line.key; },
 			[&](const Line& line) -> sitka::Ref<sitka::Component> {
 				if (line.row != nullptr) {
-					return list.addChild<ItemLine>(
-						{.id = rowId(line.row->key), .row = *line.row, .columns = columns, .pictures = pictures}
-					);
+					const std::string id = rowId(line.row->key);
+					if (line.row->opens != ecs::kInvalidEntity) {
+						return list.addChild<OpeningLine>(
+							{.id = id, .line = {.row = *line.row, .columns = columns, .pictures = pictures}, .onOpen = onOpenItem}
+						);
+					}
+					return list.addChild<ItemLine>({.id = id, .row = *line.row, .columns = columns, .pictures = pictures});
 				}
 				sitka::Ref<CategoryLine> made = list.addChild<CategoryLine>({
 					.id = categoryId(line.category),
@@ -303,7 +349,9 @@ namespace world_sim {
 				return made;
 			},
 			[this](sitka::Component& child, const Line& line) {
-				if (line.row != nullptr) {
+				if (line.row != nullptr && line.row->opens != ecs::kInvalidEntity) {
+					static_cast<OpeningLine&>(child).show(*line.row);
+				} else if (line.row != nullptr) {
 					static_cast<ItemLine&>(child).setCount(line.row->count);
 				} else {
 					static_cast<CategoryLine&>(child).setOpen(!closed.contains(line.category));

@@ -167,6 +167,7 @@ namespace world_sim {
 			.onOwnerChosen = args.onOwnerChosen,
 			.onWearerChosen = args.onWearerChosen,
 			.onCommunalChosen = args.onCommunalChosen,
+			.onSelected = args.onSelected,
 		});
 
 		// The right: the minimap, the resources and the global task list, restacking as they grow.
@@ -207,6 +208,14 @@ namespace world_sim {
 							const std::string& title, const std::string& message
 						) { pushNotification(title, message, sitka::ToastSeverity::Warning); },
 			.onOwnerChosen = args.onOwnerChosen,
+			.onOpenItem =
+				[this, select = args.onSelected](ecs::EntityID item) {
+					const ItemSelection opened{.entityId = item, .container = storageConfigDialog->getContainerId()};
+					hideStorageConfigDialog();
+					if (select) {
+						select(opened);
+					}
+				},
 		});
 		workPrioritiesDialog = std::make_unique<WorkPrioritiesDialog>(WorkPrioritiesDialog::Args{
 			.entries = args.entries,

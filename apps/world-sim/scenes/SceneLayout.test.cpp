@@ -11,10 +11,12 @@
 #include "UserSettings.h"
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/ui/dialogs/work/WorkRowNumbers.h"
 #include "scenes/game/world/WorldPointer.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
+#include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 #include "scenes/landing/LandingSiteDetailsPanel.h"
 #include "scenes/shared/LoadFailureView.h"
@@ -22,6 +24,7 @@
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/placement/PlacementExecutor.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
@@ -193,11 +196,14 @@ namespace world_sim::testing {
 					.traits = traits,
 					.entries = ecs::testing::shippedEntries(),
 					.onColonistSelected = [this](ecs::EntityID colonist) { selection = ColonistSelection{.entityId = colonist}; },
+					.onSelected = [this](const Selection& selected) { selection = selected; },
 					.onColonistFollowed = [this](ecs::EntityID colonist) { calls.push_back("follow " + std::to_string(colonist)); },
 					.onOpenStorageConfig = [this](ecs::EntityID /*container*/, const std::string& /*defName*/) { calls.emplace_back("configure"); },
 					.onDemolishFoundation = [this] { calls.emplace_back("demolish foundation"); },
 					.onDemolishBuilding = [this] { calls.emplace_back("demolish building"); },
 					.onOwnerChosen = [this](ecs::EntityID item, ecs::EntityID colonist) { ecs::setOwner(world, item, colonist); },
+					.onWearerChosen =
+						[this](ecs::EntityID item, ecs::EntityID colonist) { chooseWearer(world, assets::AssetRegistry::Get(), item, colonist); },
 					.onFoundationToolSelected =
 						[this](assets::FoundationTool tool) {
 							pickedFoundationTools.push_back(tool);
@@ -3806,6 +3812,72 @@ namespace world_sim::testing {
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
 		EXPECT_NE(shown("storage_items"), nullptr);
+	}
+
+	// A press on a garment's row closes the dialog and opens the garment's own panel, whose arrow over the title goes back to
+	// the container until the garment leaves it. A row of materials does nothing.
+	TEST_F(SceneLayout, AGarmentsRowOpensItsOwnPanel) {
+		HudScene&				  scene = openHud();
+		ecs::World&				  world = scene.ecsWorld();
+		const ecs::EntityID		  box = scene.entities().storageContainer;
+		auto&					  stored = *world.getComponent<ecs::Inventory>(box);
+		assets::PlacementExecutor placement{assets::AssetRegistry::Get()};
+		const std::string		  material = "Cloth of a kind with a name long enough to go over the end of its line twice";
+		world.getComponent<ecs::Colonist>(scene.entities().colonist)->name = "Bartholomew Featherstonehaugh";
+		addItem(stored, "Wood", 3);
+		ASSERT_TRUE(stored.addItem(ecs::makeGoods(world, "Shirt", 2, material)).empty());
+		const ecs::EntityID shirt = stored.items[1].uniqueItem;
+		ecs::setOwner(world, shirt, scene.entities().colonist);
+		const std::string row = "contents_row_Shirt_" + material + "_" + std::to_string(scene.entities().colonist);
+		const auto		  openContents = [&] {
+			   scene.hud().showStorageContents(box, "StorageBox", "Shirt");
+			   frame();
+			   frame();
+		};
+		scene.selection = FurnitureSelection{.entityId = box, .defName = "StorageBox", .point = {}, .isPackaged = false};
+		const Selection container = *scene.selection;
+		openContents();
+		const cedar::Rect wood = shown("contents_row_Wood__0")->screenBounds();
+		clickAt({wood.x + (wood.width * 0.5F), wood.y + (wood.height * 0.5F)});
+		EXPECT_TRUE(scene.hud().isStorageConfigVisible());
+		EXPECT_TRUE(*scene.selection == container) << "materials open nothing";
+		EXPECT_FALSE(shown("contents_row_Wood__0")->getCursor().has_value()) << "and don't look as if they did";
+		ASSERT_NE(shown(row), nullptr);
+		EXPECT_EQ(shown(row)->getCursor(), sitka::Cursor::Pointer);
+
+		press(row);
+		EXPECT_FALSE(scene.hud().isStorageConfigVisible());
+		EXPECT_TRUE(*scene.selection == Selection(ItemSelection{.entityId = shirt, .container = box}));
+		frame();
+		frame();
+		ASSERT_NE(shown("entity_info_back"), nullptr);
+		EXPECT_LE(shown("entity_info_back")->screenBounds().bottom(), shown("entity_info_name")->screenBounds().y);
+		EXPECT_EQ(shownWords("entity_info_name"), std::vector<std::string>{"Shirt, " + material});
+		const std::vector<std::string> rows = shownWords("entity_info_slots");
+		for (const char* menu : {"Owner:", "Worn by:"}) {
+			EXPECT_NE(std::ranges::find(rows, menu), rows.end()) << menu;
+		}
+		EXPECT_EQ(lintEverywhere(), "");
+
+		press("entity_info_back");
+		frame();
+		const auto* back = std::get_if<FurnitureSelection>(&*scene.selection);
+		ASSERT_NE(back, nullptr);
+		EXPECT_EQ(back->entityId, box);
+		EXPECT_EQ(shown("entity_info_back"), nullptr);
+
+		openContents();
+		press(row);
+		frame();
+		ASSERT_NE(shown("entity_info_back"), nullptr);
+		ASSERT_TRUE(world.getComponent<ecs::Inventory>(scene.entities().colonist)->addItem(stored.takeFromSlot(1, 1)).empty());
+		scene.selection = liveSelection(
+			*scene.selection, {.entities = world, .placement = placement, .construction = scene.drawing().world(), .rooms = {}}
+		);
+		frame();
+		EXPECT_EQ(shown("entity_info_back"), nullptr) << "it has left the container";
+		EXPECT_EQ(shownWords("entity_info_name"), std::vector<std::string>{"Shirt, " + material}) << "and its panel is still open";
+		EXPECT_EQ(lintEverywhere(), "");
 	}
 
 	// The dialog's owner menu is the panel's: whoever it names has the container, and the title says so.

@@ -31,6 +31,7 @@ namespace world_sim {
 		std::string	  material; // as the player reads it; empty where the cell has a dash
 		std::string	  owner;
 		bool		  isGarment = false;
+		ecs::EntityID opens = ecs::kInvalidEntity; // the garment or tool a press opens, the first of the row's; none for goods
 		bool		  operator==(const ContentsRow&) const = default;
 	};
 

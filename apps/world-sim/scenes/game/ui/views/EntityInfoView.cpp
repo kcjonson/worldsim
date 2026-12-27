@@ -122,6 +122,7 @@ namespace world_sim {
 			  .onOwnerChosen = args.onOwnerChosen,
 			  .onWearerChosen = args.onWearerChosen,
 			  .onCommunalChosen = args.onCommunalChosen,
+			  .onSelected = args.onSelected,
 		  }),
 		  onClose(args.onClose),
 		  onDetails(args.onDetails),
@@ -168,6 +169,31 @@ namespace world_sim {
 		identityLayout.flexGrow = 1.0F;
 		sitka::Ref<sitka::Component> identity =
 			header.addChild<sitka::Component>({.id = "entity_info_identity", .size = {0.0F, sitka::kAuto}, .layout = identityLayout});
+		// Small inset squares; the state layers give them their hover.
+		const sitka::Style glyph{
+			.backgroundColor = theme.get(tokens::color::bgInset),
+			.borderColor = theme.get(tokens::color::lineEdge),
+			.borderWidth = theme.get(tokens::border::bw),
+			.borderRadius = theme.get(tokens::radius::rSm),
+			.color = theme.get(tokens::color::textDim),
+		};
+		const auto glyphButton = [&glyph](const sitka::Ref<sitka::Component>& parent, const char* id, const char* icon, std::function<void()> press) {
+			return parent.addChild<sitka::Button>({
+				.id = id,
+				.size = {kIconButtonSize, kIconButtonSize},
+				.layout = {.alignSelf = sitka::AlignItems::Start},
+				.style = glyph,
+				.icon = icon,
+				.controlSize = sitka::ControlSize::Sm,
+				.onPress = std::move(press),
+			});
+		};
+		backButton = glyphButton(identity, "entity_info_back", "chevronLeft", [this]() {
+			if (onBack) {
+				onBack();
+			}
+		});
+		backButton.get()->setVisible(false);
 		nameText = identity.addChild<sitka::Text>(
 			{.id = "entity_info_name",
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsMd, .color = tokens::color::textBright}),
@@ -210,30 +236,12 @@ namespace world_sim {
 			.layout = {.display = sitka::Display::Flex, .gap = tight, .flexShrink = 0.0F},
 		});
 
-		// Small inset squares; the state layers give them their hover.
-		const sitka::Style glyph{
-			.backgroundColor = theme.get(tokens::color::bgInset),
-			.borderColor = theme.get(tokens::color::lineEdge),
-			.borderWidth = theme.get(tokens::border::bw),
-			.borderRadius = theme.get(tokens::radius::rSm),
-			.color = theme.get(tokens::color::textDim),
-		};
-		const auto glyphButton = [&](const char* id, const char* icon, std::function<void()> press) {
-			return buttons.addChild<sitka::Button>({
-				.id = id,
-				.size = {kIconButtonSize, kIconButtonSize},
-				.style = glyph,
-				.icon = icon,
-				.controlSize = sitka::ControlSize::Sm,
-				.onPress = std::move(press),
-			});
-		};
-		eyeButton = glyphButton("entity_info_details", "eye", [this]() {
+		eyeButton = glyphButton(buttons, "entity_info_details", "eye", [this]() {
 			if (onDetails) {
 				onDetails();
 			}
 		});
-		glyphButton("entity_info_close", "close", [this]() {
+		glyphButton(buttons, "entity_info_close", "close", [this]() {
 			if (onClose) {
 				onClose();
 			}
@@ -369,6 +377,8 @@ namespace world_sim {
 		if (nameText.get() == nullptr) {
 			return;
 		}
+		onBack = content.onBack;
+		backButton.get()->setVisible(static_cast<bool>(onBack));
 		if (content.colonist.has_value()) {
 			nameText.get()->setText(content.colonist->name);
 			applyColonist(*content.colonist, structural);

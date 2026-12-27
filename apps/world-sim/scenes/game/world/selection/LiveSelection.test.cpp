@@ -2,14 +2,21 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/figure/FigureDef.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/Goods.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/Wearing.h>
+#include <ecs/WorldSource.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/WildAnimal.h>
@@ -19,6 +26,7 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -163,6 +171,68 @@ namespace world_sim {
 		TEST_F(LiveSelectionTest, ARoomEndsItsSelectionWithItsRecord) {
 			rooms.push_back({.roomId = 7});
 			expectEndsWith(RoomSelection{7}, [&] { rooms.clear(); });
+		}
+
+		// A garment opened from a storage container's contents stays selected wherever it goes, until it is gone. The way back
+		// to the container lasts while the garment is in it.
+		TEST_F(LiveSelectionTest, AnItemOpenedFromAContainerIsFollowedWhereverItGoes) {
+			auto& registry = assets::AssetRegistry::Get();
+			registry.clear();
+			auto garment = std::make_shared<assets::GarmentDef>();
+			garment->wornIn = {assets::ClothingSlot::Tops};
+			assets::AssetDefinition definition;
+			definition.defName = kItem;
+			definition.itemProperties = assets::ItemProperties{};
+			definition.itemProperties->stackSize = 1;
+			definition.garment = std::move(garment);
+			registry.registerTestDefinition(std::move(definition));
+
+			const auto withInventory = [this](ecs::Inventory inventory) {
+				const ecs::EntityID holder = addEntity();
+				entities.addComponent<ecs::Inventory>(holder, std::move(inventory));
+				return holder;
+			};
+			const ecs::EntityID box = withInventory(ecs::Inventory::createForStorage());
+			const ecs::EntityID otherBox = withInventory(ecs::Inventory::createForStorage());
+			const ecs::EntityID colonist = withInventory(ecs::Inventory::createForColonist());
+			entities.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ana"});
+			const auto			held = [this](ecs::EntityID holder) -> ecs::Inventory& { return *entities.getComponent<ecs::Inventory>(holder); };
+			ASSERT_TRUE(held(box).addItem(ecs::makeGoods(entities, kItem, 2)).empty());
+			const ecs::EntityID item = held(box).items.front().uniqueItem;
+			const Selection		opened = ItemSelection{.entityId = item, .container = box};
+			const Selection		alone = ItemSelection{.entityId = item};
+			EXPECT_TRUE(live(opened) == opened);
+
+			ASSERT_TRUE(held(colonist).addItem(held(box).takeFromSlot(0, 1)).empty());
+			EXPECT_TRUE(live(opened) == alone) << "carried";
+			ASSERT_TRUE(ecs::putOn(entities, colonist, held(colonist).takeFromSlot(0, 1)).empty());
+			ASSERT_EQ(held(colonist).worn.size(), 1U);
+			EXPECT_TRUE(live(alone) == alone) << "worn";
+			ASSERT_TRUE(held(otherBox).addItem(ecs::takeOff(entities, colonist, item)).empty());
+			EXPECT_TRUE(live(opened) == alone) << "in another container";
+			const ecs::EntityID pile = addEntity();
+			ecs::layOnPile(entities.addComponent<ecs::ResourceStack>(pile), held(otherBox).takeFromSlot(0, 1));
+			EXPECT_TRUE(live(alone) == alone) << "on the ground";
+			ecs::spend(entities, ecs::liftFromPile(*entities.getComponent<ecs::ResourceStack>(pile), kItem, 1));
+			EXPECT_FALSE(hasSelection(live(alone)));
+
+			// The container goes, and the one still in it is out by then.
+			const ecs::EntityID last = held(box).items.front().uniqueItem;
+			ASSERT_TRUE(held(otherBox).addItem(held(box).takeFromSlot(0, 1)).empty());
+			entities.destroyEntity(box);
+			EXPECT_TRUE(live(ItemSelection{.entityId = last, .container = box}) == Selection(ItemSelection{.entityId = last}));
+			registry.clear();
+		}
+
+		TEST_F(LiveSelectionTest, FurnitureIsSelectedAsItStands) {
+			const ecs::EntityID shelf = addEntity();
+			entities.addComponent<ecs::Appearance>(shelf, ecs::Appearance{.defName = kItem});
+			const world::WorldPoint point = ecs::test::pointFromLanding({3.0F, 4.0F});
+			EXPECT_TRUE(furnitureSelection(entities, shelf) == Selection(FurnitureSelection{shelf, kItem, point, false}));
+			ecs::package(entities, shelf, ecs::Packaged{});
+			EXPECT_TRUE(furnitureSelection(entities, shelf) == Selection(FurnitureSelection{shelf, kItem, point, true}));
+			entities.destroyEntity(shelf);
+			EXPECT_FALSE(hasSelection(furnitureSelection(entities, shelf)));
 		}
 
 		// The entity is the same one in its crate and out of it, so the selection stays on it and reads what it is now.

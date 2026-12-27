@@ -45,6 +45,8 @@ namespace world_sim {
 			std::function<void(const std::string& title, const std::string& message)> onNotify;
 			// The owner menu's; with none, there is no menu.
 			OwnerChosenCallback onOwnerChosen;
+			// A garment's or a tool's row in Contents was pressed: close it and open that thing's own panel.
+			std::function<void(ecs::EntityID item)> onOpenItem;
 		};
 
 		explicit StorageConfigDialog(const Args& args);
@@ -94,6 +96,7 @@ namespace world_sim {
 		std::function<void()>													  onClose;
 		std::function<void(const std::string& title, const std::string& message)> onNotify;
 		OwnerChosenCallback														  onOwnerChosen;
+		std::function<void(ecs::EntityID item)>									  onOpenItem;
 
 		StorageConfigDialogModel model;
 		StorageContents			 contents;

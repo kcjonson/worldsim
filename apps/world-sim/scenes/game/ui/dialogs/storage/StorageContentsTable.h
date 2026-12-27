@@ -1,7 +1,8 @@
 #pragma once
 
 // StorageContentsTable - the storage container dialog's Contents tab: StorageContents under its column headings, each
-// category with an arrow that closes and opens its rows, or "Empty". What comes and goes updates it in place.
+// category with an arrow that closes and opens its rows, or "Empty". A garment's or a tool's row is pressed to open it.
+// What comes and goes updates it in place.
 
 #include "GarmentPictures.h"
 #include "StorageContents.h"
@@ -9,6 +10,7 @@
 #include <sitka/Component.h>
 #include <sitka/shapes/Text.h>
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,11 +23,13 @@ namespace world_sim {
 			UI_COMMON_ARGS
 			const StorageContents* contents = nullptr; // outlives it, as `pictures` does
 			GarmentPictures*	   pictures = nullptr;
+			std::function<void(ecs::EntityID item)> onOpenItem;
 		};
 
 		explicit StorageContentsTable(const Args& args)
 			: contents(args.contents),
-			  pictures(args.pictures) {}
+			  pictures(args.pictures),
+			  onOpenItem(args.onOpenItem) {}
 
 		// Shows the contents as they are now.
 		void show();
@@ -48,6 +52,7 @@ namespace world_sim {
 
 		const StorageContents*		   contents;
 		GarmentPictures*			   pictures;
+		std::function<void(ecs::EntityID item)> onOpenItem;
 		std::set<assets::ItemCategory> closed;
 		std::vector<std::string>	   headed; // the headings shown
 

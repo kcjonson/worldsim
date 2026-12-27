@@ -122,6 +122,7 @@ namespace world_sim {
 	struct PanelContent {
 		std::string title;
 		std::string subtitle; // dim line under the title (world entities: resource status)
+		std::function<void()> onBack; // the arrow over the title, which goes back to what this was opened from; none: no arrow
 
 		// Generic entities: slots rendered top-to-bottom
 		std::vector<InfoSlot> slots;
