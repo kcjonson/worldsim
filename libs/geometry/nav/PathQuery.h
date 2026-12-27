@@ -175,8 +175,9 @@ namespace geometry::nav {
 		// Work charged so far, in expansions: an expansion is one, and the rest its share
 		// (kWorkPerExpansion). A step is charged at most its count and one expansion more, the goal
 		// it accepts. It does at most its count and what its last label takes, whose cost grows with
-		// the length of its corridor and the corridors it is compared with; what that did past the
-		// charge is charged to the steps after it, a step that owes its whole count doing nothing.
+		// the length of its corridor and the corridors it is compared with, and to accept a goal one
+		// more pull of the goal's corridor. What it did past the charge is charged to the steps after
+		// it, a step that owes its whole count doing nothing; what the last step owes is never charged.
 		std::int64_t work() const;
 
 		// Every triangle id the search has read, in the order first read.

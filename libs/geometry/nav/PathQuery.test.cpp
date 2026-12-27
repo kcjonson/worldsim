@@ -1610,6 +1610,8 @@ namespace {
 		EXPECT_EQ(a.result.cost, b.result.cost) << what;
 		EXPECT_EQ(a.result.nodesExpanded, b.result.nodesExpanded) << what;
 		EXPECT_EQ(a.result.peakOpenSet, b.result.peakOpenSet) << what;
+		EXPECT_EQ(a.result.portalsPulled, b.result.portalsPulled) << what;
+		EXPECT_EQ(a.result.stretchesCompared, b.result.stretchesCompared) << what;
 		EXPECT_EQ(a.goal, b.goal) << what;
 		EXPECT_EQ(a.expansions, b.expansions) << what;
 		EXPECT_EQ(a.touched, b.touched) << what;

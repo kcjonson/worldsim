@@ -32,8 +32,8 @@ namespace nav {
 
 	// One turn of a slice: a request given up to `granted` work, and what it spent. A
 	// search may close one label past what it is granted, only to accept the goal that ends
-	// it, so a turn spends at most granted + 1 (SearchState::work carries what a last
-	// expansion read past that into the request's next turns).
+	// it, so a turn spends at most granted + 1 (SearchState::work carries what the search did
+	// past that into the request's next turns).
 	struct RouteTurn {
 		RouteTicket	  ticket  = kNoRouteTicket;
 		std::uint32_t granted = 0;

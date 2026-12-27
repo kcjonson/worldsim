@@ -999,8 +999,8 @@ namespace geometry::nav::search {
 		// Work until `budget` units are spent (kWorkPerExpansion has what is charged) or `expansionCap`
 		// labels are closed, then Running. The budget is looked at before each pop, so a step goes past
 		// it by what its last label takes and no more: tried at its exact walk to a goal, expanded, or both.
-		// Past it a goal whose walk is known is still accepted, which costs nothing. At the cap a pop
-		// that expands nothing is still made. The same labels pop in the same order however the
+		// Past it a goal whose walk is known is still accepted, for one more pull of its corridor
+		// (`answer`). At the cap a pop that expands nothing is still made. The same labels pop in the same order however the
 		// work is sliced.
 		SearchProgress step(const View& mesh, StarMemo& stars, BeliefClearance& clearance, std::int64_t budget, std::int64_t expansionCap);
 
@@ -1453,7 +1453,7 @@ namespace geometry::nav {
 		search::BeliefClearance clearance;
 		search::CorridorWork	corridorWork;
 		// Work units charged to step's callers. A step is charged at most its grant and one
-		// expansion; what its last expansion did past that is charged to the steps after it.
+		// expansion; what it did past that is charged to the steps after it, if there are any.
 		std::int64_t billed = 0;
 		// What the search measures on.
 		std::optional<Surface> surface;
