@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. Steps 24 (WOR-1862), 25, and 26 (WOR-1904) are unverified, and steps 5 and 22 were changed for WOR-1862 and not run since.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. 2026-12-27 (RelWithDebInfo), steps 22 to 26.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -57,4 +57,4 @@ Two boxes short of one load, in a fresh launch, paused, with Bob alone at -20,-2
 
 Goods cut for a far box, in a fresh launch, paused: Ann at -28,-30 with Hauling off, a `def=StorageBox` at 40,-28, one `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0` at -30,-30, and `/api/dev/storage?at=40,-28&item=Stick&min=1`.
 
-26. Run until her stick lies by the bush, and pause. Bob at -28,-28 with Gathering off, a `def=StorageBox` at -30,-27, and `/api/dev/storage?at=-30,-27&item=Stick&min=1&priority=Critical`. Run: Bob walks the stick to the far box, past the critical one beside him. His task queue shows "cut for it".
+26. Run until her stick lies by the bush, and pause. Bob at -28,-29.5 with Gathering off, a `def=StorageBox` at -30,-27, and `/api/dev/storage?at=-30,-27&item=Stick&min=1&priority=Critical`. Run: Bob walks the stick to the far box, past the critical one beside him. His task queue shows "cut for it".
