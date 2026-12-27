@@ -4,6 +4,8 @@
 
 #include <globe/Place.h>
 
+#include <glm/vec2.hpp>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,6 +20,9 @@ namespace prototype {
 		bool isTight = false;
 	};
 
+	// Between a line and a ring, or nothing where the line touches it or is inside.
+	double metersBetween(const glm::dvec2& from, const glm::dvec2& to, const std::vector<glm::dvec2>& ring);
+
 	// A disc's way over a mesh by plain distances and none of the game's own widths.
 	Walk walkOver(
 		const geometry::globe::KindMesh& mesh, const std::vector<geometry::globe::Place>& waypoints, std::int64_t radiusMillimeters,
@@ -26,8 +31,9 @@ namespace prototype {
 
 	// The same over ground that is in two meshes, for a walker who may use both. `solids` are the outlines near the walk by
 	// something other than the variant (KnownSolids.h): nothing in its meshes tells of one that sticks out over the sparse one.
-	// Off detailed ground he keeps his whole radius from every one of them, or as much as he has at an end of his way if that is
-	// less. There is no corner to cut there. A wall counts only there: detailed ground knows itself where its doors are.
+	// Off detailed ground he keeps his whole radius from every one of them, or within his width of an end of his way as much as he
+	// has there, if that is less. There is no corner to cut there. A wall counts only there: detailed ground knows itself where its
+	// doors are.
 	Walk walkOverBoth(
 		const geometry::globe::KindMesh& sparse, const geometry::globe::KindMesh& detailed,
 		const std::vector<const geometry::globe::NavOutline*>& solids, const std::vector<geometry::globe::Place>& waypoints,

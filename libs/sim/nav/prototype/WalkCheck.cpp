@@ -78,6 +78,10 @@ namespace prototype {
 
 	} // namespace
 
+	double metersBetween(const glm::dvec2& from, const glm::dvec2& to, const std::vector<glm::dvec2>& ring) {
+		return distanceTo(from, to, ring);
+	}
+
 	Walk walkOver(
 		const KindMesh& mesh, const std::vector<Place>& waypoints, std::int64_t radiusMillimeters, bool keepsToDetailed
 	) {
@@ -157,11 +161,10 @@ namespace prototype {
 			}
 			struct Ring {
 				std::vector<glm::dvec2> corners;
-				double					allowed = 0.0; // how near he may come off detailed ground
+				std::array<double, 2>	byEnd{}; // how near each end of the whole way is
 			};
 			std::vector<Ring> rings;
-			const glm::dvec2  start = frame.toMeters(waypoints.front());
-			const glm::dvec2  goal = frame.toMeters(waypoints.back());
+			const std::array  ends{frame.toMeters(waypoints.front()), frame.toMeters(waypoints.back())};
 			for (const geometry::globe::NavOutline* solid : solids) {
 				if (!boxRound(detailed.globe(), solid->ring).meets(box)) {
 					continue;
@@ -173,8 +176,8 @@ namespace prototype {
 				if (solid->provenanceId <= 0) {
 					walk.nearestMeters = std::min(walk.nearestMeters, distanceTo(from, to, ring));
 				}
-				const double allowed = std::min({radius, distanceTo(start, start, ring), distanceTo(goal, goal, ring)});
-				rings.push_back({.corners = std::move(ring), .allowed = allowed});
+				const std::array byEnd{distanceTo(ends[0], ends[0], ring), distanceTo(ends[1], ends[1], ring)};
+				rings.push_back({.corners = std::move(ring), .byEnd = byEnd});
 			}
 			if (walk.nearestMeters < kRoundingMeters) {
 				walk.fault = fault(leg, "touches something solid", walk.nearestMeters);
@@ -183,11 +186,30 @@ namespace prototype {
 			constexpr double kStepMeters = 0.25;
 			const double	 length = glm::length(to);
 			const int		 steps = std::max(1, static_cast<int>(std::ceil(length / kStepMeters)));
-			glm::dvec2		 before = from;
-			bool			 wasOff = false;
+			std::vector<double> shares;
 			for (int step = 0; step <= steps; ++step) {
-				const glm::dvec2 spot = to * (static_cast<double>(step) / steps);
-				const double	 along = length * step / steps;
+				shares.push_back(static_cast<double>(step) / steps);
+			}
+			// And where it comes within his width of an end, or leaves it.
+			for (const glm::dvec2& end : ends) {
+				const double middle = glm::dot(end, to) / std::max(length * length, 1.0e-12);
+				const double aside = glm::length(end - to * middle);
+				if (length > 0.0 && aside < 2.0 * radius) {
+					const double half = std::sqrt(4.0 * radius * radius - aside * aside) / length;
+					for (const double share : {middle - half, middle + half}) {
+						if (share > 0.0 && share < 1.0) {
+							shares.push_back(share);
+						}
+					}
+				}
+			}
+			std::ranges::sort(shares);
+			glm::dvec2 before = from;
+			bool	   wasOff = false;
+			for (std::size_t step = 0; step < shares.size(); ++step) {
+				const glm::dvec2 spot = to * shares[step];
+				const double	 along = length * shares[step];
+				const glm::dvec2 between = (before + spot) * 0.5;
 				const auto		 isOn = [&](const KindMesh& mesh) {
 					  const auto holds = [&](const glm::dvec2& off) { return mesh.locate(frame.toPlace(spot + off * kRoundingMeters)) >= 0; };
 					  return holds({0.0, 0.0}) || holds({1.0, 0.0}) || holds({-1.0, 0.0}) || holds({0.0, 1.0}) || holds({0.0, -1.0});
@@ -204,7 +226,11 @@ namespace prototype {
 						walk.fault = fault(leg, "goes through something solid off detailed ground", along);
 						return walk;
 					}
-					if (isOff && (wasOff || step == 0) && nearest < ring.allowed - kRoundingMeters) {
+					double allowed = radius;
+					for (std::size_t end = 0; end < ends.size(); ++end) {
+						allowed = glm::length(between - ends[end]) < 2.0 * radius ? std::min(allowed, ring.byEnd[end]) : allowed;
+					}
+					if (isOff && (wasOff || step == 0) && nearest < allowed - kRoundingMeters) {
 						walk.fault = fault(leg, "comes too near something solid off detailed ground", nearest);
 						return walk;
 					}

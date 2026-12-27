@@ -11,12 +11,15 @@
 #include <nav/NavInputBuilder.h>
 #include <nav/RouteQueue.h>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -29,6 +32,7 @@ namespace prototype {
 	using geometry::globe::NavOutline;
 	using geometry::globe::PatchEdits;
 	using geometry::globe::PatchReport;
+	using geometry::globe::PlainVector3;
 	using geometry::globe::Place;
 	using geometry::globe::Planet;
 	using geometry::globe::SpaceBox;
@@ -65,6 +69,7 @@ namespace prototype {
 				edits.adds = outlines;
 				GroundChanges		   changes;
 				std::vector<SpaceBox>& changed = changes.on[layer];
+				seam.takeMoved();
 				KindMesh&			   mesh = layer == kDetailed ? detailed : sparse;
 				const PatchReport	   patched = mesh.applyPatch(edits);
 				const PatchReport	   widths = mesh.refreshWidths();
@@ -91,6 +96,7 @@ namespace prototype {
 					seam.note(each);
 				}
 				seam.refresh(meshes(), {});
+				moved = seam.takeMoved();
 				++version;
 				return changes;
 			}
@@ -120,6 +126,19 @@ namespace prototype {
 				return count;
 			}
 			std::size_t gateCount() const { return seam.gateCount(); }
+			// The gates that came or went as something was last put in.
+			const std::vector<PlainVector3>& gatesMoved() const { return moved; }
+
+			double nearestTo(const glm::dvec2& spot, const std::vector<Place>& way) const {
+				double least = std::numeric_limits<double>::infinity();
+				for (std::size_t at = 1; at < way.size(); ++at) {
+					const glm::dvec2 from = frame.toMeters(way[at - 1]);
+					const glm::dvec2 leg = frame.toMeters(way[at]) - from;
+					const double	 share = glm::clamp(glm::dot(spot - from, leg) / glm::dot(leg, leg), 0.0, 1.0);
+					least = std::min(least, glm::length(from + leg * share - spot));
+				}
+				return least;
+			}
 
 		  private:
 			NavOutline outline(const Corners& corners, bool isBlocked, std::int64_t provenance) const {
@@ -139,6 +158,7 @@ namespace prototype {
 			Seam				   seam{kMoverRadiusMillimeters};
 			std::deque<NavOutline> kept; // that the solids point at
 			OutlineId			   nextOutline = 1;
+			std::vector<PlainVector3> moved;
 			std::uint64_t		   version = 1;
 		};
 
@@ -195,7 +215,7 @@ namespace prototype {
 		// Old detailed ground runs round three sides of a hollow, and sparse ground comes into the hollow while a search that has its
 		// gates is under way. That is nowhere near what its legs read. The way across is less than half as long.
 		//
-		// Undo in JoinedSearch::widen: `readBox(kSparse, box)`.
+		// Undo in JoinedSearch::hasTaken: `isWithinReach(spot) ||`.
 		CheckResult chunkUnderSearch() {
 			const glm::dvec2 start(-20.0, 0.0);
 			const glm::dvec2 goal(10.0, 60.0);
@@ -212,7 +232,7 @@ namespace prototype {
 			const bool wasDone = search.isDone();
 
 			const GroundChanges changes = field.put(kSparse, {field.ground(box({20.0, 0.0}, {60.0, 60.0}))});
-			const bool			isHeard = search.hasRead(changes);
+			const bool			isHeard = search.hasRead(changes) || search.hasTaken(field.gatesMoved());
 			if (isHeard) {
 				search.restart();
 			}
@@ -232,7 +252,7 @@ namespace prototype {
 		// Trees stand all over a small piece of detailed ground and out past its edge on every side, 40 cm apart. It has no gate, and
 		// the way is round the lot over sparse ground, which knows of no tree.
 		//
-		// Undo in Seam::refresh: the loop over `solids` that puts in `turnsRound`.
+		// Undo in Seam::makeNext: the `put` with `turnsRound`.
 		CheckResult roundThicket() {
 			Field field;
 			field.put(kSparse, {field.ground(box({-60.0, -60.0}, {80.0, 60.0}))});
@@ -246,6 +266,25 @@ namespace prototype {
 			}
 			field.put(kDetailed, outlines);
 			return likeOnOne("a way goes round a shut thicket that sticks out past the edge", field, {10.0, -30.0}, {10.0, 30.0}, 0.0);
+		}
+
+		// The goal is 5 cm off a long wall that sticks out of detailed ground, and the way there goes round an end of it. That near he
+		// may be to the wall only by the goal.
+		//
+		// Undo for the goal by an end of the wall, in Solids.cpp's piecesOf: `.isBy = {true, true}`, and the way cuts the corner at the
+		// other end. For the one by its middle, in JoinedSearch::begin: `addStepOff(ground, kGoal)`, and there is no way.
+		CheckResult alongWall(const char* name, const glm::dvec2& start, const glm::dvec2& goal, const glm::dvec2& corner) {
+			constexpr double kNearest = kMoverRadiusMillimeters / 1000.0 - 0.01;
+			Field			 field;
+			field.put(kSparse, {field.ground(box({-60.0, -60.0}, {80.0, 60.0}))});
+			field.put(kDetailed, {field.ground(box({4.0, 0.15}, {16.0, 10.0})), field.tree(box({0.0, 0.0}, {20.0, 0.3}))});
+			CheckResult	 result = likeOnOne(name, field, start, goal, 0.6);
+			JoinedSearch search = field.searchFor(start, goal);
+			field.finish(search);
+			const double nearest = field.nearestTo(corner, search.waypoints());
+			result.isPassed = result.isPassed && !search.waypoints().empty() && nearest >= kNearest;
+			result.detail += ", " + std::to_string(nearest) + " m from the corner";
+			return result;
 		}
 
 		// Land between two waters, with the edge of detailed ground across it.
@@ -305,7 +344,13 @@ namespace prototype {
 	} // namespace
 
 	std::vector<CheckResult> checkHandover() {
-		std::vector<CheckResult> results{goalBehindLog(), chunkUnderSearch(), roundThicket()};
+		std::vector<CheckResult> results{
+			goalBehindLog(),
+			chunkUnderSearch(),
+			roundThicket(),
+			alongWall("a way to a goal close by one end of a wall keeps off the other end", {40.0, -0.2}, {1.0, -0.05}, {20.0, 0.0}),
+			alongWall("a goal close by the middle of a wall can be got to", {-20.0, -0.4}, {10.0, -0.05}, {0.0, 0.0})
+		};
 		addNecks(results);
 		return results;
 	}
