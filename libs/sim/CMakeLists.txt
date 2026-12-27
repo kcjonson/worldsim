@@ -119,6 +119,7 @@ add_library(sim
     construction/LockedRooms.cpp
     construction/MergeCheck.cpp
     construction/OpeningGeometry.cpp
+    construction/OutlineRules.cpp
     construction/RectangleSnap.cpp
     construction/RoomDetection.cpp
     construction/RoomHitTest.cpp
