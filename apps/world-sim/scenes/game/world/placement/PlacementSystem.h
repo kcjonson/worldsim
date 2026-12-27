@@ -270,6 +270,9 @@ class PlacementSystem {
 	/// or furniture def that isn't one (a rule 14 error) is never placed.
 	[[nodiscard]] static bool isPartsDef(const std::string& defName);
 
+	/// The ground a loose pile or a crate covers, about its point: what groundSurvey spaces a drop by.
+	[[nodiscard]] ecs::GroundBox groundCoveredBy(ecs::EntityID thing) const;
+
   private:
 	ecs::World*						   ecsWorld = nullptr;
 	world::WorldCamera*		   camera = nullptr;
@@ -356,8 +359,6 @@ class PlacementSystem {
 		std::vector<ecs::ResourceStack*> stacks;			///< the piles' stacks, in occupants' order
 		ecs::DroppedGround				 dropped;	///< `dropDef`'s at scale 1
 	};
-	/// The ground a loose pile or a crate covers, about its point: what groundSurvey spaces a drop by.
-	[[nodiscard]] ecs::GroundBox groundCoveredBy(ecs::EntityID thing) const;
 	[[nodiscard]] GroundSurvey groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const;
 
 	/// Whether the ground a thing covers, set down at a point `within`, is off every wall, planned or built, and every
