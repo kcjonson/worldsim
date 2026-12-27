@@ -80,6 +80,8 @@ class DoorSystem : public ISystem {
 	/// he lifted it.
 	[[nodiscard]] std::optional<construction::OpeningId> doorwayReachedBy(EntityID thing) const;
 
+	[[nodiscard]] bool isAnyDoorwayReached() const { return !reaching.empty(); }
+
 	/// The doors kept open by things in them, ascending.
 	[[nodiscard]] const std::vector<construction::OpeningId>& heldByThings() const { return doorsHeld; }
 
@@ -162,20 +164,13 @@ class DoorSystem : public ISystem {
 	struct InDoorway {
 		EntityID				thing = kInvalidEntity;
 		construction::OpeningId door = construction::kInvalidOpening;
-	};
-	/// Which piles lie by a doorway changes when one comes or goes, or a doorway does: none moves.
-	struct PilesBy {
-		std::uint64_t doors = 0;
-		std::uint64_t stacks = 0;
-		std::uint64_t locations = 0;
-
-		friend bool operator==(const PilesBy&, const PilesBy&) = default;
+		bool					isCarried = false;
 	};
 	ThingGround							 thingGround;
-	std::vector<EntityID>				 pilesNear;
-	PilesBy								 pilesReadAt;
-	std::vector<Lying>					 lying; // the piles by a doorway and every crate, as last looked at
-	std::vector<Lying>					 lyingNow; // lookAtThings' scratch
+	std::vector<Lying>					 piles; // every loose pile, as last looked at, in the order of their view
+	std::vector<Lying>					 crates;
+	std::vector<Lying>					 thingsNew; // lookAtThings' scratch
+	std::uint64_t						 doorsLookedAt = 0; // doorsRevision then
 	std::vector<InDoorway>				 reaching;
 	std::vector<construction::OpeningId> doorsHeld;
 	bool								 isHeldNew = false; // since the settings were last taken up
