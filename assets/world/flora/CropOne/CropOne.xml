@@ -50,9 +50,6 @@
           <clumpRadius>1.5,3.5</clumpRadius>
         </clumping>
       </biome>
-      <relationships>
-        <avoids group="trees" distance="2.0" penalty="0.3"/>
-      </relationships>
     </placement>
 
     <!-- With a unit of 0.03 kg this is near barley: 0.015 kg of seed and 0.09 kg of harvest a square

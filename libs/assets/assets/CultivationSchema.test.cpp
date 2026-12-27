@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -220,6 +221,42 @@ asset:addPath(p)
 		ASSERT_NE(crop, nullptr);
 		EXPECT_FALSE(crop->cultivation.has_value());
 		EXPECT_TRUE(isRefusedFor("must be procedural"));
+	}
+
+	TEST_F(CropLoading, RefusesACropWithAVariantThatFails) {
+		const AssetDefinition* crop = load(cropDef(), std::string("if ageClass == 'Ripe' and variantIndex == 1 then error('withered') end") + kSquares);
+		ASSERT_NE(crop, nullptr);
+		EXPECT_FALSE(crop->cultivation.has_value());
+		EXPECT_TRUE(isRefusedFor("withered"));
+	}
+
+	// Every other plant of the shipped library stands where it would without the crop.
+	TEST_F(CropLoading, TheShippedCropMovesNoOtherPlant) {
+		ASSERT_TRUE(globe::test_support::loadShippedPlants());
+		const geometry::globe::Planet	round(6'371'000'000);
+		globe::test_support::PlantWorld on(round, worldgen::Biome::TemperateDeciduousForest);
+		const world::globe::ChunkName	name = world::globe::testing::chunkSamples(on.allChunks)[2];
+		const auto						others = [&] {
+			 std::vector<std::pair<std::string, globe::PlacedPlant>> out;
+			 for (globe::PlacedPlant plant : on.place(name)) {
+				 const std::string defName = on.spawnOrder.at(plant.kind);
+				 plant.kind = 0; // its number shifts with the crop's place in the order
+				 if (defName != "CropOne") {
+					 out.emplace_back(defName, plant);
+				 }
+			 }
+			 return out;
+		};
+		const auto with = others();
+		ASSERT_EQ(std::erase(on.spawnOrder, "CropOne"), 1U);
+		on.placement.emplace(
+			globe::PlantPlacement::Args{
+				.registry = AssetRegistry::Get(), .spawnOrder = on.spawnOrder, .chunks = on.allChunks, .worldSeed = on.biomes.world().params.seed
+			}
+		);
+		const auto without = others();
+		EXPECT_GT(without.size(), 1'000U);
+		EXPECT_TRUE(with == without);
 	}
 
 	// The shipped stand-in crop, with its grain: it loads, and grows in its own biomes, Ripe and nothing else.

@@ -2725,13 +2725,16 @@ namespace assets {
 				refuse("a crop's stages are drawn by a generator, so it must be procedural", "");
 			} else {
 				float widest = 0.0F;
-				for (std::size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
+				bool  isDrawn = true;
+				for (std::size_t ageClass = 0; ageClass < def.ageClasses.size() && isDrawn; ++ageClass) {
 					float tallest = 0.0F;
 					for (std::uint32_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
 						const cedar::TessellatedMesh* mesh =
 							getTemplate(name, {.ageClass = static_cast<uint8_t>(ageClass), .variant = static_cast<uint16_t>(variant)});
-						if (mesh == nullptr) {
-							break; // the prewarm reported it
+						if (mesh == nullptr) { // the prewarm reported it; asking for another would run a failing script again
+							isDrawn = false;
+							refused = true;
+							break;
 						}
 						tallest = std::max(tallest, meshHeight(*mesh));
 						if (ageClass == crop.ripe) {
