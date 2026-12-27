@@ -419,8 +419,10 @@ namespace world_sim {
 		}));
 		registrations.push_back(server.stateProvider("cost", [this] {
 			const ecs::World& world = *m_ctx.world;
+			std::vector<ecs::SystemCost> costs = world.systemCosts();
+			costs.push_back(*m_ctx.collectCost);
 			return costJson(
-				world.systemCosts(), {.colonists = world.count<ecs::Colonist>(), .animals = world.count<ecs::WildAnimal>()}, world.timesMovers()
+				costs, {.colonists = world.count<ecs::Colonist>(), .animals = world.count<ecs::WildAnimal>()}, world.timesMovers()
 			);
 		}));
 		registrations.push_back(server.stateProvider("decisions", [this] {
@@ -566,6 +568,7 @@ namespace world_sim {
 		}
 		if (devFlag(param(cmd, "reset"))) {
 			m_ctx.world->resetSystemCosts();
+			*m_ctx.collectCost = {.name = m_ctx.collectCost->name};
 			m_ctx.world->getSystem<ecs::AIDecisionSystem>().resetDecisionCounts();
 		}
 		return {};
@@ -740,8 +743,13 @@ namespace world_sim {
 			return badRequest(refuse(message).message);
 		};
 		const std::string def = param(cmd, "def");
-		if (assets::AssetRegistry::Get().getDefinition(def) == nullptr) {
+		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(def);
+		if (definition == nullptr) {
 			return reject("spawn: unknown asset '" + def + "'");
+		}
+		// A figure is drawn only as a mover, which a spawned thing isn't.
+		if (definition->figure != nullptr) {
+			return reject("spawn: " + def + " is a person, which the colonist verb makes");
 		}
 		const bool	isAnimal = m_ctx.wildAnimals != nullptr && m_ctx.wildAnimals->isWild(def);
 		const float scatter = std::strtof(param(cmd, "scatter", isAnimal ? "1" : "0").c_str(), nullptr);
@@ -1662,7 +1670,7 @@ namespace world_sim {
 		// How far from at= the nearest thing is looked for.
 		constexpr float kMarkReachMeters = 2.0F;
 		auto*			marks = m_ctx.world->tryGetSystem<ecs::MarkSystem>();
-		if (marks == nullptr || m_ctx.entries == nullptr || m_ctx.placementIndex == nullptr) {
+		if (marks == nullptr || m_ctx.entries == nullptr || m_ctx.placementIndex == nullptr || m_ctx.movers == nullptr) {
 			return refuse("mark: no mark system");
 		}
 		const bool									 clearing = devFlag(param(cmd, "clear"));
@@ -1684,6 +1692,7 @@ namespace world_sim {
 			.placement = *m_ctx.placementIndex,
 			.spawned = marks->spawnedHarvestables(),
 			.world = *m_ctx.world,
+			.movers = *m_ctx.movers,
 			.entries = *m_ctx.entries,
 			.registry = assets::AssetRegistry::Get(),
 			.marks = registry,
@@ -1717,6 +1726,7 @@ namespace world_sim {
 			things = {*nearest};
 		}
 		const std::size_t count = world_sim::applyOrder(
+			*m_ctx.world,
 			registry,
 			{.change = clearing ? world_sim::OrderChange::Unmark : world_sim::OrderChange::Mark, .things = std::move(things)},
 			simulationSeconds(*m_ctx.world)

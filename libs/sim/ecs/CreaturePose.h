@@ -1,8 +1,8 @@
 #pragma once
 
 // How a creature is drawn for what it is doing: the motion clip its action names, and where an item it uses puts it
-// (a parts def's <usePose>; skeleton-figures.md, section 4.12). Read by the renderer each frame; the sim holds none
-// of it.
+// (a parts def's <usePose>; skeleton-figures.md, section 4.12). The renderer takes it after each update and keeps the
+// last few (worldview::DrawnMovers); the sim holds none of it.
 
 #include "EntityID.h"
 
@@ -25,7 +25,8 @@ namespace ecs {
 
 	/// How a creature is drawn for what it is doing this frame. Everything unset: stand (or walk) where it is.
 	struct CreaturePose {
-		/// The clip's name; empty for none. Views the action's values or the item's definition, which outlive the frame.
+		/// The clip's name; empty for none. Views the action's values, which live as long as the behavior library, or the
+		/// item's definition, which lives until the asset registry is cleared or loads again (AssetRegistry::generation).
 		std::string_view motion;
 		/// Drawn here and not at its Location: a lying clip's head, otherwise where it stands.
 		std::optional<world::WorldPoint> point;
@@ -38,7 +39,8 @@ namespace ecs {
 			world::WorldPoint position;
 			float			  turnRadians = 0.0F;
 			float			  topMeters = 0.0F;
-			/// The cloth of that part, drawn over it while it lies there; null for none. The item's definition holds it.
+			/// The cloth of that part, drawn over it while it lies there; null for none. The item's definition holds it,
+			/// as long as it does `motion`.
 			const assets::UseCover* cover = nullptr;
 		};
 		std::optional<RestsOn> restsOn;

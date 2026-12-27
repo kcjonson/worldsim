@@ -142,8 +142,8 @@ camera and render parts removed:
    ActionSystem, the last system that queues) drains entity removals, emitting an entity-removed notice
    for each, then pending spawns through `EntityFactory`. It runs inside the tick because
    NavigationSystem joins its patch job in its own `update` and launches the next in `endTick`: after
-   `world.update` returns, a drop's ground probe would wait for that job. The render system, if the
-   host registered one, runs at priority 900 after it.
+   `world.update` returns, a drop's ground probe would wait for that job. Drawing is no
+   part of the update: a host that draws collects its entities after it.
 
 The game keeps passing its real frame dt. sim-cli passes a constant `dt = 1 / hz`.
 
@@ -183,8 +183,8 @@ scenarios.
 
 GameScene keeps the camera, input, `GameUI` and toasts, `SelectionSystem`, the placement and drawing
 tools (`PlacementSystem`, `DrawingSystem`), overlays, renderers, the GPU hold, player control, and the
-dev server adapter. It registers `DynamicEntityRenderSystem` on `session.world()` after construction.
-Each frame it updates the camera, sets the session's focus, calls `step(dt)`, then drains
+dev server adapter. It keeps `DrawnMovers` and `DynamicEntityRenderSystem` too.
+Each frame it updates the camera, sets the session's focus, calls `step(dt)`, collects the entities to draw, then drains
 events into toasts, drains removal notices (dropping selection and control of a removed colonist,
 today in `GameScene::update`'s removal drain), releases baked render caches for changed chunks, and renders.
 

@@ -15,6 +15,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
+#include <world/rendering/DrawnFrame.test.h>
 #include <world/rendering/TurnedView.test.h>
 #include <ecs/ShippedConfig.test.h>
 
@@ -56,10 +57,12 @@ namespace world_sim {
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
 			[[nodiscard]] OrderWorld from(PlayerSight sight = {}) {
+				worldview::test::showNow(world, movers);
 				return {
 					.placement = executor,
 					.spawned = spawned(),
 					.world = world,
+					.movers = movers,
 					.entries = entries(),
 					.registry = assets::AssetRegistry::Get(),
 					.marks = marks,
@@ -89,6 +92,7 @@ namespace world_sim {
 			ecs::World						 world;
 			mutable ecs::SpawnedHarvestables spawnedHarvestables;
 			ecs::MarkRegistry				 marks;
+			worldview::DrawnMovers			movers;
 			HuntSightings					 sightings;
 			worldview::TemplateBoundsCache boxes;
 		};
@@ -209,7 +213,7 @@ namespace world_sim {
 		EXPECT_EQ(hunted->position, deerAt);
 		EXPECT_FALSE(buttonFor(selected, unseen).has_value()) << "never seen since its mark, it has no held badge to cancel by";
 
-		sightings.update(world, marks, {}, boxes, kGround);
+		sightings.update(world, movers, marks, {}, boxes, kGround);
 		const std::optional<MarkButton> cancel = buttonFor(selected, unseen);
 		ASSERT_TRUE(cancel.has_value());
 		EXPECT_EQ(cancel->label, "Cancel hunt");

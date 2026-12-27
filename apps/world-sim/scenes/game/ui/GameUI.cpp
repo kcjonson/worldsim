@@ -4,6 +4,7 @@
 #include "scenes/shared/SalalUi.h"
 
 #include <ecs/ColonyMembership.h>
+#include <world/rendering/DrawnMovers.h>
 #include <world/coordinates/Frame.h>
 #include <cedar/primitives/Primitives.h>
 #include <sitka/Context.h>
@@ -270,6 +271,7 @@ namespace world_sim {
 		const world::WorldCamera&			   camera,
 		const world::globe::GroundKeeper&	   ground,
 		ecs::World&							   ecsWorld,
+		const worldview::DrawnMovers&		   movers,
 		const assets::AssetRegistry&		   assetRegistry,
 		const assets::RecipeRegistry&		   recipeRegistry,
 		const Selection&					   selection,
@@ -306,7 +308,9 @@ namespace world_sim {
 			std::vector<cedar::Vec2> dots;
 			dots.reserve(colonistListModel.colonists().size());
 			for (const adapters::ColonistData& colonist : colonistListModel.colonists()) {
-				dots.push_back(onMap(colonist.point));
+				if (const std::optional<worldview::DrawnMover> shown = movers.shown(colonist.id)) {
+					dots.push_back(onMap(shown->place));
+				}
 			}
 			minimapPanel.get()->updateData(viewCorners, dots);
 		}
@@ -327,7 +331,7 @@ namespace world_sim {
 				toggleTaskList();
 			}
 		}
-		infoPanel.get()->update(ecsWorld, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection);
+		infoPanel.get()->update(ecsWorld, movers, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection);
 		configStrip.get()->keepCardsRightOf(infoPanel.get()->isVisible() ? kEdge + EntityInfoView::kWidth : 0.0F);
 		if (taskListExpanded && selectedColonistId != 0) {
 			taskListPanel.get()->update(ecsWorld, selectedColonistId);
