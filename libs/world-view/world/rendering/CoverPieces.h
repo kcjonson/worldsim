@@ -174,18 +174,8 @@ namespace worldview {
 	// The built walls of a graph as the wall view draws them standing whole (WallView.h's wallPrism), in millimetres of the
 	// graph's frame, taken apart by what each part is of.
 	struct StandingRun {
-		// A wall's band, a junction, or the ground a seam closure makes wall.
-		struct Piece {
-			geometry::Ring						 ring;
-			std::vector<construction::SegmentId> walls{}; // it is seen with any of them
-			glm::dvec2							 axis{1.0, 0.0};
-			bool								 isBand = false;
-			std::vector<WallOpening>			 openings{};
-			std::vector<StandingPolygon>		 top{};
-		};
 		// One piece's stretch of a face, with its foot, the piece on the left of it.
 		struct Face {
-			std::size_t					 piece = 0;
 			glm::dvec2					 from{0.0};
 			glm::dvec2					 to{0.0};
 			glm::dvec2					 outward{0.0};
@@ -193,6 +183,18 @@ namespace worldview {
 			double						 on = 0.0;	 // and past it
 			double						 insetMm = 0.0; // how far in from its foot it leans
 			std::vector<StandingPolygon> polygons;
+		};
+		// A wall's band or a junction, with what is drawn of the seam closures beside it.
+		struct Piece {
+			geometry::Ring						 ring;
+			glm::dvec2							 low{0.0}; // the box round all that is of it, on the ground
+			glm::dvec2							 high{0.0};
+			std::vector<construction::SegmentId> walls{}; // it is seen with any of them
+			glm::dvec2							 axis{1.0, 0.0};
+			bool								 isBand = false;
+			std::vector<WallOpening>			 openings{};
+			std::vector<Face>					 faces{};
+			std::vector<StandingPolygon>		 top{};
 		};
 		// Two pieces that meet, and where.
 		struct Joint {
@@ -202,9 +204,9 @@ namespace worldview {
 		};
 		[[nodiscard]] bool holdsAny(std::span<const construction::SegmentId> ascending) const;
 
-		std::vector<Piece> pieces;
-		std::vector<Face>  faces;
-		std::vector<Joint> joints;
+		std::vector<Piece>			pieces;
+		std::vector<geometry::Ring> closures; // the ground seam closures make wall
+		std::vector<Joint>			joints;
 	};
 
 	// Empty where no wall is built, and where the wall view draws bare lines for want of a prism. `openings` are those that
@@ -213,12 +215,18 @@ namespace worldview {
 
 	// A run some walls of which are seen, and where its millimetres are among the others'.
 	struct SeenRun {
+		enum class Cover : std::uint8_t { None, Dark, Seen };
+
 		const StandingRun*						 run = nullptr;
 		std::span<const construction::SegmentId> walls; // the seen ones, ascending; others may be among them
 		world::ViewTurn							 turn;
 		glm::dvec2								 offsetMm{0.0};
+		std::vector<Cover>						 covers{}; // a piece
 
 		[[nodiscard]] glm::dvec2 place(glm::dvec2 point) const { return turn.toView(point) + offsetMm; }
+		// Covers the seen pieces, and dark those that standing up by `lift` are drawn over a seen one or over any of the
+		// `lit` ground. What is covered stays so. Whether any more is.
+		bool cover(glm::dvec2 lift, std::span<const std::vector<glm::dvec2>> lit);
 	};
 
 	// Where how dark a stretch of one side of a wall is drawn is read.
@@ -232,7 +240,7 @@ namespace worldview {
 		[[nodiscard]] double hiddenFrom(glm::dvec2 eye) const;
 	};
 
-	// The walls the colonists see and those joined to them, as drawn (7.5). A side is as dark as the ground beside it
+	// The walls the colonists see and those covered with them, as drawn (7.5). A side is as dark as the ground beside it
 	// to whoever sees it best, and dark to a colonist behind it whatever ground he sees past it; the top is as dark as the
 	// lighter of its sides, and where seen walls meet a lit top fades into a dark one. A door or window has the lighter of the
 	// two sides, since sight passes through it. What no colonist sees is dark.
@@ -277,15 +285,15 @@ namespace worldview {
 		// A piece, measured along its axis.
 		struct Wall {
 			std::vector<construction::SegmentId> ids;
-			std::vector<Side>					 sides;
 			glm::dvec2							 axis{1.0, 0.0};
 			glm::dvec2							 low{0.0}; // along the axis and across it
 			glm::dvec2							 high{0.0};
 			bool								 isBand = false;
+			bool								 isSeen = false;
 			std::vector<Station>				 stations;
 			std::vector<OpeningAlong>			 openings;
 			std::vector<ShortSide>				 shortSides;
-			std::vector<std::size_t>			 nearby; // those whose footprints the ground read beside this one can lie in
+			std::vector<std::size_t>			 nearby; // the footprints the ground read beside it can lie in
 			std::size_t							 firstReading = 0;
 			std::size_t							 lastReading = 0;
 
@@ -305,6 +313,7 @@ namespace worldview {
 			glm::dvec2				   stands{0.0};
 			glm::dvec2				   outward{0.0};
 			double					   insetMm = 0.0;
+			bool					   isInGap = false; // it takes the light of the top
 			std::array<std::size_t, 2> before{};
 			std::array<std::size_t, 2> after{};
 			std::size_t				   first = 0; // into the corners
@@ -312,6 +321,7 @@ namespace worldview {
 		};
 		struct Tops;
 
+		void findNearby(std::span<const SeenRun> seen);
 		void measure(Wall& wall, const SeenRun& run, std::span<const WallOpening> openings);
 		// A reading beside a side at `onSide`, or as little along it, by `least` to `most`, as clears the walls near: at an
 		// inner corner the ground straight off the end of one wall lies in the other. Closer in where no place is clear.
@@ -323,6 +333,7 @@ namespace worldview {
 		void		addTop(std::size_t index, const SeenRun& run, std::span<const StandingPolygon> polygons);
 
 		std::vector<Wall>				walls;
+		std::vector<std::vector<Side>>	footprints; // of what is near a seen wall
 		std::vector<StandingRun::Joint> joints;
 		std::vector<WallReading>		allReadings;
 		std::vector<Corner>				corners;

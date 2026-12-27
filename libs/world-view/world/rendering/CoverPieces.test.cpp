@@ -1375,7 +1375,7 @@ namespace {
 	};
 
 	// Of a plan, the first `seenWalls` of it seen, or all.
-	worldview::StandingWalls standingWalls(const std::vector<PlanWall>& plan, std::size_t seenWalls = 100) {
+	worldview::StandingWalls standingWalls(const std::vector<PlanWall>& plan, std::size_t seenWalls = 100, const std::vector<Viewer>& viewers = {}) {
 		construction::WallGraphShape					  shape;
 		std::vector<std::vector<worldview::WallOpening>> openings;
 		for (const PlanWall& wall : plan) {
@@ -1387,13 +1387,20 @@ namespace {
 		}
 		shape.bands = geometry::resolveWallBands(shape.geometrySegments, geometry::kDefaultMiterLimit);
 		const worldview::StandingRun run = worldview::standingRun(shape, openings);
-		const worldview::SeenRun	 seen{.run = &run, .walls = std::span(shape.segments).first(std::min(seenWalls, plan.size()))};
+		worldview::SeenRun			 seen{.run = &run, .walls = std::span(shape.segments).first(std::min(seenWalls, plan.size()))};
+		std::vector<std::vector<glm::dvec2>> lit;
+		for (const Viewer& viewer : viewers) {
+			std::ranges::transform(viewer.bright, std::back_inserter(lit.emplace_back()), [](const Vec2i64& point) {
+				return glm::dvec2(static_cast<double>(point.x), static_cast<double>(point.y));
+			});
+		}
+		seen.cover(kWallLift, lit);
 		return worldview::StandingWalls(std::span(&seen, 1));
 	}
 
 	// By viewers who see the first `seenWalls` walls, or all.
 	std::vector<ValueTriangle> drawnWalls(const std::vector<PlanWall>& plan, const std::vector<Viewer>& viewers, std::size_t seenWalls = 100) {
-		const worldview::StandingWalls		walls = standingWalls(plan, seenWalls);
+		const worldview::StandingWalls		walls = standingWalls(plan, seenWalls, viewers);
 		std::vector<construction::SegmentId> seen(std::min(seenWalls, plan.size()));
 		std::iota(seen.begin(), seen.end(), construction::SegmentId{1});
 		std::vector<double>			   darkness(walls.readings().size(), 1.0);
@@ -1594,6 +1601,26 @@ TEST(CoverPieces, OnlyTheOpeningsOfAFaceSeenFromBehindAreLit) {
 	EXPECT_EQ(onFace(2850.0, 0.78), 0.0) << "and at its head";
 	EXPECT_EQ(onFace(2850.0, 0.82), 1.0) << "the wall over it";
 	EXPECT_EQ(onFace(3310.0, 0.3), 1.0) << "past its jamb";
+}
+
+// A street of joined walls with a room at its near end, one wall of it seen: what is covered is what is drawn by that wall and over
+// the lit ground, however long the street.
+TEST(CoverPieces, UnseenWallsAreCoveredOnlyWhereLightCouldShowThroughThem) {
+	const Viewer inside{.eye = {2000.0, -1500.0}, .bright = {{100, -2900}, {3900, -2900}, {3900, 0}, {100, 0}}};
+	const auto	 coveredOf = [&](std::int64_t houses) {
+		  std::vector<PlanWall> street = {{.from = {0, 100}, .to = {4000, 100}}, {.from = {0, 100}, .to = {0, -3000}}, {.from = {4000, 100}, .to = {4000, -3000}}};
+		  for (std::int64_t house = 1; house <= houses; ++house) {
+			  street.push_back({.from = {house * 4000, 100}, .to = {(house + 1) * 4000, 100}});
+			  street.push_back({.from = {(house + 1) * 4000, 100}, .to = {(house + 1) * 4000, -3000}});
+		  }
+		  return standingWalls(street, 1, {inside}).size();
+	};
+	EXPECT_EQ(coveredOf(2), coveredOf(12));
+
+	// A wall across the floor's south end stands up over it, joined to no wall near the seen one.
+	const std::vector<PlanWall> walls = {{.from = {0, -3000}, .to = {4000, -3000}}, {.from = {4000, -3000}, .to = {4000, 100}}, {.from = {4000, 100}, .to = {0, 100}}};
+	const std::vector<ValueTriangle> pieces = drawnWalls(walls, {inside}, 1);
+	EXPECT_DOUBLE_EQ(paintedAt(pieces, {2000.0, -400.0}).value_or(0.0), 1.0);
 }
 
 // A wall in front, given first: its dark face is painted over the foot of the lit one behind it.

@@ -238,13 +238,14 @@ namespace worldview {
 			std::vector<construction::SegmentId>	walls;	   // ascending
 			std::uint64_t							version = 0; // of the construction world
 			std::vector<StandingStructure>			structures; // of `version` and `look`, each made once a wall of it is seen
+			std::vector<SeenRun>					runs;	   // of the structures, with their covers so far
 			std::vector<ecs::EntityID>				colonists; // by whose sight `darkness` is
 			std::vector<double>						darkness;  // at each reading, as last drawn
 			world::WorldPoint						place;	   // on the first of them
 			world::Frame							frame;	   // at it
 			StandingWalls							standing;
 			WallLook								look = WallLook::ShortWalls;
-			glm::dvec2								lift{0.0};
+			glm::dvec2								lift{0.0}; // as last drawn
 			std::vector<cedar::InstancedMeshHandle> meshes;
 		};
 		struct DueBody {

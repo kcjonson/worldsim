@@ -1019,11 +1019,13 @@ namespace {
 		}
 
 		// A built wall through the points, in millimetres from the landing; its segments.
-		std::vector<construction::SegmentId> buildWall(std::span<const Vec2i64> points, const std::string& thickness = "Standard") {
+		std::vector<construction::SegmentId> buildWall(
+			std::span<const Vec2i64> points, const std::string& thickness = "Standard", construction::FoundationId foundation = construction::kInvalidFoundation
+		) {
 			std::vector<construction::SegmentId> segments;
 			for (std::size_t side = 0; side + 1 < points.size(); ++side) {
 				const auto built = walls.commitSegment(
-					world::Frame::at(kLanding), points[side], points[side + 1], "Wood", thickness, construction::kInvalidFoundation, walls.version()
+					world::Frame::at(kLanding), points[side], points[side + 1], "Wood", thickness, foundation, walls.version()
 				);
 				EXPECT_TRUE(built.ok());
 				for (const construction::SegmentId segment : built.createdSegments) {
@@ -1154,11 +1156,20 @@ TEST_F(VisibilityCoverPixelsTest, AWallsFaceIsLitOrDarkAsOne) {
 	world.destroyEntity(outside);
 	draw();
 	EXPECT_EQ(lightAt({1.0F, -0.45F}), dim) << "with nobody left to see it";
+
+	addColonist({0.0F, 3.0F});
+	world.update(0.016F);
+	for (const construction::SegmentId wall : built) {
+		ASSERT_TRUE(walls.removeSegment(wall));
+	}
+	drawn(kScale);
+	EXPECT_EQ(cover->tintShape().walls, 0U) << "every wall he last saw gone before the first frame that draws them";
 	assets::ConstructionRegistry::Get().clear();
 }
 
-// Rooms turned to the screen, with sharp corners, and with a wall ending on another, and thick walls meeting thin ones, seen from
-// inside and all round, full height and short: no pixel of their walls is dark, at a corner, along a foot, or where two pieces meet.
+// Rooms turned to the screen, with sharp corners, with a wall ending on another, and with a few millimetres between their walls,
+// and thick walls meeting thin ones, seen from inside and all round, full height and short: no pixel of their walls is dark, at a
+// corner, along a foot, or where two pieces meet.
 TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 	startWalls();
 	struct Plan {
@@ -1166,6 +1177,7 @@ TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 		std::vector<std::vector<Vec2i64>> walls;
 		std::vector<glm::vec2>			  inside;
 		std::vector<std::string>		  thicknesses = {}; // Standard where it names none
+		std::vector<std::vector<Vec2i64>> foundations = {}; // the one each wall is on, where they are on any
 	};
 	const auto turnedRoom = [](double degrees) {
 		const double		 angle = degrees * std::numbers::pi / 180.0;
@@ -1235,14 +1247,52 @@ TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 			 .thicknesses = {"Light", "Standard", "Heavy", "Heavy"}}
 		);
 	}
+	// Two rooms on foundations that touch, the one set along from the other: the seam between their walls is closed.
+	struct Seam {
+		double		along;
+		double		degrees;
+		const char* thickness;
+		double		halfMm;
+	};
+	for (const Seam& seam : {Seam{0.0, 45.0, "Standard", 100.0}, {1300.0, 33.0, "Heavy", 150.0}}) {
+		Plan plan{.name = "two rooms and a seam", .walls = {}, .inside = {}};
+		for (const glm::dvec2 low : {glm::dvec2{-1500.0, -3000.0}, glm::dvec2{-1500.0 + seam.along, 0.0}}) {
+			const auto room = [&](double inset) {
+				const glm::dvec2 from = low + inset;
+				const glm::dvec2 to = low + 3000.0 - inset;
+				std::vector<Vec2i64> corners;
+				for (const glm::dvec2 corner : {from, glm::dvec2{to.x, from.y}, to, glm::dvec2{from.x, to.y}, from}) {
+					corners.emplace_back(std::llround(corner.x), std::llround(corner.y));
+				}
+				return turnedWall(std::move(corners), seam.degrees);
+			};
+			plan.walls.push_back(room(seam.halfMm + 2.0));
+			plan.foundations.push_back(room(0.0));
+			plan.foundations.back().pop_back();
+			plan.thicknesses.emplace_back(seam.thickness);
+			const Vec2i64 middle = turnedWall({{std::llround(low.x) + 1500, std::llround(low.y) + 1500}}, seam.degrees).front();
+			plan.inside.push_back(glm::vec2(static_cast<float>(middle.x), static_cast<float>(middle.y)) * 0.001F);
+		}
+		plans.push_back(std::move(plan));
+	}
 	for (const glm::vec2 round : {glm::vec2{6.0F, 6.0F}, {-6.0F, 6.0F}, {6.0F, -6.0F}, {-6.0F, -6.0F}, {0.0F, 7.0F}, {0.0F, -7.0F}, {7.0F, 0.0F}, {-7.0F, 0.0F}}) {
 		addColonist(round);
 	}
 	constexpr float kScale = 80.0F;
 	for (const Plan& plan : plans) {
 		std::vector<ecs::EntityID> insiders;
+		std::vector<construction::FoundationId> foundations;
+		for (const std::vector<Vec2i64>& outline : plan.foundations) {
+			const auto foundation = walls.commitFoundation(world::Frame::at(kLanding), geometry::Ring(outline.begin(), outline.end()), "Wood");
+			ASSERT_TRUE(foundation.ok());
+			walls.setState(foundation.id, construction::FoundationState::Built);
+			foundations.push_back(foundation.id);
+		}
 		for (std::size_t wall = 0; wall < plan.walls.size(); ++wall) {
-			buildWall(plan.walls[wall], wall < plan.thicknesses.size() ? plan.thicknesses[wall] : "Standard");
+			buildWall(
+				plan.walls[wall], wall < plan.thicknesses.size() ? plan.thicknesses[wall] : "Standard",
+				foundations.empty() ? construction::kInvalidFoundation : foundations[wall]
+			);
 		}
 		for (const glm::vec2 at : plan.inside) {
 			insiders.push_back(addColonist(at));
@@ -1269,6 +1319,9 @@ TEST_F(VisibilityCoverPixelsTest, NothingOfAWallSeenFromEverySideIsDark) {
 		}
 		while (!walls.segments().empty()) {
 			ASSERT_TRUE(walls.removeSegment(walls.segments().back().id));
+		}
+		for (const construction::FoundationId foundation : foundations) {
+			walls.removeFoundation(foundation);
 		}
 	}
 	assets::ConstructionRegistry::Get().clear();

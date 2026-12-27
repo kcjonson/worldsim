@@ -588,6 +588,7 @@ namespace worldview {
 		}
 		const assets::ViewConfig& viewConfig = assets::GameViewConfig::Get().config();
 		const double heightMm = static_cast<double>(assets::ConstructionRegistry::Get().constraints().wallHeightMeters) * kMillimeters;
+		const double liftMm = static_cast<double>(wallLiftFor(wallLook, viewConfig)) * heightMm;
 		const bool	 otherShapes = seenWalls.version != construction->version() || seenWalls.look != wallLook;
 		const bool	 otherWalls = otherShapes || wallScratch != seenWalls.walls;
 		if (otherWalls) {
@@ -613,18 +614,18 @@ namespace worldview {
 					standing.runs.push_back(standingRun(shape, openingsSeenThrough(*construction, shape, wallLook, heightMm)));
 				}
 			}
-			std::vector<SeenRun> seen;
+			seenWalls.runs.clear();
 			for (const std::size_t index : holding) {
 				const StandingStructure& structure = seenWalls.structures[index];
 				for (const StandingRun& run : structure.runs) {
 					if (!run.holdsAny(seenWalls.walls)) {
 						continue;
 					}
-					if (seen.empty()) {
+					if (seenWalls.runs.empty()) {
 						seenWalls.place = structure.frame.point(run.pieces.front().ring.front());
 						seenWalls.frame = world::Frame::at(seenWalls.place);
 					}
-					seen.push_back(
+					seenWalls.runs.push_back(
 						{.run = &run,
 						 .walls = seenWalls.walls,
 						 .turn = world::ViewTurn(structure.frame.turnTo(seenWalls.frame)),
@@ -632,11 +633,45 @@ namespace worldview {
 					);
 				}
 			}
-			seenWalls.standing = StandingWalls(seen);
-			++seenWallsMade;
+		}
+		// The sight is up to a few frames older than the walls, which may all be gone.
+		if (seenWalls.runs.empty()) {
+			retire(seenWalls.meshes);
+			seenWalls.standing = {};
+			return;
+		}
+		// The first wall's own building's, so that it lies on that building as drawn.
+		const glm::dvec2 lift = footingWith(ground, seenWalls.place, seenWalls.frame).axes.toGround(glm::dvec2{0.0, -liftMm});
+		// Turned less than a millimetre at the top, it is the same lift.
+		const bool otherLift = glm::distance(seenWalls.lift, lift) > 1.0;
+		const bool otherColonists = !std::ranges::equal(seenWalls.colonists, inView, {}, {}, &InView::entity);
+		const bool otherLight =
+			otherColonists || std::ranges::any_of(inView, [](const InView& colonist) { return colonist.featherChanged || colonist.moved; });
+		bool isRemade = false;
+		if (otherWalls || otherLift || otherLight) {
+			std::vector<std::vector<glm::dvec2>> lit;
+			for (std::size_t index = 0; index < inView.size(); ++index) {
+				const world::Frame&	  his = frameColonists[index].frame;
+				const world::ViewTurn turn(his.turnTo(seenWalls.frame));
+				const glm::dvec2	  offset = seenWalls.frame.metersExact(his.origin()) * kMillimeters;
+				const auto			  add = [&](const geometry::Ring& ring) {
+					   std::ranges::transform(ring, std::back_inserter(lit.emplace_back()), [&](const geometry::Vec2i64& point) {
+						   return turn.toView(toDouble(point)) + offset;
+					   });
+				};
+				add(inView[index].state->bright);
+				std::ranges::for_each(inView[index].state->bodies, add);
+			}
+			for (SeenRun& run : seenWalls.runs) {
+				isRemade = run.cover(lift, lit) || isRemade;
+			}
+			if (isRemade) {
+				seenWalls.standing = StandingWalls(seenWalls.runs);
+				++seenWallsMade;
+			}
 		}
 
-		bool changedDarkness = otherWalls || !std::ranges::equal(seenWalls.colonists, inView, {}, {}, &InView::entity);
+		bool changedDarkness = isRemade || otherColonists;
 		for (std::size_t index = 0; index < inView.size(); ++index) {
 			const InView&  colonist = inView[index];
 			ColonistState& state = *colonist.state;
@@ -675,11 +710,7 @@ namespace worldview {
 			}
 		}
 
-		// The first wall's own building's, so that it lies on that building as drawn.
-		const double	 liftMm = static_cast<double>(wallLiftFor(wallLook, viewConfig)) * heightMm;
-		const glm::dvec2 lift = footingWith(ground, seenWalls.place, seenWalls.frame).axes.toGround(glm::dvec2{0.0, -liftMm});
-		// Turned less than a millimetre at the top, it is the same lift.
-		if (!changedDarkness && glm::distance(seenWalls.lift, lift) <= 1.0) {
+		if (!changedDarkness && !otherLift) {
 			return;
 		}
 		seenWalls.colonists.clear();
@@ -690,7 +721,7 @@ namespace worldview {
 				darknessScratch[reading] = std::min(darknessScratch[reading], colonist.state->wallDarkness[reading]);
 			}
 		}
-		if (!otherWalls && darknessScratch == seenWalls.darkness && glm::distance(seenWalls.lift, lift) <= 1.0) {
+		if (!isRemade && !otherLift && darknessScratch == seenWalls.darkness) {
 			return;
 		}
 		seenWalls.lift = lift;
