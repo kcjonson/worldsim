@@ -143,6 +143,10 @@ namespace prototype {
 		FromStart,
 		FromGoal,
 	};
+	struct FoundWay {
+		double								lengthMeters = 0.0;
+		std::vector<geometry::globe::Place> waypoints; // from whichever end it was searched from
+	};
 
 	class MeshVariant {
 	  public:
@@ -189,9 +193,9 @@ namespace prototype {
 		// name a later one only where the mesh is changed before a patch is due.
 		virtual std::uint64_t version() const = 0;
 
-		// For the checks, at any time, with VariantArgs::keeps. The length of the way by a search of its own on a version, or
-		// nothing where it finds none.
-		virtual std::optional<double> searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const = 0;
+		// For the checks, at any time, with VariantArgs::keeps. The way by a search of its own on a version, or nothing where it finds
+		// none. The route may be one nobody asked for.
+		virtual std::optional<FoundWay> searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const = 0;
 		// An answer's walk on a version, its own or another.
 		virtual Walk walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const = 0;
 	};

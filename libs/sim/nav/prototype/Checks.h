@@ -25,8 +25,9 @@ namespace prototype {
 	// 2. When all have gone, it is what the game's own mesh of the detailed ground alone is, put together here from the
 	//    recorded country, and colonists' ways are as long as on that one.
 	// 3. Every colonist's answer is what it is with no sparse ground, and every animal's what it is with one kind of ground. Where
-	//    they differ, the better of a search from the start and one from the goal counts for each mesh, and what the game's own
-	//    search is known to get wrong is let through up to a limit, never a way against none.
+	//    they differ, the better of a search from the start and one from the goal counts for each mesh. The game's own search is
+	//    known to miss the shortest way now and then, and that is let through up to a limit and in few, where the mesh with the longer
+	//    way is shown to have a shorter one than it gave. A way against none never is.
 	// 4. No way touches what is solid, by plain distances. How many come nearer than the walker's radius is only told: the
 	//    game's own do (WalkCheck.h), and two meshes of the same ground can then differ by a few centimetres.
 	std::vector<CheckResult> checkSettled(const VariantEntry& entry, const CountryMap& map, const Play& play);

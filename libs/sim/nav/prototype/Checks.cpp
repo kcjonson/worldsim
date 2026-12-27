@@ -46,9 +46,14 @@ namespace prototype {
 		constexpr double kSameMeters = 0.01; // corners are rounded to millimetres
 		// Some 2 cm is seen. Trees left out of one of two meshes have shown as little as 9.
 		constexpr double kMostByTightBends = 0.05;
-		// The most by which the better of two directions may differ where a mesh's two disagree. 5.2 cm is the most seen, in some
-		// 1,800 animals' ways at full size, and trees left out have shown as 9.
-		constexpr double kMostBySearchBug = 0.08;
+		// The same where no walk is seen to cut one, but the longer way's mesh is shown to have the shorter way: 2.6 cm is seen.
+		constexpr double kMostByBends = 0.03;
+		// The most that the game's own search may miss, where its mesh is shown to have a shorter way than it gave: 76 cm is seen,
+		// on the shore. And the most of all ways that it may do so in, or two in a small case: 5 in 1,819 is seen.
+		constexpr double kMostBySearchBug = 1.0;
+		constexpr double kMostShareBySearchBug = 0.01;
+		// How much longer such a way may be there, walked bend by bend. Each bend adds a little: 16.4 cm is seen, over some 40.
+		constexpr double kMostByLegs = 0.2;
 		// Round the ends of Walls.h, sharp bends on an open plain: 5.7 cm is seen, and a wrong wall is metres.
 		constexpr double kMostByTightWalls = 0.1;
 		// How far apart every two states of Walls.h have to be.
@@ -252,17 +257,41 @@ namespace prototype {
 		}
 
 		// One mesh's best way for a request, of a search from the start and one from the goal. The game's search can give a longer
-		// way than there is, and then often only in one of the two directions; a mesh whose two disagree shows that fault, whatever
-		// the other mesh says. An answer is no third: it is one of the two over again, and mostly the one from the goal.
+		// way than there is, and then often only in one of the two directions. An answer is no third: it is one of the two over
+		// again, and mostly the one from the goal.
 		struct BothWays {
-			std::optional<double> there;
-			std::optional<double> back;
+			std::optional<FoundWay> there;
+			std::optional<FoundWay> back;
 
-			std::optional<double> best() const { return there && back ? std::min(*there, *back) : there ? there : back; }
-			bool				  agrees() const {
-				 return there.has_value() == back.has_value() && (!there || std::abs(*there - *back) <= kSameMeters);
+			const std::optional<FoundWay>& best() const {
+				return there && (!back || there->lengthMeters <= back->lengthMeters) ? there : back;
+			}
+			bool agrees() const {
+				return there.has_value() == back.has_value() && (!there || std::abs(there->lengthMeters - back->lengthMeters) <= kSameMeters);
 			}
 		};
+		using SearchOn = std::function<std::optional<FoundWay>(const RouteRequest&, SearchWay)>; // one mesh
+		std::optional<double> metersOf(const std::optional<FoundWay>& way) {
+			return way ? std::optional(way->lengthMeters) : std::nullopt;
+		}
+
+		// The length on one mesh of a way that was found on another, each leg searched for alone, or nothing where one is closed.
+		// A short straight leg hardly has rivals for the search to choose wrongly between, and it goes by the mesh's own widths. So
+		// where this is less than what the mesh answered, the search is at fault and not the ground.
+		std::optional<double> walkedOn(const SearchOn& mesh, const RouteRequest& route, const FoundWay& way) {
+			double meters = 0.0;
+			for (std::size_t at = 1; at < way.waypoints.size(); ++at) {
+				RouteRequest leg = route;
+				leg.start = way.waypoints[at - 1];
+				leg.goals = {way.waypoints[at]};
+				const auto found = mesh(leg, SearchWay::FromStart);
+				if (!found) {
+					return std::nullopt;
+				}
+				meters += found->lengthMeters;
+			}
+			return meters;
+		}
 		bool isSame(const std::optional<double>& one, const std::optional<double>& other) {
 			return one.has_value() == other.has_value() && (!one || std::abs(*one - *other) <= kSameMeters);
 		}
@@ -281,32 +310,55 @@ namespace prototype {
 				  what(what) {}
 
 			// `isTight` where one of the two walks cuts a corner (WalkCheck.h): then their lengths can differ by a little.
-			void add(const RouteRequest& route, const BothWays& has, const BothWays& wanted, bool isTight, double mostByTight = kMostByTightBends) {
-				++asked;
-				routed += wanted.best() ? 1 : 0;
-				const bool isFault = !has.agrees() || !wanted.agrees();
-				const bool isEqual = isSame(has.best(), wanted.best());
-				if (isFault) {
+			void add(const RouteRequest& route, const SearchOn& tested, const SearchOn& other, bool isTight, double mostByTight = kMostByTightBends) {
+				const auto bothOn = [&](const SearchOn& mesh) {
+					return BothWays{.there = mesh(route, SearchWay::FromStart), .back = mesh(route, SearchWay::FromGoal)};
+				};
+				const BothWays hasWays = bothOn(tested);
+				const BothWays wantedWays = bothOn(other);
+				const auto	   has = metersOf(hasWays.best());
+				const auto	   wanted = metersOf(wantedWays.best());
+				if (!hasWays.agrees() || !wantedWays.agrees()) {
 					faults.push_back(route.id);
 				}
-				if (isEqual) {
+				if (isSame(has, wanted)) {
+					addSame(wanted.has_value());
 					return;
 				}
+				++asked;
+				routed += wanted ? 1 : 0;
 				// Never between a way and none.
-				const double apart =
-					has.best() && wanted.best() ? std::abs(*has.best() - *wanted.best()) : std::numeric_limits<double>::infinity();
-				if (isFault && apart < kMostBySearchBug) {
+				const double apart = has && wanted ? std::abs(*has - *wanted) : std::numeric_limits<double>::infinity();
+				std::optional<double> walked;
+				if (apart < kMostBySearchBug) {
+					walked = *has < *wanted ? walkedOn(other, route, *hasWays.best()) : walkedOn(tested, route, *wantedWays.best());
+				}
+				const double byLegs = walked ? *walked - std::min(*has, *wanted) : std::numeric_limits<double>::infinity();
+				if (apart < kMostByBends && byLegs < kMostByBends) {
+					++bends;
+					mostBends = std::max(mostBends, apart);
+				} else if (byLegs < kMostByLegs && *walked < std::max(*has, *wanted)) {
 					++excused;
+					mostLegs = std::max(mostLegs, byLegs);
 					most = std::max(most, apart);
-					excuses += "; route " + std::to_string(route.id) + " " + bothText(has) + " against " + bothText(wanted);
+					if (excused <= kListed) {
+						excuses += "; route " + std::to_string(route.id) + " " + bothText(hasWays) + " against " + bothText(wantedWays) +
+									", walked there " + metersText(walked);
+					}
 				} else if (isTight && apart < mostByTight) {
 					++tight;
 					mostTight = std::max(mostTight, apart);
 				} else if (different++ < kListed) {
 					list += "; route " + std::to_string(route.id) + " of tick " + std::to_string(route.askedAt) + " from " +
-							placeText(map, route.start) + " to " + placeText(map, route.goals.front()) + ", " + metersText(has.best()) + ", not " +
-							metersText(wanted.best()) + (isTight ? ", and a walk cuts a corner" : "");
+							placeText(map, route.start) + " to " + placeText(map, route.goals.front()) + ", " + metersText(has) + ", not " +
+							metersText(wanted) + ", the shorter walked on the other's mesh " + metersText(walked) +
+							(isTight ? ", and a walk cuts a corner" : "");
 				}
+			}
+
+			void addSame(bool hasWay) {
+				++asked;
+				routed += hasWay ? 1 : 0;
 			}
 
 			CheckResult result() const {
@@ -317,18 +369,26 @@ namespace prototype {
 					for (std::size_t at = 0; at < std::min<std::size_t>(faults.size(), 12); ++at) {
 						detail += " " + std::to_string(faults[at]);
 					}
-					detail += ", " + std::to_string(excused) + " of them let through with ways different by up to " + std::to_string(most) + " m" + excuses;
+				}
+				const bool isTooMany = excused > std::max<std::size_t>(2, static_cast<std::size_t>(kMostShareBySearchBug * static_cast<double>(routed)));
+				if (excused > 0) {
+					detail += "; search bug, the longer one's mesh has a shorter way than it gave: " + std::to_string(excused) +
+							  (isTooMany ? ", TOO MANY," : "") + " different by up to " + std::to_string(most) + " m, longer leg by leg by up to " +
+							  std::to_string(mostLegs) + " m" + excuses;
+				}
+				if (bends > 0) {
+					detail += "; bends: " + std::to_string(bends) + " different by up to " + std::to_string(mostBends) + " m";
 				}
 				if (tight > 0) {
 					detail += "; cut corners: " + std::to_string(tight) + " different by up to " + std::to_string(mostTight) + " m";
 				}
-				return {.name = what, .isPassed = different == 0, .detail = detail};
+				return {.name = what, .isPassed = different == 0 && !isTooMany, .detail = detail};
 			}
 
 		  private:
 			static constexpr std::size_t kListed = 4;
 
-			static std::string bothText(const BothWays& ways) { return metersText(ways.there) + " and back " + metersText(ways.back); }
+			static std::string bothText(const BothWays& ways) { return metersText(metersOf(ways.there)) + " and back " + metersText(metersOf(ways.back)); }
 
 			const CountryMap&		   map;
 			const char*				   what;
@@ -336,25 +396,25 @@ namespace prototype {
 			std::size_t				   routed = 0;
 			std::size_t				   different = 0;
 			std::size_t				   excused = 0;
+			std::size_t				   bends = 0;
 			std::size_t				   tight = 0;
 			double					   most = 0.0;
+			double					   mostLegs = 0.0;
+			double					   mostBends = 0.0;
 			double					   mostTight = 0.0;
 			std::vector<std::uint32_t> faults;
 			std::string				   list;
 			std::string				   excuses;
 		};
 
-		BothWays waysOf(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
-			return {
-				.there = mesh.searchAgain(answer.version, route, SearchWay::FromStart),
-				.back = mesh.searchAgain(answer.version, route, SearchWay::FromGoal)
-			};
+		SearchOn searchOn(const MeshVariant& mesh, std::uint64_t version) {
+			return [&mesh, version](const RouteRequest& route, SearchWay way) { return mesh.searchAgain(version, route, way); };
 		}
 
 		// Whether an answer is to the bit what a search made like it gives on the version it names, and if not, what is wrong.
 		std::string notAsSearchedAgain(const RouteReply& answer, const RouteRequest& route, const MeshVariant& mesh) {
 			const auto has = metersOf(answer);
-			const auto again = mesh.searchAgain(answer.version, route, SearchWay::AsAsked);
+			const auto again = metersOf(mesh.searchAgain(answer.version, route, SearchWay::AsAsked));
 			if (has == again) {
 				return "";
 			}
@@ -490,7 +550,7 @@ namespace prototype {
 						wrong(name + differs);
 					}
 					if (answer.version < newest && crossings.contains(answer.id)) {
-						played.otherOnNewest += isSame(metersOf(answer), variant.searchAgain(newest, route, SearchWay::AsAsked)) ? 0 : 1;
+						played.otherOnNewest += isSame(metersOf(answer), metersOf(variant.searchAgain(newest, route, SearchWay::AsAsked))) ? 0 : 1;
 					}
 					if (answer.outcome != nav::RouteOutcome::Routed) {
 						continue;
@@ -665,7 +725,7 @@ namespace prototype {
 				for (const std::size_t each : {0U, 1U}) { // one of either traveller
 					const RouteRequest& route = play.routes[play.crossings[each]];
 					const auto			way = tested.mesh().searchAgain(tested.mesh().version(), route, SearchWay::AsAsked);
-					wallLengths[route.who].push_back(way.value_or(0.0));
+					wallLengths[route.who].push_back(metersOf(way).value_or(0.0));
 				}
 			}
 			grounds.insert(grounds.end(), tested.groundsAsked().begin(), tested.groundsAsked().end());
@@ -684,17 +744,17 @@ namespace prototype {
 					searchAgain(answer, route);
 					off += entry.keepsKindsApart || !entry.hasSparseGround ? metersOffDetailed(map, play, answer, grounds) : 0.0;
 					if (entry.keepsKindsApart && detailed) {
-						colonists.add(route, waysOf(answer, route, tested.mesh()), waysOf(plain.at(at), route, detailed->mesh()),
+						colonists.add(route, searchOn(tested.mesh(), answer.version), searchOn(detailed->mesh(), plain.at(at).version),
 									  walk.isTight || detailed->mesh().walkOf(plain[at], route, plain[at].version).isTight);
 					}
 					lately.push_back(answer);
 				} else if (twin) {
 					// More searches only where there is something to settle: a hopeless one floods the mesh each time.
 					if (const auto has = metersOf(answer); isSame(has, metersOf(other.at(at)))) {
-						animals.add(route, {has, has}, {has, has}, false);
+						animals.addSame(has.has_value());
 					} else {
 						searchAgain(answer, route);
-						animals.add(route, waysOf(answer, route, tested.mesh()), waysOf(other[at], route, twin->mesh()),
+						animals.add(route, searchOn(tested.mesh(), answer.version), searchOn(twin->mesh(), other[at].version),
 									walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight,
 									play.crossings.empty() ? kMostByTightBends : kMostByTightWalls);
 					}
@@ -727,17 +787,15 @@ namespace prototype {
 						);
 					}
 					for (const RouteRequest& route : asked) {
-						const auto on = [&](bool isBackwards) {
-							 const auto way = geometry::globe::pathThrough(
-								 alone.mesh.view(), isBackwards ? route.goals.front() : route.start, isBackwards ? route.start : route.goals.front(),
-								 kMoverRadiusMillimeters
-							 );
-							 return way.reachable ? std::optional(way.cost / 1000.0) : std::nullopt;
+						const SearchOn onGames = [&](const RouteRequest& asks, SearchWay how) -> std::optional<FoundWay> {
+							const bool isBackwards = how == SearchWay::FromGoal;
+							auto	   way = geometry::globe::pathThrough(
+								  alone.mesh.view(), isBackwards ? asks.goals.front() : asks.start, isBackwards ? asks.start : asks.goals.front(),
+								  kMoverRadiusMillimeters
+							  );
+							return way.reachable ? std::optional(FoundWay{way.cost / 1000.0, std::move(way.points)}) : std::nullopt;
 						};
-						const std::uint64_t now = tested.mesh().version();
-						game.add(
-							route, {tested.mesh().searchAgain(now, route, SearchWay::FromStart), tested.mesh().searchAgain(now, route, SearchWay::FromGoal)}, {on(false), on(true)}, false
-						);
+						game.add(route, searchOn(tested.mesh(), tested.mesh().version()), onGames, false);
 					}
 				}
 				lately.clear();

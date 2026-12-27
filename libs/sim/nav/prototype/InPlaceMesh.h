@@ -55,7 +55,7 @@ namespace prototype {
 		MeshSize				   size() const override;
 		std::int64_t			   bytesForOld() const override { return 0; }
 		std::uint64_t			   version() const override { return landedVersion; }
-		std::optional<double>	   searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const override;
+		std::optional<FoundWay>	   searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const override;
 		Walk					   walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const override;
 
 	  private:

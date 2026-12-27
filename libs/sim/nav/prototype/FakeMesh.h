@@ -52,7 +52,7 @@ namespace prototype {
 		MeshSize				   size() const override { return {.outlines = static_cast<std::int64_t>(outlines.size())}; }
 		std::int64_t			   bytesForOld() const override { return 1'000'000 * static_cast<std::int64_t>(out.size()); }
 		std::uint64_t			   version() const override { return newest; }
-		std::optional<double>	   searchAgain(std::uint64_t, const RouteRequest&, SearchWay) const override { return std::nullopt; }
+		std::optional<FoundWay>	   searchAgain(std::uint64_t, const RouteRequest&, SearchWay) const override { return std::nullopt; }
 		Walk					   walkOf(const RouteReply&, const RouteRequest&, std::uint64_t) const override { return {}; }
 
 	  private:

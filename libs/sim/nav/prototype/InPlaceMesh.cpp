@@ -445,15 +445,18 @@ namespace prototype {
 		return *found;
 	}
 
-	std::optional<double> InPlaceMesh::searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const {
+	std::optional<FoundWay> InPlaceMesh::searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const {
 		const auto	 on = versionNamed(version);
 		const Place& goal = route.goals.front();
 		const bool	 isBackwards = way == SearchWay::FromGoal;
-		const auto	 found = geometry::globe::pathThrough(
+		auto		 found = geometry::globe::pathThrough(
 			  on->view(), isBackwards ? goal : route.start, isBackwards ? route.start : goal, kMoverRadiusMillimeters, beliefOf(route.who),
 			  way == SearchWay::AsAsked && !route.isHopeless ? geometry::nav::kGoalSidePhase : 0
 		  );
-		return found.reachable ? std::optional(found.cost / static_cast<double>(geometry::kMillimetersPerMeter)) : std::nullopt;
+		if (!found.reachable) {
+			return std::nullopt;
+		}
+		return FoundWay{.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)};
 	}
 
 	Walk InPlaceMesh::walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const {
