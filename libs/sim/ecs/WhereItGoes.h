@@ -10,6 +10,8 @@
 
 #include "EntityID.h"
 
+#include <world/coordinates/WorldPoint.h>
+
 #include <cstdint>
 #include <functional>
 
@@ -40,8 +42,20 @@ namespace ecs {
 	[[nodiscard]] PutAwayPlace
 	whereItGoes(const World& world, EntityID colonist, EntityID item, float within, const ContainerReach& canReach = {});
 
-	/// Whether the storage container `container` takes `item` from `colonist` now: set down, set to take its kind, with room for
-	/// it, and shared, or theirs as `item` is.
-	[[nodiscard]] bool containerTakes(const World& world, EntityID colonist, EntityID container, EntityID item);
+	/// Whether the storage container `container` takes `item` now, whoever brings it: set down, set to take its kind, with
+	/// room for it, and shared, or its owner's own.
+	[[nodiscard]] bool containerTakes(const World& world, EntityID container, EntityID item);
+
+	/// The storage container `item` should go in, whoever asks: of those that take it (containerTakes) and hauling may move it
+	/// to from `source` (mayPull), the one worth most from `from`, where it is (storageWorth), then the nearest.
+	/// kInvalidEntity when nothing within `within` metres is better than where it is. `admits`, when set, rules out others.
+	[[nodiscard]] EntityID bestStorageFor(
+		const World&		  world,
+		EntityID			  item,
+		EntityID			  source,
+		world::WorldPoint	  from,
+		float				  within,
+		const ContainerReach& admits = {}
+	);
 
 } // namespace ecs

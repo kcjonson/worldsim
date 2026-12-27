@@ -116,6 +116,11 @@ namespace ecs {
 		/// the option was offered. Kept for as long as he is at it (AIDecisionSystem::offerWork), and ranks the
 		/// storage container above every one that is not short (ecs::destinationRank).
 		bool refills = false;
+		/// The one thing the chain brings to storage by its id, a garment put away or what a hauler moves for its owner; none
+		/// for goods by name. Only the use of the thing is claimed: goods' claims are by name and count shared goods.
+		EntityID uniqueItem = kInvalidEntity;
+		/// Whose a hauled `uniqueItem` was when the work was offered.
+		EntityID owner = kInvalidEntity;
 	};
 
 	/// What the player sees a running chain as until whoever started it names it.
@@ -172,7 +177,8 @@ namespace ecs {
 		/// The tools of his own he has given up on for the one he is after: he lets go of them as he has it, and of none given to
 		/// him since (ownToolEquipped).
 		std::vector<EntityID> givenUpOnTools;
-		/// What it took is being carried off a site (AIDecisionSystem::carriesOff): his cargo, though no claim carries it.
+		/// What it took is being moved for its owner, off a site or to storage (AIDecisionSystem::carriesOff): his
+		/// cargo, though no claim carries it.
 		bool carriesOff = false;
 		uint32_t takenQuantity = 0;
 		/// A take of the goal's item has completed and nothing since dropped it: the goods' claims follow what was lifted

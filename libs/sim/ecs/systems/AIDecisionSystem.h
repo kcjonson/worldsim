@@ -552,7 +552,8 @@ public:
 	/// `task` runs a cut whose goods are left where they were cut (WorkChains::leaving).
 	[[nodiscard]] bool leavesItsGoods(const Task& task) const;
 
-	/// `task` carries a marked thing off (WorkChains::carriesOff).
+	/// `task` moves a thing for its owner: a marked one off a site (WorkChains::carriesOff), or one to storage by its id
+	/// (ChainGoal::uniqueItem).
 	[[nodiscard]] bool carriesOff(const Task& task) const;
 
 	/// `task` runs a cut that was to carry its goods in, with none in hand yet from a cut before it, and the player has since
@@ -1460,6 +1461,21 @@ private:
 	/// Into fetchers, whoever could fetch `item` (listFetchers); the deciding colonist when that is nobody. Listed once for
 	/// an item asked about again.
 	void findFetchers(const ChainDecision& decision, uint32_t item);
+
+	/// The row and the player's priority for the work options from `firstOption` on, once what each takes is settled: a cut's
+	/// row is by what is cut.
+	void settleWorkRows(
+		const ChainDecision&  decision,
+		std::size_t			  firstOption,
+		const GoalTask&		  goal,
+		const GoalTask&		  root,
+		uint32_t			  item,
+		struct DecisionTrace& trace
+	);
+
+	/// Offer the haul entry `workIndex` for a thing somebody owns that belongs in another storage container
+	/// (StorageGoalSystem::ownedHauls), by its id: the first in rank order that he could fetch, and the one he is on.
+	void offerOwnedHauls(const ChainDecision& decision, std::size_t workIndex, struct DecisionTrace& trace);
 
 	/// Offer work entry `workIndex`, whose goals are marks, for the marks nearest the colonist that he could take, as far
 	/// out as a mark could still be the one selected (GoalTaskRegistry::forEachMarkedPlaceNearestFirst).

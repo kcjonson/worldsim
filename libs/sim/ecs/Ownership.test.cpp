@@ -217,7 +217,7 @@ namespace ecs::test {
 		EXPECT_EQ(piles.holding(world, shirtId, kLanding, herShirt), hers);
 	}
 
-	TEST_F(OwnershipTest, StorageCountsAndTakesInOnlySharedThings) {
+	TEST_F(OwnershipTest, StorageCountsAndTakesInEverybodysThings) {
 		const EntityID container = world.createEntity();
 		setPosition(world, container, kLanding);
 		world.addComponent<Inventory>(container, Inventory::createForStorage());
@@ -226,12 +226,12 @@ namespace ecs::test {
 		world.addComponent<StorageConfiguration>(container, config);
 		Inventory& store = carried(container);
 		packShirt(store, ana);
-		EXPECT_EQ(storageRoomFor(world, config, store, "Shirt", assets::ItemCategory::Clothing), 2U) << "her shirt is no part of the most it holds";
+		EXPECT_EQ(storageRoomFor(config, store, "Shirt", assets::ItemCategory::Clothing), 1U) << "her shirt is part of the most it holds";
 
 		Goods	   dropped;
 		const auto drop = [&dropped](Goods goods, world::WorldPoint, world::WorldPoint) { dropped = std::move(goods); };
 		EXPECT_EQ(storeOrDrop(world, shirtOf(kInvalidEntity), kLanding, drop), 1U);
-		EXPECT_EQ(storeOrDrop(world, shirtOf(ana), kLanding, drop), 0U) << "hers goes into no shared storage";
+		EXPECT_EQ(storeOrDrop(world, shirtOf(ana), kLanding, drop), 0U) << "it is full";
 		ASSERT_EQ(dropped.quantity(), 1U);
 		EXPECT_EQ(ownerOf(world, dropped.uniqueItems().front()), ana);
 		spend(world, std::move(dropped));

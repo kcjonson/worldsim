@@ -14,6 +14,7 @@
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
+#include "StorageGoalSystem.h"
 #include "TimeSystem.h"
 #include "ToolSearch.h"
 
@@ -521,6 +522,7 @@ namespace ecs {
 		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood || offer.kind == ChainEntryKind::Change;
 		const bool sameEntry = progress.entryKind == offer.kind && progress.frames[0].chain == offer.chain && progress.work == offer.work &&
 							   progress.order == offer.order && progress.lowMood == offer.lowMood &&
+							   progress.goal.uniqueItem == offer.goal.uniqueItem &&
 							   (!targeted || sameChainTarget(progress.target, offer.target));
 		// A need's chain walking to a remembered thing or storage container is another trip once its query picks another:
 		// the one it walks to no longer survives (regrowing, held, gone), as its query asks it first.
@@ -746,7 +748,7 @@ namespace ecs {
 
 	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainersFor(uint64_t rootGoalId, uint64_t& stamp) {
 		const std::span<const queries::KnownStorageContainer> known = storageContainers(stamp);
-		if (!leavesMinimum(rootGoalId)) {
+		if (!leavesMinimum(*world, rootGoalId)) {
 			return known;
 		}
 		if (!storageAboveMinimumBuilt) {
@@ -1501,13 +1503,13 @@ namespace ecs {
 		const EntityID heading = running.active() && running.entryKind == ChainEntryKind::Change && running.target.uniqueItem == step.item
 									 ? running.destination.entity()
 									 : kInvalidEntity;
-		const PutAwayPlace place =
-			heading != kInvalidEntity && containerTakes(*world, decision.entity, heading, step.item) && reaches(heading)
-				? PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = heading}
-				: whereItGoes(*world, decision.entity, step.item, row.putAwayWithin, reaches);
+		const PutAwayPlace	 place = heading != kInvalidEntity && containerTakes(*world, heading, step.item) && reaches(heading)
+										 ? PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = heading}
+										 : whereItGoes(*world, decision.entity, step.item, row.putAwayWithin, reaches);
 		if (place.kind == PutAwayPlace::Kind::Container) {
 			offer.chain = row.putAway.handle;
 			offer.destination = placeOf(place.container);
+			offer.goal.uniqueItem = step.item;
 			return {StepOutlook::Kind::Offered};
 		}
 		// No storage container for it any more. What lies beside him he takes back while there is room, and what he has is
@@ -1993,7 +1995,8 @@ namespace ecs {
 	bool AIDecisionSystem::runsGathering(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
 		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
-			   !leavesItsGoods(task) && gatheringLegToward(work.index, GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId)).has_value();
+			   task.chain.goal.uniqueItem == kInvalidEntity && !leavesItsGoods(task) &&
+			   gatheringLegToward(work.index, GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId)).has_value();
 	}
 
 	bool AIDecisionSystem::leavesItsGoods(const Task& task) const {
@@ -2005,7 +2008,7 @@ namespace ecs {
 	bool AIDecisionSystem::carriesOff(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
 		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
-			   workChains[work.index].carriesOff;
+			   (workChains[work.index].carriesOff || task.chain.goal.uniqueItem != kInvalidEntity);
 	}
 
 	bool AIDecisionSystem::carryingForbiddenSince(EntityID colonist, const Task& task) const {
@@ -2121,6 +2124,9 @@ namespace ecs {
 				if (const GoalTask* goal = goals.getGoal(goalId)) {
 					offerWorkFor(decision, workIndex, *goal, trace);
 				}
+			}
+			if (!roots && *resolved.goalType == GoalType::Haul && resolved.fetches) {
+				offerOwnedHauls(decision, workIndex, trace);
 			}
 		}
 		rankGatheringLegs(decision, firstOffer, trace);
@@ -2493,26 +2499,10 @@ namespace ecs {
 		if (work.mark.has_value() && (!goal.marked.has_value() || goal.marked->kind != work.mark->handle)) {
 			return;
 		}
-		// Each option's row of the work table and the player's priority for it, once what it takes is settled: a cut's row is
-		// by what is cut.
 		const auto offerFor = [&](uint32_t item) {
 			const std::size_t first = trace.options.size();
 			offerWork(decision, workIndex, goal, *root, item, trace);
-			for (EvaluatedOption& option : std::span(trace.options).subspan(first)) {
-				const ChainOffer& offer = chainOffers[option.chainOffer];
-				option.row = workRowOf(
-					{.work = offer.work,
-					 .goal = goal,
-					 .root = *root,
-					 .item = item,
-					 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
-				);
-				// What he carries is still offered with its row off, but no longer goes first.
-				chainOffers[option.chainOffer].goesFirst = work.goesFirst && !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
-				if (decision.priorities != nullptr) {
-					option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
-				}
-			}
+			settleWorkRows(decision, first, goal, *root, item, trace);
 		};
 		const bool stocking = goal.owner == GoalOwner::StorageGoalSystem;
 		if (!work.sourceCarried && !stocking && goal.acceptedDefNameIds.empty()) {
@@ -2527,6 +2517,153 @@ namespace ecs {
 		collectWorkItems(decision, resolved, work.sourceCarried, goal);
 		for (const uint32_t item : workItems) {
 			offerFor(item);
+		}
+	}
+
+	void AIDecisionSystem::settleWorkRows(
+		const ChainDecision& decision,
+		std::size_t			 firstOption,
+		const GoalTask&		 goal,
+		const GoalTask&		 root,
+		uint32_t			 item,
+		DecisionTrace&		 trace
+	) {
+		for (EvaluatedOption& option : std::span(trace.options).subspan(firstOption)) {
+			ChainOffer& offer = chainOffers[option.chainOffer];
+			option.row = workRowOf(
+				{.work = offer.work,
+				 .goal = goal,
+				 .root = root,
+				 .item = item,
+				 .source = offer.source.resolved() ? offer.source.defNameId : option.targetDefNameId.value_or(0U)}
+			);
+			// What he carries is still offered with its row off, but no longer goes first.
+			offer.goesFirst = library->work[offer.work.index].goesFirst &&
+							  !(decision.priorities != nullptr && decision.priorities->settings[option.row.index].forbidden);
+			if (decision.priorities != nullptr) {
+				option.workPriorityBonus = priorityPointsOf(decision, offer, option.row);
+			}
+		}
+	}
+
+	void AIDecisionSystem::offerOwnedHauls(const ChainDecision& decision, std::size_t workIndex, DecisionTrace& trace) {
+		const auto* storage = world->tryGetSystem<StorageGoalSystem>();
+		if (storage == nullptr || storage->ownedHauls().empty()) {
+			return;
+		}
+		const assets::WorkEntry& work = library->work[workIndex];
+		const WorkChains&		 resolved = workChains[workIndex];
+		const GoalTaskRegistry&	 goals = GoalTaskRegistry::Get();
+		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
+		const ChainGoal&		 running = decision.currentTask.chain.goal;
+		struct Haul {
+			ChainTarget		source;
+			const GoalTask* root = nullptr;
+			EntityID		owner = kInvalidEntity;
+			bool			refills = false;
+			float			score = 0.0F;
+		};
+		std::vector<Haul> hauls;
+		for (const OwnedHaul& each : storage->ownedHauls()) {
+			const bool	   loose = each.from.place == ItemPlace::Pile;
+			const EntityID owner = ownerOf(*world, each.item);
+			const auto*	   root = goals.getGoalByDestination(each.destination);
+			// The list is as old as the last poll, so what it says is asked again.
+			if (loose == resolved.withdraws || owner == kInvalidEntity || root == nullptr || root->owner != GoalOwner::StorageGoalSystem ||
+				root->status != GoalStatus::Available || m_claims.useHolder(ClaimTarget::entity(each.item), self).has_value()) {
+				continue;
+			}
+			const auto* pile = loose ? world->getComponent<ResourceStack>(each.from.holder) : nullptr;
+			const auto* store = loose ? nullptr : goodsAt(*world, each.from.holder);
+			if (loose ? pile == nullptr || pile->quantity == 0 || pile->uniqueItem != each.item
+					  : store == nullptr || !holdsItem(*store, each.item)) {
+				continue;
+			}
+			// Its owner is on the way to it.
+			if (const auto* doing = world->getComponent<Task>(owner);
+				doing != nullptr && owner != decision.entity && doing->chain.active() &&
+				(doing->chain.target.uniqueItem == each.item || doing->chain.source.uniqueItem == each.item ||
+				 doing->chain.stepTarget.uniqueItem == each.item)) {
+				continue;
+			}
+			const std::optional<ChainTarget> source = targetOfItem(*world, m_registry, owner, each.item, each.from);
+			if (!source.has_value() || metersApart(decision.position, source->position) > kWorkDistanceLimitMeters) {
+				continue;
+			}
+			uint64_t	   stamp = 0;
+			const bool	   known = loose ? decision.memory.getWorldEntity(*source->thing()) != nullptr
+										 : std::ranges::any_of(storageContainers(stamp), [&](const queries::KnownStorageContainer& row) {
+										   return row.storageContainer == each.from.holder && !row.packaged && !row.nowhereToStand;
+									   });
+			const uint32_t item = source->item;
+			if (!known || liftForWork(decision, item) == 0 || switchedOff(decision, workIndex, *root, *root, item)) {
+				continue;
+			}
+			// What others are bringing by its id is claimed by nobody's goods' claims.
+			uint32_t coming = 0;
+			world->visitEach<Task>([&](EntityID hauler, const Task& task) {
+				const ChainProgress& chain = task.chain;
+				const bool			 brings = hauler != decision.entity && chain.active() && chain.goal.uniqueItem != kInvalidEntity &&
+									chain.goal.item == item && chain.destination.entity() == each.destination;
+				coming += brings ? 1U : 0U;
+				return true;
+			});
+			const bool his = running.uniqueItem == each.item;
+			const bool refills = (his && running.refills) || refillLeft(*world, m_registry, m_claims, self, *root, item) > coming;
+			if (m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, each.destination, item) <= coming ||
+				!containerTakes(*world, each.destination, each.item) ||
+				!mayPull(*world, m_registry, each.item, loose ? kInvalidEntity : each.from.holder, each.destination, refills)) {
+				continue;
+			}
+			const auto	level = m_storageContainerRooms.priority(*world, m_registry, each.destination, item);
+			const auto& tuning = assets::PriorityConfig::Get();
+			const float meters =
+				metersApart(decision.position, source->position) + metersApart(source->position, root->destinationPosition);
+			hauls.push_back({
+				.source = *source,
+				.root = root,
+				.owner = owner,
+				.refills = refills,
+				.score =
+					static_cast<float>(static_cast<int>(level.value_or(StoragePriority::Low)) * tuning.getStoragePriorityWeight()) - meters,
+			});
+		}
+		std::ranges::sort(hauls, {}, [](const Haul& haul) { return std::tuple(!haul.refills, -haul.score, haul.source.uniqueItem); });
+		bool found = false;
+		for (Haul& haul : hauls) {
+			const bool his = running.uniqueItem == haul.source.uniqueItem;
+			if (found && !his) {
+				continue;
+			}
+			const uint32_t item = haul.source.item;
+			ChainOffer	   offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}};
+			offer.ages = work.ages;
+			offer.stocks = true;
+			offer.source = haul.source;
+			offer.destination = destinationOf(*haul.root);
+			offer.goal = {
+				.goalId = haul.root->id,
+				.rootGoalId = haul.root->id,
+				.item = item,
+				.quantity = 1,
+				.refills = haul.refills,
+				.uniqueItem = haul.source.uniqueItem,
+				.owner = haul.owner,
+			};
+			EvaluatedOption option;
+			option.chainGoalId = haul.root->id;
+			option.chainItem = item;
+			option.namesSource = true;
+			option.tier = work.rung;
+			readAs(option, resolved.texts[static_cast<std::size_t>(*workRootOf(*haul.root))].label);
+			offerChain(decision, std::move(offer), option, haul.root->id, trace);
+			if (trace.options.back().status != OptionStatus::Available) {
+				trace.options.pop_back();
+				chainOffers.pop_back();
+				continue;
+			}
+			found = true;
+			settleWorkRows(decision, trace.options.size() - 1, *haul.root, *haul.root, item, trace);
 		}
 	}
 
@@ -3809,16 +3946,17 @@ namespace ecs {
 		option.status = OptionStatus::NoSource;
 		// While the creature runs this option, the target it chose is asked first and kept while it survives.
 		const ChainProgress& running = decision.currentTask.chain;
-		const bool			 sameEntry = running.active() && running.entryKind == offer.kind &&
-								 running.frames[0].chain == offer.chain && running.work == offer.work &&
-								 (offer.leavesGoods || running.goal.goalId == offer.goal.goalId) && running.goal.item == offer.goal.item;
+		const bool			 sameEntry = running.active() && running.entryKind == offer.kind && running.frames[0].chain == offer.chain &&
+							   running.work == offer.work && (offer.leavesGoods || running.goal.goalId == offer.goal.goalId) &&
+							   running.goal.item == offer.goal.item && running.goal.uniqueItem == offer.goal.uniqueItem;
 		const auto keptKey = [sameEntry](const ChainTarget& chosen) -> std::optional<PlaceKey> {
 			const PlaceKey* key = placeKeyOf(chosen.identity);
 			return sameEntry && key != nullptr ? std::optional(*key) : std::nullopt;
 		};
-		// A work entry's source query picks its source, the goal's spot he holds asked first.
+		// A work entry's source query picks its source, the goal's spot he holds asked first. One thing hauled by its id lies
+		// where it lies.
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
-		if (work != nullptr && work->source.has_value()) {
+		if (work != nullptr && work->source.has_value() && offer.goal.uniqueItem == kInvalidEntity) {
 			const SpotIndex*			  heldSpot = sameEntry && running.source.claimKind == assets::ClaimKind::Slot
 														 ? std::get_if<SpotIndex>(&running.source.identity)
 														 : nullptr;

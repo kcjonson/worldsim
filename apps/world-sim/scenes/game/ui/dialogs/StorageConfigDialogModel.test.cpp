@@ -576,10 +576,12 @@ namespace world_sim {
 			EXPECT_EQ(sourceLine(), "The only Axe is Ana's");
 			EXPECT_TRUE(model.newlyUnobtainableItems().empty());
 
-			// Another of hers in the storage container itself, then one on Bo.
+			// Another of hers in the storage container itself, which counts toward a minimum that wants two, then one on Bo.
 			ecs::Goods second = ecs::makeGoods(world, kAxe, 1);
 			ecs::setOwner(world, second.uniqueItems().front(), ana);
 			ASSERT_TRUE(world.getComponent<ecs::Inventory>(container)->addItem(std::move(second)).empty());
+			model.setMinAmount(2);
+			ASSERT_TRUE(model.addRule(world));
 			(void)refresh();
 			EXPECT_EQ(sourceLine(), "Every Axe is Ana's");
 			ecs::Goods third = ecs::makeGoods(world, kAxe, 1);

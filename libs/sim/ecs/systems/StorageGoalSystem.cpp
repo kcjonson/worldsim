@@ -1,13 +1,17 @@
 #include "StorageGoalSystem.h"
 
+#include "AIDecisionSystem.h"
 #include "ColonyHarvest.h"
 #include "PlacedItemSystem.h"
 
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
 #include "../UniqueItems.h"
+#include "../WhereItGoes.h"
 #include "../World.h"
+#include "../components/ClothesChange.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Owner.h"
 #include "../components/Packaged.h"
@@ -58,6 +62,7 @@ namespace ecs {
 		}
 		frameCounter = 0;
 		ownersSeen = owners;
+		listOwnedHauls();
 
 		auto& registry = GoalTaskRegistry::Get();
 		auto& assetRegistry = assets::AssetRegistry::Get();
@@ -89,9 +94,8 @@ namespace ecs {
 		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
 			 world->view<StorageConfiguration, Inventory, Location>()) {
-			// A storage container with no rules, a packaged one (being placed or moved, it wants nothing), or somebody's own,
-			// which the colony never stocks, has no storage goal
-			if (!config.hasRules() || world->hasComponent<Packaged>(entity) || ownerOf(*world, entity) != kInvalidEntity) {
+			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
+			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
 				removeStorageGoalTree(entity);
 				storagesWithGoals.erase(entity);
 				continue;
@@ -110,7 +114,11 @@ namespace ecs {
 			// The goal accepts what every rule accepts: each item a rule names and each category a category rule takes.
 			std::vector<uint32_t>			  acceptedDefNameIds;
 			std::vector<assets::ItemCategory> acceptedCategories;
+			const bool						  shared = ownerOf(*world, entity) == kInvalidEntity;
 			for (const auto& rule : config.rules) {
+				if (!shared) {
+					break; // the colony never stocks somebody's own
+				}
 				if (rule.isWildcard()) {
 					if (std::ranges::find(acceptedCategories, rule.category) == acceptedCategories.end()) {
 						acceptedCategories.push_back(rule.category);
@@ -122,10 +130,17 @@ namespace ecs {
 			// A category rule pulls nothing out of storage (mayPull) but what has to leave somebody's own.
 			for (const uint32_t item : toMoveOut) {
 				const assets::AssetDefinition* definition = assetRegistry.getDefinitionById(item);
-				if (config.acceptsItem(definition->defName, definition->category) &&
+				if (shared && config.acceptsItem(definition->defName, definition->category) &&
 					std::ranges::find(acceptedDefNameIds, item) == acceptedDefNameIds.end()) {
 					acceptedDefNameIds.push_back(item);
 				}
+			}
+
+			// Given to somebody, it is another goal, so goods on their way to the colony's go elsewhere at once.
+			if (!shared && existingGoal != nullptr &&
+				!(existingGoal->acceptedDefNameIds.empty() && existingGoal->acceptedCategories.empty())) {
+				removeStorageGoalTree(entity);
+				existingGoal = nullptr;
 			}
 
 			uint64_t umbrellaId = 0;
@@ -169,6 +184,30 @@ namespace ecs {
 		for (EntityID oldStorage : storagesWithGoals) {
 			removeStorageGoalTree(oldStorage);
 		}
+	}
+
+	void StorageGoalSystem::listOwnedHauls() {
+		hauls.clear();
+		std::vector<EntityID> changing;
+		world->visitEach<ClothesChange>([&](EntityID, const ClothesChange& change) {
+			for (const ClothesStep& step : change.steps) {
+				changing.push_back(step.item);
+			}
+			return true;
+		});
+		forEachPlacedStack(*world, [&](const PlacedStack& stack) {
+			const auto* at = world->getComponent<Location>(stack.holder);
+			const bool	rests = stack.place == ItemPlace::Pile || world->hasComponent<StorageConfiguration>(stack.holder);
+			if (ownerOf(*world, stack.uniqueItem) == kInvalidEntity || at == nullptr || !rests ||
+				world->hasComponent<LaidByPack>(stack.uniqueItem) || std::ranges::find(changing, stack.uniqueItem) != changing.end()) {
+				return;
+			}
+			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
+			const EntityID best = bestStorageFor(*world, stack.uniqueItem, source, at->point, kWorkDistanceLimitMeters);
+			if (best != kInvalidEntity) {
+				hauls.push_back({.item = stack.uniqueItem, .from = {.holder = stack.holder, .place = stack.place}, .destination = best});
+			}
+		});
 	}
 
 	void StorageGoalSystem::reconcileStockingHarvests(

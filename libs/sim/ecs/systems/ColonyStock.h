@@ -21,18 +21,19 @@ namespace ecs {
 	class World;
 
 	/// Whether goods taken from storage for the root goal `rootGoalId` leave the storage container the minimum its own rules
-	/// set: only those bound for another storage container do, or two would empty each other by turns. A craft, a building
-	/// site, and a colonist fetching for himself (no root, 0) may take the last unit, which opens the work that fills it up
-	/// again. Goods for a goal that is gone leave it too, as nothing wants them now.
-	[[nodiscard]] bool leavesMinimum(uint64_t rootGoalId);
+	/// set: only those bound for another shared one do, or two would empty each other by turns. A craft, a building site, a
+	/// container that is somebody's (mayPull), and a colonist fetching for himself (no root, 0) may take the last unit, which
+	/// opens the work that fills it up again. Goods for a goal that is gone leave it too, as nothing wants them now.
+	[[nodiscard]] bool leavesMinimum(const World& world, uint64_t rootGoalId);
 
-	/// How many of the `held` units of `item` in `storageContainer` are beyond the minimum its own rules set: what a taker
-	/// that leaves it (leavesMinimum) may have. One that is somebody's keeps no minimum of shared goods.
+	/// How many of the `held` shared units of `item` in `storageContainer` are beyond the minimum its own rules set: what a
+	/// taker that leaves it (leavesMinimum) may have. The owned ones there count toward the minimum beside them. A container
+	/// that is somebody's keeps none.
 	[[nodiscard]] uint32_t
 	unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held);
 
-	/// Whether `item`, held in `storageContainer`, may be taken from it by its id and the minimum still be left: a shared one
-	/// only while there are more than that, one that is somebody's always, as it is no part of the minimum.
+	/// Whether `item`, held in `storageContainer`, may be taken from it by its id and the minimum still be left. Anybody's
+	/// counts toward it alike.
 	[[nodiscard]] bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item);
 
 	/// Whether `storageContainer` seeks `item` (StorageConfiguration::seeksItem). Goods leave one shared container for another
@@ -46,6 +47,18 @@ namespace ecs {
 		const World& world, const assets::AssetRegistry& registry, EntityID source, uint8_t sourceLevel, EntityID destination, uint8_t destinationRank,
 		uint32_t item
 	);
+
+	/// What `container` is worth as a place for `thing`, measured from `from`: its level, the distance, and its being the
+	/// thing's owner's own, by the weights in priority-tuning.xml. Which of two takes it, never which job comes first.
+	[[nodiscard]] float
+	storageWorth(const World& world, const assets::AssetRegistry& registry, EntityID thing, EntityID container, world::WorldPoint from);
+
+	/// Whether hauling may move the one item `thing` from `source`, the storage container it is in or anything else it lies
+	/// in, to the storage container `destination`, which `refills` while it is short of its minimum. Owned things only
+	/// climb: from lying about, from one that doesn't take them, or from somebody else's, to a shared one, to their owner's
+	/// own. So while rules and owners stand still nothing goes back to where it was.
+	[[nodiscard]] bool
+	mayPull(const World& world, const assets::AssetRegistry& registry, EntityID thing, EntityID source, EntityID destination, bool refills);
 
 	/// Every storage container a colonist could take goods from now, with each shared item it holds and how many, its minimum
 	/// included: one the colony knows, set up, with room to stand at it.

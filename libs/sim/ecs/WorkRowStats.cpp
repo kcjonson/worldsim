@@ -673,7 +673,8 @@ namespace ecs {
 						return 0;
 					}
 				}
-				return leavesMinimum(root.id) ? unitsAboveMinimum(world, definitions, from.storageContainer, item, from.units) : from.units;
+				return leavesMinimum(world, root.id) ? unitsAboveMinimum(world, definitions, from.storageContainer, item, from.units)
+													 : from.units;
 			}
 
 			[[nodiscard]] StoragePriority priorityOf(EntityID container, uint32_t item) const {

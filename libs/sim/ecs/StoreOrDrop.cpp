@@ -6,6 +6,7 @@
 #include "Ownership.h"
 #include "StorageChanges.h"
 #include "UniqueItems.h"
+#include "WhereItGoes.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Location.h"
@@ -29,7 +30,10 @@
 namespace ecs {
 
 	uint32_t storageRoomFor(
-		const World& world, const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
+		const StorageConfiguration& config,
+		const Inventory&			inventory,
+		const std::string&			defName,
+		assets::ItemCategory		category
 	) {
 		if (!config.acceptsItem(defName, category)) {
 			return 0;
@@ -39,7 +43,7 @@ namespace ecs {
 		if (maxAmount == 0) {
 			return physical;
 		}
-		const uint32_t held = sharedQuantity(world, inventory, defName);
+		const uint32_t held = inventory.getQuantity(defName);
 		const uint32_t underMax = maxAmount > held ? maxAmount - held : 0U;
 		return std::min(physical, underMax);
 	}
@@ -54,19 +58,53 @@ namespace ecs {
 
 		const std::string defName = goods.defName();
 		const uint32_t	  quantity = goods.quantity();
-		// Somebody's own goes to no storage this way, theirs included: it is set down, and stays his.
-		const auto* def = !anyOwned(world, goods) ? assets::AssetRegistry::Get().getDefinition(defName) : nullptr;
-		if (def != nullptr) {
+		// Reach is a straight arm's length, so a built wall between the colonist and the storage container
+		// rules the storage container out. A built door or window is a gap in one.
+		const auto* navigation = world.tryGetSystem<NavigationSystem>();
+		const auto	behindWall = [&](world::WorldPoint at) {
+			 return navigation != nullptr && navigation->wallBlocksReach(position, at);
+		};
+		const auto putIn = [&](EntityID container, Goods some) {
+			const uint32_t				offered = some.quantity();
+			const std::vector<EntityID> items(some.uniqueItems().begin(), some.uniqueItems().end());
+			Goods						left = world.getComponent<Inventory>(container)->addItem(std::move(some));
+			if (left.quantity() < offered) {
+				storageChanged(world);
+				for (const EntityID item : items) {
+					garmentMoved(world, item);
+					rememberOwnTool(world, item);
+				}
+				if (stored) {
+					stored(container);
+				}
+			}
+			LOG_DEBUG(
+				Engine,
+				"[Action] Stored %u x %s in storage %llu within reach",
+				offered - left.quantity(),
+				defName.c_str(),
+				static_cast<unsigned long long>(container)
+			);
+			return left;
+		};
+		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
+		if (anyOwned(world, goods)) {
+			Goods nowhere;
+			while (!goods.empty()) {
+				Goods		   one = goods.split(1);
+				const EntityID container =
+					bestStorageFor(world, one.uniqueItems().front(), kInvalidEntity, position, kStoreWithinReachMeters, [&](EntityID each) {
+						return !behindWall(world.getComponent<Location>(each)->point);
+					});
+				nowhere.join(container != kInvalidEntity ? putIn(container, std::move(one)) : std::move(one));
+			}
+			goods.join(std::move(nowhere));
+		} else if (def != nullptr) {
 			struct Candidate {
-				float	   meters = 0.0F;
-				EntityID   entity = kInvalidEntity;
-				Inventory* inventory = nullptr;
-				uint32_t   room = 0;
+				float	 meters = 0.0F;
+				EntityID entity = kInvalidEntity;
+				uint32_t room = 0;
 			};
-			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
-			// rules the storage container out. A built door or window is a gap in one.
-			const auto* navigation = world.tryGetSystem<NavigationSystem>();
-
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
 				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
@@ -77,12 +115,12 @@ namespace ecs {
 				if (meters > kStoreWithinReachMeters) {
 					continue;
 				}
-				if (navigation != nullptr && navigation->wallBlocksReach(position, location.point)) {
+				if (behindWall(location.point)) {
 					continue;
 				}
-				const uint32_t room = storageRoomFor(world, config, inventory, defName, def->category);
+				const uint32_t room = storageRoomFor(config, inventory, defName, def->category);
 				if (room > 0) {
-					inReach.push_back({meters, entity, &inventory, room});
+					inReach.push_back({meters, entity, room});
 				}
 			}
 			std::sort(inReach.begin(), inReach.end(), [](const Candidate& a, const Candidate& b) {
@@ -92,23 +130,7 @@ namespace ecs {
 				if (goods.empty()) {
 					break;
 				}
-				const uint32_t before = goods.quantity();
-				Goods						some = goods.split(container.room);
-				const std::vector<EntityID> items(some.uniqueItems().begin(), some.uniqueItems().end());
-				goods.join(container.inventory->addItem(std::move(some)));
-				const uint32_t added = before - goods.quantity();
-				if (added > 0) {
-					storageChanged(world);
-					for (const EntityID item : items) {
-						garmentMoved(world, item);
-					}
-					if (stored) {
-						stored(container.entity);
-					}
-				}
-				LOG_DEBUG(
-					Engine, "[Action] Stored %u x %s in storage %llu within reach", added, defName.c_str(), static_cast<unsigned long long>(container.entity)
-				);
+				goods.join(putIn(container.entity, goods.split(container.room)));
 			}
 		}
 
@@ -125,13 +147,19 @@ namespace ecs {
 	}
 
 	void storeOrDropHeld(
-		World& world, Inventory& holder, Goods goods, world::WorldPoint position, const DropResourceCallback& drop,
+		World&										   world,
+		EntityID									   colonist,
+		Goods										   goods,
+		world::WorldPoint							   position,
+		const DropResourceCallback&					   drop,
 		const std::function<void(EntityID container)>& stored
 	) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const auto*					 def = registry.getDefinition(goods.defName());
+		Inventory&					 holder = *world.getComponent<Inventory>(colonist);
 		const bool ownTool = def != nullptr && def->category == assets::ItemCategory::Tool && !itemIsTwoHand(registry, goods.defName()) &&
-							 anyOwned(world, goods) && (holder.hasSpace() || slotToMakeWay(holder, registry).has_value());
+							 !goods.uniqueItems().empty() && ownerOf(world, goods.uniqueItems().front()) == colonist &&
+							 (holder.hasSpace() || slotToMakeWay(holder, registry).has_value());
 		if (!ownTool && (def == nullptr || def->garment == nullptr)) {
 			storeOrDrop(world, std::move(goods), position, drop, stored);
 			return;

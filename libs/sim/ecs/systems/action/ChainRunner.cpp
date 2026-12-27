@@ -16,6 +16,7 @@
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
+#include "../../WhereItGoes.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -965,6 +966,9 @@ namespace ecs {
 		}
 
 		if (go != nullptr) {
+			if (!keepsHaulBound(actor)) {
+				return;
+			}
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
 				if (fetchesForAFullContainer(task)) {
@@ -1109,6 +1113,11 @@ namespace ecs {
 		if (putting != nullptr && took) {
 			const uint32_t heldAfterPut = ecs::availableQuantity(actor.inventory, *putting);
 			cargoGone(task, assets::AssetRegistry::Get().getDefNameId(*putting), heldBeforePut > heldAfterPut ? heldBeforePut - heldAfterPut : 0U);
+			if (task.chain.carriesOff && action.putReceiver().uniqueItem == task.chain.takenUniqueItem) {
+				task.chain.takenItem = 0;
+				task.chain.takenUniqueItem = kInvalidEntity;
+				task.chain.takenQuantity = 0;
+			}
 			task.abandonCargo();
 			// The rest he holds of a material is noted with it, less what is somebody's own: a cut gives by its yield, not by
 			// what was wanted.
@@ -1281,8 +1290,10 @@ namespace ecs {
 		}
 		// A pile or a storage container is taken when the takers' shares leave nothing of what he may take from it.
 		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
-		const auto unitsLeft = [&](const ItemsClaimed& claimed) {
-			return takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(rootTakenFor(actor.task)), claimed);
+		const auto					  unitsLeft = [&](const ItemsClaimed& claimed) {
+			   return takeableUnits(
+				   *world, m_loosePiles, assets::AssetRegistry::Get(), target, leavesMinimum(*world, rootTakenFor(actor.task)), claimed
+			   );
 		};
 		const std::optional<uint32_t> live = unitsLeft(claimedItems());
 		// So it is when every unit there is claimed by its id.
@@ -1482,6 +1493,45 @@ namespace ecs {
 		return true;
 	}
 
+	bool ActionSystem::keepsHaulBound(const ChainActor& actor) {
+		ChainProgress& progress = actor.task.chain;
+		ChainGoal&	   goal = progress.goal;
+		const EntityID item = goal.uniqueItem;
+		if (item == kInvalidEntity || !progress.carriesOff || !holdsItem(actor.inventory, item)) {
+			return true;
+		}
+		const EntityID owner = ownerOf(*world, item);
+		if (owner == goal.owner && containerTakes(*world, progress.destination.entity(), item)) {
+			return true;
+		}
+		if (owner == actor.entity) {
+			progress.takenItem = 0;
+			progress.takenUniqueItem = kInvalidEntity;
+			progress.takenQuantity = 0;
+			endChain(actor, "what he hauls is his own now");
+			return false;
+		}
+		const EntityID	container = bestStorageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters);
+		const GoalTask* root = container != kInvalidEntity ? GoalTaskRegistry::Get().getGoalByDestination(container) : nullptr;
+		if (root == nullptr || root->owner != GoalOwner::StorageGoalSystem) {
+			endChain(actor, "no storage container takes what he hauls any more");
+			return false;
+		}
+		goal.owner = owner;
+		if (container != progress.destination.entity()) {
+			goal.goalId = root->id;
+			goal.rootGoalId = root->id;
+			progress.destination.identity = EntityKey{container};
+			progress.destination.defNameId = root->destinationDefNameId;
+			progress.destination.position = root->destinationPosition;
+			progress.destination.goal = root->destinationPosition;
+			progress.stepTarget = progress.destination;
+			progress.targetAtStepStart = standingAt(progress.stepTarget);
+			headToTarget(actor.entity, actor.task, progress.stepTarget);
+		}
+		return true;
+	}
+
 	queries::QueryWorld ActionSystem::chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
@@ -1585,7 +1635,7 @@ namespace ecs {
 				take(Claim::slot(static_cast<uint64_t>(site), spot != nullptr ? static_cast<uint16_t>(spot->value) : kAnySlot));
 			}
 		}
-		if ((step.claims & bit(assets::ClaimKind::Inbound)) != 0) {
+		if ((step.claims & bit(assets::ClaimKind::Inbound)) != 0 && goal.uniqueItem == kInvalidEntity) {
 			const EntityID destination = progress.destination.entity();
 			if (goal.rootGoalId == 0 || goal.item == 0 || destination == kInvalidEntity) {
 				LOG_ERROR(Engine, "[Chain] An inbound claim needs the option's goal and destination");
@@ -1734,6 +1784,8 @@ namespace ecs {
 		// So does a load carried off.
 		if (decisions != nullptr && decisions->carriesOff(task)) {
 			progress.carriesOff = true;
+			// Its owner doesn't go for it where it was.
+			rememberOwnTool(*world, lifted.uniqueItem);
 			fileClaims(actor);
 			return true;
 		}
@@ -1869,8 +1921,8 @@ namespace ecs {
 	bool ActionSystem::fetchesForAFullContainer(const Task& task) const {
 		const ChainProgress& progress = task.chain;
 		const ChainGoal&	 goal = progress.goal;
-		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.cargo > 0 || progress.goodsTaken ||
-			progress.stepTarget.entity() == progress.destination.entity()) {
+		if (progress.entryKind != ChainEntryKind::Work || goal.rootGoalId == 0 || goal.item == 0 || goal.uniqueItem != kInvalidEntity ||
+			goal.cargo > 0 || progress.goodsTaken || progress.stepTarget.entity() == progress.destination.entity()) {
 			return false;
 		}
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -1965,6 +2017,9 @@ namespace ecs {
 		// What an episode he is in took to set down is the episode's, not his to have.
 		const auto* episode = world.getComponent<LowMoodEpisode>(holder);
 		uint32_t	held = 0;
+		if (step.item && step.item->kind == assets::ItemArgument::Kind::Goal && goal.uniqueItem != kInvalidEntity) {
+			return holdsItem(inventory, goal.uniqueItem);
+		}
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
 			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
 			// Goods for a goal are shared ones; anything else he holds is his to use.

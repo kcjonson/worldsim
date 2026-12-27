@@ -3893,11 +3893,11 @@ namespace ecs::test {
 			return goals.getGoalByDestination(station) != nullptr && goals.getGoalByDestination(container) != nullptr;
 		}, 200));
 		const uint64_t craft = goals.getGoalByDestination(station)->id;
-		EXPECT_FALSE(leavesMinimum(craft));
-		EXPECT_TRUE(leavesMinimum(goals.getGoalByDestination(container)->id));
-		EXPECT_FALSE(leavesMinimum(0)) << "a colonist fetching for himself";
+		EXPECT_FALSE(leavesMinimum(*world, craft));
+		EXPECT_TRUE(leavesMinimum(*world, goals.getGoalByDestination(container)->id));
+		EXPECT_FALSE(leavesMinimum(*world, 0)) << "a colonist fetching for himself";
 		GoalTaskRegistry::Get().removeGoalWithChildren(craft);
-		EXPECT_TRUE(leavesMinimum(craft));
+		EXPECT_TRUE(leavesMinimum(*world, craft));
 	}
 
 	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
@@ -4528,7 +4528,10 @@ namespace ecs::test {
 		giveTo(*world, container, owner);
 		world->removeComponent<PlayerControlled>(owner);
 		EXPECT_FALSE(runUntil([&] { return !world->getComponent<Inventory>(container)->items.empty(); }, 600));
-		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(container), nullptr);
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(container);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_TRUE(goal->acceptedDefNameIds.empty() && goal->acceptedCategories.empty());
+		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(goal->id).empty());
 		giveTo(*world, container, kInvalidEntity);
 		EXPECT_TRUE(runUntil([&] { return stored(container, "Stone") == 4 && stored(container, "Stick") >= 2; }));
 	}
@@ -12915,6 +12918,245 @@ namespace ecs::test {
 		set(colonist, "furniture_install", kWorkForbidden);
 		decide(colonist);
 		EXPECT_TRUE(running(colonist, "build"));
+	}
+
+	/// Ana, who does nothing, and Bob, who hauls what he remembers. What is let go of lies as the game lays it.
+	class HaulForOwnerTest : public FetchToolTest {
+	  protected:
+		void SetUp() override {
+			FetchToolTest::SetUp();
+			layDownWhatIsLetGo();
+			ana = createColonist({200.0F, 0.0F});
+			world->addComponent<PlayerControlled>(ana, PlayerControlled{});
+			bob = createColonist({0.0F, 0.0F});
+		}
+
+		/// Ana's axe, lying where Bob has seen it.
+		EntityID herAxe(glm::vec2 position) {
+			const EntityID axe = looseAxe(position, {bob});
+			setOwner(*world, axe, ana);
+			return axe;
+		}
+
+		/// A shelf everybody has seen that takes every tool, `owner`'s when there is one.
+		EntityID shelf(glm::vec2 position, StoragePriority priority = StoragePriority::Medium, EntityID owner = kInvalidEntity) {
+			const EntityID container = ruledStorageContainer(
+				position, {StorageRule{.defName = "*", .category = assets::ItemCategory::Tool, .priority = priority}}
+			);
+			remember(bob, position, "StorageContainer", assets::CapabilityType::Storage);
+			remember(ana, position, "StorageContainer", assets::CapabilityType::Storage);
+			if (owner != kInvalidEntity) {
+				giveTo(*world, container, owner);
+			}
+			ecs::storageChanged(*world);
+			return container;
+		}
+
+		void keepOneAxe(EntityID container, StoragePriority priority = StoragePriority::Medium) {
+			world->getComponent<StorageConfiguration>(container)->setRule(
+				StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = priority, .minAmount = 1}
+			);
+			ecs::storageChanged(*world);
+		}
+
+		EntityID herAxeOn(EntityID container) {
+			addItem(*world, *world->getComponent<Inventory>(container), "Axe", 1);
+			const EntityID axe = axesIn(container).back();
+			setOwner(*world, axe, ana);
+			ecs::storageChanged(*world);
+			return axe;
+		}
+
+		[[nodiscard]] EntityID holderOf(EntityID item) {
+			const auto where = findItem(*world, item);
+			return where.has_value() ? where->holder : kInvalidEntity;
+		}
+
+		[[nodiscard]] bool carries(EntityID colonist, EntityID item) { return holdsItem(*world->getComponent<Inventory>(colonist), item); }
+
+		[[nodiscard]] bool arrives(EntityID item, EntityID container) {
+			return runLanding([&] { return holderOf(item) == container; });
+		}
+
+		/// Ten decisions and more, in which `item` never leaves where it is.
+		[[nodiscard]] bool stays(EntityID item) {
+			const EntityID holder = holderOf(item);
+			return !runLanding([&] { return holderOf(item) != holder; }, 1500);
+		}
+
+		EntityID ana = kInvalidEntity;
+		EntityID bob = kInvalidEntity;
+	};
+
+	// Bob brings her axe in, never his to cut with: for his own tree he goes for the shared one farther off.
+	TEST_F(HaulForOwnerTest, HerAxeGoesToHerBoxAndIsNeverHisToUse) {
+		const EntityID box = shelf({10.0F, 0.0F}, StoragePriority::Low, ana);
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		ASSERT_TRUE(arrives(axe, box));
+		EXPECT_EQ(ownerOf(*world, axe), ana);
+		const auto& places = world->getComponent<Memory>(ana)->ownToolPlaces;
+		EXPECT_NE(std::ranges::find(places, axe, &Memory::OwnToolPlace::tool), places.end()) << "she knows where it was put";
+
+		wantWood(6);
+		remember(bob, {-10.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+		const EntityID shared = looseAxe({40.0F, 0.0F}, {bob});
+		ASSERT_TRUE(runLanding([&] { return carried(bob, "Wood") > 0; }));
+		EXPECT_EQ(axesIn(bob), std::vector{shared});
+		EXPECT_EQ(holderOf(axe), box);
+		EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+	}
+
+	TEST_F(HaulForOwnerTest, WithNoBoxOfHersItGoesOnASharedShelf) {
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		EXPECT_TRUE(stays(axe)) << "nowhere takes it";
+		shelf({10.0F, 0.0F}, StoragePriority::Medium, bob);
+		EXPECT_TRUE(stays(axe)) << "his own shelf takes none of hers";
+		const EntityID shared = shelf({10.0F, 4.0F});
+		ASSERT_TRUE(arrives(axe, shared));
+		EXPECT_EQ(ownerOf(*world, axe), ana);
+	}
+
+	// Given a box, she has her axe in it, off a shelf that ranks higher and is left short of its minimum.
+	TEST_F(HaulForOwnerTest, HerAxeLeavesTheSharedShelfForTheBoxSheIsGiven) {
+		const EntityID shared = shelf({5.0F, 0.0F}, StoragePriority::High);
+		keepOneAxe(shared, StoragePriority::High);
+		const EntityID axe = herAxeOn(shared);
+		EXPECT_TRUE(stays(axe));
+		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), shared, axeId), 0U) << "hers counts";
+		const EntityID box = shelf({15.0F, 0.0F}, StoragePriority::Low, ana);
+		ASSERT_TRUE(arrives(axe, box));
+		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), shared, axeId), 1U);
+		EXPECT_TRUE(stays(axe));
+	}
+
+	TEST_F(HaulForOwnerTest, AFarLowBoxOfHersLosesToACriticalShelfBesideIt) {
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		shelf({85.0F, 0.0F}, StoragePriority::Low, ana);
+		const EntityID shared = shelf({5.0F, 2.0F}, StoragePriority::Critical);
+		ASSERT_TRUE(arrives(axe, shared));
+		EXPECT_TRUE(stays(axe));
+	}
+
+	TEST_F(HaulForOwnerTest, NothingMovesBetweenEquals) {
+		const EntityID axe = herAxeOn(shelf({5.0F, 0.0F}, StoragePriority::Medium, ana));
+		shelf({10.0F, 0.0F}, StoragePriority::Medium, ana);
+		EXPECT_TRUE(stays(axe)) << "two of her boxes";
+	}
+
+	// One axe between two shelves that each want one: swapped, it would go back and forth for good.
+	TEST_F(HaulForOwnerTest, HerAxeDoesNotGoBetweenTwoShortShelves) {
+		const EntityID first = shelf({5.0F, 0.0F});
+		const EntityID second = shelf({10.0F, 0.0F});
+		keepOneAxe(first);
+		keepOneAxe(second);
+		const EntityID axe = herAxeOn(first);
+		EXPECT_TRUE(stays(axe));
+		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), first, axeId), 0U);
+		EXPECT_EQ(unitsBelowMinimum(*world, assets::AssetRegistry::Get(), second, axeId), 1U);
+	}
+
+	// Thirst takes him off it: he keeps it nowhere of his own, and it still gets there.
+	TEST_F(HaulForOwnerTest, CalledAwayWithItHeDoesNotKeepIt) {
+		const EntityID box = shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		makeHuman(bob);
+		remember(bob, {-20.0F, 0.0F}, "Crate", assets::CapabilityType::Drinkable);
+		ASSERT_TRUE(runLanding([&] { return carries(bob, axe); }));
+		Need& thirst = world->getComponent<NeedsComponent>(bob)->get("thirst");
+		thirst.value = 5.0F;
+		ASSERT_TRUE(runStill([&] { return running(bob, "common/drink_at_water"); }, 600));
+		update();
+		update();
+		EXPECT_FALSE(carries(bob, axe));
+		EXPECT_EQ(findItem(*world, axe)->place, ItemPlace::Pile);
+		const PlaceKey lies = placeKey(world->getComponent<Location>(holderOf(axe))->point, axeId);
+		world->getComponent<Memory>(bob)->rememberWorldEntity(
+			placeKeyCentre(lies), axeId, assets::AssetRegistry::Get().getCapabilityMask(axeId)
+		);
+		ASSERT_TRUE(runLanding([&] {
+			thirst.value = std::max(thirst.value, 5.0F);
+			return holderOf(axe) == box;
+		}));
+		EXPECT_EQ(ownerOf(*world, axe), ana);
+	}
+
+	// Nobody takes a thing from her, out of her pack, or from under her as she changes or goes for it.
+	TEST_F(HaulForOwnerTest, WhatSheHasOrIsAfterIsLeftAlone) {
+		const EntityID box = shelf({10.0F, 0.0F}, StoragePriority::Critical, ana);
+		beltAxeOf(ana, ana);
+		const EntityID worn = axesIn(ana).front();
+		EXPECT_TRUE(stays(worn));
+		const auto [pack, packed] = axeInLaidByPack(ana, {5.0F, 0.0F});
+		EXPECT_TRUE(stays(packed));
+
+		const EntityID axe = herAxe({5.0F, 3.0F});
+		world->addComponent<ClothesChange>(ana).steps = {{.kind = ClothesStep::Kind::TakeBack, .item = axe}};
+		EXPECT_TRUE(stays(axe)) << "set down for a moment";
+		world->removeComponent<ClothesChange>(ana);
+
+		Task& task = *getTask(ana);
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "carry_in"));
+		task.claims.clear();
+		task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		ASSERT_TRUE(task.claims.push(Claim::use(axe)));
+		ai->appendClaims(ana, task);
+		EXPECT_TRUE(stays(axe)) << "she is on her way to it";
+		task.clear();
+		ai->appendClaims(ana, task);
+		EXPECT_TRUE(arrives(axe, box));
+	}
+
+	// She fells with it again: she takes it out of the box, past a shared one.
+	TEST_F(HaulForOwnerTest, SheFindsItWhereItWasPut) {
+		const EntityID box = shelf({10.0F, 0.0F}, StoragePriority::Medium, ana);
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		ASSERT_TRUE(arrives(axe, box));
+		looseAxe({190.0F, 0.0F}, {ana});
+		set(bob, "hauling", kWorkForbidden);
+		set(ana, "stock_tools", kWorkForbidden);
+		wantWood(6);
+		remember(ana, {150.0F, 0.0F}, "AxeOak", assets::CapabilityType::Harvestable);
+		world->removeComponent<PlayerControlled>(ana);
+		ASSERT_TRUE(runLanding([&] { return carried(ana, "Wood") > 0; }));
+		EXPECT_EQ(axesIn(ana), std::vector{axe});
+	}
+
+	// Given on while he carries it: to another it goes to theirs, to him it is his, and shared it goes with the shared things.
+	TEST_F(HaulForOwnerTest, GivenAwayOnTheWayItGoesWhereItNowBelongs) {
+		enum class To : uint8_t { Cyd, Bob, Everybody };
+		for (const To to : {To::Cyd, To::Bob, To::Everybody}) {
+			SCOPED_TRACE(static_cast<int>(to));
+			startOver();
+			const EntityID hers = shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+			const EntityID cyd = createColonist({200.0F, 5.0F});
+			world->addComponent<PlayerControlled>(cyd, PlayerControlled{});
+			const EntityID his = shelf({40.0F, 10.0F}, StoragePriority::Medium, cyd);
+			const EntityID shared = shelf({40.0F, -10.0F});
+			const EntityID axe = herAxe({5.0F, 0.0F});
+			ASSERT_TRUE(runLanding([&] { return carries(bob, axe); }));
+			ASSERT_FALSE(holderOf(axe) == hers);
+			const EntityID owner = to == To::Cyd ? cyd : to == To::Bob ? bob : kInvalidEntity;
+			giveTo(*world, axe, owner);
+			if (to == To::Bob) {
+				EXPECT_TRUE(stays(axe));
+				EXPECT_TRUE(carries(bob, axe));
+			} else {
+				EXPECT_TRUE(arrives(axe, to == To::Cyd ? his : shared));
+			}
+			EXPECT_EQ(ownerOf(*world, axe), owner);
+			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
+		}
+	}
+
+	TEST_F(HaulForOwnerTest, SheDiesWhileHeCarriesIt) {
+		followDestroyedHoldersAndOwners(*world);
+		world->addComponent<Colonist>(ana);
+		const EntityID box = shelf({40.0F, 0.0F}, StoragePriority::Medium, ana);
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		ASSERT_TRUE(runLanding([&] { return carries(bob, axe); }));
+		world->destroyEntity(ana);
+		EXPECT_TRUE(arrives(axe, box)) << "both are shared now";
+		EXPECT_EQ(ownerOf(*world, axe), kInvalidEntity);
 	}
 
 } // namespace ecs::test

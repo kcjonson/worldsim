@@ -1814,8 +1814,8 @@ namespace ecs {
 		// set down to seat one; with none there he keeps hold of it.
 		const auto hisTool = [&](const ItemStack& held) {
 			const auto* definition = m_registry.getDefinition(held.defName);
-			return definition != nullptr && definition->category == assets::ItemCategory::Tool && !itemIsTwoHand(m_registry, held.defName) &&
-				   !mayTake(*world, kInvalidEntity, held.uniqueItem);
+			return definition != nullptr && definition->category == assets::ItemCategory::Tool &&
+				   !itemIsTwoHand(m_registry, held.defName) && ownerOf(*world, held.uniqueItem) == entity;
 		};
 		const auto setDownCargoStack = [&] {
 			const uint32_t cargo = taskCargo(task);
@@ -1908,7 +1908,9 @@ namespace ecs {
 				// His own is no cargo.
 				const bool	   own = anyOwned(*world, goods);
 				const uint32_t before = sharedQuantity(*world, inventory, item);
-				ecs::storeOrDropHeld(*world, inventory, std::move(goods), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+				ecs::storeOrDropHeld(*world, entity, std::move(goods), position, onDropResource, [this](EntityID container) {
+					storageContainerChanged(container);
+				});
 				const uint32_t kept = sharedQuantity(*world, inventory, item) - before;
 				stayed = stayed || kept > 0;
 				if (quantity > kept) {
@@ -2144,7 +2146,9 @@ namespace ecs {
 			}
 			Goods		   armful = inventory.putDown(std::string(inventory.leftHand->defName));
 			const uint32_t shared = anyOwned(*world, armful) ? 0U : armful.quantity();
-			ecs::storeOrDropHeld(*world, inventory, std::move(armful), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			ecs::storeOrDropHeld(*world, entity, std::move(armful), position, onDropResource, [this](EntityID container) {
+				storageContainerChanged(container);
+			});
 			carryAbandonedOn(task, item, shared);
 			return;
 		}

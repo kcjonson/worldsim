@@ -25,7 +25,7 @@ namespace ecs {
 				return 0;
 			}
 			const uint32_t minimum = (config->*minimumOf)(def->defName, def->category);
-			const uint32_t held = minimum > 0 ? sharedQuantity(world, *store, def->defName) : 0U;
+			const uint32_t held = minimum > 0 ? store->getQuantity(def->defName) : 0U;
 			return minimum > held ? minimum - held : 0U;
 		}
 	} // namespace

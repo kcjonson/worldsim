@@ -6,6 +6,7 @@
 #include "../ColonyClothing.h"
 #include "../components/ChosenClothes.h"
 #include "../components/Owner.h"
+#include "../components/PlayerControlled.h"
 #include "PlacedItemSystem.h"
 
 #include <outfits/ChooseClothes.h>
@@ -216,6 +217,29 @@ namespace ecs::test {
 			EXPECT_EQ(ownerOf(*world, near), ada);
 			EXPECT_EQ(ownerOf(*world, far), kInvalidEntity);
 			EXPECT_EQ(ownerOf(*world, unseen), kInvalidEntity) << "the nearest, which they have never seen";
+		}
+
+		// Barefoot, she carries somebody's shoes to their wardrobe: they are none to put on, and she goes for a pair nobody owns.
+		TEST_F(ChoosingClothesTest, ShoesSheHaulsForTheirOwnerAreNotHersToWear) {
+			world->registerSystem<StorageGoalSystem>();
+			const EntityID cyd = createColonist({300.0F, 0.0F});
+			world->addComponent<PlayerControlled>(cyd, PlayerControlled{});
+			const EntityID his = wardrobe({40.0F, 0.0F});
+			setOwner(*world, his, cyd);
+			const EntityID shoes = lying("Shoes", {5.0F, 0.0F});
+			setOwner(*world, shoes, cyd);
+			remember(ada, {5.0F, 0.0F}, "Shoes", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runUntil([&] { return holdsItem(inventoryOf(ada), shoes); }));
+			const EntityID shared = lying("Shoes", {0.0F, 5.0F});
+			remember(ada, {0.0F, 5.0F}, "Shoes", assets::CapabilityType::Carryable);
+			const double carriedSince = world->getSystem<TimeSystem>().simulationSeconds();
+			while (world->getSystem<TimeSystem>().simulationSeconds() < carriedSince + 2.0 * kSimulationSecondsPerGameHour) {
+				world->update(0.1F);
+			}
+			EXPECT_EQ(clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shoes), nullptr);
+			EXPECT_NE(clothesStepFor(*world, ada, ClothesStep::Kind::PutOn, shared), nullptr);
+			ASSERT_TRUE(runUntil([&] { return hasOn(ada, shared); }));
+			EXPECT_EQ(ownerOf(*world, shoes), cyd);
 		}
 
 		// ===== Work =====

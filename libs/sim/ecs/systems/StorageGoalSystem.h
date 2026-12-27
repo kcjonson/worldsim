@@ -7,17 +7,22 @@
 //
 // Design:
 // - Runs periodically (not every frame)
-// - One umbrella goal per installed shared storage container with rules, full or not; none while it is packaged or somebody's
+// - One umbrella goal per installed storage container with rules, full or not; none while it is packaged. Somebody's own
+//   accepts nothing by name, so the colony's goods stay out of it: only what its owner owns goes in, by its id
+// - Lists the owned things that belong in another storage container (OwnedHaul), whoever hauls them
 // - Touches only goals it owns: a packaged storage container's placement goal is BuildGoalSystem's
 // - Goal specifies what items the storage accepts (from StorageConfiguration)
 // - Colonists query goals and find fulfillment items in their Memory
 
 #include "../EntityID.h"
 #include "../ISystem.h"
+#include "../UniqueItems.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <vector>
 
 namespace assets {
 	class AssetRegistry;
@@ -28,6 +33,13 @@ namespace ecs {
 	class GoalTaskRegistry;
 	struct ColonyHarvest;
 	struct StorageConfiguration;
+
+	/// A thing somebody owns that belongs in another storage container than where it is (bestStorageFor).
+	struct OwnedHaul {
+		EntityID  item = kInvalidEntity;
+		ItemWhere from;
+		EntityID  destination = kInvalidEntity;
+	};
 
 	/// System that creates Haul goals from storage containers
 	/// Priority: 55 (runs after NeedsDecay, before AIDecision)
@@ -43,6 +55,9 @@ namespace ecs {
 		/// Get count of storage goals currently active
 		[[nodiscard]] size_t getActiveGoalCount() const { return activeGoalCount; }
 
+		/// As of the last poll: the thing or its owner may have moved since.
+		[[nodiscard]] std::span<const OwnedHaul> ownedHauls() const { return hauls; }
+
 	  private:
 		/// Emit/maintain stocking Harvest goals for a storage's specific-item rules whose minAmount
 		/// exceeds the count already in the storage container, when a colonist knows a harvestable source. Each is
@@ -53,6 +68,12 @@ namespace ecs {
 			GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId,
 			std::optional<ColonyHarvest>& harvestThisPoll
 		);
+
+		/// Lists in `hauls` each owned thing, loose or in a storage container, that belongs in another. What is on somebody, in
+		/// a pack laid by, or named in a change of clothes stays where it is.
+		void listOwnedHauls();
+
+		std::vector<OwnedHaul> hauls;
 
 		// Throttle updates (not needed every frame), but one given to somebody wants nothing from that moment
 		uint64_t				 ownersSeen = 0;

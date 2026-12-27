@@ -19,6 +19,7 @@
 #include "../ItemCounts.test.h"
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
 #include "../UniqueItems.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
@@ -746,7 +747,7 @@ namespace ecs::test {
 			EXPECT_EQ(stockedWithWood(), Containers{critical}) << "the low one has its minimum, so it neither gives nor takes";
 		}
 
-		// Somebody's own axe is no stock: none is open for it lying loose, it meets no minimum, and a colonist who has seen only
+		// Somebody's own axe is no stock: none is open for it lying loose, and a colonist who has seen only
 		// hers has not seen the shared one there is to haul.
 		TEST_F(WorkHistoryTest, SomebodysOwnThingIsNoStock) {
 			using enum assets::ItemCategory;
@@ -789,7 +790,10 @@ namespace ecs::test {
 			ASSERT_TRUE(world.getComponent<Inventory>(low)->addItem(std::move(axe)).empty());
 			EXPECT_EQ(stocked(), std::vector{shed});
 			setOwner(world, stored, ann);
-			EXPECT_EQ(stocked(), std::vector{low}) << "hers in it is no part of the minimum";
+			EXPECT_EQ(stocked(), std::vector{shed}) << "hers in it counts toward the minimum";
+			world.getComponent<StorageConfiguration>(low)->rules.front().minAmount = 2;
+			ecs::storageChanged(world);
+			EXPECT_EQ(stocked(), std::vector{low});
 			ClaimIndex claims;
 			claims.rebuild(world);
 			EXPECT_EQ(said(history->refillWaits(claims), goalOf(low)), Said{"1 Axe, unreachable"});

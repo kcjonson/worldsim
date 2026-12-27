@@ -120,14 +120,20 @@ namespace ecs {
 			setOwner(*world, shirt, ada);
 			EXPECT_EQ(placeFor(shirt).kind, PutAwayPlace::Kind::OnThem);
 
-			// With another shirt on, storage: her own farther off before the shared one near by.
+			// With another shirt on, storage: a higher one before the nearest, and her own farther off before either.
 			wearing(ada, "Shirt");
 			EXPECT_EQ(placeFor(shirt).kind, PutAwayPlace::Kind::OnThem) << "no box, so with her rather than on the ground";
 			const EntityID shared = wardrobe({3.0F, 0.0F});
 			EXPECT_EQ(placeFor(shirt), (PutAwayPlace{.kind = PutAwayPlace::Kind::Container, .container = shared}));
+			const EntityID high = wardrobe({12.0F, 0.0F});
+			for (StorageRule& rule : world->getComponent<StorageConfiguration>(high)->rules) {
+				rule.priority = StoragePriority::Critical;
+			}
+			EXPECT_EQ(placeFor(shirt).container, high);
 			const EntityID own = wardrobe({9.0F, 0.0F}, 1);
 			setOwner(*world, own, ada);
 			EXPECT_EQ(placeFor(shirt).container, own);
+			world->destroyEntity(high);
 			store(own, "Trousers");
 			EXPECT_EQ(placeFor(shirt).container, shared) << "hers is full";
 
@@ -388,7 +394,8 @@ namespace ecs {
 		// So is a spare she set down to have a hand for the coat: told to put it on and then not to, she doesn't leave it lying.
 		TEST_F(DressingTest, AGarmentSetDownForAHandIsNotLeftLyingWhenAskedForAndNot) {
 			registerItem("Axe", assets::ItemCategory::Tool, 1);
-			const EntityID coat = store(wardrobe({6.0F, 0.0F}), "Coat");
+			const EntityID coat = lying("Coat", {6.0F, 0.0F});
+			remember(ada, {6.0F, 0.0F}, "Coat", assets::CapabilityType::Carryable);
 			for (const EntityID axe : fillWithAxes(ada)) {
 				setOwner(*world, axe, kInvalidEntity);
 			}

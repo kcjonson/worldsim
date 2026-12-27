@@ -6,16 +6,19 @@
 #include "Ownership.h"
 #include "UniqueItems.h"
 #include "WhereItGoes.h"
+#include "WorkServices.h"
 #include "World.h"
 #include "components/Colonist.h"
 #include "components/Inventory.h"
 #include "components/Owner.h"
 #include "components/StorageConfiguration.h"
-#include "components/Transform.h"
 #include "components/Task.h"
+#include "components/Transform.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
+#include "systems/ColonyStock.h"
 #include "systems/NavigationSystem.h"
+#include "systems/ShippedPriorityConfig.test.h"
 
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
@@ -79,13 +82,13 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	addItem(store, "Wood", 3);
 	ASSERT_EQ(store.addableCount("Wood"), 77U) << "37 left in the stack + one free slot of 40";
 
-	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
-	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::Food), 0U);
+	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 7U);
+	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::Food), 0U);
 
 	config = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
-	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 77U);
+	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 77U);
 	config.refuseItem("Wood", assets::ItemCategory::RawMaterial);
-	EXPECT_EQ(storageRoomFor(world, config, store, "Wood", assets::ItemCategory::RawMaterial), 0U) << "ruled out by name";
+	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 0U) << "ruled out by name";
 }
 
 // A crafting station in reach only takes its recipe's bill, so store-first passes it for the storage container.
@@ -181,9 +184,15 @@ namespace {
 		/// What an armful does to the hands.
 		void freeHands() {
 			stowHeldOneHandItemsToFreeHands(held(), assets::AssetRegistry::Get(), [this](Goods goods) {
-				storeOrDropHeld(world, held(), std::move(goods), fromLanding(0.0F, 0.0F), countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) {
-									dropped.push_back(name);
-								}));
+				storeOrDropHeld(
+					world,
+					colonist,
+					std::move(goods),
+					fromLanding(0.0F, 0.0F),
+					countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) {
+						dropped.push_back(name);
+					})
+				);
 			});
 		}
 
@@ -286,22 +295,239 @@ TEST_F(OwnClothesTest, SharedGoodsGoInNobodysOwnBox) {
 	EXPECT_EQ(world.getComponent<Inventory>(box)->getQuantity("Stick"), 5U) << "shared again, it is the nearest";
 }
 
-// What is somebody's goes in their own box alone, and only when its rules take it.
-TEST_F(OwnClothesTest, SomebodysOwnGoesInTheirOwnBoxAlone) {
+// What is somebody's goes in a shared box or their own, whoever brings it, and only when its rules take it and have room.
+TEST_F(OwnClothesTest, SomebodysOwnGoesInTheirOwnBoxOrASharedOne) {
 	const EntityID other = world.createEntity();
 	world.addComponent<Colonist>(other, Colonist{"Ben"});
 	auto& rules = *world.getComponent<StorageConfiguration>(box);
 	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});
-	EXPECT_TRUE(containerTakes(world, colonist, box, coat)) << "a shared one takes hers when she walks to it";
+	EXPECT_TRUE(containerTakes(world, box, coat)) << "a shared one takes hers";
 	setOwner(world, box, other);
-	EXPECT_FALSE(containerTakes(world, colonist, box, coat));
-	EXPECT_FALSE(containerTakes(world, other, box, coat)) << "his box, her coat";
+	EXPECT_FALSE(containerTakes(world, box, coat)) << "his box, her coat";
 	setOwner(world, box, colonist);
-	EXPECT_TRUE(containerTakes(world, colonist, box, coat));
+	EXPECT_TRUE(containerTakes(world, box, coat));
 	setOwner(world, coat, kInvalidEntity);
-	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "one she has let go of is shared";
+	EXPECT_FALSE(containerTakes(world, box, coat)) << "one she has let go of is shared";
 	setOwner(world, coat, colonist);
 
 	rules = StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial});
-	EXPECT_FALSE(containerTakes(world, colonist, box, coat)) << "its rules hold for its owner too";
+	EXPECT_FALSE(containerTakes(world, box, coat)) << "its rules hold for its owner too";
+
+	rules.setRule(StorageRule{.defName = "Coat", .category = assets::ItemCategory::Clothing, .maxAmount = 1});
+	EXPECT_TRUE(containerTakes(world, box, coat));
+	auto& store = *world.getComponent<Inventory>(box);
+	store.items.push_back(stackOf(world, "Coat"));
+	setOwner(world, store.items.back().uniqueItem, colonist);
+	EXPECT_FALSE(containerTakes(world, box, coat)) << "her other coat is the most it holds";
+}
+
+// A tool in the hand stays with whoever owns it, and with nobody else.
+TEST_F(OwnClothesTest, OnlyTheirOwnToolStaysWithThem) {
+	const EntityID other = world.createEntity();
+	world.addComponent<Colonist>(other, Colonist{"Ben"});
+	for (const EntityID owner : {colonist, other}) {
+		held().rightHand = stackOf(world, "Axe");
+		const EntityID axe = held().rightHand->uniqueItem;
+		setOwner(world, axe, owner);
+		storeOrDropHeld(world, colonist, takeItem(held(), axe), fromLanding(0.0F, 0.0F), {});
+		EXPECT_EQ(holdsItem(held(), axe), owner == colonist);
+	}
+}
+
+// Her axe set down within reach of a box goes in it, still hers.
+TEST_F(OwnClothesTest, SomebodysOwnLetGoOfGoesInABoxInReach) {
+	*world.getComponent<StorageConfiguration>(box) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Clothing});
+	const auto letGo = [this] {
+		storeOrDrop(
+			world,
+			takeItem(held(), coat),
+			fromLanding(0.0F, 0.0F),
+			countedDrops([this](const std::string& name, world::WorldPoint, uint32_t, world::WorldPoint) { dropped.push_back(name); })
+		);
+	};
+	letGo();
+	EXPECT_TRUE(dropped.empty());
+	EXPECT_TRUE(holdsItem(*world.getComponent<Inventory>(box), coat));
+	EXPECT_EQ(ownerOf(world, coat), colonist);
+	const EntityID other = world.createEntity();
+	world.addComponent<Colonist>(other, Colonist{"Ben"});
+	held().rightHand = stackOf(world, "Coat");
+	coat = held().rightHand->uniqueItem;
+	setOwner(world, coat, colonist);
+	setOwner(world, box, other);
+	letGo();
+	EXPECT_EQ(dropped, std::vector<std::string>{"Coat"}) << "his box takes none of hers";
+}
+
+namespace {
+
+	/// Ana's axe, and containers for it at set levels and distances.
+	class BestStorageTest : public StoreOrDropTest {
+	  protected:
+		void SetUp() override {
+			StoreOrDropTest::SetUp();
+			ASSERT_TRUE(loadShippedPriorityConfig());
+			assets::AssetDefinition definition;
+			definition.defName = "Axe";
+			definition.toolType = "Axe";
+			definition.category = assets::ItemCategory::Tool;
+			definition.itemProperties = assets::ItemProperties{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+			followDestroyedHoldersAndOwners(world);
+			for (EntityID* each : {&ana, &ben}) {
+				*each = world.createEntity();
+				world.addComponent<Colonist>(*each, Colonist{"Somebody"});
+			}
+			loose = world.createEntity();
+			ecs::setPosition(world, loose, kLanding);
+		}
+		void TearDown() override {
+			assets::PriorityConfig::Get().clear();
+			StoreOrDropTest::TearDown();
+		}
+
+		EntityID container(EntityID owner, StoragePriority level, float meters, uint32_t minimum = 0) {
+			const EntityID made = createStorageContainer({meters, 0.0F});
+			auto&		   rules = *world.getComponent<StorageConfiguration>(made);
+			rules = {};
+			rules.setRule(StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = level, .minAmount = minimum});
+			setOwner(world, made, owner);
+			return made;
+		}
+
+		EntityID axeIn(EntityID holder, EntityID owner) {
+			auto& items = world.getComponent<Inventory>(holder)->items;
+			items.push_back(stackOf(world, "Axe"));
+			setOwner(world, items.back().uniqueItem, owner);
+			return items.back().uniqueItem;
+		}
+
+		EntityID ana = kInvalidEntity;
+		EntityID ben = kInvalidEntity;
+		EntityID loose = kInvalidEntity;
+	};
+
+} // namespace
+
+// Ana's axe lying about goes to her own container, but where that one is Low and 20 m or more farther than a Critical one.
+TEST_F(BestStorageTest, HerOwnWinsButWhereItIsLowAndFarFromACriticalOne) {
+	struct Row {
+		StoragePriority hers;
+		float			hersMeters;
+		StoragePriority shared;
+		float			sharedMeters;
+		bool			toHers;
+	};
+	constexpr Row kRows[] = {
+		{StoragePriority::Low, 80.0F, StoragePriority::Critical, 0.0F, false},
+		{StoragePriority::Low, 15.0F, StoragePriority::Critical, 0.0F, true},
+		{StoragePriority::Low, 80.0F, StoragePriority::High, 0.0F, true},
+		{StoragePriority::Medium, 10.0F, StoragePriority::High, 10.0F, true},
+		{StoragePriority::Medium, 80.0F, StoragePriority::Critical, 0.0F, true},
+	};
+	const EntityID holder = createStorageContainer({0.0F, 0.0F});
+	const EntityID axe = axeIn(holder, ana);
+	for (const Row& row : kRows) {
+		const EntityID hers = container(ana, row.hers, row.hersMeters);
+		const EntityID shared = container(kInvalidEntity, row.shared, -row.sharedMeters);
+		EXPECT_EQ(bestStorageFor(world, axe, loose, kLanding, 2000.0F), row.toHers ? hers : shared)
+			<< storagePriorityToString(row.hers) << " " << row.hersMeters << " m, " << storagePriorityToString(row.shared);
+		EXPECT_EQ(bestStorageFor(world, axe, loose, kLanding, 5.0F), row.sharedMeters <= 5.0F ? shared : kInvalidEntity)
+			<< "hers is out of range";
+		world.destroyEntity(hers);
+		world.destroyEntity(shared);
+	}
+}
+
+// Wherever a thing lies and whoever's it is, no two places give it back and forth, and no three hand it round.
+TEST_F(BestStorageTest, NothingIsEverHauledBackToWhereItWas) {
+	const auto movesTo = [&](EntityID thing, EntityID from, EntityID to) {
+		return mayPull(
+			world,
+			assets::AssetRegistry::Get(),
+			thing,
+			from,
+			to,
+			unitsBelowMinimum(world, assets::AssetRegistry::Get(), to, assets::AssetRegistry::Get().getDefNameId("Axe")) > 0
+		);
+	};
+	for (const float spread : {5.0F, 70.0F}) {
+		for (const EntityID owner : {ana, kInvalidEntity}) {
+			// A pile, then every owner at every level with no minimum and with one, all in reach of one another.
+			std::vector<EntityID> places{loose};
+			for (const EntityID each : {kInvalidEntity, ana, ben}) {
+				for (int level = 0; level < kStoragePriorityLevels; ++level) {
+					for (const uint32_t minimum : {0U, 1U, 2U}) {
+						places.push_back(
+							container(each, static_cast<StoragePriority>(level), spread * static_cast<float>(places.size() % 3), minimum)
+						);
+					}
+				}
+			}
+			const EntityID thing = axeIn(places[1], owner);
+			// What each move finds is the thing where it was moved from.
+			const auto moves = [&](std::size_t from, std::size_t to) {
+				for (std::size_t each = 1; each < places.size(); ++each) {
+					world.getComponent<Inventory>(places[each])->items.clear();
+				}
+				if (from != 0) {
+					world.getComponent<Inventory>(places[from])->items = {ItemStack{.defName = "Axe", .quantity = 1, .uniqueItem = thing}};
+				}
+				return movesTo(thing, places[from], places[to]);
+			};
+			std::vector<std::vector<bool>> may(places.size(), std::vector<bool>(places.size()));
+			std::size_t					   allowed = 0;
+			for (std::size_t from = 0; from < places.size(); ++from) {
+				for (std::size_t to = 1; to < places.size(); ++to) {
+					may[from][to] = moves(from, to);
+					allowed += may[from][to] ? 1U : 0U;
+				}
+			}
+			EXPECT_GT(allowed, places.size());
+			for (std::size_t first = 0; first < places.size(); ++first) {
+				for (std::size_t second = 0; second < places.size(); ++second) {
+					EXPECT_FALSE(may[first][second] && may[second][first]) << first << " and " << second;
+					for (std::size_t third = 0; third < places.size(); ++third) {
+						EXPECT_FALSE(may[first][second] && may[second][third] && may[third][first])
+							<< first << ", " << second << ", " << third;
+					}
+				}
+			}
+			for (std::size_t each = 1; each < places.size(); ++each) {
+				world.destroyEntity(places[each]);
+			}
+		}
+	}
+}
+
+// Her own Low takes her axe out of a shared High close by, by a rule for all tools and though it is all that one's minimum.
+TEST_F(BestStorageTest, HerOwnTakesFromASharedOneOfAnyLevel) {
+	const EntityID shelf = container(kInvalidEntity, StoragePriority::High, 0.0F, 1);
+	const EntityID hers = container(ana, StoragePriority::Low, 10.0F);
+	*world.getComponent<StorageConfiguration>(hers) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Tool});
+	const EntityID axe = axeIn(shelf, ana);
+	const auto	   best = [&] {
+		return bestStorageFor(world, axe, shelf, kLanding, 2000.0F);
+	};
+	EXPECT_EQ(best(), hers);
+	setOwner(world, hers, ben);
+	EXPECT_EQ(best(), kInvalidEntity) << "not to his";
+	setOwner(world, hers, kInvalidEntity);
+	EXPECT_EQ(best(), kInvalidEntity) << "nor to a shared one of a lower level";
+}
+
+// Two shelves short by turns: her axe counts toward the first one's minimum, which keeps it, and a second one is spare.
+TEST_F(BestStorageTest, AnOwnedThingCountsTowardASharedMinimum) {
+	const auto&	   registry = assets::AssetRegistry::Get();
+	const uint32_t axeId = registry.getDefNameId("Axe");
+	const EntityID first = container(kInvalidEntity, StoragePriority::Medium, 0.0F, 1);
+	const EntityID second = container(kInvalidEntity, StoragePriority::Medium, 5.0F, 1);
+	const EntityID axe = axeIn(first, ana);
+	EXPECT_EQ(unitsBelowMinimum(world, registry, first, axeId), 0U);
+	EXPECT_EQ(unitsBelowMinimum(world, registry, second, axeId), 1U);
+	EXPECT_EQ(bestStorageFor(world, axe, first, kLanding, 2000.0F), kInvalidEntity);
+	const EntityID shared = axeIn(first, kInvalidEntity);
+	EXPECT_EQ(bestStorageFor(world, axe, first, kLanding, 2000.0F), second);
+	EXPECT_EQ(unitsAboveMinimum(world, registry, first, axeId, 1), 1U) << "hers fills the minimum, so the shared one is spare";
+	EXPECT_TRUE(isBeyondMinimum(world, registry, first, shared));
 }

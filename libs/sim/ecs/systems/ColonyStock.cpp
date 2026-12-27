@@ -5,6 +5,7 @@
 #include "GoalSystemHelpers.h"
 
 #include "../ColonyMembership.h"
+#include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
@@ -20,17 +21,19 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/PriorityConfig.h>
 
 #include <algorithm>
 
 namespace ecs {
 
-	bool leavesMinimum(uint64_t rootGoalId) {
+	bool leavesMinimum(const World& world, uint64_t rootGoalId) {
 		if (rootGoalId == 0) {
 			return false;
 		}
 		const GoalTask* root = GoalTaskRegistry::Get().getGoal(rootGoalId);
-		return root == nullptr || root->owner == GoalOwner::StorageGoalSystem;
+		return root == nullptr ||
+			   (root->owner == GoalOwner::StorageGoalSystem && ownerOf(world, root->destinationEntity) == kInvalidEntity);
 	}
 
 	uint32_t unitsAboveMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item, uint32_t held) {
@@ -40,19 +43,25 @@ namespace ecs {
 		const auto*	   config = world.getComponent<StorageConfiguration>(storageContainer);
 		const auto*	   definition = registry.getDefinitionById(item);
 		const uint32_t minimum = config != nullptr && definition != nullptr ? config->getMinAmountFor(definition->defName, definition->category) : 0U;
-		return held > minimum ? held - minimum : 0U;
+		const auto*	   store = minimum > 0 ? world.getComponent<Inventory>(storageContainer) : nullptr;
+		if (store == nullptr) {
+			return held;
+		}
+		const uint32_t withOwned = held + store->getQuantity(definition->defName) - sharedQuantity(world, *store, definition->defName);
+		return std::min(held, withOwned - std::min(withOwned, minimum));
 	}
 
 	bool isBeyondMinimum(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, EntityID item) {
-		if (!mayTake(world, kInvalidEntity, item)) {
+		if (ownerOf(world, storageContainer) != kInvalidEntity) {
 			return true;
 		}
 		const auto* thing = world.getComponent<UniqueItem>(item);
 		const auto* store = world.getComponent<Inventory>(storageContainer);
-		return thing != nullptr && store != nullptr &&
-			   unitsAboveMinimum(
-				   world, registry, storageContainer, registry.getDefNameId(thing->defName), sharedQuantity(world, *store, thing->defName)
-			   ) > 0;
+		const auto* config = world.getComponent<StorageConfiguration>(storageContainer);
+		const auto* definition = thing != nullptr ? registry.getDefinition(thing->defName) : nullptr;
+		return definition != nullptr && store != nullptr &&
+			   store->getQuantity(thing->defName) >
+				   (config != nullptr ? config->getMinAmountFor(thing->defName, definition->category) : 0U);
 	}
 
 	bool isNamedByRule(const World& world, const assets::AssetRegistry& registry, EntityID storageContainer, uint32_t item) {
@@ -69,6 +78,73 @@ namespace ecs {
 			return true;
 		}
 		return sourceLevel < destinationRank && isNamedByRule(world, registry, destination, item);
+	}
+
+	float
+	storageWorth(const World& world, const assets::AssetRegistry& registry, EntityID thing, EntityID container, world::WorldPoint from) {
+		const auto*	   item = world.getComponent<UniqueItem>(thing);
+		const auto*	   definition = item != nullptr ? registry.getDefinition(item->defName) : nullptr;
+		const auto*	   config = world.getComponent<StorageConfiguration>(container);
+		const auto*	   at = world.getComponent<Location>(container);
+		const EntityID owner = ownerOf(world, container);
+		if (definition == nullptr || config == nullptr || at == nullptr) {
+			return 0.0F;
+		}
+		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		const int					  level =
+			static_cast<int>(config->getPriorityFor(definition->defName, definition->category)) * tuning.getStoragePriorityWeight();
+		const int ownBonus = owner != kInvalidEntity && owner == ownerOf(world, thing) ? tuning.getOwnContainerWeight() : 0;
+		return static_cast<float>(level + ownBonus) + tuning.calculateDistanceFactor(metersApart(from, at->point));
+	}
+
+	bool mayPull(
+		const World&				 world,
+		const assets::AssetRegistry& registry,
+		EntityID					 thing,
+		EntityID					 source,
+		EntityID					 destination,
+		bool						 refills
+	) {
+		const auto* item = world.getComponent<UniqueItem>(thing);
+		const auto* definition = item != nullptr ? registry.getDefinition(item->defName) : nullptr;
+		const auto* to = world.getComponent<StorageConfiguration>(destination);
+		if (definition == nullptr || to == nullptr || source == destination) {
+			return false;
+		}
+		const EntityID owner = ownerOf(world, thing);
+		const EntityID sourceOwner = ownerOf(world, source);
+		const EntityID destinationOwner = ownerOf(world, destination);
+		if (destinationOwner != kInvalidEntity && destinationOwner != owner) {
+			return false;
+		}
+		const auto* from = world.getComponent<StorageConfiguration>(source);
+		if (from == nullptr || !from->acceptsItem(definition->defName, definition->category) ||
+			(sourceOwner != kInvalidEntity && sourceOwner != owner)) {
+			return true;
+		}
+		const StoragePriority sourceLevel = from->getPriorityFor(definition->defName, definition->category);
+		const StoragePriority level = to->getPriorityFor(definition->defName, definition->category);
+		// A colonist's own containers are never refilled, so only their levels count between them.
+		if (sourceOwner != kInvalidEntity) {
+			return destinationOwner != kInvalidEntity && level > sourceLevel;
+		}
+		// Somebody's own container should generally always win over a shared one, so it takes their things out of one of any
+		// level, by a rule for their category too, and down past its minimum: the shared one then calls for another. The
+		// distance is all that holds a move back, where the shared one is Critical and theirs Low and far.
+		if (destinationOwner != kInvalidEntity) {
+			const auto* at = world.getComponent<Location>(source);
+			return at != nullptr &&
+				   storageWorth(world, registry, thing, destination, at->point) > storageWorth(world, registry, thing, source, at->point);
+		}
+		return isBeyondMinimum(world, registry, source, thing) && mayPull(
+																	  world,
+																	  registry,
+																	  source,
+																	  static_cast<uint8_t>(sourceLevel),
+																	  destination,
+																	  destinationRank(level, refills),
+																	  registry.getDefNameId(definition->defName)
+																  );
 	}
 
 	std::vector<queries::KnownStorageContainer> collectReachableStores(World& world, const assets::AssetRegistry& registry) {
