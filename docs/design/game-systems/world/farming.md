@@ -54,9 +54,9 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 | Latest-sow date | The end of a sow window: the last date from the normals at which the crop still ripens before the usual killing frost |
 | Seed | Whatever a crop is planted from: true seed, seed tubers, or cuttings. An item by mass, stored and hauled like any other |
 | Weed | Any wild plant growing on a field's Tilled or Sown ground ([Weeds](#weeds), [Wild plant spread](./wild-plant-spread.md)) |
-| Ground state | What stage of the field's work a spot of ground has reached: Uncleared, Cleared, Tilled, Sown, or Unworkable. Kept in the terrain tile data like the soil values |
+| Ground state | What stage of the field's work a spot of ground has reached: Uncleared, Cleared, Tilled, Sown, or Unworkable. Kept in the ground data like the soil values |
 | Strip | A band of a field along its rows, about one reach wide, that one colonist takes and walks end to end. Worked out from the field and its ground states each time work is offered |
-| Ground history | The five soil values, disease, and crop history, kept in the terrain tile data under the ground ([Soil](./soil.md)) |
+| Ground history | The five soil values, disease, and crop history, kept in the ground data ([Soil](./soil.md)) |
 
 ## Fields
 
@@ -104,7 +104,7 @@ Row lines are cut by the field's outline, and a part of a row too short to hold 
 
 ### Terrain suitability while drawing
 
-While the field tool is active the ground shows how well it would farm, as vector shapes with soft edges coloured green, orange, and red, built from the tile values (the five soil values, wetness) and the terrain polygons (water edges). The player never sees tiles or pixels. The overlay picker chooses what it shows:
+While the field tool is active the ground shows how well it would farm, as vector shapes with soft edges coloured green, orange, and red, built from the ground data (the five soil values, wetness) and the terrain polygons (water edges). The player never sees points or pixels. The overlay picker chooses what it shows:
 
 - Fit: with a crop picked, how well that crop would do here, all inputs together. With none picked, general farmability.
 - Soil: one of the five soil values at a time (Grain, Organics, Acidity, Fertility, Stoniness), Fertility by default ([Soil](./soil.md)).
@@ -138,7 +138,7 @@ A field clears its ground with [Area clearing](./area-clearing.md), the one clea
 
 ### Ground states
 
-A field is one polygon the player drew and one keep-clear area for its whole life. Tilling and sowing are not areas and the player never creates or manages them. Each spot of ground inside the field has a state, kept in the terrain tile data beside the soil values:
+A field is one polygon the player drew and one keep-clear area for its whole life. Tilling and sowing are not areas and the player never creates or manages them. Each spot of ground inside the field has a state, kept in the ground data beside the soil values:
 
 | State | Meaning |
 |-------|---------|
@@ -164,7 +164,7 @@ Split cuts a field in two along a line the player draws across it (click, click,
 
 Merge joins two or more selected fields that touch, unless the merged field would enclose ground that isn't field ("Would enclose a hole"). The merged field takes the schedule of the field selected first; plantings in the ground keep their own crops and row directions until harvested.
 
-None of these loses work or history. Progress lives in the ground states and the sown stands, and history lives in the ground's own tile data, so a reshaped field reads both from where they lie.
+None of these loses work or history. Progress lives in the ground states and the sown stands, and history lives in the ground data, so a reshaped field reads both from where they lie.
 
 ### Removing a field
 
@@ -443,7 +443,7 @@ Each crop's def gives a signed effect on Fertility for each season it grows on t
 
 Planting a family again before its rest years are up builds disease, a yield factor that grows with each repeat and fades with each year the family is away. Disease shows as spotted, stunted stands. It is a consequence of rotation, with no plague system of its own.
 
-The five soil values, disease, and crop history are kept in the terrain tile data under the ground ([Soil](./soil.md)), with play's changes in a saved layer over the generated values, and a field reads the tiles under it, blended so values vary smoothly. Merging, splitting, subtracting, and sowing part of a field leave the history where it lies, so ground that grew potatoes last year remembers it whichever field it now belongs to.
+The five soil values, disease, and crop history are kept in the ground data ([Soil](./soil.md)), with play's changes in a saved layer over the generated values, and a field reads the ground under it, blended so values vary smoothly. Merging, splitting, subtracting, and sowing part of a field leave the history where it lies, so ground that grew potatoes last year remembers it whichever field it now belongs to.
 
 ## Seeds
 
@@ -630,7 +630,7 @@ Plant, Tend, and Harvest Crops are on by default for colonists whose backstory o
 
 A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
 
-A colonist takes a strip for one step and walks it along the rows. The job carries how far along the strip they are, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, its ground is written into the tile data as Tilled (for sowing, Sown with the planting). From then on the drawn shape is the Tilled tiles clipped to the field outline, with furrows laid along the rows, which hide the tile steps at the edges. A colonist who stops leaves a clean edge mid-strip, and whoever resumes picks up at the saved distance. Part-way progress along a strip lives on the job, so it survives a save only if the job does; finished strips live in the ground. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
+A colonist takes a strip for one step and walks it along the rows. The job carries how far along the strip they are, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, its ground is written into the ground data as Tilled (for sowing, Sown with the planting). From then on the drawn shape is the ground marked Tilled, clipped to the field outline, with furrows laid along the rows, which hide any steps at the edges. A colonist who stops leaves a clean edge mid-strip, and whoever resumes picks up at the saved distance. Part-way progress along a strip lives on the job, so it survives a save only if the job does; finished strips live in the ground. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
 
 Strips are what let a large field take many workers at once, and what make a half-sown field look like a sown block beside a tilled one.
 
@@ -1074,7 +1074,7 @@ Calls made in review, 2026-11-30:
 - Temperatures in defs are degrees C.
 - A field is one work source; strips are derived bands, never stored, and progress lives on the ground. Harvest urgency acts only within Harvest Crops. A colonist uses their best tool. Knowledge is the colony's. Plant, Tend, and Harvest Crops are on by default for some colonists.
 - Development is held per planting with per-stand modifiers; crops update daily with a frost check; stands and weeds aren't obstacles; memory holds fields and plantings.
-- The five soil values, disease, and crop history live in the terrain tile data and stay with the ground when fields change. The suitability overlay is drawn as vector shapes with soft edges built from the tile values. Owner, 2026-11-30: "I said that the game is vector. meaning the game to the player" and "the data structure still exists in tiles."
+- The five soil values, disease, and crop history live in the ground data and stay with the ground when fields change. The suitability overlay is drawn as vector shapes with soft edges built from it. Owner, 2026-11-30: "I said that the game is vector. meaning the game to the player" and "the data structure still exists in tiles."
 - Without a killing frost in the normals, Prepare follows right after the previous harvest.
 - The wild-gathered care profile is dropped. Wild forms of the crops are required content, and the landing biome has a wild grain and a wild root and legume.
 - A removed field's annuals finish their cycle and die back; its perennials stay as wild plants.

@@ -1,6 +1,6 @@
 # World coordinates: flat ground on a round planet
 
-**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Sections 2 to 10 are built, on the branch `round-planet`, and the flat map is deleted. The budget and the memory are measured (sections 13.1 and 9.4). Everything is within the limits but the time for 20 routes asked at once, which is accepted. Where a section says "today" beside a number, it means the flat map the numbers were taken against.
+**Status:** approved by Kevin, 2026-12-23, with its budget (section 13.1). Sections 2 to 10 are built and on main, and the flat map is deleted. The budget and the memory are measured (sections 13.1 and 9.4). Everything is within the limits but the time for 20 routes asked at once, which is accepted. Where section 13 says "today", it means the flat map.
 
 **Companions:** [Terrain Polygons Architecture](./organic-terrain/terrain-polygons-architecture.md), [Nav Mesh: One Mesh, Variable Resolution](./nav-mesh-variable-resolution.md), [Building & Construction Architecture](./building-construction-architecture.md), [Player Visibility](./player-visibility.md), [Wall look](../design/game-systems/world/wall-look.md), [Landing Sites](./landing-sites.md), [Chunk Management System](./chunk-management-system.md), [3D to 2D Sampling](./3d-to-2d-sampling.md)
 
@@ -75,8 +75,8 @@ A shore should curve like a shore, with no stair steps and no sign of the rows u
 - Each mesh point holds nine amounts of a byte each, one for each land surface: mud, sand, dirt, four grasses, rock, and snow. Mud needs one of its own. Worked out as whatever the others leave, as the proof did, slivers of it show between two other grounds.
 - Mud lies along water as a bank up to 4 m wide. A wave of 40 m, read from the place, swells and shrinks it, and where it leaves none the ground beyond comes down to the water. A shorter wave cuts the bank off square.
 - The sea is an amount too, and its shore is traced where the amount passes its threshold.
-- **Rivers and ponds stay drawn outlines,** as they are today. A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
-- Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Whether that looks worse than today is judged in section 13, step 9.
+- **Rivers and ponds are drawn outlines.** A thin river held as an amount runs dry between points. The outlines are joined with the sea's into one, so a river mouth has no line across it.
+- Three grounds can meet at a sharp corner, and the proof shows it as a hard point. Section 13, step 9 judges it against the flat map.
 - An amount is a function of the place alone. Two chunks work out the same value for a shared point.
 - Noise is worked out on rows counted from the equator, each cut into a whole number of cells round the planet. Each point of the rows has a slope that fades out evenly all round it, so a patch of ground has a smooth, rounded edge whichever way the rows run. A finer wave over the first gave patches points, so a field is one wave. Waves of 50 m or more are sampled every 8 m and blended, and moisture's 22 m one every 2 m. Shorter ones lose their peaks that way, which left rare patches on every other row, so they are read at every point. A chunk takes about a million samples on dry land, and up to 2.3 million where small tiles put several biomes in one chunk.
 
@@ -114,7 +114,7 @@ Every ground texture is laid with north up, for its light, its blades, or its ri
 
 Texture reads for each pixel, by the shaders' code (frame times are in section 13.1):
 
-| Pixel | Today | New |
+| Pixel | Flat map | Round planet |
 |---|---|---|
 | Dry ground away from an edge | 3 to 5 | 3 to 5 |
 | Near a land edge | 12 to 16 | 5 to 11 |
@@ -125,7 +125,7 @@ One read of a mask says that no edge is near. The proof took 15 to 18 on dry gro
 
 What a chunk hands the graphics card, in MB:
 
-| Chunk | Today | New |
+| Chunk | Flat map | Round planet |
 |---|---|---|
 | Dry | 0.8 | 0.9 |
 | Sea or lake shore | 5.5 to 6.1 | 1.0 to 1.6 |
@@ -162,7 +162,7 @@ The circle test gives each place a height, `size(p) = floor(2^40 * sqrt(p.p))`. 
 
 Positive means inside, when the three run counter-clockwise seen from above. The sum is 189 bits and a sign at most, worked in 256 (`PlacePredicates.cpp`).
 
-It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) Doubles are tried first, with the exact sum only when they can't tell. The triangulation of places that all lie on one face of the cube, which is nearly every one, does less: the sum there is a flat one in small whole numbers (`globe/ConstrainedDelaunay.cpp`). Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give today's routes, not today's triangles.
+It holds while 2^40 is over 11.3 times the radius in millimetres, and ten Earths has 17.26. **A patch of any size works,** so bare ice ringed by walkers needs nothing special, and stays as a test. (Review: 593 meshes checked, none wrong.) Doubles are tried first, with the exact sum only when they can't tell. The triangulation of places that all lie on one face of the cube, which is nearly every one, does less: the sum there is a flat one in small whole numbers (`globe/ConstrainedDelaunay.cpp`). Heights are rounded, so a hair from the circle the answer may not be the true one, though it is the same whichever three of the four are the circle. Only an exact tie lets the order points are added in pick a diagonal. So the new mesh has to give the flat map's routes, not its triangles.
 
 ### 3.2 Rules for code
 
@@ -228,7 +228,7 @@ An outline that crosses an edge of the cube gets a corner there. In a doorway, o
 
 Now and then a walker gets through a gap too narrow for them: 37 of 74,514 routes among crowded random walls, the narrowest 0.48 m for 0.6 m. The flat search lets nearly all of the same ones through. There are two causes. The triangles a route starts and ends in aren't measured, so that a walker who already stands in a gap can leave it. And a corner's width is asked only when the route turns round that corner, so a wall across from one it passes on the other side is missed. Asking there too, or cutting the mesh until no such corner is left, would stop it.
 
-**Proof:** the game's own mesh building, corridor widths, and route search, moved to places, gave the same routes as today's flat mesh on the same ground, from 60 degrees to the pole, on 0.1 and 1 Earth. A colonist walked them round trunks, walls, and through doors. It took one ground outline at a time, and left out `groundBoundaries`, which lets outlines overlap, and all of `PatchableMesh`, which the game uses.
+**Proof:** the game's own mesh building, corridor widths, and route search, moved to places, gave the same routes as the flat map's mesh on the same ground, from 60 degrees to the pole, on 0.1 and 1 Earth. A colonist walked them round trunks, walls, and through doors. It took one ground outline at a time, and left out `groundBoundaries`, which lets outlines overlap, and all of `PatchableMesh`, which the game uses.
 
 Step 6 (section 13) then proved, by tests, a mesh that grows chunk by chunk and is patched as things change, outlines that overlap, routing by what a colonist believes, and connected-area labels.
 
@@ -453,7 +453,7 @@ A place only means something with its planet's radius. The radius and the row an
 | Poles | A manual scenario, at both poles. Pan to the stop at the closest, default, and farthest zoom: the rock is near the top of the screen each time (the bottom at the south pole). Select the rock: the inspector shows its name and note. Walk a colonist across. At 49 km, a floor, a wall, a piece of furniture, and a field are each refused with "the ground is unbuildable"; at 51 km each is allowed. Drop a crate at 49 km, then try to set it up: only the setting up is refused. A landing at 49 km is refused, and the globe shows that ground before the click |
 | Two buildings | Begin two at 60 degrees, and two 1 km apart at 51 km from a pole, and build until each pair meets: they become one foundation to select, with no line across it, and nobody can see or walk through where they met |
 
-**What the proof measured.** At 2 m a second, a 628 m lap takes 5 min 14 s, at 60 degrees and 100 m from the pole alike. Today's map makes the lap at the pole 28,312 km long, and the one at 60 degrees 889 m.
+**What the proof measured.** At 2 m a second, a 628 m lap takes 5 min 14 s, at 60 degrees and 100 m from the pole alike. The flat map made the lap at the pole 28,312 km long, and the one at 60 degrees 889 m.
 
 The "anywhere" test on the flat map moved a scenario by whole chunks and asked for identical bits (the `TranslationGate` tests). On a globe no two spots lay out quite the same, so it asks:
 
@@ -473,7 +473,7 @@ The "anywhere" test on the flat map moved a scenario by whole chunks and asked f
 
 Kevin, 2026-12-22: "You can break main if it's the fastest path forward. Things do not need to look the same at all, so long as they don't look worse." So no step carries the old map along.
 
-Steps 1 to 16 are built, and step 17 is under way. They are kept as they were written, so "today" in them is the flat map.
+All the steps are built, and `round-planet` is merged. They are kept as they were written, so "today" in them is the flat map.
 
 **First, what could still sink it** (steps 1 to 8), ending with a colonist walking round a pole in a test scene. **Then the lanes, side by side** (steps 9 to 14), each building its final form. **Then one switch** (steps 15 to 17) on a shared branch, `round-planet`. Kevin looks as soon as the game runs, before it is tidied.
 
@@ -581,7 +581,7 @@ Nobody writes the rest of `libs/sim/nav`, `libs/sim/vision`, or the rest of `lib
 - **Places** (`libs/geometry/globe/`). The one form, `Place`; the one function that makes it, `placeToward`; and what a mover carries, `MoverPosition`.
 - **Axes.** In every frame x runs east and y runs south, as the screen does.
 - **What the ground answers,** at a place. The surface is `drawnSurfaceAt` (`chunk/TerrainSpeeds.h`). The biome, whether it is water, and how far the water is are `Chunk::biomeAt`, `isInsideWater`, and `distanceToWaterMm` (`chunk/Chunk.h`).
-- **What the map answers** (`coordinates/`). A place's chunk is `WorldPoint::chunk`, the chunks near it `WorldGrid::chunksNear`, and its cube of space `WorldGrid::cell`, which is itself the name to file things under (`cellText` writes it, and `drawNumber` only feeds random draws). A point that hasn't been given a place is nowhere: `isSomewhere` says so, and nothing measures from it. A frame stands at a place, `Frame::at`, or at a chunk's middle, `Frame(chunk)`; `Frame::atCorner` is for what the ground keeps in metres from its chunk's north-west corner, as `WorldPoint::fromCorner` and `metersFromCorner` do. A chunk's four corners are `WorldGrid::outline`. From one place to another, however far, the distance is `distanceMeters` and the direction `directionTo`; `offset` is for places near each other. Step 13 adds a chunk's neighbours as a list and its pieces of about a given size (section 8.1), because only its own files ask. After steps 11 and 13 (the View lane's files have readers of their own), nobody outside `libs/world` reads a chunk's column or row.
+- **What the map answers** (`coordinates/`). A place's chunk is `WorldPoint::chunk`, the chunks near it `WorldGrid::chunksNear`, and its cube of space `WorldGrid::cell`, which is itself the name to file things under (its `text()` writes it, and `drawNumber` only feeds random draws). A point that hasn't been given a place is nowhere: `isSomewhere` says so, and nothing measures from it. A frame stands at a place, `Frame::at`, or at a chunk's middle, `Frame(chunk)`; `Frame::atCorner` is for what the ground keeps in metres from its chunk's north-west corner, as `WorldPoint::fromCorner` and `metersFromCorner` do. A chunk's four corners are `WorldGrid::outline`. From one place to another, however far, the distance is `distanceMeters` and the direction `directionTo`; `offset` is for places near each other. Step 13 adds a chunk's neighbours as a list and its pieces of about a given size (section 8.1), because only its own files ask. After steps 11 and 13 (the View lane's files have readers of their own), nobody outside `libs/world` reads a chunk's column or row.
 - **What the view answers.** `WorldCamera::visibleGround` (`camera/WorldCamera.h`) gives the four corners as places, and `boxFrom` the upright box round them.
 - **What buildings answer.** `ConstructionWorld` (`libs/sim/construction/`) keeps handing out corners as places (`Foundation::ring`, `Vertex::point`) and each structure's frame (`StructureGroup::frame`), whatever it stores.
 - **One door each for nav and sight.** `sheetMillimeters` (`libs/sim/nav/NavCoords.h`) and `millimetersOf` (`libs/sim/vision/SightPoints.h`) stay the only way a place reaches them.

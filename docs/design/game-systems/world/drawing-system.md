@@ -71,7 +71,7 @@ Each helper is a switch in Drawing Settings, on until the player turns it off, a
 | Angle steps | A segment turns in 15 degree steps off the previous segment (for the first, off the edge it begins on, else off east), whenever no guide holds the cursor | A guide from the previous point along the step |
 | Guides from the shape | Lines parallel and perpendicular to the shape's first edge through every placed point, and to its previous edge through the previous point; also squares a point that lands on an existing edge | Guides; a right-angle marker where a guide is square to an edge at its point |
 | Align to existing buildings | The edge directions of nearby snap geometry, through the previous point and through its corners | Guides |
-| Guides from the world axes | North-south and east-west through every placed point, and through nearby corners when Align to existing buildings is on | Guides |
+| Guides from north and south | North-south and east-west through every placed point, and through nearby corners when Align to existing buildings is on | Guides |
 | Crossings | The point where two caught guides meet (needs at least one guide source on) | A dot on the crossing; both guides draw |
 | Common lengths | A segment length equal to an existing edge, or to an earlier edge of the shape | `=` on the length label, a tick across the snapped end, equal-length ticks on the matching edges |
 | Guide distances | Nothing; display only | Each guide's distance from its own point |
@@ -94,7 +94,7 @@ Every mode pauses while the pointer is outside the game's window or the game is 
    1. A corner of the snap geometry within the corner catch (16 px).
    2. An edge of the snap geometry within the edge catch (12 px), at the nearest point on the edge.
    3. Where the pointer is. For the second corner, with Round lengths on, the width and depth measured from the first corner each round to the zoom's step ([Length rounding](#length-rounding)); the first corner has nothing to measure from and is not rounded.
-3. The rectangle spans the two corners, its edges on the world axes. A foundation's side that lies along a neighbour turned a little from them (3 degrees at most) takes the neighbour's edge, so the two meet; its other corners stay where they were put. While the second corner is pending it previews as a faint fill and outline, and a label beside the pointer reads its size, `4 m x 3 m` (metres, to the millimetre, trailing zeros dropped).
+3. The rectangle spans the two corners, its edges running north-south and east-west. A foundation's side that lies along a neighbour turned a little from them (3 degrees at most) takes the neighbour's edge, so the two meet; its other corners stay where they were put. While the second corner is pending it previews as a faint fill and outline, and a label beside the pointer reads its size, `4 m x 3 m` (metres, to the millimetre, trailing zeros dropped).
 4. A second corner level with the first in either axis (1 mm of width or depth or less) makes no rectangle: the click places nothing and the first corner waits.
 5. The second corner commits.
 
@@ -128,7 +128,7 @@ Backspace removes the last point. If something else commits across a placed segm
 
 A brush swept over the ground. Paint suits areas that follow the land, like a field along a river bank that stops short of a stony patch.
 
-- **Brush.** A circle or a square, picked in the config strip, the square's sides on the world axes. Its size is its width (the circle's diameter, the square's side) in metres, from 1 m to 20 m, 4 m to start. The typed `[` and `]` characters (whatever keys make them on the player's keyboard) step it down and up by a tenth of its current size, rounded to 0.1 m, and the strip has a size readout with smaller and larger buttons. Shape and size are kept between games in Drawing Settings, with no control there of their own.
+- **Brush.** A circle or a square, picked in the config strip, the square's sides running north-south and east-west. Its size is its width (the circle's diameter, the square's side) in metres, from 1 m to 20 m, 4 m to start. The typed `[` and `]` characters (whatever keys make them on the player's keyboard) step it down and up by a tenth of its current size, rounded to 0.1 m, and the strip has a size readout with smaller and larger buttons. Shape and size are kept between games in Drawing Settings, with no control there of their own.
 - **Cursor.** The brush is drawn at the pointer at its true size on the ground, an outline, so the player sees what a drag will cover at every zoom. Changing the size shows the previous outline briefly, fading.
 - **One movement.** Painting is a single movement: press to start, drag, release to end. The ground the brush passes over fills as a preview while the button is held. A click without a drag paints one dab, the brush's own shape.
 - **Commit on release.** Releasing the button commits what was painted. There is no accept step and nothing to build up before committing. What one movement paints is one new shape; painting over another area is refused, as any overlap is.
@@ -170,7 +170,7 @@ Freeform, first that applies wins (the helper a step needs is in brackets):
 1. The close onto the first point (three or more points placed, pointer within the close catch).
 2. A corner of the snap geometry (within 16 px).
 3. An edge of the snap geometry (within 12 px). Where a caught guide of the shape crosses that edge within 12 px of the pointer, the point lands on the crossing [Guides from the shape].
-4. Guides, ranked as below. A guide result within the close catch of the first point closes there, as step 1 [Guides from the shape, Align to existing buildings, or Guides from the world axes; a crossing also needs Crossings].
+4. Guides, ranked as below. A guide result within the close catch of the first point closes there, as step 1 [Guides from the shape, Align to existing buildings, or Guides from north and south; a crossing also needs Crossings].
 5. The angle step off the previous segment [Angle steps].
 6. The raw pointer.
 
@@ -190,7 +190,7 @@ A guide is a thin line through a point along a direction, and every direction co
 
 1. **The shape being drawn** (Guides from the shape). Its first edge's direction through every point placed so far (a long wall chain through its first point and its latest points, up to the shape's point limit). When the previous edge runs at another angle (more than 1 degree off, quarter turns equivalent), also the previous edge's direction through the previous point.
 2. **Nearby shapes** (Align to existing buildings). The edge directions of the snap geometry nearest the pointer (within 8 m, at most 4 distinct directions; edges within 1 degree of an axis are left to the world guides). Each runs through the previous point, so the new segment can run parallel or perpendicular to that shape, and through the corners of every shape in range with an edge in that direction (within 1 degree, quarter turns equivalent), so a new corner can line up with any of their faces, even when two shapes share an angle and only one supplied it. Corners count only within 8 m of the pointer, the 16 nearest.
-3. **The world** (Guides from the world axes). North-south and east-west, through every point placed so far and, with Align to existing buildings on, through those 16 nearest corners. Where an edge at the corner leans a little from the axis, as a building begun far off does near a pole, the guide runs along that edge instead.
+3. **North and south** (Guides from north and south). North-south and east-west, through every point placed so far and, with Align to existing buildings on, through those 16 nearest corners. Where an edge at the corner leans a little from the axis, as a building begun far off does near a pole, the guide runs along that edge instead.
 
 A guide in line with, parallel to, or square to an existing edge runs along that edge's own direction, exactly, whichever building the drawing began at. A placed point that is on an edge, or in line with one, takes that edge's direction in place of an axis within 1 degree of it; on an edge it does so with Align to existing buildings off too, near the building or far from it. One point never has two guides within 1 degree of each other: the edge's own is the one kept. Edges that part by no more than the rounding of their ends (2 mm over their length) count as one direction.
 
@@ -198,7 +198,7 @@ When the pointer comes within 12 px of a guide it locks on and the guide draws. 
 
 **Crossings.** With Crossings on, when the pointer is on two guides that cross at 15 degrees or more, it snaps to the crossing and a dot marks it. This squares the last corner of a rectangle: the guide through the previous point parallel to the first edge crosses the guide through the first point perpendicular to it exactly at the fourth corner. A crossing more than 40 px from the pointer is ignored. So is a crossing on a corner both guides were drawn through (placed or existing), so a corner never pulls the pointer back onto itself. A crossing of guides drawn through different corners can land on a third corner: the last corner of a rectangle may fall on a neighbour's corner and still snaps there.
 
-**Priority among guides.** Source first: the shape beats a nearby shape, which beats the world, however close the lower-ranked guide is. Then a crossing beats a single guide, a guide through one of the shape's own points beats one through an existing corner, and the closest wins. Two near-parallel guides (within 1 degree) closer together at the pointer than the guide catch (12 px) count as one, the higher-ranked. So an incidental line-up with the world axes never pulls a rotated shape off its own perpendicular.
+**Priority among guides.** Source first: the shape beats a nearby shape, which beats north and south, however close the lower-ranked guide is. Then a crossing beats a single guide, a guide through one of the shape's own points beats one through an existing corner, and the closest wins. Two near-parallel guides (within 1 degree) closer together at the pointer than the guide catch (12 px) count as one, the higher-ranked. So an incidental line-up with the world axes never pulls a rotated shape off its own perpendicular.
 
 **Squaring on existing edges.** With Guides from the shape on, a point that lands on an existing edge (step 3) moves along the edge to where a caught guide of the shape crosses it at 15 degrees or more, when that crossing is within the edge catch (12 px) of the pointer; the nearest such crossing wins, and the guide draws with its marker. Case: the shape at 30 degrees, an edge along y = 6, and the pointer 0.2 m short of it on the perpendicular from the second point: the point lands on (3.464, 6.000), square, rather than the foot at (3.580, 6.000), which would leave a 91.69 degree corner.
 
@@ -227,7 +227,7 @@ Holding Alt is true freeform: no angle steps, no guides, no squaring, no common 
 
 ### Worked example: a rectangle at 30 degrees
 
-Needs Angle steps, Guides from the shape, Guides from the world axes, and Crossings on (Round lengths is on by default). A 6 m by 4 m rectangle whose long side runs at 30 degrees from east, starting at the origin, with nothing nearby. Corners land at (0, 0), (5.196, 3.000), (3.196, 6.464), and (-2.000, 3.464).
+Needs Angle steps, Guides from the shape, Guides from north and south, and Crossings on (Round lengths is on by default). A 6 m by 4 m rectangle whose long side runs at 30 degrees from east, starting at the origin, with nothing nearby. Corners land at (0, 0), (5.196, 3.000), (3.196, 6.464), and (-2.000, 3.464).
 
 1. **Point 1.** Click anywhere.
 2. **Point 2.** Move toward 30 degrees. The angle step catches the direction (30 degrees is a 15 degree step from east) and the guide draws from point 1. Click near 6 m; the length rounds to 6.0 m: (5.196, 3.000).
@@ -312,7 +312,7 @@ Each sets the eight helpers, turns Round lengths on, and makes its mode the one 
 | Angle steps | on | Turn segments in 15 degree steps. |
 | Guides from the shape | on | Line up with the shape's own edges, parallel or square. |
 | Align to existing buildings | on | Line up with nearby buildings' edges and corners. |
-| Guides from the world axes | on | Line up north-south and east-west with points and corners. |
+| Guides from north and south | on | Line up north-south and east-west with points and corners. |
 | Crossings | on | Snap to where two guides meet. |
 | Common lengths | on | Match the lengths of edges already built. |
 | Guide distances | on | Show how far the cursor is along each guide. |
@@ -346,7 +346,7 @@ Legend lines, in Freeform and Polyline only (Rectangle, Paint, and the opening t
 
 | Shown when | Glyph | Line |
 |------------|-------|------|
-| Any of Angle steps, Guides from the shape, Align to existing buildings, Guides from the world axes is on | A dotted guide | Lined up with something |
+| Any of Angle steps, Guides from the shape, Align to existing buildings, Guides from north and south is on | A dotted guide | Lined up with something |
 | Any of those, or Angle readout, is on | A right-angle marker | A square corner |
 | A guide helper and Crossings are on | Two dotted guides and the crossing dot | Two guides cross |
 | Common lengths is on | An edge with the double tick | = and ticks: same length as an edge already built |
@@ -393,7 +393,7 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **One add and subtract model, Ctrl held to subtract**, 2026-11-30, picked by the owner from the options offered ("Yes, one model" and "Ctrl held"), over the foundation's separate Add and Subtract tools. The wall tool's Ctrl+click edge fill is separate, and walls have no subtract.
 - **No reshaping handles after placement in this spec**, from the owner, 2026-11-30, removing them from the mock: they "imply that the shape can be changed after painting, which we're not addressing." Point editing for areas and buildings is its own work.
 - **No grid; helpers on by default; catches fixed on screen; rounding in zoom bands no finer than 0.1 m; the prototype is the reference, not redesigned; no settings migration**, all from the owner's playtest of 2026-11-30, recorded in [Building & Construction](./building-construction.md#addendum-playtest-decisions-2026-11-30).
-- **Everything about Paint beyond its scope and its commit, and everything about the dumping zone and path uses**, 2026-11-30, chosen in this spec, not by the owner, and not built: the brush's sizes (1 m to 20 m, 4 m to start, steps of a tenth of the size), its square on the world axes, the `[` and `]` keys (Shift and the wheel zoom the camera), the strip's brush controls and area readout, the true-size brush outline and its fade, the stroke preview, the one-dab click, Esc and right-click in Paint, no snapping and Alt inert in Paint, the 5 cm outline tolerance, the Brush label and hint, the Paint key guide row, and the zone and path rows of the uses table (their snap geometry, Modify, and paths drawn as areas with no Polyline or width).
+- **Everything about Paint beyond its scope and its commit, and everything about the dumping zone and path uses**, 2026-11-30, chosen in this spec, not by the owner, and not built: the brush's sizes (1 m to 20 m, 4 m to start, steps of a tenth of the size), its square kept to north, the `[` and `]` keys (Shift and the wheel zoom the camera), the strip's brush controls and area readout, the true-size brush outline and its fade, the stroke preview, the one-dab click, Esc and right-click in Paint, no snapping and Alt inert in Paint, the 5 cm outline tolerance, the Brush label and hint, the Paint key guide row, and the zone and path rows of the uses table (their snap geometry, Modify, and paths drawn as areas with no Polyline or width).
 - **A preset sets the mode of every polygon use, Paint included**, 2026-11-30, chosen in this spec, not by the owner; each use's mode and the brush are saved settings.
 - **Snap geometry for fields, zones, and paths includes foundations, stockpiles, and each other**, 2026-11-30, chosen in this spec, not by the owner, so a field drawn in Rectangle or Freeform can be drawn flush against a building or a path.
 - **Fields, zones, and paths align and snap to buildings in Rectangle and Freeform, not in Paint**, from the owner, 2026-11-30: "alignment guides and snap should account for buildings on rect and poly mode, not paint."

@@ -15,7 +15,7 @@ The world generation system needs to create 3D spherical planets with various te
 **Key Requirements:**
 - Pluggable generator architecture (easy to swap implementations)
 - 3D spherical world (not flat)
-- Generates terrain data that can be sampled into 2D tiles
+- Generates terrain data that the ground of any place can be made from
 - Progress reporting during generation (can take time)
 
 ## Decision
@@ -179,7 +179,7 @@ Each would implement `IWorldGenerator` with its own parameters and algorithms.
 
 ## Related Documentation
 
-- Design Doc: [World Generation Feature](/docs/design/features/world-creation/generation.md)
+- Design Doc: [World Generation Feature](/docs/design/features/world-generation/README.md)
 - Tech: [3D to 2D Sampling](./3d-to-2d-sampling.md)
 - Code: `libs/world/include/world/` (once implemented)
 

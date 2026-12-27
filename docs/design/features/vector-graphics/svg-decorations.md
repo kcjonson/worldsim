@@ -5,7 +5,7 @@ Status: Design
 
 ## Overview
 
-SVG assets serve as decorations and entities placed on top of procedurally-generated tile ground covers. They add visual richness, gameplay elements, and bring the world to life.
+SVG assets serve as decorations and entities placed on top of the ground covers. They add visual richness, gameplay elements, and bring the world to life.
 
 **This Document**: Covers SVG assets as **placed objects** (decorations and entities)
 
@@ -14,8 +14,8 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 ## SVG as Placed Objects
 
 **Key Distinction**:
-- **Tiles**: Procedurally-generated ground covers (grass, sand, rock)
-- **SVG Decorations**: Small visual elements on tiles (flowers, pebbles, grass tufts)
+- **Ground covers**: What is underfoot (grass, sand, rock)
+- **SVG Decorations**: Small visual elements on the ground (flowers, pebbles, grass tufts)
 - **SVG Entities**: Interactive gameplay objects (trees, creatures, harvestable resources)
 
 **Rendering**:
@@ -28,13 +28,13 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 
 ### Ground Decorations (Non-Interactive)
 
-**Purpose**: Visual detail, breaking up tile repetition
+**Purpose**: Visual detail, breaking up repetition
 
 **Characteristics**:
-- Small scale (1/4 tile or less)
+- Small scale (25 cm or less)
 - Non-interactive (purely visual)
 - Flat or low-profile
-- Performance: many per tile (5-10)
+- Performance: many to a square metre (5-10)
 
 **Examples**:
 - Wildflowers (multiple species)
@@ -77,10 +77,10 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 **Purpose**: Gameplay objects, resources, obstacles
 
 **Characteristics**:
-- Larger scale (1/2 tile to multiple tiles)
+- Larger scale (50 cm to several metres)
 - Interactive (harvestable, blocking, AI-driven)
 - Standing/prominent
-- Performance: fewer per tile (0-3)
+- Performance: fewer to a square metre (0-3)
 
 **Examples**:
 - Trees (harvestable wood)
@@ -116,27 +116,9 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 - Only spawn decorations appropriate to biome
 - Meadow biome: meadow decorations + entities
 - Forest biome: forest decorations + entities
-- Blend tiles: mix based on percentages
-
-**Example Blend Tile** { meadow: 70%, forest: 30% }:
-- Wildflowers: 70% spawn chance
-- Grass tufts: 70% spawn chance
-- Pine trees: 30% spawn chance
-- Mushrooms: 30% spawn chance
+- Where two biomes meet: both kinds
 
 **Natural Ecosystem**: Decorations and entities match environment
-
-### Avoid Tile Edges
-
-**Safe Zone Strategy**:
-- Don't place decorations near tile edges (0.2 tile margin)
-- Prevents clustering at chunk boundaries
-- Ensures decorations fit within tile visually
-
-**Why**:
-- Tile edges might have ground cover transitions
-- Visual clarity
-- Prevents overlap issues
 
 ### Clustering and Natural Distribution
 
@@ -151,8 +133,8 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 - Some decorations: uniform avoidance (trees spaced apart)
 
 **Procedural Variation**:
-- Same decoration type, different placement per tile
-- Deterministic (same tile seed = same placement)
+- Same decoration type, different placement from place to place
+- Deterministic (same place = same placement)
 - Unique per location
 
 ### Density Control
@@ -162,14 +144,14 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 - Sparse desert: low decoration density
 - Dense forest: moderate decoration density (ground visible)
 
-**Per-Tile Variation**:
-- Some tiles denser, some sparser
+**Local Variation**:
+- Some places denser, some sparser
 - Procedural noise determines density multiplier
 - Natural variation
 
 ## Color and Style Integration
 
-### Matching Tile Appearance
+### Matching the Ground
 
 **Color Harmony**:
 - Decoration colors complement ground cover
@@ -197,7 +179,7 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 
 ### Temperate Meadow
 
-**Ground Decorations** (5-10 per tile):
+**Ground Decorations** (5-10 per square metre):
 - Daisies (white, yellow center)
 - Dandelions (yellow)
 - Poppies (red)
@@ -205,21 +187,21 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 - Clover (small, clustered)
 - Small stones
 
-**Entities** (0-2 per tile):
+**Entities** (0-2 per square metre):
 - Berry bushes (harvestable)
 - Wildflower patches (large)
 - Occasional tree (sparse meadow)
 
 ### Boreal Forest
 
-**Ground Decorations** (3-8 per tile):
+**Ground Decorations** (3-8 per square metre):
 - Mushrooms (red, brown, white varieties)
 - Pinecones
 - Moss patches (green)
 - Fallen twigs
 - Ferns (small)
 
-**Entities** (2-5 per tile in dense areas):
+**Entities** (2-5 per square metre in dense areas):
 - Pine trees (primary)
 - Birch trees (occasional)
 - Fern clusters (harvestable)
@@ -228,27 +210,27 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 
 ### Hot Desert
 
-**Ground Decorations** (1-3 per tile):
+**Ground Decorations** (1-3 per square metre):
 - Small rocks
 - Dead brush
 - Bone fragments
 - Dry grass wisps
 
-**Entities** (0-1 per tile):
+**Entities** (0-1 per square metre):
 - Cacti (saguaro, barrel, prickly pear)
 - Large rocks/boulders
 - Dead trees (skeletal)
 
 ### Coastal Beach
 
-**Ground Decorations** (3-7 per tile):
+**Ground Decorations** (3-7 per square metre):
 - Shells (clam, scallop, conch)
 - Driftwood (small pieces)
 - Seaweed (washed up)
 - Pebbles (smooth, varied)
 - Starfish (small)
 
-**Entities** (0-1 per tile):
+**Entities** (0-1 per square metre):
 - Driftwood logs (large)
 - Tide pools (might be special case)
 - Occasional palm tree (tropical beach)
@@ -261,7 +243,7 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 - 10,000+ total entities on screen @ 60 FPS
 - Includes decorations + entities + creatures
 
-**Per-Tile Budget**:
+**Budget per Square Metre**:
 - Ground decorations: 5-10 (small, simple)
 - Entities: 0-3 (larger, more complex)
 
@@ -294,7 +276,7 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 ### Placement Tuning
 
 **3. Optimal Density?**:
-- How many flowers per meadow tile?
+- How many flowers to a square metre of meadow?
 - Too many = cluttered
 - Too few = sparse, boring
 - Needs visual testing
@@ -319,7 +301,7 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 **Game Design**:
 - [README.md](./README.md) - Overview of all SVG asset uses
 - [svg-texture-patterns.md](./svg-texture-patterns.md) - SVG patterns as fills
-- [biome-influence-system.md](../game-view/biome-influence-system.md) - Decoration placement probability
+- [biome-influence-system.md](../game-view/biome-influence-system.md) - What grows where biomes meet
 - [biome-ground-covers.md](../game-view/biome-ground-covers.md) - Ground layers decorations sit on
 - [procedural-variation.md](../game-view/procedural-variation.md) - Decoration placement variation
 - [animated-vegetation.md](./animated-vegetation.md) - Animated tree entities
@@ -332,4 +314,4 @@ SVG assets serve as decorations and entities placed on top of procedurally-gener
 
 ## Revision History
 
-- 2025-10-26: Initial SVG decorations and entities design for procedural tile system
+- 2025-10-26: Initial SVG decorations and entities design

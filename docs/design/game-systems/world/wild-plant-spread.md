@@ -28,7 +28,7 @@ Growth is real game time with real lifespans, as it is for every aging plant. No
 
 ## One rule set with chunk generation
 
-A plant may appear by spread where its `<placement>` block would let chunk generation put it ([Entity placement](../../../technical/entity-placement-system.md)). Spread checks the block at the new position, in full: the biome there, `near` and `distance` to a tile type, the spacing and distribution rules, and the plant's relationships to what is around it (`affinity`, `avoids`, `requires`). Generation and spread read the same block through the same code, so a species never spreads somewhere it could not have been generated, and editing a def's placement changes both. A seed that lands where the rules refuse it joins the seed bank at most, and never sprouts.
+A plant may appear by spread where its `<placement>` block would let chunk generation put it ([Entity placement](../../../technical/entity-placement-system.md)). Spread checks the block at the new position, in full: the biome there, `near` and `distance` to a kind of ground, the spacing and distribution rules, and the plant's relationships to what is around it (`affinity`, `avoids`, `requires`). Generation and spread read the same block through the same code, so a species never spreads somewhere it could not have been generated, and editing a def's placement changes both. A seed that lands where the rules refuse it joins the seed bank at most, and never sprouts.
 
 On top of placement, spread checks the soil and groundwater values at the position against the species' ranges, and the season and temperature. Placement's spawn chance and clumping shape where generation scatters plants; for spread they set how strongly a landing spot is favored, so a clumped species spreads in clumps.
 
@@ -76,7 +76,7 @@ Spread enters cleared ground freely, including fields, paths, foundation bluepri
 - Spread places plants by position, sampled from the parents and the ground's polygons. Plants are placed by position, never snapped to tiles.
 - The placement check at a spread position is the generation check, one implementation.
 - A spread plant that ages is saved with the game time it sprouted, so its age follows from it; generated plants keep their base age from position and world seed.
-- The seed bank lives in the terrain tile data, with species and amounts, beside the ground's history ([Soil](./soil.md)). Play's changes are kept as a saved layer over the generated values, like the rest of the terrain properties.
+- The seed bank lives in the ground data, with species and amounts, beside the ground's history ([Soil](./soil.md)). Play's changes are kept as a saved layer over the generated values, like the rest of the terrain properties.
 - Spread over open ground runs on the slow plant tick. Inside a field it runs with the field's daily update, where weeds compete with crops ([Farming](./farming.md#simulation-and-scale)).
 
 ## Related documents

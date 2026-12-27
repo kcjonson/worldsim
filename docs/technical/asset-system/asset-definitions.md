@@ -323,7 +323,7 @@ The schema is [Rotatable placed items](../rendering/rotatable-placed-items.md#4-
 
 ### Age classes
 
-A tree def can split into age classes. Each placed tree gets one age class and one mesh variant from its def, world position, and the world seed (`assets::computeTreeTraits`, [tree-variety.md](./tree-variety.md) R1), so old stands and young regrowth form patches about 30 m across and thickets lean young.
+A tree def can split into age classes. Each placed tree gets one age class and one mesh variant from its def, world position, and the world seed (`assets::globe::plantTraits`, [tree-variety.md](./tree-variety.md) R1), so old stands and young regrowth form patches about 30 m across and thickets lean young.
 
 ```xml
 <ageClasses>
@@ -469,4 +469,3 @@ See [Folder-Based Assets](./folder-based-assets.md) for complete path resolution
 - [Asset System Architecture](./README.md) - System overview
 - [Folder-Based Assets](./folder-based-assets.md) - Folder structure and path resolution
 - [Scripting API](./lua-scripting-api.md) - Generator script API
-- [Variant Cache Format](./variant-cache.md) - Binary cache format
