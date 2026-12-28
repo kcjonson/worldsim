@@ -868,7 +868,7 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 	const RenderingLoad partial = registry.loadRendering(
 		writeTempFile("<ConstructionRendering><RoomShade><fillAlpha>0.3</fillAlpha></RoomShade></ConstructionRendering>", ".xml")
 	);
-	EXPECT_EQ(partial.problems.size(), 7U) << "six blocks, and the shade's colour";
+	EXPECT_EQ(partial.problems.size(), 8U) << "seven blocks, and the shade's colour";
 	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <grain>");
 	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <boardWidthMeters>");
 }
