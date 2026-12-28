@@ -3440,7 +3440,7 @@ TEST_F(NavigationSystemTest, OffMeshColonistSnappedOntoMesh) {
 	meshAround(world, kPond, 60.0F);
 	settle(nav);
 
-	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 	ai.setNavigationSystem(&nav);
 
 	struct Case {
@@ -3485,7 +3485,7 @@ TEST_F(NavigationSystemTest, ColonistInAObstacleIsNotStranded) {
 	nav.setConstructionWorld(&cw);
 	settle(nav);
 
-	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 	ai.setNavigationSystem(&nav);
 	ASSERT_FALSE(meshClear(nav, obstacleAt)) << "the obstacle is not clear ground";
 	ASSERT_TRUE(nav.isOnMesh(kLanding + obstacleAt)) << "but a mover may stand in it";
@@ -3721,7 +3721,7 @@ TEST_F(NavigationSystemTest, UnmeshedColonistNotRelocated) {
 	settle(nav);
 	ASSERT_TRUE(nav.hasMesh()) << "navmesh never built";
 
-	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+	AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 	ai.setNavigationSystem(&nav);
 
 	ASSERT_FALSE(nav.inSimArea(kLanding + kUnmeshed));
@@ -3846,7 +3846,7 @@ TEST_F(ForwardSnapTest, ClearRouteOnWalkableGroundIsKept) {
 // route stamped with the new generation that goes round the wall.
 TEST_F(ForwardSnapTest, RouteBlockedAheadIsReplannedFromWhereItStands) {
 	AIDecisionSystem& ai =
-		world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+		world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get());
 	ai.setNavigationSystem(sys);
 	const glm::vec2 at{-16.0F, 20.0F};
 	const glm::vec2 goal{-4.0F, 20.0F};
@@ -3982,7 +3982,7 @@ TEST_F(NavigationSystemTest, WalkerShovedIntoAnObstacleKeepsItsTask) {
 		nav.setConstructionWorld(&cw);
 		settle(nav);
 
-		AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+		AIDecisionSystem& ai = world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		ai.setNavigationSystem(&nav);
 		world.registerSystem<TimeSystem>(testPlanetClock());
 		world.registerSystem<MovementSystem>();
@@ -4417,7 +4417,7 @@ namespace {
 		// Registers the AI and the movers once the obstacles placed so far are in.
 		void start() {
 			settle(nav);
-			ai = &world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+			ai = &world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			ai->setNavigationSystem(&nav);
 			world.registerSystem<MovementSystem>();
 			world.registerSystem<PhysicsSystem>();
@@ -4916,7 +4916,7 @@ namespace {
 	// A Human the real AI drives on its own (no move order), offered the shipped chains: needs met but the one given.
 	EntityID needyColonist(WalkRig& rig, glm::vec2 at, std::string_view need, float value) {
 		if (rig.chains.evaluator == nullptr) {
-			rig.world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), 1234u);
+			rig.world.registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			rig.chains = ecs::testing::WiredChains::of(
 				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
@@ -5778,7 +5778,7 @@ TEST_F(NavigationSystemTest, LongMoveOrderKeepsItsGroundWhileTheCameraWanders) {
 	settle(nav);
 	world.destroyEntity(lookout);
 	auto& ai =
-		world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234u);
+		world.registerSystem<AIDecisionSystem>(AssetRegistry::Get(), assets::RecipeRegistry::Get());
 	ai.setNavigationSystem(&nav);
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();

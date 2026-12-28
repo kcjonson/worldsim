@@ -59,7 +59,7 @@ namespace ecs {
 			/// Three movers and a floor, their components added in the order `filled` names them.
 			void build(World& world, const std::array<std::size_t, 3>& filled) {
 				world.registerSystem<TimeSystem>(testPlanetClock());
-				world.registerSystem<ActionSystem>(actions, 7U);
+				world.registerSystem<ActionSystem>(actions);
 				std::array<EntityID, 3> movers{};
 				for (EntityID& mover : movers) {
 					mover = world.createEntity();
@@ -216,12 +216,13 @@ namespace ecs {
 			}
 		}
 
-		TEST_F(SimulationChecksumTest, AGeneratorsSeedShows) {
-			World one;
-			World other;
-			one.registerSystem<ActionSystem>(actions, 7U);
-			other.registerSystem<ActionSystem>(actions, 8U);
+		TEST_F(SimulationChecksumTest, TheSessionsSeedAndTheUpdateCountShow) {
+			World one(7);
+			World other(8);
+			World later(7);
+			later.update(0.0F);
 			EXPECT_EQ(checksumOf(one, nullptr).partsUnlike(checksumOf(other, nullptr)), std::vector{ChecksumPart::Random});
+			EXPECT_EQ(checksumOf(one, nullptr).partsUnlike(checksumOf(later, nullptr)), std::vector{ChecksumPart::Random});
 		}
 
 	} // namespace

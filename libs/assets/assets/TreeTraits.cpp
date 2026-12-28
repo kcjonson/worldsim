@@ -59,9 +59,14 @@ namespace assets {
 		const float thicket = world::grove::thicketWeight(reads.stand);
 		const float age = uniformFromBlend(kFieldShare * field + (1.0F - kFieldShare) * reads.own) * (1.0F - kThicketYoungLean * thicket);
 
-		const size_t last = def.ageClasses.size() - 1;
-		float		 cumulative = 0.0F;
-		for (size_t i = 0; i < last; ++i) {
+		// The weights may sum to a hair under 1, so an age past them all is the last class that has one.
+		size_t last = 0;
+		float  cumulative = 0.0F;
+		for (size_t i = 0; i < def.ageClasses.size(); ++i) {
+			if (def.ageClasses[i].weight <= 0.0F) {
+				continue;
+			}
+			last = i;
 			cumulative += def.ageClasses[i].weight;
 			if (age < cumulative) {
 				return static_cast<uint8_t>(i);

@@ -83,7 +83,6 @@ namespace ecs::test {
 
 	class DressingTest : public ::testing::Test {
 	  protected:
-		static constexpr uint32_t kSeed = 42;
 		static constexpr float	  kFrame = 0.016F;
 
 		void SetUp() override {
@@ -103,9 +102,9 @@ namespace ecs::test {
 			box.capabilities.storage = assets::StorageCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(box));
 
-			ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), kSeed);
+			ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			actions = &world->registerSystem<ActionSystem>(testing::shippedActions(), kSeed);
+			actions = &world->registerSystem<ActionSystem>(testing::shippedActions());
 			world->registerSystem<BuildGoalSystem>();
 			world->registerSystem<MarkSystem>();
 			// The drops land at the end of the frame, as the game's do.

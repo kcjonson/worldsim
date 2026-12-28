@@ -3,7 +3,8 @@
 // The right-hand detail pane: a header (category kicker, name, type badge), then two columns. Left, a
 // large preview: one framed thumbnail for a simple asset, or a 2x3 grid of seeded variants under a
 // Randomize button for a procedural one (each cell a different generator seed) or an SVG ground def (each
-// cell an SVG, Randomize stepping through them), the collider drawn over the first. A ground tile shows
+// cell an SVG, Randomize stepping through them), the collider drawn over the first. A crop shows its stages instead, a
+// row each with every variant, all at one scale. A ground tile shows
 // its first variant tiled 3x3 beside the grid, so seams show. Right, the
 // asset's facts, its validation issues, and its source XML in a scrolling well. A ground def also gets a
 // Vectors / Bake switch; Bake swaps both columns for its GroundBakeView.
@@ -68,6 +69,7 @@ namespace asset_manager {
 	  private:
 		void build();
 		void preview(sitka::Ref<sitka::Component> column);
+		void stages(sitka::Ref<sitka::Component> column);
 		void info(sitka::Ref<sitka::Component> column);
 		void partsPreview(sitka::Ref<sitka::Component> column);
 		void partsInfo(sitka::Ref<sitka::Component> column);

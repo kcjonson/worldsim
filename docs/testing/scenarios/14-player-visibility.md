@@ -1,7 +1,7 @@
 # Scenario 14: player visibility
 
 **Status:** draft  
-**Last verified:** 2026-12-25, a later build on the round planet: steps 1, 8, 9, 13, 16 to 21, 23, 26, 27 and 29 to 33 now pass. Earlier that day, steps 1 to 57, on the round planet. Passed: 1 to 7, 10 to 12, 14 to 16, 18, 19, 22 to 25, 27, 29 to 57. Failed: 8, 9, 13 and 26 (trees were not sight bodies, so no trunk triangles and no forest depth), and 17 and 20 (with the TestTallBox standing, the dimming drew nothing). The flat-map build passed both. 21 was judged by `visibility`'s `seenSquareMeters` only. At step 28 no triangle showed by eye.
+**Last verified:** 2026-12-27, steps 60 and 61, added that day. 2026-12-25, a later build on the round planet: steps 1, 8, 9, 13, 16 to 21, 23, 26, 27 and 29 to 33 now pass. Earlier that day, steps 1 to 57, on the round planet. Passed: 1 to 7, 10 to 12, 14 to 16, 18, 19, 22 to 25, 27, 29 to 57. Failed: 8, 9, 13 and 26 (trees were not sight bodies, so no trunk triangles and no forest depth), and 17 and 20 (with the TestTallBox standing, the dimming drew nothing). The flat-map build passed both. 21 was judged by `visibility`'s `seenSquareMeters` only. At step 28 no triangle showed by eye.
 
 Colonists reveal the ground: bright in sight, tinted once seen, black never seen, with soft edges, faint triangles behind trunks, and soft-sided shadows behind walls and tall bodies; colonists see over anything lower than their eyes, a BigRock included. Specs: [player-visibility.md](../../technical/player-visibility.md), [sight-softening.md](../../technical/sight-softening.md).
 
@@ -74,4 +74,6 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 57. Build a closed room from (-25.8, -41.8) to (-18.2, -37.2) with a door in the middle of its south wall and a window 2.5 m to either side. Teleport Bob to (-22.8, -39.5), set the walls to full height, and view (-22, -39.5) at zoom 30: the walls' faces inside the room are lit from foot to top, each evenly. The south wall's outer face is dark but for the glass and the door, and light falls on the ground from under the windows only, the door `closed`. Set it `always-open`: light falls from the doorway too.
 58. Set that door `ordinary` and teleport him to (-23, -33): it reads `closed`, the south wall's outer face is lit from foot to top, each other face he can't see is dark, and no light or dark fleck shows on any wall.
 59. Set the walls to short: the same faces are lit and dark, the door still `closed`.
-60. Click Release, then exit.
+60. Lay a built Wood foundation (-46, 0) to (-30, 12) and two built walls on it with a 0.9 m gap between, (-41, 5) to (-38.45, 5) and (-37.55, 5) to (-35, 5). Teleport him to (-38, 5.2) and order him to (-38, 3), then back: as he comes out on either side the ground behind the walls goes dark at once with a soft edge, none of it staying lit for a few steps.
+61. Lay one (-27, -1) to (-15, 11) and on it a closed L-shaped room, (-26, 0), (-16, 0), (-16, 4), (-22, 4), (-22, 10), (-26, 10). Teleport him to (-22.4, 3.4) and order him to (-18, 3.4): the south leg goes dark from the inner corner as he passes it.
+62. Click Release, then exit.

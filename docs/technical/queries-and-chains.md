@@ -995,7 +995,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it; for a step that sleeps, never a bed it may not use ([Ground beside a bed](#ground-beside-a-bed)) |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
-| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
+| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the creature's own draws (`World::drawsFor`), and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="slept"/>`, `"ate"`, `"worked"` | where the creature last slept, ate, or worked, as a place with no thing in it; no candidate while it has not, or when it can't get to it or stand there. `within="m"` leaves it out further than `m` from where the creature stands ([The place he idles about](#the-place-he-idles-about)) |
 | any row with `weight="w"` | multiplies its candidates' chances in a weighted draw ([Picking](#picking-the-best-or-a-weighted-draw)); a load error in a query that picks the best |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
@@ -1215,7 +1215,7 @@ A query picks in one of two ways, stated on the entry.
   certain. Each candidate's chance is in proportion to its score less the lowest surviving score, plus
   1, so the worst candidate still has a small chance and the best has the largest; with no weigh rows
   every candidate is as likely. A `<from>` row's `weight` (default 1) multiplies the chance of each candidate it
-  gives, so a list of rows can be a list of places with a weight each. The draw uses the sim's seeded generator, so
+  gives, so a list of rows can be a list of places with a weight each. The draw is one of the creature's own (`World::drawsFor`), so
   the same game gives the same pick.
 
 A weighted query draws from a set, so it cannot stop at the first winner. It must exclude `distance`
@@ -1666,8 +1666,7 @@ The loader refuses, besides the rules above:
   other option names its target by the target definition's label, and names none whose definition has no
   label.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
-  selection reaches it, after every option above it has been tested, so a higher option winning draws nothing
-  from the sim's seeded generator.
+  selection reaches it, after every option above it has been tested, so a higher option winning draws nothing.
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
@@ -2949,7 +2948,7 @@ the lesson.
 13. Only what the creature remembers is targeted, and a regrowing or exhausted source is passed over at
     selection (`CannotFindUnknownEntities`, `RegrowingSourceIsPassedOverForAReadyOne`).
 14. Every order the runner makes is total with a final tie-break, nothing depends on unordered
-    iteration, and the only randomness is the seeded generators (`EqualKeyBreaksTiesOnTiebreakId`,
+    iteration, and the only randomness is each creature's own draws (`EqualKeyBreaksTiesOnTiebreakId`,
     `WanderSequenceFollowsSeed`).
 15. A decision scans no creature's whole memory and reuses its scratch buffers; name lookups, cache
     sizes, and route requests stay bounded as memory and time grow
@@ -3431,8 +3430,8 @@ The roll and its weights, the episode, relief, and affinity:
   walk order, its route, and his movement dropped), the scene is told through the decision's
   control-taken callback and lets go of him with the refusal's toast under his name, and the episode
   proceeds.
-- The roll, its target draws, and its pick draw from a generator of their own, seeded from the sim's seed,
-  never from the decision's.
+- The roll, its target draws, and its pick draw from the colonist's own numbers for the roll
+  (`DrawPurpose::EpisodeRoll`), never from the decision's.
 - A behavior's weight is `base x ramp(mood) x affinity`, times each `<weight when>` multiplier whose
   condition is true, times each `per` multiplier raised to its term's value; 0 when a `<requires>` is false
   or Unknown. One with a `<target>` draws it first, and takes no part when none is drawn. One behavior is
@@ -3669,7 +3668,7 @@ berries' shorter walk would win the race the stew won in the query.
 
 `human/place_to_relieve` ([The human behaviors](#the-human-behaviors)) draws its spots on the ground with
 `<from place="around" radius="20" count="16"/>`: 16 points within 20 m, each an angle and a distance from
-the sim's seeded generator, a point skipped where the colonist's disc does not fit. `waste_nearby` and
+the colonist's own draws, a point skipped where the colonist's disc does not fit. `waste_nearby` and
 `food_nearby` read how near the nearest known bio pile and the nearest known food are, 0 to 1, so a spot
 by one pile scores the same as a spot by five. The three relief chains ask the query once a decision
 between them (the row draws once a decision), so they tie and `relieve_both` wins when both needs seek.

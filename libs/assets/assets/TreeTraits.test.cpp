@@ -155,6 +155,32 @@ namespace assets {
 		}
 	}
 
+	// A crop's stages that only a field grows. The last class is one of them, and the oldest ages still go to the last
+	// class with a weight; the weights that are there keep their shares.
+	TEST(TreeTraits, AClassWithoutAWeightIsNeverPlaced) {
+		AssetDefinition def;
+		def.defName = "Flora_TestCrop";
+		def.ageClasses = {
+			{.name = "never", .weight = 0.0F},
+			{.name = "young", .weight = 0.4F},
+			{.name = "neither", .weight = 0.0F},
+			{.name = "old", .weight = 0.5995F}, // with the loader's slack under 1
+			{.name = "last", .weight = 0.0F},
+		};
+		std::array<int, 5>					 ages{};
+		const std::vector<world::WorldPoint> spots = spreadSpots(10000);
+		for (const world::WorldPoint& spot : spots) {
+			++ages.at(traitsAt(def, spot).ageClass);
+		}
+		EXPECT_EQ(ages[0], 0);
+		EXPECT_EQ(ages[2], 0);
+		EXPECT_EQ(ages[4], 0);
+		EXPECT_NEAR(static_cast<double>(ages[1]) / spots.size(), 0.4, 0.03);
+
+		EXPECT_EQ(ageClassOf(def, {.field = 0.0F, .stand = 0.0F, .own = 0.0F}), 1);
+		EXPECT_EQ(ageClassOf(def, {.field = 1.0F, .stand = 0.0F, .own = 1.0F}), 3);
+	}
+
 	TEST(TreeTraits, DefWithoutAgeClassesHasOneClassOfItsVariants) {
 		AssetDefinition def;
 		def.defName = "Flora_TestPlain";

@@ -2524,7 +2524,7 @@ namespace {
 		// Returns the colonist; actions() runs him.
 		ecs::EntityID teardownBy(ecs::EntityID structure) {
 			seen.world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			auto& registered = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+			auto& registered = seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 			ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), shippedChains());
 			registered.setStructureDeconstructedCallback([this](ecs::EntityID entity) {
 				const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;

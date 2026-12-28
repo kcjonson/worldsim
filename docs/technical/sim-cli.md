@@ -104,7 +104,7 @@ trips the one-session assert.
 | Pending entity removals and pending spawns, and their drains | `GameScene::update`, after the ECS update (`m_pendingEntityRemoval`, `m_pendingSpawns`) |
 | The landing and its clearing | `GameScene` (`landingSite`), `prepareLandingClearing`, `clearLandingArea` |
 | `EntityFactory` | `GameScene::spawnColonist`, `PlacementSystem::spawnEntity`, `PlacementSystem::dropPiles` |
-| The session seed and the per-system seeds derived from it | `GameScene::initializeECS` (`ecs::deriveSystemSeeds` in SystemSeeds.h) |
+| The session seed, which every draw is made from | `ecs::World`, given it by `GameSimulation` (EntityDraws.h) |
 | An event ring (see [Views](#views)) and per-system timing accumulators | none |
 
 Inputs a host sets before a step: the chunk focus (a world position the chunk manager loads around). Outputs a host drains after a step:
@@ -615,9 +615,8 @@ sequence. Different compilers, platforms, or builds are out of scope.
 
 What makes it hold:
 
-- Required seeds (done). `AIDecisionSystem` and `ActionSystem` take their seed as a required
-  constructor argument. Each system's seed is derived from the session seed with a fixed mix
-  (splitmix64 of the seed and a per-system constant, `ecs::deriveSystemSeeds`). The game draws one
+- One seed (done). `ecs::World` holds the session seed and counts its updates, and every draw is made from the two,
+  the entity, and what it is for (`World::drawsFor`, [Simulation threading](./simulation-threading.md#the-same-game-on-every-machine)). The game draws one
   session seed at new game, logs it at info level, and passes it; sim-cli takes it from `world seed=`. Other RNG in the sim is already seeded by position or entity
   id (the resource roll in `PlacementSystem::spawnEntity`, the attribute roll in `GameScene::spawnColonist`) and stays so.
 - Settling after every tick removes thread timing from chunk generation, placement, and nav builds.
@@ -824,10 +823,8 @@ independent of each other.
 
 ### Phase 1
 
-1. Done. Required RNG seeds. `AIDecisionSystem` and `ActionSystem` take a required `uint32_t` seed; delete the
-   optional parameters and the `random_device` fallbacks. GameScene draws, logs, and passes a session
-   seed with derived per-system seeds. Every test construction passes a fixed seed. Tests: existing
-   suites, updated.
+1. Done. A session seed. The `random_device` fallbacks are gone, and GameScene draws, logs, and passes one seed, which
+   `ecs::World` holds and every draw is made from ([Determinism](#determinism)). Tests: existing suites, updated.
 2. Done. Work config loading in libs/assets. New `assets::loadWorkConfig` (libs/assets/assets/WorkConfig.{h,cpp})
    with the order and checks of `GameLoadingScene::loadWorkConfigs`, which is deleted; the scene calls
    the new function and clears `GoalTaskRegistry` itself until step 7b. Test: an assets-tests case that

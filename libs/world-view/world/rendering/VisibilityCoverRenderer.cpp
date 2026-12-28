@@ -708,6 +708,7 @@ namespace worldview {
 			DrawnGround beside{.bright = state.bright, .rim = edgeScratch, .featherMm = featherMm, .bands = {}};
 			if (colonist.hasBodies) {
 				std::ranges::transform(state.shadows.edges(), std::back_inserter(beside.bands), &DrawnShadows::EdgeDrawn::band);
+				beside.hidden = &state.shadows.hiddenGround();
 			}
 			const world::Frame&	  his = frameColonists[index].frame;
 			const world::ViewTurn turn(seenWalls.frame.turnTo(his));

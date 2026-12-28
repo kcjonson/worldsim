@@ -74,8 +74,6 @@ using ecs::test::kLanding;
 
 namespace ecs::test {
 
-constexpr uint32_t kTestRngSeed = 42;
-
 /// A take of `quantity` of `item` from `sourceDefName` at `at` with the shipped action entry `id` (harvest, pickup), as
 /// a chain's `do` step starts it: its source set as its target, its duration the entry's (a harvest's, `durability` in
 /// work units).
@@ -441,7 +439,7 @@ class ActionSystemTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(spot));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		shippedChains = ecs::testing::WiredChains::of(
 			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
@@ -1029,7 +1027,7 @@ class ActionSystemGoalTest : public ::testing::Test {
 		assets::RecipeRegistry::Get().clear();
 		world = std::make_unique<World>();
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 	}
 
 	void TearDown() override {
@@ -2157,7 +2155,7 @@ class FellingTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		action.setDropResourceCallback(countedDrops(
 			[this](const std::string& defName, world::WorldPoint /*at*/, uint32_t quantity, world::WorldPoint) {
 				++dropCalls;
@@ -2563,7 +2561,7 @@ class LoosePileHaulTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		// Mirror GameScene: a drained pile is removed by its exact entity id (not a position
 		// scan), so two same-material piles can never alias. The game queues it and its drain
 		// destroys it the same way, after the update.
@@ -3011,7 +3009,7 @@ class HandMaterialActionTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(plankDef));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 	}
 
 	void TearDown() override {
@@ -3773,7 +3771,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
 
 		timeSystem = &world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		shippedChains = ecs::testing::WiredChains::of(
 			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 		);
@@ -3942,7 +3940,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 	}
 
 	void TearDown() override {
@@ -4051,7 +4049,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(tree));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 	}
 
 	void TearDown() override {
@@ -4193,7 +4191,7 @@ class ClearHarvestTest : public ::testing::Test {
 		registry.registerTestDefinition(std::move(shrub));
 
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto& action = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		action.setDecrementResourceCallback([this](const std::string& /*defName*/, world::WorldPoint /*at*/, uint32_t requested) {
 			const uint32_t removed = std::min(requested, pool);
 			pool -= removed;

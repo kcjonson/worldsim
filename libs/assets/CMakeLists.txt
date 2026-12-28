@@ -61,6 +61,7 @@ add_library(assets
     assets/ConfigFiles.cpp
     assets/ConfigValidator.cpp
     assets/CreatureConfigFiles.cpp
+    assets/CultivationSchema.cpp
     assets/EntryActionReading.cpp
     assets/EntryBehaviorReading.cpp
     assets/EntryChainReading.cpp

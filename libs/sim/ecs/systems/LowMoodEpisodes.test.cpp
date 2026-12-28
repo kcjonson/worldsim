@@ -15,7 +15,6 @@
 #include "../ActionEntries.h"
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
-#include "../RandomDraw.h"
 #include "../ShippedConfig.test.h"
 #include "../SyntheticEntries.test.h"
 #include "../ThoughtTesting.test.h"
@@ -52,7 +51,6 @@
 #include <test-support/TempFolder.h>
 
 #include <glm/vec2.hpp>
-#include <random/SplitMix64.h>
 
 #include <algorithm>
 #include <cmath>
@@ -229,10 +227,9 @@ namespace ecs::test {
 
 		/// A fresh world with the clock and the decision, seeded with `seed`.
 		void start(uint32_t seed) {
-			world = std::make_unique<World>();
+			world = std::make_unique<World>(seed);
 			time = &world->registerSystem<TimeSystem>(testPlanetClock());
-			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
-			rngSeed = seed;
+			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		}
 
 		/// The shipped episode tuning with the roll's most chance, the affinity's rise, the roll's line and span, and the
@@ -280,10 +277,10 @@ namespace ecs::test {
 			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 			actions = resolveActionEntries(loaded.library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
-			world->registerSystem<ActionSystem>(actions.actions, rngSeed);
+			world->registerSystem<ActionSystem>(actions.actions);
 			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(std::string(kThoughts) + std::string(testing::kShippedThinkThoughts));
 			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
-			world->registerSystem<ThoughtSystem>(thoughtTypes->types, rngSeed);
+			world->registerSystem<ThoughtSystem>(thoughtTypes->types);
 			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
 			names.lowMoodBehaviors = conditions::lowMoodBehaviorsOf(loaded.library);
 			names.queryIds = queryIdsOf(loaded.library);
@@ -462,7 +459,6 @@ namespace ecs::test {
 
 		std::unique_ptr<World>						world;
 		TimeSystem*									time = nullptr;
-		uint32_t									rngSeed = kSeed;
 		test_support::TempFolder					moodFolder{"low-mood-tuning"};
 		std::unique_ptr<testing::SyntheticEntries> entries;
 		assets::EntryLoad							loaded;
@@ -781,7 +777,7 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// The roll draws from a generator of its own: the same seed rolls the same episodes, and the decision's draws (a
+	// The roll's draws are its own (DrawPurpose::EpisodeRoll): the same seed rolls the same episodes, and the decision's draws (a
 	// wander's places) come out as they would with no episode at all.
 	TEST_F(LowMoodTest, TheSameSeedRollsTheSameEpisodesAndTheWanderDrawsAreUnchanged) {
 		useEpisodes(1.0F, 0.0F);
@@ -789,6 +785,7 @@ namespace ecs::test {
 			std::vector<ThoughtEventTypeId> episodes;
 			std::vector<glm::vec2>			wanders;
 			double							firstHourIn = 0.0;
+			double							firstHourDrawn = 0.0;
 		};
 		const auto run = [&](uint32_t seed, bool withEpisodes) {
 			start(seed);
@@ -806,6 +803,7 @@ namespace ecs::test {
 				time->skipTime(15.0 * kSimulationSecondsPerGameMinute);
 				world->update(0.6F);
 				if (const auto* tendencies = world->getComponent<MoodTendencies>(low); step == 0 && tendencies != nullptr) {
+					result.firstHourDrawn = entityDraws(seed, low, 1, DrawPurpose::EpisodeRoll).nextDouble() * kSimulationSecondsPerGameHour;
 					result.firstHourIn = tendencies->lookedAt - (time->simulationSeconds() - kSimulationSecondsPerGameHour);
 				}
 				Task& task = *world->getComponent<Task>(low);
@@ -828,8 +826,32 @@ namespace ecs::test {
 		ASSERT_GE(moody.episodes.size(), 5U) << "episodes came between the wanders";
 		EXPECT_EQ(moody.wanders, quiet.wanders) << "the wanders drew the same places";
 		EXPECT_EQ(run(kSeed, true).episodes, moody.episodes) << "the same seed rolls the same episodes";
-		std::mt19937 raw(static_cast<uint32_t>(foundation::deriveSeed(kSeed, 1)));
-		EXPECT_NEAR(moody.firstHourIn, drawUnit(raw) * kSimulationSecondsPerGameHour, 0.001) << "a raw draw, the same on every machine";
+		EXPECT_NEAR(moody.firstHourIn, moody.firstHourDrawn, 0.001) << "the roll's first draw, the same on every machine";
+	}
+
+	// Each colonist's rolls are his own: one who rolls before him, in the same update or an earlier one, changes none of his.
+	TEST_F(LowMoodTest, OneColonistsRollsChangeNoOtherColonistsEpisodes) {
+		useEpisodes(1.0F, 0.0F);
+		const auto episodes = [&](float firstsMood) {
+			start(kSeed);
+			load({thinker("hold", 30, "test_held"), thinker("sigh", 20, "test_sighed")});
+			const EntityID first = colonist(firstsMood);
+			const EntityID second = colonist(0.0F, {20.0F, 0.0F});
+			world->update(0.016F);
+			hours(12);
+			EXPECT_EQ(thoughtsOf(first, "test_held") + thoughtsOf(first, "test_sighed") > 0, firstsMood == 0.0F) << "test setup: only a low one rolls";
+			std::vector<ThoughtEventTypeId> seconds;
+			for (const Thought& thought : world->getComponent<Thoughts>(second)->record) {
+				if (thought.eventType == thoughtTypes->type("test_held") || thought.eventType == thoughtTypes->type("test_sighed")) {
+					seconds.push_back(thought.eventType);
+				}
+			}
+			world.reset();
+			return seconds;
+		};
+		const std::vector<ThoughtEventTypeId> alone = episodes(100.0F);
+		ASSERT_GE(alone.size(), 10U);
+		EXPECT_EQ(episodes(0.0F), alone);
 	}
 
 	// An episode beginning while his order waits put down (here for a meal) ends the order, as one taking him off a running
@@ -1938,6 +1960,25 @@ namespace ecs::test {
 		ASSERT_NE(card, nullptr);
 		EXPECT_EQ(*card, "Having a moment") << "his card names none, whatever the target is called";
 
+		world.reset();
+	}
+
+	// Asked for again and again between two updates, an episode draws its target anew each time.
+	TEST_F(LowMoodTest, EpisodesAskedForAtOneMomentDrawTheirOwnTargets) {
+		useEpisodes(1.0F);
+		load({thinker(
+			"glare", 10, "test_sighed", R"(<target query="someone"/>)", R"(rampStart="100" rampFull="0")",
+			R"(<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="20"/></query>)"
+		)});
+		const EntityID low = colonist(80.0F);
+		for (const auto& [name, at] : {std::pair{"Ann", glm::vec2{2.0F, 0.0F}}, {"Ben", {0.0F, 2.0F}}, {"Cat", {-2.0F, 0.0F}}, {"Dan", {0.0F, -2.0F}}}) {
+			listener(name, at, low);
+		}
+		world->update(0.016F);
+		for (int asked = 0; asked < 12; ++asked) {
+			ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/glare", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+		}
+		EXPECT_GE(world->getComponent<Thoughts>(low)->subjectNames.size(), 3U) << "of four as likely";
 		world.reset();
 	}
 

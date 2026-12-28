@@ -90,8 +90,8 @@ namespace world_sim::test {
 		void SetUp() override {
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			world.registerSystem<ecs::ThoughtSystem>(rules.types, 7U);
-			world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
+			world.registerSystem<ecs::ThoughtSystem>(rules.types);
+			world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			colonist = world.createEntity();
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 			world.addComponent<ecs::Mood>(colonist);

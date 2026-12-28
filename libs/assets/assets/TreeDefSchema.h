@@ -28,7 +28,8 @@ namespace assets {
 	};
 
 	/// The def's <ageClasses>, or empty when it has none. With any issue the whole block is
-	/// refused (empty, with the issues in `issues`), so the def keeps one age class.
+	/// refused (empty, with the issues in `issues`), so the def keeps one age class. In a def with
+	/// <cultivation> a class may leave out its weight, which is then 0: it never grows wild.
 	std::vector<AgeClass> readAgeClasses(const pugi::xml_node& defNode, std::vector<TreeDefIssue>& issues);
 
 	/// The def's <placement><scale>, or nullopt when it has none or it is refused (with an issue).

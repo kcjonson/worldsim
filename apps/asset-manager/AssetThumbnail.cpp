@@ -164,6 +164,7 @@ namespace asset_manager {
 		: defName(args.defName),
 		  material(args.material),
 		  seed(args.seed),
+		  traits(args.traits),
 		  animated(args.animated),
 		  collider(args.collider),
 		  tiles(std::max(1, args.tiles)),
@@ -242,7 +243,7 @@ namespace asset_manager {
 			};
 		}
 		const std::string key = defName + "@" + std::to_string(static_cast<int>(size.x)) + "x" + std::to_string(static_cast<int>(size.y)) +
-								"#" + std::to_string(seed) + "*" + std::to_string(repeat) +
+								(traits.has_value() ? "~" + std::to_string(traits->ageClass) + "." + std::to_string(traits->variant) : "#" + std::to_string(seed)) + "*" + std::to_string(repeat) +
 								(ground || garment ? "/" + std::to_string(scale) : "") + "!" + markKind + "=" + material;
 		auto it = cache.entries.find(key);
 		if (it == cache.entries.end()) {
@@ -250,7 +251,8 @@ namespace asset_manager {
 			if (garment) {
 				built->meshes.push_back(assets::fittedGarmentPicture(assets::AssetRegistry::Get(), defName, material, targetRect, scale));
 			} else {
-				assets::PreparedAsset prepared = assets::prepareAsset(defName, targetRect, seed, scale, markKind);
+				assets::PreparedAsset prepared = traits.has_value() ? assets::prepareTemplate(defName, *traits, targetRect)
+																	: assets::prepareAsset(defName, targetRect, seed, scale, markKind);
 				built->meshes = std::move(prepared.meshes);
 				built->sourceBounds = prepared.sourceBounds;
 				built->clip = prepared.clip;
