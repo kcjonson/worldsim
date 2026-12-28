@@ -1263,10 +1263,10 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's sources
    are the exception. A cut's tree he heads for is asked first as if it stood nearer by the in-progress margin (the
    margin's worth in metres of the distance factor, 10 m), and the walk goes on, so another tree
-   takes the cut only by beating it by more than the margin, and none does while it could give him nothing.
+   takes the cut only by beating it by more than the margin.
    A pickup's pile and a withdraw's storage container
    hold by the same margin (`turnsFor`): the query is asked afresh, and again for the one he heads for only when it
-   picks another. Between a cut, a pile, and stored goods, the leg he is walking to has the
+   picks another, and one that would give him nothing never takes over. Between a cut, a pile, and stored goods, the leg he is walking to has the
    same margin. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
@@ -2228,15 +2228,31 @@ minimum, the item's or its category's total, while it is short of one
 `below_destination` at the decision and again as he walks, and the storage container dialog's problem icon,
 read it.
 Goods others are bringing or cutting toward it count as there; his own do not. The reason is kept with the
-work (`ChainGoal::refills`) until it ends, so nobody turns back as the storage container reaches its minimum. A need that
+work (`ChainGoal::refills`) until it ends, so the storage container reaching its minimum is no reason to turn back; only a pile he would add to his load
+loses its bonus for being cut for it then (below). A need that
 puts the work down ends it, and the goods he still holds are ranked afresh.
 
-A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Only
-while a storage container of a higher priority would take the goods from where they lie is it the shortage alone
-(`higherStorageTakes`): loose goods, a cut's, and those in his hands go to one that names the item or takes its category, goods
-in storage only to one that names it or is short of it. A carry-in of goods fetched for nobody is held to the shortage the same way. So is a load
-out of a storage container of a higher priority. Work
-begun keeps the size it set out with, and once he has taken that he is offered no more than the shortage beyond it.
+A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Out of a storage
+container of a higher priority it is the shortage alone (`mostForRefill`). How much of it goes in is settled at the put
+(`AIDecisionSystem::mostToPutIn`): the shortage, and of the rest what would not score better elsewhere, as far as there is
+room beside what others bring. `unitsElsewhere` counts what would: the room of each storage container where storing it wins,
+and of one where only its fill does, the shortage. It compares what a carry-in to each other storage container would score from where he stands,
+its level, the walk, and the below-minimum worth, with this one's level alone; a tie stays. Goods pulled out of storage count
+only those that may pull them (`mayPull`), and never the one they came from. The chain ends there, or before the put when it
+comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores, pulled goods
+to one that may pull them while any takes them. Food and
+tools of his own can't be told from what he would keep, so by the same comparison their load is cut to the shortage as it is
+offered. Work begun keeps the size it set out with. With that in hand he may add to it from a loose pile for all the room there
+is, as to any load, but out of a storage container of a higher priority only what is still short beside what he carries.
+
+A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
+and a haul from it to that one, while it is short of more than the load the hauler has in hand for it, scores `boundGoodsBonus`,
+whoever hauls (`fillsShortage`). One who set out with no such load keeps the bonus though others cover the shortage on his way. The haul's source query asks the
+nearest such pile that is not all spoken for or known to be out of reach first and takes the bonus off its trip as the walk
+of so many metres (`boundGoodsSeconds`, 300 m for 1500), once however little lies there, so the best other pile wins only by
+beating it by more, and the same counts for it against a cut for the same goods. A source that tops a load up
+is only the cheapest. Of goods for two that land in one
+pile the last named wins. The id of one since gone matches nothing.
 
 #### A trip that ends for other work
 
@@ -2247,7 +2263,7 @@ the carry-ins aside. While he holds goods he could bring in, a stocking option i
 whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
-Goods cut or picked up while it was short of its minimum (`Task::fetchedForMinimum`, kept as `Task::pulledFrom` is) go to that
+Goods cut or picked up while it was short of its minimum (`Task::boundFor`) go to that
 one alone while it takes them and is still short, and by score after that.
 The delivery is chosen from then on, so nothing on its rung turns him from it, and he never puts his goods down to go sooner.
 A load for storage (`boundForStorage`) whose claims ended with it still on him (the player took him over; `Task::abandoned`),
@@ -2380,7 +2396,8 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   own cuts in counts only the cuts under way to be left. What lies loose is counted only for a cut to be left
   (`countLying`), and only until it covers the need. What is short by a category's total is met by a cut of any of its
   items, so whatever there is of the others counts there too, cut, lying, or stored, whether or not any cut is still open for
-  it (`AIDecisionSystem::stillToCut`). Goods another storage container wants by name are that one's first. Each item is
+  it (`AIDecisionSystem::stillToCut`). Goods there are of an item count once against the own minimums of all the storage
+  containers near him together, so what covers one leaves the other's to be cut. Goods another storage container wants by name are that one's first. Each item is
   counted once a decision (`GoodsAbout`), however many storage containers are short.
 - **Beside an item short of its own minimum**, what is cut or pulled for the category alone leaves room for what of that
   item is on its way or being cut to be left, and not for all it lacks: he who has claimed some may never get there.

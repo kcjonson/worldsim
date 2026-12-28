@@ -54,6 +54,9 @@ namespace ecs {
 		if (!goods.uniqueItems().empty() && pile.quantity > 0) {
 			return; // it needs a pile of its own; the goods log what is lost
 		}
+		if (goods.boundFor != kInvalidEntity) {
+			pile.boundFor = goods.boundFor;
+		}
 		const HandedOver laid = goods.handOver(goods.quantity());
 		pile.quantity += laid.quantity;
 		pile.uniqueItem = laid.uniqueItem;

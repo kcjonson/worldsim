@@ -178,7 +178,10 @@ namespace ecs {
 				return take;
 			}
 		} else if (puts) {
-			built = buildPut(actor, step, target, started);
+			const DoStart put = buildPut(actor, step, target, started);
+			if (put != DoStart::Started) {
+				return put;
+			}
 		} else if (works) {
 			const DoStart work = buildWork(actor, target, started);
 			if (work != DoStart::Started) {
@@ -428,6 +431,7 @@ namespace ecs {
 			collection.dropAt = mark != nullptr && mark->owner() == MarkOwner::Region ? known->position : actor.position;
 			const AIDecisionSystem* decisions = decisionSystem();
 			collection.leavesGoods = decisions != nullptr && decisions->leavesItsGoods(task);
+			collection.boundFor = progress.goal.refills ? progress.destination.entity() : kInvalidEntity;
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
 			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&
 				goal->marked->region.has_value()) {
@@ -476,24 +480,24 @@ namespace ecs {
 		return DoStart::Started;
 	}
 
-	bool ActionSystem::buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started) {
+	ActionSystem::DoStart ActionSystem::buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started) {
 		const ChainProgress& progress = actor.task.chain;
 		if (const EntityID byId = progress.goal.uniqueItem; byId != kInvalidEntity) {
 			if (!holdsItem(actor.inventory, byId) || !containerTakes(*world, target.entity(), byId)) {
 				LOG_DEBUG(Engine, "[Chain] The one thing its put is for is gone, or its storage container no longer takes it");
-				return false;
+				return DoStart::Refused;
 			}
 			started.rowTarget = PutReceiver{
 				.itemDefName = world->getComponent<UniqueItem>(byId)->defName,
 				.receiverEntityId = static_cast<uint64_t>(target.entity()),
 				.uniqueItem = byId,
 			};
-			return true;
+			return DoStart::Started;
 		}
 		const uint32_t item = progress.takenItem != 0 ? progress.takenItem : progress.goal.item != 0 ? progress.goal.item : target.item;
 		if (item == 0 || target.entity() == kInvalidEntity || world->hasComponent<Packaged>(target.entity())) {
 			LOG_DEBUG(Engine, "[Chain] Its put has nothing to put, or nowhere to put it");
-			return false;
+			return DoStart::Refused;
 		}
 		const uint32_t held = carriedForChain(actor, item);
 		uint32_t	   quantity = held;
@@ -504,13 +508,26 @@ namespace ecs {
 			// For the goal, the default: no more than the goal plans, of what is carried.
 			quantity = std::min(held, progress.goal.quantity + progress.goal.cargo);
 		}
+		const AIDecisionSystem* decisions = decisionSystem();
+		if (const auto most = decisions != nullptr ? decisions->mostToPutIn(actor.entity, actor.task, held) : std::nullopt) {
+			quantity = std::min(held, *most);
+			// Pulled goods go nowhere but where they are bound, and what he keeps goes elsewhere. Where it is short until others
+			// come he may be back with it, if they don't (rankGatheringLegs).
+			if (quantity < held && actor.task.pulledFrom != kInvalidEntity &&
+				storageLevelOf(*world, assets::AssetRegistry::Get(), target.entity(), item).shortage() <= quantity) {
+				actor.task.boundFor = kInvalidEntity;
+			}
+			if (quantity == 0) {
+				return DoStart::GoesElsewhere;
+			}
+		}
 		PutReceiver receiver;
 		receiver.itemDefName = assets::AssetRegistry::Get().getDefName(item);
 		receiver.quantity = quantity;
 		receiver.receiverEntityId = static_cast<uint64_t>(target.entity());
 		receiver.deliverToCraftStation = world->hasComponent<WorkQueue>(target.entity());
 		started.rowTarget =receiver;
-		return true;
+		return DoStart::Started;
 	}
 
 	ActionSystem::DoStart ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {

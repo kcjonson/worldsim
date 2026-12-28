@@ -1,10 +1,14 @@
 #include "AssetRow.h"
 
+#include <assets/AssetDefinition.h>
+#include <assets/AssetRegistry.h>
+#include <assets/TreeTraits.h>
 #include <sitka/Context.h>
 #include <sitka/shapes/Text.h>
 #include <sitka/theme/Tokens.h>
 
 #include <cctype>
+#include <optional>
 #include <string>
 
 namespace asset_manager {
@@ -56,7 +60,11 @@ namespace asset_manager {
 			.layout = {.position = sitka::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
 			.style = {.backgroundColor = theme.get(sitka::tokens::tone::accent::color)},
 		});
-		addChild<AssetThumbnail>({.size = {kThumbSize, kThumbSize}, .defName = defName, .coordinateSystem = coordinateSystem});
+		std::optional<assets::TreeTraits> traits; // a crop shows Ripe, not its first stage, a sprout
+		if (const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName); def != nullptr && def->cultivation.has_value()) {
+			traits = assets::AssetRegistry::matureTraits(*def);
+		}
+		addChild<AssetThumbnail>({.size = {kThumbSize, kThumbSize}, .defName = defName, .traits = traits, .coordinateSystem = coordinateSystem});
 		addChild<sitka::Text>({.layout = {.flexGrow = 1.0F}, .style = sitka::styles::text::body, .text = defName});
 		setSelected(selectedAtStart);
 	}

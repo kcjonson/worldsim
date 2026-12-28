@@ -312,7 +312,9 @@ namespace world_sim {
 		// Their footprints join what the player has seen.
 		ecsWorld.getSystem<ecs::PlayerVisibilitySystem>().setConstructionWorld(&drawing->world());
 
-		ecsWorld.getSystem<ecs::DoorSystem>().setConstructionWorld(&drawing->world());
+		auto& doors = ecsWorld.getSystem<ecs::DoorSystem>();
+		doors.setConstructionWorld(&drawing->world());
+		doors.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 
 		// WallCollisionSystem reads the same store for its built-wall safety net.
 		ecsWorld.getSystem<ecs::WallCollisionSystem>().setConstructionWorld(&drawing->world());
@@ -699,6 +701,7 @@ namespace world_sim {
 			.callbacks = std::move(callbacks),
 			// What a ground drop keeps off, and what furniture is never set up on.
 			.constructionSites = read([](const construction::ConstructionWorld& built) { return ecs::constructionSiteFootprints(built); }),
+			.doorways = read([](const construction::ConstructionWorld& built) { return ecs::builtDoorways(built); }),
 			.sitesBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::sitesBeingCleared(ecsWorld, built); }),
 			.partsBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::partsBeingCleared(ecsWorld, built); }),
 		};

@@ -253,6 +253,9 @@ namespace queries {
 		/// With a margin, a kept remembered thing is not taken alone: it is asked first with the score of this many metres of
 		/// distance added, and the walk goes on, so another wins only by beating it by more than that.
 		float keepMarginMeters = 0.0F;
+		/// The same with a worth of its own: this many seconds of trip off its score, once, however many such sources would fill
+		/// the trip. Nothing where the query costs no trip.
+		float keepWorthSeconds = 0.0F;
 		/// What the creature brings to each source of the goal's item, which `trip_seconds` costs it with; none reads 0.
 		std::optional<SupplyReading> supply;
 		/// No remembered thing or storage container farther than this is a candidate, the kept one included.

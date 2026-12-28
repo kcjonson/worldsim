@@ -206,8 +206,8 @@ namespace ecs {
 
 			// Work stocking a storage container (a pile pickup, a pull from another storage container, a carry-in, or a cut toward
 			// a storage root) is weighed by its DESTINATION storage container's level for the item (Low=0..Critical=3), by how
-			// short of its minimum that is, by how long the pile has lain there, and by whether it is more of what he carries
-			// (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
+			// short of its minimum that is, by whether the pile was cut for that, by how long it has lain there, and by
+			// whether it is more of what he carries (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
 			// work. 0 for every non-stocking option.
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
@@ -215,6 +215,7 @@ namespace ecs {
 					option.storagePriorityBias = static_cast<int16_t>(static_cast<int>(*destPriority) * priorityConfig.getStoragePriorityWeight());
 				}
 				option.belowMinimumBonus = stockingChain->goal.refills ? priorityConfig.calculateBelowMinimumBonus(stockingChain->missingShare) : 0.0F;
+				option.boundGoodsBonus = stockingChain->liftsBoundGoods ? priorityConfig.getBoundGoodsBonus() : int16_t{0};
 				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn
 											? priorityConfig.getSameGoodsBonus()
 											: int16_t{0};
@@ -222,7 +223,7 @@ namespace ecs {
 			}
 
 			option.markBonus =
-				option.chainOffer < offers.size() && offers[option.chainOffer].marked ? priorityConfig.getMarkBonus() : int16_t{0};
+				option.chainOffer < offers.size() ? offers[option.chainOffer].markBonus : int16_t{0};
 
 			// Compose the within-tier score from the breakdown fields (kept for the UI display). A term added here is added to
 			// markScoreCeiling, and one that goes by the source is set at its most in mostWithRoom.
@@ -254,15 +255,13 @@ namespace ecs {
 	}
 
 	// Beside populatePriorityBonuses, whose terms it bounds: a term added there is added here.
-	float AIDecisionSystem::markScoreCeiling(float skill, float meters, const GoalTask* goal, float priority) {
+	float AIDecisionSystem::markScoreCeiling(float skill, float meters, float markBonus, float priority) {
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		// The thing stands within kPlaceKeyCentreReachMeters of its key cell's centre, which `meters` is measured to.
 		const float distance = tuning.calculateDistanceFactor(std::max(0.0F, meters - kPlaceKeyCentreReachMeters));
-		const float bonus = static_cast<float>(tuning.getMarkBonus());
-		const float mark = goal == nullptr ? std::max(0.0F, bonus) : (earnsMarkBonus(*goal) ? bonus : 0.0F);
 		// No mark's option stocks a storage container, and the in-progress margin is the running mark's and the walk saved a
 		// part-cut one's, both offered before any is read.
-		return distance + skill + mark + priority;
+		return distance + skill + markBonus + priority;
 	}
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
@@ -1203,7 +1202,8 @@ namespace ecs {
 		othersNext.reset();
 		loadWalk.reset();
 		awaitingRoom.clear();
-		longestWaits.clear();
+		knownPiles.clear();
+		requestsRead.clear();
 		leftAfterDeliveries.clear();
 		returnTrips.clear();
 		cutShortfalls.clear();
@@ -1873,10 +1873,9 @@ namespace ecs {
 			}
 			const uint32_t quantity = stack->quantity;
 			LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, set down %u x %s to keep his own tool", entityId, quantity, item.c_str());
-			ecs::storeOrDrop(
-				*world, inventory.takeFromSlot(static_cast<size_t>(stack - inventory.items.begin()), quantity), position, onDropResource,
-				[this](EntityID container) { storageContainerChanged(container); }
-			);
+			Goods setDown = inventory.takeFromSlot(static_cast<size_t>(stack - inventory.items.begin()), quantity);
+			setDown.boundFor = containerBoundFor(task, itemId);
+			ecs::storeOrDrop(*world, std::move(setDown), position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 			cargoGone(task, itemId, std::min(quantity, cargo));
 			return true;
 		};
@@ -1947,8 +1946,10 @@ namespace ecs {
 			while (std::optional<ItemStack>* hand = handWithGoods()) {
 				lifted.push_back(handsRequired == 1 ? liftFrom(*hand, (*hand)->quantity) : inventory.putDown(item));
 			}
-			bool stayed = false;
+			bool		   stayed = false;
+			const EntityID boundFor = containerBoundFor(task, itemId);
 			for (Goods& goods : lifted) {
+				goods.boundFor = boundFor;
 				const uint32_t quantity = goods.quantity();
 				// His own is no cargo.
 				const bool	   own = anyOwned(*world, goods);
@@ -1997,7 +1998,7 @@ namespace ecs {
 			return cargo.quantity == 0 || carriedAsOwn(m_registry.getDefinitionById(cargo.itemDefNameId));
 		});
 		for (const AbandonedCargo& cargo : tools) {
-			putAway(entity, inventory, cargo.itemDefNameId, cargo.quantity, position, "whose delivery ended");
+			putAway(entity, inventory, cargo.itemDefNameId, cargo.quantity, position, "whose delivery ended", cargo.bound.boundFor);
 		}
 	}
 
@@ -2010,10 +2011,11 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::putAway(
-		EntityID entity, Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why
+		EntityID entity, Inventory& inventory, uint32_t item, uint32_t quantity, world::WorldPoint position, const char* why, EntityID boundFor
 	) {
 		const std::string& name = m_registry.getDefName(item);
 		Goods			   goods = removeShared(*world, inventory, name, quantity);
+		goods.boundFor = boundFor;
 		const uint32_t	   setDown = goods.quantity();
 		if (setDown == 0) {
 			return false;
@@ -2029,18 +2031,19 @@ namespace ecs {
 		if (task.abandoned.empty() || !onDropResource) {
 			return false;
 		}
-		std::vector<uint32_t> unwanted;
+		std::vector<AbandonedCargo> unwanted;
 		std::erase_if(task.abandoned, [&](const AbandonedCargo& cargo) {
 			const bool wanted = isCarriedIn(trace, cargo.itemDefNameId);
 			if (!wanted) {
-				unwanted.push_back(cargo.itemDefNameId);
+				unwanted.push_back(cargo);
 			}
 			return !wanted;
 		});
 		bool any = false;
-		for (const uint32_t item : unwanted) {
+		for (const AbandonedCargo& cargo : unwanted) {
+			const uint32_t item = cargo.itemDefNameId;
 			// All he holds of it that is nobody's own: one shared unit is as good as another.
-			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "that nothing takes any more") || any;
+			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "that nothing takes any more", cargo.bound.boundFor) || any;
 		}
 		return any;
 	}
@@ -2183,12 +2186,13 @@ namespace ecs {
 			   ecs::itemIsTwoHand(m_registry, inventory.leftHand->defName);
 	}
 
-	uint32_t AIDecisionSystem::putDownArmful(Inventory& inventory, world::WorldPoint position) {
+	uint32_t AIDecisionSystem::putDownArmful(Inventory& inventory, world::WorldPoint position, EntityID boundFor) {
 		// Put down only when it can land: with no drop callback the goods would leave the world.
 		if (!onDropResource) {
 			return 0;
 		}
-		Goods		   dropped = inventory.putDown(std::string(inventory.leftHand->defName));
+		Goods dropped = inventory.putDown(std::string(inventory.leftHand->defName));
+		dropped.boundFor = boundFor;
 		const uint32_t shared = anyOwned(*world, dropped) ? 0U : dropped.quantity();
 		LOG_DEBUG(Engine, "[AI] Put down %u x %s", dropped.quantity(), dropped.defName().c_str());
 		onDropResource(std::move(dropped), position, position);
@@ -2203,6 +2207,7 @@ namespace ecs {
 			return;
 		}
 		const uint32_t item = m_registry.getDefNameId(inventory.leftHand->defName);
+		const EntityID boundFor = containerBoundFor(task, item);
 		if (offer.kind == ChainEntryKind::Need && selected.critical && !offer.searches()) {
 			if (!onDropResource || !needsFreeHands(entity, selected)) {
 				return;
@@ -2211,7 +2216,8 @@ namespace ecs {
 				m_claims.retire(task.suspended->instanceId);
 				task.discardSuspended();
 			}
-			Goods		   armful = inventory.putDown(std::string(inventory.leftHand->defName));
+			Goods armful = inventory.putDown(std::string(inventory.leftHand->defName));
+			armful.boundFor = boundFor;
 			const uint32_t shared = anyOwned(*world, armful) ? 0U : armful.quantity();
 			ecs::storeOrDropHeld(*world, entity, std::move(armful), position, onDropResource, [this](EntityID container) {
 				storageContainerChanged(container);
@@ -2225,7 +2231,7 @@ namespace ecs {
 		// Goods fetched or cut toward a goal are carried in with what he holds of them.
 		const bool moved = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
 		if (!moved) {
-			carryAbandonedOn(task, item, putDownArmful(inventory, position));
+			carryAbandonedOn(task, item, putDownArmful(inventory, position, boundFor));
 		}
 	}
 
@@ -2254,7 +2260,8 @@ namespace ecs {
 		bool any = false;
 		for (const std::string& name : forbidden) {
 			const uint32_t item = m_registry.getDefNameId(name);
-			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "he may not carry") || any;
+			const EntityID boundFor = containerBoundFor(task, item);
+			any = putAway(entity, inventory, item, heldBeyondClaims(task, inventory, item), position, "he may not carry", boundFor) || any;
 		}
 		return any;
 	}

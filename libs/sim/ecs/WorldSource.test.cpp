@@ -5,6 +5,7 @@
 #include "WorldSource.h"
 
 #include "EntityPosition.h"
+#include "Goods.h"
 #include "LoosePileIndex.h"
 #include "World.h"
 #include "components/Appearance.h"
@@ -166,6 +167,21 @@ namespace ecs::test {
 		EXPECT_EQ(index.find(world, 7, kLanding + at), std::min(first, second));
 		world.getComponent<ResourceStack>(std::min(first, second))->quantity = 0;
 		EXPECT_EQ(index.find(world, 7, kLanding + at), std::max(first, second)) << "a drained pile doesn't hide the live one";
+	}
+
+	TEST(LoosePileTest, APileIsBoundWhereTheLastBoundGoodsLaidOnItAre) {
+		World		  world;
+		ResourceStack pile;
+		const auto	  layBoundFor = [&](EntityID container) {
+			 Goods goods = makeGoods(world, "Stick", 2);
+			 goods.boundFor = container;
+			 layOnPile(pile, std::move(goods));
+			 return pile.boundFor;
+		};
+		EXPECT_EQ(layBoundFor(EntityID{4}), EntityID{4});
+		EXPECT_EQ(layBoundFor(EntityID{9}), EntityID{9});
+		EXPECT_EQ(layBoundFor(kInvalidEntity), EntityID{9});
+		EXPECT_EQ(pile.quantity, 6U);
 	}
 
 	TEST(WorldSourceNoClockTest, CuttingWithoutAClockAborts) {

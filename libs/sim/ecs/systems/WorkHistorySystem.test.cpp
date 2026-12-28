@@ -607,6 +607,110 @@ namespace ecs::test {
 			EXPECT_EQ(minedAndFelled(), Open(1U, 0U)) << "she may do neither";
 		}
 
+		// A cut for what an item is short of stands for the rest of its category only where somebody could do it, or it is all
+		// the category is short of.
+		TEST_F(WorkHistoryTest, AnItemsOwnCutLeavesTheRestOfItsCategoryToAnother) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			knows(ann, "Tree", {20.0F, 0.0F});
+			knows(ann, "Rock", {24.0F, 0.0F});
+			const StorageRule category{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10};
+			const EntityID	  box = container({{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 2}, category});
+			forbid(ann, "mine");
+			raiseGoals();
+			using Open = std::pair<uint32_t, uint32_t>;
+			const auto minedAndFelled = [&] {
+				const WorkTable table = history->table();
+				return Open{at(table, "mine").open, at(table, "fell_trees").open};
+			};
+			EXPECT_EQ(minedAndFelled(), Open(1U, 1U)) << "no axe for the two Wood, and mining would bring the other eight";
+
+			world.getComponent<StorageConfiguration>(box)->setRule(
+				{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}
+			);
+			raiseGoals();
+			EXPECT_EQ(minedAndFelled(), Open(0U, 1U)) << "the Wood is all it is short of";
+
+			world.getComponent<StorageConfiguration>(box)->setRule(
+				{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 2}
+			);
+			addItem(world, *world.getComponent<Inventory>(ann), "Axe", 1);
+			raiseGoals();
+			EXPECT_EQ(minedAndFelled(), Open(0U, 1U)) << "with an axe she can fell for all ten";
+
+			world.getComponent<StorageConfiguration>(box)->setRule(
+				{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 2, .maxAmount = 2}
+			);
+			raiseGoals();
+			EXPECT_EQ(minedAndFelled(), Open(1U, 1U)) << "it takes no more than two Wood";
+		}
+
+		// What only a category is short of goes to the row of somebody allowed it who could do it: not to one that he who has
+		// the tool is forbidden, and he who is allowed it has no tool for.
+		TEST_F(WorkHistoryTest, ACategorysCutIsOneSomebodyAllowedCouldDo) {
+			const EntityID ann = colonist();
+			const EntityID bob = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			item("Pick", assets::ItemCategory::Tool, "Pick");
+			harvestable("Boulder", "mine", "Stone", "Pick");
+			for (const EntityID who : {ann, bob}) {
+				knows(who, "Tree", {20.0F, 0.0F});
+				knows(who, "Boulder", {24.0F, 0.0F});
+			}
+			addItem(world, *world.getComponent<Inventory>(ann), "Axe", 1);
+			addItem(world, *world.getComponent<Inventory>(bob), "Pick", 1);
+			forbid(bob, "mine");
+			container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}});
+			raiseGoals();
+			const WorkTable table = history->table();
+			EXPECT_EQ(at(table, "fell_trees").open, 1U);
+			EXPECT_EQ(at(table, "mine").open, 0U) << "the first by name";
+		}
+
+		// Nor to one whose only colonist with the tool, or needing none, has seen nothing to cut.
+		TEST_F(WorkHistoryTest, ACategorysCutIsOfSomethingItsCutterHasSeen) {
+			const EntityID ann = colonist();
+			const EntityID bob = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			knows(bob, "Rock", {24.0F, 0.0F});
+			knows(bob, "Tree", {20.0F, 0.0F});
+			addItem(world, *world.getComponent<Inventory>(bob), "Axe", 1);
+			forbid(bob, "mine");
+			container({{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}});
+			raiseGoals();
+			EXPECT_EQ(at(history->table(), "fell_trees").open, 1U);
+			EXPECT_EQ(at(history->table(), "mine").open, 0U) << "she may mine, and knows no rock";
+			knows(ann, "Rock", {24.0F, 0.0F});
+			EXPECT_EQ(at(history->table(), "mine").open, 1U) << "now she does, and it is the first by name";
+		}
+
+		// What the items' own minimums take of a category leaves less for one of their cuts to bring.
+		TEST_F(WorkHistoryTest, AnItemUnderItsMaximumMayBringTheRestOfItsCategory) {
+			const EntityID ann = colonist();
+			item("Stone", assets::ItemCategory::RawMaterial);
+			item("Clay", assets::ItemCategory::RawMaterial);
+			harvestable("ClayBank", "dig", "Clay", "");
+			knows(ann, "Tree", {20.0F, 0.0F});
+			knows(ann, "Rock", {24.0F, 0.0F});
+			knows(ann, "ClayBank", {28.0F, 0.0F});
+			addItem(world, *world.getComponent<Inventory>(ann), "Axe", 1);
+			const auto kept = [](const char* name, uint32_t most) {
+				return StorageRule{.defName = name, .category = assets::ItemCategory::RawMaterial, .minAmount = 2, .maxAmount = most};
+			};
+			const EntityID box =
+				container({kept("Wood", 8), kept("Stone", 8), {.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 10}});
+			const auto cuts = [&] {
+				return std::ranges::count_if(countOpenWork(world, library()).work, [](const OpenWork& work) { return work.source != 0; });
+			};
+			raiseGoals();
+			EXPECT_EQ(cuts(), 2) << "two of each, and six more of either";
+			for (const char* name : {"Wood", "Stone"}) {
+				world.getComponent<StorageConfiguration>(box)->setRule(kept(name, 7));
+			}
+			raiseGoals();
+			EXPECT_EQ(cuts(), 3) << "neither may bring six more";
+		}
+
 		// The goods a goal lists for a category come in the order their ids do, which isn't the same on every machine. Which of
 		// them is the work goes by name.
 		TEST_F(WorkHistoryTest, GoodsPulledForACategoryAreCountedByName) {

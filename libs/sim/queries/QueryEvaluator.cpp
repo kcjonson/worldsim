@@ -1550,6 +1550,11 @@ namespace queries {
 				}
 				score += std::max(margin, 0.0F);
 			}
+			if (request.keepWorthSeconds > 0.0F && request.keepKey.has_value() && candidate.trip.has_value() &&
+				candidate.identity == ecs::TargetIdentity{*request.keepKey} && candidate.kind() == CandidateKind::Thing &&
+				!candidate.fallback) {
+				score += std::max(request.keepWorthSeconds * -tripWeight, 0.0F);
+			}
 			if (candidate.trip.has_value() && tripWeight < 0.0F) {
 				candidate.trip->favoredSeconds = apartFromDistance / -tripWeight;
 			}
@@ -1637,7 +1642,7 @@ namespace queries {
 						consider(candidate, &terms);
 					}
 					keptConsidered = KeptTarget{.kind = CandidateKind::Thing, .identity = keepKey};
-					return request.keepMarginMeters <= 0.0F && !evaluator.upperClass.empty();
+					return request.keepMarginMeters <= 0.0F && request.keepWorthSeconds <= 0.0F && !evaluator.upperClass.empty();
 				}
 			}
 			// Every item the storage container lists is asked, and the rank order picks among them as a fresh walk would.

@@ -104,9 +104,10 @@ namespace world_sim {
 				option.markBonus,
 				option.hysteresisBonus
 			);
-			const std::array<std::pair<std::string_view, int>, 4> stocking = {{
+			const std::array<std::pair<std::string_view, int>, 5> stocking = {{
 				{"level", option.storagePriorityBias},
 				{"minimum", static_cast<int>(option.belowMinimumBonus)},
+				{"cut for it", option.boundGoodsBonus},
 				{"same goods", option.sameGoodsBonus},
 				{"waiting", static_cast<int>(option.waitingBonus)},
 			}};

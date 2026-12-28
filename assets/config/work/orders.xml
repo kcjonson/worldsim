@@ -9,7 +9,8 @@
   A player's mark scores with the mark bonus. A region's mark (a foundation clearing its footprint) is a child of the
   build's root goal: it ranks as the build's own work with no bonus, falls under Clear site (tree.xml), and its cut removes
   the thing whatever it gives, dropping what he cannot carry where it stood. A loose thing the build doesn't want is
-  carried off instead (carry_off_marked), and goes down on the nearest ground clear of every site. See
+  carried off instead (carry_off_marked), and goes down on the nearest ground clear of every site. A doorway's mark has no
+  build behind it: it is Hauling, with the doorway bonus (priority-tuning.xml). See
   /docs/technical/colony-orders.md (Offering and ranking, Region marks).
 -->
 <colonyWork>

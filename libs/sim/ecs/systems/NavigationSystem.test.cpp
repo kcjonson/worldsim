@@ -29,6 +29,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/ResourceStack.h"
 #include "../components/Packaged.h"
 #include "../ShippedConfig.test.h"
 #include "../components/Needs.h"
@@ -5437,6 +5438,17 @@ TEST_F(NavigationSystemTest, AnAnimalGoesOnlyThroughADoorSetAlwaysOpen) {
 	ecs::setPosition(rig.world, animal, kLanding + kOutside);
 	step(rig.world, rig.nav);
 	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value()) << "it is out of the doorway";
+
+	const EntityID thing = rig.world.createEntity();
+	ecs::setPosition(rig.world, thing, kLanding + glm::vec2{2.0F, 0.0F});
+	rig.world.addComponent<ecs::ResourceStack>(thing, ecs::ResourceStack{.quantity = 1});
+	step(rig.world, rig.nav);
+	step(rig.world, rig.nav);
+	EXPECT_TRUE(rig.wayOf(animal, kOutside, kInside).has_value()) << "what lies in it holds it open";
+	rig.world.destroyEntity(thing);
+	step(rig.world, rig.nav);
+	step(rig.world, rig.nav);
+	EXPECT_FALSE(rig.wayOf(animal, kOutside, kInside).has_value());
 }
 
 // On its way through a door left always open, an animal stands once the door is an ordinary one, and a person walks on.
@@ -5645,6 +5657,30 @@ TEST_F(NavigationSystemTest, HeStaysInADoorwayWhilePausedAndOnceItIsUnlocked) {
 	}
 	EXPECT_LT(glm::distance(rig.at(mover), stands), LockRig::kTolerance);
 	EXPECT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+}
+
+// A thing lying in a locked doorway keeps it open and in everybody's ways, until it is gone.
+TEST_F(NavigationSystemTest, AThingInALockedDoorwayLetsPeopleThrough) {
+	LockRig rig;
+	ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+	const EntityID thing = rig.world.createEntity();
+	ecs::setPosition(rig.world, thing, kLanding + glm::vec2{2.0F, 0.0F});
+	rig.world.addComponent<ecs::ResourceStack>(thing, ecs::ResourceStack{.quantity = 1});
+	const auto isBlocked = [&rig] { return rig.nav.wallBlocksReach(kLanding + glm::vec2{2.0F, -0.5F}, kLanding + glm::vec2{2.0F, 0.5F}); };
+	const EntityID mover = rig.sent({2.0F, -3.0F}, {2.0F, 2.0F});
+	for (int tick = 0; tick < 600 && rig.at(mover).y < 1.5F; ++tick) {
+		rig.tick({mover});
+	}
+	EXPECT_GE(rig.at(mover).y, 1.5F) << "through it";
+	EXPECT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+	EXPECT_FALSE(isBlocked());
+
+	rig.world.destroyEntity(thing);
+	for (int tick = 0; tick < 5; ++tick) {
+		rig.tick({mover});
+	}
+	EXPECT_FALSE(rig.doors.stateOf(rig.door)->isOpen);
+	EXPECT_TRUE(isBlocked());
 }
 
 // With no room beside the wall on the nearer side, he steps out by the other.

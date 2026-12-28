@@ -108,9 +108,9 @@ namespace assets {
 		// chunk turns in a pan where anything may be built, so one is laid out once.
 		constexpr double kKeptRadians = 2.0 * std::numbers::pi / 180.0;
 		ChunkStatics& chunk = chunks[coord];
-		if (chunk.index != &index || chunk.version != index.version()) {
+		if (chunk.index != &index || chunk.tallVersion != index.tallVersion()) {
 			chunk.index = &index;
-			chunk.version = index.version();
+			chunk.tallVersion = index.tallVersion();
 			chunk.statics.clear();
 			chunk.standing.clear();
 			const world::ViewTurn axes(turn);

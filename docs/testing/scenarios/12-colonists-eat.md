@@ -83,6 +83,10 @@ rely on).
     - Set his Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): the stew is 38 m further than the berries, past the 10 m its quality is worth and the 20 m it is worth to a gourmand (a new colonist's traits are random), so he eats berries, from the berry box or a nearer bush.
     - Read `what=storage` once his Hunger is past 95: the stew box still holds 2.
 
+12. A grain plant feeds a colonist as a berry bush does. Pick a valid spot `KX, KY` at least 60 m from every storage container so far.
+    - Pause, spawn a plant (`/api/dev/spawn?def=CropOne&at=<KX>,<KY>&n=1&scatter=0`) and a colonist 1 m from it (`/api/dev/colonist?at=<KX+1>,<KY>&name=Gleaner`), and read her `id` from `what=colonists`.
+    - Resume, wait about 1.5 s, and set her Hunger to 40: she cuts the plant, the nearest food, and eats `CropOneGrain` where she stands, and her Hunger rises by about 10 a unit. The plant stays, looking the same.
+
 ---
 
 ## Expected state

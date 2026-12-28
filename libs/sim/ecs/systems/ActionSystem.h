@@ -436,6 +436,9 @@ private:
 		/// A `<work>` its guards do not let start (its target built, torn down, gone, or ordered demolished): the chain
 		/// ends and the creature decides again at once, as a builder arriving after completion is cleared; no refusal.
 		Ended,
+		/// A put whose goods all go elsewhere (AIDecisionSystem::mostToPutIn): the chain ends the same way, his next decision
+		/// bringing them in.
+		GoesElsewhere,
 	};
 
 	/// What a take lifted: units of an item.
@@ -568,7 +571,9 @@ private:
 	/// his pack has room for and his rung may take, ranked after `taken` (0: from the best), with its claim; true when it
 	/// found one. Asked as the first take starts and after each take that lifted goods, so the step runs once an item.
 	bool takeNextOfEvery(const ChainActor& actor, const assets::DoStep& step, uint32_t taken);
-	bool buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
+	/// Refused with nothing to put or nowhere to put it; Ended when its storage container is to have none of it now
+	/// (AIDecisionSystem::mostToPutIn).
+	DoStart buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
 	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
 	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
 	/// `<craft>`: Started on the station's current job while its store holds every input of it, else Ended, as the

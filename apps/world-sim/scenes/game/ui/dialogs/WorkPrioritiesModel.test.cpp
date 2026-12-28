@@ -744,7 +744,7 @@ namespace world_sim {
 		findsNothing(ann);
 		EXPECT_EQ(head(ann), "Idle: has no TableAxe") << "nor is the site's";
 		marks.dropRegion(site.owner);
-		ecs::GoalTaskRegistry::Get().removeGoal(site.rootGoalId);
+		ecs::GoalTaskRegistry::Get().removeGoal(*site.rootGoalId);
 		press(ann, "mine");
 		findsNothing(ann);
 		offered.chainGoalId = mining;

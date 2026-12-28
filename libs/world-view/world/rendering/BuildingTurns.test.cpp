@@ -568,7 +568,7 @@ namespace {
 		const std::vector<assets::EntitySprite>	  none;
 		const assets::DrawBound					  bound = assets::DrawBound::everywhere();
 		const assets::RenderFrame				  frame = test.frame();
-		worldview::GroundcoverRenderer			  renderer;
+		worldview::GroundcoverRenderer			  renderer(executor);
 		worldview::RenderStats					  stats;
 		renderer.render({.executor = executor, .viewChunks = chunks, .dynamicEntities = &none, .frame = frame, .drawBound = bound}, stats);
 		if (test.backend->draws().empty()) {
