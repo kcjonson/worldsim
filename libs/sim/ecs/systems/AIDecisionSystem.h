@@ -129,10 +129,19 @@ class StorageContainerRoomCache {
 
 	/// Units of `item` the storage container can still take, net of every inbound claim `self` does not exclude: the room in
 	/// its own stacks (existing ones, and the stacks its inbound already opens) plus the free slots no inbound item has
-	/// been promised, in stacks of the item. Three hauls of three items can't all count on one last slot. 0 with no
-	/// Inventory.
-	[[nodiscard]] uint32_t
-	roomNetOfInbound(World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item);
+	/// been promised and none of `slotsKept`, in stacks of the item. Three hauls of three items can't all count on one last
+	/// slot. 0 with no Inventory.
+	[[nodiscard]] uint32_t roomNetOfInbound(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item,
+		uint32_t slotsKept = 0
+	);
+
+	/// Slots of the storage container `rootGoalId` stocks that the goods of items other than `item` which `his`, the task of
+	/// the colonist `self` leaves out, carries there will take, beside what others are bringing.
+	[[nodiscard]] uint32_t slotsForOtherCargo(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint64_t rootGoalId,
+		uint32_t item, const Task& his
+	);
 
 	/// The storage container's StoragePriority for `item` (StorageConfiguration::getPriorityFor), or nullopt when the storage container
 	/// has no StorageConfiguration or the item no definition.
@@ -256,16 +265,17 @@ struct ChainOffer {
 	std::optional<queries::SupplyTrip>	  trip;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
 	uint32_t sourceLeft = 0;
-	/// While he gathers for the root: the units another trip would be for, were he to walk his goods in first.
+	/// While he gathers for the root, this kind of goods or others of his load: the units another trip would be for, were he to
+	/// walk his load in first.
 	std::optional<uint32_t> returnWanted;
 	/// A pile leg toward a root he gathers for: his carry room, which a pile must have room for all it gives him toward
-	/// the root to be a leg of this trip; a pile with less is passed over for the next that fits. None while he does not
-	/// gather for the root, or has no room at all (a NoRoom row).
+	/// the root to be a leg of this trip; a pile with less is passed over for the next that fits. None while he has none of
+	/// these goods for the root, or has no room at all (a NoRoom row).
 	std::optional<uint32_t> topUpCarry;
 	/// Its query knows piles, and none of them fits topUpCarry: no option.
 	bool noPileFits = false;
 	/// What a gathering's cut must fit, each unbounded when nothing bounds it: his carry room for the yield while he
-	/// gathers for the root, which must take the smaller of the planned amount and the source's most per cut; and a
+	/// gathers it for the root, which must take the smaller of the planned amount and the source's most per cut; and a
 	/// storage root's room beside the goods he carries toward it, which must take the smaller of what the storage
 	/// container's rules still ask (`asks`) and the most per cut. A source definition that fits neither is no source.
 	struct CutRoom {
@@ -372,6 +382,7 @@ affinityOf(const World& world, EntityID entity, std::span<const assets::Affinity
 namespace test {
 class AIDecisionSystemTest;
 class CutAndLeaveTest;
+class HaulingOnRealGroundTest;
 struct MarkPruning;
 struct NoRoomPruning;
 }
@@ -396,6 +407,7 @@ class AIDecisionSystem : public ISystem {
 	// belt -> backpack -> drop ordering, not a stand-in for it.
 	friend class test::AIDecisionSystemTest;
 	friend class test::CutAndLeaveTest;
+	friend class test::HaulingOnRealGroundTest;
 	// A test offers every mark as a decision offers one, to check offerMarkedWork against it.
 	friend struct test::MarkPruning;
 	// Another asks for the source of all work he has no room for, to check what unaskedMostFirst leaves out.
@@ -471,7 +483,7 @@ public:
 	/// Enter direct player control: suspend this colonist's autonomous task selection. While the
 	/// PlayerControlled tag is present, update() skips task (re)selection, so the colonist stands
 	/// and waits until the player issues a move order. Abandons the current task and its suspended
-	/// record, whose claims go with them, so the work returns to the pool at once; any carried items
+	/// records, whose claims go with them, so the work returns to the pool at once; any carried items
 	/// ride along uncommitted. Vision is a separate system and keeps running. Refused (InEpisode, nothing changed) while
 	/// he is in an episode.
 	OrderRefusal enterControl(EntityID entity);
@@ -598,20 +610,22 @@ public:
 	/// forbidden `colonist` to carry them there.
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
 
-	/// The most of its goods a load of `task`, brought for a storage container's minimum, puts down there: what that one is
-	/// short of, and of the rest what would not score better elsewhere (unitsElsewhere), as far as it has room for beside
-	/// what others bring. None for any other put, and for food and tools, of which what he kept would pass for his own.
-	/// `held` is how many he has.
+	/// The most of its goods `task` puts down at the storage container it brings them to: what that one is short of, and of
+	/// the rest what would not score better elsewhere (unitsElsewhere), as far as it has room for beside what others bring.
+	/// None for any other put, and for food and tools, of which what he kept would pass for his own. `held` is how many he has.
 	[[nodiscard]] std::optional<uint32_t> mostToPutIn(EntityID colonist, const Task& task, uint32_t held) const;
 
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
 	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;
 
-	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or a chain's
-	/// suspended record a cut adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
+	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or the record it
+	/// adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
 	/// beyond it. 0 for any other option.
 	[[nodiscard]] uint32_t gatheringCargo(const ChainOffer& offer, const Task& task) const;
+
+	/// The record in `task`'s load whose goods `offer`, a leg of a gathering, takes on if selected (recordToAdopt).
+	[[nodiscard]] static const SuspendedWork* adoptedBy(const ChainOffer& offer, const Task& task);
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -879,7 +893,9 @@ private:
 	/// where held it would keep a chopper's hands full from one marked tree to the next. So he does setting out to search for
 	/// a need's source, and for a critical need whose chain wants free hands, into storage within reach first. Any other
 	/// need, an order, and an episode leave it to him, as he goes back to his work after.
-	void putDownArmfulFor(EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
+	void putDownArmfulFor(
+		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace
+	);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
 	/// its goods, a need's or an order's chain what it took, and he his food, his tools, and anything he owns. True when he set any down: they
@@ -935,7 +951,8 @@ private:
 	/// a one-hand item is stowed to the belt (not a tool the task carries for a root), then the backpack, else dropped; a two-hand armful is
 	/// dropped when the selected task's first action needs free hands (a carry-in of what it holds does
 	/// not). When the new task is a need and the colonist keeps the goods, the task becomes its
-	/// suspended record (task-claims.md, interruption by the colonist's own needs).
+	/// suspended record (task-claims.md, interruption by the colonist's own needs), beside those of the same load; the
+	/// goods of other work put down before it are abandoned.
 	void handleChainInterruption(
 		EntityID entity,
 		Task& task,
@@ -943,9 +960,23 @@ private:
 		world::WorldPoint position,
 		const EvaluatedOption& selected);
 
-	/// The hold with no option takes its instance id, holding no claims; its suspended record is discarded. The result is
+	/// The hold with no option takes its instance id, holding no claims. The result is
 	/// appended to the index so colonists deciding later this update see it.
 	void acceptClaims(EntityID entity, Task& task);
+
+	/// Every record in `task`'s load goes, its cargo abandoned (Task::abandonRecord) and its claims out of the index, but those of
+	/// goods other than `item` on their way to `keptFor`.
+	void abandonLoad(Task& task, EntityID keptFor = kInvalidEntity, uint32_t item = 0);
+
+	/// The goods `task`'s chain carries become a record in his load, under the same claims; none it has yet to take.
+	void suspendGoods(EntityID entity, Task& task, const struct Inventory& inventory);
+
+	/// The storage container `offer` brings its goods to with the load he has for it, by a leg of the same trip; none for a pull,
+	/// which joins no load, and for work toward anything else.
+	[[nodiscard]] static EntityID loadGoesTo(const ChainOffer& offer);
+
+	/// `selected` is a leg of the trip `task`'s chain carries goods on, for other goods than the chain's: they ride along.
+	[[nodiscard]] bool goodsRideAlong(const EvaluatedOption& selected, const Task& task) const;
 
 	/// Rebuild the claim index the first time a colonist decides in this update.
 	void ensureClaimIndex();
@@ -1222,6 +1253,7 @@ private:
 
 	/// The creature's start of `offer` on `first` failed within kChainRefusalTicks AI updates (chainRefusals).
 	[[nodiscard]] bool chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const;
+	[[nodiscard]] bool chainRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> chain, uint64_t goalId, const ChainTarget& first) const;
 	/// The same of a chain that goes for `tool` first with the fetch chain `fetch`, whatever goal it was for.
 	[[nodiscard]] bool toolRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> fetch, const ChainTarget& tool) const;
 
@@ -1504,7 +1536,7 @@ private:
 	};
 	/// The shortfall of `item`, worked out once a decision, `lying` aside.
 	CutShortfall& cutShortfallOf(const ChainDecision& decision, uint32_t item);
-	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch, and those in
+	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch or he can get to himself, and those in
 	/// colonists' arms that no claim of theirs takes anywhere, set down or carried in before long; he sets his own armful
 	/// down before he starts a cut to be left. No more are counted once these and what is coming cover `shortfall`.
 	[[nodiscard]] uint32_t countLying(const ChainDecision& decision, const CutShortfall& shortfall);
@@ -1618,11 +1650,16 @@ private:
 		uint32_t		  room = 0;
 		bool			  names = false; ///< its rules name the item, so stored goods go there for storing alone (mayPull)
 	};
-	/// What each storage container of `roots` he may carry `item` to asks for, its level read from `needs`, or from the world
-	/// with none.
+	/// What each storage container of `roots` a decision would offer him to carry `item` in to asks for, its level read from
+	/// `needs`, or from the world with none. `hasWay` is the decision's own test of a way there (chainRouteEnd, or hasWayTo
+	/// outside one).
 	[[nodiscard]] std::vector<StorageRequest> storageRequests(
-		EntityID colonist, uint32_t item, ClaimExclusion self, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms,
-		RemainingNeedCache* needs
+		EntityID									   colonist,
+		uint32_t									   item,
+		std::span<const GoalTask* const>			   roots,
+		StorageContainerRoomCache&					   rooms,
+		RemainingNeedCache*							   needs,
+		const std::function<bool(const ChainTarget&)>& hasWay
 	) const;
 	/// The same for the storage containers near him, once a decision for each item.
 	[[nodiscard]] const std::vector<StorageRequest>& requestsNow(const ChainDecision& decision, uint32_t item);
@@ -1683,9 +1720,11 @@ private:
 		std::size_t		at = 0;
 		EvaluatedOption atMost;
 	};
-	/// Those on `tier`, the most promising first: past one that at its most is beaten, every other is too.
-	[[nodiscard]] std::vector<Unasked>
-	unaskedMostFirst(const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier);
+	/// Those on `tier` that at their most beat `toBeat`, or all with none to beat; the most promising first, so past one that is
+	/// beaten every other is too.
+	[[nodiscard]] std::vector<Unasked> unaskedMostFirst(
+		const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier, const struct EvaluatedOption* toBeat
+	);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.
@@ -1741,11 +1780,11 @@ private:
 	[[nodiscard]] bool knowsNoWay(const ChainDecision& decision, const ChainTarget& target);
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
-	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
+	/// records kept for a need, or for the storage container it goes to (loadGoesTo), or abandoned, the task filed with the claim index, and its route asked. A chain that does
 	/// not start, or finished at once, leaves no task, and the next decision waits for the interval; one that does not
 	/// start is refused on its first target (chainRefusals). A gathering leg runs on with `handedCargo`, the cargo the task
 	/// before it hands on (nextGatheringLeg), or takes on a chain's suspended record of the same goods (a cut or the
-	/// carry-in), and a carry-in of a gathering is a chosen delivery. `draws` is the decision's (ChainDecision::draws).
+	/// carry-in), and a carry-in of a gathering is a chosen delivery of the whole load. `draws` is the decision's (ChainDecision::draws).
 	void startChainOption(
 		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, world::WorldPoint position,
 		struct Memory& memory, const std::optional<SuspendedWork>& handedCargo, foundation::Pcg32& draws
@@ -1763,6 +1802,9 @@ private:
 	/// carries.
 	[[nodiscard]] bool carriesIn(const EvaluatedOption& option, uint32_t item) const;
 
+	/// `option` can be taken, and brings goods of `item` he holds to a storage container.
+	[[nodiscard]] bool bringsToStorage(const EvaluatedOption& option, uint32_t item) const;
+
 	/// The root a carry-in `option` (carriesIn) of this decision delivers toward.
 	[[nodiscard]] uint64_t carryInRoot(const EvaluatedOption& option) const;
 
@@ -1771,30 +1813,32 @@ private:
 	/// for one root and item, or for any of what a category short of its minimum would take, the one whose trip costs
 	/// him least a unit, less what a player's mark and the player's priority for the work are worth over the largest of
 	/// those trips (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless
-	/// coming back for more once his goods are in would take him less.
+	/// coming back for more once his goods are in would take him less. So does one for goods of another kind for the storage
+	/// container his load goes to, if he can carry all it gives him; else it is weighed as work for after (weighTopUps).
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// Score every option of this decision (rankChainOption), then rank what goes before the score: what goes first
 	/// (EvaluatedOption::leadRank), and what a gathering toward storage does next (weighTopUps).
 	void scoreOptions(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
-	/// With goods in hand for storage, the source he would add more from is weighed by its score against every other option he
-	/// could do on its rung, carry-ins aside. Where another wins, or none is worth adding from, he brings in what he holds,
+	/// With goods in hand for storage, the best source he would add more from, of any kind, is weighed by its score against every
+	/// other option he could do on its rung, carry-ins aside. Where another wins, or none is worth adding from, he brings in what he holds,
 	/// to the best storage container that takes it, or to the one whose minimum he gathered it for while that is short, and his
 	/// next decision takes the other: he never puts goods down to go sooner. Gathering for a craft or a build site is left as it is.
 	void weighTopUps(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
-	/// The work `option` stands for once the colonist has put down all he holds of `delivered`: work of this decision for
+	/// The work `option` stands for once the colonist has put down his load, which `delivered` is one kind of: work of this decision for
 	/// which he has the source, the way, and then the room. None for any other option, or when what others go for next
 	/// (DecisionTrace::next) leaves none of it for him: no goods at its source, for a refill at any source he knows, or no room,
 	/// or, for a refill, no shortage.
 	[[nodiscard]] std::optional<DecisionTrace::NextWork>
 	workOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered);
 
-	/// The units of `item` he could lift once he has put down all he holds of `delivered`.
+	/// The units of `item` he could lift once he has put down his load, which `delivered` is one kind of.
 	[[nodiscard]] uint32_t liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item);
 
-	/// What he carries once he has put down all he holds of `delivered`, and its cargo mass.
+	/// What he carries once he has put down his load, which `delivered` is one kind of, and its cargo mass. Goods whose claims
+	/// have ended are a load of their own.
 	struct LeftOnceDelivered {
 		uint32_t  delivered = 0;
 		Inventory carried;
@@ -1804,8 +1848,8 @@ private:
 	[[nodiscard]] const LeftOnceDelivered& leftOnceDelivered(const ChainDecision& decision, uint32_t delivered);
 
 	/// For `item` toward the storage container of `root`, which he has no room for now: what he could lift of it with the goods
-	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more of those goods, or he
-	/// is bringing them in to go for this next.
+	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more goods, or he is
+	/// bringing them in to go for this next.
 	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item);
 
 	/// Note in `trace`, its selection made, the work he goes for after the carry-in into storage he selected.
@@ -1818,6 +1862,14 @@ private:
 	/// work, not off to a storage container he would take it out of again. One the player puts before the cut, by his numbers
 	/// for the two, keeps its place.
 	void rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace) const;
+
+	/// Read what he has gathered for storage (GatheredLoad) from the task.
+	void readGathered(const Task& task);
+	/// He gathers for `offer`'s storage container: goods of its kind or of any other.
+	[[nodiscard]] bool addsToLoad(const ChainOffer& offer) const { return gathered.root != 0 && gathered.root == offer.goal.rootGoalId; }
+	/// How much of a hurry he is in to bring his load in rather than add `item` to it: the largest share of a minimum missing
+	/// without it, 0 while the storage container is short of any of it beyond what he brings.
+	[[nodiscard]] float coveredShare(const ChainDecision& decision, const GoalTask& root, uint32_t item);
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
 	/// the cheapest source this decision has seen, the ones his hands are too full for now included. One that adds too much to
@@ -1908,6 +1960,13 @@ private:
 	bool gathersAny = false;
 	/// What the others go for next (nextOfOthers); none until this decision asks.
 	std::optional<std::vector<DecisionTrace::NextWork>> othersNext;
+	/// The kinds of goods the deciding colonist has gathered for the storage root of his load; none once he has chosen to walk them
+	/// in, and none for pulled goods, which nothing joins.
+	struct GatheredLoad {
+		uint64_t			  root = 0;
+		std::vector<uint32_t> kinds;
+	};
+	GatheredLoad gathered;
 	/// Where the deciding colonist's goods for storage go; none unless he holds some and could bring them in now.
 	std::optional<LoadWalk> loadWalk;
 	/// The work entry that carries in what he holds (`source="carried"`), whose rows say what he may carry.

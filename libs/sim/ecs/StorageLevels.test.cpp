@@ -58,15 +58,17 @@ namespace ecs::test {
 		[[nodiscard]] uint32_t	   id(const char* item) const { return registry.getDefNameId(item); }
 		[[nodiscard]] StorageLevel level(const char* item) const { return storageLevelOf(world, registry, container, id(item)); }
 
-		void claiming(uint64_t instance, std::initializer_list<Claim> claims) {
+		EntityID claiming(uint64_t instance, std::initializer_list<Claim> claims) {
 			Task task;
 			task.chain.depth = 1;
 			task.instanceId = instance;
 			task.claimSeq = instance;
 			for (const Claim& claim : claims) {
-				ASSERT_TRUE(task.claims.push(claim));
+				EXPECT_TRUE(task.claims.push(claim));
 			}
-			world.addComponent<Task>(world.createEntity(), std::move(task));
+			const EntityID holder = world.createEntity();
+			world.addComponent<Task>(holder, std::move(task));
+			return holder;
 		}
 
 		World				   world;
@@ -145,7 +147,7 @@ namespace ecs::test {
 		EXPECT_EQ(level("Axe").categoryShort(), 0U);
 		EXPECT_EQ(level("Hammer").spare(), 1U);
 
-		claiming(1, {Claim::use(hers, id("Axe"))});
+		const EntityID taker = claiming(1, {Claim::use(hers, id("Axe"))});
 		ClaimIndex claims;
 		claims.rebuild(world);
 		const LeavingStorage leaving = leavingFrom(world, registry, claims, level("Hammer"), container, id("Hammer"), {});
@@ -155,7 +157,7 @@ namespace ecs::test {
 		EXPECT_EQ(leaving.holderOfOthers->instanceId, 1U);
 		EXPECT_EQ(level("Hammer").spare(leaving.units), 0U);
 		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), 1, 0, {}).units, 1U);
-		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), 1, 0, {.current = 1}).units, 0U) << "his own take";
+		EXPECT_EQ(heldBackByOthers(world, registry, claims, container, id("Hammer"), 1, 0, {.colonist = taker}).units, 0U) << "his own take";
 	}
 
 	// Hers beside a shared one of the same kind: once she has taken it the shared one is all the minimum has, whichever of
@@ -209,7 +211,7 @@ namespace ecs::test {
 		put("Wood", 6);
 		put("Stick", 4);
 		rules().setRule({.defName = "*", .category = kRaw, .minAmount = 8, .maxAmount = 20});
-		claiming(1, {Claim::inFlight(kRoot, id("Wood"), 3), Claim::sourceQuantity(container, id("Stick"), 2)});
+		const EntityID bringer = claiming(1, {Claim::inFlight(kRoot, id("Wood"), 3), Claim::sourceQuantity(container, id("Stick"), 2)});
 		claiming(2, {Claim::inFlight(kRoot, id("Stick"), 2), Claim::inFlight(kRoot, id("Axe"), 1)});
 		claiming(3, {Claim::inFlight(kRoot + 1, id("Stick"), 9)});
 		ClaimIndex claims;
@@ -219,7 +221,7 @@ namespace ecs::test {
 		EXPECT_EQ(arriving.ofItem, 3U);
 		EXPECT_EQ(arriving.ofCategory, 5U);
 		EXPECT_EQ(wood.room(arriving), 5U);
-		EXPECT_EQ(arrivingAt(claims, registry, wood, kRoot, id("Wood"), {.current = 1}).ofCategory, 2U);
+		EXPECT_EQ(arrivingAt(claims, registry, wood, kRoot, id("Wood"), {.colonist = bringer}).ofCategory, 2U);
 
 		const HeldBack held = heldBackByOthers(world, registry, claims, container, id("Wood"), 2, 0, {});
 		EXPECT_EQ(held.units, 2U);

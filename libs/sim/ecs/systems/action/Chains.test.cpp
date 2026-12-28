@@ -1523,7 +1523,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, R16_TaskClearResetsEveryChainFieldAndKeepsTheSuspendedRecord) {
 		const EntityID colonist = createColonist();
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({3.0F, 0.0F})));
-		task(colonist).suspended = SuspendedWork{.instanceId = 99, .rootGoalId = 7, .itemDefNameId = id("Stick")};
+		task(colonist).load = {SuspendedWork{.instanceId = 99, .rootGoalId = 7, .itemDefNameId = id("Stick")}};
 		task(colonist).clear();
 		const ChainProgress& progress = task(colonist).chain;
 		EXPECT_FALSE(progress.active());
@@ -1533,8 +1533,8 @@ namespace ecs::test {
 		EXPECT_EQ(progress.stepStartedAt, 0.0);
 		EXPECT_EQ(progress.takenQuantity, 0U);
 		EXPECT_EQ(progress.goal.rootGoalId, 0U);
-		ASSERT_TRUE(task(colonist).suspended.has_value());
-		EXPECT_EQ(task(colonist).suspended->instanceId, 99U);
+		ASSERT_EQ(task(colonist).load.size(), 1U);
+		EXPECT_EQ(task(colonist).load[0].instanceId, 99U);
 	}
 
 	TEST_F(ChainsTest, R17_AChainWaitingForGroundKeepsItsTarget) {
@@ -4691,8 +4691,8 @@ namespace ecs::test {
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
-		ASSERT_TRUE(task(colonist).suspended.has_value()) << "the goods were not kept across the need";
-		const SuspendedWork& record = *task(colonist).suspended;
+		ASSERT_EQ(task(colonist).load.size(), 1U) << "the goods were not kept across the need";
+		const SuspendedWork& record = task(colonist).load[0];
 		EXPECT_EQ(record.instanceId, instance);
 		EXPECT_EQ(record.rootGoalId, site.goal);
 		EXPECT_EQ(record.itemDefNameId, id("Stick"));
@@ -4710,7 +4710,7 @@ namespace ecs::test {
 		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver"); }));
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the next cut did not take the record on";
-		EXPECT_FALSE(task(colonist).suspended.has_value());
+		EXPECT_TRUE(task(colonist).load.empty());
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 3U);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 6U) << "the record's three and the cut's expected three";
 		world->update(kTick);
@@ -5104,12 +5104,12 @@ namespace ecs::test {
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
-		ASSERT_TRUE(task(colonist).suspended.has_value());
+		ASSERT_EQ(task(colonist).load.size(), 1U);
 
 		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "deliver_carried"); }));
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the carry-in did not take the record on";
-		EXPECT_FALSE(task(colonist).suspended.has_value());
+		EXPECT_TRUE(task(colonist).load.empty());
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 3U);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 3U);
 		world->update(kTick);
@@ -5130,13 +5130,13 @@ namespace ecs::test {
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
-		ASSERT_TRUE(task(colonist).suspended.has_value());
+		ASSERT_EQ(task(colonist).load.size(), 1U);
 
 		ASSERT_EQ(removeItem(inventory(colonist), "Stick", 1), 1U);
 		decideAtOnce(colonist);
 		world->update(kTick);
-		ASSERT_TRUE(task(colonist).suspended.has_value());
-		for (const Claim& claim : task(colonist).suspended->claims) {
+		ASSERT_EQ(task(colonist).load.size(), 1U);
+		for (const Claim& claim : task(colonist).load[0].claims) {
 			EXPECT_EQ(claim.quantity(), 2U) << "the record still claims goods he no longer holds";
 		}
 		EXPECT_EQ(ai->claimIndex().inFlight(site.goal, id("Stick"), {}), 2U);
@@ -5144,7 +5144,7 @@ namespace ecs::test {
 		GoalTaskRegistry::Get().removeGoal(site.goal);
 		decideAtOnce(colonist);
 		world->update(kTick);
-		EXPECT_FALSE(task(colonist).suspended.has_value()) << "the record outlived its root";
+		EXPECT_TRUE(task(colonist).load.empty()) << "the record outlived its root";
 		EXPECT_TRUE(indexedClaims(instance).empty());
 		EXPECT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 2U) << "the goods were not kept";
 	}
@@ -6400,15 +6400,15 @@ namespace ecs::test {
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
-		ASSERT_TRUE(task(colonist).suspended.has_value()) << "the pulled goods were not kept across the need";
-		EXPECT_EQ(task(colonist).suspended->instanceId, instance);
+		ASSERT_EQ(task(colonist).load.size(), 1U) << "the pulled goods were not kept across the need";
+		EXPECT_EQ(task(colonist).load[0].instanceId, instance);
 		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 6U) << "the record's goods are on their way";
 		EXPECT_EQ(ai->claimIndex().inboundItems(high.container, id("Stick"), {}), 6U);
 
 		setNeed(colonist, "recreation", 100.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "deliver_carried"); }));
 		EXPECT_EQ(task(colonist).instanceId, instance) << "the carry-in did not take the record on";
-		EXPECT_FALSE(task(colonist).suspended.has_value());
+		EXPECT_TRUE(task(colonist).load.empty());
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 6U);
 		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), 6U);
 		world->update(kTick);
@@ -7755,7 +7755,7 @@ namespace ecs::test {
 		setNeed(colonist, "recreation", 5.0F);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "unwind"));
-		ASSERT_TRUE(task(colonist).suspended.has_value());
+		ASSERT_EQ(task(colonist).load.size(), 1U);
 		ASSERT_EQ(ai->claimIndex().inFlight(stock.goal, id("Stick"), {}), 3U) << "the record's goods are not on their way";
 
 		// The storage container no longer takes the goods, and his need is met: the next pick is the idle stroll.
@@ -7766,7 +7766,7 @@ namespace ecs::test {
 		task(colonist).clear();
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "stroll"));
-		EXPECT_FALSE(task(colonist).suspended.has_value());
+		EXPECT_TRUE(task(colonist).load.empty());
 		EXPECT_EQ(ai->claimIndex().inFlight(stock.goal, id("Stick"), {}), 0U) << "gone from the index in the same update";
 		EXPECT_TRUE(indexedClaims(instance).empty());
 	}

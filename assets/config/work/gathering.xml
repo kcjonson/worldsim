@@ -31,7 +31,8 @@
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Delivering {item} to build site"/>
     <text root="craft" label="Delivering {item} to crafting station"/>
-    <text root="storage" label="Stocking {item} into storage"/>
+    <text root="storage" label="Stocking {item} into storage"
+          twoKinds="Stocking {item} and {other} into storage" moreKinds="Stocking {item} and {count} more into storage"/>
     <chain id="carry_in"/>
   </work>
 

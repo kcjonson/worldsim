@@ -102,7 +102,7 @@ from it is claimed with a source quantity claim.
 **Task** means the `Task` component (`libs/sim/ecs/components/Task.h`): one per colonist, the
 current activity. A `GoalTask` in `GoalTaskRegistry` is not a task in this sense. Goals never own
 claims; they are what in-flight claims count toward. Claims are owned by the colonist's `Task`
-and by its suspended work record (see interruption below), each under its own task instance id.
+and by the suspended work records in its load (see interruption below), each under its own task instance id.
 Planned: a crafting job's crafter would hold its station's slot without a task (see
 [Craft binding](#craft-binding-planned)).
 
@@ -198,7 +198,7 @@ struct SuspendedWork {          // one interrupted work task, kept across a need
 uint64_t instanceId;            // assigned at acceptance, never reused
 uint64_t claimSeq;              // acceptance order, for deterministic tie-breaks
 ClaimList claims;               // BasicClaimList<4>; a chain holds at most three
-std::optional<SuspendedWork> suspended;
+std::vector<SuspendedWork> load;  // a record an item at most, in the order added
 ```
 
 `BasicClaimList` is a fixed-capacity array with a count. Overfilling one is a programming error and
@@ -332,7 +332,7 @@ goods depends on what they are:
 
 Every such end notes the units the claims carried on the task (`Task::abandoned`, one entry an item,
 which survives `Task::clear()`): `Task::clear()` notes what the task's own claims carry
-(`Task::abandonCargo`), `Task::abandonSuspended()` what the record's do, and the chain runner calls
+(`Task::abandonCargo`), `Task::abandonRecord()` what a record's do, and the chain runner calls
 `Task::abandonCargo` before it drops a chain's claims. A chain's claims on its goods are sized from
 its plan until a take rewrites them, so of those only what it holds is noted: what it was handed, what
 its takes lifted, and for a carry-in chain (`ChainGoal::carried`) the amount it planned, which it
@@ -370,6 +370,8 @@ which one that was, and for those and goods gathered for a minimum which one the
 again, and a pile they are set down in keeps the last (`ResourceStack::boundFor`).
 
 Goods no work of his gathered (a dev verb's gift) carry no note and stay with him until a put of the same item.
+
+Each kind of a load is noted by itself, so what one put leaves over is settled without touching the records of the rest.
 
 One tool of those noted he keeps, when the work he turns to begins with getting one of that kind and he has none of his
 own: it is his from there, and the rest are set down (`ActionSystem::keepLeftTool`).
@@ -438,7 +440,11 @@ A colonist gathering for a root delivers when one of these holds:
   its pool lasts, and so is the pile or the storage container he has just taken from, when more is wanted than he
   claimed of it: a further take there is the trip's next leg (`chainMatches`).
 
-Until then the next leg for the same root and item outranks the carry-in, as long as it is worth the walk and, toward
+Toward storage these are asked of each item he could add, those he has none of included
+([A load of several kinds](./queries-and-chains.md#a-load-of-several-kinds)). Toward a craft or a build site a trip is for
+one item.
+
+Until then the next leg for the same root and item, or for the same storage container, outranks the carry-in, as long as it is worth the walk and, toward
 storage, no other work scores higher (below).
 Of the cuts, piles, and stored goods known for one root and item, the one whose whole trip costs him least (less what
 a player's mark on it is worth) goes first ([What a source costs](./queries-and-chains.md#what-a-source-costs)):
@@ -455,7 +461,7 @@ adding to it on the way. A first pickup that covers the need or fills his hands 
 
 With goods in hand he adds a source only when a unit from it costs him no more now, as a detour on the way in,
 than it would if he walked his goods in first and came back for as much as he could then carry, from the best
-source he knows. Toward storage, food and tools aside, only sources that add little enough to his walk in count for
+source he knows. Toward storage, a load of nothing but food and tools aside, only sources that add little enough to his walk in count for
 either: at most 100 m, and down to 23 m once his load covers all the container is short of
 ([What a source costs](./queries-and-chains.md#what-a-source-costs)). Otherwise it ranks last (-1) and he walks his goods in.
 
@@ -480,7 +486,7 @@ A cut can still land more than fits (the first cut of a trip into a small pack),
 as a pile. A source that is regrowing, unreachable, or reserved is passed over at selection, so the
 carry-in is taken as soon as no source is left.
 
-Once he has chosen to deliver, he delivers. A delivery leg that a landed cut or pickup has just
+Once he has chosen to deliver, he delivers, every kind of his load (`Task::chooseDelivery`). A delivery leg that a landed cut or pickup has just
 become is open: the decision that follows weighs it against the next leg. Once a decision keeps or
 selects a Haul past its pickup (`Task::deliveryChosen`), the colonist is no longer gathering for that
 root: no cut or pile toward it ranks as a leg of the trip, and the chosen carry-in ranks above every
@@ -495,8 +501,10 @@ for the next leg's chain). A chain's leg handed cargo that does not run ends und
 cargo's instance, so its end retires the cargo's claims from the index (`ActionSystem::endChain`, `ClaimIndex::append`)
 and the goods stay carried for the next carry-in. A need that interrupts the
 gathering, or a chain's pull, keeps the goods as a suspended record (below), which the next cut or the carry-in adopts. Cargo passes only
-from a gathering chain to a gathering chain's leg (`nextGatheringLeg`), and a suspended record is adopted only by a
-gathering leg toward its root, item, and destination (`adoptsSuspended`).
+from a gathering chain to a gathering chain's leg for the same item (`nextGatheringLeg`). When the next leg toward the same
+storage container is for another item, the goods become a record of the load instead (`suspendGoods`) under the claims they
+had, and a suspended record is adopted only by a
+gathering leg toward its root, item, and destination (`recordToAdopt`).
 
 ### Fetch from stock (`haul_from_pile`, `haul_from_container`)
 
@@ -507,7 +515,7 @@ site, and storage container to storage container (storage-to-storage pull, sourc
 |---|---|
 | Accept | SourceQuantity(source, item, Q), Inbound(destination, item, Q), In-flight(root, item, Q) |
 | Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item as cargo skips the pickup and rewrites the same way, to what is carried; food or a tool of the colonist's own is not cargo ([Provisions and equipment](#provisions-and-equipment)), so the colonist picks up all the same |
-| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for a minimum puts in the shortage alone while the rest scores better elsewhere, and that is claimed toward the other only at his next decision. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
+| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for storage, food and tools aside, puts in what the container is short of, if anything, and of the rest what would not score better elsewhere (`mostToPutIn`). What it keeps is claimed toward the other only at his next decision. The records of the rest of his load keep their claims. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
 
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile
@@ -526,7 +534,8 @@ again (`ActionSystem::doStepDone`).
 ### Carry-in from possession (`carry_in`)
 
 The colonist already carries the goods. Accept records Inbound(destination, item, n) and
-In-flight(root, item, n), n sized as above; deposit ends the task. Metered deposits keep the rules
+In-flight(root, item, n), n sized as above; deposit ends the task. A load of several kinds is one carry-in after another at
+one visit, each adopting its kind's record while the other records for that storage container stay. Metered deposits keep the rules
 from [Crafting & Material Provisioning](./crafting-provisioning-architecture.md): the colonist
 deposits exactly what is needed, and the rest holds no claim: another taker gets it, or he sets it down
 ([Cargo whose delivery ends](#cargo-whose-delivery-ends)).
@@ -540,7 +549,9 @@ packaged item is never put down as a pile (`place_packaged`, below).
 
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
 committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
-felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds. Work on the rung of its
+felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds, and so does any leg
+toward storage, another kind's put included, for an armful that was itself for storage, while a carry-in to storage can
+still take it. Work on the rung of its
 carry-in to storage never comes to that: goods he holds for storage, on his record or noted as abandoned too, are brought in before it
 (`AIDecisionSystem::weighTopUps`).
 
@@ -855,8 +866,8 @@ one harvest.
 ## Availability
 
 Every count is in items, except a storage container's slots. Self-exclusion applies to all of it: when a colonist
-evaluates, claims whose instance id is its own current task or its suspended record are left out
-(`ClaimExclusion`), so the work it is doing does not read as taken. Without it, every re-evaluation
+evaluates, every claim it holds is left out (`ClaimExclusion`, by the holder's colonist): its current task's,
+its suspended records', and those of a job held for it while it dresses, so the work it is doing does not read as taken. Without it, every re-evaluation
 would see its own target as claimed and its own in-flight eating the remaining need, the option it is
 executing would vanish, `isSameTask` would fail, and the switch path would clear the task.
 
@@ -878,7 +889,9 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
   item first fills its own partial stacks, the rest needs ceil(rest / stackSize) slots. Different
   items share the storage container's free slots, so three hauls of three items cannot all count on the same last
   slot. The tail of a slot promised to X counts as room for more X; only other items lose it
-  (`StorageContainerRoomCache::roomNetOfInbound`).
+  (`StorageContainerRoomCache::roomNetOfInbound`). A colonist's own inbound is left out, but a pile or a cut he would
+  fetch also leaves the slots that goods of other items he carries there will take (`slotsForOtherCargo`). A carry-in or
+  a put leaves none: with two items on him and one slot, each would make way for the other and neither go in.
 - A harvest toward a storage root is offered only while the storage container has room for at least one unit of the
   yield net of others' inbound, though it holds no inbound until its cut lands.
 
@@ -977,7 +990,11 @@ holds, so it needs none: a switch from one carry-in to another (a site that star
 armful bound for a storage container holds) takes the goods along. Only a strictly higher tier interrupts a task carrying a two-hand armful its root still wants (a
 carry-in of it to that root is offered), and of the needs only a critical one (an urgent or ordinary need waits for the
 delivery, interruptable-crafts.md decision 12), and never a cut of the same item: anything else would drop the
-armful, so the delivery is held.
+armful, so the delivery is held. That covers an armful on a record too, while he brings another kind of his load in to
+storage. Between two legs, with no chain running, an urgent or ordinary need waits as well: he takes the carry-in first.
+So does one whose work the player switched off on the way to its goods; one bringing goods in already goes on. The table at
+the guard in `AIDecisionSystem.cpp` has every case. He may go for another kind instead at any time before he has taken
+any of this one, when it goes to the armful's own container: the armful goes along.
 Once the root wants none of it, or the route to it has failed, nothing is held. A suspended record is
 created only when the interrupting selection is a need task:
 
@@ -987,14 +1004,16 @@ created only when the interrupting selection is a need task:
   record.
 - If the colonist keeps the goods (stowed, or the need does not use hands), the interrupted work
   becomes the suspended record: its instance id, claim sequence, root goal, item, and claims
-  rewritten to Inbound and In-flight for the goods held (nothing on sources not yet reached). A colonist
-  keeps one record: one the interrupted task was itself keeping is abandoned, its cargo settled as
-  cargo whose delivery ended.
-- If it puts the goods away or drops them, no record is kept. A dropped pile is an ordinary new source
+  rewritten to Inbound and In-flight for the goods held (nothing on sources not yet reached). Records are a
+  list, `Task::load`, with one an item at most. The records of the same load, for the storage container the interrupted
+  task was going to, stay beside the new one; any others it was keeping are abandoned, their cargo settled as cargo whose
+  delivery ended. A need ends the chosen delivery, so he may add to the load again after it.
+- If it puts the goods away or drops them, no record of them is kept. An armful put down for a critical need takes only its
+  own record with it, and the pack goods keep theirs. A dropped pile is an ordinary new source
   with no claims; anyone can haul it, the original colonist included. No ownership.
 
 Before each AI update's index is built, a record is trued up to the goods and to its root
-(`refreshSuspended`): capped at what the colonist still holds of its item, and discarded when none is
+(`refreshLoad`): capped at what the colonist still holds of its item, and discarded when none is
 left (eaten, used, dropped), so a colonist seeing to a need never holds a goal's in-flight with goods
 it no longer has. A record whose root goal is gone, or whose root wants no more of the item (its
 remaining need read from the world, whatever is on its way), is abandoned: its claims go, so it nets
@@ -1003,11 +1022,12 @@ that root down for no one, and its cargo is settled as cargo whose delivery ende
 
 On later selections:
 
-- another need task keeps the record;
-- the carry-in-from-possession option for the record's root, item, and destination, or a further
-  cut for that root and item, adopts it: the new task takes the record's instance id, sequence, and
+- another need task keeps the records;
+- the carry-in-from-possession option for a record's root, item, and destination, or a further
+  cut or pile for that root and item, adopts it: the new task takes the record's instance id, sequence, and
   claims (a build-site clear is no cut toward a need and never adopts one, even of the same site);
-- any other selection (other work, Wander, a player move) abandons it, so a stale record never
+- a gathering's leg into a storage container keeps the other records that go there;
+- any other selection (other work, Wander, a player move) abandons them, so a stale record never
   holds a goal's in-flight.
 
 Sleep releases the hold. A record keeps its goods and can still be adopted when the colonist wakes,
@@ -1034,11 +1054,11 @@ keeps no record; its claims end with the task, and carried goods are uncommitted
 picks carry-in from possession. A tool among them is set down, food is kept as provisions, and a material
 nothing takes is set down at his next decision.
 
-`Task::clear()` leaves the suspended record alone: the switch path in `AIDecisionSystem::update` calls
-`handleChainInterruption` and then `task.clear()`, and the record must survive that. Ending it is a
-separate, explicit operation, called by the selection rules above (in `AIDecisionSystem::acceptClaims`),
-by `refreshSuspended`, and by `enterControl`: `Task::abandonSuspended` when its delivery has ended with
-the goods held, `Task::discardSuspended` when a task adopted it or the goods are gone. A destroyed
+`Task::clear()` leaves the suspended records alone: the switch path in `AIDecisionSystem::update` calls
+`handleChainInterruption` and then `task.clear()`, and the records must survive that. Ending one is a
+separate, explicit operation, called by the selection rules above (in `AIDecisionSystem::startChainOption`),
+by `refreshLoad`, and by `enterControl`: `Task::abandonRecord`, or `Task::abandonLoad` for all of them, when its delivery has
+ended with the goods held or a task adopted it, `Task::discardRecord` when the goods are gone. A destroyed
 colonist takes its Task with it.
 
 Two existing behaviors to keep in mind. Pickup, withdraw, and deposit actions are not
@@ -1050,7 +1070,7 @@ included, so another may take it up; the work done stays on the job, the bluepri
 ### Death and direct player control
 
 Direct player control returns half-done work to the pool at once: `enterControl` clears the task and
-Action, retires both instance ids from the index, and abandons the suspended record. Carried goods stay
+Action, retires the task's and its records' instance ids from the index, and abandons the records. Carried goods, an armful too, stay
 with the colonist, food the task or record carried for a root as provisions; a tool they carried for a
 root is set down, and materials wait for his first decision after the player lets him go ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). Death will do the same through entity destruction (no claims survive the task);
 spawning the dead colonist's carried goods as piles is planned. A player's order that targets a claimed
@@ -1149,7 +1169,8 @@ it as an interruption by his own higher rung would: what needs his hands is stow
 (`handleChainInterruption`), a suspended record is made, kept, or abandoned by the record rules, a carried packaged
 item is set down, and the cargo is settled ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). No rule keeps it:
 not the rule that keeps a running chain no option names, not the armful guard (a bumped colonist carrying a two-hand
-armful its root still wants, whom the guard would hold on his leg, carries it in instead, which needs no free hands:
+armful its root still wants, whom the guard would hold on his leg, carries it in instead, as one between two legs, or on his way to goods of work the player switched off, does
+before an urgent or ordinary need, though not before a critical one. That needs no free hands:
 the first carry-in in priority order that the selection's own check of a row admits (`checkRow`), and with none he
 takes his pick as any interruption), and not an action that cannot be interrupted (he
 was walking when bumped, so an action he is in began after, on a target no longer his, and it goes with the task).
@@ -1249,7 +1270,7 @@ open-addressed table from a claim key to the head of a chain of the entries unde
 (destination, item), grouped per destination so the slot query walks one group per item. A second
 chain links each instance's entries, so retiring an instance touches exactly its entries.
 
-Queries, each excluding a colonist's own instance ids: units claimed from a source, the top-ranked
+Queries, each excluding a colonist's own claims: units claimed from a source, the top-ranked
 holder of a source, units claimed from a source by holders a filter admits with the top of them
 (eaters at least as urgent), inbound units at a destination, slots inbound goods will take at a storage container,
 in-flight toward a root, the top holder of a Use target (all holders, or those a filter admits), the
@@ -1260,7 +1281,7 @@ whether its task has reached its target (`acting`).
 
 ### Rebuild per AI update
 
-The index is rebuilt from every colonist's task and suspended record the first time a colonist
+The index is rebuilt from every colonist's task and suspended records the first time a colonist
 decides in an `AIDecisionSystem::update` (`ensureClaimIndex`); an update in which nobody decides
 rebuilds nothing. Within the update each selection appends its new claims, so a colonist deciding
 later in the same update sees what an earlier one just took. Every rewrite inside the update goes

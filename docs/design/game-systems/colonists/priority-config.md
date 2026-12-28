@@ -150,7 +150,7 @@ A haul, a cut, or a delivery into storage has four terms no other work has. [Hau
 
 - **Level:** 300 for each step of the destination's level for the item, Low to Critical.
 - **Below its minimum:** 900, which is what lies between Low and Critical, and up to 150 more by the share of the minimum that is missing, the item's or its category's, whichever lacks more. Goods others are bringing count as there. Work begun for a minimum keeps the 900 until it ends, so nobody turns back as the container reaches it.
-- **More of the same:** 150 for the source he would add to the goods in his hands from.
+- **More of the same:** 150 for a source he would add to his load from, when he already has some of that kind.
 - **Waiting:** 10 for each game hour a loose pile has lain where it was put down, dropped, or cut (`ResourceStack::waitingSince`), at most 200. What joins a pile later has waited as long as the first of it. What the world scattered, stored goods, and a cut get nothing.
 
 ---
