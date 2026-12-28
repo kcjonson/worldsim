@@ -236,6 +236,21 @@ namespace ecs::test {
 		EXPECT_EQ(registry.version(), version);
 	}
 
+	// A hole opened in the region's floor is a change of its outline: its marks' goals lead to ground it still has.
+	TEST_F(MarkRegistryTest, AHoleInTheRegionMovesWhereItsGoalsLead) {
+		const uint64_t root = buildRoot();
+		MarkRegion	   site = region(kLowSite, root);
+		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 0.0);
+		const world::WorldPoint before = goalOf(markAt({1.0F, 1.0F}))->destinationPosition;
+		const world::Frame		frame = world::Frame::at(kLanding);
+		site.footprint = FootprintBounds{
+			site.footprint.ring, std::vector<world::PointRing>{frame.ring({{4000, 4000}, {4000, 6000}, {6000, 6000}, {6000, 4000}})}
+		};
+		ASSERT_NE(site.footprint.interiorPoint(), before);
+		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 1.0);
+		EXPECT_EQ(goalOf(markAt({1.0F, 1.0F}))->destinationPosition, site.footprint.interiorPoint());
+	}
+
 	// The count is the things the region marks, and a pass that finds what the last one did touches nothing.
 	TEST_F(MarkRegistryTest, RegionMarkCountAndAnUnchangedPass) {
 		const uint64_t root = buildRoot();
