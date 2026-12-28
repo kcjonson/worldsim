@@ -860,7 +860,9 @@ namespace prototype {
 						ways->judge(
 							tick,
 							{.exact = on(strict), .merged = on(*twin), .detailed = on(*detailed), .walk = walk},
-							{.detailed = alone.mesh, .grounds = in, .solids = known, .version = tested.mesh().version(), .activeChunks = tested.activeChunks()}
+							{.detailed = alone.mesh,
+							 .grounds = in,
+							 .country = {.solids = known, .version = tested.mesh().version(), .activeChunks = tested.activeChunks()}}
 						);
 					}
 				}

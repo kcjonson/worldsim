@@ -321,7 +321,7 @@ namespace prototype {
 
 	bool AnimalWays::isClear(const Place& place, const Ground& ground) const {
 		const glm::dvec2 at = map.frame().toMeters(place);
-		for (const NavOutline* outline : ground.solids.nearWay({place}, ground.version)) {
+		for (const NavOutline* outline : ground.country.solids.nearWay({place}, ground.country.version)) {
 			std::vector<glm::dvec2> ring;
 			for (const Place& corner : outline->ring) {
 				ring.push_back(map.frame().toMeters(corner));
@@ -335,7 +335,7 @@ namespace prototype {
 		for (int turn = 0; turn < kTurns; ++turn) {
 			const double	 angle = 2.0 * std::numbers::pi * turn / kTurns;
 			const glm::dvec2 beside = at + glm::dvec2(std::cos(angle), std::sin(angle)) * kRadiusMeters;
-			if (map.isWater(beside) || !ground.activeChunks.contains(map.chunkAt(map.frame().toPlace(beside)))) {
+			if (map.isWater(beside) || !ground.country.activeChunks.contains(map.chunkAt(map.frame().toPlace(beside)))) {
 				return false;
 			}
 		}
@@ -383,7 +383,7 @@ namespace prototype {
 			const glm::dvec2 leg = map.frame().toMeters(way[at]) - from;
 			const int		 steps = std::max(1, static_cast<int>(std::ceil(glm::length(leg) / kStep)));
 			for (int step = 0; step <= steps; ++step) {
-				if (!ground.activeChunks.contains(map.chunkAt(map.frame().toPlace(from + leg * (static_cast<double>(step) / steps))))) {
+				if (!ground.country.activeChunks.contains(map.chunkAt(map.frame().toPlace(from + leg * (static_cast<double>(step) / steps))))) {
 					return true;
 				}
 			}
@@ -397,7 +397,7 @@ namespace prototype {
 		const glm::dvec2 start = map.frame().toMeters(route.start);
 		const glm::dvec2 goal = map.frame().toMeters(route.goals.front());
 		for (std::size_t at = 1; at < way.size(); ++at) {
-			const std::vector<Ring> rings = ringsNear({way[at - 1], way[at]}, ground);
+			const std::vector<Ring> rings = ringsNear({way[at - 1], way[at]}, ground.country);
 			const glm::dvec2 from = map.frame().toMeters(way[at - 1]);
 			const glm::dvec2 leg = map.frame().toMeters(way[at]) - from;
 			const int		 steps = std::max(1, static_cast<int>(std::ceil(glm::length(leg) / kStep)));
@@ -419,9 +419,9 @@ namespace prototype {
 		return std::nullopt;
 	}
 
-	std::vector<AnimalWays::Ring> AnimalWays::ringsNear(const std::vector<Place>& places, const Ground& ground) const {
+	std::vector<AnimalWays::Ring> AnimalWays::ringsNear(const std::vector<Place>& places, const Country& country) const {
 		std::vector<Ring> rings;
-		for (const NavOutline* outline : ground.solids.nearWay(places, ground.version)) {
+		for (const NavOutline* outline : country.solids.nearWay(places, country.version)) {
 			Ring& ring = rings.emplace_back();
 			for (const Place& corner : outline->ring) {
 				ring.push_back(map.frame().toMeters(corner));
@@ -440,12 +440,23 @@ namespace prototype {
 				}
 			}
 		}
-		return ringsNear(round, ground);
+		return ringsNear(round, ground.country);
+	}
+
+	std::vector<AnimalWays::Ring> AnimalWays::ringsWithin(const RouteRequest& route, double most, const Country& country) const {
+		const glm::dvec2 start = map.frame().toMeters(route.start);
+		const glm::dvec2 goal = map.frame().toMeters(route.goals.front());
+		const double	 straight = glm::length(goal - start);
+		// All such ways lie in an ellipse round the two ends, and this is half its width.
+		const double	 aside = std::sqrt(std::max(0.0, most * most - straight * straight)) / 2.0 + kRadiusMeters;
+		const glm::dvec2 low = glm::min(start, goal) - aside;
+		const glm::dvec2 high = glm::max(start, goal) + aside;
+		return ringsNear({map.frame().toPlace(low), map.frame().toPlace(high)}, country);
 	}
 
 	double AnimalWays::metersToSolid(const Place& place, const Ground& ground) const {
 		double nearest = kLeastClearMeters;
-		for (const Ring& ring : ringsNear({place}, ground)) {
+		for (const Ring& ring : ringsNear({place}, ground.country)) {
 			nearest = std::min(nearest, distanceTo(ring, map.frame().toMeters(place)));
 		}
 		return nearest;
@@ -459,7 +470,7 @@ namespace prototype {
 		const glm::dvec2 at = map.frame().toMeters(end);
 		double			 nearest = kRadiusMeters;
 		int				 beside = 0; // that may be in the way of stepping straight off
-		for (const Ring& ring : ringsNear({end}, ground)) {
+		for (const Ring& ring : ringsNear({end}, ground.country)) {
 			const double meters = distanceTo(ring, at);
 			nearest = std::min(nearest, meters);
 			beside += meters < 2.0 * kRadiusMeters + kSlack ? 1 : 0;
@@ -471,7 +482,7 @@ namespace prototype {
 	}
 
 	std::optional<double> AnimalWays::shortestApart(
-		const RouteRequest& route, const std::vector<Ring>& rings, double most, const Ground& ground
+		const RouteRequest& route, const std::vector<Ring>& rings, double most, const Country& country
 	) const {
 		constexpr double		kHeld = kRadiusMeters + 0.005;
 		constexpr double		kRounding = 0.01;
@@ -503,14 +514,23 @@ namespace prototype {
 			}
 			return true;
 		};
+		std::vector<double> reaches; // of each ring from its first corner
+		for (const Ring& ring : rings) {
+			double& reach = reaches.emplace_back(0.0);
+			for (const glm::dvec2& corner : ring) {
+				reach = std::max(reach, glm::length(corner - ring.front()));
+			}
+		}
 		const auto isOpen = [&](const glm::dvec2& from, const glm::dvec2& to) {
-			if (!std::ranges::all_of(rings, [&](const Ring& ring) { return isOpenBy(ring, from, to); })) {
-				return false;
+			for (std::size_t at = 0; at < rings.size(); ++at) {
+				if (distanceTo(from, to, rings[at].front()) < reaches[at] + kRadiusMeters && !isOpenBy(rings[at], from, to)) {
+					return false;
+				}
 			}
 			const int steps = std::max(1, static_cast<int>(std::ceil(glm::length(to - from) / kStep)));
 			for (int step = 0; step <= steps; ++step) {
 				const glm::dvec2 spot = from + (to - from) * (static_cast<double>(step) / steps);
-				if (map.isWater(spot) || !ground.activeChunks.contains(map.chunkAt(map.frame().toPlace(spot)))) {
+				if (map.isWater(spot) || !country.activeChunks.contains(map.chunkAt(map.frame().toPlace(spot)))) {
 					return false;
 				}
 			}
@@ -623,7 +643,7 @@ namespace prototype {
 			};
 			const Place start = spot(angle, inside);
 			const Place goal = spot(angle + turn, beyond);
-			if (!ground.activeChunks.contains(map.chunkAt(start)) || !ground.activeChunks.contains(map.chunkAt(goal))) {
+			if (!ground.country.activeChunks.contains(map.chunkAt(start)) || !ground.country.activeChunks.contains(map.chunkAt(goal))) {
 				continue;
 			}
 			// No way from there touches nothing, one mesh's neither.
@@ -659,11 +679,20 @@ namespace prototype {
 		if (!walk.fault.empty()) {
 			wrong.add(nameOf(route) + text(exact->lengthMeters) + ", " + walk.fault);
 		}
+		const double same = !play.crossings.empty() ? kSameByWallsMeters : (walk.isTight ? kSameTightMeters : kSameMeters);
+		const double clear = std::min(metersToSolid(route.start, ground), metersToSolid(route.goals.front(), ground));
+		const auto	 isShortestApart = [&] {
+			  const double most = exact->lengthMeters + same;
+			  return shortestApart(route, ringsWithin(route, most, ground.country), most, ground.country).has_value();
+		};
 		if (!merged) {
-			wrong.add(nameOf(route) + text(exact->lengthMeters) + " and on one mesh no way");
+			if (clear < kRadiusMeters && isShortestApart()) {
+				++comparedApart;
+			} else {
+				wrong.add(nameOf(route) + text(exact->lengthMeters) + " and on one mesh no way");
+			}
 			return;
 		}
-		const double same = !play.crossings.empty() ? kSameByWallsMeters : (walk.isTight ? kSameTightMeters : kSameMeters);
 		if (exact->lengthMeters >= merged->lengthMeters - same) {
 			return;
 		}
@@ -678,9 +707,7 @@ namespace prototype {
 			++comparedDetailed;
 			return;
 		}
-		const bool isByEnd =
-			std::min(metersToSolid(route.start, ground), metersToSolid(route.goals.front(), ground)) < kLeastClearMeters;
-		if (isByEnd && shortestApart(route, ringsRound(*exact, *merged, ground), exact->lengthMeters + same, ground)) {
+		if (clear < kLeastClearMeters && isShortestApart()) {
 			++comparedApart;
 		} else {
 			wrong.add(
@@ -704,7 +731,7 @@ namespace prototype {
 		const Ring exactSpots = spotsOf(exact.waypoints);
 		const Ring mergedSpots = spotsOf(merged.waypoints);
 		const std::vector<Ring> rings = ringsRound(exact, merged, ground);
-		const auto				shortest = shortestApart(route, rings, exact.lengthMeters, ground);
+		const auto				shortest = shortestApart(route, rings, exact.lengthMeters, ground.country);
 		const double			over = exact.lengthMeters - bound;
 
 		char at[120];
@@ -811,7 +838,7 @@ namespace prototype {
 			std::to_string(compared) + " walked and compared, " + std::to_string(comparedExcused) +
 				" where the one mesh has a shorter way than it gave, " + std::to_string(comparedDetailed) +
 				" that a mesh of detailed ground alone gives too" + (isTooMany ? ", TOO MANY" : "") + ", " + std::to_string(comparedApart) +
-				" where it goes wide of something solid by an end and none is shorter by the country alone"
+				" where it goes wide of something solid by an end, or has no way from there, and none is shorter by the country alone"
 		);
 		best.isPassed = best.isPassed && compared > 0 && !isTooMany;
 		all.push_back(std::move(best));

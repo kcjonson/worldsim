@@ -39,6 +39,13 @@ namespace prototype {
 	  public:
 		AnimalWays(const CountryMap& map, const Play& play, double within);
 
+		// What there is by the recorded country and no mesh.
+		struct Country {
+			const KnownSolids&			  solids;
+			std::uint64_t				  version = 0;
+			const std::set<std::int32_t>& activeChunks;
+		};
+
 		// 1, 2, and 4, of an answer and those to the same request of the variant that is let off with nothing and of `merged`,
 		// which is searched again where they differ.
 		void
@@ -59,9 +66,7 @@ namespace prototype {
 		struct Ground {
 			const geometry::globe::PatchableMesh& detailed; // made by the check
 			const std::vector<std::uint32_t>&	  grounds;	// in it
-			const KnownSolids&					  solids;
-			std::uint64_t						  version = 0;
-			const std::set<std::int32_t>&		  activeChunks;
+			Country								  country;
 		};
 		// All but 4, on the ground as it now is, for the last of the requests added since the last time, and for short ways over the
 		// edge of detailed ground: few animals go over it. And that the best ways touch nothing solid.
@@ -95,8 +100,9 @@ namespace prototype {
 		bool judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground);
 		// Whether 1 and 2 hold for a best way, and it touches nothing solid. Where an end is nearer to something solid than any animal
 		// of the play is asked for, 2 has another measure: one mesh's way goes wide of that by up to some 30 cm, so a shorter one is
-		// held to the shortest there is by the recorded country alone. And a way all over detailed ground may be what the game's search
-		// finds on a mesh of nothing else: it pulls a way in along the sides of triangles, and `merged` has other triangles there.
+		// held to the shortest there is by the recorded country alone. So is one where `merged` has none, if an end is nearer than
+		// the walker's radius: whether the game's search gets out from there hangs on the triangle it begins in. And a way all over detailed
+		// ground may be what the game's search finds on a mesh of nothing else: it pulls a way in along the sides of triangles, and `merged` has other triangles there.
 		void compareOne(
 			const RouteRequest&			   route,
 			const std::optional<FoundWay>& exact,
@@ -106,17 +112,19 @@ namespace prototype {
 		);
 		// Of a way that is longer than its bound, where one mesh's goes through a pinch: whether it is as short as can be.
 		void judgeTight(const RouteRequest& route, const FoundWay& exact, const FoundWay& merged, double bound, const Pinch& pinch, const Ground& ground);
-		std::vector<Ring> ringsNear(const std::vector<geometry::globe::Place>& places, const Ground& ground) const;
+		std::vector<Ring> ringsNear(const std::vector<geometry::globe::Place>& places, const Country& country) const;
 		// All that is solid some way round both.
 		std::vector<Ring> ringsRound(const FoundWay& one, const FoundWay& other, const Ground& ground) const;
 		// No more than kLeastClearMeters.
 		double metersToSolid(const geometry::globe::Place& place, const Ground& ground) const;
 		// What stepping straight off a solid may add to a way at an end that is nearer to one than the radius.
 		double stepOffMeters(const geometry::globe::Place& end, const Ground& ground) const;
+		// All that is solid where a way no longer than `most` could go.
+		std::vector<Ring> ringsWithin(const RouteRequest& route, double most, const Country& country) const;
 		// The shortest way for a walker, by the recorded country and no mesh, or none if that is longer than `most`. Within his width
 		// of an end he may be as near to a solid as he is there. Water counts only where his middle would be in it.
 		std::optional<double>
-		shortestApart(const RouteRequest& route, const std::vector<Ring>& rings, double most, const Ground& ground) const;
+		shortestApart(const RouteRequest& route, const std::vector<Ring>& rings, double most, const Country& country) const;
 		std::string			  nameOf(const RouteRequest& route) const;
 		Crossings			  crossingsOf(const std::vector<geometry::globe::Place>& way, const Ground& ground) const;
 		std::optional<double> lengthByGates(
