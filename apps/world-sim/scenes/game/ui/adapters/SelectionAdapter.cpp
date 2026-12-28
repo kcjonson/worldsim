@@ -25,12 +25,12 @@
 #include <ecs/UniqueItems.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
-#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Room.h>
 #include <ecs/components/StructureBlueprint.h>
@@ -82,7 +82,7 @@ namespace world_sim {
 			data.moodCause = ecs::moodCauseLabel(*mood, *moodNeeds, world.getComponent<ecs::Thoughts>(entityId), thoughtSystem->types());
 		}
 
-		data.controlled = world.getComponent<ecs::PlayerControlled>(entityId) != nullptr;
+		data.controlled = ecs::shownAsControlled(world, entityId);
 
 		// Current task. Under direct player control the colonist's autonomous task is
 		// suspended, so show "Controlled" rather than the cleared-task "Idle".

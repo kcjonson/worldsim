@@ -109,6 +109,7 @@ add_library(world-sim-game STATIC
     # Game scene - world subsystems
     scenes/game/world/Arrival.cpp
     scenes/game/world/GameSimulation.cpp
+    scenes/game/world/HeldOrders.cpp
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/recording/OrderRecorder.cpp
     scenes/game/world/recording/PlayerState.cpp
@@ -310,6 +311,7 @@ if(BUILD_TESTING)
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/Arrival.test.cpp
         scenes/game/world/EscapeKey.test.cpp
+        scenes/game/world/HeldOrders.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp
         scenes/game/world/construction/AreaTarget.test.cpp

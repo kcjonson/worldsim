@@ -5,10 +5,10 @@
 #include <ecs/WorkRowStats.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
-#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
@@ -145,7 +145,7 @@ namespace world_sim::adapters {
 				.mood = mood.value,
 				.activity = std::move(activity.label),
 				.activityProgress = activity.progress,
-				.playerControlled = world.getComponent<ecs::PlayerControlled>(entity) != nullptr,
+				.playerControlled = ecs::shownAsControlled(world, entity),
 				.inEpisode = world.getComponent<ecs::LowMoodEpisode>(entity) != nullptr,
 			});
 		}

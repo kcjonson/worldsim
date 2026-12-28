@@ -5,8 +5,8 @@
 
 #include <ecs/ThoughtTypes.h>
 #include <ecs/WorkPriorities.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/Memory.h>
-#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
 #include <ecs/systems/TimeSystem.h>
 
@@ -96,7 +96,7 @@ namespace world_sim {
 			if (!doing.empty()) {
 				return doing;
 			}
-			return world.hasComponent<ecs::PlayerControlled>(colonist) ? "Drafted" : "";
+			return ecs::shownAsControlled(world, colonist) ? "Drafted" : "";
 		}
 
 		// Of one colonist; who could do it is on something else, or, with nothing said, at nothing.
