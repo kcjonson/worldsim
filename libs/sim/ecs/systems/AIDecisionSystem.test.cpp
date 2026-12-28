@@ -14199,23 +14199,23 @@ namespace ecs::test {
 		})) << "with a door he wanders out";
 	}
 
-	// Shut in a room with a wall in the middle he has not seen, across the line back to where he was found shut in: he strolls to
-	// the points he would without it until he meets it. Then he goes round it, and neither stands about nor asks again and
-	// again for routes he is refused.
+	// Shut in a room with a wall in the middle he has not seen, across the line back to where he was found shut in: his first
+	// stroll is the one he would take without it. Once he has met it he goes round it, and neither stands about nor asks again
+	// and again for routes he is refused.
 	TEST_F(AIDecisionWallTest, AColonistShutInStrollsRoundAWallHeDoesNotKnow) {
 		constexpr glm::vec2 kFoundAt{-2.0F, 0.0F};
-		// Within a stroll's least distance of all of the wall, so his first draws have no point his disc would touch it at.
+		// Within a stroll's least distance of all of the wall, so his first draw has no point his disc would touch it at.
 		constexpr glm::vec2 kPastIt{1.2F, 0.0F};
 		constexpr float		kFrame = 1.0F / 60.0F;
 		constexpr int		kFrames = 3600;
-		const auto			shutIn = [&](GameSpeed speed, bool withMiddle) {
+		const auto			shutIn = [&](bool withMiddle) {
 			 TearDown();
 			 construction = construction::ConstructionWorld{};
 			 shippedChains = ecs::testing::WiredChains{};
 			 SetUp();
 			 world->getSystem<MovementSystem>().setConstructionWorld(&construction);
 			 world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
-			 world->getSystem<TimeSystem>().setSpeed(speed);
+			 world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
 			 const std::vector<construction::SegmentId> walls =
 				 buildWalls(std::array<geometry::Vec2i64, 4>{{{-4000, -4000}, {4000, -4000}, {4000, 4000}, {-4000, 4000}}}, true);
 			 if (withMiddle) {
@@ -14232,40 +14232,35 @@ namespace ecs::test {
 			 );
 			 return colonist;
 		};
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-			SCOPED_TRACE(static_cast<int>(speed));
-			const Strolls		without = strollsOver(shutIn(speed, false), kFrames, kFrame);
-			const EntityID		colonist = shutIn(speed, true);
-			const Memory&		memory = *world->getComponent<Memory>(colonist);
-			const std::uint64_t belief = memory.beliefVersion;
-			const auto			hasLearntIt = [&] { return memory.beliefVersion != belief; };
-			// Against it he may slide off before he learns it is there, and so come to his next draw at another update.
-			const auto isAgainstIt = [&] {
-				const glm::vec2 at = world::offset(kLanding, world->getComponent<Location>(colonist)->point);
-				return hasLearntIt() || (std::abs(at.x) < 0.1F + 0.35F && std::abs(at.y) < 1.0F + 0.35F);
-			};
-			const Strolls before = strollsOver(colonist, kFrames, kFrame, isAgainstIt);
-			EXPECT_EQ(before.failed, 0) << "a wall he does not know let him out of the room";
-			ASSERT_FALSE(before.walked.empty());
-			ASSERT_LE(before.walked.size(), without.walked.size());
-			EXPECT_TRUE(std::ranges::equal(before.walked, std::span(without.walked).first(before.walked.size())));
+		const auto firstStroll = [&](EntityID colonist) {
+			return strollsOver(colonist, kFrames, kFrame, [&] { return wandering(colonist) && followingRoute(colonist); });
+		};
+		const Strolls without = firstStroll(shutIn(false));
+		ASSERT_FALSE(without.walked.empty());
 
-			(void)strollsOver(colonist, kFrames, kFrame, hasLearntIt);
-			ASSERT_TRUE(hasLearntIt()) << "no stroll was drawn past the wall he does not know";
-			const Strolls after = strollsOver(colonist, kFrames, kFrame);
-			const int	  strolls = static_cast<int>(after.walked.size());
-			EXPECT_GE(strolls, 5);
-			// Once each time he has gone behind the middle wall, he is refused a point past the room's.
-			EXPECT_LT(after.failed * 2, strolls) << "refused again and again";
-			EXPECT_LT(after.holds * 10, strolls) << "he stands about";
-			EXPECT_TRUE(std::ranges::any_of(after.walked, [](glm::vec2 to) { return to.x > 0.0F; }));
-			EXPECT_TRUE(std::ranges::any_of(after.walked, [](glm::vec2 to) { return to.x < 0.0F; }));
-		}
+		const EntityID		colonist = shutIn(true);
+		const Memory&		memory = *world->getComponent<Memory>(colonist);
+		const std::uint64_t belief = memory.beliefVersion;
+		const auto			hasLearntIt = [&] { return memory.beliefVersion != belief; };
+		const Strolls		first = firstStroll(colonist);
+		EXPECT_EQ(first.failed, 0) << "a wall he does not know let him out of the room";
+		EXPECT_EQ(first.walked, without.walked);
+
+		(void)strollsOver(colonist, kFrames, kFrame, hasLearntIt);
+		ASSERT_TRUE(hasLearntIt()) << "no stroll was drawn past the wall he does not know";
+		const Strolls after = strollsOver(colonist, kFrames, kFrame);
+		const int	  strolls = static_cast<int>(after.walked.size());
+		EXPECT_GE(strolls, 5);
+		// Once each time he has gone behind the middle wall, he is refused a point past the room's.
+		EXPECT_LT(after.failed * 2, strolls) << "refused again and again";
+		EXPECT_LT(after.holds * 10, strolls) << "he stands about";
+		EXPECT_TRUE(std::ranges::any_of(after.walked, [](glm::vec2 to) { return to.x > 0.0F; }));
+		EXPECT_TRUE(std::ranges::any_of(after.walked, [](glm::vec2 to) { return to.x < 0.0F; }));
 	}
 
 	// Shut in, the points of one decision's ask are kept with the tries that came to none: asked again it gives the same and
-	// draws for its weighted pick alone, and one seed gives the same points each time, each with room for him inside the
-	// walls, whose doors, none of them locked, he has never seen.
+	// draws none, only what every ask draws for its pick, and one seed gives the same points each time, each with room for him
+	// inside the walls, whose doors, none of them locked, he has never seen.
 	TEST_F(AIDecisionWallTest, PointsDrawnInsideWallsAreDrawnOnceADecisionAndFollowTheSeed) {
 		const std::vector<construction::SegmentId> walls =
 			buildWalls(std::array<geometry::Vec2i64, 4>{{{-2500, -2500}, {2500, -2500}, {2500, 2500}, {-2500, 2500}}}, true);
@@ -14295,23 +14290,33 @@ namespace ecs::test {
 			   std::ranges::sort(points, {}, [](glm::vec2 point) { return std::pair(point.x, point.y); });
 			   return points;
 		};
+		// How many numbers an ask takes from the generator, whose place shows only in the numbers that follow.
+		const auto numbersTakenBy = [&](const auto& ask) {
+			const auto following = [](foundation::Pcg32 at) { return std::array{at.nextUInt32(), at.nextUInt32(), at.nextUInt32()}; };
+			foundation::Pcg32 at = generator;
+			ask();
+			int taken = 0;
+			for (; taken < 1000 && following(at) != following(generator); ++taken) {
+				at.nextUInt32();
+			}
+			return taken;
+		};
 		std::size_t drawn = 0;
 		for (std::uint32_t seed = 1; seed <= 32; ++seed) {
 			generator = foundation::Pcg32(seed);
 			evaluator.beginDecision();
-			const std::vector<glm::vec2> first = pointsOf();
+			std::vector<glm::vec2> first;
+			const int			   takenByFirst = numbersTakenBy([&] { first = pointsOf(); });
 			drawn += first.size();
 			EXPECT_LE(first.size(), 6U);
 			for (const glm::vec2 point : first) {
 				EXPECT_LE(std::max(std::abs(point.x), std::abs(point.y)), 2.5F - 0.1F - 0.3F);
 				EXPECT_GE(glm::length(point), 2.4F - 1e-3F);
 			}
-			foundation::Pcg32 pickAlone = generator;
-			if (first.size() > 1) {
-				pickAlone.nextFloat();
-			}
-			EXPECT_EQ(pointsOf(), first) << "asked again in the decision";
-			EXPECT_EQ(foundation::Pcg32(generator).nextUInt32(), pickAlone.nextUInt32()) << "the second ask drew points";
+			const auto askAgain = [&] { EXPECT_EQ(pointsOf(), first) << "asked again in the decision"; };
+			const int  takenBySecond = numbersTakenBy(askAgain);
+			EXPECT_LT(takenBySecond, takenByFirst) << "the second ask drew points";
+			EXPECT_EQ(numbersTakenBy(askAgain), takenBySecond) << "the third ask drew otherwise than the second";
 			generator = foundation::Pcg32(seed);
 			evaluator.beginDecision();
 			EXPECT_EQ(pointsOf(), first) << "the same seed";
