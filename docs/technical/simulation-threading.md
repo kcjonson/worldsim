@@ -20,7 +20,7 @@ The rest is proposed.
 
 ## Today
 
-- The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists decide less often for each hour of play.
+- The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists who walk or wait decide less often for each hour of play.
 - At the game's pause the simulation is not updated ([Pause](#pause)).
 - A colonist who is working looks for better work every half second of play. Whether his work still holds is checked every frame.
 - Each decision sees what the one before it claimed, and takes effect at once.

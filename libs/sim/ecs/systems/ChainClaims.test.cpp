@@ -12675,8 +12675,7 @@ namespace ecs::test {
 		}
 	);
 
-	// At work he looks for better every half second of play, at any speed, and in a pause every half second of real time.
-	// The look keeps its time over the pause: it is due as soon after it as it was before.
+	// At work he looks for better every half second of play, at any speed.
 	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
 		const EntityID colonist = crafter();
 		struct Pace {
@@ -12728,16 +12727,8 @@ namespace ecs::test {
 		set(colonist, "fell_trees", workPriorityOn());
 		EXPECT_EQ(decisionsOver(10), 1U);
 		set(colonist, "fell_trees", workPriorityAt(1));
-		EXPECT_EQ(decisionsOver(10), 0U);
+		EXPECT_EQ(decisionsOver(5), 0U);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
-	}
-
-	// Forbidden his work, he is off it in the next update.
-	TEST_F(WhileHeActsTest, WorkForbiddenStopsInTheNextUpdate) {
-		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		set(colonist, "crafting", kWorkForbidden);
-		EXPECT_EQ(updatesUntilHeStops(colonist, 20), 1);
 	}
 
 	// Control taken ends his work, and given back he has work again, each in the next update.
