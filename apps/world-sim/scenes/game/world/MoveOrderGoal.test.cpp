@@ -266,7 +266,7 @@ namespace {
 			vision.setConstructionWorld(&walls);
 			visibility.setConstructionWorld(&walls);
 			world.registerSystem<ecs::DoorSystem>().setConstructionWorld(&walls);
-			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			decisions.setNavigationSystem(&navigation);
 			world.registerSystem<ecs::MovementSystem>().setConstructionWorld(&walls);
 			world.registerSystem<ecs::PhysicsSystem>();

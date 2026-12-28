@@ -15,7 +15,6 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PointText.h>
-#include <ecs/SystemSeeds.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -97,7 +96,8 @@ namespace world_sim {
 		  placement(args.placement),
 		  notices(std::move(args.notices)),
 		  fieldStore(rules.fields),
-		  evaluator(rules.entries, assets::AssetRegistry::Get(), rules.colonists.kinds, rules.rowConditions) {
+		  evaluator(rules.entries, assets::AssetRegistry::Get(), rules.colonists.kinds, rules.rowConditions),
+		  ecsWorld(args.sessionSeed) {
 		LOG_INFO(Game, "Session seed: %llu", static_cast<unsigned long long>(args.sessionSeed));
 		registerSystems(args);
 		wireSystems();
@@ -108,8 +108,6 @@ namespace world_sim {
 	}
 
 	void GameSimulation::registerSystems(const Args& args) {
-		const ecs::SystemSeeds systemSeeds = ecs::deriveSystemSeeds(args.sessionSeed);
-
 		// Register systems in priority order (lower = runs first)
 		auto& assetRegistry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
@@ -117,7 +115,7 @@ namespace world_sim {
 			.orbit = args.orbit,
 			.clockStart = args.clockStart,
 		}); // Priority 10 - runs first
-		ecsWorld.registerSystem<ecs::ThoughtSystem>(*rules.colonists.thoughtTypes, systemSeeds.thought); // Priority 11 - ends mood effects
+		ecsWorld.registerSystem<ecs::ThoughtSystem>(*rules.colonists.thoughtTypes); // Priority 11 - ends mood effects
 		ecsWorld.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get()); // Priority 12 - mood follows needs and thoughts
 		ecsWorld.registerSystem<ecs::DoorSystem>(); // Priority 44 - doors open and close before sight
 		ecsWorld.registerSystem<ecs::VisionSystem>(); // Priority 45
@@ -132,15 +130,15 @@ namespace world_sim {
 		ecsWorld.registerSystem<ecs::NavigationSystem>(); // Priority 51 - cached navmesh + path queries
 		ecsWorld.registerSystem<ecs::PlacedItemSystem>(); // Priority 52 - placed items and install targets, for placement
 		// Priority 60
-		ecsWorld.registerSystem<ecs::AIDecisionSystem>(assetRegistry, recipeRegistry, systemSeeds.aiDecision);
+		ecsWorld.registerSystem<ecs::AIDecisionSystem>(assetRegistry, recipeRegistry);
 		ecsWorld.registerSystem<ecs::MovementSystem>(); // Priority 100
 		ecsWorld.registerSystem<ecs::PhysicsSystem>(); // Priority 200
 		ecsWorld.registerSystem<ecs::CollisionSystem>(); // Priority 250 - positional separation after physics
 		ecsWorld.registerSystem<ecs::WallCollisionSystem>(); // Priority 260 - wall safety-net after agent separation
 		ecsWorld.registerSystem<ecs::PlacedObstacleCollisionSystem>(); // Priority 270 - placed-obstacle safety-net after wall collision
-		ecsWorld.registerSystem<ecs::ActionSystem>(rules.actions, systemSeeds.action); // Priority 350
+		ecsWorld.registerSystem<ecs::ActionSystem>(rules.actions); // Priority 350
 		ecsWorld.registerSystem<ecs::PostureSystem>(assets::MoodConfig::Get()); // Priority 360 - the stance a mood gives
-		ecsWorld.registerSystem<ecs::ThoughtSourceSystem>(*rules.colonists.thoughtTypes, systemSeeds.thoughtSource)
+		ecsWorld.registerSystem<ecs::ThoughtSourceSystem>(*rules.colonists.thoughtTypes)
 			.listenTo(ecsWorld.getSystem<ecs::ActionSystem>(), ecsWorld.getSystem<ecs::VisionSystem>()); // Priority 360
 		ecsWorld.registerSystem<ecs::WorkHistorySystem>(); // Priority 370 - the work table's hours and open work
 		ecsWorld.registerSystem<DeferredEditsSystem>([this] { drainDeferredEdits(); }); // Priority 800

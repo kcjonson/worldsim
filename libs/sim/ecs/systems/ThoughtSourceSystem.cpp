@@ -10,9 +10,6 @@
 
 #include <assets/AssetRegistry.h>
 
-#include <random/Pcg32.h>
-#include <random/SplitMix64.h>
-
 #include <algorithm>
 #include <optional>
 #include <utility>
@@ -37,9 +34,8 @@ namespace ecs {
 		}
 	} // namespace
 
-	ThoughtSourceSystem::ThoughtSourceSystem(const ThoughtTypes& types, uint64_t randomSeed)
-		: thoughtTypes(types),
-		  seed(randomSeed) {
+	ThoughtSourceSystem::ThoughtSourceSystem(const ThoughtTypes& types)
+		: thoughtTypes(types) {
 		const std::vector<ThoughtSource>& sources = thoughtTypes.sources();
 		for (std::size_t index = 0; index < sources.size(); ++index) {
 			if (sources[index].trigger == ThoughtTrigger::Idle) {
@@ -186,8 +182,7 @@ namespace ecs {
 			if (latest.has_value() && now - *latest < source.rollEverySimulationSeconds) {
 				continue;
 			}
-			const uint64_t colonistStream = foundation::deriveSeed(seed, static_cast<uint64_t>(colonist));
-			const float	   roll = foundation::Pcg32(foundation::deriveSeed(colonistStream, state.idleRolls++)).nextFloat();
+			const float roll = world->drawsFor(colonist, DrawPurpose::IdleThought, idle).nextFloat();
 			if (roll < source.chance && world->isAlive(colonist)) {
 				think(colonist, source.thought, 0);
 			}

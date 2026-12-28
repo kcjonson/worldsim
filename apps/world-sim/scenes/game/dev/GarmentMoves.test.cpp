@@ -171,7 +171,7 @@ namespace world_sim::test {
 	// Colonists' storage work reads the storage container list, which is told of a garment put in or taken out.
 	TEST_F(GarmentMovesTest, TheStorageContainerListFollowsAGarmentInAndOut) {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), 7U);
+		world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 		const ecs::EntityID box = container("StorageBox");
 		const auto			point = ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F});
 		ecs::setPosition(world, box, point);

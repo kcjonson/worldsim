@@ -54,7 +54,6 @@
 #include "assets/PriorityConfig.h"
 #include "assets/WorkConfig.h"
 
-#include <random/SplitMix64.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -69,9 +68,6 @@
 namespace ecs {
 
 	namespace {
-
-		/// The stream of the decision's seed the episode roll's generator is derived from.
-		constexpr uint64_t kEpisodeRollStream = 1;
 
 		/// Whether `task` is colony work: a work chain.
 		[[nodiscard]] bool isColonyWork(const Task& task) {
@@ -409,11 +405,9 @@ namespace ecs {
 		return waypoints;
 	}
 
-	AIDecisionSystem::AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry, uint32_t rngSeed)
+	AIDecisionSystem::AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry)
 		: m_registry(registry),
-		  m_recipeRegistry(recipeRegistry),
-		  m_rng(rngSeed),
-		  m_rollRng(static_cast<uint32_t>(foundation::deriveSeed(rngSeed, kEpisodeRollStream))) {}
+		  m_recipeRegistry(recipeRegistry) {}
 
 	void AIDecisionSystem::update(float deltaTime) {
 		// Advance this system's monotonic clock (lastEvaluationTime).
@@ -649,7 +643,8 @@ namespace ecs {
 
 				const bool dressingForAJob = letGoOfHeldJob(entity);
 				// Build full decision trace (always, for UI updates)
-				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
+				foundation::Pcg32	draws = world->drawsFor(entity, DrawPurpose::Decision);
+				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, draws, *trace);
 				// Filed as this decision ends, whichever way it does.
 				JobToHold toHold{.system = *this, .job = std::nullopt};
 				if (const EvaluatedOption* job = jobToDressFor(decision, *trace, dressingForAJob)) {
@@ -966,7 +961,7 @@ namespace ecs {
 						if (!handedCargo) {
 							putDownArmfulFor(entity, *selected, task, inventory, location.point);
 						}
-						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo);
+						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo, draws);
 					} else {
 						holdWithNoOption(task, movementTarget, waitsToSearch ? decision.waitsToSearch : "Waiting for the area to settle");
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
@@ -1155,6 +1150,7 @@ namespace ecs {
 		const Task&			  currentTask,
 		const Inventory&	  inventory,
 		SourceReachMemo&	  sourceReach,
+		foundation::Pcg32&	  draws,
 		DecisionTrace&		  trace
 	) {
 		const std::optional<DecisionTrace::NextWork> nextBefore = trace.next;
@@ -1229,6 +1225,7 @@ namespace ecs {
 			.haveMesh = haveMesh,
 			.hisLabel = hisLabel,
 			.nextBefore = nextBefore,
+			.draws = draws,
 		};
 		addChainOptions(chainDecision, trace);
 

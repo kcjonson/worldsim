@@ -554,7 +554,7 @@ namespace {
 		}
 		for (auto _ : state) {
 			Rig					   rig(state.range(0));
-			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			ai.setNavigationSystem(&rig.nav);
 			rig.world.registerSystem<ecs::MovementSystem>();
 			rig.world.registerSystem<ecs::PhysicsSystem>();
@@ -601,7 +601,7 @@ namespace {
 		const int		count = static_cast<int>(state.range(0));
 
 		Rig					   rig(0);
-		ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+		ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		ai.setNavigationSystem(&rig.nav);
 		rig.world.registerSystem<ecs::MovementSystem>();
 		rig.world.registerSystem<ecs::PhysicsSystem>();
@@ -730,9 +730,9 @@ namespace {
 				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
 			Rig					   rig(0);
-			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			ai.setNavigationSystem(&rig.nav);
-			rig.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
+			rig.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), chains);
 			colony(rig);
 			const ecs::EntityID e = rig.world.createEntity();
@@ -779,7 +779,7 @@ namespace {
 				ecs::setPosition(rig.world, e, kLanding + kColony);
 				ecs::requestDecision(*rig.world.getComponent<ecs::Task>(e));
 				const Clock::time_point start = Clock::now();
-				ai.update(kTickSeconds);
+				rig.world.updateOnly(ai, kTickSeconds);
 				decisionUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
 				rig.nav.update(kTickSeconds);
 				rig.nav.endTick();

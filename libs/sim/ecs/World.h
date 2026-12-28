@@ -2,6 +2,7 @@
 
 #include "ChunkHolding.h"
 #include "ChunkHolds.h"
+#include "EntityDraws.h"
 #include "ISystem.h"
 #include "Registry.h"
 #include "SystemCosts.h"
@@ -35,6 +36,8 @@ namespace ecs {
 class World {
 public:
     World() = default;
+    /// `sessionSeed` is what every random draw of the simulation starts from (drawsFor).
+    explicit World(uint64_t sessionSeed) : seed(sessionSeed) {}
     ~World() = default;
 
     // Non-copyable, movable
@@ -211,6 +214,7 @@ public:
 
     /// Update all systems in priority order
     void update(float deltaTime) {
+        ++updates;
         sortSystemsIfNeeded();
 
 #if ECS_ENABLE_SYSTEM_TIMING
@@ -245,6 +249,24 @@ public:
 #endif
         // Debug only: a holder whose chunks don't match its position was moved by a write that skipped setPosition.
         assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition, or its ChunkHolder was written without setChunkHolder");
+    }
+
+    /// Counts an update and runs only `system` in it: how a benchmark steps the one system it times, whose draws are then
+    /// new ones each time, as in the game.
+    void updateOnly(ISystem& system, float deltaTime) {
+        ++updates;
+        system.update(deltaTime);
+    }
+
+    [[nodiscard]] uint64_t sessionSeed() const { return seed; }
+
+    /// The number of the update running, or of the last one between two; 0 before the first.
+    [[nodiscard]] uint64_t updateNumber() const { return updates; }
+
+    /// The generator for `entity`'s draws for `purpose` in this update. Asked again with all the same it gives the same draws,
+    /// so whoever can ask twice in one update gives each its own `index`.
+    [[nodiscard]] foundation::Pcg32 drawsFor(EntityID entity, DrawPurpose purpose, uint64_t index = 0) const {
+        return entityDraws(seed, entity, updates, purpose, index);
     }
 
     /// Get timing information from last update (for profiling)
@@ -306,6 +328,8 @@ private:
         sorted = true;
     }
 
+    uint64_t seed = 0;
+    uint64_t updates = 0;
     Registry registry;
     ChunkHolds holdRegistry;
     std::vector<std::function<void(EntityID)>> destroyObservers;

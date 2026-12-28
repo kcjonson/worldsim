@@ -271,9 +271,9 @@ namespace world_sim::testing {
 				for (const std::string& error : thoughtTypes.errors) {
 					ADD_FAILURE() << error;
 				}
-				world.registerSystem<ecs::ThoughtSystem>(thoughtTypes.types, 7U);
+				world.registerSystem<ecs::ThoughtSystem>(thoughtTypes.types);
 				// The dossier's needs tab asks the decision which needs the colonist acts on.
-				world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
+				world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 				spawnColonist();
 				placement = std::make_unique<PlacementSystem>(PlacementSystem::Args{
 					.world = &world,
@@ -366,7 +366,7 @@ namespace world_sim::testing {
 				}
 				world.addComponent<ecs::Task>(spawned.colonist, ecs::Task{});
 				world.addComponent<ecs::Action>(spawned.colonist, ecs::Action{});
-				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);

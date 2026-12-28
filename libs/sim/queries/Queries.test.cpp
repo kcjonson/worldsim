@@ -490,7 +490,7 @@ namespace queries::test {
 		QueryRequest asked = request("ring");
 		asked.alternates = 4;
 		const auto points = [&](uint32_t seed) {
-			std::mt19937 generator(seed);
+			foundation::Pcg32 generator(seed);
 			world.generator = &generator;
 			std::vector<glm::vec2> drawn;
 			for (const QueryCandidate& candidate : run(asked).ranked) {
@@ -511,30 +511,27 @@ namespace queries::test {
 
 	// A weighted pick of alike points drawn round the creature takes the first point that fits and draws no more, so a
 	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick. They are
-	// the points std::uniform_real_distribution<float> gives from the same generator, the angle then the distance, to
-	// the rounding of places. From two places: the row's radius bounds the draw, so no point is lost to measuring its distance
-	// back from rounded places.
+	// the points the same generator gives drawn evenly over the angle and then the distance, to the rounding of places.
+	// From two places: the row's radius bounds the draw, so no point is lost to measuring its distance back from rounded places.
 	TEST_F(QueriesTest, AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore) {
 		load(
 			R"(<chain id="wander"><go query="ring"/></chain>
 			<query id="ring" pick="weighted"><from place="around" minRadius="2.4" radius="8" count="6"/></query>)"
 		);
 		for (const glm::vec2 origin : {glm::vec2{0.0F, 0.0F}, glm::vec2{1000.5F, -750.25F}}) {
-			std::mt19937 generator(42);
+			foundation::Pcg32 generator(42);
 			world.generator = &generator;
-			std::mt19937 reference(42);
+			foundation::Pcg32 reference(42);
 			QueryRequest asked = request("ring");
 			asked.position = kLanding + origin;
 			for (int decision = 0; decision < 64; ++decision) {
 				const glm::vec2 pick = world::offset(asked.position, pickOf(run(asked)).position);
-				std::uniform_real_distribution<float> angleDistribution(0.0F, 2.0F * std::numbers::pi_v<float>);
-				std::uniform_real_distribution<float> distanceDistribution(8.0F * 0.3F, 8.0F);
-				const float		angle = angleDistribution(reference);
-				const float		distance = distanceDistribution(reference);
+				const float		angle = reference.nextFloat() * 2.0F * std::numbers::pi_v<float>;
+				const float		distance = 2.4F + reference.nextFloat() * (8.0F - 2.4F);
 				const glm::vec2 drawn{std::cos(angle) * distance, std::sin(angle) * distance};
 				EXPECT_LE(glm::distance(pick, drawn), ecs::test::kPlaceRoundingMeters) << "decision " << decision << " from " << origin.x;
 			}
-			EXPECT_EQ(generator(), reference()) << "two draws for each point and none for the pick, from " << origin.x;
+			EXPECT_EQ(generator.nextUInt32(), reference.nextUInt32()) << "two draws for each point and none for the pick, from " << origin.x;
 		}
 	}
 
@@ -564,7 +561,7 @@ namespace queries::test {
 
 		QueryRequest everySpot = asked;
 		everySpot.alternates = 15;
-		std::mt19937 generator(29);
+		foundation::Pcg32 generator(29);
 		world.generator = &generator;
 		const QueryResult result = run(everySpot);
 		ASSERT_EQ(result.ranked.size(), 16U) << "no mesh, so every point drawn stands";
@@ -576,9 +573,11 @@ namespace queries::test {
 			EXPECT_NEAR(spot.score, expected, 1.0e-4) << std::get<ecs::SpotIndex>(spot.identity).value;
 			EXPECT_LE(spot.score, result.ranked[0].score);
 		}
-		std::mt19937 reference(29);
-		reference.discard(32);
-		EXPECT_EQ(generator(), reference()) << "two draws for each of the 16 points";
+		foundation::Pcg32 reference(29);
+		for (int draw = 0; draw < 32; ++draw) {
+			reference.nextUInt32();
+		}
+		EXPECT_EQ(generator.nextUInt32(), reference.nextUInt32()) << "two draws for each of the 16 points";
 	}
 
 	TEST_F(QueriesTest, GoalRowsTakeTheDestinationAndItsFreeSpots) {
@@ -764,7 +763,7 @@ namespace queries::test {
 			remember({static_cast<float>(distance), 0.0F}, kWater, assets::CapabilityType::Drinkable);
 		}
 		const auto draws = [&](uint32_t seed) {
-			std::mt19937 generator(seed);
+			foundation::Pcg32 generator(seed);
 			world.generator = &generator;
 			std::vector<int> picks(21, 0);
 			for (int draw = 0; draw < 2000; ++draw) {
@@ -802,12 +801,12 @@ namespace queries::test {
 		memory.lastPlaces.note(CandidateSource::PlaceSlept, slept);
 		memory.lastPlaces.note(CandidateSource::PlaceAte, ate);
 		memory.lastPlaces.note(CandidateSource::PlaceWorked, worked);
-		std::mt19937 generator(42);
-		std::mt19937 foreseen(42);
+		foundation::Pcg32 generator(42);
+		foundation::Pcg32 foreseen(42);
 		world.generator = &generator;
 		int elsewhere = 0;
 		for (int draw = 0; draw < 64; ++draw) {
-			const float at = static_cast<float>(foreseen() >> 8) * (1.0F / 16777216.0F) * 25.0F;
+			const float at = foreseen.nextFloat() * 25.0F;
 			EXPECT_EQ(pickOf(run(kIdlePlace)).position, at < 20.0F ? slept : at < 23.0F ? ate : worked) << "draw " << draw;
 			elsewhere += at < 20.0F ? 0 : 1;
 		}
@@ -1974,7 +1973,7 @@ namespace queries::test {
 			<chain id="relieve"><go query="spot"/></chain>
 			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/><weigh fact="waste_nearby" by="10"/><weigh fact="food_nearby" by="-20"/></query>)"
 		);
-		std::mt19937 generator(3);
+		foundation::Pcg32 generator(3);
 		world.generator = &generator;
 		rememberTenThousand(memory, {berry, stew}, 5, false);
 		remember({4.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
@@ -2062,13 +2061,13 @@ namespace queries::test {
 			QueryRequest asked = request(name);
 			asked.position = fromLanding(13.0F, -7.0F);
 			asked.alternates = 5;
-			std::mt19937 generator(5);
+			foundation::Pcg32 generator(5);
 			world.generator = &generator;
 			const QueryResult				  first = run(asked);
 			const std::vector<QueryCandidate> inOrder(first.ranked.begin(), first.ranked.end());
 			asked.memory = &shuffled;
 			asked.creature = kSelf + 1;
-			generator.seed(5);
+			generator = foundation::Pcg32(5);
 			const QueryResult other = run(asked);
 			ASSERT_EQ(other.ranked.size(), inOrder.size()) << name;
 			for (std::size_t index = 0; index < inOrder.size(); ++index) {
@@ -2509,7 +2508,7 @@ namespace queries::test {
 			R"(<chain id="relieve"><go query="spot"/></chain>
 			<query id="spot"><from place="around" radius="20" count="16"/><weigh fact="distance" by="-1"/></query>)"
 		);
-		std::mt19937 generator(11);
+		foundation::Pcg32 generator(11);
 		world.generator = &generator;
 		QueryRequest asked = request("spot");
 		asked.alternates = 15;
@@ -2525,11 +2524,13 @@ namespace queries::test {
 		evaluator->beginDecision();
 		const std::vector<glm::vec2> first = pointsOf(asked);
 		ASSERT_EQ(first.size(), 16U);
-		std::mt19937 reference(11);
-		reference.discard(32);
+		foundation::Pcg32 reference(11);
+		for (int draw = 0; draw < 32; ++draw) {
+			reference.nextUInt32();
+		}
 		EXPECT_EQ(pointsOf(asked), first) << "asked again in the decision";
-		std::mt19937 afterFirst = generator;
-		EXPECT_EQ(afterFirst(), reference()) << "the second ask drew nothing";
+		foundation::Pcg32 afterFirst = generator;
+		EXPECT_EQ(afterFirst.nextUInt32(), reference.nextUInt32()) << "the second ask drew nothing";
 
 		QueryRequest elsewhere = asked;
 		elsewhere.position = fromLanding(3.0F, 0.0F);
@@ -2554,13 +2555,13 @@ namespace queries::test {
 		QueryRequest draws = request("water_or_ring");
 		draws.alternates = 6;
 
-		std::mt19937 aloneGenerator(77);
+		foundation::Pcg32 aloneGenerator(77);
 		world.generator = &aloneGenerator;
 		evaluator->beginDecision();
 		const Answer alone = answerOf(run(draws));
 		ASSERT_EQ(alone.outcome, QueryOutcome::Found);
 
-		std::mt19937 sharedGenerator(77);
+		foundation::Pcg32 sharedGenerator(77);
 		world.generator = &sharedGenerator;
 		evaluator->beginDecision();
 #ifdef DEVELOPMENT_BUILD
@@ -2571,7 +2572,7 @@ namespace queries::test {
 #ifdef DEVELOPMENT_BUILD
 		EXPECT_EQ(evaluator->memoryWalks - before, 1U);
 #endif
-		EXPECT_EQ(sharedGenerator(), aloneGenerator()) << "the same draws, no more";
+		EXPECT_EQ(sharedGenerator.nextUInt32(), aloneGenerator.nextUInt32()) << "the same draws, no more";
 	}
 
 	// --- Facts nothing answers -------------------------------------------------------------------------------------
@@ -2932,8 +2933,8 @@ namespace queries::test {
 		conditionWorld.addComponent<ecs::Mood>(glum, ecs::Mood{.value = 20.0F});
 
 		// A weighted draw over the two: the glum one scores 6 above the cheerful one, so is drawn 7 times in 8.
-		uint32_t	 glumPicks = 0;
-		std::mt19937 generator(7);
+		uint32_t		  glumPicks = 0;
+		foundation::Pcg32 generator(7);
 		world.generator = &generator;
 		for (int draw = 0; draw < 200; ++draw) {
 			glumPicks += pickOf(run(request("lowest"))).entity() == glum ? 1U : 0U;

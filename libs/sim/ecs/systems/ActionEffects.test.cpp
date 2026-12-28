@@ -134,7 +134,7 @@ namespace ecs::test {
 
 				world = std::make_unique<World>();
 				world->registerSystem<TimeSystem>(testPlanetClock());
-				actionSystem = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), 42U);
+				actionSystem = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 				actionSystem->addActionObserver([this](const ActionEvent& event) {
 					if (event.moment == ActionMoment::Finished) {
 						++finished[event.colonist];
@@ -203,7 +203,7 @@ namespace ecs::test {
 			/// Take control of `colonist`, as the player does: the real path that abandons a task and its action.
 			void takeControl(EntityID colonist) {
 				if (ai == nullptr) {
-					ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
+					ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 				}
 				ai->enterControl(colonist);
 			}

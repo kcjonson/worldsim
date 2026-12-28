@@ -93,7 +93,7 @@ namespace ecs::test {
 				world.registerSystem<StorageGoalSystem>();
 				world.registerSystem<CraftingGoalSystem>();
 				world.registerSystem<BuildGoalSystem>();
-				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
+				world.registerSystem<ActionSystem>(testing::shippedActions());
 				history = &world.registerSystem<WorkHistorySystem>();
 				history->setEntries(&library());
 			}

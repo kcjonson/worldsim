@@ -60,6 +60,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -213,7 +214,7 @@ namespace ecs {
 		chainWiring.appendClaims(entity, emptied);
 	}
 
-	ChainRun ActionSystem::startChain(EntityID entity, const ChainStart& start) {
+	ChainRun ActionSystem::startChain(EntityID entity, const ChainStart& start, foundation::Pcg32& draws) {
 		auto* task = world->getComponent<Task>(entity);
 		auto* action = world->getComponent<Action>(entity);
 		auto* position = world->getComponent<Location>(entity);
@@ -242,7 +243,8 @@ namespace ecs {
 			.action = *action,
 			.needs = *needs,
 			.memory = *memory,
-			.inventory = *inventory
+			.inventory = *inventory,
+			.draws = &draws
 		};
 
 		// The action in progress goes with the task it served, and a route still out was asked for that task.
@@ -1176,6 +1178,7 @@ namespace ecs {
 		if (step.to) {
 			return optionTarget(actor.task, *step.to);
 		}
+		assert(actor.draws != nullptr && "a chain's step draws only in a turn that was given a generator");
 		queries::QueryRequest request;
 		request.query = step.query->handle;
 		request.creature = actor.entity;
@@ -1202,7 +1205,7 @@ namespace ecs {
 			request.goal = &queryGoal;
 		}
 		const queries::QueryWorld queryWorld =
-			chainQueryWorld(actor.entity, chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
+			chainQueryWorld(actor, chainWiring.evaluator->readsStorageContainers(request.query), rootTakenFor(actor.task));
 		if (toolFetch == nullptr) {
 			const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, queryWorld);
 			const queries::QueryCandidate* pick = result.target();
@@ -1582,7 +1585,7 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(EntityID creature, bool readsStorageContainers, uint64_t rootGoalId) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(const ChainActor& actor, bool readsStorageContainers, uint64_t rootGoalId) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.ground = chainWiring.ground;
@@ -1593,9 +1596,9 @@ namespace ecs {
 			}
 		}
 		if (readsStorageContainers) {
-			query.ownPackStamp = listOwnPack(*world, assets::AssetRegistry::Get(), creature, ownPack);
+			query.ownPackStamp = listOwnPack(*world, assets::AssetRegistry::Get(), actor.entity, ownPack);
 			query.ownPack = ownPack;
-			query.givenToolsStamp = listGivenTools(*world, assets::AssetRegistry::Get(), creature, givenTools);
+			query.givenToolsStamp = listGivenTools(*world, assets::AssetRegistry::Get(), actor.entity, givenTools);
 			query.givenTools = givenTools;
 		}
 		query.world = world;
@@ -1607,7 +1610,7 @@ namespace ecs {
 		query.regrowth = chainWiring.regrowth ? &chainWiring.regrowth : nullptr;
 		query.now = clockSeconds();
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
-		query.generator = &m_rng;
+		query.generator = actor.draws;
 		query.builderStands = &builderStands;
 		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
 			query.marks = &marks->registry();

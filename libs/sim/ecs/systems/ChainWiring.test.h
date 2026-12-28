@@ -101,7 +101,8 @@ namespace ecs::testing {
 	startChainAt(World& world, const assets::EntryLibrary& library, EntityID creature, std::string_view chain, uint8_t step, ChainStart option = {}) {
 		option.chain = library.findChain(std::string(chain));
 		option.step = step;
-		return world.getSystem<ActionSystem>().startChain(creature, option);
+		foundation::Pcg32 draws = world.drawsFor(creature, DrawPurpose::Decision);
+		return world.getSystem<ActionSystem>().startChain(creature, option, draws);
 	}
 
 	/// `task` holding the chain `chain` (its id in `library`) at its first step, with nothing run: for a test of a system

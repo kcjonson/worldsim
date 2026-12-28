@@ -737,7 +737,7 @@ TEST_F(PlacementFordTest, AGhostOnAFieldIsRefusedByItsName) {
 		ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 	);
 	ASSERT_TRUE(chains.errors.empty()) << chains.errors.front();
-	seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+	seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 	ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), chains);
 	const ecs::EntityID colonist = seen.addColonist(corner + glm::vec2{-4.0F, 2.0F}, 10.0F);
 	seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
