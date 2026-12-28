@@ -39,12 +39,13 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 11. `spawn?def=Flora_BerryBush&at=-38,6`: one badge, one task, and it is cleared.
 12. Take the axes from everybody (`kill` the two and spawn two without), and `spawn?def=Flora_TreeOak&at=-38,6`. With no axe known, the panel lists `Needs a tool` with `Oak Tree: Axe`. Give one an axe: the line goes and the oak is felled.
 13. Pause and press Remove field twice. Spawn three oaks where it was, mark one of them by hand with Orders, Chop, and draw the field again as in step 1. Resume until somebody cuts one of the others, then press Remove field twice: they stop at once, the badges go, and only the oak marked by hand keeps its own.
+14. Pause. On ground that `ground` calls buildable at (-44, -14), (-34, -8), (-37, -3), and (-47, -9) (shift all by the same amount if not), `give?material=SmallStone&n=1&where=loose` at (-39.15, -10.75) and at (-35.75, -5.65). Pick Field, then Freeform, and with Alt held click the four corners and the first again: a slanted field with a stone just inside each of two edges. Resume: each stone is carried off once and lies wholly off the field, no badge comes back on it, and the panel ends at `Clear`.
 
 ---
 
 ## Pass / fail
 
-**Pass:** steps 1 to 13 read as written, with no error in the log.
+**Pass:** steps 1 to 14 read as written, with no error in the log.
 
 ---
 

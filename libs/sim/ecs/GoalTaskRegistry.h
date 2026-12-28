@@ -110,6 +110,8 @@ namespace ecs {
 		/// back inside (a notch or a hole narrower than the margin), the next nearest edge is tried; when every one does,
 		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
 		[[nodiscard]] world::WorldPoint nearestOutside(const world::WorldPoint& position, float margin) const;
+		/// From `position`, inside or out, to the nearest of the outline and the holes'. Infinite out of the frame's reach.
+		[[nodiscard]] float metersToEdge(const world::WorldPoint& position) const;
 
 		/// The placed thing `placed`, standing at `at`, is on the footprint: its position is inside, or one of its
 		/// colliders, as the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets it

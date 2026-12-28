@@ -26,6 +26,7 @@
 #include <cassert>
 #include <cmath>
 #include <iterator>
+#include <limits>
 
 namespace ecs {
 
@@ -228,6 +229,19 @@ namespace ecs {
 			}
 		}
 		return pastEdge(edges.front());
+	}
+
+	float FootprintBounds::metersToEdge(const world::WorldPoint& position) const {
+		double nearestMm = std::numeric_limits<double>::infinity();
+		if (frame.reaches(position)) {
+			const geometry::Vec2i64 point = frame.millimeters(position);
+			for (const geometry::Ring& corners : geometry::RegionRings{millimeters}) {
+				for (std::size_t index = 0; index < corners.size(); ++index) {
+					nearestMm = std::min(nearestMm, geometry::closestOnSegment(point, corners[index], corners[(index + 1) % corners.size()]).distanceMm);
+				}
+			}
+		}
+		return static_cast<float>(nearestMm / static_cast<double>(geometry::kMillimetersPerMeter));
 	}
 
 	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, world::WorldPoint at, const assets::PlacedEntity& placed) const {
