@@ -88,13 +88,15 @@ Joining does leave seams. Where a stretch stops against a slanted edge, its new 
 
 - A piece narrower than 2 cm on average (twice its area over the length of its outline), or smaller than 0.01 m2, counts as **done**: it is never offered, nor counted as still to do.
 - Joining fills any hole under that size.
-- A stop within 2 cm along the row of the stretch's end, or of a corner of its ground, moves to it. One that leaves only ground too small to offer moves to the end. A stretch worked for less than 2 cm adds nothing.
+- A stop within 2 cm along the row of the stretch's end, or of a corner of its ground, moves to it. A stretch worked for less than 2 cm adds nothing.
 
 The finished part is cut on the field's own outline, as the strip was (`StripCutter::openBetween`), and not out of the strip's rounded shape. Otherwise the two round apart at the stop, and what is left keeps a tail a hair wide back over the worked ground, metres long on a shallow slant. A field can be removed or turned while someone works a strip of it, so a stretch keeps the outline it was cut on: the corners about its strip are enough.
 
 Edges a millimetre apart over metres can also hold the arrangement for thousands of passes, as `RingBoolean.h` warns, so every cut and join goes through `snapRounded` first. A join takes only the rings that come near the new ground, and the rest stay as they were.
 
-The rounded corners on a slanted edge are nearly all simplified away as the ground beside them is joined. What stays is mostly notches of three corners, 1 to 10 cm deep, where ground too small to offer was never worked: a strip that only clips the outline can be such a crumb by itself, and no stop takes it along. A long outline has more of them, and they don't build up: ground worked back and forth between two states gains no more with each change.
+The rounded corners on a slanted edge are nearly all simplified away as the ground beside them is joined. What stays is about one corner for every 40 m of outline: 314 on 90 fields, 53 to 298 m round, worked in random stretches. Seven in ten lie within 2 mm of the outline. Nearly all the rest are the points of notches up to 8 cm deep, where ground too small to offer was never worked: a strip that only clips the outline, or the tip past a stop. Working such a tip along with the rest took away only 38% of the extra corners, so it is left.
+
+They don't build up. Four fields worked back and forth between two states 30 times, the ground leaving one as it joined the other, swung between none and 12 extra corners, with no trend. The state being left kept at most 0.011 m2 in crumbs. Rarely (2 finished fields of 480) a slit a millimetre wide stays open from the outline inwards, metres long, and leaves the field in two pieces: it is no hole, so joining doesn't fill it.
 
 ## Strips
 
