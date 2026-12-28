@@ -9296,6 +9296,8 @@ namespace ecs::test {
 			std::vector<glm::vec2> walked;
 			int					   failed = 0;
 			int					   holds = 0;
+			int					   refused = 0;	 ///< routes of any kind that found no known way
+			int					   standing = 0; ///< updates he did not move in, with a task or without
 		};
 		[[nodiscard]] Strolls strollsOver(EntityID colonist, int ticks, float tick = kTick, const std::function<bool()>& until = [] { return false; }) {
 			Strolls	   strolls;
@@ -9303,11 +9305,19 @@ namespace ecs::test {
 				const auto& shutIn = world->getComponent<SourceReachMemo>(colonist)->lastShutIn();
 				return shutIn.has_value() ? std::optional(shutIn->tick) : std::nullopt;
 			};
+			const auto refusedTask = [&] {
+				const Task& task = *getTask(colonist);
+				return task.navState == NavState::CantFindWayTo ? std::optional(task.instanceId) : std::nullopt;
+			};
 			int withoutTask = 0;
 			for (int i = 0; i < ticks && !until(); ++i) {
 				const std::optional<std::uint64_t> before = lastFailedAt();
+				const auto						   refusedBefore = refusedTask();
+				const world::WorldPoint			   stoodAt = world->getComponent<ecs::Location>(colonist)->point;
 				world->update(tick);
 				const Task& task = *getTask(colonist);
+				strolls.refused += refusedTask().has_value() && refusedTask() != refusedBefore ? 1 : 0;
+				strolls.standing += world->getComponent<ecs::Location>(colonist)->point == stoodAt ? 1 : 0;
 				withoutTask = task.isActive() ? 0 : withoutTask + 1;
 				strolls.holds += withoutTask == kHoldUpdates ? 1 : 0;
 				strolls.failed += lastFailedAt() != before ? 1 : 0;
@@ -9319,6 +9329,50 @@ namespace ecs::test {
 				}
 			}
 			return strolls;
+		}
+
+		/// The walls of a 5 m room round the landing.
+		std::vector<construction::SegmentId> buildRoom() {
+			return buildWalls(std::array<geometry::Vec2i64, 4>{{{-2500, -2500}, {2500, -2500}, {2500, 2500}, {-2500, 2500}}}, true);
+		}
+
+		/// He knows the `count` ripe bushes of `bush` nearest the room of buildRoom, 1.5 m apart on the ground outside it.
+		void knowBushesOutside(EntityID colonist, uint32_t bush, std::size_t count) {
+			constexpr int		   kAcross = 10;
+			constexpr float		   kApart = 1.5F;
+			std::vector<glm::vec2> places;
+			for (int x = -kAcross; x <= kAcross; ++x) {
+				for (int y = -kAcross; y <= kAcross; ++y) {
+					if (std::max(std::abs(x), std::abs(y)) > 2) {
+						places.push_back(kApart * glm::vec2{static_cast<float>(x), static_cast<float>(y)});
+					}
+				}
+			}
+			ASSERT_GE(places.size(), count);
+			std::ranges::stable_sort(places, {}, [](glm::vec2 place) { return glm::length(place); });
+			places.resize(count);
+			for (const glm::vec2 place : places) {
+				ASSERT_TRUE(nav->connected(kLanding, kLanding + place)) << "test setup: walls read open to the ground's labels";
+				addKnownEntity(colonist, place, bush, assets::CapabilityType::Harvestable);
+			}
+		}
+
+		/// The built wall `wall`, its middle at `at`, ordered down; it leaves the construction world once it is.
+		EntityID orderWallDown(construction::SegmentId wall, glm::vec2 at) {
+			const EntityID site = world->createEntity();
+			ecs::setPosition(*world, site, kLanding + at);
+			world->addComponent<Structure>(site, Structure{StructureKind::Wall, static_cast<uint64_t>(wall)});
+			StructureBlueprint blueprint;
+			blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
+			blueprint.workTotal	  = 20.0F;
+			blueprint.workDone	  = 20.0F;
+			blueprint.demolishing = true;
+			world->addComponent<StructureBlueprint>(site, std::move(blueprint));
+			world->getSystem<ActionSystem>().setStructureDeconstructedCallback([this, wall](EntityID entity) {
+				EXPECT_TRUE(construction.removeSegment(wall));
+				world->destroyEntity(entity);
+			});
+			return site;
 		}
 
 		void rememberWalls(EntityID colonist, const std::vector<construction::SegmentId>& walls) {
@@ -9652,7 +9706,7 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody builds this near a pole";
 		}
-		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 		constexpr std::int64_t					   kHalf = 1500;
@@ -9661,20 +9715,8 @@ namespace ecs::test {
 			{{centre.x - kHalf, centre.y - kHalf}, {centre.x + kHalf, centre.y - kHalf}, {centre.x + kHalf, centre.y + kHalf}, {centre.x - kHalf, centre.y + kHalf}}
 		};
 		const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
-		const EntityID							   wall = world->createEntity();
-		ecs::setPosition(*world, wall, kLanding + kStart + glm::vec2{0.0F, -1.5F});
-		world->addComponent<Structure>(wall, Structure{StructureKind::Wall, static_cast<uint64_t>(walls.front())});
-		StructureBlueprint blueprint;
-		blueprint.phase = StructureBlueprint::BuildPhase::Complete;
-		blueprint.workTotal = 20.0F;
-		blueprint.workDone = 20.0F;
-		blueprint.demolishing = true;
-		world->addComponent<StructureBlueprint>(wall, std::move(blueprint));
-		bool removed = false;
-		actions.setStructureDeconstructedCallback([&](EntityID entity) {
-			removed = construction.removeSegment(walls.front());
-			world->destroyEntity(entity);
-		});
+		orderWallDown(walls.front(), kStart + glm::vec2{0.0F, -1.5F});
+		const auto removed = [&] { return construction.getSegment(walls.front()) == nullptr; };
 
 		const auto colonist = addBuilder(kStart);
 		makeHuman(colonist);
@@ -9683,13 +9725,13 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 
 		int failedRoutes = 0;
-		for (int tick = 0; tick < 1200 && !removed; ++tick) {
+		for (int tick = 0; tick < 1200 && !removed(); ++tick) {
 			const NavState before = getTask(colonist)->navState;
 			world->update(kTick);
 			failedRoutes += getTask(colonist)->navState == NavState::CantFindWayTo && before != NavState::CantFindWayTo ? 1 : 0;
 		}
 		EXPECT_GT(failedRoutes, 0) << "test setup: the walls are to stop him";
-		ASSERT_TRUE(removed) << "he never took the wall down: " << getTask(colonist)->reason;
+		ASSERT_TRUE(removed()) << "he never took the wall down: " << getTask(colonist)->reason;
 		const auto fromStart = [&] { return glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kStart); };
 		const auto searchesOutside = [&] { return fromStart() > 3.0F && getTask(colonist)->chain.searches(); };
 		for (int tick = 0; tick < 600 && !searchesOutside(); ++tick) {
@@ -9697,6 +9739,69 @@ namespace ecs::test {
 		}
 		EXPECT_TRUE(searchesOutside()) << fromStart() << " m from his pen's middle: " << getTask(colonist)->reason;
 	}
+
+	// Urgently hungry in a room by walls he knows, every ripe bush he knows of outside it: after a few tries he gives them up.
+	struct HungryShutInCase {
+		const char* name;
+		std::size_t bushes;
+		bool		wallOrderedDown;
+	};
+	class HungryShutInTest : public AIDecisionWallTest, public ::testing::WithParamInterface<HungryShutInCase> {};
+
+	// He starts on the wall he was told to take down, or with no such order leaves every wall alone and strolls about inside,
+	// trying again only now and then, however many bushes he knows (WOR-1942).
+	TEST_P(HungryShutInTest, GivesUpOnTheFoodOutside) {
+		const HungryShutInCase& given = GetParam();
+		if (given.wallOrderedDown && construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
+		constexpr float	 kFrame = 1.0F / 60.0F;
+		constexpr int	 kFrames = 60 * 60;
+		// Three rounds over a few bushes, four tries at a search, and one more each 15 s are about ten.
+		constexpr int	 kMostRefused = 30;
+		const uint32_t bush = registerBerryBush(assets::AssetRegistry::Get());
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
+		wireShippedChains();
+		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
+		const std::vector<construction::SegmentId> walls = buildRoom();
+		const EntityID wall = given.wallOrderedDown ? orderWallDown(walls.front(), {0.0F, -2.5F}) : kInvalidEntity;
+		const EntityID colonist = addBuilder({0.0F, 0.0F});
+		makeHuman(colonist);
+		rememberWalls(colonist, walls);
+		setNeedValue(colonist, "hunger", 20.0F);
+		nav->finishPendingBuilds();
+		ASSERT_NO_FATAL_FAILURE(knowBushesOutside(colonist, bush, given.bushes));
+
+		const auto startedOnTheWall = [&] {
+			return wall != kInvalidEntity && (!world->isAlive(wall) || world->getComponent<StructureBlueprint>(wall)->workDone < 20.0F);
+		};
+		const Strolls shut = strollsOver(colonist, kFrames, kFrame, startedOnTheWall);
+		SCOPED_TRACE(::testing::Message() << shut.refused << " routes refused, stood " << static_cast<float>(shut.standing) * kFrame << " s, "
+										  << shut.walked.size() << " strolls, now: " << getTask(colonist)->reason);
+		EXPECT_GT(shut.refused, 0) << "test setup: the walls are to stop him";
+		EXPECT_LT(shut.refused, kMostRefused) << "he asks without end";
+		if (given.wallOrderedDown) {
+			EXPECT_TRUE(startedOnTheWall()) << "he never started on the wall";
+			return;
+		}
+		EXPECT_GE(shut.walked.size(), 5U) << "he stands instead of strolling";
+		for (const construction::SegmentId known : walls) {
+			ASSERT_NE(construction.getSegment(known), nullptr) << "he took down a wall nobody told him to";
+			EXPECT_EQ(construction.getSegment(known)->state, construction::FoundationState::Built);
+		}
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		Bushes,
+		HungryShutInTest,
+		::testing::Values(
+			HungryShutInCase{"MoreThanTheMemoKeeps_WallOrderedDown", 300, true},
+			HungryShutInCase{"MoreThanTheMemoKeeps_NoOrder", 300, false},
+			HungryShutInCase{"AFew_WallOrderedDown", 30, true},
+			HungryShutInCase{"AFew_NoOrder", 30, false}
+		),
+		[](const auto& run) { return std::string(run.param.name); }
+	);
 
 	// A built door's centre is in its doorway, ground he walks: ordered demolished, he is routed there, its
 	// own stand point, with no stand point beside the wall.
@@ -14198,6 +14303,69 @@ namespace ecs::test {
 			return std::max(std::abs(to.x), std::abs(to.y)) > kHalf;
 		})) << "with a door he wanders out";
 	}
+
+	// The same with an empty pack and ripe bushes he knows of outside: to gather food comes before a stroll, and he does not
+	// stand trying one bush after another, whether he knows more of them than the memo keeps verdicts on, or the ground's
+	// connectivity keeps moving and lapses the verdicts on a few (WOR-1940).
+	struct IdleShutInCase {
+		const char* name;
+		std::size_t bushes;
+		bool		epochMoves;
+	};
+	class IdleShutInTest : public AIDecisionWallTest, public ::testing::WithParamInterface<IdleShutInCase> {};
+
+	TEST_P(IdleShutInTest, StrollsInsideWithRipeBushesOutside) {
+		constexpr float	 kDiscInside = 2.5F - 0.1F - 0.3F; // half the wall and his radius
+		constexpr float	 kFrame = 1.0F / 60.0F;
+		constexpr int	 kFrames = 3600;
+		constexpr int	 kStandingAStroll = 6; // updates; about 3 with no bushes known, at either speed
+		const uint32_t	 bush = registerBerryBush(assets::AssetRegistry::Get());
+		const std::vector<construction::SegmentId> walls = buildRoom();
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+		ASSERT_NO_FATAL_FAILURE(knowBushesOutside(colonist, bush, GetParam().bushes));
+
+		// A wall he does not know, far from the room, goes up and comes down by turns, one or the other each second.
+		std::vector<construction::SegmentId> farOff;
+		int									 frame = 0;
+		int									 epochMoves = 0;
+		const auto							 moveTheEpoch = [&] {
+			if (GetParam().epochMoves && ++frame % 60 == 0) {
+				const std::uint64_t before = nav->connectivityEpoch();
+				if (farOff.empty()) {
+					farOff = buildWalls(std::array<geometry::Vec2i64, 2>{{{22000, 0}, {24000, 0}}}, false);
+				} else {
+					EXPECT_TRUE(construction.removeSegment(farOff.front()));
+					farOff.clear();
+				}
+				nav->finishPendingBuilds();
+				epochMoves += nav->connectivityEpoch() != before ? 1 : 0;
+			}
+			return false;
+		};
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+			world->getSystem<TimeSystem>().setSpeed(speed);
+			const Strolls shut = strollsOver(colonist, kFrames, kFrame, moveTheEpoch);
+			SCOPED_TRACE(::testing::Message() << "at " << world->getSystem<TimeSystem>().speedScale() << "x: " << shut.refused
+											  << " routes refused, stood " << static_cast<float>(shut.standing) * kFrame << " s of "
+											  << static_cast<float>(kFrames) * kFrame << ", " << shut.walked.size() << " strolls");
+			EXPECT_GE(shut.walked.size(), 5U);
+			EXPECT_LE(shut.standing, kStandingAStroll * static_cast<int>(shut.walked.size())) << "he stands about";
+			for (const glm::vec2 to : shut.walked) {
+				EXPECT_LE(std::max(std::abs(to.x), std::abs(to.y)), kDiscInside);
+			}
+		}
+		EXPECT_TRUE(!GetParam().epochMoves || epochMoves >= 100) << "test setup: the epoch moved " << epochMoves << " times";
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		Bushes,
+		IdleShutInTest,
+		::testing::Values(IdleShutInCase{"MoreThanTheMemoKeeps", 300, false}, IdleShutInCase{"AFewAsTheEpochMoves", 30, true}),
+		[](const auto& run) { return std::string(run.param.name); }
+	);
 
 	// Shut in a room with a wall in the middle he has not seen, across the line back to where he was found shut in: his first
 	// stroll is the one he would take without it. Once he has met it he goes round it, and neither stands about nor asks again
