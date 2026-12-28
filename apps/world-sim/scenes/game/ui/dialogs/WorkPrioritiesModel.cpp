@@ -90,13 +90,9 @@ namespace world_sim {
 			return Tone::Quiet;
 		}
 
-		// As his card says; the player's own, while he has given him nothing to do. Empty for one who does nothing.
+		// As his card says, or that he is the player's own. Empty for one who does nothing.
 		std::string doingOf(ecs::World& world, ecs::EntityID colonist) {
-			std::string doing = adapters::getColonistActivity(world, colonist).label;
-			if (!doing.empty()) {
-				return doing;
-			}
-			return ecs::shownAsControlled(world, colonist) ? "Drafted" : "";
+			return ecs::shownAsControlled(world, colonist) ? "Drafted" : adapters::getColonistActivity(world, colonist).label;
 		}
 
 		// Of one colonist; who could do it is on something else, or, with nothing said, at nothing.
@@ -488,9 +484,10 @@ namespace world_sim {
 			return {};
 		}
 		std::string says = doingOf(world, column);
-		if (his->idle && his->noWork == ecs::NoWorkReason::NothingOpen) {
+		const bool	idle = his->idle && !ecs::shownAsControlled(world, column); // taken over since the reading, he is not
+		if (idle && his->noWork == ecs::NoWorkReason::NothingOpen) {
 			says = "Idle: no work open";
-		} else if (his->idle && his->noWork == ecs::NoWorkReason::NothingAllowedWithinReach) {
+		} else if (idle && his->noWork == ecs::NoWorkReason::NothingAllowedWithinReach) {
 			const std::vector<std::string> lacked = world.getSystem<ecs::WorkHistorySystem>().onlyToolsMissingFor(column);
 			says = lacked.empty() ? "Idle: nothing allowed within reach" : "Idle: has no " + joined(lacked);
 		} else if (says.empty()) {

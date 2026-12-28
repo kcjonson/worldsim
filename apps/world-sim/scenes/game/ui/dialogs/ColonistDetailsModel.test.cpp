@@ -20,6 +20,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
@@ -155,6 +156,22 @@ namespace world_sim::test {
 			}
 			EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, label) << need;
 		}
+	}
+
+	// Taken over in a pause he has his task until the game runs, and reads as he will then: at no task of his own.
+	TEST_F(ColonistDetailsBelongingsTest, OneTakenOverInAPauseIsShownWithoutTheTaskHeStillHas) {
+		ecs::Task task;
+		ASSERT_TRUE(ecs::testing::holdChain(task, ecs::testing::shippedEntries(), "common/wander"));
+		task.chain.entryKind = ecs::ChainEntryKind::Need;
+		task.chain.needs = ecs::testing::shippedNeeds().bitOf("hunger");
+		world.addComponent<ecs::Task>(colonist, std::move(task));
+		refresh();
+		ASSERT_EQ(model.bio().currentTask, "Eating");
+		world.addComponent<ecs::HeldControl>(colonist, ecs::HeldControl{.controlled = true});
+		refresh();
+		EXPECT_EQ(model.bio().currentTask, "Idle");
+		EXPECT_EQ(adaptColonistStatus(world, colonist).colonist->currentTask, "Controlled");
+		EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, "");
 	}
 
 	// A mod may give a creature its own need, which no behavior labels: the task reads as it would serving none.

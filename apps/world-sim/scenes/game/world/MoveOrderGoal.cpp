@@ -80,7 +80,11 @@ namespace world_sim {
 		if (world.getComponent<ecs::Location>(colonist) == nullptr) {
 			return std::nullopt;
 		}
-		return placeSentTo(world, colonist, moveOrderGoal(world, colonist, clickedAt));
+		const world::WorldPoint place = placeSentTo(world, colonist, moveOrderGoal(world, colonist, clickedAt));
+		// His own spot can be no ground to stand on (inside a placed item): the order then takes him off it.
+		const auto& navigation = world.getSystem<ecs::NavigationSystem>();
+		const auto* body = world.getComponent<ecs::AgentRadius>(colonist);
+		return navigation.isValidPosition(place) ? place : navigation.nearestPathablePoint(place, (body != nullptr ? *body : ecs::AgentRadius{}).radiusMeters);
 	}
 
 	void MoveOrder::follow(ecs::World& world) {

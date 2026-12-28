@@ -12,6 +12,7 @@
 #include <cassert>
 #include <format>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
@@ -192,7 +193,7 @@ namespace world_sim {
 		bioData.tendencies = tendencyLinesOf(decision.affinitiesOf(colonistId));
 
 		// Get current task
-		const auto*		   task = world.getComponent<ecs::Task>(colonistId);
+		const auto*		   task = ecs::shownAsControlled(world, colonistId) ? nullptr : world.getComponent<ecs::Task>(colonistId);
 		const std::string* order = task != nullptr ? decision.orderLabelOf(*task) : nullptr;
 		if (task != nullptr && task->isActive()) {
 			// For moving tasks, prefer the nav-state vocabulary so the player understands

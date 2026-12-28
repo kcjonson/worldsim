@@ -3,6 +3,7 @@
 #include "headless/ForestGame.test.h"
 #include "headless/MadeUpWork.h"
 #include "scenes/game/ui/adapters/ColonistAdapter.h"
+#include "scenes/game/ui/adapters/SelectionAdapter.h"
 
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
@@ -27,25 +28,40 @@ namespace {
 	using namespace world_sim;
 	using OrderRefusal = ecs::AIDecisionSystem::OrderRefusal;
 
-	// Three colonists with plants to cut, stepped until `busy` is at work with goods claimed for it.
+	// Three colonists with plants to cut, stepped until `busy` is at work with goods claimed for it. One landing serves every
+	// test: each starts with the game running, nobody controlled, and nobody in an episode.
 	class HeldOrdersTest : public ::testing::Test {
 	  protected:
-		static void SetUpTestSuite() { data = std::make_unique<GameData>(); }
-		static void TearDownTestSuite() { data.reset(); }
-
-		void SetUp() override {
+		static void SetUpTestSuite() {
+			data = std::make_unique<GameData>();
 			ASSERT_EQ(data->errors(), std::vector<std::string>{});
-			game.emplace(world_sim::testing::forestGame(*data));
+			game = std::make_unique<HeadlessGame>(world_sim::testing::forestGame(*data));
 			for (int step = 0; step < 10; ++step) {
 				game->step();
 			}
 			ASSERT_EQ(giveWork(*game, {.colonists = 3}), "");
+		}
+		static void TearDownTestSuite() {
+			game.reset();
+			data.reset();
+		}
+
+		void SetUp() override {
+			ASSERT_NE(game, nullptr);
 			std::vector<ecs::EntityID> colonists;
 			world().visitEach<ecs::Colonist>([&](ecs::EntityID entity, const ecs::Colonist&) {
 				colonists.push_back(entity);
 				return true;
 			});
 			ASSERT_EQ(colonists.size(), 3U);
+			setSpeed(ecs::GameSpeed::Normal);
+			for (const ecs::EntityID colonist : colonists) {
+				world().removeComponent<ecs::HeldControl>(colonist);
+				world().removeComponent<ecs::LowMoodEpisode>(colonist);
+				if (isControlled(colonist)) {
+					world().getSystem<ecs::AIDecisionSystem>().releaseControl(colonist);
+				}
+			}
 			for (int step = 0; step < 3000 && busy == ecs::kInvalidEntity; ++step) {
 				game->step();
 				const auto working = std::ranges::find_if(colonists, [this](ecs::EntityID colonist) {
@@ -61,13 +77,24 @@ namespace {
 		const ecs::Task& taskOf(ecs::EntityID colonist) { return *world().getComponent<ecs::Task>(colonist); }
 		void			 setSpeed(ecs::GameSpeed speed) { world().getSystem<ecs::TimeSystem>().setSpeed(speed); }
 		bool			 isControlled(ecs::EntityID colonist) { return world().hasComponent<ecs::PlayerControlled>(colonist); }
-		// On his card and on the roster.
-		bool isShownControlled(ecs::EntityID colonist) {
+		adapters::ColonistData cardOf(ecs::EntityID colonist) {
 			const std::vector<adapters::ColonistData> roster = adapters::getColonists(world());
 			const auto								  card = std::ranges::find(roster, colonist, &adapters::ColonistData::id);
 			EXPECT_NE(card, roster.end());
-			EXPECT_EQ(card->playerControlled, ecs::shownAsControlled(world(), colonist));
-			return card->playerControlled;
+			return card != roster.end() ? *card : adapters::ColonistData{};
+		}
+		// On his card and on his panel, where one controlled is at no task of his own.
+		bool isShownControlled(ecs::EntityID colonist) {
+			const adapters::ColonistData card = cardOf(colonist);
+			const ColonistPanelData		 panel = *adaptColonistStatus(world(), colonist).colonist;
+			EXPECT_EQ(card.playerControlled, panel.controlled);
+			EXPECT_EQ(panel.currentTask == "Controlled", panel.controlled);
+			if (card.playerControlled) {
+				EXPECT_EQ(card.activity, "");
+				EXPECT_LT(card.activityProgress, 0.0F);
+				EXPECT_LT(panel.taskProgress, 0.0F);
+			}
+			return card.playerControlled;
 		}
 		world::WorldPoint beside(ecs::EntityID colonist, glm::vec2 meters) {
 			const world::WorldPoint at = world().getComponent<ecs::Location>(colonist)->point;
@@ -85,7 +112,7 @@ namespace {
 		}
 
 		static inline std::unique_ptr<GameData> data;
-		std::optional<HeadlessGame>				game;
+		static inline std::unique_ptr<HeadlessGame> game;
 		MoveOrder								walks;
 		HeldOrders								held{walks};
 		ecs::EntityID							busy = ecs::kInvalidEntity;
@@ -107,6 +134,8 @@ TEST_F(HeldOrdersTest, WhileTheGameRunsAnOrderIsCarriedOutAtOnce) {
 TEST_F(HeldOrdersTest, TakingControlAndLettingGoInOnePauseCostsHimNothing) {
 	setSpeed(ecs::GameSpeed::Paused);
 	const ecs::SimulationChecksum sum = game->checksum();
+	const adapters::ColonistData  card = cardOf(busy);
+	ASSERT_NE(card.activity, "");
 	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
 	EXPECT_TRUE(isShownControlled(busy));
 	EXPECT_TRUE(held.walk(world(), busy, beside(busy, {4.0F, 0.0F})).has_value());
@@ -118,6 +147,70 @@ TEST_F(HeldOrdersTest, TakingControlAndLettingGoInOnePauseCostsHimNothing) {
 	EXPECT_TRUE(held.give(world()).empty());
 	expectAsAt(sum);
 	EXPECT_TRUE(world().getComponent<ecs::Action>(busy)->isActive());
+	EXPECT_EQ(cardOf(busy).activity, card.activity);
+}
+
+// Each switch takes the new one and then lets the old one go, as the panel's button does.
+TEST_F(HeldOrdersTest, SwitchingToAnotherAndBackInOnePauseChangesNothing) {
+	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
+	const auto place = held.walk(world(), busy, beside(busy, {8.0F, 0.0F}));
+	game->step();
+	setSpeed(ecs::GameSpeed::Paused);
+	const ecs::SimulationChecksum sum = game->checksum();
+	ASSERT_EQ(held.control(world(), other), OrderRefusal::None);
+	held.release(world(), busy);
+	EXPECT_TRUE(isShownControlled(other));
+	EXPECT_FALSE(isShownControlled(busy));
+	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
+	held.release(world(), other);
+	EXPECT_TRUE(isShownControlled(busy));
+	EXPECT_FALSE(isShownControlled(other));
+	EXPECT_TRUE(held.give(world()).empty());
+	expectAsAt(sum);
+	expectWalksTo(busy, place);
+}
+
+TEST_F(HeldOrdersTest, SwitchingToAnotherInAPauseLeavesHimAloneControlled) {
+	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
+	setSpeed(ecs::GameSpeed::Paused);
+	ASSERT_EQ(held.control(world(), other), OrderRefusal::None);
+	held.release(world(), busy);
+	const auto place = held.walk(world(), other, beside(other, {4.0F, 0.0F}));
+	EXPECT_TRUE(held.give(world()).empty());
+	EXPECT_FALSE(isControlled(busy));
+	EXPECT_TRUE(isControlled(other));
+	expectWalksTo(other, place);
+}
+
+TEST_F(HeldOrdersTest, EachOfTwoPausesHoldsItsOwn) {
+	setSpeed(ecs::GameSpeed::Paused);
+	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
+	setSpeed(ecs::GameSpeed::Normal);
+	EXPECT_TRUE(held.give(world()).empty());
+	EXPECT_TRUE(isControlled(busy));
+	game->step();
+
+	setSpeed(ecs::GameSpeed::Paused);
+	held.release(world(), busy);
+	EXPECT_TRUE(isControlled(busy));
+	EXPECT_FALSE(isShownControlled(busy));
+	setSpeed(ecs::GameSpeed::Normal);
+	EXPECT_TRUE(held.give(world()).empty());
+	EXPECT_FALSE(isControlled(busy));
+	EXPECT_FALSE(world().hasComponent<ecs::HeldControl>(busy));
+}
+
+// Paused again before an update came: it is all one pause.
+TEST_F(HeldOrdersTest, WhatIsHeldOutlastsAPauseEndedAndBegunAgainWithNoUpdate) {
+	setSpeed(ecs::GameSpeed::Paused);
+	const ecs::SimulationChecksum sum = game->checksum();
+	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
+	setSpeed(ecs::GameSpeed::Normal);
+	setSpeed(ecs::GameSpeed::Paused);
+	EXPECT_TRUE(isShownControlled(busy));
+	held.release(world(), busy);
+	EXPECT_TRUE(held.give(world()).empty());
+	expectAsAt(sum);
 }
 
 TEST_F(HeldOrdersTest, TheLastWalkOfAPauseWins) {
@@ -163,13 +256,16 @@ TEST_F(HeldOrdersTest, LetGoAndTakenBackHeKeepsTheWalkHeWasOn) {
 
 TEST_F(HeldOrdersTest, AnOrderForOneWhoIsGoneIsDropped) {
 	setSpeed(ecs::GameSpeed::Paused);
-	ASSERT_EQ(held.control(world(), busy), OrderRefusal::None);
-	ASSERT_TRUE(held.walk(world(), busy, beside(busy, {4.0F, 0.0F})).has_value());
+	const std::vector<ecs::EntityID> came = game->running().spawnColonists(std::vector<Arrival>{{.point = beside(busy, {2.0F, 0.0F}), .name = "Cy"}});
+	ASSERT_EQ(came.size(), 1U);
+	const ecs::EntityID gone = came.front();
+	ASSERT_EQ(held.control(world(), gone), OrderRefusal::None);
+	ASSERT_TRUE(held.walk(world(), gone, beside(gone, {4.0F, 0.0F})).has_value());
 	ASSERT_EQ(held.control(world(), other), OrderRefusal::None);
-	world().destroyEntity(busy);
+	world().destroyEntity(gone);
 	EXPECT_TRUE(held.give(world()).empty());
 	EXPECT_TRUE(isControlled(other));
-	EXPECT_FALSE(held.holdsWalk(busy));
+	EXPECT_FALSE(held.holdsWalk(gone));
 }
 
 // The pause has ended and the update that ends it has not come: the walk would be lost if it were given before the control.

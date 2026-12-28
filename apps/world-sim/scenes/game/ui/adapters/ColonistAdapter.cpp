@@ -110,8 +110,9 @@ namespace world_sim::adapters {
 	}
 
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
-		// The card reads "Idle" for an empty label (ColonistListItem).
-		if (ecs::standsIdle(world, colonist)) {
+		// The card reads "Idle" for an empty label (ColonistListItem). One taken over in a pause has his task until the game
+		// runs, and is shown without it already.
+		if (ecs::shownAsControlled(world, colonist) || ecs::standsIdle(world, colonist)) {
 			return {"", -1.0F};
 		}
 		const auto* task = world.getComponent<ecs::Task>(colonist);

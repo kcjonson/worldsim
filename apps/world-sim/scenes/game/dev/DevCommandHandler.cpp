@@ -1771,13 +1771,14 @@ namespace world_sim {
 		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
 		// blueprint takes the same order with down=1.
 		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
+		// Before the order, which would cancel a blueprint with no work in it.
+		blueprint->workDone = done * blueprint->workTotal;
 		if (built || devFlag(param(cmd, "down"))) {
 			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
 				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
 			}
 			blueprint->teardownBegun = blueprint->teardownBegun || built;
 		}
-		blueprint->workDone = done * blueprint->workTotal;
 		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(done));
 		return {};
 	}

@@ -1,5 +1,6 @@
 // A whole game, recorded as it is played and played again from the recording.
 
+#include "ForestGame.test.h"
 #include "HeadlessGame.h"
 #include "MadeUpWork.h"
 
@@ -24,13 +25,7 @@
 #include <fields/FieldEntity.h>
 #include <polygon/Polygon.h>
 #include <world/coordinates/Frame.h>
-#include <world/coordinates/WorldGrid.h>
-#include <world/coordinates/WorldPointTestSupport.h>
-#include <world/globe/GroundTestWorld.h>
-#include <worldgen/data/Biome.h>
-#include <worldgen/data/WorldData.h>
-#include <worldgen/globe/PlaceLatLon.h>
-#include <worldgen/orbit/PlanetClock.h>
+#include <worldgen/data/GeneratedWorld.h>
 
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
@@ -50,29 +45,16 @@ namespace {
 
 	using namespace world_sim;
 
-	std::shared_ptr<const worldgen::GeneratedWorld> forest() {
-		using worldgen::WorldField;
-		auto made = world::globe::test_support::makeUniform(world::WorldGrid::active().planet(), worldgen::Biome::TemperateDeciduousForest);
-		made->validFields |= static_cast<std::uint32_t>(WorldField::FlowAccum) | static_cast<std::uint32_t>(WorldField::Downhill) |
-							 static_cast<std::uint32_t>(WorldField::Precipitation);
-		return made;
-	}
-
-	RecordedStart startOn(const worldgen::GeneratedWorld& planet) {
-		const world::WorldPoint drop = world::test::origin();
-		const worldgen::LatLon	origin = worldgen::globe::latLonOf(drop.place());
-		return {
-			.sessionSeed = 7,
-			.worldSeed = planet.params.seed,
-			.drop = drop,
-			.clockStart = worldgen::startClock(planet.orbit, worldgen::landingOrbitFraction(planet.orbit, origin), origin),
-			.party = {{.name = "Ann = 1%", .skills = {{"Construction", 7.1F}}}, {.name = "Bo", .skills = {}}},
-		};
+	// Two land, one with a name and a skill that are hard to write down.
+	RecordedStart startOfTwo(const worldgen::GeneratedWorld& planet) {
+		RecordedStart start = world_sim::testing::startOn(planet);
+		start.party = {{.name = "Ann = 1%", .skills = {{"Construction", 7.1F}}}, {.name = "Bo", .skills = {}}};
+		return start;
 	}
 
 	TEST(RecordedGameTest, ReadsBackAsItWasWritten) {
-		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
-		const RecordedStart									  start = startOn(*planet);
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
+		const RecordedStart									  start = startOfTwo(*planet);
 		const RecordedOrder order{.seconds = 0.1 + 0.2, .line = {.verb = "craft", .values = {{"thing", "A = 50% b"}, {"only", ""}}}};
 
 		std::istringstream	text(textOf(start) + textOf(order));
@@ -102,8 +84,8 @@ namespace {
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
 		const GameData data;
 		ASSERT_EQ(data.errors(), std::vector<std::string>{});
-		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
-		const RecordedStart									  start = startOn(*planet);
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
+		const RecordedStart									  start = startOfTwo(*planet);
 		const auto											  args = [&](RecordedGame recorded) {
 			   return HeadlessGame::Args{.data = data, .planet = planet, .game = std::move(recorded), .workers = Workers::WaitedFor};
 		};
