@@ -29,6 +29,8 @@ namespace geometry {
 		// The outline may stray from the brush's true sweep by this much, or a 200th of the brush's width if that is more.
 		constexpr std::int64_t kLeastToleranceMm = 5;
 		constexpr std::int64_t kWidthsPerTolerance = 200;
+		// A pixel counts for no more ground than this share of the brush's width, or far out a narrow brush would paint gaps in.
+		constexpr std::int64_t kWidthsPerPixel = 20;
 
 		// Whether a ring's area over half its length, which for a strip is its width, is under `widthMm`.
 		bool narrowerThan(const Ring& ring, std::int64_t widthMm) {
@@ -229,7 +231,7 @@ namespace geometry {
 		assert(args.widthMm > 0 && args.touchMm >= 0 && args.maxPoints >= kCircleSides / 2);
 		const std::int64_t toleranceMm = std::max(kLeastToleranceMm, args.widthMm / kWidthsPerTolerance);
 		outlineToleranceMm = toleranceMm / 2;
-		pathToleranceMm = std::max(toleranceMm - outlineToleranceMm, args.pixelMm);
+		pathToleranceMm = std::max(toleranceMm - outlineToleranceMm, std::min(args.pixelMm, args.widthMm / kWidthsPerPixel));
 		// Two passes side by side can each stray by the path's tolerance, so a gap under twice that may be one the player
 		// never left. It is also what keeps the outline from crossing itself: with every gap wider than this, simplifying, which
 		// moves each side by no more than the path's tolerance, leaves more than touchMm.

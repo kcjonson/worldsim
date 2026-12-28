@@ -24,7 +24,7 @@ namespace geometry {
 	struct PaintedAreaArgs {
 		BrushShape	 shape = BrushShape::Circle;
 		std::int64_t widthMm = 0;
-		// How much ground one screen pixel covers. The path is followed no closer than this.
+		// How much ground one screen pixel covers. The path is followed no closer than this, up to a 20th of the width.
 		std::int64_t pixelMm = 0;
 		// A corner this near an edge it is no end of counts as touching it.
 		std::int64_t touchMm = 0;

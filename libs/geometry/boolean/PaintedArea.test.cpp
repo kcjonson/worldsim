@@ -129,6 +129,14 @@ namespace geometry {
 		EXPECT_TRUE(storeAccepts(ring.ring));
 	}
 
+	TEST(PaintedArea, FarOutANarrowBrushStillLeavesAGapOpen) {
+		// Bare ground 300 mm wide between two passes, with a pixel half a metre wide.
+		PaintedAreaArgs args = brushOf(BrushShape::Square, 1000);
+		args.pixelMm = 500;
+		const PaintedOutline round = paintedAlong(args, {{0, 0}, {10000, 0}, {10000, 1300}, {0, 1300}, {0, 0}}).outline();
+		EXPECT_EQ(round.holes.size(), 1U);
+	}
+
 	TEST(PaintedArea, PassesSideBySideMakeOneShape) {
 		// Out, across, and back beside the first pass, the way back leaning a little, so that the two edges cross, run together, or
 		// leave a slit open at the far end.
