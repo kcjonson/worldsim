@@ -63,13 +63,7 @@ namespace ecs {
 	} // namespace
 
 	MarkedFor markedFor(const GoalTask& goal) {
-		if (!goal.marked.has_value() || !goal.marked->region.has_value()) {
-			return MarkedFor::Player;
-		}
-		if (!goal.parentGoalId.has_value()) {
-			return MarkedFor::Doorway;
-		}
-		return goal.marked->ofRemoval ? MarkedFor::FloorRemoval : MarkedFor::BuildSite;
+		return goal.marked.has_value() ? goal.marked->purpose : MarkedFor::Player;
 	}
 
 	int16_t markBonusOf(const GoalTask& goal) {
@@ -83,6 +77,7 @@ namespace ecs {
 				return assets::PriorityConfig::Get().getDoorwayBonus();
 			case MarkedFor::BuildSite:
 			case MarkedFor::FloorRemoval:
+			case MarkedFor::Field:
 				break;
 		}
 		return 0;
@@ -165,6 +160,10 @@ namespace ecs {
 			return position;
 		}
 		const geometry::Vec2i64 point = frame.millimeters(position);
+		const auto				reach = static_cast<std::int64_t>(std::ceil(margin * static_cast<float>(geometry::kMillimetersPerMeter)));
+		if (point.x < lowest.x - reach || point.x > highest.x + reach || point.y < lowest.y - reach || point.y > highest.y + reach) {
+			return position;
+		}
 		struct Edge {
 			double		distanceMm;
 			double		along;
@@ -382,10 +381,22 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::noteRoot(GoalTask& goal) const {
-		if (goal.marked.has_value()) {
-			const GoalTask* parent = goal.parentGoalId.has_value() ? getGoal(*goal.parentGoalId) : nullptr;
-			goal.marked->ofRemoval = parent != nullptr && parent->type == GoalType::Deconstruct;
+		if (!goal.marked.has_value()) {
+			return;
 		}
+		if (!goal.marked->region.has_value()) {
+			goal.marked->purpose = MarkedFor::Player;
+			return;
+		}
+		if (!goal.parentGoalId.has_value()) {
+			goal.marked->purpose = MarkedFor::Doorway;
+			return;
+		}
+		const GoalTask* parent = getGoal(*goal.parentGoalId);
+		const GoalType	root = parent != nullptr ? parent->type : GoalType::Build;
+		goal.marked->purpose = root == GoalType::Deconstruct ? MarkedFor::FloorRemoval
+							   : root == GoalType::Field	 ? MarkedFor::Field
+															 : MarkedFor::BuildSite;
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {

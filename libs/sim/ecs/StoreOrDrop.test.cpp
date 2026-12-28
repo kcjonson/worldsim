@@ -12,6 +12,7 @@
 #include "components/Colonist.h"
 #include "components/Inventory.h"
 #include "components/Owner.h"
+#include "components/Packaged.h"
 #include "components/StorageConfiguration.h"
 #include "components/Task.h"
 #include "components/Transform.h"
@@ -90,6 +91,29 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 77U);
 	config.refuseItem("Wood", assets::ItemCategory::RawMaterial);
 	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::RawMaterial), 0U) << "ruled out by name";
+}
+
+// Without each of these, goods on a field would wait for a container that never takes them.
+TEST_F(StoreOrDropTest, OnlyASharedContainerSetDownWithRoomTakesGoods) {
+	const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+	const EntityID container = createStorageContainer({3.0F, 0.0F});
+	EXPECT_EQ(storageTaking(world, wood), std::vector{fromLanding(3.0F, 0.0F)});
+
+	setOwner(world, container, world.createEntity());
+	EXPECT_TRUE(storageTaking(world, wood).empty()) << "somebody's own";
+	setOwner(world, container, kInvalidEntity);
+	world.addComponent<Packaged>(container, Packaged{});
+	EXPECT_TRUE(storageTaking(world, wood).empty()) << "a crate still";
+	world.removeComponent<Packaged>(container);
+	world.addComponent<WorkQueue>(container, WorkQueue{});
+	EXPECT_TRUE(storageTaking(world, wood).empty()) << "a crafting station's";
+	world.removeComponent<WorkQueue>(container);
+	world.getComponent<StorageConfiguration>(container)->setRule(
+		StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .maxAmount = 10}
+	);
+	EXPECT_EQ(storageTaking(world, wood).size(), 1U);
+	addItem(*world.getComponent<Inventory>(container), "Wood", 10);
+	EXPECT_TRUE(storageTaking(world, wood).empty()) << "full";
 }
 
 // A crafting station in reach only takes its recipe's bill, so store-first passes it for the storage container.

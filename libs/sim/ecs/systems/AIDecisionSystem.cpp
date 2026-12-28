@@ -265,6 +265,14 @@ namespace ecs {
 		return distance + skill + markBonus + priority;
 	}
 
+	float AIDecisionSystem::leastMetersOn(const WorkChains& resolved, const GoalTask& goal) {
+		if (!resolved.carriesOff || !resolved.ranksByTrip) {
+			return 0.0F;
+		}
+		// The thing may stand that much nearer its spot than its key cell's centre does.
+		return std::max(0.0F, metersApart(placeKeyCentre(std::get<PlaceKey>(goal.marked->key)), goal.destinationPosition) - kPlaceKeyCentreReachMeters);
+	}
+
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
 		// The bonus is the level times this, up to the most (priority-config.md).
 		constexpr float	  kSkillBonusMultiplier = 10.0F;

@@ -18,6 +18,7 @@
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -218,10 +219,13 @@ namespace {
 			ecs::EntityID					 sharedBed = ecs::kInvalidEntity;
 			fields::FieldStore&				 drawnFields = game.running().fields();
 			// A frame of its own, and corners off every metre: each must come back to the very millimetre.
-			const auto draw = [&](glm::vec2 from) {
+			const auto draw = [&](glm::vec2 from, bool overAPlant) {
 				for (int index = 0; index < 60; ++index) {
 					const world::Frame	 frame = world::Frame::at(game.home() + from + glm::vec2(0.0F, static_cast<float>(index)));
 					const geometry::Ring ring{{0, 0}, {3333, 17}, {3401, 2999}, {-7, 3101}};
+					if (overAPlant && entities.getSystem<ecs::ConstructionSystem>().wouldClear(frame.ring(ring)).standing.empty()) {
+						continue;
+					}
 					const std::string	 refusal =
 						fields::makeField(entities, drawnFields, game.running().drawnAreas(), frame, ring, 30'500).refusal;
 					if (refusal.empty()) {
@@ -232,17 +236,19 @@ namespace {
 			};
 			for (int step = 0; step < kSteps; ++step) {
 				if (step == 45) {
-					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_TRUE(draw({-20.0F, -30.0F})); });
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_TRUE(draw({-20.0F, -30.0F}, false)); });
 				} else if (step == 46) {
 					shows(ecs::ChecksumPart::Fields, [&] {
-						EXPECT_TRUE(draw({20.0F, -30.0F}));
+						EXPECT_TRUE(draw({20.0F, -30.0F}, true));
 						EXPECT_EQ(drawnFields.rename(2, "By the creek = 50%"), "");
 					});
 				} else if (step == 47) {
 					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.setRows(1, 90'000), ""); });
 					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.rename(1, "North"), ""); });
-				} else if (step == 48) {
-					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(fields::removeField(entities, drawnFields, 2), ""); });
+				} else if (step == 78) {
+					ASSERT_NE(drawnFields.get(2), nullptr);
+					EXPECT_GT(entities.getSystem<ecs::MarkSystem>().registry().regionMarkCount(drawnFields.get(2)->entity), 0U);
+					shows(ecs::ChecksumPart::Goals, [&] { EXPECT_EQ(fields::removeField(entities, drawnFields, 2), ""); });
 				} else if (step == 10 || step == 11) {
 					ASSERT_EQ(giveWork(game, {.colonists = 2}), "");
 				} else if (step == 12) {
@@ -322,7 +328,8 @@ namespace {
 					entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 				} else if (step == 60) {
 					ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
-					ASSERT_TRUE(marks.unmark(marks.all().begin()->first));
+					const auto chosen = std::ranges::find_if(marks.all(), [](const auto& each) { return each.second.byPlayer; });
+					ASSERT_TRUE(chosen != marks.all().end() && marks.unmark(chosen->first));
 					ASSERT_EQ(decisions.enterControl(first), ecs::AIDecisionSystem::OrderRefusal::None);
 					const auto goal =
 						entities.getSystem<ecs::NavigationSystem>().nearestPathablePoint(game.home() + glm::vec2(12.0F, 5.0F));

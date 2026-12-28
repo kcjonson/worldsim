@@ -4,6 +4,7 @@
 // finished outline becomes.
 
 #include "AreaTarget.h"
+#include "FieldClearing.h"
 
 #include <cstdint>
 #include <optional>
@@ -56,7 +57,7 @@ namespace world_sim {
 		AreaCommit				  commit(const world::Frame& frame, const geometry::Ring& ring) override;
 		[[nodiscard]] AreaModify* modify() override { return nullptr; }
 		[[nodiscard]] AreaRows*	  rows() override { return this; }
-		void					  describe(DrawingStatus& /*status*/) const override {}
+		void describe(const world::Frame& frame, const geometry::Ring& shape, DrawingStatus& status) const override;
 
 		// --- AreaRows ---
 
@@ -73,6 +74,7 @@ namespace world_sim {
 		const construction::DrawnAreas&		   areas;
 		/// What the player has turned the rows of the shape in hand to; none while they follow its longest edge.
 		std::optional<std::int32_t> turnedMillidegrees;
+		mutable KeptLook			lookedOver; // the shape in hand
 	};
 
 } // namespace world_sim

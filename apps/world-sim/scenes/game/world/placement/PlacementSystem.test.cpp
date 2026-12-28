@@ -1199,7 +1199,8 @@ namespace {
 				.callbacks = {},
 				.constructionSites = [this] { return constructionSites; },
 				.doorways = [this] { return doorways; },
-				.sitesBeingCleared = [this] { return constructionSites; }
+				.sitesBeingCleared = [this] { return constructionSites; },
+				.fields = [this] { return fields; }
 			});
 			placement->selectBuildItem(kBox);
 		}
@@ -1232,6 +1233,7 @@ namespace {
 		ecs::NavigationSystem*						navigation = nullptr;
 		std::unique_ptr<world_sim::PlacementSystem> placement;
 		std::vector<ecs::FootprintBounds>			doorways;
+		std::vector<ecs::FootprintBounds>			fields;
 		std::vector<ecs::FootprintBounds>			constructionSites{
 			  ecs::FootprintBounds{construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}})}
 		  };
@@ -1335,6 +1337,53 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::CloseFirst);
 	ASSERT_EQ(lying().size(), 4U) << "it tops up no pile on a site";
 	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
+}
+
+// Kept off a field like a site, a sleeper's gear would lie away from him. Not kept off at all, a passer-by's goods would
+// land on it, to be carried off again.
+TEST_F(PlacementUnbuiltSiteTest, OnlyWhatIsLetGoOfOnAFieldLiesOnIt) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	std::swap(fields, constructionSites);
+	const glm::vec2 onIt{4.0F, 8.0F};
+	const glm::vec2 asleep{7.0F, 8.0F};
+	const glm::vec2 beside{1.9F, 8.0F};
+	const auto		dropped = [&](glm::vec2 at, ecs::DropOrder order) {
+		 placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at), order);
+		 return lying().back().first;
+	};
+	EXPECT_LE(glm::distance(dropped(onIt, ecs::DropOrder::WideFirst), onIt), 0.001F);
+	EXPECT_LE(glm::distance(dropped(asleep, ecs::DropOrder::CloseFirst), asleep), 0.001F);
+	const std::vector<glm::vec2> field = metersFromLanding(fields.front().ring);
+	const auto					 meetsField = [&field](glm::vec2 center, glm::vec2 half) {
+		  const std::vector<glm::vec2> box{center - half, {center.x + half.x, center.y - half.y}, center + half, {center.x - half.x, center.y + half.y}};
+		  return construction::ringMeetsRegion(box, field, {});
+	};
+	const auto takeUpEveryPile = [this] {
+		std::vector<ecs::EntityID> piles;
+		for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+			piles.push_back(pile);
+		}
+		std::ranges::for_each(piles, [this](ecs::EntityID pile) { seen.world.destroyEntity(pile); });
+	};
+	takeUpEveryPile();
+	// Eight full piles, more than there is room for around him on his own side.
+	placement->dropPiles(ecs::GoodsForTest::of("Wood", 320), pointFromLanding(beside), pointFromLanding(beside), ecs::DropOrder::WideFirst);
+	EXPECT_EQ(lying().size(), 8U);
+	for (const auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+		const ecs::GroundBox covered = placement->groundCoveredBy(pile);
+		const glm::vec2		 center = metersFromLanding(location.point) + covered.center;
+		EXPECT_FALSE(meetsField(center, covered.half)) << "wood at (" << center.x << ", " << center.y << ")";
+	}
+
+	const glm::vec2 crateOnIt{4.0F, 11.0F};
+	EXPECT_LE(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(crateOnIt))), crateOnIt), 0.001F);
+	takeUpEveryPile();
+	const glm::vec2 crateOffIt = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(beside))));
+	EXPECT_FALSE(meetsField(crateOffIt, {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}))
+		<< "crate at (" << crateOffIt.x << ", " << crateOffIt.y << ")";
 }
 
 // Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie

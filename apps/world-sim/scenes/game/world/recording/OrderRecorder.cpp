@@ -45,7 +45,7 @@ namespace world_sim {
 			Reach{"field", {ChecksumPart::Positions, ChecksumPart::Fields}},
 			Reach{"field_rows", {ChecksumPart::Fields}},
 			Reach{"field_name", {ChecksumPart::Fields}},
-			Reach{"field_remove", {ChecksumPart::Positions, ChecksumPart::Fields}},
+			Reach{"field_remove", {ChecksumPart::Positions, ChecksumPart::Goals, ChecksumPart::Fields}},
 		};
 
 		bool reaches(const RecordedLine& line, ChecksumPart part) {

@@ -89,6 +89,7 @@ namespace fields {
 			.rowMillidegrees = rowMillidegrees,
 		});
 		++changes;
+		++outlineChanges;
 		return {.id = id};
 	}
 
@@ -129,6 +130,7 @@ namespace fields {
 		}
 		records.erase(records.begin() + (field - records.data()));
 		++changes;
+		++outlineChanges;
 		return {};
 	}
 

@@ -1586,6 +1586,9 @@ private:
 	/// marks that `markBonus` and the player's `priority` add to and nobody has begun
 	/// to cut (ChainOffer::metersSaved).
 	[[nodiscard]] static float markScoreCeiling(float skill, float meters, float markBonus, float priority);
+	/// The least he walks from `goal`'s marked thing on to where it is carried off to, which its score counts too; 0 for
+	/// work that isn't scored by the way on.
+	[[nodiscard]] static float leastMetersOn(const WorkChains& resolved, const GoalTask& goal);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(

@@ -549,7 +549,7 @@ TEST_F(ConstructionGoalEmissionTest, TwoMaterialsEmitUmbrellaPlusAllChildrenAndS
 
 // A foundation reshaped in place drops its goal tree; the next tick rebuilds it at the
 // entity's new position and against its new manifest.
-TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNewFootprint) {
+TEST_F(ConstructionGoalEmissionTest, LettingGoOfABlueprintRebuildsItsTreeFromTheNewFootprint) {
 	auto  foundation = createTwoMaterialFoundation();
 	auto  other = createLargeWoodFoundation(10, {40.0F, 40.0F});
 	auto& registry = GoalTaskRegistry::Get();
@@ -557,7 +557,7 @@ TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNe
 	ASSERT_NE(registry.getGoalByDestination(foundation), nullptr);
 	const std::size_t otherGoals = registry.getChildGoals(registry.getGoalByDestination(other)->id).size() + 1;
 
-	construction->resetBlueprintGoals(foundation);
+	construction->letGoOf(foundation);
 	EXPECT_EQ(registry.getGoalByDestination(foundation), nullptr);
 	EXPECT_EQ(registry.goalCount(GoalOwner::ConstructionGoalSystem), otherGoals) << "only the reset blueprint's goals go";
 

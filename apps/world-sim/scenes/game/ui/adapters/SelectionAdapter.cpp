@@ -7,6 +7,7 @@
 #include "scenes/game/ui/adapters/StorageAdapter.h"
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/FieldClearing.h"
 #include "scenes/game/world/construction/RowDirection.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -502,6 +503,19 @@ namespace world_sim {
 			}
 		}
 
+		// What a mark of `site` waits to have cut with a tool nobody can use, and whose the only one is.
+		void pushMissingTools(PanelContent& content, ecs::World& world, ecs::EntityID site) {
+			std::vector<std::string>					 needingTool;
+			std::unordered_map<std::string, std::string> toolOwned;
+			for (const auto& [label, tool] : adapters::toolsSiteAwaits(world, site)) {
+				const std::string& owned = toolOwnedOnce(world, toolOwned, tool);
+				needingTool.push_back(label + ": " + (owned.empty() ? tool : owned));
+			}
+			if (!needingTool.empty()) {
+				content.slots.push_back(TextListSlot{.header = kMissingToolHeading, .items = std::move(needingTool)});
+			}
+		}
+
 		void pushFlammability(PanelContent& content, const std::string& material) {
 			if (const auto* definition = assets::ConstructionRegistry::Get().getMaterial(material); definition != nullptr) {
 				content.slots.push_back(TextSlot{"Flammability", flammabilityText(definition->flammability)});
@@ -638,15 +652,7 @@ namespace world_sim {
 				content, foundation->entity, *blueprint,
 				buildPhaseLabel(carriedOff ? ecs::StructureBlueprint::BuildPhase::Clearing : blueprint->phase, blueprint->demolishing)
 			);
-			std::vector<std::string> needingTool;
-			std::unordered_map<std::string, std::string> toolOwned;
-			for (const auto& [label, tool] : adapters::toolsSiteAwaits(world, foundation->entity)) {
-				const std::string& owned = toolOwnedOnce(world, toolOwned, tool);
-				needingTool.push_back(label + ": " + (owned.empty() ? tool : owned));
-			}
-			if (!needingTool.empty()) {
-				content.slots.push_back(TextListSlot{.header = kMissingToolHeading, .items = std::move(needingTool)});
-			}
+			pushMissingTools(content, world, foundation->entity);
 		}
 
 		if (built) {
@@ -700,10 +706,17 @@ namespace world_sim {
 		return content;
 	}
 
-	PanelContent adaptField(const fields::Field& field, std::int32_t rowMillidegrees, const FieldActions& actions) {
+	PanelContent adaptField(
+		ecs::World& world, const fields::Field& field, const ecs::FieldLeft& left, std::int32_t rowMillidegrees, const FieldActions& actions
+	) {
 		PanelContent content;
 		content.title = field.name;
 		content.slots.push_back(TextSlot{"Area", areaText(geometry::signedAreaSquareMeters(field.ring))});
+		if (left.isKnown) {
+			const std::string text = leftText(left);
+			content.slots.push_back(TextSlot{"State", text.empty() ? std::string{"Clear"} : "Clearing: " + text});
+		}
+		pushMissingTools(content, world, field.entity);
 		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(rowMillidegrees)});
 		if (actions.onTurnRows) {
 			content.slots.push_back(ActionButtonSlot{.role = "turn_rows", .label = "Turn rows", .onClick = actions.onTurnRows});

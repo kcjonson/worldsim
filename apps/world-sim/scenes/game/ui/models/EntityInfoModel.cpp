@@ -8,6 +8,7 @@
 #include <ecs/SpawnedThings.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -327,7 +328,14 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 				};
 			}
 			const bool turning = fieldRowTurn && fieldRowTurn->field == field->id;
-			contentData = adaptField(*field, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
+			ecs::FieldLeft left;
+			if (auto* construction = world.tryGetSystem<ecs::ConstructionSystem>(); construction != nullptr) {
+				left = construction->leftOn(field->entity);
+				if (!left.isKnown) {
+					left = fieldLook.over(field->outline, [&] { return construction->wouldClear(field->outline); });
+				}
+			}
+			contentData = adaptField(world, *field, left, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
 		}
 	} else if (const auto* roomSel = std::get_if<RoomSelection>(&selection);
 			   roomSel != nullptr && roomDetection != nullptr && constructionWorld != nullptr) {
