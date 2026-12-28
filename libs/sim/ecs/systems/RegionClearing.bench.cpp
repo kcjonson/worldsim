@@ -1,4 +1,4 @@
-// What clearing the ground of building sites and doorways costs at a poll: ConstructionSystem::update, the 30 updates from
+// What clearing the ground of building sites and doorways costs at a poll: ConstructionSystem::update, the updates from
 // one poll to the next, alone. 8 m square foundation sites that wait for their ground, trees 2 m apart over and round
 // them with grass between, and loose piles and 50 crates elsewhere, 60 m away and more. The marks are placed by a poll
 // nobody times.
@@ -80,7 +80,7 @@ namespace {
 	constexpr float			kPlacedMeters = 45.0F;
 	constexpr int			kCrates = 50;
 	constexpr glm::vec2		kDoorAt{4.0F, -8.0F};
-	constexpr int			kUpdatesAPoll = 30;
+	constexpr std::uint32_t	kUpdatesAPoll = ConstructionSystem::kUpdateFrameInterval;
 	constexpr std::size_t	kPolls = 200;
 	constexpr std::size_t	kTreesFelled = 12; // fewer than stand on one site
 
@@ -210,7 +210,7 @@ namespace {
 		Colony& operator=(const Colony&) = delete;
 
 		void poll() {
-			for (int update = 0; update < kUpdatesAPoll; ++update) {
+			for (std::uint32_t update = 0; update < kUpdatesAPoll; ++update) {
 				construction->update(0.0F);
 			}
 		}

@@ -24,8 +24,8 @@ namespace ecs {
 	bool deliveringTo(const Task& task, uint64_t root, uint32_t item) {
 		const bool delivers = (task.deliveryChosen || task.pulledFrom != kInvalidEntity) && task.chain.active() && task.chain.goal.rootGoalId == root &&
 							  task.chain.goal.item == item;
-		return delivers ||
-			   (task.suspended && task.suspended->pulledFrom != kInvalidEntity && task.suspended->rootGoalId == root && task.suspended->itemDefNameId == item);
+		const SuspendedWork* record = task.recordOf(item);
+		return delivers || (record != nullptr && (record->deliveryChosen || record->pulledFrom != kInvalidEntity) && record->rootGoalId == root);
 	}
 
 	std::optional<GoodsBound> boundForStorage(const Task& task, uint32_t item) {
@@ -33,8 +33,8 @@ namespace ecs {
 			cargoOnClaims(task.claims, task.chain.goal.rootGoalId, item) > 0) {
 			return task.chainBound(item);
 		}
-		if (task.suspended && task.suspended->stocks && task.suspended->itemDefNameId == item) {
-			return task.suspendedBound();
+		if (const SuspendedWork* record = task.recordOf(item); record != nullptr && record->stocks) {
+			return record->bound();
 		}
 		const auto noted = std::ranges::find(task.abandoned, item, &AbandonedCargo::itemDefNameId);
 		return noted != task.abandoned.end() && noted->bound.stocks ? std::optional(noted->bound) : std::nullopt;

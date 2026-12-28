@@ -29,6 +29,7 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -178,6 +179,8 @@ namespace queries {
 	/// edible.
 	[[nodiscard]] bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item);
 
+	struct QueryCandidate;
+
 	/// Where the creature goes before it walks to a candidate (the tool its cut takes), and how far that is from it.
 	struct WayPoint {
 		world::WorldPoint position;
@@ -222,6 +225,40 @@ namespace queries {
 		GateAnswer (*ask)(const void*, uint32_t) = nullptr;
 	};
 
+	/// What the asker alone can say of a candidate. It refers to a callable the caller keeps alive for the evaluation, as
+	/// DefinitionGate does.
+	template <typename Answer>
+	class CandidateQuestion {
+	  public:
+		CandidateQuestion() = default;
+
+		template <typename Callable>
+		[[nodiscard]] static CandidateQuestion of(const Callable& callable) {
+			CandidateQuestion question;
+			question.context = &callable;
+			question.ask = [](const void* context, const QueryCandidate& candidate) -> Answer {
+				return (*static_cast<const Callable*>(context))(candidate);
+			};
+			return question;
+		}
+
+		template <typename Callable>
+		static CandidateQuestion of(const Callable&&) = delete;
+
+		[[nodiscard]] bool	 asked() const { return ask != nullptr; }
+		[[nodiscard]] Answer operator()(const QueryCandidate& candidate) const { return ask(context, candidate); }
+
+	  private:
+		const void* context = nullptr;
+		Answer (*ask)(const void*, const QueryCandidate&) = nullptr;
+	};
+
+	/// Whether the asker refuses a candidate nothing else passes over: asked of each once its claims are read and it is scored.
+	using CandidateRefusal = CandidateQuestion<bool>;
+	/// What a candidate costs the asker by each of two measures, infinity for one that is no good to him. It is asked of the
+	/// trip alone, and never costs more for a source that holds more.
+	using CandidateCosts = CandidateQuestion<std::array<float, 2>>;
+
 	/// What one evaluation is for: the creature, where it stands, what it remembers, and the step's claims.
 	struct QueryRequest {
 		assets::EntryHandle<assets::QueryEntry> query;
@@ -264,6 +301,11 @@ namespace queries {
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
+		/// What the asker refuses gives way to the next it does not refuse, of the prefer class of the best it refused or a
+		/// better one: with none there, there is no pick (QueryResult::refused).
+		CandidateRefusal refusal{};
+		/// With `refusal` and `supply`: what coming back for a source later costs (QueryResult::cheapestBack).
+		CandidateCosts comingBack{};
 		/// The room and the way points `gate` goes by, so that a wait recorded with one is never replayed for another; 0 for
 		/// none.
 		uint64_t gateStamp = 0;
@@ -373,6 +415,9 @@ namespace queries {
 		uint32_t		  claimQuantity = 1;
 		/// The trip for it, as its request's supply costs it once its claims are read; none without one.
 		std::optional<SupplyTrip> trip;
+		/// Units a pile or a storage container has but for those claimed by their ids: what it would give were nobody else to
+		/// take from it.
+		uint32_t unclaimedById = 0;
 
 		[[nodiscard]] CandidateKind kind() const {
 			return std::visit(
@@ -407,7 +452,8 @@ namespace queries {
 		/// Every candidate was removed by an exclusion or a definition gate.
 		AllExcluded,
 		/// Every candidate that survived the exclusions was passed over (a route verdict, regrowing, not
-		/// joined, a packaged storage container, nothing left, taken by a claim, somebody else's): the spec's wait.
+		/// joined, a packaged storage container, nothing left, taken by a claim, somebody else's), which is the spec's wait, or
+		/// refused by the asker (QueryRequest::refusal), which is never kept as one.
 		AllPassedOver,
 		/// An `exclude` or `prefer` row reads a fact nothing answers, so its line would decide on a value the
 		/// sim does not have; nothing was walked. A row's condition does not change this.
@@ -423,6 +469,11 @@ namespace queries {
 		/// is none): the option's Reserved row, and who holds it.
 		std::optional<QueryCandidate> reserved;
 		ecs::EntityID				  reservedBy = ecs::kInvalidEntity;
+		/// The best candidate the request refused, when it ranks ahead of the pick or there is none.
+		std::optional<QueryCandidate> refused;
+		/// With `refused`: of every source of its prefer class he could take from, refused or not and however poor a pick, the
+		/// one that costs least by each measure of QueryRequest::comingBack.
+		std::array<std::optional<QueryCandidate>, 2> cheapestBack;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
 		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
 		/// joined, somebody else's), and that reason.
@@ -626,6 +677,8 @@ namespace queries {
 			uint32_t			   definition = 0;
 			uint32_t			   rows = 0; // bits by index in Plan::sources
 			float				   bound = 0.0F;
+			/// The bound but for what a trip costs.
+			float apartFromTrip = 0.0F;
 			/// The most a metre of distance adds to the score of a thing of it: what its bound falls by on the way out.
 			float				   meterWeight = 0.0F;
 			const DefinitionTerms* terms = nullptr;
@@ -634,6 +687,14 @@ namespace queries {
 			/// Its definition's walk in the candidate memo, and how far along that walk's ordered things this evaluation is.
 			uint32_t	walk = 0;
 			std::size_t next = 0;
+			bool		walked = false;
+		};
+
+		/// A remembered source, by the least coming back for it could cost.
+		struct SourceToComeBackFor {
+			std::array<float, 2> atLeast{};
+			uint32_t			 seed = 0;
+			ecs::PlaceKey		 key;
 		};
 
 		/// An occupied cell of a definition, or the next circle round the walk's origin to look for them in (`circleMeters`
@@ -649,6 +710,9 @@ namespace queries {
 			ecs::PlaceKey key;
 			glm::vec2	   offset{0.0F, 0.0F}; // from its walk's origin
 			uint32_t	   defNameId = 0;
+			bool		   pile = false; // remembered as carryable
+			/// The most units a pile there holds, once a query costing trips has read it.
+			std::optional<uint32_t> mostUnits;
 		};
 
 		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold. The
@@ -729,6 +793,7 @@ namespace queries {
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;
 		std::vector<SeedStep>		seedSteps;
+		std::vector<SourceToComeBackFor> toComeBackFor;
 		CandidateMemo				memo;
 		std::vector<DrawnPoints>	drawn; // the first `drawnUsed` are this decision's
 		std::size_t					drawnUsed = 0;

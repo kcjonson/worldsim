@@ -1560,6 +1560,46 @@ namespace world_sim::testing {
 		EXPECT_NE(shown("toast_stack"), nullptr);
 	}
 
+	// Between two decisions the action's progress runs on, and the queue stays as the last one left it.
+	TEST_F(SceneLayout, TheTaskPanelsActionRunsOnBetweenDecisions) {
+		ecs::ActionValues takingApart;
+		takingApart.label = "Taking it apart";
+		HudScene&		   scene = openHud();
+		const ecs::EntityID colonist = scene.entities().colonist;
+		auto&			   action = *scene.ecsWorld().getComponent<ecs::Action>(colonist);
+		action.values = &takingApart;
+		action.duration = 10.0F;
+		action.elapsed = 2.5F;
+		ecs::DecisionTrace decided{.lastEvaluationTime = 1.0F};
+		decided.options.push_back({.status = ecs::OptionStatus::Available, .tier = 0, .score = 5.0F});
+		scene.ecsWorld().addComponent<ecs::DecisionTrace>(colonist, std::move(decided));
+		scene.hud().toggleTaskList();
+		frame();
+		const auto says = [this](std::string_view words) {
+			return std::ranges::any_of(childrenOf(*shown("task_list_content")), [&](const sitka::Component* line) {
+				const auto* text = dynamic_cast<const sitka::Text*>(line);
+				return text != nullptr && text->getText().find(words) != std::string::npos;
+			});
+		};
+		ASSERT_NE(shown("task_list_content"), nullptr);
+		ASSERT_TRUE(says("Taking it apart (25%)"));
+		ASSERT_TRUE(says("score 5"));
+
+		auto& trace = *scene.ecsWorld().getComponent<ecs::DecisionTrace>(colonist);
+		scene.ecsWorld().getComponent<ecs::Action>(colonist)->elapsed = 7.5F;
+		trace.options.front().score = 9.0F;
+		frame();
+		EXPECT_TRUE(says("Taking it apart (75%)"));
+		EXPECT_TRUE(says("score 5")) << "the queue was built again with no decision made";
+
+		trace.lastEvaluationTime = 2.0F;
+		frame();
+		EXPECT_TRUE(says("score 9"));
+		scene.ecsWorld().getComponent<ecs::Action>(colonist)->clear();
+		frame();
+		EXPECT_TRUE(says("Idle"));
+	}
+
 	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
 	// <Wall> has no floor, so only the wall tool offers it.
 	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachDrawingModeOn) {

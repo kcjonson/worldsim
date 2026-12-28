@@ -115,8 +115,8 @@ namespace ecs::test {
 			task.chain.depth = 1;
 			task.chain.entryKind = ChainEntryKind::Need;
 			task.chain.needs = testing::shippedNeeds().bitOf(need);
-			task.suspended = SuspendedWork{.rootGoalId = root, .itemDefNameId = item};
-			EXPECT_TRUE(task.suspended->claims.push(Claim::inFlight(root, item, carried)));
+			task.load = {SuspendedWork{.rootGoalId = root, .itemDefNameId = item}};
+			EXPECT_TRUE(task.load[0].claims.push(Claim::inFlight(root, item, carried)));
 			return task;
 		}
 
@@ -264,7 +264,7 @@ namespace ecs::test {
 		sleeping.boundForSleep = true;
 		colonist(sleeping, {});
 		Task searching = seeingTo("thirst", root, stone, 5);
-		searching.suspended->letGo = true;
+		searching.load[0].letGo = true;
 		colonist(searching, {});
 		colonist(cutting(cut, root, stone, 2), {});
 		Task stranded = cutting(cut, root, stone, 3);

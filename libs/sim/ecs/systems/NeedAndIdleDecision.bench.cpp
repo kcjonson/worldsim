@@ -28,8 +28,8 @@
 // BM_IdleDecision: range(0) Humans with every need met and nothing to do, each remembering range(1) world entities:
 // trees no goal wants and a tenth as many water points. No need seeks, so no need's query is asked; the gather-food
 // idle row asks its query of food bushes, of which none is remembered. After a first decision every colonist
-// strolls (`human/stroll`), and a wander that is walking decides every frame (shouldReEvaluate), so no decision is
-// asked for: the run fails if a timed update left one undecided or one stopped wandering. Nothing moves him, so each
+// strolls (`human/stroll`), and a wander that is walking decides every half second of play (shouldReEvaluate), so each is
+// asked to decide before every timed update: the run fails if a timed update left one undecided or one stopped wandering. Nothing moves him, so each
 // decision keeps the wander's point and draws none. The wander is offered headless only because an idle row walking
 // to a drawn place is withheld only where a nav system has no mesh, and a world with no nav system has none; the
 // bench depends on it.
@@ -475,7 +475,11 @@ namespace {
 
 			const UpdateTimes times = timeUpdates(
 				world, decisions,
-				[] {},
+				[&] {
+					for (const ecs::EntityID colonist : colonists) {
+						ecs::requestDecision(*world.getComponent<ecs::Task>(colonist));
+					}
+				},
 				[&] {
 					return std::all_of(colonists.begin(), colonists.end(), [&](ecs::EntityID colonist) {
 						const ecs::Task& task = *world.getComponent<ecs::Task>(colonist);

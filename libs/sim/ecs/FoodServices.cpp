@@ -42,7 +42,6 @@ namespace ecs {
 		const DropResourceCallback& drop
 	) {
 		auto&		   registry = assets::AssetRegistry::Get();
-		const uint32_t claimedItem = task.suspended ? task.suspended->itemDefNameId : 0U;
 		const bool	   twoHandFood = ecs::itemIsTwoHand(registry, food);
 		const float	   foodMassKg = registry.getItemMassKg(food);
 		const auto*	   foodDef = registry.getDefinition(food);
@@ -61,7 +60,7 @@ namespace ecs {
 		// Goods a suspended record carries are under claims, and go only once nothing else is left. What is somebody's is never
 		// among them.
 		const auto underClaim = [&](const ItemStack& stack) {
-			return claimedItem != 0 && registry.getDefNameId(stack.defName) == claimedItem && mayTake(world, kInvalidEntity, stack.uniqueItem);
+			return task.recordOf(registry.getDefNameId(stack.defName)) != nullptr && mayTake(world, kInvalidEntity, stack.uniqueItem);
 		};
 		const auto putAway = [&](Goods goods) {
 			LOG_DEBUG(Engine, "[Action] Put away %u x %s to make room to eat", goods.quantity(), goods.defName().c_str());
@@ -128,7 +127,7 @@ namespace ecs {
 						tool = lastMovable(true);
 					}
 					const bool goods = tool != inventory.items.rend() && underClaim(*tool) &&
-									   sharedQuantity(world, inventory, tool->defName) <= cargoClaimed(task, claimedItem);
+									   sharedQuantity(world, inventory, tool->defName) <= cargoClaimed(task, registry.getDefNameId(tool->defName));
 					if (tool != inventory.items.rend() && (inventory.beltHasFreeSlot() || handFree || goods)) {
 						const bool toHand = handFree && (underClaim(*tool) || !inventory.beltHasFreeSlot());
 						Goods	   moved = inventory.takeFromSlot(static_cast<size_t>(std::next(tool).base() - inventory.items.begin()), 1);

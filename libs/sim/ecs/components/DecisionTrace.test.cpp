@@ -3,6 +3,7 @@
 #include "DecisionTrace.h"
 
 #include "../GoalTaskRegistry.h"
+#include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
@@ -232,6 +233,27 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, fetch), "Hauling (8m away)") << "no label: no name";
 		fetch.targetDefNameId = treeId;
 		EXPECT_EQ(describeOption(world, fetch), "Hauling (Oak Tree, 8m away)");
+	}
+
+	// A hauler reads as fetching the one kind he goes for, and as bringing in two by name, or the first of more and a count.
+	TEST_F(DecisionTraceTextTest, ALoadOfSeveralKindsIsNamedAsItIsBroughtIn) {
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		Task						task;
+		task.reason = "Hauling Wood log to storage";
+		task.chain.frames[0].chain = library.findChain("haul_from_pile");
+		task.chain.depth = 1;
+		task.chain.entryKind = ChainEntryKind::Work;
+		task.chain.goal.item = woodId;
+		task.chain.goal.stocks = true;
+		task.load.push_back({.itemDefNameId = treeId});
+		ASSERT_TRUE(task.chain.active());
+		EXPECT_EQ(taskReason(library, task), "Hauling Wood log to storage") << "still fetching it";
+		task.chain.goodsTaken = true;
+		EXPECT_EQ(taskReason(library, task), "Stocking Wood log and Oak Tree into storage");
+		task.load.push_back({.itemDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare")});
+		EXPECT_EQ(taskReason(library, task), "Stocking Wood log and 2 more into storage");
+		task.load.clear();
+		EXPECT_EQ(taskReason(library, task), "Hauling Wood log to storage");
 	}
 
 	// The distance reads to the nearest metre, not cut short: a hair under 5 m is 5 m, as a place rounded to the planet is.

@@ -9,6 +9,9 @@
 #include "ChainWiring.test.h"
 #include "FootprintRectangle.test.h"
 #include "MarkSystem.h"
+#include "NavigationSystem.h"
+#include "OpenLand.test.h"
+#include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "TimeSystem.h"
 
@@ -23,6 +26,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
+#include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -42,16 +46,20 @@
 #include <ecs/TestPlanetClock.test.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/MemoryConfig.h>
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
 #include <world/chunk/ChunkCoordinate.h>
 
 #include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
@@ -1805,6 +1813,64 @@ namespace ecs::test {
 		EXPECT_EQ(wood, 6U) << "a tree felled in two goes gives what one felled at once does";
 	}
 
+	// A mark taken off stops the felling in the next update, at 1x and at 10x, given in a pause or not.
+	TEST_F(PutDownCutTest, AMarkTakenOffStopsTheFellingInTheNextUpdate) {
+		const EntityID colonist = createChopper({0.0F, 0.0F});
+		for (const auto& [speed, inAPause] :
+			 {std::pair(GameSpeed::Normal, false), std::pair(GameSpeed::VeryFast, false), std::pair(GameSpeed::VeryFast, true)}) {
+			SCOPED_TRACE(::testing::Message() << static_cast<int>(speed) << inAPause);
+			auto& time = world->getSystem<TimeSystem>();
+			time.setSpeed(speed);
+			markTree(kBegun, "chop", kOak);
+			ASSERT_TRUE(runUntil([&] { return cuttingBegun(colonist); }));
+			world->update(0.016F);
+			world->update(0.016F);
+			ASSERT_TRUE(chopping(colonist));
+			if (inAPause) {
+				time.setSpeed(GameSpeed::Paused);
+				world->update(0.016F);
+			}
+			marks->registry().unmark(keyOf(kBegun, kOak));
+			time.setSpeed(speed);
+			world->update(0.016F);
+			EXPECT_FALSE(chopping(colonist));
+			EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		}
+	}
+
+	// The player marks things in a pause and reads there who takes them up: whoever acts, and whoever strolls, has the mark
+	// among his options within half a second of real time.
+	TEST_F(PutDownCutTest, AMarkPlacedInAPauseIsOnOfferWithinHalfASecond) {
+		auto& time = world->getSystem<TimeSystem>();
+		time.setSpeed(GameSpeed::Normal);
+		const EntityID acting = createChopper({0.0F, 0.0F});
+		setBladder(acting, 19.0F);
+		const auto relieving = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(acting), "human/urinate"); };
+		ASSERT_TRUE(runUntil(relieving, 60));
+		const EntityID strolling = createChopper({30.0F, 0.0F});
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(relieving());
+		const Task& stroll = *world->getComponent<Task>(strolling);
+		ASSERT_EQ(stroll.chain.entryKind, ChainEntryKind::Idle);
+		ASSERT_EQ(stroll.state, TaskState::Moving);
+
+		time.setSpeed(GameSpeed::Paused);
+		world->update(0.016F);
+		const uint64_t goal = markTree(kFresh, "chop", kOak).goalId;
+		const auto	   offered = [&](EntityID colonist) {
+			  const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+			  return std::ranges::find(options, goal, &EvaluatedOption::chainGoalId) != options.end();
+		};
+		ASSERT_FALSE(offered(acting) || offered(strolling));
+		for (int update = 0; update < 33; ++update) {
+			world->update(0.016F);
+		}
+		EXPECT_TRUE(offered(acting));
+		EXPECT_TRUE(offered(strolling));
+		EXPECT_TRUE(relieving());
+	}
+
 	// The work is the tree's: it outlives the colonist who did it and its chunk unloading, whoever cuts next does only what
 	// is left, at his own rate, and it goes with the tree.
 	TEST_F(PutDownCutTest, TheWorkOnATreeIsLeftForWhoeverCutsNext) {
@@ -1901,6 +1967,30 @@ namespace ecs::test {
 		EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsDynamicEntity(animal)) << "a dead deer is still remembered";
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
 		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10));
+	}
+
+	// A deer decides as a graze starts and as it ends, and not between, at 1x and at 10x.
+	TEST_F(MarkedWorkTest, ADeerDecidesAsItsActionStartsAndEndsAndNotBetween) {
+		const EntityID deer = spawnDeer({6.0F, 0.0F});
+		const Action&  action = *world->getComponent<Action>(deer);
+		auto&		   decisions = world->getSystem<AIDecisionSystem>();
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+			world->getSystem<TimeSystem>().setSpeed(speed);
+			decisions.resetDecisionCounts();
+			uint64_t acts = 0;
+			bool	 acting = action.isActive();
+			ASSERT_TRUE(runUntil([&] {
+				acts += action.isActive() && !acting ? 1U : 0U;
+				acting = action.isActive();
+				return acts >= 5;
+			}));
+			world->update(0.001F);
+			const DecisionCounts& counts = decisions.decisionCounts();
+			EXPECT_LE(counts.of(MoverKind::Animal, DecisionCause::ActionStarted).made, acts + 1U);
+			EXPECT_GE(counts.of(MoverKind::Animal, DecisionCause::ActionStarted).made, acts - 1U);
+			EXPECT_EQ(counts.of(MoverKind::Animal, DecisionCause::Look).made, 0U);
+			EXPECT_EQ(counts.of(MoverKind::Animal, DecisionCause::WorkLost).made, 0U);
+		}
 	}
 
 	// While the hunter's kill runs the deer stands still: it drops what it was doing and takes up nothing new, across
@@ -2066,6 +2156,92 @@ namespace ecs::test {
 		putBack(animal, {6.0F, 0.0F});
 		world->update(0.016F);
 		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None);
+	}
+
+	// A deer that walks off from where its verdict was found may be reached again, though the one it was found for decides
+	// nothing.
+	TEST_F(MarkedWorkTest, ADeerThatWalksOffLosesItsVerdictWhoeverDecides) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		world->addComponent<PlayerControlled>(colonist, PlayerControlled{});
+		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const AnimalKey animal = animalOf(deer);
+		world->getComponent<SourceReachMemo>(colonist)->recordCreatureVerdict(
+			deer, kLanding + glm::vec2(6.0F, 0.0F), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+		);
+		markDeer(deer);
+		world->update(0.016F);
+		ASSERT_EQ(marks->registry().find(animal)->wait, MarkWait::Unreachable);
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(12.0F, 0.0F));
+		sees(colonist, deer);
+		world->update(0.016F);
+		world->update(0.016F);
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None);
+	}
+
+	// On real ground, where a walk asks a route.
+	class HuntOnRealGroundTest : public MarkedWorkTest {
+	  protected:
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			MarkedWorkTest::SetUp();
+			nav = &world->registerSystem<NavigationSystem>();
+			nav->setGround(ecs::testing::openLand());
+			nav->setPlacementData(&nothingPlaced.executor);
+			nav->setConstructionWorld(&walls);
+			world->getSystem<AIDecisionSystem>().setNavigationSystem(nav);
+			world->getSystem<AIDecisionSystem>().setConstructionWorld(&walls);
+			world->getSystem<ActionSystem>().setConstructionWorld(&walls);
+		}
+
+		void TearDown() override {
+			MarkedWorkTest::TearDown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+
+		/// Built walls, which `colonist` knows, 1.5 m each side of (6, 0).
+		void wallInTheSighting(EntityID colonist) {
+			const std::array<geometry::Vec2i64, 4> corners{{{7500, -1500}, {7500, 1500}, {4500, 1500}, {4500, -1500}}};
+			geometry::Vec2i64					   from = corners.back();
+			for (const geometry::Vec2i64 to : corners) {
+				const auto commit =
+					walls.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+				ASSERT_TRUE(commit.ok());
+				for (const auto segment : commit.createdSegments) {
+					walls.setSegmentState(segment, construction::FoundationState::Built);
+					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(segment));
+				}
+				from = to;
+			}
+		}
+
+		construction::ConstructionWorld walls;
+		EmptyPlacement					nothingPlaced;
+		NavigationSystem*				nav = nullptr;
+	};
+
+	// He learns on the way that walls stand round where he last saw the deer, but it has gone from there: the update that finds
+	// no way there leaves the hunt on offer, and he keeps at it.
+	TEST_F(HuntOnRealGroundTest, NoWayToWhereADeerWasLeavesItsHuntOnOfferOnceItHasGone) {
+		const EntityID hunter = createColonist({0.0F, 0.0F}, {});
+		world->addComponent<AgentRadius>(hunter, AgentRadius{}); // the ground round him is meshed
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, hunter);
+		markDeer(deer);
+		nav->finishPendingBuilds();
+		const auto walks = [&] { return hunting(hunter) && world->getComponent<Task>(hunter)->navState == NavState::Traveling; };
+		for (int update = 0; update < 1000 && !walks(); ++update) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(walks()) << "precondition: he sets out";
+
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(6.0F, 14.0F));
+		wallInTheSighting(hunter);
+		const auto& failed = world->getSystem<AIDecisionSystem>().decisionCounts().of(MoverKind::Colonist, DecisionCause::RouteFailed).made;
+		for (int update = 0; update < 1000 && failed == 0; ++update) {
+			world->update(0.016F);
+		}
+		ASSERT_EQ(failed, 1U) << "precondition: his route to the walled-in sighting failed";
+		EXPECT_TRUE(hunting(hunter));
 	}
 
 	// Only a placed thing draws its mark: marking a creature and taking the mark off queue no draw change.

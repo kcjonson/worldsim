@@ -34,7 +34,13 @@
 // BM_LoadedHaulerDecision: haulers on a trip into storage, each with two of something in hand, room for more of it, and no
 // delivery chosen, among range(2) Storage Boxes, every third short of a minimum. With range(3) at 1 the goods are bulky, so
 // his arms have no room for any other kind. Each is put back in that state before every decision, and the run fails if one
-// isn't in it.
+// isn't in it. With range(4) he carries that many other kinds for the same box as well.
+//
+// BM_HeldWorkCheck: the gathering's colony, those with work at a cut and the rest strolling, in updates in which nobody decides: what asking each one
+// whether his work still holds costs, which every update of every action pays.
+//
+// BM_ColonyHaulersDecision: the loaded haulers of a colony some way in, each with range(4) other kinds in his load: range(2)
+// Storage Boxes under the mixed rules and levels of colonyRules and stockAt, and range(3) piles of every kind all over.
 //
 // BM_FieldMarksDecision: the gathering's colony standing on ground of range(2) square metres, trees 2 m apart, bushes 3 m,
 // and small stones 4 m, all of which they remember. range(3) is whose marks are on it: 0 nobody's, 1 the player's, 2 a
@@ -220,7 +226,7 @@ namespace {
 					record.itemDefNameId = kStone;
 					(void)record.claims.push(ecs::Claim::inbound(kDestBase + record.rootGoalId, kStone, 4));
 					(void)record.claims.push(ecs::Claim::inFlight(record.rootGoalId, kStone, 4));
-					task.suspended = record;
+					task.load = {record};
 				}
 			}
 
@@ -335,6 +341,8 @@ namespace {
 		int						minimumEvery = 1; // the boxes with that minimum: every one, or every so many
 		bool					bulky = false;	  // the goods take both hands
 		bool					hauling = false;  // everybody is a hauler with goods in hand
+		int						otherKinds = 0;	  // in each hauler's load beside those
+		int						scatteredPiles = 0; // the piles of a colony some way in, its boxes under colonyRules; 0 for neither
 	};
 
 	enum class MarksOf : std::uint8_t { Nobody, Player, Field };
@@ -426,6 +434,31 @@ namespace {
 		return (stock.bulky ? "BenchWork_Bulky" : "BenchWork_Loose") + std::to_string(index);
 	}
 
+	// Box `index` of a colony some way in: by turns all goods with a minimum of raw materials, all goods, one item alone, raw
+	// materials before others, food with a minimum, and raw materials with one item's own numbers. No hauler lifts that item
+	// first (itemInHand), so his trip is to a box that takes the rest of his load too.
+	ecs::StorageConfiguration colonyRules(const Stock& stock, int index) {
+		constexpr auto			  kRaw = assets::ItemCategory::RawMaterial;
+		constexpr auto			  kFood = assets::ItemCategory::Food;
+		const std::string		  item = looseItem(stock, 2 + (3 * (index / 6 % 4)));
+		ecs::StorageConfiguration rules;
+		if (index % 6 != 2 && index % 6 != 4) {
+			rules.takeCategory(kRaw);
+		}
+		if (index % 6 < 2 || index % 6 == 4) {
+			rules.takeCategory(kFood);
+		}
+		switch (index % 6) {
+			case 0: rules.setRule({.defName = "*", .category = kRaw, .minAmount = stock.rawMinimum.value_or(0)}); break;
+			case 2: rules.setRule({.defName = item, .category = kRaw, .priority = ecs::StoragePriority::High, .minAmount = 10}); break;
+			case 3: rules.setRule({.defName = "*", .category = kRaw, .priority = ecs::StoragePriority::High}); break;
+			case 4: rules.setRule({.defName = "*", .category = kFood, .minAmount = 20}); break;
+			case 5: rules.setRule({.defName = item, .category = kRaw, .priority = ecs::StoragePriority::High, .minAmount = 10, .maxAmount = 60}); break;
+			default: break;
+		}
+		return rules;
+	}
+
 	// The `boxes` of `stock`, their goals as StorageGoalSystem makes them, and the loose piles of kLooseItems items, every
 	// third a food and the rest raw materials, remembered in `memory`. With a `rawMinimum`, that is set for the raw materials,
 	// every fifth box holds one of them, and bushes of five others are remembered too.
@@ -462,7 +495,17 @@ namespace {
 			world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 			world.addComponent<ecs::StorageConfiguration>(container, index % stock.minimumEvery == 0 ? rules : unshort);
-			if (rawMinimum.has_value() && index % 5 == 0) {
+			if (stock.scatteredPiles > 0) {
+				const ecs::StorageConfiguration colony = colonyRules(stock, index);
+				*world.getComponent<ecs::StorageConfiguration>(container) = colony;
+				for (int item = 0; item < kLooseItems; ++item) {
+					const std::string name = looseItem(stock, item);
+					const uint32_t	  held = hashU32(static_cast<uint32_t>((index * kLooseItems) + item)) % 24U;
+					if (held > 8 && colony.acceptsItem(name, registry.getDefinition(name)->category)) {
+						ecs::addItem(*world.getComponent<ecs::Inventory>(container), name, held - 8);
+					}
+				}
+			} else if (rawMinimum.has_value() && index % 5 == 0) {
 				const int item = index % kLooseItems;
 				ecs::addItem(*world.getComponent<ecs::Inventory>(container), looseItem(stock, item % 3 == 0 ? item + 1 : item), 5);
 			}
@@ -494,14 +537,28 @@ namespace {
 		}
 
 		const auto carryableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Carryable));
+		const auto layPile = [&](int item, glm::vec2 at, uint32_t quantity) {
+			const uint32_t		itemId = registry.getDefNameId(looseItem(stock, item));
+			const ecs::EntityID entity = world.createEntity();
+			ecs::setPosition(world, entity, kLanding + at);
+			ecs::makeLoosePile(world, entity, itemId, kLanding + at, quantity);
+			memory.rememberWorldEntity(kLanding + at, itemId, carryableMask);
+		};
+		if (stock.scatteredPiles > 0) {
+			// Within 100 m of the colony, each 4 m from the next, so no two share a memory cell.
+			constexpr int kSpots = 50 * 50;
+			for (int pile = 0; pile < stock.scatteredPiles; ++pile) {
+				const int spot = (pile * 1009) % kSpots;
+				layPile(
+					pile % kLooseItems, {-98.0F + 4.0F * static_cast<float>(spot % 50), -97.0F + 4.0F * static_cast<float>(spot / 50)},
+					1 + (hashU32(static_cast<uint32_t>(pile)) % 8U)
+				);
+			}
+			return;
+		}
 		for (int item = 0; item < kLooseItems; ++item) {
-			const uint32_t itemId = registry.getDefNameId(looseItem(stock, item));
 			for (int pile = 0; pile < kPilesPerItem; ++pile) {
-				const glm::vec2		at{-30.0F + 5.0F * static_cast<float>(item), 30.0F + 5.0F * static_cast<float>(pile)};
-				const ecs::EntityID entity = world.createEntity();
-				ecs::setPosition(world, entity, kLanding + at);
-				ecs::makeLoosePile(world, entity, itemId, kLanding + at, 5);
-				memory.rememberWorldEntity(kLanding + at, itemId, carryableMask);
+				layPile(item, {-30.0F + 5.0F * static_cast<float>(item), 30.0F + 5.0F * static_cast<float>(pile)}, 5);
 			}
 		}
 	}
@@ -682,6 +739,28 @@ namespace {
 			   (otherFits == 0) == stock.bulky;
 	}
 
+	/// Two each of `stock`'s other kinds, raw materials all, join what `hauler` carries.
+	void addOtherKinds(LoadedHauler& hauler, const Stock& stock, int index) {
+		const ecs::ChainProgress& chain = hauler.task.chain;
+		for (int kind = 0; kind < stock.otherKinds; ++kind) {
+			const std::string  name = looseItem(stock, (itemInHand(index) + 1 + (3 * kind)) % kLooseItems);
+			const uint32_t	   item = assets::AssetRegistry::Get().getDefNameId(name);
+			const uint64_t	   instance = ecs::GoalTaskRegistry::Get().allocateClaimSeq();
+			ecs::SuspendedWork record{
+				.instanceId = instance,
+				.claimSeq = instance,
+				.rootGoalId = chain.goal.rootGoalId,
+				.goalId = chain.goal.rootGoalId,
+				.itemDefNameId = item,
+				.stocks = true
+			};
+			record.claims.push(ecs::Claim::inbound(static_cast<uint64_t>(chain.destination.entity()), item, 2));
+			record.claims.push(ecs::Claim::inFlight(chain.goal.rootGoalId, item, 2));
+			hauler.task.load.push_back(record);
+			ecs::addItem(hauler.inventory, name, 2);
+		}
+	}
+
 	/// Two of his item at the feet of each of `haulers`, who know of nothing else until each has lifted them; each as he then
 	/// stands, none if one didn't.
 	std::vector<LoadedHauler> loadHaulers(
@@ -717,6 +796,7 @@ namespace {
 				const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(haulers[index]);
 				if (!loaded[index].has_value() && task.chain.goodsTaken && isLoaded(task, inventory, stock, static_cast<int>(index))) {
 					loaded[index] = LoadedHauler{.task = task, .inventory = inventory};
+					addOtherKinds(*loaded[index], stock, static_cast<int>(index));
 				}
 			}
 		}
@@ -731,12 +811,26 @@ namespace {
 		return all;
 	}
 
+	/// Everybody with work to his plant and into his cut, then the update they decide in as it starts; how many cut.
+	std::ptrdiff_t beginCuts(ecs::World& world, ecs::AIDecisionSystem& ai, const std::vector<ecs::EntityID>& colonists) {
+		for (const ecs::EntityID e : colonists) {
+			ecs::Task& task = *world.getComponent<ecs::Task>(e);
+			if (task.chain.entryKind == ecs::ChainEntryKind::Work) {
+				ecs::setPosition(world, e, task.targetPosition);
+				task.state = ecs::TaskState::Arrived;
+			}
+		}
+		world.getSystem<ecs::ActionSystem>().update(kTickSeconds);
+		world.updateOnly(ai, kTickSeconds);
+		return std::ranges::count_if(colonists, [&](ecs::EntityID e) { return world.getComponent<ecs::Action>(e)->isActive(); });
+	}
+
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
 	void runWorkDecision(
 		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, const Stock& stock = {},
-		const GroundToClear& ground = {}
+		const GroundToClear& ground = {}, bool timesTheCheck = false
 	) {
 		const std::optional<uint32_t> rawMinimum = stock.rawMinimum;
 		const int colonistCount = static_cast<int>(state.range(0));
@@ -873,19 +967,46 @@ namespace {
 				return us;
 			};
 
+			if (timesTheCheck) {
+				const bool			 decided = decide().has_value();
+				const std::ptrdiff_t cutting = beginCuts(world, ai, colonists);
+				if (!decided || cutting == 0) {
+					state.SkipWithError("nobody began a cut");
+					break;
+				}
+				state.counters["cutting"] = static_cast<double>(cutting);
+				ai.resetDecisionCounts();
+				constexpr int		kUpdates = 1000;
+				std::vector<double> updateUs;
+				updateUs.reserve(kUpdates);
+				for (int update = 0; update < kUpdates; ++update) {
+					const Clock::time_point start = Clock::now();
+					world.updateOnly(ai, 0.0F); // no time passes, so no look comes due
+					updateUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+				}
+				if (ai.decisionCounts().total(ecs::MoverKind::Colonist).made != 0) {
+					state.SkipWithError("somebody decided in an update that was to check alone");
+					break;
+				}
+				state.counters["updateMeanUs"] = meanOf(updateUs);
+				state.counters["updateP99Us"] = atPercentile(updateUs, 0.99);
+				state.counters["perColonistMeanUs"] = meanOf(updateUs) / static_cast<double>(colonistCount);
+				continue;
+			}
+
 			constexpr int kWarmup	 = 3;
-			constexpr int kDecisions = 200;
+			const int	  timedUpdates = stock.scatteredPiles > 0 ? 10 : 200; // a colony that size takes hundreds of milliseconds an update
 			bool		  allDecided = true;
 			for (int i = 0; i < kWarmup && allDecided; ++i) {
 				allDecided = decide().has_value();
 			}
 			std::vector<double> updateUs;
-			updateUs.reserve(kDecisions);
+			updateUs.reserve(timedUpdates);
 #ifdef DEVELOPMENT_BUILD
 			const uint64_t queriesBefore = chains->wired.evaluator->evaluations;
 			const uint64_t walksBefore = chains->wired.evaluator->memoryWalks;
 #endif
-			for (int i = 0; i < kDecisions && allDecided; ++i) {
+			for (int i = 0; i < timedUpdates && allDecided; ++i) {
 				const std::optional<double> us = decide();
 				allDecided					   = us.has_value();
 				updateUs.push_back(us.value_or(0.0));
@@ -930,7 +1051,7 @@ namespace {
 #ifdef DEVELOPMENT_BUILD
 			// Per colonist decision: the queries asked, and the remembered definitions walked for them (the candidate memo
 			// walks each once a decision, however many queries read it).
-			const double decisions = static_cast<double>(kDecisions) * static_cast<double>(colonistCount);
+			const double decisions = static_cast<double>(timedUpdates) * static_cast<double>(colonistCount);
 			state.counters["queriesPerDecision"] = static_cast<double>(chains->wired.evaluator->evaluations - queriesBefore) / decisions;
 			state.counters["walksPerDecision"] = static_cast<double>(chains->wired.evaluator->memoryWalks - walksBefore) / decisions;
 #endif
@@ -959,6 +1080,10 @@ namespace {
 		runWorkDecision(state, BenchChains::Gathering, 8);
 	}
 
+	void BM_HeldWorkCheck(benchmark::State& state) {
+		runWorkDecision(state, BenchChains::Gathering, 0, {}, {}, /*timesTheCheck=*/true);
+	}
+
 	void BM_StorageGatheringDecision(benchmark::State& state) {
 		runWorkDecision(state, BenchChains::Gathering, 0, {.boxes = static_cast<int>(state.range(2))});
 	}
@@ -972,7 +1097,14 @@ namespace {
 	void BM_LoadedHaulerDecision(benchmark::State& state) {
 		runWorkDecision(
 			state, BenchChains::Gathering, 0,
-			{.boxes = static_cast<int>(state.range(2)), .rawMinimum = 40U, .minimumEvery = 3, .bulky = state.range(3) != 0, .hauling = true}
+			{.boxes = static_cast<int>(state.range(2)), .rawMinimum = 40U, .minimumEvery = 3, .bulky = state.range(3) != 0, .hauling = true, .otherKinds = static_cast<int>(state.range(4))}
+		);
+	}
+
+	void BM_ColonyHaulersDecision(benchmark::State& state) {
+		runWorkDecision(
+			state, BenchChains::Gathering, 0,
+			{.boxes = static_cast<int>(state.range(2)), .rawMinimum = 40U, .hauling = true, .otherKinds = static_cast<int>(state.range(4)), .scatteredPiles = static_cast<int>(state.range(3))}
 		);
 	}
 
@@ -995,11 +1127,18 @@ BENCHMARK(BM_ChainGatheringDecision)
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_HeldWorkCheck)->Args({8, 1000})->Args({50, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CategoryMinimumDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 40})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_LoadedHaulerDecision)
+	->Args({8, 1000, 50, 0, 0})
+	->Args({8, 1000, 50, 1, 0})
+	->Args({8, 1000, 50, 0, 1})
+	->Args({8, 1000, 50, 0, 2})
+	->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_ColonyHaulersDecision)->Args({10, 1000, 60, 2000, 3})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_FieldMarksDecision)
 	->ArgsProduct({{10}, {1000}, {600, 5000}, {0, 1, 2}})
 	->ArgNames({"colonists", "trees", "squareMeters", "marksOf"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_LoadedHaulerDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 1})->Iterations(1)->Unit(benchmark::kMillisecond);
