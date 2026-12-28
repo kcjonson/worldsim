@@ -6,6 +6,7 @@
 #include "../PlaceKeyChangeLog.h"
 #include "../TargetIdentity.h"
 
+#include <globe/GroundExtent.h>
 #include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -58,12 +59,18 @@ namespace ecs {
 				key			 = now;
 				staleBefore	 = 0;
 				sweepPending = false;
+				refusals	 = 0;
+				forgetGround();
 				return;
 			}
 			if (key->connectivityEpoch != now.connectivityEpoch) {
 				key->connectivityEpoch = now.connectivityEpoch;
 				staleBefore			   = tick;
 				sweepPending		   = !verdicts.empty();
+			}
+			// A door locked on him moves no epoch, so that he was free goes by its age alone.
+			if (ground.has_value() && tick - ground->tick >= kVerdictMinTicks && (!ground->extent.has_value() || ground->tick < staleBefore)) {
+				forgetGround();
 			}
 			if (!sweepPending) {
 				return;
@@ -119,6 +126,41 @@ namespace ecs {
 			const bool holds = shutIn.has_value() && shutIn->key.beliefVersion == now.beliefVersion &&
 							   (shutIn->key.connectivityEpoch == now.connectivityEpoch || tick - shutIn->tick < kVerdictMinTicks);
 			return holds ? std::optional(shutIn->at) : std::nullopt;
+		}
+
+		/// How far the ground he can get to reaches from `at`, walked over from his side at AI update `tick`; no extent when
+		/// that found no end to it, so he is not known to be shut in.
+		struct Ground {
+			world::WorldPoint							 at;
+			std::uint64_t								 tick = 0;
+			std::optional<geometry::globe::GroundExtent> extent;
+		};
+
+		/// So many routes in a row with no known way, and it is worth walking over his own ground to see whether he is shut in.
+		/// They say nothing of that themselves.
+		static constexpr std::uint8_t kRefusalsToMeasure = 3;
+
+		/// A route's search found no known way to what he was after. Whether to walk over his ground now (recordGround).
+		[[nodiscard]] bool noteRefusal(const Key& now, std::uint64_t tick) {
+			keep(now, tick);
+			refusals = std::min<std::uint8_t>(static_cast<std::uint8_t>(refusals + 1), kRefusalsToMeasure);
+			return refusals == kRefusalsToMeasure && !ground.has_value();
+		}
+
+		/// Held as a verdict is, and one with no extent for kVerdictMinTicks: asked again after the last keep.
+		void recordGround(Ground found) { ground = std::move(found); }
+
+		/// A route goes to `end`; `wanted` when it is to something he was after, not to a point drawn for a walk.
+		void noteWay(world::WorldPoint end, bool wanted) {
+			refusals = wanted ? std::uint8_t{0} : refusals;
+			if (isPastHisGround(end, kPastGroundMeters)) {
+				forgetGround();
+			}
+		}
+
+		/// Whether `target` lies more than `margin` metres past all the ground he can get to, as of the last keep.
+		[[nodiscard]] bool isPastHisGround(world::WorldPoint target, double margin) const {
+			return ground.has_value() && ground->extent.has_value() && ground->extent->isPast(world::offsetExact(ground->at, target), margin);
 		}
 
 		/// The changes to the set of verdicts: its version moves whenever one is found or forgotten, so a query's
@@ -187,12 +229,26 @@ namespace ecs {
 		/// Sorted by target.
 		[[nodiscard]] std::span<const Verdict>	   held() const { return verdicts; }
 		[[nodiscard]] const std::optional<ShutIn>& lastShutIn() const { return shutIn; }
+		[[nodiscard]] const std::optional<Ground>& hisGround() const { return ground; }
+		[[nodiscard]] std::uint8_t				   refusalsInARow() const { return refusals; }
 		/// Verdicts from before this AI update go as each grows old enough; none while none is to go.
 		[[nodiscard]] std::optional<std::uint64_t> forgetsBefore() const {
-			return sweepPending ? std::optional(staleBefore) : std::nullopt;
+			const bool groundToGo = ground.has_value() && ground->tick < staleBefore;
+			return sweepPending || groundToGo ? std::optional(staleBefore) : std::nullopt;
 		}
 
 	  private:
+		/// A route's end may be rounded this far off the ground it stands on.
+		static constexpr double kPastGroundMeters = 0.02;
+
+		/// Any target it ruled out may be asked about again, so every wait on the verdicts ends.
+		void forgetGround() {
+			if (ground.has_value() && ground->extent.has_value()) {
+				changes.recordAll();
+			}
+			ground.reset();
+		}
+
 		void forgetAll() {
 			for (const Verdict& verdict : verdicts) {
 				changes.record(verdict.target);
@@ -217,6 +273,8 @@ namespace ecs {
 		}
 
 		std::optional<ShutIn> shutIn;
+		std::optional<Ground> ground;
+		std::uint8_t		  refusals = 0; // in a row, up to kRefusalsToMeasure
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target
 		PlaceKeyChangeLog	 changes;

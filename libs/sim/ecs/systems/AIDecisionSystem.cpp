@@ -1610,6 +1610,10 @@ namespace ecs {
 					task.targetPosition	  = answer->waypoints.back();
 					movementTarget.target = task.targetPosition;
 				}
+				auto* memo = world->getComponent<SourceReachMemo>(entity);
+				if (memo != nullptr && !answer->waypoints.empty()) {
+					memo->noteWay(answer->waypoints.back(), !walksToADrawnPlace(task));
+				}
 				NavPath route;
 				route.waypoints			 = joinRoute(std::move(answer->waypoints), position);
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
@@ -1630,10 +1634,8 @@ namespace ecs {
 				if (task.chain.searches()) {
 					task.searchMisses = 0;
 				}
-				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr) {
-					if (std::uint8_t* widening = roundWideningOf(*memo, task)) {
-						*widening = 0;
-					}
+				if (std::uint8_t* widening = memo != nullptr ? roundWideningOf(*memo, task) : nullptr) {
+					*widening = 0;
 				}
 				setNavState(entity, task, NavState::Traveling);
 				return;
@@ -1661,7 +1663,26 @@ namespace ecs {
 			setNavState(entity, task, NavState::AwaitingRoute);
 			return;
 		}
+		// One refused with no search is a mover something holds fast (NavigationSystem::refusedRoute), or has no ground at an end.
+		if (answer->expansions > 0) {
+			noteRefusal(entity, task, position, memory);
+		}
 		failRoute(entity, task, memory, movementTarget, RouteFailure::NoKnownWay);
+	}
+
+	void AIDecisionSystem::noteRefusal(EntityID entity, const Task& task, world::WorldPoint position, const Memory& memory) {
+		auto* memo = world->getComponent<SourceReachMemo>(entity);
+		if (memo == nullptr || walksToADrawnPlace(task) || task.routeBeliefVersion != memory.beliefVersion ||
+			!memo->noteRefusal({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick)) {
+			return;
+		}
+		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
+		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+		memo->recordGround(
+			{.at = position,
+			 .tick = m_tick,
+			 .extent = m_navSystem->extentWalkedFrom(position, radius, {&memory.knownSegments, &memory.knownOpenings}, entity)}
+		);
 	}
 
 	bool AIDecisionSystem::awaitedGroundDue(const Task& task) const {

@@ -2144,6 +2144,15 @@ namespace ecs {
 		);
 	}
 
+	std::optional<geometry::globe::GroundExtent>
+	NavigationSystem::extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief, EntityID mover) const {
+		join();
+		geometry::globe::ReachFrom reach(
+			mesh.view(), from.place(), from.place(), radiusMm(agentRadiusMeters), beliefFrom(from, belief, mover).belief
+		);
+		return reach.extent(kMostExtentSteps);
+	}
+
 	std::optional<world::WorldPoint>
 	NavigationSystem::moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief,
 									 EntityID mover, const std::function<bool(world::WorldPoint)>& mayGo) const {

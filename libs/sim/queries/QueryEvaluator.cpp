@@ -1215,6 +1215,18 @@ namespace queries {
 			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(ecs::verdictKeyOf(identity, target));
 		}
 
+		/// Whether a thing or a storage container is out of his reach wherever on his ground he stands: past all of it by more
+		/// than a stand point beside it lies from it, a step aside, and an arm's length.
+		[[nodiscard]] bool isPastHisGround(const QueryCandidate& candidate) const {
+			if (request.reach == nullptr || (candidate.kind() != CandidateKind::Thing && candidate.kind() != CandidateKind::StorageContainer)) {
+				return false;
+			}
+			const double beside = world::distanceMeters(candidate.position, candidate.goal);
+			return request.reach->isPastHisGround(
+				candidate.position, beside + 2.0 * request.agentRadius + ecs::ActionSystem::kActionReachMeters
+			);
+		}
+
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
 			return queries::takes(request.claims, holder, food, world.world);
 		}
@@ -1461,8 +1473,8 @@ namespace queries {
 			return PassOverReason::None;
 		}
 
-		/// The pass-overs in order: a route verdict, a packaged storage container, not joined, regrowing (so the regrowing
-		/// source shown is the nearest the creature can reach), and the claims.
+		/// The pass-overs in order: a route verdict, a packaged storage container, not joined, past all his ground, regrowing (so
+		/// the regrowing source shown is the nearest the creature can reach), and the claims.
 		[[nodiscard]] PassOverReason passOver(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			if (candidate.kind() == CandidateKind::Spot) {
 				return passOverSpot(candidate, holder);
@@ -1485,6 +1497,9 @@ namespace queries {
 				return PassOverReason::Unreachable;
 			}
 			candidate.goal = *end;
+			if (haveMesh && isPastHisGround(candidate)) {
+				return PassOverReason::Verdict;
+			}
 			// A thing a region clears is removed whatever it would give, so one regrowing is no less in the way.
 			if (const ecs::PlaceKey* thing = candidate.thing();
 				thing != nullptr && !candidate.cleared && world.regrowth != nullptr && *world.regrowth) {

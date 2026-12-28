@@ -1,11 +1,14 @@
 #pragma once
 
 #include "../nav/PathQuery.h"
+#include "GroundExtent.h"
 #include "PatchableMesh.h"
 #include "Place.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -63,9 +66,14 @@ namespace geometry::globe {
 		// The same for a goal standing in a triangle.
 		bool reachesTriangle(std::int32_t triangle);
 
+		// How far all the ground he can come to reaches from the start: every triangle he can enter, whole. None when it isn't
+		// known within `mostSteps` steps of the walk, or he can't stand at the start.
+		std::optional<GroundExtent> extent(std::size_t mostSteps);
+
 	  private:
 		struct Impl;
 		std::unique_ptr<Impl> impl;
+		Place				  from;
 	};
 
 	// Whether a path comes this near an outline anywhere, or runs inside it: whether ground closed there is in its way.
