@@ -7,6 +7,7 @@
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
+#include "../KeptPlaces.h"
 #include "../MoverNames.h"
 #include "../StateHash.h"
 #include "../World.h"
@@ -54,10 +55,6 @@
 namespace ecs {
 
 	namespace {
-		// Synthetic definition name for shore points, the land beside water where
-		// colonists stand to drink
-		constexpr const char* kShoreDefName = "Terrain_Shore";
-
 		// The longest sight forest depth is taken for: its reach, sight plus the longest lead, stays
 		// under the bound its integers hold to (sight-softening.md 4.4). A colonist's is 30 m; a longer
 		// sight takes no forest depth and its polygon path no forest clip.
@@ -239,22 +236,12 @@ namespace ecs {
 		  wallSight(world::WorldGrid::active().planet(), occluders),
 		  placedSight(world::WorldGrid::active().planet(), occluders) {}
 
-	void VisionSystem::ensureTerrainDefinitionsRegistered() {
-		if (m_terrainDefsRegistered) {
-			return;
+	void VisionSystem::findShoreDefinition() {
+		if (m_shoreDefNameId == 0) {
+			auto& registry = assets::AssetRegistry::Get();
+			m_shoreDefNameId = registry.shoreDefNameId();
+			m_shoreCapabilityMask = registry.getCapabilityMask(m_shoreDefNameId);
 		}
-
-		auto& registry = assets::AssetRegistry::Get();
-
-		// Colonists drink and wash AT the shore
-		m_shoreCapabilityMask = static_cast<uint16_t>(
-			(1U << static_cast<size_t>(assets::CapabilityType::Drinkable)) | (1U << static_cast<size_t>(assets::CapabilityType::Washable))
-		);
-
-		// Register synthetic shore definition
-		m_shoreDefNameId = registry.registerSyntheticDefinition(kShoreDefName, m_shoreCapabilityMask);
-
-		m_terrainDefsRegistered = true;
 	}
 
 	void VisionSystem::setSightTunables(const vision::SightTunables& next) {
@@ -269,6 +256,37 @@ namespace ecs {
 	void VisionSystem::setConstructionWorld(const construction::ConstructionWorld* world) {
 		constructionWorld = world;
 		wallsVersion	  = ~std::uint64_t{0};
+	}
+
+	void VisionSystem::setPlacementData(assets::PlacementExecutor* executor) {
+		m_placementExecutor = executor;
+		removals = executor != nullptr ? executor->followRemovals() : assets::RemovalCursor{};
+		dropLists();
+	}
+
+	void VisionSystem::setGround(const world::globe::GroundKeeper* chunkGround) {
+		ground = chunkGround;
+		dropLists();
+	}
+
+	void VisionSystem::dropLists() {
+		for (VisibilityCache& entry : m_visibilityCache | std::views::values) {
+			entry.list = {};
+		}
+	}
+
+	void VisionSystem::takeRemovals() {
+		if (m_placementExecutor == nullptr) {
+			return;
+		}
+		m_placementExecutor->readRemovals(removals, [&](const assets::PlacementExecutor::RemovedEntity& removed) {
+			const PlaceKey key = placeKey(removed.point, assets::AssetRegistry::Get().getDefNameId(removed.defName));
+			for (auto& [observer, entry] : m_visibilityCache) {
+				if (const auto* memory = world->getComponent<Memory>(observer)) {
+					entry.list.takeRemoval(removed, key, *memory);
+				}
+			}
+		});
 	}
 
 	void VisionSystem::refreshWalls() {
@@ -483,6 +501,7 @@ namespace ecs {
 			return;
 		}
 		m_sightingTime.reset();
+		placesInUse.emplace(*world);
 		const TimeSystem& time = world->getSystem<TimeSystem>();
 
 		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
@@ -507,9 +526,10 @@ namespace ecs {
 			wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
 			refreshWalls();
 			refreshDoors();
-			// Register terrain definitions on first update
-			ensureTerrainDefinitionsRegistered();
+			findShoreDefinition();
 			clock.charge(SightPart::Walls);
+			takeRemovals();
+			clock.charge(SightPart::Remembered);
 
 			const std::vector<WaitingLook> stillWaiting = std::exchange(waitingLooks, {});
 			for (auto [entity, location, memory] : world->view<Location, Memory>()) {
@@ -598,8 +618,9 @@ namespace ecs {
 		const SightShape	shape = shapeOf(entry);
 		const std::uint64_t memoryBefore = memory.worldEntityChanges.version();
 		// The Knowledge component is optional, for permanent discovery tracking.
-		const InReach inReach =
-			lookOver(observer, standing, memory.sightRadius, &shape, memory, world->getComponent<Knowledge>(observer), clock);
+		lookOver(
+			observer, standing, memory.sightRadius, &shape, entry.list, kGatherStepMeters, memory, world->getComponent<Knowledge>(observer), clock
+		);
 		if (!world->timesMovers()) {
 			entry.lastLook.reset();
 			return;
@@ -609,8 +630,7 @@ namespace ecs {
 			.radius = memory.sightRadius,
 			.buildRevision = entry.buildRevision,
 			.memoryVersion = memoryBefore,
-			.plants = inReach.plants,
-			.shorePoints = inReach.shorePoints,
+			.listChanges = entry.list.changes(),
 			.things = thingsInReach(observer, standing, memory.sightRadius)
 		};
 		++counts.looks;
@@ -823,11 +843,13 @@ namespace ecs {
 		if (memory == nullptr) {
 			return;
 		}
-		ensureTerrainDefinitionsRegistered();
+		findShoreDefinition();
 		m_sightingTime.reset();
+		placesInUse.emplace(*world);
 		gatherSeeables();
 		SightClock uncounted(nullptr);
-		lookOver(observer, center, radiusMeters, nullptr, *memory, world->getComponent<Knowledge>(observer), uncounted);
+		LookList   list;
+		lookOver(observer, center, radiusMeters, nullptr, list, 0.0F, *memory, world->getComponent<Knowledge>(observer), uncounted);
 		m_learnedScratch.clear();
 	}
 
@@ -916,16 +938,17 @@ namespace ecs {
 		});
 	}
 
-	VisionSystem::InReach VisionSystem::lookOver(
+	void VisionSystem::lookOver(
 		EntityID		  observer,
 		world::WorldPoint center,
 		float			  radiusMeters,
 		const SightShape* shape,
+		LookList&		  list,
+		float			  gatherStepMeters,
 		Memory&			  memory,
 		Knowledge*		  knowledge,
 		SightClock&		  clock
 	) {
-		InReach inReach;
 		auto& registry = assets::AssetRegistry::Get();
 
 		const auto inRadius = [&](world::WorldPoint candidate) { return metersApart(center, candidate) <= radiusMeters; };
@@ -942,8 +965,6 @@ namespace ecs {
 		// forgets (the synchronous backstop that closes the 0-5 frame throttle
 		// window where AIDecision could re-select a just-failed phantom).
 		//
-		// Gate cheaply, in order: radius -> visible()
-		// (the polygon test, indoors only) -> the index query (the costly step).
 		// Only what's both in range AND not occluded gets verified: you can't
 		// notice a bush is gone through a wall. The index check distinguishes
 		// destructive harvest/pickup (removeEntity drops it from the index ->
@@ -951,110 +972,78 @@ namespace ecs {
 		// separate cooldown map flips -> keep). Shore entries are synthetic
 		// terrain, not placement entities; they never disappear, so skip them.
 		//
+		// His list keeps apart the remembered things no placed one answers for, and only those are asked about: every
+		// other stands in the index until a removal or a new index says otherwise.
+		//
 		// Entries absent from the index are only candidates: piles, storage containers, stations and
 		// spawned flora live in the ECS alone, so pass 2 strikes off each one it sees,
 		// and what is left after it is forgotten. An unchanged pile in view then costs
-		// no memory write. Forgetting a SET of keys is order-independent (no LRU/
-		// capability state read here depends on order), so this stays deterministic
-		// regardless of unordered_map traversal order.
+		// no memory write.
 		//
-		// Null placement data -> can't verify -> forget nothing (same guard as
-		// pass 1). Cost: one pass over knownWorldEntities per observer per tick
-		// (throttled to every m_updateInterval frames); a colonist's remembered
-		// set is realistically dozens-to-hundreds, and most entries fail the cheap
-		// radius/visible gate before ever touching the index.
+		// Null placement data -> can't verify -> forget nothing (same guard as pass 1), and so in a chunk that isn't placed.
 		//
-		// Looked for in its own chunk alone: another like it may stand as near just over the line. Which chunk that is
-		// needs asking only when more than one is in sight.
-		const bool readsPlaced = m_placementExecutor != nullptr && ground != nullptr;
-		const bool readsShore  = ground != nullptr && m_shoreDefNameId != 0;
-		std::vector<world::ChunkCoordinate>& chunksInSight = chunksInSightScratch;
-		chunksInSight.clear();
-		if (readsPlaced) {
-			world::WorldGrid::active().chunksNear(center, radiusMeters, chunksInSight);
-		}
-		std::vector<PlacedChunk>& placedInSight = placedInSightScratch;
-		placedInSight.clear();
-		if (readsPlaced) {
-			for (const world::ChunkCoordinate coord : chunksInSight) {
-				if (const auto* index = ground->isPlaced(coord, world::globe::GroundScope::Simulation) ? m_placementExecutor->getChunkIndex(coord) : nullptr) {
-					placedInSight.push_back({coord, index});
-				}
-			}
-		}
+		// Looked for in its own chunk alone: another like it may stand as near just over the line.
+		list.refresh(
+			{
+				.placement = m_placementExecutor,
+				.ground = ground,
+				.shoreDefNameId = m_shoreDefNameId,
+				.center = center,
+				.radiusMeters = radiusMeters,
+				.stepMeters = gatherStepMeters,
+				.learnsShore = knowledge != nullptr && !knowledge->knows(m_shoreDefNameId),
+			},
+			memory,
+			clock
+		);
 		std::vector<StaleCandidate>& stale = m_staleScratch;
 		stale.clear();
-		if (!placedInSight.empty()) {
-			for (const auto& [key, known] : memory.knownWorldEntities) {
-				// Shore points are terrain, not placement entities -- never reconcile.
-				if (known.defNameId == m_shoreDefNameId) {
-					continue;
-				}
-
-				if (!inRadius(known.position)) {
-					continue; // out of sight radius
-				}
-				if (!visible(known.position)) {
-					continue; // occluded -- can't see whether it's gone
-				}
-
-				// Existence check: is a PlacedEntity of the same defName still in the
-				// index near the remembered position? Query a tiny radius (the position
-				// is the entity's own, quantized only by memory's 0.1 m cell), then
-				// match by defName.
-				const std::string& defName = registry.getDefName(known.defNameId);
-				if (defName.empty()) {
-					continue; // unknown id -> can't verify -> keep
-				}
-
-				constexpr float kPresenceEpsilon = 0.2F; // metres; covers memory's 0.1 m cell
-				// hasNearby is the allocation-free presence check (queryRadius would
-				// build a vector just to test emptiness).
-				const auto own = chunksInSight.size() == 1
-									 ? placedInSight.begin()
-									 : std::ranges::find(placedInSight, known.position.chunk(), &PlacedChunk::coordinate);
-				if (own == placedInSight.end()) {
-					continue; // chunk not placed -> can't verify -> keep
-				}
-				if (!own->index->hasNearby(
-						world::WorldGrid::active().metersFromMiddle(own->coordinate, known.position), kPresenceEpsilon, defName
-					)) {
-					stale.push_back({key, known.position, known.defNameId, false});
-				}
+		for (const auto& [key, thing] : list.unplaced()) {
+			const LookList::Chunk* chunk = list.chunkAt(thing.chunk);
+			if (chunk == nullptr || chunk->index == nullptr || !inRadius(thing.point) || !visible(thing.point)) {
+				continue;
 			}
-			std::ranges::sort(stale, {}, &StaleCandidate::key);
+			const std::string& defName = registry.getDefName(key.defNameId);
+			if (defName.empty()) {
+				continue; // unknown id -> can't verify -> keep
+			}
+			constexpr float kPresenceEpsilon = 0.2F; // metres; covers memory's 0.1 m cell
+			if (!chunk->index->hasNearby(world::WorldGrid::active().metersFromMiddle(thing.chunk, thing.point), kPresenceEpsilon, defName)) {
+				stale.push_back({key, thing.point, key.defNameId, false});
+			}
 		}
+		std::ranges::sort(stale, {}, &StaleCandidate::key);
+
+		// At the cap, nothing in sight goes before something out of sight.
+		KeptPlaces kept(*world, observer, *placesInUse);
+		const auto keepingOf = [&](const PlaceKey& key, const KnownWorldEntity& known) {
+			if (kept.contains(key)) {
+				return Keeping::Always;
+			}
+			return inRadius(known.position) && visible(known.position) ? Keeping::InSight : Keeping::None;
+		};
 		clock.charge(SightPart::Remembered);
 
-		// Pass 1: placed entities from world generation (needs placement data wired).
-		if (readsPlaced) {
-			for (const auto& [coord, chunkIndex] : placedInSight) {
-				const auto plants = chunkIndex->queryRadius(world::WorldGrid::active().metersFromMiddle(coord, center), radiusMeters);
-				inReach.plants += plants.size();
-				// Remember each discovered entity
-				for (const auto* placedEntity : plants) {
-					const world::WorldPoint placedAt = placedEntity->point(coord);
-					// Occlusion gate: skip entities a wall hides.
-					if (!visible(placedAt)) {
-						continue;
-					}
-
-					// Get defNameId and capability mask for registry notification
-					uint32_t defNameId = registry.getDefNameId(placedEntity->defName);
-					if (defNameId == 0) {
-						continue;
-					}
-					uint16_t capabilityMask = registry.getCapabilityMask(defNameId);
-
-					// Remember in colonist's memory (returns true only for NEW discoveries)
-					bool isNewDiscovery = memory.rememberWorldEntity(placedAt, defNameId, capabilityMask);
-
-					if (isNewDiscovery && knowledge != nullptr) {
-						learn(observer, *knowledge, defNameId);
-					}
-				}
+		// Pass 1: the placed entities near him that he doesn't know. One he comes to know leaves the list.
+		glm::dvec2	centerFromMiddle{0.0};
+		std::size_t chunkMeasured = list.chunks().size();
+		std::size_t plantsLeft = 0;
+		for (const LookList::Plant& plant : list.plants) {
+			if (plant.chunk != chunkMeasured) {
+				chunkMeasured = plant.chunk;
+				centerFromMiddle = world::WorldGrid::active().metersFromMiddle(list.chunks()[plant.chunk].coordinate, center);
+			}
+			// As SpatialIndex::queryRadius measures.
+			const glm::vec2 apart(plant.metersFromMiddle - centerFromMiddle);
+			if (apart.x * apart.x + apart.y * apart.y > radiusMeters * radiusMeters || !visible(plant.point)) {
+				list.plants[plantsLeft++] = plant;
+				continue;
+			}
+			if (memory.rememberWorldEntity(plant.point, plant.defNameId, plant.capabilityMask, keepingOf) && knowledge != nullptr) {
+				learn(observer, *knowledge, plant.defNameId);
 			}
 		}
+		list.plants.resize(plantsLeft);
 
 		clock.charge(SightPart::Plants);
 
@@ -1118,7 +1107,7 @@ namespace ecs {
 				uint16_t capabilityMask = registry.getCapabilityMask(defNameId);
 
 				// Remember in colonist's memory (returns true only for NEW discoveries)
-				bool isNewDiscovery = memory.rememberWorldEntity(otherAt, defNameId, capabilityMask);
+				bool isNewDiscovery = memory.rememberWorldEntity(otherAt, defNameId, capabilityMask, keepingOf);
 
 				if (isNewDiscovery && knowledge != nullptr) {
 					learn(observer, *knowledge, defNameId);
@@ -1136,23 +1125,19 @@ namespace ecs {
 
 		clock.charge(SightPart::Remembered);
 
-		// Pass 3: the places at the shore one can drink from.
-		if (readsShore) {
-			const auto shore = ground->shorePointsNear(center.place(), radiusMeters, world::globe::GroundScope::Simulation);
-			inReach.shorePoints = shore.size();
-			for (const world::WorldPoint shoreAt : shore) {
-				// Occlusion gate: skip shore a wall hides.
-				if (!inRadius(shoreAt) || !visible(shoreAt)) {
-					continue;
-				}
-				memory.rememberWorldEntity(shoreAt, m_shoreDefNameId, m_shoreCapabilityMask);
-				if (knowledge != nullptr) {
-					learn(observer, *knowledge, m_shoreDefNameId);
-				}
+		// Pass 3: the places at the shore one can drink from, that he doesn't know.
+		std::erase_if(list.shorePoints, [&](const world::WorldPoint& shoreAt) {
+			// Occlusion gate: skip shore a wall hides.
+			if (!inRadius(shoreAt) || !visible(shoreAt)) {
+				return false;
 			}
-		}
+			memory.rememberWorldEntity(shoreAt, m_shoreDefNameId, m_shoreCapabilityMask, keepingOf);
+			if (knowledge != nullptr) {
+				learn(observer, *knowledge, m_shoreDefNameId);
+			}
+			return true;
+		});
 		clock.charge(SightPart::Shore);
-		return inReach;
 	}
 
 } // namespace ecs

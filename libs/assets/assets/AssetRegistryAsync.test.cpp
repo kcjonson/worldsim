@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 #include <cedar/utils/ResourcePath.h>
 
 #include <algorithm>
@@ -599,6 +600,41 @@ TEST(AssetRegistryYieldIndexTest, ASyntheticDefinitionNamedAsAYieldTakesItsCapab
 	EXPECT_EQ(reg.registerSyntheticDefinition("Test_Spring", drinkable), springId);
 	EXPECT_EQ(reg.getCapabilityMask(springId), springMask) << "a real definition keeps its own capabilities";
 
+	reg.clearDefinitions();
+}
+
+// Placement's workers look names up with no lock, so the shore has its id before there is anything to place.
+TEST(AssetRegistryInternTest, LoadingDefinitionsRegistersTheShore) {
+	AssetRegistry&				   reg = AssetRegistry::Get();
+	const test_support::TempFolder folder("shore-definition");
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(folder.path().string(), AssetChecks::Game);
+	const uint32_t shore = reg.getDefNameId("Terrain_Shore");
+	EXPECT_NE(shore, 0U);
+	EXPECT_TRUE(reg.hasCapability(shore, CapabilityType::Drinkable));
+	EXPECT_TRUE(reg.hasCapability(shore, CapabilityType::Washable));
+	EXPECT_EQ(reg.shoreDefNameId(), shore);
+	reg.clearDefinitions();
+}
+
+// A placed entity holds its name's id in sixteen bits.
+TEST(AssetRegistryInternTest, MoreNamesThanAPlacedEntityCanHoldIsAnError) {
+	AssetRegistry&				   reg = AssetRegistry::Get();
+	const test_support::TempFolder folder("too-many-names");
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(folder.path().string(), AssetChecks::Game);
+	const int  before = reg.getValidationReport().errorCount();
+	const auto addNames = [&reg](uint32_t from, uint32_t to) {
+		for (uint32_t id = from; id <= to; ++id) {
+			ASSERT_EQ(reg.registerSyntheticDefinition("Test_Name" + std::to_string(id), 0), id);
+		}
+	};
+	addNames(reg.shoreDefNameId() + 1, 65'535);
+	EXPECT_EQ(reg.getValidationReport().errorCount(), before);
+	addNames(65'536, 65'540);
+	EXPECT_EQ(reg.getValidationReport().errorCount(), before + 1);
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(folder.path().string(), AssetChecks::Game); // its report without the error
 	reg.clearDefinitions();
 }
 

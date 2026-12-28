@@ -47,6 +47,10 @@ Each sighting records the mover, its kind (the asset it appears as: a colonist i
 
 A colonist also remembers three places of his own: where he last slept, last ate, and last worked. With nothing to do he hangs about one of them, where he slept most of all ([AI behavior](./ai-behavior.md#idle)).
 
+### How Much They Remember
+
+A colonist remembers at most 10,000 things that stand somewhere (`Memory::kMaxWorldEntities`). Past that, what he was near longest ago is forgotten first, and nothing in sight goes before something out of sight. A thing with a mark on it, one that somebody's work has a claim on, his own bed, and the places of his own tools never go (`KeptPlaces`). Should there be nothing else left, something in sight goes, and only if all 10,000 are of these the oldest of them. "Near" is coarse: all he knows as far as a few metres past his sight, seen or hidden, counts as seen again each time he has walked a few metres. When it was last seen is part of the game's state, so a save has to keep the order.
+
 ### Structures Are Remembered Too
 
 Walls, doors, and buildings are remembered entities like anything else, and navigation plans against the layout a colonist *believes*:
