@@ -177,7 +177,7 @@ TEST(FootprintBoundsTests, AnLsNotchIsOutsideItsFootprint) {
 TEST(FootprintBoundsTests, MetersToEdgeIsToTheNearestOutlineOrHole) {
 	const FootprintBounds bounds(
 		construction::test::points(geometry::Ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}),
-		std::vector{construction::test::points(geometry::Ring{{3000, 3000}, {3000, 5000}, {5000, 5000}, {5000, 3000}})}
+		std::vector<world::PointRing>{construction::test::points(geometry::Ring{{3000, 3000}, {3000, 5000}, {5000, 5000}, {5000, 3000}})}
 	);
 	EXPECT_NEAR(bounds.metersToEdge(fromLanding(0.1F, 4.0F)), 0.1F, 2.0F * kPlaceRoundingMeters);
 	EXPECT_NEAR(bounds.metersToEdge(fromLanding(-0.7F, 4.0F)), 0.7F, 2.0F * kPlaceRoundingMeters) << "outside";
