@@ -576,7 +576,7 @@ namespace ecs {
 			if (goal.marked.has_value()) {
 				const MarkedThing& marked = *goal.marked;
 				add(hash, marked.key);
-				hash.addAll(marked.kind.index, marked.ofRemoval, marked.region);
+				hash.addAll(marked.kind.index, marked.purpose, marked.region);
 			}
 			addEach(hash, goal.wallStands, [](StateHash& into, const construction::WallStand& stand) {
 				into.addAll(stand.midpoint, stand.outward, stand.halfThicknessMeters, stand.halfLengthMeters, stand.shutRegion != nullptr);

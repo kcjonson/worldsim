@@ -63,13 +63,7 @@ namespace ecs {
 	} // namespace
 
 	MarkedFor markedFor(const GoalTask& goal) {
-		if (!goal.marked.has_value() || !goal.marked->region.has_value()) {
-			return MarkedFor::Player;
-		}
-		if (!goal.parentGoalId.has_value()) {
-			return MarkedFor::Doorway;
-		}
-		return goal.marked->ofRemoval ? MarkedFor::FloorRemoval : MarkedFor::BuildSite;
+		return goal.marked.has_value() ? goal.marked->purpose : MarkedFor::Player;
 	}
 
 	int16_t markBonusOf(const GoalTask& goal) {
@@ -382,10 +376,20 @@ namespace ecs {
 	}
 
 	void GoalTaskRegistry::noteRoot(GoalTask& goal) const {
-		if (goal.marked.has_value()) {
-			const GoalTask* parent = goal.parentGoalId.has_value() ? getGoal(*goal.parentGoalId) : nullptr;
-			goal.marked->ofRemoval = parent != nullptr && parent->type == GoalType::Deconstruct;
+		if (!goal.marked.has_value()) {
+			return;
 		}
+		if (!goal.marked->region.has_value()) {
+			goal.marked->purpose = MarkedFor::Player;
+			return;
+		}
+		if (!goal.parentGoalId.has_value()) {
+			goal.marked->purpose = MarkedFor::Doorway;
+			return;
+		}
+		const GoalTask* parent = getGoal(*goal.parentGoalId);
+		const bool		isRemoval = parent != nullptr && parent->type == GoalType::Deconstruct;
+		goal.marked->purpose = isRemoval ? MarkedFor::FloorRemoval : MarkedFor::BuildSite;
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {
