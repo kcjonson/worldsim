@@ -8,13 +8,16 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
@@ -159,6 +162,59 @@ namespace {
 		}
 		EXPECT_TRUE(marks.empty());
 		EXPECT_EQ(game.orders().refusals(), std::vector<std::string>{});
+	}
+
+	// He comes to each place from the field's side of the edge and stops short of it.
+	TEST(HeadlessGameTest, WhatIsCarriedOffAFieldLiesOffItForGood) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
+		HeadlessGame game({.data = data, .planet = planet, .game = {.start = startOn(*planet), .orders = {}}, .workers = Workers::WaitedFor});
+		ecs::World&	 entities = game.entities();
+		game.step();
+
+		const fields::Field* field = nullptr;
+		world::WorldPoint	 corner;
+		for (int index = 0; field == nullptr && index < 400; ++index) {
+			corner = game.home() + glm::vec2(static_cast<float>(index % 20) * 2.0F - 20.0F, static_cast<float>(index / 20) * 2.0F + 4.0F);
+			const world::Frame	 frame = world::Frame::at(corner);
+			const geometry::Ring ring{{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
+			const ecs::FieldLeft left = entities.getSystem<ecs::ConstructionSystem>().wouldClear(frame.ring(ring));
+			if (left.isKnown && left.standing.empty() && left.loose == 0 &&
+				fields::makeField(entities, game.running().fields(), game.running().drawnAreas(), frame, ring, 0).refusal.empty()) {
+				field = game.running().fields().get(1);
+			}
+		}
+		ASSERT_NE(field, nullptr);
+		const ecs::EntityID owner = field->entity;
+		const ecs::FootprintBounds ground(field->outline);
+		for (const glm::vec2 at : std::vector<glm::vec2>{{1.0F, 1.0F}, {2.5F, 1.0F}, {4.0F, 1.0F}, {4.0F, 2.5F}, {4.0F, 4.0F}, {2.5F, 4.0F}, {1.0F, 4.0F}, {1.0F, 2.5F}}) {
+			game.items().dropPiles(ecs::GoodsForTest::of("Wood", 10), corner + at, corner + at);
+		}
+		const auto onTheField = [&] {
+			int piles = 0;
+			for (const auto [pile, location, stack] : entities.view<ecs::Location, ecs::ResourceStack>()) {
+				piles += ground.contains(location.point) ? 1 : 0;
+			}
+			return piles;
+		};
+		ASSERT_EQ(onTheField(), 8);
+
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
+		const ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
+		std::size_t				 marked = 0;
+		int						 markedAgain = 0;
+		for (int step = 0; step < 3000 && (marked == 0 || onTheField() > 0 || marks.regionMarkCount(owner) > 0); ++step) {
+			game.step();
+			const std::size_t now = marks.regionMarkCount(owner);
+			markedAgain += marked > 0 && now > marked ? 1 : 0;
+			marked = marked == 0 || now > 0 ? now : marked;
+		}
+		EXPECT_EQ(markedAgain, 0);
+		for (int step = 0; step < 120; ++step) {
+			game.step();
+		}
+		EXPECT_EQ(onTheField(), 0);
+		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
 	}
 
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
