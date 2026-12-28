@@ -1,6 +1,6 @@
 # Crops: seed, sowing, growing, and harvest
 
-**Status:** Settled, not built.
+**Status:** Settled. Item 1, the plant and its grain, is built; the rest isn't.
 **Created:** 2026-12-27
 **Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
 **Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
@@ -65,7 +65,7 @@ Every figure is a placeholder to be tuned in play. With a unit of 0.03 kg they a
 - **The harvest is one item**, `CropOneGrain`, in the Food category and edible. It has no flag that calls it seed. A plant's `<seed>` says so.
 - **A stand is as wide as its art.** Upright art isn't turned to follow a row, so its width is the one measure it has, and the stand takes that much ground both along the row and across it. The width is the widest Ripe variant's, to the nearest centimetre. Crop One is drawn about 1 m wide, so rows are about 1 m apart and a hectare has about 10,000 stands.
 
-Loading refuses a cultivated plant when an item or a stage doesn't resolve, when a stage has no degree-days (PastRipe has none), when a rate isn't above 0, when it has a collision shape, or when it is 1 m tall or more. The last two need aisles and depth sorting, which come with the first crop that has them.
+Loading refuses a cultivated plant when an item or a stage doesn't resolve, when a stage has no degree-days (PastRipe has none), when a rate isn't above 0, when it isn't a procedural asset, when it has a collision shape, or when it is 1 m tall or more. A simple asset is one drawing, so it has no stages to show until age classes can name a file each. The last two need aisles and depth sorting, which come with the first crop that has them.
 
 `fields.xml` gains `growthSpeed` (3 while farming is tested, 1 is real) and `ripeHoldFloorDays` (2).
 

@@ -336,7 +336,7 @@ A tree def can split into age classes. Each placed tree gets one age class and o
 | Attribute | Required | Description |
 |-----------|----------|-------------|
 | `name` | Yes | Unique within the def, not empty |
-| `weight` | Yes | Share of the def's trees in this class, above 0; a def's weights sum to 1 (within 0.001) |
+| `weight` | Yes | Share of the def's trees in this class, above 0; a def's weights sum to 1 (within 0.001). In a crop (a def with `<cultivation>`) a class may leave it out, and is then never placed |
 | `variants` | Yes | Mesh variants in this class, 1 to 65535 |
 | `yieldScale` | No | Multiplier on the `<harvestable>` yield, above 0; default 1 |
 | `workScale` | No | Multiplier on the `<harvestable>` durability, above 0; default 1 |

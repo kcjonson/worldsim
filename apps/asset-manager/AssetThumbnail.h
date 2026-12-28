@@ -17,6 +17,7 @@
 // the front (AssetRegistry::buildMeshes), and a garment's is the garment by itself, at the detail level of its size
 // (figure/GarmentPicture.h).
 
+#include <assets/TreeTraits.h>
 #include <cedar/graphics/Rect.h>
 #include <cedar/resources/RenderTarget.h>
 #include <sitka/Component.h>
@@ -51,6 +52,8 @@ namespace asset_manager {
 			std::string defName;
 			std::string material; // what a garment is made of, its usual one when empty; other assets ignore it
 			uint32_t	seed = 42U;
+			// One age class's variant, as the game builds it, at the scale of all the def's together; `seed` is then unused.
+			std::optional<assets::TreeTraits> traits;
 			bool		animated = false; // sweep the asset's motion clip (the detail preview; the tree's stay still)
 			bool		collider = false;
 			int			tiles = 1; // a ground tile repeated tiles x tiles; other assets ignore it
@@ -98,6 +101,7 @@ namespace asset_manager {
 		std::string							 clipName = "walk";
 		std::string							 markKind;
 		uint32_t							 seed;
+		std::optional<assets::TreeTraits>	 traits;
 		bool								 animated;
 		bool								 collider;
 		int									 tiles;

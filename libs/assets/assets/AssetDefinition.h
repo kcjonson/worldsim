@@ -645,10 +645,34 @@ namespace assets {
 	/// has, and how its yield and felling work scale against the def's <harvestable>.
 	struct AgeClass {
 		std::string name;
-		float		weight = 1.0F;
+		float		weight = 1.0F; // 0: never placed, a stage only a field grows (a def with <cultivation>)
 		uint16_t	variants = 1;
 		float		yieldScale = 1.0F;
 		float		workScale = 1.0F;
+	};
+
+	/// A plant's <cultivation>: what it takes to grow it in a field. Its stages are age classes, by index.
+	struct Cultivation {
+		struct Good {
+			std::string itemDefName;
+			float		perSquareMeter = 0.0F; // units of the item
+		};
+		struct Stage {
+			uint8_t ageClass = 0;
+			float	degreeDays = 0.0F; // since the stage before
+		};
+
+		Good			   seed;
+		Good			   product;
+		float			   baseC = 0.0F;
+		float			   ceilingC = 0.0F;
+		float			   sowAtLeastC = 0.0F;
+		std::vector<Stage> stages; // as they come; the last is Ripe
+		uint8_t			   ripe = 0;
+		uint8_t			   pastRipe = 0;
+		float			   holdsDays = 0.0F;
+		float			   lossPerDay = 0.0F;	   // of the full yield
+		float			   standWidthMeters = 0.0F; // the widest Ripe variant's, to the centimetre (AssetRegistry::checkCrops)
 	};
 
 	/// What the player calls one of a thing, and several, where a count reads them ("Chop 5 trees"): `<noun one other>`.
@@ -689,6 +713,7 @@ namespace assets {
 		uint32_t						  variantCount = 1; // Number of variants to pre-generate (8 for ground defs that omit it)
 		// Empty: one age class of variantCount variants. A def never has both (AssetValidator).
 		std::vector<AgeClass>			  ageClasses;
+		std::optional<Cultivation>		  cultivation; // set for a crop
 		// <detailLevels>: the screen densities (px/m, ascending) its generator cuts a template's mesh
 		// for, one mesh a level (DetailLevels.h). Empty: one mesh, cut for no density.
 		std::vector<float>				  detailLevels;
