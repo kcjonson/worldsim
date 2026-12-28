@@ -1199,7 +1199,8 @@ namespace {
 				.callbacks = {},
 				.constructionSites = [this] { return constructionSites; },
 				.doorways = [this] { return doorways; },
-				.sitesBeingCleared = [this] { return constructionSites; }
+				.sitesBeingCleared = [this] { return constructionSites; },
+				.fields = [this] { return fields; }
 			});
 			placement->selectBuildItem(kBox);
 		}
@@ -1232,6 +1233,7 @@ namespace {
 		ecs::NavigationSystem*						navigation = nullptr;
 		std::unique_ptr<world_sim::PlacementSystem> placement;
 		std::vector<ecs::FootprintBounds>			doorways;
+		std::vector<ecs::FootprintBounds>			fields;
 		std::vector<ecs::FootprintBounds>			constructionSites{
 			  ecs::FootprintBounds{construction::test::points(geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}})}
 		  };
@@ -1335,6 +1337,33 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsCutOrLetGoOfOnASiteLiesThere) {
 	placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(letGo), pointFromLanding(letGo), ecs::DropOrder::CloseFirst);
 	ASSERT_EQ(lying().size(), 4U) << "it tops up no pile on a site";
 	EXPECT_FALSE(ecs::anyFootprintContains(constructionSites, pointFromLanding(lying().back().first)));
+}
+
+// Kept off a field like a site, a sleeper's gear would lie away from him. Not kept off at all, a passer-by's goods would
+// land on it, to be carried off again.
+TEST_F(PlacementUnbuiltSiteTest, OnlyWhatIsLetGoOfOnAFieldLiesOnIt) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	std::swap(fields, constructionSites);
+	const glm::vec2 onIt{4.0F, 8.0F};
+	const glm::vec2 asleep{7.0F, 8.0F};
+	const glm::vec2 beside{1.9F, 8.0F};
+	const auto		dropped = [&](glm::vec2 at, ecs::DropOrder order) {
+		 placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at), order);
+		 return lying().back().first;
+	};
+	EXPECT_LE(glm::distance(dropped(onIt, ecs::DropOrder::WideFirst), onIt), 0.001F);
+	EXPECT_LE(glm::distance(dropped(asleep, ecs::DropOrder::CloseFirst), asleep), 0.001F);
+	const glm::vec2 offIt = dropped(beside, ecs::DropOrder::WideFirst);
+	EXPECT_EQ(lying().size(), 3U);
+	EXPECT_FALSE(ecs::anyFootprintContains(fields, pointFromLanding(offIt)));
+
+	const glm::vec2 crateOnIt{4.0F, 11.0F};
+	EXPECT_LE(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(crateOnIt))), crateOnIt), 0.001F);
+	const glm::vec2 crateOffIt = metersFromLanding(placement->crateSetDownSpot(pointFromLanding(beside)));
+	EXPECT_FALSE(ecs::anyFootprintContains(fields, pointFromLanding(worldview::packagedFootprintCenter(crateOffIt))));
 }
 
 // Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie

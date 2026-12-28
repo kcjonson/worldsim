@@ -709,6 +709,7 @@ namespace world_sim {
 			.doorways = read([](const construction::ConstructionWorld& built) { return ecs::builtDoorways(built); }),
 			.sitesBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::sitesBeingCleared(ecsWorld, built); }),
 			.partsBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::partsBeingCleared(ecsWorld, built); }),
+			.fields = [this] { return ecs::fieldFootprints(fieldStore); },
 		};
 	}
 

@@ -88,14 +88,20 @@ namespace ecs {
 		return site.frame.ring({low, {high.x, low.y}, high, {low.x, high.y}});
 	}
 
+	std::vector<FootprintBounds> fieldFootprints(const fields::FieldStore& fieldStore) {
+		std::vector<FootprintBounds> footprints;
+		for (const fields::Field& field : fieldStore.all()) {
+			footprints.emplace_back(field.outline);
+		}
+		return footprints;
+	}
+
 	std::vector<FootprintBounds>
 	groundKeptClear(const construction::ConstructionWorld& constructionWorld, const fields::FieldStore* fieldStore) {
 		std::vector<FootprintBounds> grounds = constructionSiteFootprints(constructionWorld);
 		std::ranges::move(builtDoorways(constructionWorld), std::back_inserter(grounds));
 		if (fieldStore != nullptr) {
-			for (const fields::Field& field : fieldStore->all()) {
-				grounds.emplace_back(field.outline);
-			}
+			std::ranges::move(fieldFootprints(*fieldStore), std::back_inserter(grounds));
 		}
 		return grounds;
 	}

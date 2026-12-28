@@ -46,6 +46,9 @@ namespace ecs {
 	/// The box round `site` widened by `reach` on every side: its corners, in its own frame.
 	[[nodiscard]] world::PointRing siteCorners(const FootprintBounds& site, float reach);
 
+	/// The outline of every field, in id order.
+	[[nodiscard]] std::vector<FootprintBounds> fieldFootprints(const fields::FieldStore& fieldStore);
+
 	/// The ground what is carried off is not set down on: the construction sites, the built doors' doorways, and the fields.
 	[[nodiscard]] std::vector<FootprintBounds>
 	groundKeptClear(const construction::ConstructionWorld& constructionWorld, const fields::FieldStore* fieldStore);
