@@ -35,6 +35,7 @@
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
+#include "../components/WildAnimal.h"
 
 #include <ecs/EntityPosition.h>
 #include <ecs/LandingPoints.test.h>
@@ -273,12 +274,14 @@ namespace ecs::test {
 
 			[[nodiscard]] GoalStatus goalStatusOf(const Mark& mark) const { return GoalTaskRegistry::Get().getGoal(mark.goalId)->status; }
 
+			[[nodiscard]] AnimalKey animalOf(EntityID deer) const { return world->getComponent<WildAnimal>(deer)->key; }
+
 			/// A red deer standing at `at`, which `seenBy` (when given) has seen there.
 			EntityID spawnDeer(glm::vec2 at, EntityID seenBy = kInvalidEntity) {
 				const EntityID deer = animals.spawn(*world, world->liveAnimals().nextLooseKey((kLanding + at).chunk()), kDeer, kLanding + at);
 				if (seenBy != kInvalidEntity) {
 					world->getComponent<Memory>(seenBy)->rememberDynamicEntity(
-						deer, assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + at, simulationSeconds(*world)
+						animalOf(deer), assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + at, simulationSeconds(*world)
 					);
 				}
 				return deer;
@@ -1468,7 +1471,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
 		world->getComponent<Memory>(colonist)->rememberDynamicEntity(
-			deer, assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + glm::vec2(6.0F, 0.0F), simulationSeconds(*world)
+			animalOf(deer), assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + glm::vec2(6.0F, 0.0F), simulationSeconds(*world)
 		);
 		world->update(0.016F);
 		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::None);
@@ -1854,7 +1857,7 @@ namespace ecs::test {
 		const EntityID second = createColonist({0.0F, 2.0F}, {});
 		const EntityID deer = spawnDeer({6.0F, 0.0F}, first);
 		world->getComponent<Memory>(second)->rememberDynamicEntity(
-			deer, assets::AssetRegistry::Get().getDefNameId(kDeer), world->getComponent<Location>(deer)->point, simulationSeconds(*world)
+			animalOf(deer), assets::AssetRegistry::Get().getDefNameId(kDeer), world->getComponent<Location>(deer)->point, simulationSeconds(*world)
 		);
 		markDeer(deer);
 		ASSERT_TRUE(runUntil([&] { return !world->isAlive(deer); })) << "the deer was never killed";
@@ -1935,7 +1938,7 @@ namespace ecs::test {
 		runUntil([] { return false; }, 90, deer);
 		markDeer(deer);
 		ASSERT_TRUE(runUntil([&] { return hunting(colonist); }, 600, deer)) << "precondition: he sets out for where he saw it";
-		ASSERT_TRUE(runUntil([&] { return !world->getComponent<Memory>(colonist)->knowsDynamicEntity(deer); }, 600, deer))
+		ASSERT_TRUE(runUntil([&] { return !world->getComponent<Memory>(colonist)->knowsDynamicEntity(animalOf(deer)); }, 600, deer))
 			<< "he found it gone and kept the sighting";
 		int takenAgain = 0;
 		runUntil(
@@ -1949,7 +1952,7 @@ namespace ecs::test {
 		EXPECT_EQ(takenAgain, 0) << "he took the hunt up again with nothing new seen";
 
 		world->getComponent<Memory>(colonist)->rememberDynamicEntity(
-			deer, assets::AssetRegistry::Get().getDefNameId(kDeer), wentTo, simulationSeconds(*world)
+			animalOf(deer), assets::AssetRegistry::Get().getDefNameId(kDeer), wentTo, simulationSeconds(*world)
 		);
 		EXPECT_TRUE(runUntil([&] { return hunting(colonist); }, 600, deer)) << "seen again, the hunt was not taken up";
 	}

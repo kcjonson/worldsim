@@ -7,6 +7,7 @@
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
 
+#include "../AnimalKeys.test.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
@@ -2024,7 +2025,7 @@ TEST_F(VisionSystemTest, MoverInSightIsRememberedWithKindPositionAndTime) {
 
 	const KnownDynamicEntity* sighting = sightingOf(world, first, second);
 	ASSERT_NE(sighting, nullptr);
-	EXPECT_EQ(sighting->entityId, second);
+	EXPECT_EQ(sighting->who, MoverName(second));
 	EXPECT_EQ(sighting->defNameId, AssetRegistry::Get().getDefNameId(kMoverDefName));
 	EXPECT_EQ(sighting->lastKnownPosition, fromLanding(5.0, 0.0));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, clock.simulationSeconds());
@@ -2160,8 +2161,40 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 	const uint32_t			   kind = AssetRegistry::Get().getDefNameId(kMoverDefName);
 	std::vector<EntityID>	   company;
 	memory.forEachDynamicEntitySeenWithin(kind, clock.simulationSeconds(), 5.0, [&](const KnownDynamicEntity& known) {
-		company.push_back(known.entityId);
+		company.push_back(std::get<EntityID>(known.who));
 		return true;
 	});
 	EXPECT_EQ(company, std::vector<EntityID>{newcomer}) << "the gone mover was seen 10 minutes ago";
+}
+
+// A wild animal is remembered by its key: taken out of the simulation it stays as last seen, seen again under another
+// entity it moves its one entry, and another animal in its old index has an entry of its own.
+TEST_F(VisionSystemTest, AnAnimalSeenAgainUnderAnotherEntityIsTheSameSighting) {
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	const auto	  spawnAnimal = [&world, this](std::uint32_t number, glm::vec2 where) {
+		   const EntityID animal = spawnMover(world, where);
+		   world.addComponent<WildAnimal>(animal, ecs::test::testAnimal(number));
+		   return animal;
+	};
+
+	const EntityID observer = spawnMover(world, {0.0F, 0.0F});
+	const EntityID seen = spawnAnimal(0, {5.0F, 0.0F});
+	tick(sys);
+	const auto memory = [&]() -> const Memory& { return *world.getComponent<Memory>(observer); };
+	ASSERT_TRUE(memory().knowsDynamicEntity(ecs::test::testAnimalKey(0)));
+	EXPECT_FALSE(memory().knowsDynamicEntity(seen)) << "an animal is not known by its entity";
+
+	world.destroyEntity(seen);
+	const EntityID other = spawnAnimal(1, {-4.0F, 2.0F});
+	ASSERT_EQ(getIndex(other), getIndex(seen)) << "precondition: the index is reused";
+	tick(sys);
+	EXPECT_EQ(memory().knownDynamicEntities.at(ecs::test::testAnimalKey(0)).lastKnownPosition, fromLanding(5.0, 0.0));
+	EXPECT_EQ(memory().knownDynamicEntities.at(ecs::test::testAnimalKey(1)).lastKnownPosition, fromLanding(-4.0, 2.0));
+
+	spawnAnimal(0, {3.0F, 3.0F});
+	tick(sys);
+	EXPECT_EQ(memory().knownDynamicEntities.size(), 2U);
+	EXPECT_EQ(memory().knownDynamicEntities.at(ecs::test::testAnimalKey(0)).lastKnownPosition, fromLanding(3.0, 3.0));
 }

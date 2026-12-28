@@ -6,6 +6,7 @@
 #include "GoalWorkRow.h"
 #include "InventoryMass.h"
 #include "LoosePileIndex.h"
+#include "MoverNames.h"
 #include "Ownership.h"
 #include "WorkPriorities.h"
 #include "World.h"
@@ -1461,7 +1462,7 @@ namespace ecs {
 			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
 			const bool	crate = goal.destinationEntity != kInvalidEntity;
-			const bool	seen = who.memory != nullptr && (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity)
+			const bool	seen = who.memory != nullptr && (creature != nullptr ? who.memory->knowsDynamicEntity(moverNameOf(world, creature->entity))
 														 : crate			 ? who.memory->knowsCrate(goal.destinationEntity, *thing)
 																			 : who.memory->getWorldEntity(*thing) != nullptr);
 			if (!seen) {

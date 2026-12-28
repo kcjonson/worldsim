@@ -6,6 +6,7 @@
 #include "../EntityPosition.h"
 #include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
+#include "../MoverNames.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -290,7 +291,8 @@ namespace ecs {
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
 		};
 		if (const MoverKey* creature = mark.creature()) {
-			return waitOfSighted(creatureVerdictKey(creature->entity), [creature](const Memory& memory) { return memory.knowsDynamicEntity(creature->entity); });
+			const MoverName who = moverNameOf(*world, creature->entity);
+			return waitOfSighted(creatureVerdictKey(creature->entity), [&who](const Memory& memory) { return memory.knowsDynamicEntity(who); });
 		}
 		const PlaceKey& target = std::get<PlaceKey>(mark.target);
 		if (mark.crate != kInvalidEntity) {

@@ -15,13 +15,11 @@ namespace ecs {
 		return animal != nullptr ? MoverName(animal->key) : MoverName(entity);
 	}
 
-	/// The live entity of whom `name` names; kInvalidEntity while there is none.
+	/// The entity of whom `name` names: a wild animal's while it is simulated, else kInvalidEntity; anyone else's is the
+	/// name itself, alive or not.
 	[[nodiscard]] inline EntityID moverNamed(const World& world, const MoverName& name) {
-		if (const auto* animal = std::get_if<AnimalKey>(&name)) {
-			return world.liveAnimals().find(*animal);
-		}
-		const EntityID entity = std::get<EntityID>(name);
-		return world.isAlive(entity) ? entity : kInvalidEntity;
+		const auto* animal = std::get_if<AnimalKey>(&name);
+		return animal != nullptr ? world.liveAnimals().find(*animal) : std::get<EntityID>(name);
 	}
 
 } // namespace ecs

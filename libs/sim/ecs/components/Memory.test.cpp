@@ -400,7 +400,7 @@ namespace {
 	std::vector<ecs::EntityID> moversSeenWithin(const ecs::Memory& memory, uint32_t kind, double now, double window) {
 		std::vector<ecs::EntityID> seen;
 		memory.forEachDynamicEntitySeenWithin(kind, now, window, [&](const ecs::KnownDynamicEntity& known) {
-			seen.push_back(known.entityId);
+			seen.push_back(std::get<ecs::EntityID>(known.who));
 			return true;
 		});
 		std::ranges::sort(seen);

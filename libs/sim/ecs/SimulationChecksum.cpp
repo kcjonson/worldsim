@@ -263,7 +263,17 @@ namespace ecs {
 							   }
 						   }
 						   addSet(hash, memory.knownDynamicEntities, [](StateHash& into, const auto& mover) {
-							   into.addAll(mover.first, mover.second.defNameId, mover.second.lastKnownPosition, mover.second.lastSeenAt);
+							   std::visit(
+								   [&into](const auto& who) {
+									   if constexpr (std::is_same_v<std::decay_t<decltype(who)>, AnimalKey>) {
+										   add(into, who);
+									   } else {
+										   into.add(who);
+									   }
+								   },
+								   mover.first
+							   );
+							   into.addAll(mover.second.defNameId, mover.second.lastKnownPosition, mover.second.lastSeenAt);
 						   });
 						   addSet(hash, memory.knownCrates, [](StateHash& into, const auto& crate) {
 							   into.add(crate.first);

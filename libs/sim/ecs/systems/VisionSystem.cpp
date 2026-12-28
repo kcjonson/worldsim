@@ -7,6 +7,7 @@
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
+#include "../MoverNames.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -1027,7 +1028,7 @@ namespace ecs {
 				if (!m_sightingTime.has_value()) {
 					m_sightingTime = simulationSeconds(*world);
 				}
-				memory.rememberDynamicEntity(otherEntity, defNameId, otherAt, *m_sightingTime);
+				memory.rememberDynamicEntity(moverNameOf(*world, otherEntity), defNameId, otherAt, *m_sightingTime);
 				continue;
 			}
 			// A crated item is used for nothing until it is set up: a crated bed is no bed. Not counted as
