@@ -9,10 +9,12 @@
 #include "MadeUpWork.h"
 
 #include <ecs/DecisionCounts.h>
+#include <ecs/SightCounts.h>
 #include <ecs/SystemCosts.h>
 #include <ecs/TestPlanet.test.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/VisionSystem.h>
 
 #include <benchmark/benchmark.h>
 
@@ -48,6 +50,21 @@ namespace world_sim {
 			if (movers > 0) {
 				state.counters[std::string("us/") + name] = 1000.0 * milliseconds / static_cast<double>(kMoverSteps * movers);
 			}
+		}
+
+		void sightPasses(benchmark::State& state, const ecs::SightCounts& sight) {
+			if (sight.passes == 0) {
+				return;
+			}
+			const auto passes = static_cast<double>(sight.passes);
+			state.counters["sight_us/whole"] = 1000.0 * sight.milliseconds / passes;
+			for (std::size_t part = 0; part < ecs::kSightPartNames.size(); ++part) {
+				state.counters[std::string("sight_us/") + ecs::kSightPartNames[part]] = 1000.0 * sight.partMilliseconds[part] / passes;
+			}
+			state.counters["sight_us/counting"] = 1000.0 * sight.countingMilliseconds / passes;
+			state.counters["looks/all"] = static_cast<double>(sight.looks) / passes;
+			state.counters["looks/stood_still"] = static_cast<double>(sight.stoodStill) / passes;
+			state.counters["looks/unchanged"] = static_cast<double>(sight.unchanged) / passes;
 		}
 
 		void BM_WholeGame(benchmark::State& state) {
@@ -125,6 +142,8 @@ namespace world_sim {
 				}
 				perMover(state, "colonist", colonistMilliseconds, colonists);
 				perMover(state, "deer", deerMilliseconds, deer);
+				// Never reset: nothing was counted before the movers were timed.
+				sightPasses(state, entities.getSystem<ecs::VisionSystem>().sightCounts());
 			}
 		}
 
