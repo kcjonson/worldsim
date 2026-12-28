@@ -1617,12 +1617,15 @@ namespace world_sim {
 		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
 		// A standing wall nobody ordered down still stands once it is one with a wall that was.
 		if (handover.fromBuilt && into != nullptr && into->demolishing && !from->demolishing && constructionSystem != nullptr) {
-			constructionSystem->withdrawDemolition(keeper);
+			constructionSystem->withdrawDemolition(handover.into);
 		}
 		const Manifest required = takeShare(from->required);
-		const bool	   putInAfresh = handover.reason == ec::WallHandover::Reason::PutInAfresh;
-		// A plan put in afresh costs what its own length does.
-		if (putInAfresh && into != nullptr && !handover.intoBuilt) {
+		// One put in afresh is as strong, and as much work, as its own length: only the goods of one that stood add to a
+		// standing one's.
+		if (afresh != nullptr && (handover.fromBuilt || !handover.intoBuilt)) {
+			if (handover.intoBuilt) {
+				addManifest(into->required, required);
+			}
 			addManifest(into->delivered, takeShare(from->delivered));
 			const float work = from->workDone * static_cast<float>(handover.share);
 			from->workDone -= work;
@@ -1637,7 +1640,7 @@ namespace world_sim {
 		if (!added) {
 			// A wall planned twice over is planned once: what was brought for the other lies where it was to stand. A wall
 			// ordered down that gives way to a plan leaves what tearing it down would.
-			if (handover.fromBuilt && !putInAfresh) {
+			if (handover.fromBuilt) {
 				ecs::StructureBlueprint torn;
 				torn.delivered = takeShare(from->delivered);
 				addManifest(from->delivered, torn.salvage(ConstructionRegistry::Get().constraints().refundPercent));
@@ -1660,7 +1663,7 @@ namespace world_sim {
 			into->workDone = into->workTotal;
 		}
 		auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.from);
-		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(keeper);
+		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.into);
 		if (fromHealth != nullptr && intoHealth != nullptr) {
 			takePart(fromHealth->hp, intoHealth->hp);
 			takePart(fromHealth->maxHp, intoHealth->maxHp);

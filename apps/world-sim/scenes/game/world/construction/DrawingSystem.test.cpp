@@ -3000,6 +3000,23 @@ namespace {
 			return goods;
 		}
 
+		// That `wall` is the work and has the hit points of one just drawn as long.
+		void expectAsJustDrawn(construction::SegmentId wall) {
+			const construction::WallSegment& segment = *drawing->world().getSegment(wall);
+			const auto&						 registry = assets::ConstructionRegistry::Get();
+			const auto*						 preset = registry.getThicknessPreset(segment.material, segment.thicknessPreset);
+			const auto*						 material = registry.getMaterial(segment.material);
+			const float area = preset->thicknessMeters * glm::distance(
+				ecs::test::metersFromLanding(drawing->world().getVertex(segment.v0)->point), ecs::test::metersFromLanding(drawing->world().getVertex(segment.v1)->point)
+			);
+			const float work = area * material->workRatePerSquareMeter * preset->workMultiplier;
+			const float hitPoints = area * material->hp * preset->hpMultiplier;
+			const auto& health = *seen.world.getComponent<ecs::StructureHealth>(segment.entity);
+			EXPECT_NEAR(wallSite(wall).workTotal, work, work * 0.02F) << "wall " << wall;
+			EXPECT_NEAR(health.maxHp, hitPoints, hitPoints * 0.02F) << "wall " << wall;
+			EXPECT_FLOAT_EQ(health.hp, health.maxHp) << "wall " << wall;
+		}
+
 		// A house of light walls and two of standard ones round a corner, and a fourth to come, the oldest.
 		static std::vector<House> squareHouses() {
 			const std::vector<bool> every(4, true);
@@ -3075,6 +3092,7 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 		{{{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 3.0F}, {0.0F, 3.0F}}, every, "Heavy"},
 		{{{-6.0F, -4.0F}, {0.0F, -4.0F}, {0.0F, 0.0F}, {-6.0F, 0.0F}}, every, "Light"},
 		{{{-6.0F, 0.0F}, {0.0F, 0.0F}, {0.0F, 3.0F}, {-6.0F, 3.0F}}, every, "Heavy"},
+		{{{0.0F, -4.0F}, {5.0F, -4.0F}, {5.0F, 0.0F}, {0.0F, 0.0F}}, every, "Standard"},
 	};
 	for (const bool joiningBuilt : {false, true}) {
 		for (const bool housesBuilt : {false, true}) {
@@ -3114,6 +3132,7 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 				EXPECT_EQ(construction::isBuilt(*drawing->world().getSegment(wall)), housesBuilt);
 				const ecs::StructureBlueprint& site = wallSite(wall);
 				EXPECT_LE(site.workDone, site.workTotal);
+				expectAsJustDrawn(wall);
 				work += site.workDone;
 				for (const auto& [defName, quantity] : site.delivered) {
 					held += quantity;
@@ -3123,34 +3142,50 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 			const bool onGround = housesBuilt && !joiningBuilt;
 			EXPECT_EQ(held, onGround ? 0U : 1U);
 			EXPECT_EQ(dropped(), onGround ? (Goods{{"Wood", 1U}}) : Goods{});
+
+			// Another merge at the corner adds nothing to them.
+			buildFloor(3);
+			ASSERT_EQ(drawing->world().foundations().size(), 1U);
+			for (const construction::SegmentId wall : joiningWallsAt({0.0F, 0.0F})) {
+				expectAsJustDrawn(wall);
+			}
 		}
 	}
 }
 
 // Four houses whose sides lean: the walls at their corner meet closely enough once the last joins that none is put in for
-// the one that goes.
-TEST_F(DrawingJoiningWallTest, WhatWasBroughtToAJoiningWallThatNoneReplacesLiesWhereItWasToStand) {
-	draw({
-		{{{0.220F, 0.193F}, {6.914F, -0.097F}, {7.090F, 6.246F}, {-0.252F, 6.010F}}, {true, true, true, true}, "Light"},
-		{{{-6.153F, 0.016F}, {0.220F, 0.193F}, {-0.252F, 6.010F}, {-6.053F, 5.804F}}, {false, false, false, true}, "Heavy"},
-		{{{-0.024F, -6.194F}, {7.028F, -6.015F}, {6.914F, -0.097F}, {0.220F, 0.193F}}, {true, true, true, true}, "Light"},
-		{{{-6.040F, -6.285F}, {-0.024F, -6.194F}, {0.220F, 0.193F}, {-6.153F, 0.016F}}, {true, true, true, true}, "Heavy"},
-	});
-	for (const std::size_t house : {0U, 3U, 1U}) {
-		buildFloor(house);
-	}
-	for (const construction::SegmentId wall : joiningWallsAt({0.22F, 0.19F})) {
-		wallSite(wall).delivered = wallSite(wall).required;
-	}
-	const Goods before = allGoods();
-	const std::vector<construction::SegmentId> old = joiningWallsAt({0.22F, 0.19F});
-	ASSERT_EQ(old.size(), 2U);
-	buildFloor(2);
-	ASSERT_EQ(drawing->world().foundations().size(), 1U);
-	EXPECT_EQ(allGoods(), before);
-	EXPECT_EQ(dropped(), (Goods{{"Wood", 1U}})) << "of the one that goes";
-	for (const Drop& drop : drops) {
-		EXPECT_LT(glm::distance(drop.at, {0.22F, 0.19F}), 0.6F);
+// the one that goes. A plan leaves all that was brought to it, and one that stood what tearing it down would.
+TEST_F(DrawingJoiningWallTest, AJoiningWallThatNoneReplacesLeavesItsGoodsWhereItWas) {
+	for (const bool built : {false, true}) {
+		SCOPED_TRACE(built ? "built" : "planned");
+		draw({
+			{{{0.220F, 0.193F}, {6.914F, -0.097F}, {7.090F, 6.246F}, {-0.252F, 6.010F}}, {true, true, true, true}, "Light"},
+			{{{-6.153F, 0.016F}, {0.220F, 0.193F}, {-0.252F, 6.010F}, {-6.053F, 5.804F}}, {false, false, false, true}, "Heavy"},
+			{{{-0.024F, -6.194F}, {7.028F, -6.015F}, {6.914F, -0.097F}, {0.220F, 0.193F}}, {true, true, true, true}, "Light"},
+			{{{-6.040F, -6.285F}, {-0.024F, -6.194F}, {0.220F, 0.193F}, {-6.153F, 0.016F}}, {true, true, true, true}, "Heavy"},
+		});
+		for (const std::size_t house : {0U, 3U, 1U}) {
+			buildFloor(house);
+		}
+		const std::vector<construction::SegmentId> old = joiningWallsAt({0.22F, 0.19F});
+		ASSERT_EQ(old.size(), 2U);
+		for (const construction::SegmentId wall : old) {
+			wallSite(wall).required = {{"Wood", 4U}};
+			wallSite(wall).delivered = wallSite(wall).required;
+			if (built) {
+				buildWall(wall);
+			}
+		}
+		const Goods before = allGoods();
+		buildFloor(2);
+		ASSERT_EQ(drawing->world().foundations().size(), 1U);
+		EXPECT_EQ(std::ranges::count_if(old, [this](construction::SegmentId wall) { return drawing->world().getSegment(wall) == nullptr; }), 1);
+		const auto returned = static_cast<uint32_t>(4.0F * assets::ConstructionRegistry::Get().constraints().refundPercent / 100.0F);
+		EXPECT_EQ(dropped(), (Goods{{"Wood", built ? returned : 4U}}));
+		EXPECT_EQ(allGoods().at("Wood"), before.at("Wood") - (built ? 4U - returned : 0U));
+		for (const Drop& drop : drops) {
+			EXPECT_LT(glm::distance(drop.at, {0.22F, 0.19F}), 0.6F);
+		}
 	}
 }
 

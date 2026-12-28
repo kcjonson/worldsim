@@ -321,8 +321,8 @@ namespace construction {
 	// What one wall's ECS mirror hands to another's, its wall gone from the store.
 	struct WallHandover {
 		enum class Reason : std::uint8_t {
-			RunsOn,		// the two are one wall now
-			SideBySide, // it stood against the other's side along the line where two floors met
+			RunsOn,		 // the two are one wall now
+			SideBySide,	 // it stood against the other's side along the line where two floors met
 			PutInAfresh, // a short wall of an earlier merge whose corner moved, and one to where the corner is now
 		};
 		Reason			  reason = Reason::RunsOn;
