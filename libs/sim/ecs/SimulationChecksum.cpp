@@ -560,7 +560,7 @@ namespace ecs {
 			for (const SuspendedWork& record : task.load) {
 				hash.addAll(
 					record.instanceId, record.claimSeq, record.rootGoalId, record.goalId, record.itemDefNameId, record.row.index, record.letGo,
-					record.stocks, record.pulledFrom, record.boundFor
+					record.stocks, record.pulledFrom, record.boundFor, record.deliveryChosen
 				);
 				add(hash, record.claims);
 			}

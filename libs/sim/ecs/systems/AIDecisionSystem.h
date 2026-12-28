@@ -617,10 +617,13 @@ public:
 	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;
 
-	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or a chain's
-	/// suspended record a cut adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
+	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or the record it
+	/// adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
 	/// beyond it. 0 for any other option.
 	[[nodiscard]] uint32_t gatheringCargo(const ChainOffer& offer, const Task& task) const;
+
+	/// The record in `task`'s load whose goods `offer`, a leg of a gathering, takes on if selected (recordToAdopt).
+	[[nodiscard]] static const SuspendedWork* adoptedBy(const ChainOffer& offer, const Task& task);
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -944,8 +947,8 @@ private:
 	/// a one-hand item is stowed to the belt (not a tool the task carries for a root), then the backpack, else dropped; a two-hand armful is
 	/// dropped when the selected task's first action needs free hands (a carry-in of what it holds does
 	/// not). When the new task is a need and the colonist keeps the goods, the task becomes its
-	/// suspended record (task-claims.md, interruption by the colonist's own needs), and the goods of work put down before it
-	/// are abandoned.
+	/// suspended record (task-claims.md, interruption by the colonist's own needs), beside those of the same load; the
+	/// goods of other work put down before it are abandoned.
 	void handleChainInterruption(
 		EntityID entity,
 		Task& task,
@@ -957,8 +960,19 @@ private:
 	/// appended to the index so colonists deciding later this update see it.
 	void acceptClaims(EntityID entity, Task& task);
 
-	/// Every record in `task`'s load goes, its cargo abandoned (Task::abandonLoad) and its claims out of the index.
-	void abandonLoad(Task& task);
+	/// Every record in `task`'s load goes, its cargo abandoned (Task::abandonRecord) and its claims out of the index, but those of
+	/// goods other than `item` on their way to `keptFor`.
+	void abandonLoad(Task& task, EntityID keptFor = kInvalidEntity, uint32_t item = 0);
+
+	/// The goods `task`'s chain carries become a record in his load, under the same claims; none it has yet to take.
+	void suspendGoods(EntityID entity, Task& task, const struct Inventory& inventory);
+
+	/// The storage container `offer` brings its goods to with the load he has for it, by a leg of the same trip; none for a pull,
+	/// which joins no load, and for work toward anything else.
+	[[nodiscard]] static EntityID loadGoesTo(const ChainOffer& offer);
+
+	/// `selected` is a leg of the trip `task`'s chain carries goods on, for other goods than the chain's: they ride along.
+	[[nodiscard]] bool goodsRideAlong(const EvaluatedOption& selected, const Task& task) const;
 
 	/// Rebuild the claim index the first time a colonist decides in this update.
 	void ensureClaimIndex();
@@ -1750,11 +1764,11 @@ private:
 	[[nodiscard]] bool knowsNoWay(const ChainDecision& decision, const ChainTarget& target);
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
-	/// records kept for a need or abandoned, the task filed with the claim index, and its route asked. A chain that does
+	/// records kept for a need, or for the storage container it goes to (loadGoesTo), or abandoned, the task filed with the claim index, and its route asked. A chain that does
 	/// not start, or finished at once, leaves no task, and the next decision waits for the interval; one that does not
 	/// start is refused on its first target (chainRefusals). A gathering leg runs on with `handedCargo`, the cargo the task
 	/// before it hands on (nextGatheringLeg), or takes on a chain's suspended record of the same goods (a cut or the
-	/// carry-in), and a carry-in of a gathering is a chosen delivery. `draws` is the decision's (ChainDecision::draws).
+	/// carry-in), and a carry-in of a gathering is a chosen delivery of the whole load. `draws` is the decision's (ChainDecision::draws).
 	void startChainOption(
 		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, world::WorldPoint position,
 		struct Memory& memory, const std::optional<SuspendedWork>& handedCargo, foundation::Pcg32& draws

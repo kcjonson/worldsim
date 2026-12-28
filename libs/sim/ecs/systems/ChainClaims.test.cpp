@@ -2755,7 +2755,7 @@ namespace ecs::test {
 		ASSERT_TRUE(task.load[0].claims.push(Claim::inbound(9, stickId, 4)));
 		ASSERT_TRUE(task.load[0].claims.push(Claim::inFlight(8, stickId, 4)));
 
-		task.abandonLoad();
+		task.abandonRecord(stickId);
 		task.clear();
 		ASSERT_EQ(task.abandoned.size(), 2U);
 		EXPECT_EQ(task.abandoned[0].itemDefNameId, stickId);
@@ -5350,6 +5350,36 @@ namespace ecs::test {
 				world->getSystem<TimeSystem>().simulationSeconds() - (hours * kSimulationSecondsPerGameHour);
 		}
 
+		/// Goods of another kind in the load `hauler` has for `container`, `refill` for cut or picked up for its minimum.
+		void alsoCarries(EntityID hauler, uint32_t item, uint32_t units, EntityID container, bool refill = false) {
+			const std::vector<const GoalTask*> roots = GoalTaskRegistry::Get().getGoalsByOwner(GoalOwner::StorageGoalSystem);
+			const auto root = std::ranges::find_if(roots, [&](const GoalTask* goal) {
+				return goal->destinationEntity == container && !goal->parentGoalId.has_value();
+			});
+			ASSERT_NE(root, roots.end());
+			const uint64_t instance = GoalTaskRegistry::Get().allocateClaimSeq();
+			SuspendedWork  record{
+				 .instanceId = instance,
+				 .claimSeq = instance,
+				 .rootGoalId = (*root)->id,
+				 .goalId = (*root)->id,
+				 .itemDefNameId = item,
+				 .stocks = true,
+				 .boundFor = refill ? container : kInvalidEntity,
+			 };
+			ASSERT_TRUE(record.claims.push(Claim::inbound(static_cast<uint64_t>(container), item, units)));
+			ASSERT_TRUE(record.claims.push(Claim::inFlight((*root)->id, item, units)));
+			auto&			   inventory = *world->getComponent<Inventory>(hauler);
+			const std::string& name = assets::AssetRegistry::Get().getDefName(item);
+			if (itemIsTwoHand(assets::AssetRegistry::Get(), name)) {
+				inventory.leftHand = ItemStack{name, units};
+				inventory.rightHand = ItemStack{name, units};
+			} else {
+				addItem(inventory, name, units);
+			}
+			getTask(hauler)->load.push_back(record);
+		}
+
 		/// What the last decision of `hauler` scored a pile of `item`, the margin of the job he is on aside.
 		[[nodiscard]] std::optional<float> scoreOf(EntityID hauler, uint32_t item) {
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler)->options) {
@@ -5617,7 +5647,8 @@ namespace ecs::test {
 
 	// Twelve Sticks for a Low box two short. Of a pile, he goes on with what scores better 60 m off: ten for a Low box as many
 	// short, or for a Critical one short of nothing, and one where the Critical has room for one. Cut, with only a Low box short
-	// of nothing there, all twelve go in at once.
+	// of nothing there, all twelve go in at once. Beside a Stone in his load it is the same, though others have made up the two
+	// by the time he comes.
 	TEST_F(HaulingScoreTest, WhatALoadHoldsPastAMinimumGoesWhereItScoresBest) {
 		struct Case {
 			const char*		name;
@@ -5626,9 +5657,11 @@ namespace ecs::test {
 			uint32_t		otherMinimum;
 			uint32_t		otherMaximum;
 			uint32_t		goesOn;
+			bool			besideAStone = false;
 		};
 		for (const Case& each :
-			 {Case{"a Low one short", false, StoragePriority::Low, 10, 0, 10}, Case{"a Critical one", false, StoragePriority::Critical, 0, 0, 10},
+			 {Case{"a Low one short", false, StoragePriority::Low, 10, 0, 10},
+			  Case{"a Low one short, beside a Stone", false, StoragePriority::Low, 10, 0, 10, true}, Case{"a Critical one", false, StoragePriority::Critical, 0, 0, 10},
 			  Case{"a Critical one with room for one", false, StoragePriority::Critical, 0, 1, 1},
 			  Case{"a Low one, and they are cut", true, StoragePriority::Low, 0, 0, 0}}) {
 			SCOPED_TRACE(each.name);
@@ -5645,13 +5678,104 @@ namespace ecs::test {
 			const std::array<EntityID, 1> colonist{createColonist({-3.0F, 0.0F})};
 			if (each.isCut) {
 				remember(colonist[0], {-3.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+			} else if (each.besideAStone) {
+				world->getComponent<StorageConfiguration>(near)->rules.push_back(
+					{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Low}
+				);
+				lay(colonist, {-3.0F, 0.0F}, stoneId, 1);
+				ASSERT_TRUE(lift(colonist, "Stone"));
+				alsoCarries(colonist[0], stickId, 12, near, true);
+				addItem(*world->getComponent<Inventory>(near), "Stick", 2);
 			} else {
 				lay(colonist, {-3.0F, 0.0F}, stickId, 12);
 			}
-			ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") > 0U; }));
-			EXPECT_EQ(stored(near, "Stick"), 12U - each.goesOn);
+			const uint32_t before = stored(near, "Stick");
+			ASSERT_TRUE(runUntil([&] { return stored(near, "Stick") > before; }));
+			EXPECT_EQ(stored(near, "Stick") - before, 12U - each.goesOn);
 			EXPECT_EQ(carried(colonist[0], "Stick"), each.goesOn);
 			EXPECT_TRUE(runUntil([&] { return stored(far, "Stick") == each.goesOn; }));
+		}
+	}
+
+	// Two kinds he carries for one box go in at one visit, with more of one lying beside it or not. Where the box stops taking one
+	// on his way the other still goes in, and then that one goes to another that takes it.
+	TEST_F(HaulingScoreTest, TwoKindsGoInAtOneVisit) {
+		for (const bool refused : {false, true}) {
+			SCOPED_TRACE(refused ? "one refused" : "both taken");
+			startOver();
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back(
+				{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}
+			);
+			const EntityID				  other = boxFor({0.0F, 20.0F}, "Stick", 0);
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			remember(hauler[0], {0.0F, 20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, 2);
+			ASSERT_TRUE(lift(hauler, "Stone", 2));
+			alsoCarries(hauler[0], stickId, 2, box);
+			letEverybodyDecide();
+			ASSERT_TRUE(bringsIn(hauler[0]));
+			ASSERT_EQ(getTask(hauler[0])->load.size(), 1U);
+			lay(hauler, {1.0F, 1.0F}, stickId, 3);
+			if (refused) {
+				world->getComponent<StorageConfiguration>(box)->refuseItem("Stick", assets::ItemCategory::RawMaterial);
+				ecs::storageChanged(*world);
+			}
+
+			const EntityID takesSticks = refused ? other : box;
+			uint32_t	   mostSticks = 0;
+			ASSERT_TRUE(runUntil([&] {
+				mostSticks = std::max(mostSticks, carried(hauler[0], "Stick"));
+				return stored(takesSticks, "Stick") > 0U;
+			}));
+			EXPECT_EQ(stored(box, "Stone"), 2U) << "the Sticks went first, or the Stones were put down";
+			EXPECT_EQ(stored(takesSticks, "Stick"), 2U);
+			EXPECT_EQ(mostSticks, 2U) << "he turned to the pile with goods still on him";
+			EXPECT_TRUE(runUntil([&] { return stored(takesSticks, "Stick") == 5U; }));
+		}
+	}
+
+	// A need on his way in, or between the two puts, leaves him every kind of his load with its claims, and all of it goes in
+	// after.
+	TEST_F(HaulingScoreTest, ANeedLeavesHimHisWholeLoad) {
+		for (const bool betweenPuts : {false, true}) {
+			SCOPED_TRACE(betweenPuts ? "between two puts" : "on his way in");
+			startOver();
+			int drops = 0;
+			ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t, world::WorldPoint) { ++drops; }));
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			for (const char* item : {"Stick", "Wood"}) {
+				world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = item, .category = assets::ItemCategory::RawMaterial});
+			}
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, 2);
+			ASSERT_TRUE(lift(hauler, "Stone", 2));
+			alsoCarries(hauler[0], stickId, 2, box);
+			alsoCarries(hauler[0], woodId, 1, box);
+			letEverybodyDecide();
+			ASSERT_TRUE(bringsIn(hauler[0]));
+			const auto kindsIn = [&] { return world->getComponent<Inventory>(box)->items.size(); };
+			if (betweenPuts) {
+				ASSERT_TRUE(runUntil([&] { return kindsIn() == 1U; }));
+			}
+			Need& digestion = world->getComponent<NeedsComponent>(hauler[0])->get("digestion");
+			digestion.value = 15.0F;
+			decide(hauler[0]);
+			ASSERT_NE(getTask(hauler[0])->chain.needs, 0U);
+			EXPECT_EQ(getTask(hauler[0])->load.size(), betweenPuts ? 2U : 3U);
+			EXPECT_EQ(carried(hauler[0], "Wood") + stored(box, "Wood"), 1U);
+			digestion.value = 100.0F;
+			getTask(hauler[0])->clear();
+			decide(hauler[0]);
+			ASSERT_TRUE(running(hauler[0], "carry_in"));
+			EXPECT_EQ(getTask(hauler[0])->load.size(), betweenPuts ? 1U : 2U) << "the rest of his load has no claims";
+			ASSERT_TRUE(runUntil([&] { return kindsIn() == 3U; }));
+			EXPECT_EQ(drops, 0);
+			EXPECT_EQ(stored(box, "Stone"), 2U);
+			EXPECT_EQ(stored(box, "Stick"), 2U);
+			EXPECT_EQ(stored(box, "Wood"), 1U);
 		}
 	}
 

@@ -192,6 +192,8 @@ struct SuspendedWork {
 	bool	 stocks = false;
 	EntityID pulledFrom = kInvalidEntity;
 	EntityID boundFor = kInvalidEntity;
+	/// Task::deliveryChosen for these goods, which outlasts the chain that put another kind of the load in.
+	bool deliveryChosen = false;
 
 	[[nodiscard]] GoodsBound bound() const { return {.stocks = stocks, .pulledFrom = pulledFrom, .boundFor = boundFor}; }
 	[[nodiscard]] uint32_t	 cargo() const { return cargoOnClaims(claims, rootGoalId, itemDefNameId); }
@@ -329,7 +331,7 @@ struct Task {
 
 	/// A delivery leg the AI has kept or chosen: the colonist has chosen to carry its goods in, so no
 	/// further leg of a gathering turns it back (task-claims.md, Batching). A leg a landed cut or pickup
-	/// just became is not chosen until the decision that follows keeps it.
+	/// just became is not chosen until the decision that follows keeps it. Set by chooseDelivery().
 	bool deliveryChosen = false;
 
 	/// The storage container the goods it carries for its root were taken out of for the one they go to: the delivery was
@@ -454,12 +456,12 @@ struct Task {
 		}
 	}
 
-	/// The same for every record.
-	void abandonLoad() {
-		for (const SuspendedWork& record : load) {
-			abandon(record.itemDefNameId, record.cargo(), record.bound());
+	/// He walks his whole load in: the running chain's goods, and then those of each record.
+	void chooseDelivery() {
+		deliveryChosen = true;
+		for (SuspendedWork& record : load) {
+			record.deliveryChosen = true;
 		}
-		load.clear();
 	}
 
 	/// Where the goods of the running chain are bound.

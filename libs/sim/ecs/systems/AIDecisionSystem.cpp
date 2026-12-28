@@ -800,7 +800,8 @@ namespace ecs {
 				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
 				// The armful he brings in to another storage container, adding no more to it, stays in his arms.
 				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn && carriesIn(*selected, chainGoods);
-				if (shouldSwitch && !leftColonyWork && !handedCargo && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+				const bool ridesAlong = shouldSwitch && selected != nullptr && goodsRideAlong(*selected, task);
+				if (shouldSwitch && !leftColonyWork && !handedCargo && !ridesAlong && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
@@ -866,7 +867,9 @@ namespace ecs {
 				if (isSameTask) {
 					task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
-					task.deliveryChosen = task.deliveryChosen || onWorkDelivery(task);
+					if (onWorkDelivery(task)) {
+						task.chooseDelivery();
+					}
 					// Update the (tier, score) key even when staying on the same task (the score can
 					// change, e.g. a placement promotes to committed_work when the colonist starts carrying).
 					task.priorityTier = newTier;
@@ -952,7 +955,9 @@ namespace ecs {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
 					// A thing hauled by its id is no cargo to stow: it is set down below.
 					const bool haulsThing = task.chain.carriesOff && task.chain.takenUniqueItem != kInvalidEntity;
-					if (!handedCargo && !haulsThing && taskCargo(task) > 0 && selected != nullptr) {
+					if (ridesAlong) {
+						suspendGoods(entity, task, inventory);
+					} else if (!handedCargo && !haulsThing && taskCargo(task) > 0 && selected != nullptr) {
 						handleChainInterruption(entity, task, inventory, location.point, *selected);
 					}
 					if (selected != nullptr) {
@@ -1836,11 +1841,34 @@ namespace ecs {
 				));
 	}
 
-	void AIDecisionSystem::abandonLoad(Task& task) {
-		for (const SuspendedWork& record : task.load) {
+	void AIDecisionSystem::abandonLoad(Task& task, EntityID keptFor, uint32_t item) {
+		for (std::size_t at = 0; at < task.load.size();) {
+			const SuspendedWork& record = task.load[at];
+			if (keptFor != kInvalidEntity && record.itemDefNameId != item && goesTo(record, keptFor)) {
+				++at;
+				continue;
+			}
 			m_claims.retire(record.instanceId);
+			task.abandonRecord(record.itemDefNameId);
 		}
-		task.abandonLoad();
+	}
+
+	void AIDecisionSystem::suspendGoods(EntityID entity, Task& task, const Inventory& inventory) {
+		if (auto record = suspendableWork(task, sharedQuantity(*world, inventory, m_registry.getDefName(chainItem(task))))) {
+			task.load.push_back(std::move(*record));
+			m_claims.suspend(entity, task);
+		}
+	}
+
+	EntityID AIDecisionSystem::loadGoesTo(const ChainOffer& offer) {
+		return offer.goal.stocks && offer.gatheringLeg.has_value() ? offer.destination.entity() : kInvalidEntity;
+	}
+
+	bool AIDecisionSystem::goodsRideAlong(const EvaluatedOption& selected, const Task& task) const {
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		const EntityID	  into = loadGoesTo(offer);
+		return into != kInvalidEntity && task.chain.goal.stocks && taskCargo(task) > 0 && offer.goal.item != chainItem(task) &&
+			   deliveryDestination(task) == static_cast<uint64_t>(into);
 	}
 
 	void AIDecisionSystem::handleChainInterruption(
@@ -1862,15 +1890,12 @@ namespace ecs {
 			if (!keeps) {
 				return;
 			}
-			auto record = suspendableWork(task, sharedQuantity(*world, inventory, item));
-			if (!record) {
-				return;
-			}
 			// What the interrupted task was keeping (an order's chain carrying goods of its own) ends here, its cargo
-			// abandoned: only the goods of the work last put down are kept.
-			abandonLoad(task);
-			task.load.push_back(std::move(*record));
-			m_claims.suspend(entity, task);
+			// abandoned: only the goods of the work last put down are kept, with the rest of their load.
+			if (sharedQuantity(*world, inventory, item) > 0) {
+				abandonLoad(task, task.chain.goal.stocks ? task.chain.destination.entity() : kInvalidEntity, itemId);
+			}
+			suspendGoods(entity, task, inventory);
 		};
 
 		// A carry-in delivers what the colonist holds, so it needs no free hands: the goods ride along to it.
@@ -2256,8 +2281,11 @@ namespace ecs {
 		if (offer.kind != ChainEntryKind::Work && !offer.searches()) {
 			return;
 		}
-		// Goods fetched or cut toward a goal are carried in with what he holds of them.
-		const bool moved = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
+		// Goods fetched or cut toward a goal are carried in with what he holds of them, and so is the rest of his load.
+		const SuspendedWork* record = task.recordOf(item);
+		const bool			 ofHisLoad = record != nullptr && loadGoesTo(offer) != kInvalidEntity && goesTo(*record, loadGoesTo(offer));
+		const bool			 moved = ofHisLoad || (!offer.searches() && offer.goal.item == item && !offer.leavesGoods &&
+												   workChains[offer.work.index].bringsGoods);
 		if (!moved) {
 			carryAbandonedOn(task, item, putDownArmful(inventory, position, boundFor));
 		}

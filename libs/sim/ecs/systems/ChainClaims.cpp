@@ -315,15 +315,15 @@ namespace ecs {
 		return definition != nullptr && definition->category == assets::ItemCategory::Tool;
 	}
 
-	const SuspendedWork* recordToAdopt(const Task& task, const ChainGoal& goal, EntityID destination) {
-		const SuspendedWork* record = task.recordOf(goal.item);
-		if (record == nullptr || record->rootGoalId != goal.rootGoalId) {
-			return nullptr;
-		}
-		const bool goesThere = std::ranges::any_of(record->claims, [&](const Claim& claim) {
+	bool goesTo(const SuspendedWork& record, EntityID destination) {
+		return std::ranges::any_of(record.claims, [destination](const Claim& claim) {
 			return claim.kind() == ClaimKind::Inbound && claim.target().entityId() == static_cast<uint64_t>(destination);
 		});
-		return goesThere ? record : nullptr;
+	}
+
+	const SuspendedWork* recordToAdopt(const Task& task, const ChainGoal& goal, EntityID destination) {
+		const SuspendedWork* record = task.recordOf(goal.item);
+		return record != nullptr && record->rootGoalId == goal.rootGoalId && goesTo(*record, destination) ? record : nullptr;
 	}
 
 	std::optional<ChainTarget> targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item) {

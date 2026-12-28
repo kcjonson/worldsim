@@ -2179,6 +2179,13 @@ namespace ecs {
 		return runsGathering(task) || onWorkDelivery(task);
 	}
 
+	const SuspendedWork* AIDecisionSystem::adoptedBy(const ChainOffer& offer, const Task& task) {
+		// A pile only while he gathers for it, as with the goods of his chain.
+		const bool adopts = offer.gatheringLeg.has_value() &&
+							(offer.gatheringLeg != GatheringLeg::Pile || gathersFor(task, offer.goal.rootGoalId, offer.goal.item));
+		return adopts ? recordToAdopt(task, offer.goal, offer.destination.entity()) : nullptr;
+	}
+
 	uint32_t AIDecisionSystem::gatheringCargo(const ChainOffer& offer, const Task& task) const {
 		const uint64_t root = offer.goal.rootGoalId;
 		const uint32_t item = offer.goal.item;
@@ -2188,11 +2195,8 @@ namespace ecs {
 		if (handsCargoOn(task) && (cuts || (offer.gatheringLeg == GatheringLeg::Pile && gathersFor(task, root, item)))) {
 			return cargoOnClaims(task.claims, root, item);
 		}
-		// A cut takes on a chain's suspended record of the same goods.
-		if (const SuspendedWork* record = cuts ? recordToAdopt(task, offer.goal, offer.destination.entity()) : nullptr) {
-			return record->cargo();
-		}
-		return 0;
+		const SuspendedWork* record = adoptedBy(offer, task);
+		return record != nullptr && !offer.carriesIn ? record->cargo() : 0U;
 	}
 
 	bool AIDecisionSystem::cutsYield(const EvaluatedOption& option, uint32_t item) const {
@@ -2292,14 +2296,9 @@ namespace ecs {
 			if (!offer.goal.stocks || !offer.carriesIn || claimedCargo(decision.currentTask, offer.goal.rootGoalId, offer.goal.item) == 0) {
 				continue;
 			}
-			// Of goods for more than one storage container, those of the trip he is on.
-			const bool hisTrip = decision.currentTask.chain.goal.rootGoalId == offer.goal.rootGoalId;
-			if (hisTrip || !loadWalk.has_value()) {
-				loadWalk = LoadWalk{.to = offer.destination.position, .meters = metersApart(decision.position, offer.destination.position)};
-			}
-			if (hisTrip) {
-				break;
-			}
+			// One load goes to one storage container, whichever of its goods it is read by.
+			loadWalk = LoadWalk{.to = offer.destination.position, .meters = metersApart(decision.position, offer.destination.position)};
+			break;
 		}
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const WorkChains& resolved = workChains[workIndex];
@@ -3811,7 +3810,11 @@ namespace ecs {
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
 		// Filling a storage container to its minimum is worth more than filling it further. Work begun for that keeps its worth
 		// though others fill the storage container meanwhile.
-		const bool refilling = running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item;
+		const SuspendedWork* record = item != 0 ? decision.currentTask.recordOf(item) : nullptr;
+		const bool			 refilling =
+			(running.goal.refills && running.goal.rootGoalId == root.id && running.goal.item == item) ||
+			(work.sourceCarried && record != nullptr && record->rootGoalId == root.id && record->pulledFrom == kInvalidEntity &&
+			 record->boundFor != kInvalidEntity && record->boundFor == root.destinationEntity);
 		if (toContainer) {
 			const StorageLevel level = m_needs.of(*world, root.id, item).storage.value_or(StorageLevel{});
 			const Moving	   arriving = arrivingAt(m_claims, m_registry, level, root.id, item, self, his);
@@ -5257,17 +5260,21 @@ namespace ecs {
 		if (offer.idleRow == nullptr || !offer.idleRow->about) {
 			memory.lastPlaces.stopIdling();
 		}
-		// A gathering's cut or carry-in takes on a chain's suspended record of the same goods (same root, item, and
-		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below.
+		// A gathering's leg takes on the record of the same goods (same root, item, and destination): the record's cargo is noted
+		// as abandoned and what the chain's claims carry of it is netted out below.
 		std::optional<SuspendedWork> cargo = handedCargo;
-		const bool adoptingLeg = offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::CarryIn;
-		if (const SuspendedWork* record = !cargo && adoptingLeg ? recordToAdopt(task, offer.goal, offer.destination.entity()) : nullptr) {
+		if (const SuspendedWork* record = !cargo ? adoptedBy(offer, task) : nullptr) {
 			cargo = *record;
 			task.abandonRecord(offer.goal.item);
 		}
-		// A need or an order keeps the suspended records; any other selection abandons them.
-		if (!keepsSuspendedWork(offer)) {
-			abandonLoad(task);
+		// A need or an order keeps the suspended records, to be added to again after it, and a leg of the load's own trip keeps
+		// the rest of the load; any other selection abandons them.
+		if (keepsSuspendedWork(offer)) {
+			for (SuspendedWork& record : task.load) {
+				record.deliveryChosen = false;
+			}
+		} else {
+			abandonLoad(task, loadGoesTo(offer), offer.goal.item);
 		}
 		// A cut or a pickup carries the handed goods along beside what it takes; a carry-in's plan is the goods themselves. A
 		// cut handed nothing keeps the goods it held when offered (offerWork).
@@ -5327,9 +5334,9 @@ namespace ecs {
 			settleMaterial(*world, root->destinationEntity, offer.goal.item);
 			m_needs.invalidate();
 		}
-		// Choosing a gathering's carry-in is choosing the delivery: no further leg turns it back.
+		// Choosing a gathering's carry-in is choosing the delivery, of the whole load: no further leg turns it back.
 		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {
-			task.deliveryChosen = true;
+			task.chooseDelivery();
 		}
 		if (run == ChainRun::Running && pulledFrom != kInvalidEntity) {
 			task.pulledFrom = pulledFrom;

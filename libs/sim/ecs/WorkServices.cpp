@@ -25,7 +25,7 @@ namespace ecs {
 		const bool delivers = (task.deliveryChosen || task.pulledFrom != kInvalidEntity) && task.chain.active() && task.chain.goal.rootGoalId == root &&
 							  task.chain.goal.item == item;
 		const SuspendedWork* record = task.recordOf(item);
-		return delivers || (record != nullptr && record->pulledFrom != kInvalidEntity && record->rootGoalId == root);
+		return delivers || (record != nullptr && (record->deliveryChosen || record->pulledFrom != kInvalidEntity) && record->rootGoalId == root);
 	}
 
 	std::optional<GoodsBound> boundForStorage(const Task& task, uint32_t item) {

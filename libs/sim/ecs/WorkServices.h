@@ -65,8 +65,9 @@ namespace ecs {
 		return toContainer && quantity > 0 ? std::min(quantity, containerRoom()) : quantity;
 	}
 
-	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)? He has from the take
-	/// where he pulled them for it (Task::pulledFrom), a need he left them for or not.
+	/// Has the colonist chosen to walk his goods of `item` to `root`, on the running chain (Task::deliveryChosen) or with the rest
+	/// of the load it is part of? He has from the take where he pulled them for it (Task::pulledFrom), a need he left them for or
+	/// not.
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
 
 	/// Where the goods of `item` he holds for storage are bound, whatever became of the work that brought them: his running
