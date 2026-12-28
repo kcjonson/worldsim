@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace ecs {
 	class World;
@@ -51,18 +52,22 @@ namespace worldview {
 	class DrawnMovers {
 	  public:
 		/// Takes every mover as it is now, `seconds` of play after the last record. One of no time (a pause) replaces the
-		/// last, so what is moved by hand in a pause shows.
+		/// last, and one moved by hand in it loses his older records, so he shows at his new place at once.
 		void record(ecs::World& world, double seconds);
 
 		/// The time of the last record.
 		[[nodiscard]] double latest() const { return clock; }
 
 		/// The time the picture shows, which shown() answers for.
-		void				 showAt(double seconds) { shownSeconds = seconds; }
+		void				 showAt(double seconds);
 		[[nodiscard]] double shownTime() const { return shownSeconds; }
 
 		/// `entity` as the picture shows it; none for what is no mover.
 		[[nodiscard]] std::optional<DrawnMover> shown(ecs::EntityID entity) const { return at(entity, shownSeconds); }
+
+		/// Whether a mover, as the picture shows it, has the packaged thing `crate` in its arms. The thing is then drawn
+		/// there and nowhere else, whatever the simulation has done with it since.
+		[[nodiscard]] bool carries(ecs::EntityID crate) const;
 
 		/// `entity` at a time, blended between the records on either side of it. A time past the last record is the last,
 		/// and one before the first it has is the first. It is never blended across a jump: it stays where it was until
@@ -87,6 +92,7 @@ namespace worldview {
 			[[nodiscard]] std::size_t	size() const { return count; }
 			/// The record so many before the newest.
 			[[nodiscard]] const Record& back(std::size_t steps) const { return records[(newest + kRecordsKept - steps) % kRecordsKept]; }
+			[[nodiscard]] bool			hasCrate() const;
 
 			uint64_t recording = 0; ///< the last record() that found it in the world
 
@@ -99,7 +105,11 @@ namespace worldview {
 		[[nodiscard]] static bool		isJump(const DrawnMover& before, const DrawnMover& after, double seconds);
 		[[nodiscard]] static DrawnMover between(const Record& earlier, const Record& later, double seconds);
 
+		void findCarried();
+
 		std::unordered_map<ecs::EntityID, History> histories;
+		std::vector<ecs::EntityID>				   crateCarriers; ///< movers with a crate in any record kept
+		std::vector<ecs::EntityID>				   carried;		  ///< the crates in arms at the time shown, sorted
 		double									   clock = 0.0;
 		double									   shownSeconds = 0.0;
 		uint64_t								   recording = 0;

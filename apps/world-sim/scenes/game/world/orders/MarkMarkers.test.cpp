@@ -15,10 +15,13 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LandingPoints.test.h>
+#include <ecs/SetDown.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/systems/FootprintRectangle.test.h>
 #include <sitka/icons/IconService.h>
+#include <world/rendering/DrawnFrame.test.h>
 
 #include <gtest/gtest.h>
 
@@ -60,7 +63,8 @@ namespace world_sim {
 	}
 
 	// A crate's mark outlasts its pickup, since the site waits on it, and its set-down, install, or end until the site next
-	// looks, but stands where the crate was picked up.
+	// looks, but stands where the crate was picked up. The badge is there while the crate is drawn there, however far behind
+	// the simulation the picture is.
 	TEST(MarkMarkers, ACrateHasABadgeOnlyWhileItLiesWhereItWasMarked) {
 		cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 		cedar::Primitives::setViewport(800, 600);
@@ -73,7 +77,9 @@ namespace world_sim {
 			ecs::World			world;
 			const ecs::EntityID crate = world.createEntity();
 			world.addComponent<ecs::Packaged>(crate);
+			world.addComponent<ecs::Appearance>(crate, ecs::Appearance{"Mark_Markers_Test_Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			ecs::setPosition(world, crate, ecs::test::kLanding);
+			const ecs::EntityID carrier = worldview::test::addCarrier(world, ecs::test::kLanding);
 
 			ecs::GoalTask site;
 			site.type = ecs::GoalType::Build;
@@ -95,7 +101,7 @@ namespace world_sim {
 
 			const assets::PlacementExecutor placement{registry};
 			const ecs::SpawnedHarvestables	spawned;
-			const worldview::DrawnMovers	movers;
+			worldview::DrawnMovers			movers;
 			const HuntSightings				sightings;
 			const PlayerSight				sight;
 			worldview::TemplateBoundsCache	boxes;
@@ -128,10 +134,17 @@ namespace world_sim {
 				 return cedar::Primitives::getStats().instanceCount;
 			};
 
+			worldview::test::showNow(world, movers);
 			EXPECT_GT(drawn(), 0U) << "lying on the site";
-			world.getComponent<ecs::Packaged>(crate)->beingCarried = true;
+			worldview::test::lift(world, carrier, crate);
+			movers.record(world, 1.0);
+			EXPECT_GT(drawn(), 0U) << "lifted, and still lying there in the picture";
+			movers.showAt(movers.latest());
 			EXPECT_EQ(drawn(), 0U) << "in a colonist's arms";
-			world.getComponent<ecs::Packaged>(crate)->beingCarried = false;
+			ecs::setDownPackage(world, *world.getComponent<ecs::Inventory>(carrier), ecs::test::kLanding, {});
+			movers.record(world, 1.0);
+			EXPECT_EQ(drawn(), 0U) << "set down, and still in his arms in the picture";
+			movers.showAt(movers.latest());
 			EXPECT_GT(drawn(), 0U) << "put down again at the same spot";
 			ecs::setPosition(world, crate, ecs::test::kLanding + glm::vec2(8.0F, 0.0F));
 			EXPECT_EQ(drawn(), 0U) << "set down off the site";

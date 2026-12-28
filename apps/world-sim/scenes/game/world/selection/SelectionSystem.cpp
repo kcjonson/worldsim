@@ -606,7 +606,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	SelectionPick station;
 	for (auto [entity, location, appearance, workQueue] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::WorkQueue>()) {
 		const glm::vec2 meters = view.meters(location.point);
-		if (!ecs::isWorkingStation(*ecsWorld, entity)) {
+		if (!ecs::isWorkingStation(*ecsWorld, entity) || movers->carries(entity)) {
 			continue;
 		}
 		if (!selectableAt(entity, location.point)) {
@@ -656,12 +656,12 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (ecs::isWorkingStation(*ecsWorld, entity)) {
 			continue;
 		}
-		// A packaged item in a colonist's hands is not drawn here (DynamicEntityRenderSystem skips it), so it isn't
-		// picked here either.
-		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entity);
-		if (packaging != nullptr && packaging->beingCarried) {
+		// A thing drawn in a colonist's arms is not drawn here (DynamicEntityRenderSystem skips it), so it isn't picked
+		// here either.
+		if (movers->carries(entity)) {
 			continue;
 		}
+		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entity);
 		if (!selectableAt(entity, location.point)) {
 			continue;
 		}
@@ -1206,14 +1206,13 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 
-		// A packaged entity, furniture or station, is outlined as the item that stands on its crate (the crate for an
-		// item with no parts), which is a parts item at the size it is drawn there. One a colonist carries is not where
-		// its entity is and has no outline.
-		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entityId);
-		const bool	packaged = packaging != nullptr;
-		if (packaged && packaging->beingCarried) {
+		// A thing drawn in a colonist's arms is not where its entity is and has no outline.
+		if (movers->carries(entityId)) {
 			return outline;
 		}
+		// A packaged entity, furniture or station, is outlined as the item that stands on its crate (the crate for an
+		// item with no parts), which is a parts item at the size it is drawn there.
+		const bool packaged = ecsWorld->hasComponent<ecs::Packaged>(entityId);
 		const worldview::CratedItem* crated = packaged ? &worldview::cratedItem(appearance->defName) : nullptr;
 		const uint32_t templateId = !packaged ? dynamicRenderTemplate(*shown, *appearance, view)
 									: crated->itemTemplate != 0 ? crated->itemTemplate : crated->crateTemplate;

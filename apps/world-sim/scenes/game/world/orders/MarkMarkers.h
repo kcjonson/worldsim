@@ -86,7 +86,8 @@ namespace world_sim {
 			const assets::PlacementExecutor& placement;
 			/// The spawned harvestables (ecs/SpawnedThings.h); a mark on one has its badge too.
 			const ecs::SpawnedHarvestables&	 spawned;
-			/// The creatures a hunt mark is on, the badge tops the player last saw them under, and what he sees now.
+			/// The creatures a hunt mark is on and the crates colonists carry, as they are drawn, the badge tops the player
+			/// last saw the creatures under, and what he sees now.
 			const ecs::World&			  world;
 			const worldview::DrawnMovers& movers;
 			const HuntSightings&		  sightings;
