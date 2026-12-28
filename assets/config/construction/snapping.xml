@@ -109,11 +109,26 @@
        release must also be this close to the first. -->
   <doubleClickDistancePx>4.0</doubleClickDistancePx>
 
+  <!-- The Paint tool's brush. A step takes stepFraction of the width off or puts it on, rounded to
+       widthRoundingMeters and never less than that, within the two limits. smallerKey and largerKey
+       are the characters typed for a step. After one, the old outline fades at the pointer over
+       previousOutlineSeconds. -->
+  <Brush>
+    <minimumWidthMeters>1</minimumWidthMeters>
+    <maximumWidthMeters>20</maximumWidthMeters>
+    <stepFraction>0.1</stepFraction>
+    <widthRoundingMeters>0.1</widthRoundingMeters>
+    <smallerKey>[</smallerKey>
+    <largerKey>]</largerKey>
+    <previousOutlineSeconds>0.6</previousOutlineSeconds>
+  </Brush>
+
   <!-- The player's Drawing Settings at first launch, what a new player meets: every
        helper on, as the prototype's "Freeform with helpers" has them, Round lengths and
        Show key guide on, and Build > Foundation and Zones > Field opening the Rectangle tool
-       (foundationMode and fieldMode: rectangle or freeform). The Basic and Freeform presets
-       turn the helpers off. -->
+       (foundationMode: rectangle or freeform; fieldMode: rectangle, paint, or freeform). The
+       brush is Paint's (brushShape: circle or square). The Basic and Freeform presets turn the
+       helpers off. -->
   <DrawingSettingsDefaults>
     <angleSteps>true</angleSteps>
     <guidesFromShape>true</guidesFromShape>
@@ -127,6 +142,8 @@
     <showKeyGuide>true</showKeyGuide>
     <foundationMode>rectangle</foundationMode>
     <fieldMode>rectangle</fieldMode>
+    <brushShape>circle</brushShape>
+    <brushWidthMeters>4</brushWidthMeters>
   </DrawingSettingsDefaults>
 
 </ConstructionSnapping>
