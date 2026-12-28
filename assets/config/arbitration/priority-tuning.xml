@@ -88,6 +88,18 @@
       <maxBonus>200</maxBonus>
     </Waiting>
 
+    <!-- Added walk: when a hauler with goods in hand stops adding to them and brings them in. He goes for more while the
+         walk it adds costs no more than tripSaved, the worth of saving a later trip, by the DistanceFactor above: 425 is about
+         100 m of added walk, so a stone 50 m straight past him. Raise it and he gathers from farther round.
+         Once what he holds covers all that its container is short of, others' loads counted, the container waits only for
+         him, and the walk costs him more: up to 1 + hurry times as much, by the share of the minimum that is missing without
+         his load. At 2 an empty container leaves him about 23 m of added walk, and one short of a tenth about 76 m. At 0 a
+         waiting container makes no difference. -->
+    <AddedWalk>
+      <tripSaved>425</tripSaved>
+      <hurry>2</hurry>
+    </AddedWalk>
+
     <!-- Where an owned thing is stored (ownership.md, Hauling owned things): each container that takes it is worth its level
          by the StoragePriority weight, the DistanceFactor of its distance from the thing, and this when it is the owner's
          own. The owner's own wins but where it is Low and a good deal farther than a Critical shared one: 16 m where the

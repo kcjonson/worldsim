@@ -90,6 +90,19 @@ namespace queries::test {
 		EXPECT_FLOAT_EQ(tripCostPerUnit(returnTrip(byWayOfTheTool, 8.0F)), later);
 	}
 
+	// What a source adds is walking alone, by way of its tool, however many like it would fill the trip or long it takes.
+	TEST(SupplyTripTest, ASourceJoinsTheLoadByTheWalkItAdds) {
+		SupplyTrip trip = outAndBack(kWoodyBush, 20.0F, 8.0F);
+		EXPECT_TRUE(joinsLoad(trip)) << "with no limit any does";
+		trip.straightInSeconds = 300.0F;
+		trip.mostAddedSeconds = 900.0F;
+		EXPECT_TRUE(joinsLoad(trip));
+		trip.walkToToolSeconds = 30.0F;
+		EXPECT_FALSE(joinsLoad(trip));
+		EXPECT_TRUE(joinsLoad(trip, 30.0F));
+		EXPECT_TRUE(joinsLoad(returnTrip(trip, 8.0F))) << "coming back, he holds nothing to add to";
+	}
+
 	// The margin is worth its walk to the source, so it counts as often as that walk does.
 	TEST(SupplyTripTest, TheMarginMakesASourceThatMuchNearer) {
 		SupplyTrip nearer = outAndBack(pileOf(1.0F), 20.0F, 4.0F);
