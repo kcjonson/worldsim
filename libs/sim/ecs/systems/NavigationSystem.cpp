@@ -28,6 +28,7 @@
 #include <globe/StructureJoin.h>
 #include <nav/globe/NavOutlines.h>
 #include <nav/globe/StructureOutlines.h>
+#include <polygon/RingEdges.h>
 #include <predicates/Predicates.h>
 
 #include <cedar/utils/Log.h>
@@ -653,17 +654,9 @@ namespace ecs {
 		}
 
 		// Whether segment (a, b) and the closed polygon share a point.
-		bool segmentMeetsPolygon(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const std::vector<geometry::Vec2i64>& polygon) {
+		bool segmentMeetsPolygon(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::RingEdges& polygon) {
 			// With `a` outside, `b` inside means the segment crosses an edge, so the edges settle it.
-			if (geometry::pointInPolygon(a, polygon) != geometry::PointInPolygon::Outside) {
-				return true;
-			}
-			for (std::size_t i = 0; i < polygon.size(); ++i) {
-				if (geometry::intersectSegments(a, b, polygon[i], polygon[(i + 1) % polygon.size()]).relation != geometry::SegmentRelation::Disjoint) {
-					return true;
-				}
-			}
-			return false;
+			return polygon.locate(a) != geometry::PointInPolygon::Outside || polygon.touchedBy(a, b);
 		}
 
 		// A triangle's corners in a frame's whole millimetres, counter-clockwise by the flat tests as the mesh doesn't hold
@@ -677,7 +670,7 @@ namespace ecs {
 
 		// Whether the closed triangle (counter-clockwise by the flat tests) and the closed
 		// polygon share a point.
-		bool triangleMeetsPolygon(const std::array<geometry::Vec2i64, 3>& corners, const std::vector<geometry::Vec2i64>& polygon) {
+		bool triangleMeetsPolygon(const std::array<geometry::Vec2i64, 3>& corners, const geometry::RingEdges& polygon) {
 			for (std::size_t e = 0; e < 3; ++e) {
 				if (segmentMeetsPolygon(corners[e], corners[(e + 1) % 3], polygon)) {
 					return true;
@@ -686,7 +679,7 @@ namespace ecs {
 			// No side of the triangle touches the polygon, so the polygon is wholly inside the triangle
 			// or wholly outside it, and one of its points tells which.
 			for (std::size_t e = 0; e < 3; ++e) {
-				if (geometry::orientation(corners[e], corners[(e + 1) % 3], polygon.front()) == geometry::Orientation::Clockwise) {
+				if (geometry::orientation(corners[e], corners[(e + 1) % 3], polygon.corners().front()) == geometry::Orientation::Clockwise) {
 					return false;
 				}
 			}
@@ -787,7 +780,7 @@ namespace ecs {
 				first = mesh.locate(polygon[corner].place());
 			}
 			const world::Frame	 frame = world::Frame::at(polygon.front());
-			const geometry::Ring footprint = frame.millimeters(polygon);
+			const geometry::RingEdges footprint(frame.millimeters(polygon));
 			const auto meetsSegment = [&](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return segmentMeetsPolygon(a, b, footprint); };
 			const auto meetsTriangle = [&](const std::array<geometry::Vec2i64, 3>& corners) { return triangleMeetsPolygon(corners, footprint); };
 			const Buildability found = shapeOnFaces(mesh, frame.globe(), first, meetsSegment, meetsTriangle, face);

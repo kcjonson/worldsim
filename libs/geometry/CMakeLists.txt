@@ -21,6 +21,7 @@ add_library(geometry
     polygon/Polygon.cpp
     polygon/ChainSplice.cpp
     polygon/Region.cpp
+    polygon/RingEdges.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
     arrangement/SnapRounding.cpp
