@@ -249,9 +249,9 @@ namespace ecs::test {
 		ASSERT_TRUE(task.chain.active());
 		EXPECT_EQ(taskReason(library, task), "Hauling Wood log to storage") << "still fetching it";
 		task.chain.goodsTaken = true;
-		EXPECT_EQ(taskReason(library, task), "Hauling Wood log and Oak Tree to storage");
+		EXPECT_EQ(taskReason(library, task), "Stocking Wood log and Oak Tree into storage");
 		task.load.push_back({.itemDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare")});
-		EXPECT_EQ(taskReason(library, task), "Hauling Wood log and 2 more to storage");
+		EXPECT_EQ(taskReason(library, task), "Stocking Wood log and 2 more into storage");
 		task.load.clear();
 		EXPECT_EQ(taskReason(library, task), "Hauling Wood log to storage");
 	}

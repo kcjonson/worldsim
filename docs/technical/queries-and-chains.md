@@ -1814,7 +1814,7 @@ The gathering and the pull, with their texts:
     <text root="build" label="Delivering {item} to build site"/>
     <text root="craft" label="Delivering {item} to crafting station"/>
     <text root="storage" label="Stocking {item} into storage"
-          twoKinds="Hauling {item} and {other} to storage" moreKinds="Hauling {item} and {count} more to storage"/>
+          twoKinds="Stocking {item} and {other} into storage" moreKinds="Stocking {item} and {count} more into storage"/>
     <chain id="carry_in"/>
   </work>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">

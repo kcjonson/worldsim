@@ -71,7 +71,7 @@ That covers a container that falls short while he is out, so no separate rule co
 
 Loads for a building site or a workbench are one kind. So are goods taken out of another container, which nothing joins, and somebody's own things go one a trip.
 
-His task names what he brings in: "Hauling Small Stone and Shirt to storage", or "Hauling Small Stone and 2 more to storage". While he fetches, it names what he is fetching.
+His task names what he brings in: "Stocking Small Stone and Shirt into storage", or "Stocking Small Stone and 2 more into storage". While he fetches, it names what he is fetching.
 
 ## Two requests
 
