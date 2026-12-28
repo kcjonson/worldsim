@@ -109,6 +109,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -990,6 +991,48 @@ namespace world_sim::testing {
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		// The colonist is selected, so its panel is up.
 		EXPECT_EQ(debugReadoutCrowding(), "");
+	}
+
+	// The selected thing's panel, with what is over it, covers none of the gameplay bar at any interface size there is.
+	TEST_F(SceneLayout, TheSelectionsPanelLeavesTheGameplayBarClear) {
+		HudScene&						scene = openHud();
+		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
+		const fields::FieldStore::Added field = scene.fields().add(construction::test::landingFrame(), outline, 45'000);
+		ASSERT_EQ(field.refusal, "");
+		const std::array<std::pair<const char*, Selection>, 5> selections{{
+			{"nobody", NoSelection{}},
+			{"a colonist", ColonistSelection{.entityId = scene.entities().colonist}},
+			{"a station", CraftingStationSelection{.entityId = scene.entities().station, .defName = "CraftingArea", .point = {}}},
+			{"a storage container",
+			 FurnitureSelection{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false}},
+			{"a field", FieldSelection{field.id}},
+		}};
+		std::string found;
+		for (const WindowSize& window : windowSizes()) {
+			for (const float size : theme::kInterfaceSizes) {
+				app->setUiScale(size);
+				std::optional<cedar::Rect> roster;
+				for (const auto& [name, selection] : selections) {
+					scene.selection = selection;
+					(void)app::lintAt(*app, *platform, window.width, window.height);
+					ASSERT_EQ(shown("entity_panel") != nullptr, !std::holds_alternative<NoSelection>(selection)) << name;
+					std::vector<std::string> covered;
+					overlaps(*shown("gameplay_bar"), {"entity_panel", "colonist_list", "zoom_panel", "right_stack"}, covered);
+					if (const sitka::Component* panel = shown("entity_panel"); panel != nullptr) {
+						overlaps(*panel, {"top_bar", "colonist_list", "debug_overlay"}, covered);
+					}
+					const cedar::Rect list = shown("colonist_list")->screenBounds();
+					if (roster.has_value() && (roster->y != list.y || roster->height != list.height)) {
+						covered.emplace_back("the roster moved");
+					}
+					roster = list;
+					for (const std::string& line : covered) {
+						found += std::format("{}x{} at {:g}, {}: {}\n", window.width, window.height, size, name, line);
+					}
+				}
+			}
+		}
+		EXPECT_EQ(found, "");
 	}
 
 	TEST_F(SceneLayout, TheStoragePanelShowsNoEmptyBoxForContainersHoldingNothing) {

@@ -108,7 +108,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | AI route upkeep | `AIDecisionSystem::update`, before the gate | every frame per colonist; takes the answer of a ticket out; asks for a route only on a version change, an awaited-ground epoch move under `AwaitingMesh` (at most once per `kReEvalInterval`), a chain leg with no route, or the snap letting go | none | F | runs |
 | Finding a way / Re-routing label | `Task::routeWaitTicks` | counts up once per AI update while a route is out; standing he shows "Finding a way", walking his old route "Re-routing", from 10 updates on | `Task::kFindingWayTicks` 10 | F | runs |
 | Claim index rebuild | `AIDecisionSystem::ensureClaimIndex` | at the first decider of each update | none | F | runs |
-| Movement | `MovementSystem::update` | every frame | arrival 0.1 m, waypoint advance 0.15 m, speed 2 m/s (`Movement.h`) times the ground's speed scale (a built floor's `speedModifier`, else the terrain's: 0.50 wading to 1.05 on Rock) | G | runs; nothing moves |
+| Movement | `MovementSystem::update` | every frame | arrival 0.1 m, speed 2 m/s (`Movement.h`) times the ground's speed scale (a built floor's `speedModifier`, else the terrain's: 0.50 wading to 1.05 on Rock) | G | runs; nothing moves |
 | Physics | `PhysicsSystem::update` | every frame | none | G | integrates zero |
 | Agent collision | `CollisionSystem::update` | every frame, two passes | `kMaxAgentRadius` 0.5 m | F (a positional push per frame, no dt) | runs |
 | Wall and placed-obstacle collision | `WallCollisionSystem`, `PlacedObstacleCollisionSystem` | every frame | none | F | runs |
