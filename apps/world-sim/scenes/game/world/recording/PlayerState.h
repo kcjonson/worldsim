@@ -35,7 +35,7 @@ namespace world_sim {
 			assets::EntryHandle<assets::MarkEntry> kind;
 			std::string							   defName;
 			world::WorldPoint					   position;
-			bool								   onCreature = false;
+			std::optional<ecs::AnimalKey>		   creature;
 			std::uint64_t						   goalId = 0;
 		};
 		struct Thing {

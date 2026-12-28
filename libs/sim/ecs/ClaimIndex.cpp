@@ -23,10 +23,12 @@ namespace ecs {
 		}
 
 		uint64_t mixTarget(const ClaimTarget& target) {
-			const PlaceKey* place = target.place();
-			const uint64_t	value = place != nullptr						   ? std::hash<PlaceKey>{}(*place)
-									: std::holds_alternative<EntityID>(target) ? mix(target.entityId())
-																			   : mix(target.goalId());
+			const uint64_t value = target.match(
+				[](const PlaceKey& place) -> uint64_t { return std::hash<PlaceKey>{}(place); },
+				[](EntityID entity) -> uint64_t { return mix(entity); },
+				[](const GoalId& goal) -> uint64_t { return mix(goal.value); },
+				[](const AnimalKey& animal) -> uint64_t { return std::hash<AnimalKey>{}(animal); }
+			);
 			return mix(value ^ target.index());
 		}
 
@@ -311,12 +313,15 @@ namespace ecs {
 #ifdef DEVELOPMENT_BUILD
 	namespace {
 		std::string describeTarget(const ClaimTarget& target) {
-			const PlaceKey* place = target.place();
-			if (place == nullptr) {
-				return std::holds_alternative<EntityID>(target) ? "entity " + std::to_string(target.entityId())
-																: "goal " + std::to_string(target.goalId());
-			}
-			return "place " + pointText(placeKeyCentre(*place)) + " def " + std::to_string(place->defNameId);
+			return target.match(
+				[](const PlaceKey& place) { return "place " + pointText(placeKeyCentre(place)) + " def " + std::to_string(place.defNameId); },
+				[](EntityID entity) { return "entity " + std::to_string(entity); },
+				[](const GoalId& goal) { return "goal " + std::to_string(goal.value); },
+				[](const AnimalKey& animal) {
+					return "animal " + std::to_string(animal.number) + " of group " + std::to_string(animal.group) + " in chunk " +
+						   world::chunkText(animal.chunk);
+				}
+			);
 		}
 
 		auto order(const auto& claim) {

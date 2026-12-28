@@ -105,6 +105,10 @@ namespace world_sim {
 		return std::to_string(place.x) + ',' + std::to_string(place.y) + ',' + std::to_string(place.z);
 	}
 
+	std::string animalValue(const ecs::AnimalKey& animal) {
+		return world::chunkText(animal.chunk) + ',' + std::to_string(animal.group) + ',' + std::to_string(animal.number);
+	}
+
 	std::vector<std::string_view> splitValue(std::string_view text, char separator) {
 		std::vector<std::string_view> parts;
 		while (!text.empty()) {
@@ -131,6 +135,21 @@ namespace world_sim {
 			return std::nullopt;
 		}
 		return world::WorldPoint(geometry::globe::Place(*x, *y, *z));
+	}
+
+	std::optional<ecs::AnimalKey> readAnimal(std::string_view text) {
+		const std::vector<std::string_view> parts = splitValue(text, ',');
+		if (parts.size() != 4) {
+			return std::nullopt;
+		}
+		const auto band = parsed<std::int32_t>(parts[0]);
+		const auto chunk = parsed<std::int32_t>(parts[1]);
+		const auto group = parsed<std::uint32_t>(parts[2]);
+		const auto number = parsed<std::uint32_t>(parts[3]);
+		if (!band || !chunk || !group || !number) {
+			return std::nullopt;
+		}
+		return ecs::AnimalKey({.band = *band, .number = *chunk}, *group, *number);
 	}
 
 	std::string ringValue(const geometry::Ring& ring) {

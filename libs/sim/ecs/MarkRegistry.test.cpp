@@ -199,11 +199,13 @@ namespace ecs::test {
 		ASSERT_EQ(markAt(at)->regions, (std::vector<EntityID>{kLowSite, kHighSite}));
 		EXPECT_EQ(markAt(at)->goalId, goalId);
 		EXPECT_EQ(goalOf(markAt(at))->parentGoalId, std::optional(lowRoot)) << "the lower leads";
+		EXPECT_EQ(goalOf(markAt(at))->marked->region, std::optional(kLowSite));
 
 		registry.dropRegion(kLowSite);
 		ASSERT_NE(markAt(at), nullptr);
 		EXPECT_EQ(markAt(at)->goalId, goalId);
 		EXPECT_EQ(goalOf(markAt(at))->parentGoalId, std::optional(highRoot));
+		EXPECT_EQ(goalOf(markAt(at))->marked->region, std::optional(kHighSite));
 		EXPECT_TRUE(GoalTaskRegistry::Get().getChildGoals(lowRoot).empty());
 
 		registry.dropRegion(kHighSite);
@@ -227,25 +229,26 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(walkedTo), nullptr) << "its goal goes, so the cut under way stops";
 		ASSERT_NE(markAt(inside), nullptr);
 		EXPECT_EQ(markAt(inside)->goalId, keptGoal);
-		EXPECT_EQ(goalOf(markAt(inside))->marked->region->ring, smaller.footprint.ring);
+		EXPECT_EQ(goalOf(markAt(inside))->destinationPosition, smaller.footprint.interiorPoint());
+
+		const uint64_t version = registry.version();
+		registry.keepRegion(smaller, bushesAt({inside}), 2.0);
+		EXPECT_EQ(registry.version(), version);
 	}
 
-	// A hole opened in the region's floor is a change of its outline, whose marks' goals follow it.
-	TEST_F(MarkRegistryTest, AHoleInTheRegionReachesItsGoals) {
+	// A hole opened in the region's floor is a change of its outline: its marks' goals lead to ground it still has.
+	TEST_F(MarkRegistryTest, AHoleInTheRegionMovesWhereItsGoalsLead) {
 		const uint64_t root = buildRoot();
 		MarkRegion	   site = region(kLowSite, root);
 		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 0.0);
-		const world::Frame frame = world::Frame::at(kLanding);
+		const world::WorldPoint before = goalOf(markAt({1.0F, 1.0F}))->destinationPosition;
+		const world::Frame		frame = world::Frame::at(kLanding);
 		site.footprint = FootprintBounds{
 			site.footprint.ring, std::vector<world::PointRing>{frame.ring({{4000, 4000}, {4000, 6000}, {6000, 6000}, {6000, 4000}})}
 		};
+		ASSERT_NE(site.footprint.interiorPoint(), before);
 		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 1.0);
-		const GoalTask* goal = goalOf(markAt({1.0F, 1.0F}));
-		ASSERT_NE(goal, nullptr);
-		EXPECT_EQ(goal->marked->region->holes, site.footprint.holes);
-		const uint64_t version = registry.version();
-		registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 2.0);
-		EXPECT_EQ(registry.version(), version);
+		EXPECT_EQ(goalOf(markAt({1.0F, 1.0F}))->destinationPosition, site.footprint.interiorPoint());
 	}
 
 	// The count is the things the region marks, and a pass that finds what the last one did touches nothing.

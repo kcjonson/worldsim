@@ -203,10 +203,11 @@ namespace world_sim {
 		return stored->second.stands.has_value() ? &stored->second : nullptr;
 	}
 
-	const std::string& MarkMarkers::creatureBadgeId(ecs::EntityID creature) {
+	const std::string& MarkMarkers::creatureBadgeId(const ecs::AnimalKey& creature) {
 		auto [found, added] = creatureBadgeIds.try_emplace(creature);
 		if (added) {
-			found->second = "mark-badge-creature-" + std::to_string(creature);
+			found->second = "mark-badge-creature-" + world::chunkText(creature.chunk) + "-" + std::to_string(creature.group) + "-" +
+							std::to_string(creature.number);
 		}
 		return found->second;
 	}
@@ -221,7 +222,7 @@ namespace world_sim {
 		if (topsVersion != args.marks.version()) {
 			topsVersion = args.marks.version();
 			std::erase_if(tops, [&](const auto& entry) { return !args.marks.marked(entry.first); });
-			std::erase_if(creatureBadgeIds, [&](const auto& entry) { return !args.marks.marked(ecs::MoverKey{entry.first}); });
+			std::erase_if(creatureBadgeIds, [&](const auto& entry) { return !args.marks.marked(entry.first); });
 		}
 		if (kindColours.size() != args.entries.marks.size()) {
 			kindColours.clear();
@@ -283,15 +284,15 @@ namespace world_sim {
 			const Look look = std::ranges::binary_search(losing, target) ? Look::Losing : waiting ? Look::Waiting : Look::Worked;
 			// A creature draws no mark of its own, so its badge shows wherever the player has seen it: over it as it moves
 			// in sight, held where he last saw it out of sight, and not at all before he first sees it.
-			if (const ecs::MoverKey* creature = mark.creature()) {
-				const std::optional<world::WorldPoint> top = args.sightings.lastSeen(creature->entity);
+			if (const ecs::AnimalKey* creature = mark.creature()) {
+				const std::optional<world::WorldPoint> top = args.sightings.lastSeen(*creature);
 				if (!top.has_value()) {
 					continue;
 				}
 				badges.push_back(
 					{.place = *top,
 					 .mark = &mark,
-					 .id = creatureBadgeId(creature->entity).c_str(),
+					 .id = creatureBadgeId(*creature).c_str(),
 					 .kindIndex = mark.kind.index,
 					 .look = look,
 					 .colour = colour}
@@ -574,12 +575,15 @@ namespace world_sim {
 				const OrderThing& thing = preview.plan->things[previewClusters.members(cluster).front()];
 				cedar::Vec2		  centre;
 				const char*		  id = "order-preview-badge";
-				if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target); creature != nullptr && cluster.count == 1) {
+				if (const auto* creature = std::get_if<ecs::AnimalKey>(&thing.target); creature != nullptr && cluster.count == 1) {
 					// Over the creature where it is drawn now while it is in sight: it may have walked on since the plan was worked
 					// out. A merged badge stands where the plan found its creatures, re-binned at each new plan only, since
 					// binning every frame would undo what keeps a drag frame free of work per thing.
 					centre = args.camera.worldToScreen(
-						followSighting(thing.point, args.world, args.movers, creature->entity, args.sight, args.boxes, args.camera.ground())
+						followSighting(
+							thing.point, args.world, args.movers, args.world.liveAnimals().find(*creature), args.sight, args.boxes,
+							args.camera.ground()
+						)
 							.value_or(thing.point),
 						args.viewportW, args.viewportH, args.pixelsPerMeter
 					);

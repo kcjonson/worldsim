@@ -1,5 +1,7 @@
 #include "ClaimIndex.h"
 
+#include "AnimalKeys.test.h"
+#include "MoverNames.h"
 #include "World.h"
 #include "systems/ShippedPriorityConfig.test.h"
 
@@ -89,6 +91,32 @@ namespace ecs::test {
 		EXPECT_EQ(index.slotHolder(kStationTarget, 0, {})->instanceId, 4U);
 		// The same integer in another key space is a different target.
 		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(kTreeNumber), {}).has_value());
+	}
+
+	// A claim on a wild animal is on its key: it holds while the animal is out of the simulation and once it is back under
+	// another entity, and is none on whoever gets its old index.
+	TEST(ClaimIndexTest, AnAnimalsClaimIsItsOwnWhateverEntityItHas) {
+		World	   world;
+		const auto simulate = [&world](uint32_t number) {
+			const EntityID entity = world.createEntity();
+			world.addComponent<WildAnimal>(entity, testAnimal(number));
+			return entity;
+		};
+		const EntityID deer = simulate(0);
+		addColonist(world, {.instanceId = 1, .claims = {Claim::use(testAnimalKey(0))}});
+		ClaimIndex index;
+		index.rebuild(world);
+		ASSERT_EQ(index.useHolder(ClaimTarget(testAnimalKey(0)), {})->instanceId, 1U);
+
+		world.destroyEntity(deer);
+		const EntityID other = simulate(1);
+		ASSERT_EQ(getIndex(other), getIndex(deer)) << "precondition: the index is used again";
+		const EntityID back = simulate(0);
+		ASSERT_NE(back, deer);
+		index.rebuild(world);
+		EXPECT_EQ(index.useHolder(claimOnMover(moverNameOf(world, back)), {})->instanceId, 1U);
+		EXPECT_FALSE(index.useHolder(claimOnMover(moverNameOf(world, other)), {}).has_value());
+		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(back), {}).has_value()) << "an animal's entity names no claim";
 	}
 
 	TEST(ClaimIndexTest, QueriesLeaveOutTheExcludedColonist) {

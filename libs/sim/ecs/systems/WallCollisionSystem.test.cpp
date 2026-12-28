@@ -13,6 +13,7 @@
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Transform.h"
+#include "../AnimalKeys.test.h"
 #include "../components/WildAnimal.h"
 
 #include <ecs/EntityPosition.h>
@@ -256,7 +257,7 @@ TEST_F(DoorCollisionTest, AnAnimalIsHeldOutOfEveryDoorNotAlwaysOpen) {
 	const float		clear = standardHalfThicknessMeters() + kRadius;
 	const glm::vec2 inIt{1.9F, -0.2F};
 	const EntityID	animal = spawnAgent(world, inIt, kRadius);
-	world.addComponent<WildAnimal>(animal);
+	world.addComponent<WildAnimal>(animal, ecs::test::testAnimal());
 	for (int tick = 0; tick < 100; ++tick) {
 		ASSERT_LT(glm::distance(afterATick(animal), inIt), kMoved) << "squeezed out as it was finished";
 		ASSERT_TRUE(isOpen());

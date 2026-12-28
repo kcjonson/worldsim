@@ -12,6 +12,7 @@
 #include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../MoverNames.h"
 #include "../../Ownership.h"
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
@@ -97,13 +98,15 @@ namespace ecs {
 			if (!on.has_value()) {
 				return std::nullopt;
 			}
-			if (const PlaceKey* place = on->place()) {
-				return sourceQuantity ? Claim::sourceQuantity(*place, target.item, quantity) : Claim::use(*place);
-			}
-			if (const EntityID* entity = std::get_if<EntityID>(&*on)) {
-				return sourceQuantity ? Claim::sourceQuantity(*entity, target.item, quantity) : Claim::use(*entity);
-			}
-			return std::nullopt;
+			const auto claimed = [&](const auto& thing) -> std::optional<Claim> {
+				return sourceQuantity ? Claim::sourceQuantity(thing, target.item, quantity) : Claim::use(thing);
+			};
+			return on->match(
+				[&](const PlaceKey& place) { return claimed(place); },
+				[&](EntityID entity) { return claimed(entity); },
+				[](const GoalId&) -> std::optional<Claim> { return std::nullopt; },
+				[](const AnimalKey& animal) -> std::optional<Claim> { return Claim::use(animal); }
+			);
 		}
 
 		[[nodiscard]] bool performsWork(const ActionValues& values) {
@@ -585,14 +588,18 @@ namespace ecs {
 			return std::nullopt;
 		}
 		// A fellow colonist is where he stands, as a `<from kind>` row finds him: the colony keeps track of its own.
-		const auto sighting = actor.memory.knownDynamicEntities.find(creature);
-		if (isColonyMember(*world, creature) || sighting == actor.memory.knownDynamicEntities.end() || inSight(actor.memory, creature)) {
+		if (isColonyMember(*world, creature)) {
+			return live->point;
+		}
+		const MoverName who = moverNameOf(*world, creature);
+		const auto		sighting = actor.memory.knownDynamicEntities.find(who);
+		if (sighting == actor.memory.knownDynamicEntities.end() || inSight(actor.memory, who)) {
 			return live->point;
 		}
 		return sighting->second.lastKnownPosition;
 	}
 
-	bool ActionSystem::inSight(const Memory& memory, EntityID creature) const {
+	bool ActionSystem::inSight(const Memory& memory, const MoverName& creature) const {
 		const auto	 sighting = memory.knownDynamicEntities.find(creature);
 		const double window = assets::MemoryConfig::Get().inSightGameMinutes() * kSimulationSecondsPerGameMinute;
 		return sighting != memory.knownDynamicEntities.end() && sighting->second.lastSeenAt >= clockSeconds() - window;

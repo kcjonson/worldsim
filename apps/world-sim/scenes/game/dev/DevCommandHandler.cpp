@@ -837,7 +837,8 @@ namespace world_sim {
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, creature, *placed, 0).empty()) {
 				continue;
 			}
-			spawned.push_back(m_ctx.wildAnimals->spawn(*m_ctx.world, creature, *placed));
+			const ecs::AnimalKey key = m_ctx.world->liveAnimals().nextLooseKey(placed->chunk());
+			spawned.push_back(m_ctx.wildAnimals->spawn(*m_ctx.world, key, creature, *placed));
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (spawned.empty()) {
@@ -3076,15 +3077,16 @@ namespace world_sim {
 		for (const auto& [target, mark] : marks != nullptr ? marks->registry().all() : std::map<ecs::MarkTarget, ecs::Mark>{}) {
 			const std::string kind =
 				m_ctx.entries != nullptr && mark.kind.valid() ? m_ctx.entries->marks[mark.kind.index].id : std::string();
-			// A creature's mark is where the creature stands now, and names it.
+			// A creature's mark is where the creature stands now, and names it by its key, and by its entity while it has one.
 			world::WorldPoint at = mark.position;
 			std::string		  creature;
-			if (const ecs::MoverKey* marked = mark.creature()) {
-				if (const auto* location =
-						m_ctx.world->isAlive(marked->entity) ? m_ctx.world->getComponent<ecs::Location>(marked->entity) : nullptr) {
-					at = location->point;
+			if (const ecs::AnimalKey* marked = mark.creature()) {
+				creature = ",\"animal\":{\"chunk\":\"" + world::chunkText(marked->chunk) + "\",\"group\":" + std::to_string(marked->group) +
+						   ",\"number\":" + std::to_string(marked->number) + "}";
+				if (const ecs::EntityID entity = m_ctx.world->liveAnimals().find(*marked); entity != ecs::kInvalidEntity) {
+					at = ecs::placeOf(*m_ctx.world, entity);
+					creature += ",\"entity\":" + std::to_string(static_cast<unsigned long long>(entity));
 				}
-				creature = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(marked->entity));
 			}
 			const glm::dvec2 meters = devMetersFromLanding(at);
 			out << (first ? "" : ",") << "{\"kind\":\"" << jsonEscape(kind) << "\",\"def\":\""

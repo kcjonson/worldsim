@@ -400,7 +400,7 @@ namespace {
 	std::vector<ecs::EntityID> moversSeenWithin(const ecs::Memory& memory, uint32_t kind, double now, double window) {
 		std::vector<ecs::EntityID> seen;
 		memory.forEachDynamicEntitySeenWithin(kind, now, window, [&](const ecs::KnownDynamicEntity& known) {
-			seen.push_back(known.entityId);
+			seen.push_back(std::get<ecs::EntityID>(known.who));
 			return true;
 		});
 		std::ranges::sort(seen);
@@ -432,7 +432,7 @@ TEST(MemoryQueries, TheConfiguredWindowDecidesWhoIsRecent) {
 	const ecs::EntityID seen = ecs::makeEntityID(1, 1);
 	const double		now = 10000.0;
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(seen, kColonistKind, fromLanding(1.0F, 2.0F), now - (20.0 * ecs::kSimulationSecondsPerGameMinute));
+	memory.rememberDynamicEntity(ecs::MoverName(seen), kColonistKind, fromLanding(1.0F, 2.0F), now - (20.0 * ecs::kSimulationSecondsPerGameMinute));
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, configuredWindow("30")), std::vector<ecs::EntityID>{seen});
 	EXPECT_TRUE(moversSeenWithin(memory, kColonistKind, now, configuredWindow("10")).empty());
@@ -445,8 +445,8 @@ TEST(MemoryQueries, TheWindowIncludesItsOwnEdge) {
 	const ecs::EntityID atEdge = ecs::makeEntityID(1, 1);
 	const ecs::EntityID pastEdge = ecs::makeEntityID(2, 1);
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(atEdge, kColonistKind, fromLanding(0.0F, 0.0F), now - (window * ecs::kSimulationSecondsPerGameMinute));
-	memory.rememberDynamicEntity(pastEdge, kColonistKind, fromLanding(0.0F, 0.0F), std::nextafter(now - (window * ecs::kSimulationSecondsPerGameMinute), 0.0));
+	memory.rememberDynamicEntity(ecs::MoverName(atEdge), kColonistKind, fromLanding(0.0F, 0.0F), now - (window * ecs::kSimulationSecondsPerGameMinute));
+	memory.rememberDynamicEntity(ecs::MoverName(pastEdge), kColonistKind, fromLanding(0.0F, 0.0F), std::nextafter(now - (window * ecs::kSimulationSecondsPerGameMinute), 0.0));
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, window), std::vector<ecs::EntityID>{atEdge});
 }
@@ -455,7 +455,7 @@ TEST(MemoryQueries, TheWindowIncludesItsOwnEdge) {
 TEST(MemoryQueries, TheVisitorEndsTheQuery) {
 	ecs::Memory memory;
 	for (uint32_t index = 1; index <= 5; ++index) {
-		memory.rememberDynamicEntity(ecs::makeEntityID(index, 1), kColonistKind, fromLanding(0.0F, 0.0F), 100.0);
+		memory.rememberDynamicEntity(ecs::MoverName(ecs::makeEntityID(index, 1)), kColonistKind, fromLanding(0.0F, 0.0F), 100.0);
 	}
 	int visits = 0;
 	memory.forEachDynamicEntitySeenWithin(kColonistKind, 100.0, 1.0, [&](const ecs::KnownDynamicEntity&) { return ++visits < 2; });
@@ -475,13 +475,13 @@ TEST(MemoryQueries, MoversSeenWithinTheShippedWindow) {
 	const ecs::EntityID otherKind = ecs::makeEntityID(3, 1);
 	const double		now = 10000.0;
 	ecs::Memory			memory;
-	memory.rememberDynamicEntity(fresh, kColonistKind, fromLanding(1.0F, 2.0F), now - (window * ecs::kSimulationSecondsPerGameMinute * 0.5));
-	memory.rememberDynamicEntity(stale, kColonistKind, fromLanding(3.0F, 4.0F), now - (window * ecs::kSimulationSecondsPerGameMinute) - 1.0);
-	memory.rememberDynamicEntity(otherKind, kOtherKind, fromLanding(5.0F, 6.0F), now);
+	memory.rememberDynamicEntity(ecs::MoverName(fresh), kColonistKind, fromLanding(1.0F, 2.0F), now - (window * ecs::kSimulationSecondsPerGameMinute * 0.5));
+	memory.rememberDynamicEntity(ecs::MoverName(stale), kColonistKind, fromLanding(3.0F, 4.0F), now - (window * ecs::kSimulationSecondsPerGameMinute) - 1.0);
+	memory.rememberDynamicEntity(ecs::MoverName(otherKind), kOtherKind, fromLanding(5.0F, 6.0F), now);
 
 	EXPECT_EQ(moversSeenWithin(memory, kColonistKind, now, window), std::vector<ecs::EntityID>{fresh});
 	EXPECT_EQ(moversSeenWithin(memory, kOtherKind, now, window), std::vector<ecs::EntityID>{otherKind});
-	EXPECT_TRUE(memory.knowsDynamicEntity(stale)) << "an old sighting is still where he was, only not company";
+	EXPECT_TRUE(memory.knowsDynamicEntity(ecs::MoverName(stale))) << "an old sighting is still where he was, only not company";
 }
 
 // Movers are bounded: a new one past the cap forgets the one seen longest ago, and seeing one again
@@ -489,17 +489,17 @@ TEST(MemoryQueries, MoversSeenWithinTheShippedWindow) {
 TEST(MemoryComponent, MoverMemoryForgetsTheLongestUnseen) {
 	ecs::Memory memory;
 	for (uint32_t index = 1; index <= ecs::Memory::kMaxDynamicEntities; ++index) {
-		memory.rememberDynamicEntity(ecs::makeEntityID(index, 1), kColonistKind, fromLanding(0.0F, 0.0F), static_cast<double>(index));
+		memory.rememberDynamicEntity(ecs::MoverName(ecs::makeEntityID(index, 1)), kColonistKind, fromLanding(0.0F, 0.0F), static_cast<double>(index));
 	}
-	memory.rememberDynamicEntity(ecs::makeEntityID(1, 1), kColonistKind, fromLanding(9.0F, 9.0F), 10000.0);
+	memory.rememberDynamicEntity(ecs::MoverName(ecs::makeEntityID(1, 1)), kColonistKind, fromLanding(9.0F, 9.0F), 10000.0);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), ecs::Memory::kMaxDynamicEntities);
 
 	const ecs::EntityID newcomer = ecs::makeEntityID(100000, 1);
-	memory.rememberDynamicEntity(newcomer, kColonistKind, fromLanding(0.0F, 0.0F), 10001.0);
+	memory.rememberDynamicEntity(ecs::MoverName(newcomer), kColonistKind, fromLanding(0.0F, 0.0F), 10001.0);
 	EXPECT_EQ(memory.knownDynamicEntities.size(), ecs::Memory::kMaxDynamicEntities);
-	EXPECT_TRUE(memory.knowsDynamicEntity(newcomer));
-	EXPECT_TRUE(memory.knowsDynamicEntity(ecs::makeEntityID(1, 1))) << "seen again, so not the longest unseen";
-	EXPECT_FALSE(memory.knowsDynamicEntity(ecs::makeEntityID(2, 1)));
+	EXPECT_TRUE(memory.knowsDynamicEntity(ecs::MoverName(newcomer)));
+	EXPECT_TRUE(memory.knowsDynamicEntity(ecs::MoverName(ecs::makeEntityID(1, 1)))) << "seen again, so not the longest unseen";
+	EXPECT_FALSE(memory.knowsDynamicEntity(ecs::MoverName(ecs::makeEntityID(2, 1))));
 }
 
 // A verdict holds while nothing moves. His belief moving forgets every verdict at once; the connectivity

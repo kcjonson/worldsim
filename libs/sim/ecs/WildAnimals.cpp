@@ -58,6 +58,7 @@ namespace ecs {
 	std::vector<HerdAnimal>
 	herdsInChunk(const assets::EntryLibrary& library, world::ChunkCoordinate chunk, uint64_t worldSeed, const HerdGround& ground) {
 		std::vector<HerdAnimal> animals;
+		uint32_t							 herdsPlaced = 0;
 		const world::WorldGrid&				 grid = world::WorldGrid::active();
 		const std::vector<world::ChunkPiece> pieces = grid.pieces(chunk, kHerdPieceMeters);
 		for (const assets::CreatureEntry& creature : library.creatures) {
@@ -85,6 +86,7 @@ namespace ecs {
 				if (row == creature.herds.end() || roll >= static_cast<double>(row->chance) * share) {
 					continue;
 				}
+				const uint32_t herd = herdsPlaced++;
 				const uint32_t count = row->fewest + static_cast<uint32_t>(sizeDraw * static_cast<double>(row->most - row->fewest + 1));
 				for (uint32_t member = 0; member < count; ++member) {
 					const double			angle = spreads[member][0] * 2.0 * std::numbers::pi;
@@ -93,7 +95,7 @@ namespace ecs {
 						across, down, glm::dvec2(foundation::det_math::cos(angle), foundation::det_math::sin(angle)) * distance
 					);
 					if (ground.standable(point)) {
-						animals.push_back({.creature = creature.name, .point = point});
+						animals.push_back({.key = {chunk, herd, member}, .creature = creature.name, .point = point});
 					}
 				}
 			}
@@ -123,9 +125,9 @@ namespace ecs {
 		return std::ranges::any_of(species, [creature](const Species& kind) { return kind.name == creature; });
 	}
 
-	EntityID WildAnimals::spawn(World& world, std::string_view creature, world::WorldPoint point) const {
+	EntityID WildAnimals::spawn(World& world, const AnimalKey& key, std::string_view creature, world::WorldPoint point) const {
 		const auto kind = std::ranges::find(species, creature, &Species::name);
-		if (kind == species.end()) {
+		if (kind == species.end() || world.liveAnimals().find(key) != kInvalidEntity) {
 			return kInvalidEntity;
 		}
 		const EntityID entity = world.createEntity();
@@ -153,7 +155,7 @@ namespace ecs {
 		world.addComponent<SourceReachMemo>(entity, SourceReachMemo{});
 		world.addComponent<Action>(entity, Action{});
 		world.addComponent<AgentRadius>(entity, AgentRadius{});
-		world.addComponent<WildAnimal>(entity, WildAnimal{});
+		world.addComponent<WildAnimal>(entity, WildAnimal{key});
 		return entity;
 	}
 

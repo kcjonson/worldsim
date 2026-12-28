@@ -53,7 +53,7 @@ Launch as for Wild animals. Read the colonist's `x`,`y` from `/api/state?what=co
 6. Press on one side of the three deer and drag past the far side, holding the button: each deer shows a dashed badge in the hunt colour with a bow.
 7. Read the label beside the pointer: "Hunt 3 deer".
 8. Release: the badges turn solid over the deer.
-9. Read `/api/state?what=marks`: three `hunt` marks, `def` "RedDeer", each with its deer's `entity`.
+9. Read `/api/state?what=marks`: three `hunt` marks, `def` "RedDeer", each with its deer's `animal` key and `entity`.
 10. Press Esc: the tool is off.
 11. Resume (`speed=3`) and take two screenshots a few seconds apart: each badge stays over its deer as the deer walks.
 12. Read `what=colonists` until one's task reads "Hunting Red Deer": he walks to a deer, following it while he can see it.

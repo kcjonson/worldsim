@@ -1460,10 +1460,10 @@ namespace ecs {
 		HasTool		tool = HasTool::Yes;
 		std::string taking;
 		if (goal.marked.has_value()) {
-			const auto* creature = std::get_if<MoverKey>(&goal.marked->key);
+			const auto* creature = std::get_if<AnimalKey>(&goal.marked->key);
 			const auto* thing = std::get_if<PlaceKey>(&goal.marked->key);
 			const bool	crate = goal.destinationEntity != kInvalidEntity;
-			const bool	seen = who.memory != nullptr && (creature != nullptr ? who.memory->knowsDynamicEntity(creature->entity)
+			const bool	seen = who.memory != nullptr && (creature != nullptr ? who.memory->knowsDynamicEntity(*creature)
 														 : crate			 ? who.memory->knowsCrate(goal.destinationEntity, *thing)
 																			 : who.memory->getWorldEntity(*thing) != nullptr);
 			if (!seen) {
@@ -1475,7 +1475,7 @@ namespace ecs {
 			}
 			taking = toolNamed(goal.destinationDefNameId);
 			const auto* lying = crate ? world.getComponent<Location>(goal.destinationEntity) : nullptr;
-			way = hasWay(creature != nullptr ? creatureVerdictKey(creature->entity)
+			way = hasWay(creature != nullptr ? creatureVerdictKey(world.liveAnimals().find(*creature))
 						 : lying != nullptr	 ? verdictKeyOf(EntityKey{goal.destinationEntity}, lying->point)
 											 : *thing);
 		} else {
