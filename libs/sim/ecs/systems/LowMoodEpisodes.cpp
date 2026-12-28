@@ -422,7 +422,7 @@ namespace ecs {
 			.kinds = behavior.claimsOnTarget,
 			.tier = m_rungs.lowMood,
 			.bumps = assets::PriorityConfig::Get().bumps(m_rungs.lowMood),
-			.self = ClaimExclusion::of(task),
+			.self = {.colonist = asker.creature},
 		};
 		// A take to full or a packful claims that share of its target: what fills him at its nutrition, or what his pack has
 		// room for of it.

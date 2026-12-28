@@ -23,21 +23,23 @@ namespace ecs {
 		NeedUrgent,
 		RouteFailed,
 		NowhereToStand,
-		NoTask, // his last ended
+		WorkLost,		  // something came to take from him what he acts at, or strolls for (WorkLoss)
+		WorkTableChanged, // the player forbade or allowed him something while he acts or strolls
+		NoTask,			  // his last ended
+		Arrived,		  // he stands at a step that acts, its action not begun
+		ActionStarted,	  // the first decision of each action
 
 		// The clock
-		ActionRunning, // every update while his action runs
-		Arrived,	   // every update he stands at his target with no action
-		Timer,		   // the interval, with a task
-		HoldTimer,	   // the interval, with none to do
-		Wandering,	   // every update of a colonist's walk to a drawn place
+		Look,	   // half a second of play since he last decided, while he acts or strolls
+		Timer,	   // the interval, with a task; in a pause while he acts or strolls too
+		HoldTimer, // the interval, with none to do
 	};
-	inline constexpr std::size_t kDecisionCauses = static_cast<std::size_t>(DecisionCause::Wandering) + 1;
+	inline constexpr std::size_t kDecisionCauses = static_cast<std::size_t>(DecisionCause::HoldTimer) + 1;
 
 	/// As /api/state?what=decisions names them.
 	inline constexpr std::array<const char*, kDecisionCauses> kDecisionCauseNames = {
 		"order",		"bump",		   "episode",	  "goodsLifted",	"goodsSetDown", "clothesChange", "leftColony", "needCritical", "needUrgent",
-		"routeFailed", "nowhereToStand", "noTask",	  "actionRunning", "arrived",		"timer",		 "holdTimer",  "wandering",
+		"routeFailed", "nowhereToStand", "workLost", "workTableChanged", "noTask", "arrived", "actionStarted", "look", "timer", "holdTimer",
 	};
 
 } // namespace ecs

@@ -90,8 +90,8 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, true from the choice of a chain with an `asleep` action until that action ends, the steps before it included; `SuspendedWork::letGo` says the same of a search for food or water |
-| `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
+| `ClaimIndex::addLoad`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, true from the choice of a chain with an `asleep` action until that action ends, the steps before it included; `SuspendedWork::letGo` says the same of a search for food or water |
+| `chainItem`, `claimedCargo`, `recordToAdopt`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
 | `actsOnArrival` | `TaskType` | the chain: a `go` followed by a `do` acts on arrival; a chain that ends on a `go` does not |
@@ -1160,13 +1160,18 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
 - With goods in hand for the same goal, the walk he makes anyway is taken off, so a source on the way costs next to
   nothing.
-- With goods in hand for a storage container, food and tools aside, a source joins the load only while the walking it adds
+- With goods in hand for a storage container, a source of any item for that container joins the load only while the walking it adds
   is within `SupplyReading::mostAddedSeconds` (`queries::joinsLoad`), which comes from
-  `PriorityConfig::calculateMostAddedMeters`: 100 m, and down to 23 m once his load covers all the container is short of. The
+  `PriorityConfig::calculateMostAddedMeters`: 100 m, and down to 23 m once his load covers all the container is short of, of
+  each kind in it and of the item asked for (`coveredShare`, the largest share of them). The limit doesn't hold for food
+  and tools added to a load of nothing else. The
   query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
   none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
   `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
-  from the sources within it alone (`returnTripPerUnit`). The source he is on his way to may add 100 m and the in-progress
+  from the sources within it alone (`returnTripPerUnit`): the picks, and where a pick was refused or did not fit his arms,
+  the cheapest to come back for of them all, with what the player and his work favor it by and without
+  (`QueryResult::cheapestBack`), which the search looks for among those it passed
+  by too. The source he is on his way to may add 100 m and the in-progress
   margin whatever the container is short of by then (`keptMarginSeconds`), so neither goods others take on nor a way round
   something turns him back.
 - The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2: harvested goods count a fifth less than their
@@ -1256,8 +1261,9 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    could still win from. A query that weighs `trip_seconds` is bounded the same way: the definition's yield, pool,
    and cut time give the least a trip to one of its items could cost with no walk, and the least a metre adds. What a
    part-cut thing costs less than that bound allows, so the few there are are asked before the walk. What a
-   pile holds is known only once it is read, so the bound takes every pile for a full load, and many tiny piles widen
-   the search. The walk passes over an item beyond its definition's horizon and ends when the next
+   pile holds is known only once it is read, so the bound takes every pile for a full load; the walk reads what lies in
+   each pile it comes to, once a decision, and passes by one whose own trip, with all that lies there his, can't beat
+   the best found, before it asks about claims or reach. The walk passes over an item beyond its definition's horizon and ends when the next
    candidate is beyond every horizon. A definition with few occupied cells has them all opened at once; one
    with more is walked outward from the creature in rings of cells, until looking costs more than opening
    every occupied cell left. A prefer row's lower class is walked only until the upper class has a
@@ -1333,7 +1339,7 @@ A query run for a step that names a claim passes over every candidate whose clai
 creature, the way it passes over a route verdict, with no row of its own: a use target another task
 holds, a pile or storage container with nothing left once others' source claims are taken out, a station slot or
 builder spot another holds, a storage container with no room for the item once others' inbound is counted. The
-creature's own task and suspended record are left out of what it reads (`ClaimExclusion`), so its own
+creature's own claims, its task's and its suspended records', are left out of what it reads (`ClaimExclusion`), so its own
 claim never reads as taken (colony work requirement 3).
 
 For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-chains-claims)
@@ -1346,7 +1352,8 @@ Gathering food serves no need. Anything that is not food (a bed, a latrine, a tu
 holder takes, as the first paragraph says.
 
 A candidate passed over this way is not lost from the decision trace: the first one in score order that
-ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder
+ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder. A pile or a storage
+container's goods taken whole rank there by what they would give him were nobody else to take from them
 ([Task claims](./task-claims.md#reserved-rows-and-option-dedup)).
 
 ---
@@ -1528,9 +1535,10 @@ State survives in two places only, and both belong to the world or the goods rat
   carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
   the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
   and in-flight for the goods held ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
-  Another need task or an order keeps the record; the carry-in to the record's root, item, and destination, or a
-  further cut for that root and item, adopts it, taking its instance id and claims; any other selection
-  discards it; and while an `asleep` action runs, the record counts for no one else. Resuming is that
+  The records of the rest of its load stay beside it. Another need task or an order keeps them; the carry-in to a record's
+  root, item, and destination, or a further cut or pile for that root and item, adopts it, taking its instance id and claims,
+  and keeps the others for that destination; any other selection
+  discards them; and while an `asleep` action runs, the record counts for no one else. Resuming is that
   adoption, a new task under the old identity, not a replay of the old chain from its step.
 
 Need chains, idle chains, and player orders keep nothing: the next decision chooses afresh. A low-mood
@@ -1649,7 +1657,7 @@ The loader refuses, besides the rules above:
   container: what it has left for the creature once others' claims on it are counted, whichever claims the step names. A
   cut plans its expected yield: the harvestable's most per cut, capped at that amount. Any other take is a pickup, capped
   too at what the creature can lift and, toward a storage root, at the storage container's room net of others' inbound
-  (`for_goal`'s destination bound), and a pickup for a storage container with no such room is not offered, before any
+  (`for_goal`'s destination bound) and, for a loose pile or a cut, of the slots his goods of other items will take there, and a pickup for a storage container with no such room is not offered, before any
   source is asked; the take asks for the planned amount and claims it. A cut toward a storage root reads that room less
   the goods the creature carries toward the root: it is not offered when none is left, and each source is cut only when
   that room takes the smaller of what the storage container's rules still ask and the source's most per cut, so a cut
@@ -1694,7 +1702,8 @@ The loader refuses, besides the rules above:
   chain whose steps are already met is not started every frame. A chain that does not start, an order's
   excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
   target for 300 AI updates, which only chain options read: meanwhile that option
-  is not offered on that target. A query's refused pick gives way to the next candidate the query already
+  is not offered on that target. Work's source query is told what is refused, and passes it over for the next source that is not,
+  in the same search. Any other query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
   (`place="around"`) is another point at every decision. The decision after the failure waits for the
@@ -1761,7 +1770,9 @@ per goal, item, and work entry to every colony member.
 - `<text root="...">` rows give `label` and `noRoom` for goals whose root is a build site (`build`), a crafting
   station (`craft`), or a storage container (`storage`), one row a kind; what a row leaves out reads as the entry's,
   and the statuses that fall back to `label` or `noRoom` read the row's. A root of none of these kinds reads the
-  entry's own texts. Work for any root (`goal="root"`) serves these three kinds of root alone.
+  entry's own texts. The storage row of the `source="carried"` entry may also give `twoKinds` and `moreKinds`, which any
+  task bringing a load of several kinds into storage reads in place of its own text (`ecs::taskReason`): `{item}` is the
+  kind he puts in first, `{other}` the other of two, and `{count}` how many more there are. Work for any root (`goal="root"`) serves these three kinds of root alone.
 - `delivering` is what the task reads from the take that lifts the goal's goods on, with the same placeholders, and
   `deliveringCard` the card's text from then on; left out, the task keeps the text it was started with and the card
   reads `card`.
@@ -1808,7 +1819,8 @@ The gathering and the pull, with their texts:
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Delivering {item} to build site"/>
     <text root="craft" label="Delivering {item} to crafting station"/>
-    <text root="storage" label="Stocking {item} into storage"/>
+    <text root="storage" label="Stocking {item} into storage"
+          twoKinds="Stocking {item} and {other} into storage" moreKinds="Stocking {item} and {count} more into storage"/>
     <chain id="carry_in"/>
   </work>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
@@ -1982,9 +1994,9 @@ An action entry's `hands="free"` is what `needsHands` was. The hands rules run w
 selected, where the creature stands, keyed on the first `do` the selected chain will perform, counting the fetch chain of a `have` that is not met: a one-hand
 item to the belt, else the pack; a two-hand armful, or one-hand goods with no room, into a storage container within
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
-delivers what the creature holds and needs no free hands. Any option on a strictly higher rung
+delivers what the creature holds and needs no free hands. Any option on a strictly higher rung, of the needs only a critical one,
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
-the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
+the same item. An armful for storage goes along on any leg toward storage while something still takes it. A creature about to idle with a two-hand armful no root wants puts it down first, and so
 does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
 sets each tree's wood down at the stump and hauls it once no mark is left. An armful no task
 of his is carrying also goes down when he sets out to search for a need's source, and before a critical need
@@ -2020,8 +2032,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   ([Reserved rows](./task-claims.md#reserved-rows-and-option-dedup)).
 - A delivery the decision keeps or selects is chosen, and nothing on its rung turns it back until the
   deposit ([Batching](./task-claims.md#batching)).
-- Entries with `gathers="true"` (the cut, the pile pickup, and the carry-in toward one root and item)
-  form a gathering: the creature fills its trip before walking, the source whose trip costs least comes first
+- Entries with `gathers="true"` (the cut, the pile pickup, and the carry-in toward one root and item, or toward one
+  storage container whatever the item: [A load of several kinds](#a-load-of-several-kinds)) form a gathering: the creature fills its trip before walking, the source whose trip costs least comes first
   ([What a source costs](#what-a-source-costs)),
   a top-up cut is taken only when its yield fits, a top-up pile only when all it gives him fits (one
   that does not is passed over for the next, in its query's rank order, that does), and the cargo
@@ -2243,16 +2255,17 @@ puts the work down ends it, and the goods he still holds are ranked afresh.
 
 A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Out of a storage
 container of a higher priority it is the shortage alone (`mostForRefill`). How much of it goes in is settled at the put
-(`AIDecisionSystem::mostToPutIn`): the shortage, and of the rest what would not score better elsewhere, as far as there is
+(`AIDecisionSystem::mostToPutIn`), for any load for storage, whether its container is short or not: the shortage, and of the rest what would not score better elsewhere, as far as there is
 room beside what others bring. `unitsElsewhere` counts what would: the room of each storage container where storing it wins,
-and of one where only its fill does, the shortage. It compares what a carry-in to each other storage container would score from where he stands,
+and of one where only its fill does, the shortage. A container no decision would offer him (switched off, somebody's own, a start
+there refused, no way there by `chainRouteEnd`) counts for nothing, or he would keep goods for it that he can only offer this one again. It compares what a carry-in to each other storage container would score from where he stands,
 its level, the walk, and the below-minimum worth, with this one's level alone; a tie stays. Goods pulled out of storage count
 only those that may pull them (`mayPull`), and never the one they came from. The chain ends there, or before the put when it
 comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores, pulled goods
 to one that may pull them while any takes them. Food and
 tools of his own can't be told from what he would keep, so by the same comparison their load is cut to the shortage as it is
-offered. Work begun keeps the size it set out with. With that in hand he may add to it from a loose pile for all the room there
-is, as to any load, but out of a storage container of a higher priority only what is still short beside what he carries.
+offered. Work begun keeps the size it set out with. To a gathered load he may add from a loose pile for all the room there
+is, as to any load; to a pulled one he adds nothing.
 
 A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
 and a haul from it to that one, while it is short of more than the load the hauler has in hand for it, scores `boundGoodsBonus`,
@@ -2263,11 +2276,42 @@ beating it by more, and the same counts for it against a cut for the same goods.
 is only the cheapest. Of goods for two that land in one
 pile the last named wins. The id of one since gone matches nothing.
 
+#### A load of several kinds
+
+A load for storage may hold several items, all for one storage container. A chain works on one item. The other items are
+records in `Task::load`, one an item, each with its own instance id, Inbound, and In-flight, the same records a need
+leaves ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs)).
+
+- `readGathered` reads the load's root and items once a decision, none once he has chosen to deliver and none for pulled
+  goods, and `addsToLoad` says whether an offer is for that root. Such an offer is priced as a detour on his way in, for an
+  item he has as for one he hasn't.
+- Another item's source joins (rank 1) when it is worth adding, by the added walk and against coming back for it with the
+  whole load down (`returnTripPerUnit`), and he can lift as much of it now as he could with his load down. One that doesn't join is offered at rank 0,
+  so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding.
+- What he fetches is held to the room left beside the slots his other carried goods will fill
+  (`StorageContainerRoomCache::slotsForOtherCargo`). A carry-in and a put aren't, or two kinds and one last slot would each
+  wait for the other.
+- When a leg for another item is selected, the chain's goods become a record (`goodsRideAlong`, `suspendGoods`), and an
+  armful stays in his arms. Going back to an item he has adopts its record.
+- After a pickup for storage he decides again while he has a free slot and can bear more weight, or has room for more of the
+  same item.
+- Choosing a carry-in chooses the delivery for every record (`Task::chooseDelivery`). Each put ends its chain, the next
+  decision picks the next item's carry-in, and nothing on its rung comes between.
+- With several items gathered, a carry-in to another storage container than the load's ranks last while the load's own takes
+  the item.
+- At each put `mostToPutIn` splits that item between this storage container and any where it would score better, as for a
+  load of one kind.
+- An armful for storage waits in his arms while the other items go in, whichever goes first. Between two puts an urgent need
+  waits for it, and a critical one doesn't.
+
+Loads for a craft or a build site stay one item.
+
 #### A trip that ends for other work
 
 The gathering rank puts the source a hauler adds to his goods from ahead of everything on its rung, so toward storage that
-source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). It is weighed without its rank, by what
-goes first and then by score, 150 of it for being more of the same, against every other option on the rung that he could do,
+source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). The best of those sources, of whatever
+item, is weighed without its rank, by what
+goes first and then by score, 150 of it for an item he already has some of, against every other option on the rung that he could do,
 the carry-ins aside. While he holds goods he could bring in, a stocking option is as far as the walk it adds to that: its
 whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from (each adds too much to the walk in, or costs less to come back for), the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
@@ -2281,7 +2325,7 @@ or a site has no rank and competes by score.
 A gathering for a craft or a build site is left alone: it goes on while its next source is worth adding from.
 
 The other work has to be some he could do (`workOnceDelivered`): offered to him, so with a source he knows, a way there and on
-to where it goes, and his row for it on. One his goods leave him no room for counts if there is room without them. It is shown
+to where it goes, and his row for it on. One his load leaves him no room for counts if there is room without it, all kinds of it. It is shown
 as no room with no source asked, and its source and the way there are looked for only while his trip could end for it, or he is
 bringing his goods in to go for it (`roomIfHisTripEnds`), and only once it could be what he does. The most it could score is
 its score with all that goes by the source at its best: the trip no longer than the straight way to its container, the longest
@@ -2417,14 +2461,17 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   doesn't keep the cutting going: the hauler fills the short one first, and what lies in the other is there for it. What
   is stored is summed once an item a decision, so a colony with many storage containers short of the item reads them all
   once and not once for each.
-- **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
+- **Only goods someone can get to count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
   `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
-  round a full box would stop the cutting for good. The question is put to whoever the player lets carry the item in, not to
-  the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
-  goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
+  round a full box would stop the cutting for good. The question is put first to whoever the player lets carry the item in,
+  not to the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand
+  beside the goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
   looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
   carry it the chopper's own reach is asked. No route is asked for.
-- **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
+- **A pile no hauler can get to still counts when the chopper can** (`countLying`): he knows of it, his ground joins a place
+  to stand beside it, and nobody in the colony has looked for a way to it and found none. Else, with the only hauler on other
+  ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
+- **The place to stand is searched for once.** A colonist at his plant decides every half second of play, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
   that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
@@ -2660,7 +2707,7 @@ wanders.
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
   draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
   ends the decision instead, for a few decisions.
-- A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
+- A walking wander decides every half second of play, as an action does. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
@@ -2923,9 +2970,9 @@ the lesson.
 4. The rung gate holds: a non-interruptable action blocks every switch, and an interruptable one yields
    to the same or a higher rung (`ActionCompletesWithoutReEvaluationInterrupt`,
    `WokenSleeperCarriesOutTheNewTask`).
-5. A creature decides at once on no task, on arrival, on a need newly critical, on the first route
+5. A creature decides at once on no task, on arrival, as an action starts, on losing its work, on a need newly critical, on the first route
    failure, on a landed cut or gathering pickup, or on a requested decision (`requestDecision`),
-   otherwise on the 0.5 s interval, and never every frame while a failure persists
+   otherwise on the 0.5 s interval (of play while a colonist acts or strolls), and never every frame while a failure persists
    (`CrossingIntoCriticalDecidesAtOnce`, `AColonistWhoseEveryRouteFailsDecidesOnTheInterval`).
 6. A step start that starts nothing ends the task, the target is checked on arrival, and stale memory of
    it is forgotten (`ACutWhoseTreeIsGoneEndsAndTheArmfulIsCarriedIn`,

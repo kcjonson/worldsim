@@ -119,7 +119,7 @@ The key names a place in the field's layout and not a piece of ground, so cuttin
 
 At 2 m2 an hour a strip of new ground is five hours' work, so it is a few sittings.
 
-A stretch closes its strip to everyone **but its worker**. A colonist at work decides again on every tick, and must be offered the strip they are on, at the place the work has reached, or the decision would send them elsewhere.
+A stretch closes its strip to everyone **but its worker**. A colonist at work decides again every half second of play, and must be offered the strip they are on, at the place the work has reached, or the decision would send them elsewhere.
 
 ### Keeping them
 
@@ -325,7 +325,7 @@ The renderer, and row lines that fall on the strips' edges.
 The `<till>` effect, the moving action, the shipped work, the Plant row, and the panel's share.
 
 - **Files:** new `libs/sim/ecs/systems/action/FieldActions.cpp`, `assets/config/actions/farming.xml`, and `assets/config/work/farming.xml`; `ActionEntries`, `components/Action.h`, `ActionSystem`, `action/ChainRunnerActions.cpp`, `AIDecisionSystem::workRefused`, `CreaturePose.cpp`, `WorkRowStats.cpp`, `SimulationChecksum.cpp` (the action's target), `libs/assets/assets/Entries.h` (`EffectRow`), `EntryActionReading.cpp`, `tree.xml`, `ui/adapters/SelectionAdapter`, `docs/technical/queries-and-chains.md`, `docs/technical/task-claims.md`, and `docs/public/data/`.
-- **Tests:** a strip takes the time its area says, at every game speed; a worker deciding on every tick stays on their strip to its end, the field's last one included, with other work near; a walk that ends 0.4 m short, beside a trunk and beside a wall, still starts; hunger mid-strip, then another colonist finishing it; a pile, a controlled colonist, and an animal in the way; rows turned and a field removed mid-strip; tilling at one end while trees fall at the other; the row off; grass gone up to the worker and still gone after a reload; a replay to the same checksum. A scenario, "Till a field".
+- **Tests:** a strip takes the time its area says, at every game speed; a worker who decides again as he works stays on their strip to its end, the field's last one included, with other work near; a walk that ends 0.4 m short, beside a trunk and beside a wall, still starts; hunger mid-strip, then another colonist finishing it; a pile, a controlled colonist, and an animal in the way; rows turned and a field removed mid-strip; tilling at one end while trees fall at the other; the row off; grass gone up to the worker and still gone after a reload; a replay to the same checksum. A scenario, "Till a field".
 - **Benchmark:** 20 colonists tilling, for the whole update.
 - **Depends on:** 2, 3, and 4.
 

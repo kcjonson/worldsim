@@ -9,6 +9,8 @@
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 
+#include "StatusTextLine.h"
+
 #include <sitka/shapes/Rectangle.h>
 #include <sitka/shapes/Text.h>
 
@@ -28,7 +30,8 @@ namespace world_sim {
 
 		explicit TaskListView(const Args& args);
 
-		// Each frame while it's open; rebuilds when the colonist changes or its trace is evaluated again.
+		// Each frame while it's open: rebuilds when the colonist changes or its trace is evaluated again, and between
+		// decisions rewrites only the current action's line, whose progress runs on.
 		void update(const ecs::World& world, ecs::EntityID colonistId);
 
 		[[nodiscard]] const char* typeName() const override { return "TaskListView"; }
@@ -46,6 +49,7 @@ namespace world_sim {
 		float				   lastEvaluationTime = -1.0F;
 		sitka::Ref<sitka::Text>	   title;
 		sitka::Ref<sitka::Component> list;
+		sitka::Ref<StatusTextLine> actionLine; // null while the colonist has no Action to show
 	};
 
 } // namespace world_sim

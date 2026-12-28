@@ -10,8 +10,10 @@
 #include "assets/AssetRegistry.h"
 #include "assets/RecipeRegistry.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
+#include <span>
 #include <string_view>
 
 namespace ecs {
@@ -112,6 +114,35 @@ namespace ecs {
 			return text;
 		}
 
+		/// `written` with each of `placeholders` in it given as `named` gives it. One pass, left to right: a name put in is
+		/// never read for a placeholder again.
+		template <typename Named>
+		std::string fillIn(std::string_view written, std::span<const std::string_view> placeholders, const Named& named) {
+			std::string text;
+			std::size_t from = 0;
+			while (from < written.size()) {
+				const std::size_t open = written.find('{', from);
+				if (open == std::string_view::npos) {
+					break;
+				}
+				text.append(written, from, open - from);
+				const auto placeholder = std::ranges::find_if(placeholders, [&](std::string_view candidate) {
+					return written.substr(open).starts_with(candidate);
+				});
+				if (placeholder == placeholders.end()) {
+					text.push_back('{');
+					from = open + 1;
+					continue;
+				}
+				text += named(*placeholder);
+				from = open + placeholder->size();
+			}
+			if (from < written.size()) {
+				text.append(written, from);
+			}
+			return text;
+		}
+
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
 			if (option.lowMoodLabel) {
 				return lowMoodLabelText(option.reason, option.labelTarget);
@@ -175,30 +206,33 @@ namespace ecs {
 			const auto* appearance = goal != nullptr ? world.getComponent<Appearance>(goal->destinationEntity) : nullptr;
 			return appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
 		};
-		// One pass, left to right: a name put in is never read for a placeholder again.
-		std::string text;
-		std::size_t from = 0;
-		while (from < written.size()) {
-			const std::size_t open = written.find('{', from);
-			if (open == std::string_view::npos) {
-				break;
-			}
-			text.append(written, from, open - from);
-			const auto placeholder = std::ranges::find_if(assets::kWorkTextPlaceholders, [&](std::string_view candidate) {
-				return written.substr(open).starts_with(candidate);
-			});
-			if (placeholder == assets::kWorkTextPlaceholders.end()) {
-				text.push_back('{');
-				from = open + 1;
-				continue;
-			}
-			text += named(*placeholder);
-			from = open + placeholder->size();
+		return fillIn(written, assets::kWorkTextPlaceholders, named);
+	}
+
+	std::string taskReason(const assets::EntryLibrary& library, const Task& task) {
+		const ChainProgress& chain = task.chain;
+		const bool bringsIn = chain.active() && chain.entryKind == ChainEntryKind::Work && chain.goal.stocks && (chain.goodsTaken || chain.goal.carried);
+		if (!bringsIn || task.load.empty()) {
+			return task.reason;
 		}
-		if (from < written.size()) {
-			text.append(written, from);
+		const auto carryIn = std::ranges::find_if(library.work, &assets::WorkEntry::sourceCarried);
+		if (carryIn == library.work.end()) {
+			return task.reason;
 		}
-		return text;
+		const auto row = std::ranges::find(carryIn->rootTexts, assets::WorkRoot::Storage, &assets::WorkRootText::root);
+		if (row == carryIn->rootTexts.end()) {
+			return task.reason;
+		}
+		const std::string& written = task.load.size() == 1 ? row->twoKinds : row->moreKinds;
+		if (written.empty()) {
+			return task.reason;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		return fillIn(written, assets::kLoadTextPlaceholders, [&](std::string_view placeholder) {
+			return placeholder == "{item}"	  ? labelOf(registry, chain.goal.item)
+				   : placeholder == "{other}" ? labelOf(registry, task.load.front().itemDefNameId)
+											  : std::to_string(task.load.size());
+		});
 	}
 
 	std::string describeOption(const World& world, const EvaluatedOption& option) {

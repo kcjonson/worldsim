@@ -10,6 +10,7 @@
 #include "PlaceKey.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <globe/SpaceGrid.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -52,6 +53,7 @@ namespace ecs {
 			world::WorldPoint	 point; // where it stands: `placed` is held as point.chunk()'s index would hold it
 			/// The thing as spawnedPlacement reads it (as the nav mesh does): no template is resolved, since sim draws nothing.
 			assets::PlacedEntity placed;
+			geometry::globe::SpaceBox box; // round the point
 		};
 
 		/// Brings the list to what `world` holds; a scan only when something it reads changed.

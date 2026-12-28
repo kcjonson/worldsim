@@ -17,6 +17,7 @@
 #include "../EntityID.h"
 #include "../ISystem.h"
 
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstddef>
@@ -39,6 +40,9 @@ namespace ecs {
 	/// Priority: 56 (runs after StorageGoalSystem, before AIDecision)
 	class CraftingGoalSystem : public ISystem {
 	  public:
+		/// The updates from one pass over the stations to the next.
+		static constexpr uint32_t updateFrameInterval = ticks::updatesFor(1.0);
+
 		/// Update crafting goals
 		/// @param deltaTime Time since last frame (seconds)
 		void update(float deltaTime) override;
@@ -90,7 +94,6 @@ namespace ecs {
 
 		// Throttle updates (not needed every frame)
 		uint32_t				 frameCounter = 0;
-		static constexpr uint32_t updateFrameInterval = 60; // Update every 60 frames
 
 		// Statistics
 		size_t activeGoalCount = 0;

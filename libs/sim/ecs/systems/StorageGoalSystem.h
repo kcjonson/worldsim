@@ -19,6 +19,8 @@
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
 
+#include <ticks/Tick.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -52,6 +54,9 @@ namespace ecs {
 	/// Priority: 55 (runs after NeedsDecay, before AIDecision)
 	class StorageGoalSystem : public ISystem {
 	  public:
+		/// The updates from one pass over the containers to the next.
+		static constexpr uint32_t updateFrameInterval = ticks::updatesFor(1.0);
+
 		/// Update storage goals
 		/// @param deltaTime Time since last frame (seconds)
 		void update(float deltaTime) override;
@@ -88,7 +93,6 @@ namespace ecs {
 		// Throttle updates (not needed every frame), but one given to somebody wants nothing from that moment
 		uint64_t				 ownersSeen = 0;
 		uint32_t				 frameCounter = 0;
-		static constexpr uint32_t updateFrameInterval = 60; // Update every 60 frames
 
 		// Statistics
 		size_t activeGoalCount = 0;

@@ -75,10 +75,12 @@
 #include "RegionClearing.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <ticks/Tick.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_set>
@@ -136,6 +138,9 @@ namespace ecs {
 	/// ConstructionSystem - foundation lifecycle goal source (see file header).
 	class ConstructionSystem : public ISystem {
 	  public:
+		/// The updates from one pass over the sites to the next.
+		static constexpr std::uint32_t kUpdateFrameInterval = ticks::updatesFor(0.5);
+
 		ConstructionSystem() = default;
 
 		void update(float deltaTime) override;
@@ -216,7 +221,7 @@ namespace ecs {
 		/// made anew at the next poll, from what it is then.
 		void letGoOf(EntityID owner);
 
-		/// What the field `field` stands for still had on it at the last poll; not known before its first.
+		/// What the field `field` stands for still had on it when it was last looked over whole; not known before that.
 		[[nodiscard]] FieldLeft leftOn(EntityID field) const { return clearing.leftOn(field); }
 		/// What a field of `outline` would have to clear, looked over now.
 		[[nodiscard]] FieldLeft wouldClear(const world::PointRing& outline) { return clearing.wouldClear(*world, outline); }
@@ -257,8 +262,8 @@ namespace ecs {
 	  private:
 		/// Bring the goals of the site `entity` up to date; false when it is to have none.
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
-		/// Keep `field`'s root goal, and its marks to what lies on it now.
-		void keepFieldGoals(const fields::Field& field);
+		/// Keep the root goal of the field the round is at, and its marks to what lies on its next tile.
+		void lookOverNextTile();
 		/// Whether the wall or opening waits for what it stands on to be built.
 		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
 		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.
@@ -393,6 +398,8 @@ namespace ecs {
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
 		const fields::FieldStore*						  fieldStore = nullptr;
 		RegionClearing									  clearing;
+		/// The field whose tile is read next, or the first after it once it is gone; none between rounds.
+		std::optional<std::uint64_t>					  fieldLookedOver;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and
 		// forceCompleteBlueprint) fire. Off / null in normal play.
@@ -441,8 +448,7 @@ namespace ecs {
 		std::vector<EntityID> suppliedSites;
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
-		int					 m_frameCounter = 0;
-		static constexpr int kUpdateFrameInterval = 30; // ~0.5s at 60fps
+		std::uint32_t m_frameCounter = 0;
 	};
 
 	/// The footprint of every foundation that is not built yet (a blueprint being cleared, awaiting

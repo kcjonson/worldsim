@@ -87,7 +87,7 @@ namespace world_sim {
 		write(out, "colonists", counts, ecs::MoverKind::Colonist);
 		out << ",";
 		write(out, "animals", counts, ecs::MoverKind::Animal);
-		out << "}";
+		out << ",\"claimIndexBuilds\":" << counts.claimIndexBuilds() << "}";
 		return out.str();
 	}
 

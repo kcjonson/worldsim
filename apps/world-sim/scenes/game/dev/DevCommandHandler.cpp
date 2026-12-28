@@ -2852,7 +2852,8 @@ namespace world_sim {
 			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {
 				const glm::vec2 workTarget(devMetersFromLanding(task->workTarget()));
 				const glm::vec2 standPoint(devMetersFromLanding(task->targetPosition));
-				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\",\"standPoint\":[" << standPoint.x << ","
+				const std::string reason = m_ctx.entries != nullptr ? ecs::taskReason(*m_ctx.entries, *task) : task->reason;
+				out << ",\"task\":{\"reason\":\"" << jsonEscape(reason) << "\",\"standPoint\":[" << standPoint.x << ","
 					<< standPoint.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
 				if (task->chain.active() && m_ctx.entries != nullptr &&
 					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {

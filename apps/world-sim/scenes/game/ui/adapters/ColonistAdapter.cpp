@@ -82,7 +82,12 @@ namespace world_sim::adapters {
 
 	std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task) {
 		const std::string* label = task.chain.entryKind == ecs::ChainEntryKind::Need ? servedBehaviorLabel(world, creature, task) : nullptr;
-		return label != nullptr ? *label : task.reason;
+		if (label != nullptr) {
+			return *label;
+		}
+		const auto*					actions = world.tryGetSystem<ecs::ActionSystem>();
+		const assets::EntryLibrary* library = actions != nullptr ? actions->entries() : nullptr;
+		return library != nullptr ? ecs::taskReason(*library, task) : task.reason;
 	}
 
 	float actionProgress(const ecs::World& world, const ecs::Action& action) {

@@ -178,8 +178,10 @@ TEST_F(WorkServicesTest, AChainsCargoIsTakenOnOnlyForItsRootItemAndDestination) 
 	ASSERT_TRUE(chained.has_value());
 	EXPECT_EQ(chained->instanceId, 6U);
 
+	Task holding;
+	holding.load = {*chained};
 	const ChainGoal goal{.rootGoalId = rootId, .item = woodId};
-	EXPECT_TRUE(adoptsSuspended(*chained, goal, static_cast<EntityID>(kDestination)));
-	EXPECT_FALSE(adoptsSuspended(*chained, goal, static_cast<EntityID>(kDestination + 1))) << "another destination";
-	EXPECT_FALSE(adoptsSuspended(*chained, {.rootGoalId = rootId, .item = axeId}, static_cast<EntityID>(kDestination))) << "another item";
+	EXPECT_EQ(recordToAdopt(holding, goal, static_cast<EntityID>(kDestination)), &holding.load[0]);
+	EXPECT_EQ(recordToAdopt(holding, goal, static_cast<EntityID>(kDestination + 1)), nullptr) << "another destination";
+	EXPECT_EQ(recordToAdopt(holding, {.rootGoalId = rootId, .item = axeId}, static_cast<EntityID>(kDestination)), nullptr) << "another item";
 }
