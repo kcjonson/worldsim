@@ -276,7 +276,7 @@ TEST_F(PlacedItemIndexTest, ATargetIsSetAndDroppedBetweenRefreshes) {
 
 	revision = index.revision();
 	world.getComponent<Packaged>(crate)->targetPosition.reset();
-	index.dropTarget(crate);
+	index.takeOut(crate);
 	EXPECT_GT(index.revision(), revision);
 	EXPECT_FALSE(standsAt({15.0F, 5.0F}));
 	refresh();
@@ -284,6 +284,17 @@ TEST_F(PlacedItemIndexTest, ATargetIsSetAndDroppedBetweenRefreshes) {
 	EXPECT_EQ(index.size(), 0U);
 	refresh();
 	EXPECT_TRUE(index.changedBoxes().empty());
+}
+
+// A target the player gives a crate has room to use it, whatever the one before had: nothing may block it before the next
+// refresh.
+TEST_F(PlacedItemIndexTest, ATargetGivenInPlaceOfABlockedOneIsUsable) {
+	const EntityID crate = place(world, kItem, {50.0F, 50.0F});
+	world.addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(5.0F, 5.0F)});
+	refresh();
+	index.setUse(crate, true, UseState::Blocked, {}, false);
+	index.setTarget(crate, kItem, fromLanding(15.0F, 5.0F), 0.0F, AssetRegistry::Get());
+	EXPECT_EQ(index.find(crate)->use, UseState::Usable);
 }
 
 // A reload is seen by the refresh even when placement read the outlines after it first (a pointer move comes before

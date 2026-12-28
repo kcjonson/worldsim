@@ -238,19 +238,26 @@ namespace ecs {
 	void PlacedItemIndex::setTarget(
 		EntityID crate, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry
 	) {
-		if (place({crate, true}, defName, position, turnRadians, registry)) {
+		if (outlinesOf(defName, registry).empty()) {
+			return;
+		}
+		const bool moved = place({crate, true}, defName, position, turnRadians, registry);
+		const bool cleared = std::exchange(entries.at({crate, true}).use, UseState::Usable) != UseState::Usable;
+		if (moved || cleared) {
 			++revisionCount;
 		}
 	}
 
-	void PlacedItemIndex::dropTarget(EntityID crate) {
-		const auto target = entries.find({crate, true});
-		if (target == entries.end()) {
-			return;
+	void PlacedItemIndex::takeOut(EntityID item) {
+		for (const bool pending : {false, true}) {
+			const auto held = entries.find({item, pending});
+			if (held == entries.end()) {
+				continue;
+			}
+			unlist(held->first, held->second);
+			entries.erase(held);
+			++revisionCount;
 		}
-		unlist(target->first, target->second);
-		entries.erase(target);
-		++revisionCount;
 	}
 
 	// Each chunk a box meets.

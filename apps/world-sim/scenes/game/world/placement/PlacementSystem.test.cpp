@@ -429,6 +429,18 @@ namespace {
 		ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("TestPartsBox"));
 	}
 
+	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
+	void loadTestPartsStation() {
+		ASSERT_TRUE(assets::loadTestViewConfig());
+		ASSERT_TRUE(
+			assets::AssetRegistry::Get().loadDefinitions(
+				(test_support::repoRoot() / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(),
+				assets::AssetChecks::Game
+			)
+		);
+		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
+	}
+
 	// The shipped construction config, which the wall tests need; call it through ASSERT_NO_FATAL_FAILURE.
 	void loadConstructionConfig() {
 		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
@@ -952,6 +964,53 @@ TEST_F(PlacementFordTest, ASpotACrateNoLongerGoesToIsFreeBeforeAnyUpdate) {
 	ASSERT_TRUE(pick(first));
 	EXPECT_EQ(refusedOn(second), std::nullopt) << "picked elsewhere with no cancel";
 	EXPECT_EQ(refusedOn(first), construction::PlacementRefusal::OverlapsItem);
+}
+
+// Packed up in one pause, two installed items each go where the other stood: neither the index nor the ground the mesh
+// still has them on is in the way, of a body or of the room to use one.
+TEST_F(PlacementFordTest, TwoInstalledItemsSwapPlacesBeforeAnyUpdate) {
+	loadTestPartsBox();
+	loadTestPartsStation();
+	placement->cancel();
+	const glm::vec2		boxAt{10.0F, kCreekY + 3.0F};
+	const glm::vec2		stationAt{14.0F, kCreekY + 5.0F};
+	const ecs::EntityID box = placement->spawnEntity("TestPartsBox", pointFromLanding(boxAt), 0);
+	const ecs::EntityID station = placement->spawnEntity("TestPartsStation", pointFromLanding(stationAt), 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	ASSERT_TRUE(navigation->placedObstacleInNavMesh(box) && navigation->placedObstacleInNavMesh(station));
+	const auto pick = [this](ecs::EntityID item, const char* defName, glm::vec2 spot) {
+		placement->beginRelocation(item, defName);
+		hover(spot);
+		EXPECT_EQ(placement->ghostRefusal(), std::nullopt) << defName;
+		return release();
+	};
+
+	ecs::package(seen.world, box, ecs::Packaged{});
+	// The box's body lay under the station's strip here.
+	EXPECT_EQ(
+		placement->refusalAt("TestPartsStation", pointFromLanding(boxAt - glm::vec2{0.0F, 0.75F}), 0, station, world_sim::PlacementSystem::PlacementRules::Player),
+		std::nullopt
+	);
+	ecs::package(seen.world, station, ecs::Packaged{});
+	EXPECT_TRUE(pick(box, "TestPartsBox", stationAt));
+	EXPECT_TRUE(pick(station, "TestPartsStation", boxAt));
+
+	placement->selectBuildItem("TestPartsBox");
+	hover(stationAt);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem) << "taken again";
+}
+
+// An item packed up with a target, as the dev verb does, takes the target's spot at once.
+TEST_F(PlacementFordTest, ATargetGivenAsAnItemIsPackedUpIsTakenBeforeAnyUpdate) {
+	loadTestPartsBox();
+	const glm::vec2		spot{13.0F, kCreekY + 6.0F};
+	const ecs::EntityID crate = placement->spawnEntity("TestPartsBox", pointFromLanding({16.0F, kCreekY + 8.0F}), 0);
+	ecs::package(seen.world, crate, ecs::Packaged{.targetPosition = pointFromLanding(spot), .targetRotation = 0.0F});
+	placement->selectBuildItem("TestPartsBox");
+	hover(spot);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
 }
 
 // Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
@@ -1543,18 +1602,6 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsPutDownInACourtyardStaysInIt) {
 }
 
 namespace {
-
-	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
-	void loadTestPartsStation() {
-		ASSERT_TRUE(assets::loadTestViewConfig());
-		ASSERT_TRUE(
-			assets::AssetRegistry::Get().loadDefinitions(
-				(test_support::repoRoot() / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(),
-				assets::AssetChecks::Game
-			)
-		);
-		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
-	}
 
 	constexpr world_sim::PlacementSystem::PlacementRules kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
 

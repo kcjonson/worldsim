@@ -15,25 +15,21 @@ namespace nav::globe {
 	using geometry::nav::NavTriangle;
 	using geometry::nav::RingId;
 
-	namespace {
-
-		NavTriangle taggedWithout(const PatchableMesh& mesh, std::int32_t triangle, const std::function<bool(RingId)>& isLeftOut) {
-			NavTriangle	   face = mesh.triangles()[static_cast<std::size_t>(triangle)];
-			const FaceTags tags = mesh.tagsWithout(triangle, isLeftOut);
-			face.faceBlocker = tags.blocker;
-			face.faceOpening = tags.opening;
-			return face;
-		}
-
-	} // namespace
+	NavTriangle groundWithout(const PatchableMesh& mesh, std::int32_t triangle, const std::function<bool(RingId)>& isLeftOut) {
+		NavTriangle	   face = mesh.triangles()[static_cast<std::size_t>(triangle)];
+		const FaceTags tags = mesh.tagsWithout(triangle, isLeftOut);
+		face.faceBlocker = tags.blocker;
+		face.faceOpening = tags.opening;
+		return face;
+	}
 
 	NavTriangle groundBeneath(const PatchableMesh& mesh, std::int32_t triangle) {
-		return taggedWithout(mesh, triangle, [&mesh](RingId ring) { return mesh.outline(ring).provenanceId == kProvenancePlaced; });
+		return groundWithout(mesh, triangle, [&mesh](RingId ring) { return mesh.outline(ring).provenanceId == kProvenancePlaced; });
 	}
 
 	GroundNear groundNear(const PatchableMesh& mesh, const GroundNearAsk& ask) {
 		const auto isOpen = [&](std::int32_t triangle) {
-			return isCrossed(taggedWithout(mesh, triangle, ask.isLeftOut), ask.closedDoors);
+			return isCrossed(groundWithout(mesh, triangle, ask.isLeftOut), ask.closedDoors);
 		};
 		const auto meetsBox = [&ask](std::span<const Vec2i64> corners) {
 			glm::dvec2 low(static_cast<double>(corners.front().x), static_cast<double>(corners.front().y));

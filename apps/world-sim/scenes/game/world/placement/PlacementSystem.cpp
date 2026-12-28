@@ -318,7 +318,7 @@ namespace world_sim {
 		packaged->targetPosition.reset();
 		packaged->targetRotation.reset();
 		if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
-			items->items().dropTarget(entity);
+			items->items().takeOut(entity);
 		}
 		LOG_INFO(Game, "Cancelled the placement of entity %u", static_cast<uint32_t>(entity));
 	}
