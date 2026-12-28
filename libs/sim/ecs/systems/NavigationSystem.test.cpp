@@ -8465,7 +8465,8 @@ namespace {
 } // namespace
 
 // The seen record on a long walk with the real nav mesh under it (player-visibility.md 3.1): every
-// seen point sampled round the walker is on meshed ground, and no point once seen stops being seen;
+// seen point sampled round the walker is on meshed ground, and no seen point within the drawn radius of
+// his walk so far stops being seen, so no ground goes from bright to black (the rim past it is WOR-1926);
 // on open ground, and through a forest whose forest depth puts him on legs (sight-softening.md 6.2).
 class SeenRecordOnALongWalk : public NavigationSystemTest, public ::testing::WithParamInterface<bool> {};
 
@@ -8500,8 +8501,11 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 	std::mt19937						  random(23);
 	std::uniform_real_distribution<float> unit(-1.0F, 1.0F);
 	std::vector<glm::vec2>				  seenPoints;
-	int									  frame		= 0;
-	int									  legFrames = 0;
+	std::vector<glm::vec2>				  walked;
+	const std::int64_t					  sightMm	  = std::llround(world.getComponent<Memory>(walker)->sightRadius * 1000.0F);
+	const float							  drawnRadius = static_cast<float>(vision::drawnVisibleRadiusMm(sightMm)) / 1000.0F;
+	int									  frame		  = 0;
+	int									  legFrames	  = 0;
 	const VisionSystem&					  vision	= *world.tryGetSystem<VisionSystem>();
 	for (; frame < 6000 && world.getComponent<MovementTarget>(walker)->active; ++frame) {
 		world.update(0.016F);
@@ -8511,13 +8515,16 @@ TEST_P(SeenRecordOnALongWalk, StaysOnTheMesh) {
 			continue;
 		}
 		const glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(walker)->point);
+		walked.push_back(at);
 		for (int sample = 0; sample < 24; ++sample) {
 			const float		offsetX = unit(random) * 40.0F;
 			const float		offsetY = unit(random) * 40.0F;
 			const glm::vec2 point	= at + glm::vec2{offsetX, offsetY};
 			if (visibility.isSeen(kLanding + point)) {
 				ASSERT_TRUE(sys.inSimArea(kLanding + point)) << "frame " << frame << ": (" << point.x << ", " << point.y << ") seen off the mesh";
-				seenPoints.push_back(point);
+				if (std::ranges::any_of(walked, [&](glm::vec2 stood) { return glm::distance(stood, point) <= drawnRadius; })) {
+					seenPoints.push_back(point);
+				}
 			}
 		}
 		for (const glm::vec2 point : seenPoints) {

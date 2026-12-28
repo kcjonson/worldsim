@@ -1567,6 +1567,7 @@ namespace ecs {
 					} else if (clearFor(frame, p, radius, closed)) {
 						setPosition(*world, entity, frame.place(p));
 						path->current  = next;
+						path->toCorner = std::numeric_limits<float>::max();
 						moved		   = true;
 					}
 				}

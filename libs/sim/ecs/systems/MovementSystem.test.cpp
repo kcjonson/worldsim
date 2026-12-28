@@ -32,10 +32,12 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <utility>
@@ -156,8 +158,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 
 // A route through trees has corners a few centimetres apart, closer than one tick's stride. The
 // stride is spent along the route through every corner it reaches, so the mover never overshoots a
-// corner and steps back to it, and covers speed times dt each tick. A 0.1 s tick makes the 0.2 m
-// stride longer than the corner advance radius, as in the game at low frame rates.
+// corner and steps back to it, and covers speed times dt each tick.
 TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 	timeSystem->setSpeed(GameSpeed::Normal);
 	constexpr float kLongDt = 0.1F;
@@ -181,6 +182,62 @@ TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 		last = world::offset(kLanding, location->point);
 	}
 	EXPECT_GT(world::offset(kLanding, location->point).x, 1.1F) << "through the corners at full speed";
+}
+
+// The route keeps his clearance, so he walks it to its corners, sharp or not, a hairpin's a few centimetres apart too, at
+// every speed: each place he stands is on it.
+TEST_F(MovementTimeScaleTest, CornersAreNotCut) {
+	const std::vector<std::vector<glm::vec2>> routes{
+		{{0.0F, 0.0F}, {1.03F, 0.0F}, {1.03F, 1.07F}, {2.0F, 1.6F}, {1.1F, 1.7F}, {3.0F, 3.0F}},
+		{{0.003F, 0.0F}, {1.0F, 0.0F}, {0.95F, 0.05F}, {0.95F, 3.0F}},
+	};
+	for (const std::vector<glm::vec2>& route : routes) {
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
+			timeSystem->setSpeed(speed);
+			const EntityID entity = createMover(route.front(), route.back());
+			world->addComponent<NavPath>(entity, NavPath{.waypoints = test::pointsFromLanding(route), .valid = true});
+			const auto offRoute = [&] {
+				const glm::vec2 at = world::offset(kLanding, world->getComponent<Location>(entity)->point);
+				float			nearest = std::numeric_limits<float>::max();
+				for (std::size_t leg = 0; leg + 1 < route.size(); ++leg) {
+					const glm::vec2 along = route[leg + 1] - route[leg];
+					const float		share = std::clamp(glm::dot(at - route[leg], along) / glm::dot(along, along), 0.0F, 1.0F);
+					nearest = std::min(nearest, glm::distance(at, route[leg] + along * share));
+				}
+				return nearest;
+			};
+			int tick = 0;
+			for (; tick < 400 && world->getComponent<MovementTarget>(entity)->active; ++tick) {
+				world->update(1.0F / 60.0F);
+				EXPECT_LE(offRoute(), 2.0F * test::kPlaceRoundingMeters) << "speed " << static_cast<int>(speed) << ", tick " << tick;
+			}
+			EXPECT_LT(tick, 400) << "arrives";
+		}
+	}
+}
+
+// Kept off a corner within reach, by a wall or somebody in the way, he goes on to the next; kept off one farther away he
+// goes on trying for it. A pause isn't being kept off.
+TEST_F(MovementTimeScaleTest, ACornerHeIsKeptOffIsPassedBy) {
+	for (const auto& [offBy, passes] : {std::pair{0.1F, true}, std::pair{0.3F, false}}) {
+		const world::WorldPoint held = kLanding + glm::vec2{1.0F - offBy, 0.0F};
+		const EntityID			entity = createMover({1.0F - offBy, 0.0F}, {1.0F, 3.0F});
+		world->addComponent<NavPath>(
+			entity,
+			NavPath{.waypoints = test::pointsFromLanding({{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 3.0F}}), .current = 1, .valid = true}
+		);
+		const auto tick = [&] {
+			world->update(1.0F / 60.0F);
+			world->getComponent<Location>(entity)->point = held;
+			return world->getComponent<NavPath>(entity)->current;
+		};
+		timeSystem->setSpeed(GameSpeed::Normal);
+		EXPECT_EQ(tick(), 1U);
+		timeSystem->setSpeed(GameSpeed::Paused);
+		EXPECT_EQ(tick(), 1U);
+		timeSystem->setSpeed(GameSpeed::Normal);
+		EXPECT_EQ(tick(), passes ? 2U : 1U) << offBy;
+	}
 }
 
 // At 10x the stride is a metre a tick: it runs through dense corners and stops on the goal, never
