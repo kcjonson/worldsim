@@ -322,7 +322,7 @@ Three places take care:
 
 Field marks earn no mark bonus, as a site's and a floor removal's don't (`markBonusOf`); of the regions only a doorway's earn one. A colonist only cuts what they remember seeing. A field is drawn on explored ground, so somebody usually does; where nobody living does, the mark waits as unseen and its badge says so.
 
-**Outlines on goals.** Each region mark's goal carries a copy of the whole outline (`MarkedThing::region`). Every reader but the checksum and one comparison asks only whether there is one. A thousand marks in a field of 1,000 points would hold a million points and hash them all. The goal keeps the owner's entity instead. The checksum loses nothing: outlines are hashed already, with the foundations, removals, walls, and openings they belong to.
+**The region on a goal.** Each region mark's goal names the region's owner entity (`MarkedThing::region`), and its readers ask only whether there is one. With a copy of the outline instead, a thousand marks in a field of 1,000 points would hold a million points and hash them all. The checksum loses nothing: outlines are hashed already, with the foundations, removals, walls, and openings they belong to.
 
 ## Recorder, checksum, and later a save
 

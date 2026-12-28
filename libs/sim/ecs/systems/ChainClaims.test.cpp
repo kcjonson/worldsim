@@ -783,7 +783,7 @@ namespace ecs::test {
 		mark.marked = MarkedThing{
 			.key = placeKey(kLanding + bushPos, assets::AssetRegistry::Get().getDefNameId("StickBush")),
 			.kind = ecs::testing::shippedEntries().findMark("harvest"),
-			.region = rectangleFootprint({3.0F, 3.0F}, {6.0F, 6.0F}),
+			.region = site.blueprint,
 		};
 		mark.parentGoalId = site.umbrella;
 		GoalTaskRegistry::Get().createGoal(std::move(mark));
@@ -7767,7 +7767,7 @@ namespace ecs::test {
 		mark.marked = MarkedThing{
 			.key = placeKey(kLanding + weed, assets::AssetRegistry::Get().getDefNameId("Thistle")),
 			.kind = ecs::testing::shippedEntries().findMark("harvest"),
-			.region = rectangleFootprint(weed - 0.2F, weed + 0.2F),
+			.region = site.blueprint,
 		};
 		mark.parentGoalId = site.umbrella;
 		const uint64_t clearGoal = GoalTaskRegistry::Get().createGoal(std::move(mark));
