@@ -1154,7 +1154,7 @@ namespace ecs {
 			ASSERT_NO_FATAL_FAILURE(haulPutDownForSleep());
 			walking = false;
 			fallAsleep();
-			ASSERT_TRUE(world->getComponent<Task>(ada)->suspended.has_value());
+			ASSERT_EQ(world->getComponent<Task>(ada)->load.size(), 1U);
 			EXPECT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
 			EXPECT_EQ(inventoryOf(ada).getQuantity("Berry"), 0U) << "in the pack";
 			setNeed(ada, "energy", 100.0F);
@@ -1168,7 +1168,7 @@ namespace ecs {
 		TEST_F(ToBedTest, WorkPutDownForSleepGoesOnWhenTheBedGoes) {
 			makeBed({5.0F, 0.0F});
 			ASSERT_NO_FATAL_FAILURE(haulPutDownForSleep());
-			ASSERT_TRUE(world->getComponent<Task>(ada)->suspended.has_value());
+			ASSERT_EQ(world->getComponent<Task>(ada)->load.size(), 1U);
 			setNeed(ada, "energy", 100.0F);
 			world->getComponent<Memory>(ada)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Bed"));
 			walking = false;

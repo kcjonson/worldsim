@@ -6899,8 +6899,8 @@ namespace ecs::test {
 		ASSERT_EQ(relieveAt(colonist, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), AIDecisionSystem::OrderRefusal::None);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "relieve_at_target"));
-		ASSERT_TRUE(getTask(colonist)->suspended.has_value()) << "the order keeps the haul as his suspended record";
-		EXPECT_EQ(getTask(colonist)->suspended->instanceId, haulInstance);
+		ASSERT_EQ(getTask(colonist)->load.size(), 1U) << "the order keeps the haul as his suspended record";
+		EXPECT_EQ(getTask(colonist)->load[0].instanceId, haulInstance);
 
 		finishAction(colonist);
 		for (int tick = 0; tick < 10 && !running(colonist, "carry_in"); ++tick) {
@@ -7192,7 +7192,7 @@ namespace ecs::test {
 		for (int tick = 0; tick < 300; ++tick) {
 			world->update(kTick);
 			ASSERT_TRUE(searching(colonist) || !getTask(colonist)->isActive()) << "at update " << tick << ": " << getTask(colonist)->reason;
-			ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+			ASSERT_EQ(getTask(colonist)->load.size(), 1U);
 			ASSERT_EQ(claims.inFlight(craft, pebble, {}), 0U) << "anyone else may bring them, at update " << tick;
 		}
 		EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble"), 2U) << "still on him";
@@ -7432,11 +7432,11 @@ namespace ecs::test {
 		needAt(colonist, "thirst", 20.0F);
 		world->update(kTick);
 		ASSERT_NO_FATAL_FAILURE(toTheEndOfAWalk(colonist));
-		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		ASSERT_EQ(getTask(colonist)->load.size(), 1U);
 		tickDrawingNothing(colonist);
 		ASSERT_EQ(getTask(colonist)->searchMisses, 1U) << "test setup: he drew, and nothing would do";
-		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
-		EXPECT_EQ(getTask(colonist)->suspended->instanceId, delivery);
+		ASSERT_EQ(getTask(colonist)->load.size(), 1U);
+		EXPECT_EQ(getTask(colonist)->load[0].instanceId, delivery);
 	}
 
 	// On ground where no point ever does, he turns to his work after a few draws, for as long as he is thirsty.

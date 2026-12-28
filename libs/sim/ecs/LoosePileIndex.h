@@ -14,6 +14,7 @@
 
 #include <world/coordinates/WorldPoint.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <unordered_map>
 
@@ -87,6 +88,17 @@ namespace ecs {
 		/// A pile filed at `position`'s world key that still holds something, whoever's it is.
 		[[nodiscard]] EntityID any(const World& world, uint32_t defNameId, world::WorldPoint position) const {
 			return lowest(world, defNameId, position, [](EntityID, const ResourceStack&) { return true; });
+		}
+
+		/// The most units any pile filed at `position`'s world key holds, whoever's or claimed it is; 0 when there is none.
+		[[nodiscard]] uint32_t mostAt(const World& world, uint32_t defNameId, world::WorldPoint position) const {
+			uint32_t most = 0;
+			auto [first, last] = m_byKey.equal_range(placeKey(position, defNameId));
+			for (; first != last; ++first) {
+				const ResourceStack* stack = world.getComponent<ResourceStack>(first->second);
+				most = stack != nullptr ? std::max(most, stack->quantity) : most;
+			}
+			return most;
 		}
 
 		[[nodiscard]] size_t size() const { return m_byKey.size(); }

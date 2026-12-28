@@ -460,9 +460,8 @@ none of them can come to mean the wrong rung.
 **Claim index.** After the per-task pass, `ClaimIndex::rebuild` walks the stations' queues and
 records each live crafter against its station in a table of its own, not as a claim: a hold has no
 task instance id, and the validator rejects a claim without one. `slotHolder` consults that table
-before the Slot claims. The asking colonist's own hold is left out, which `ClaimExclusion` cannot do
-today (it carries the colonist's task instance ids only), so it gains the colonist's entity. There
-are few stations; the pass allocates nothing warm. `CraftingGoalSystem`'s existing throttled poll
+before the Slot claims. The asking colonist's own hold is left out, as his claims are: `ClaimExclusion`
+names him by his entity. There are few stations; the pass allocates nothing warm. `CraftingGoalSystem`'s existing throttled poll
 clears a `crafter` that is no longer live, so a stale one never outlasts a poll; the index never
 trusts one in the meantime because it tests liveness itself.
 

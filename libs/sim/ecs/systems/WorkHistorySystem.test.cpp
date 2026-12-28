@@ -417,7 +417,7 @@ namespace ecs::test {
 			kept.row = row("fell_trees");
 			ASSERT_TRUE(kept.claims.push(Claim::inbound(box, wood(), 5)));
 			ASSERT_TRUE(kept.claims.push(Claim::inFlight(goalOf(box), wood(), 5)));
-			world.getComponent<Task>(holder)->suspended = kept;
+			world.getComponent<Task>(holder)->load = {kept};
 			addItem(*world.getComponent<Inventory>(holder), "Wood", 5);
 			ClaimIndex claims;
 			const auto waits = [&] {
@@ -865,7 +865,7 @@ namespace ecs::test {
 			const std::optional<SuspendedWork> cut = suspendableWork(*world.getComponent<Task>(ann), 4);
 			ASSERT_TRUE(cut.has_value());
 			puts(ann, ChainEntryKind::Need, "human/sleep");
-			world.getComponent<Task>(ann)->suspended = cut;
+			world.getComponent<Task>(ann)->load = {*cut};
 			EXPECT_EQ(openIn(history->table()), felling(1));
 			EXPECT_EQ(why("fell_trees").stall, WorkStall::EveryoneBusy) << "no axe is missing for a cut that is done";
 			EXPECT_EQ(why("woodworking").stall, WorkStall::NotReady) << "what it wants is on its way";
