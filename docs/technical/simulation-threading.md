@@ -176,7 +176,7 @@ Today's whole simulation, all before this design too. `world-sim-benchmarks` on 
 | 1 | 100 | 10x | 1.87 ms | 5.41 ms | 0.56 ms | 0.80 ms | 0.86 | 0.01 |
 
 - One of 30 or 50 colonists costs 153 to 185 us a frame, and one deer 10 to 13 us.
-- AI is more than half of the frame with 10 colonists or more, and sight most of the rest.
+- AI is more than half of the frame with 10 colonists or more, and sight most of the rest. A look has since come to ask only about what could be new or gone ([Vision Architecture](./vision-architecture.md), D4); by the same benchmark, a pass of sight over 50 colonists went from 9.3 to 2.0 ms at 1x and from 12.0 to 4.6 ms at 10x, of which building the sight shapes is 1.3 and 2.9 ms (2026-12-28).
 - At 1x, with 50 colonists, about 1 decision in 200 changes anything. At 10x it is about 1 in 18: a frame there covers ten times the play.
 
 A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.

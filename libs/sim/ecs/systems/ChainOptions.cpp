@@ -27,6 +27,7 @@
 #include "../FoodServices.h"
 #include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
+#include "../KeptPlaces.h"
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PointText.h"
@@ -2243,12 +2244,12 @@ namespace ecs {
 		// id order: an available goal, and a root waiting on its materials for work that brings goods to it or crafts (the
 		// craft's row reads its station). A child goal waiting is not worked for, and nothing is worked for a goal whose
 		// root has nowhere to stand. Only goals within kWorkDistanceLimitMeters of him are read, and the goal of the work
-		// chain he runs and its root wherever they are, so a chain whose source is far from its site keeps its row. Work on
-		// marks reads the marks nearest him first (offerMarkedWork).
+		// chain he runs and its root wherever they are, so a chain whose source is far from its site keeps its row. The marks
+		// are left out of these: work on them reads the ones nearest him first (offerMarkedWork).
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
 		nearGoals.clear();
-		goals.goalsWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
+		goals.goalsBesidesMarksWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
 		if (const ChainProgress& running = decision.currentTask.chain; running.active() && running.entryKind == ChainEntryKind::Work) {
 			for (const uint64_t goalId : {running.goal.goalId, running.goal.rootGoalId}) {
 				if (goalId != 0) {
@@ -2292,11 +2293,9 @@ namespace ecs {
 			goalOrder.clear();
 			for (const uint64_t goalId : nearGoals) {
 				const GoalTask* goal = goals.getGoal(goalId);
-				// A mark's goal is no root that work for any root serves (takesGoods), and work for any root serves a
-				// build site, a crafting station, or a storage container.
+				// Work for any root serves a build site, a crafting station, or a storage container (takesGoods).
 				if (goal != nullptr &&
-					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && takesGoods(*goal)
-						   : goal->type == *resolved.goalType)) {
+					(roots ? !goal->parentGoalId.has_value() && takesGoods(*goal) : goal->type == *resolved.goalType)) {
 					goalOrder.push_back(goalId);
 				}
 			}
@@ -2593,8 +2592,7 @@ namespace ecs {
 		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
-			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !takesGoods(*root) ||
-				root->status == GoalStatus::NowhereToStand) {
+			if (root == nullptr || root->parentGoalId.has_value() || !takesGoods(*root) || root->status == GoalStatus::NowhereToStand) {
 				continue;
 			}
 			if (root->owner != GoalOwner::StorageGoalSystem) {
@@ -3615,6 +3613,9 @@ namespace ecs {
 		const Task& task = decision.currentTask;
 		const bool	goesForItNext =
 			decision.nextBefore.has_value() && decision.nextBefore->rootGoalId == root.id && decision.nextBefore->item == item;
+		if (const std::optional<uint32_t> known = readingOf(item).roomLater; known.has_value() && !goesForItNext) {
+			return *known;
+		}
 		const Inventory& carried = decision.forWork();
 		const bool		 hasPackRoom = carried.freeSlots() > 0 && carriedCargoMassKg(carried, m_registry) < carried.carryCapacityKg;
 		uint32_t		 room = 0;
@@ -3637,6 +3638,9 @@ namespace ecs {
 		readClaims(task.claims);
 		for (const SuspendedWork& record : task.load) {
 			readClaims(record.claims);
+		}
+		if (!goesForItNext) {
+			readingOf(item).roomLater = room;
 		}
 		return room;
 	}
@@ -3919,7 +3923,11 @@ namespace ecs {
 		}
 		offer.goal.cargo = gatheringCargo(offer, decision.currentTask);
 		if (!work.sourceCarried && item != 0) {
-			offer.goal.heldAtOffer = sharedQuantity(*world, decision.inventory, m_registry.getDefName(item));
+			std::optional<uint32_t>& held = readingOf(item).held;
+			if (!held.has_value()) {
+				held = sharedQuantity(*world, decision.inventory, m_registry.getDefName(item));
+			}
+			offer.goal.heldAtOffer = *held;
 		}
 		// A gathering's cut handed nothing claims the goods he holds toward the root, his own food and tools aside, as cargo
 		// beside its yield, so no one is sent for them again.
@@ -4114,6 +4122,7 @@ namespace ecs {
 			noRoom(option, texts.noRoom);
 			fileChainOffer(std::move(offer), option, goal.id);
 			if (roomLater > 0) {
+				chainOffers.back().awaitingRoomAt = awaitingRoom.size();
 				awaitingRoom.push_back({.chainOffer = option.chainOffer, .containerRoom = room, .underWay = underWay});
 			}
 			trace.options.push_back(option);
@@ -4135,21 +4144,10 @@ namespace ecs {
 			return;
 		}
 		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
-		// pile of the item that work may take (a carryable item, something of it remembered as carryable); knowing none, it leaves no row. A
-		// withdraw's sources are few, so it asks them and is sized to no room after (sizeWorkOption).
+		// pile of the item that work may take; knowing none, it leaves no row. A withdraw's sources are few, so it asks them and
+		// is sized to no room after (sizeWorkOption).
 		if (picksUp && !resolved.withdraws && carryRoom == 0) {
-			const auto knowsPile = [&] {
-				if (!m_registry.hasCapability(item, assets::CapabilityType::Carryable)) {
-					return false;
-				}
-				const uint32_t carryable = 1U << static_cast<uint32_t>(assets::CapabilityType::Carryable);
-				return std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
-					const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
-					return known != nullptr && (known->capabilityMask & carryable) != 0 &&
-						   (m_loosePiles == nullptr || m_loosePiles->mayHoldShared(*world, item, known->position));
-				});
-			};
-			if (knowsPile()) {
+			if (knowsPileOf(decision, item)) {
 				offerWithNoRoom();
 			}
 			return;
@@ -4288,8 +4286,8 @@ namespace ecs {
 	}
 
 	AIDecisionSystem::AwaitingRoom* AIDecisionSystem::awaitingRoomOf(const EvaluatedOption& option) {
-		const auto found = std::ranges::lower_bound(awaitingRoom, option.chainOffer, {}, &AwaitingRoom::chainOffer);
-		return found != awaitingRoom.end() && found->chainOffer == option.chainOffer ? &*found : nullptr;
+		const std::optional<std::size_t> place = option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].awaitingRoomAt : std::nullopt;
+		return place.has_value() ? &awaitingRoom[*place] : nullptr;
 	}
 
 	void AIDecisionSystem::findSourceOf(const ChainDecision& decision, AwaitingRoom& awaiting, EvaluatedOption& option) {
@@ -4455,9 +4453,32 @@ namespace ecs {
 		return m_craftStations.back().second;
 	}
 
-	uint32_t AIDecisionSystem::liftForWork(const ChainDecision& decision, uint32_t item) const {
-		const Inventory& carried = decision.forWork();
-		return pickupUnitsThatFit(carried, m_registry, item, carriedCargoMassKg(carried, m_registry));
+	AIDecisionSystem::ItemReading& AIDecisionSystem::readingOf(uint32_t item) {
+		const auto known = std::ranges::find(itemReadings, item, &ItemReading::item);
+		return known != itemReadings.end() ? *known : itemReadings.emplace_back(ItemReading{.item = item});
+	}
+
+	uint32_t AIDecisionSystem::liftForWork(const ChainDecision& decision, uint32_t item) {
+		std::optional<uint32_t>& lift = readingOf(item).lift;
+		if (!lift.has_value()) {
+			const Inventory& carried = decision.forWork();
+			lift = pickupUnitsThatFit(carried, m_registry, item, carriedCargoMassKg(carried, m_registry));
+		}
+		return *lift;
+	}
+
+	bool AIDecisionSystem::knowsPileOf(const ChainDecision& decision, uint32_t item) {
+		std::optional<bool>& knowsPile = readingOf(item).knowsPile;
+		if (!knowsPile.has_value()) {
+			const uint32_t carryable = 1U << static_cast<uint32_t>(assets::CapabilityType::Carryable);
+			knowsPile = m_registry.hasCapability(item, assets::CapabilityType::Carryable) &&
+						std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
+							const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
+							return known != nullptr && (known->capabilityMask & carryable) != 0 &&
+								   (m_loosePiles == nullptr || m_loosePiles->mayHoldShared(*world, item, known->position));
+						});
+		}
+		return *knowsPile;
 	}
 
 	void AIDecisionSystem::sizeWorkOption(
@@ -5333,12 +5354,7 @@ namespace ecs {
 			.priorities = prioritiesOf(entity),
 			.draws = draws,
 		};
-		m_routeEnds.clear();
-		cantCut.clear();
-		cantClear.clear();
-		regrowthAnswers.clear();
-		evaluator->beginDecision();
-		chainOffers.clear();
+		forgetLastDecision();
 		arrivalOptions.clear();
 		addNeedOptions(decision, *creature, arrivalOptions, &task->chain);
 
@@ -5445,7 +5461,9 @@ namespace ecs {
 		// Where a thing of his own lies he knows, whether or not he saw it land.
 		if (const PlaceKey* lies = offer.kind == ChainEntryKind::Change ? offer.target.thing() : nullptr;
 			lies != nullptr && memory.getWorldEntity(*lies) == nullptr && ownerOf(*world, offer.target.uniqueItem) == entity) {
-			memory.rememberWorldEntity(offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId));
+			memory.rememberWorldEntity(
+				offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId), KeptPlaces(*world, entity)
+			);
 		}
 		// Goods left of a pull keep where they came from, unless they go back there, and goods gathered for a minimum that they
 		// are for it, unless they go elsewhere. Brought in to a minimum, they are for that one.

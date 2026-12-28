@@ -1,5 +1,7 @@
 #include "SpatialIndex.h"
 
+#include "assets/AssetRegistry.h"
+
 #include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
@@ -113,7 +115,10 @@ namespace assets {
 
 	void SpatialIndex::insert(const PlacedEntity& entity) {
 		const ChunkOffset offset = entity.offset;
-		m_cells[cellKey(cellAt(offset.xMicrometers(), m_cellMicrometers), cellAt(offset.yMicrometers(), m_cellMicrometers))].push_back(entity);
+		std::vector<PlacedEntity>& cell =
+			m_cells[cellKey(cellAt(offset.xMicrometers(), m_cellMicrometers), cellAt(offset.yMicrometers(), m_cellMicrometers))];
+		cell.push_back(entity);
+		cell.back().defNameId = static_cast<uint16_t>(AssetRegistry::Get().getDefNameId(cell.back().defName)); // the registry reports one too many
 		++m_entityCount;
 		membershipChanged(entity.isTallOccluder);
 	}
@@ -217,14 +222,15 @@ namespace assets {
 	}
 
 	bool SpatialIndex::hasNearby(glm::dvec2 center, float radius, const std::string& defName) const {
+		return hasNearby(center, radius, [&defName](const PlacedEntity& entity) { return entity.defName == defName; });
+	}
+
+	bool SpatialIndex::hasNearby(glm::dvec2 center, float radius, const std::function<bool(const PlacedEntity&)>& isIt) const {
 		const float radiusSq = radius * radius;
 		bool		found = false;
 		eachInBox(center - glm::dvec2(radius), glm::dvec2{2.0 * radius}, [&](const PlacedEntity& entity) {
-			if (entity.defName != defName) {
-				return true;
-			}
 			const glm::vec2 diff = offsetFrom(center, entity);
-			found				 = diff.x * diff.x + diff.y * diff.y <= radiusSq;
+			found = diff.x * diff.x + diff.y * diff.y <= radiusSq && isIt(entity);
 			return !found;
 		});
 		return found;
