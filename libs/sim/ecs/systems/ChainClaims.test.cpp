@@ -12095,13 +12095,15 @@ namespace ecs::test {
 		float		woodEast = 14.0F;
 		float		haulersEast = 1.0F; // 400 m is ground nobody has joined to the chopper's
 		const char* carries = "hauling"; // the one row for carrying the haulers have on, if any
+		bool		chopperKnows = true;
 		bool		cuts = false;
 	};
 	class WoodToFetchTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<WoodToFetch> {};
 
 	// A chopper who may not haul leaves the bench's wood to the pile that is there, but not one its hauler can't get to: he
-	// has found no way in, there is nowhere to stand beside it, or it is on other ground than his. Wood on the hauler's own
-	// ground counts, though the chopper has no way there. With nobody to carry it the chopper answers for himself.
+	// has found no way in, there is nowhere to stand beside it, or it is on ground neither of them is on. Wood on the hauler's
+	// own ground counts, though the chopper has no way there, and so does wood on the chopper's that he knows of, though the
+	// hauler has none. With nobody to carry it the chopper answers for himself.
 	TEST_P(WoodToFetchTest, OnlyWoodSomeoneCanGetToStopsTheCutting) {
 		const WoodToFetch& wood = GetParam();
 		world->registerSystem<StorageGoalSystem>();
@@ -12155,6 +12157,9 @@ namespace ecs::test {
 			makeLoosePile(*world, pile, woodId, kLanding + at, 20);
 		}
 		for (const EntityID colonist : {chopper, hauler}) {
+			if (colonist == chopper && !wood.chopperKnows) {
+				continue;
+			}
 			remember(
 				colonist, at, wood.inStorage ? "StorageContainer" : "Wood",
 				wood.inStorage ? assets::CapabilityType::Storage : assets::CapabilityType::Carryable
@@ -12192,11 +12197,62 @@ namespace ecs::test {
 			WoodToFetch{.name = "WalledInAStorageContainer", .walledIn = true, .inStorage = true, .cuts = true},
 			WoodToFetch{.name = "NowhereToStand", .nowhereToStand = true, .cuts = true},
 			WoodToFetch{.name = "NobodyCarries", .carries = nullptr},
-			WoodToFetch{.name = "TheHaulerOnOtherGround", .haulersEast = 400.0F, .cuts = true},
+			WoodToFetch{.name = "TheHaulerOnOtherGround", .haulersEast = 400.0F},
+			WoodToFetch{.name = "TheHaulerOnOtherGroundAndTheChopperUnaware", .haulersEast = 400.0F, .chopperKnows = false, .cuts = true},
+			WoodToFetch{.name = "OnGroundNobodyIsOn", .woodEast = 200.0F, .haulersEast = 400.0F, .cuts = true},
 			WoodToFetch{.name = "OnTheGroundOfOneWhoSuppliesOnlyWorkbenches", .woodEast = 395.0F, .haulersEast = 400.0F, .carries = "supply_workbench"}
 		),
 		[](const auto& info) { return std::string(info.param.name); }
 	);
+
+	// The only hauler is on ground not joined to hers. She fells one of her trees for the container and leaves the
+	// rest standing, as the wood lies where she can get to it.
+	TEST_F(ClaimsOnRealRoutesTest, ACutterStopsAtWhatIsNeededThoughNoHaulerCanGetToHer) {
+		world->registerSystem<StorageGoalSystem>();
+		world->registerSystem<CraftingGoalSystem>();
+		registerHarvestable("Oak", "Wood", 6, 6, 1.0F);
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const EntityID				chopper = createColonist({0.0F, 0.0F});
+		const EntityID				hauler = createColonist({400.0F, 0.0F});
+		for (const char* row : {"hauling", "crafting"}) {
+			setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow(row), kWorkForbidden);
+		}
+		setWorkPriority(*world, entries.workRows, hauler, entries.findWorkRow("gathering"), kWorkForbidden);
+		for (const float west : {4.0F, 8.0F, 12.0F}) {
+			remember(chopper, {-west, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		}
+		const EntityID container = makeStorageContainer({0.0F, 6.0F}, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(container)->setRule(
+			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 1}
+		);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		struct Fallen {
+			world::WorldPoint at;
+			world::WorldPoint from;
+			uint32_t		  quantity = 0;
+		};
+		std::vector<Fallen> fallen;
+		actions->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint at, uint32_t quantity, world::WorldPoint from) {
+			fallen.push_back({.at = at, .from = from, .quantity = quantity});
+		}));
+		uint32_t lying = 0;
+		for (int tick = 0; tick < 1500; ++tick) {
+			world->update(kTick);
+			for (const Fallen& wood : std::exchange(fallen, {})) {
+				lying += wood.quantity;
+				if (const EntityID there = actions->loosePiles().find(*world, woodId, wood.at); there != kInvalidEntity) {
+					world->getComponent<ResourceStack>(there)->quantity += wood.quantity;
+				} else {
+					const EntityID pile = world->createEntity();
+					ecs::setPosition(*world, pile, wood.at);
+					makeLoosePile(*world, pile, woodId, wood.at, wood.quantity);
+				}
+				rememberLandedPile(*world, woodId, wood.at, wood.from);
+			}
+		}
+		EXPECT_EQ(lying, 6U);
+	}
 
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
 	// beside it, so it is no source, and no route is asked for it decision after decision.
