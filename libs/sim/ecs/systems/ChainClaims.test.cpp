@@ -5932,23 +5932,26 @@ namespace ecs::test {
 		}
 	}
 
-	// What he does with Wood in his arms for a box, by where he stands with it and what he would do next. A lift or a put under
-	// way is let finish by all but its work being switched off. A choice he keeps to is never begun again, and the Wood is in the box in the end, never on the ground.
-	TEST_F(HaulingScoreTest, AnArmfulForStorageIsBroughtInBeforeAllThatDoesNotOutrankIt) {
-		enum class At : uint8_t { WoodWalksIn, WoodGoesIn, WalksToACoat, TakesTheCoat, StoneWalksIn, StoneGoesIn, BetweenPuts };
-		enum class Next : uint8_t { OrdinaryNeed, UrgentNeed, CriticalNeed, Order, Better, Off, OffAndUrgent, OffAndBetter };
-		enum class Then : uint8_t { GoesOn, BringsWoodIn, AddsTheStick, Relieves };
-		constexpr std::array<const char*, 7> kAt{"Wood walks in", "Wood goes in", "walks to a Coat", "takes the Coat", "Stone walks in", "Stone goes in", "between puts"};
-		constexpr std::array<const char*, 8> kNext{"an ordinary need", "an urgent need", "a critical need", "an order", "a better haul", "his work is off", "off, and an urgent need", "off, and a better haul"};
+	// What he does with Wood in his arms for a box, or for a building site, by where he stands with it and what he would do next.
+	// A lift or a put under way is let finish by all but its work being switched off. A choice he keeps to is never begun again,
+	// and the Wood is brought in in the end, never set down but for work on a rung above. A leg bumped off its target is
+	// ArmfulBetweenCutsTest.ABumpedCutCarriesItsArmfulInRatherThanHoldTheLeg.
+	TEST_F(HaulingScoreTest, AnArmfulIsBroughtInBeforeAllThatDoesNotOutrankIt) {
+		enum class At : uint8_t { WoodWalksIn, WoodGoesIn, WalksToACoat, TakesTheCoat, StoneWalksIn, StoneGoesIn, BetweenPuts, LeftForTheSite };
+		enum class Next : uint8_t { OrdinaryNeed, UrgentNeed, CriticalNeed, Order, Better, Off, OffAndUrgent, OffAndBetter, CutOfWood, Building, Nothing };
+		enum class Then : uint8_t { GoesOn, BringsWoodIn, AddsTheStick, Relieves, Builds };
+		constexpr std::array<const char*, 8> kAt{"Wood walks in", "Wood goes in", "walks to a Coat", "takes the Coat", "Stone walks in", "Stone goes in", "between puts", "taken off his way to a site"};
+		constexpr std::array<const char*, 11> kNext{"an ordinary need", "an urgent need", "a critical need", "an order", "a better haul", "his work is off", "off, and an urgent need", "off, and a better haul", "a marked cut of Wood", "a building to work on", "nothing"};
 		using enum Then;
-		constexpr std::array<std::array<Then, 8>, 7> kThen{{
-			{GoesOn, GoesOn, Relieves, Relieves, GoesOn, GoesOn, GoesOn, GoesOn},
-			{GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn},
-			{GoesOn, GoesOn, Relieves, Relieves, AddsTheStick, BringsWoodIn, BringsWoodIn, AddsTheStick},
-			{GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, BringsWoodIn, BringsWoodIn, AddsTheStick},
-			{GoesOn, GoesOn, Relieves, Relieves, GoesOn, GoesOn, GoesOn, GoesOn},
-			{GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn},
-			{BringsWoodIn, BringsWoodIn, Relieves, Relieves, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn},
+		constexpr std::array<std::array<Then, 11>, 8> kThen{{
+			{GoesOn, GoesOn, Relieves, Relieves, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, Builds, GoesOn},
+			{GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn},
+			{GoesOn, GoesOn, Relieves, Relieves, AddsTheStick, BringsWoodIn, BringsWoodIn, AddsTheStick, GoesOn, Builds, GoesOn},
+			{GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, BringsWoodIn, BringsWoodIn, AddsTheStick, GoesOn, GoesOn, GoesOn},
+			{GoesOn, GoesOn, Relieves, Relieves, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, Builds, GoesOn},
+			{GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn, GoesOn},
+			{BringsWoodIn, BringsWoodIn, Relieves, Relieves, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn, Builds, BringsWoodIn},
+			{BringsWoodIn, BringsWoodIn, Relieves, Relieves, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn, BringsWoodIn},
 		}};
 		for (std::size_t row = 0; row < kAt.size(); ++row) {
 			for (std::size_t column = 0; column < kNext.size(); ++column) {
@@ -5968,7 +5971,13 @@ namespace ecs::test {
 				rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical});
 				const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
 				remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
-				Task& task = *getTask(hauler[0]);
+				Task&  task = *getTask(hauler[0]);
+				float& digestion = world->getComponent<NeedsComponent>(hauler[0])->get("digestion").value;
+				const bool		   forSite = at == At::LeftForTheSite;
+				std::optional<Site> site;
+				if (forSite) {
+					site = constructionSite({0.0F, 30.0F}, "Wood", 10);
+				}
 
 				const bool stone = at == At::StoneWalksIn || at == At::StoneGoesIn || at == At::BetweenPuts;
 				const bool coat = at == At::WalksToACoat || at == At::TakesTheCoat;
@@ -5988,6 +5997,13 @@ namespace ecs::test {
 				} else if (at == At::BetweenPuts) {
 					ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") == 2U; }));
 					ASSERT_FALSE(task.chain.active());
+				} else if (forSite) {
+					ASSERT_EQ(task.chain.destination.entity(), site->blueprint);
+					digestion = 5.0F;
+					decide(hauler[0]);
+					ASSERT_EQ(task.load.size(), 1U);
+					digestion = 100.0F;
+					task.clear();
 				}
 
 				if (next == Next::Better || next == Next::OffAndBetter) {
@@ -6002,7 +6018,22 @@ namespace ecs::test {
 						ecs::testing::shippedEntries().findWorkRow(coat ? "stock_clothing" : "stock_materials"), {.forbidden = true}
 					);
 				}
-				float& digestion = world->getComponent<NeedsComponent>(hauler[0])->get("digestion").value;
+				Site building;
+				if (next == Next::Building) {
+					building = buildSite({22.0F, 3.0F}, {{22.0F, 2.0F}});
+				} else if (next == Next::CutOfWood) {
+					registerHarvestable("Oak", "Wood", 2, 2);
+					GoalTask mark;
+					mark.type = GoalType::Marked;
+					mark.owner = GoalOwner::MarkRegistry;
+					mark.destinationPosition = kLanding + glm::vec2{22.0F, 2.0F};
+					mark.destinationDefNameId = assets::AssetRegistry::Get().getDefNameId("Oak");
+					mark.marked = MarkedThing{
+						.key = placeKey(mark.destinationPosition, mark.destinationDefNameId), .kind = ecs::testing::shippedEntries().findMark("harvest")
+					};
+					GoalTaskRegistry::Get().createGoal(std::move(mark));
+					remember(hauler[0], {22.0F, 2.0F}, "Oak", assets::CapabilityType::Harvestable);
+				}
 				if (next == Next::Order) {
 					ChainTarget here;
 					here.identity = PointPlace{};
@@ -6040,6 +6071,14 @@ namespace ecs::test {
 					EXPECT_EQ(selected->tier, next == Next::OrdinaryNeed ? rungs.ordinaryNeed : rungs.urgentNeed) << "he had no need to put off";
 				}
 				EXPECT_EQ(task.chain.entryKind == ChainEntryKind::Work, then != Relieves);
+				if (then == Builds) {
+					EXPECT_EQ(task.chain.destination.entity(), building.blueprint);
+				}
+				if (then == GoesOn && next == Next::CutOfWood) {
+					const EvaluatedOption* selected = world->getComponent<DecisionTrace>(hauler[0])->getSelected();
+					ASSERT_NE(selected, nullptr);
+					EXPECT_EQ(selected->tier, rungs.committedWork) << "the cut was no better pick";
+				}
 				if (then == BringsWoodIn) {
 					EXPECT_TRUE(onWorkDelivery(task));
 					EXPECT_EQ(task.chain.goal.item, woodId);
@@ -6047,9 +6086,14 @@ namespace ecs::test {
 					EXPECT_TRUE(goesForAnother(hauler[0], "Wood"));
 					EXPECT_EQ(task.chain.goal.item, stickId);
 				}
+				if (next == Next::Building && !forSite) {
+					continue; // it outranks the Wood, now or once he has let go of what he is at
+				}
 				EXPECT_EQ(carried(hauler[0], "Wood"), 2U);
 				digestion = 100.0F;
-				EXPECT_TRUE(runUntil([&] { return stored(box, "Wood") == 2U; }));
+				EXPECT_TRUE(runUntil([&] {
+					return forSite ? world->getComponent<StructureBlueprint>(site->blueprint)->remaining("Wood") == 8U : stored(box, "Wood") == 2U;
+				}));
 				EXPECT_EQ(drops, 0);
 			}
 		}

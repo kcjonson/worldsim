@@ -804,10 +804,13 @@ namespace ecs {
 				const bool		  addsToHisLoad = onHisLoad && next != nullptr && next->goal.item != armful &&
 										 loadGoesTo(*next) != kInvalidEntity && goesTo(*task.recordOf(armful), loadGoesTo(*next));
 				const bool keepsArmful = handedCargo || ridesAlong || addsToHisLoad || bringsItIn;
-				const bool outranksArmful = selected != nullptr && selected->tier < task.rankedTier(m_rungs.idle) && selected->tier != m_rungs.urgentNeed &&
+				const auto wanted = std::ranges::find_if(trace->options, stillWantedCarryIn);
+				// With no leg under way the armful ranks as its carry-in does.
+				const uint8_t armfulTier = task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
+				const bool outranksArmful = selected != nullptr && selected->tier < armfulTier && selected->tier != m_rungs.urgentNeed &&
 											selected->tier != m_rungs.ordinaryNeed && !cutsYield(*selected, armful);
 				if (shouldSwitch && !leftColonyWork && !keepsArmful && !outranksArmful && task.navState != NavState::CantFindWayTo && carryingTwoHandLoad && selected != nullptr &&
-					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
+					wanted != trace->options.end()) {
 					const bool legGoesOn = task.chain.active() && !bumped && (!switchedOffNow || onWorkDelivery(task));
 					if (legGoesOn) {
 						shouldSwitch = false;
