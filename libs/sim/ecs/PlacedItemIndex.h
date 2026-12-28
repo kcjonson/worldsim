@@ -127,8 +127,8 @@ namespace ecs {
 		[[nodiscard]] std::size_t	size() const { return entries.size() + heldSpawns.size(); }
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }
 
-		/// The boxes of the entries added, moved, or removed by the last refresh and since the one before it: where an item's standing region may have
-		/// changed because of them.
+		/// The boxes of the entries added, moved, or removed by the last refresh and since the one before it: where an
+		/// item's standing region may have changed because of them.
 		[[nodiscard]] const std::vector<std::pair<world::WorldPoint, world::WorldPoint>>& changedBoxes() const { return changed; }
 
 		/// Sets the use state and standing region of `entity`'s entry, installed or pending, moving revision() when its
