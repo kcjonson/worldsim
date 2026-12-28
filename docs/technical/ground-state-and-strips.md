@@ -116,7 +116,7 @@ A stretch closes its strip to everyone **but its worker**. A colonist at work de
 
 ### Keeping them
 
-`StripSystem` (`libs/sim/ecs/systems/`, priority 56, after `RegionClearing` at 53 and before the decision at 60) keeps each field's open strips. A whole field is cut when its outline or row direction moves. Otherwise it cuts only the strips under what changed: a stretch taken, finished, or left, or a thing arriving or going.
+`StripSystem` (`libs/sim/ecs/systems/`, priority 59, after `ConstructionSystem` at 58, whose poll runs `RegionClearing`, and before the decision at 60) keeps each field's open strips. A whole field is cut when its outline or row direction moves. Otherwise it cuts only the strips under what changed: a stretch taken, finished, or left, or a thing arriving or going.
 
 For the last it needs more from `RegionClearing` than `clearAt`. Asking it of every strip against every tree is a product of two large numbers, so the system reads `candidatesOf` ([Fields, Release by position](./fields-architecture.md#release-by-position-with-no-grid)). `clearAt` stays the test as work goes on.
 
@@ -305,10 +305,10 @@ The renderer, and a dev verb that tills part of a field at once.
 
 ### 4. Strips as something to choose
 
-`StripSystem`, the Till goal, the `strips` source and its rank-first walk, `storage_distance`, and claims on a strip. No work entry ships yet.
+`RegionClearing`'s `clearAt` and `candidatesOf` ([Fields, Release by position](./fields-architecture.md#release-by-position-with-no-grid)), `StripSystem`, the Till goal, the `strips` source and its rank-first walk, `storage_distance`, and claims on a strip. No work entry ships yet.
 
-- **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
-- **Tests:** with entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
+- **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `systems/RegionClearing.h/.cpp`, `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
+- **Tests:** `clearAt` against bodies on, over, and past an edge; `candidatesOf` agreeing with it, and its version moving with every change to either list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
 - **Benchmark:** decisions with ten fields.
 - **Depends on:** 1, and step 1's item 6 (colonists clear fields).
 
