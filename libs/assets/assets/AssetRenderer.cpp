@@ -17,11 +17,10 @@ namespace assets {
 
 	namespace {
 
-		cedar::Rect unionBounds(const std::vector<cedar::TessellatedMesh>& meshes) {
+		cedar::Rect unionOf(const std::vector<cedar::Rect>& rects) {
 			cedar::Rect bounds{0.0F, 0.0F, 0.0F, 0.0F};
 			bool			 first = true;
-			for (const auto& mesh : meshes) {
-				const cedar::Rect b = cedar::computeBounds(mesh);
+			for (const cedar::Rect& b : rects) {
 				if (first) {
 					bounds = b;
 					first = false;
@@ -35,6 +34,15 @@ namespace assets {
 				bounds.height = bottom - bounds.y;
 			}
 			return bounds;
+		}
+
+		cedar::Rect unionBounds(const std::vector<cedar::TessellatedMesh>& meshes) {
+			std::vector<cedar::Rect> each;
+			each.reserve(meshes.size());
+			for (const cedar::TessellatedMesh& mesh : meshes) {
+				each.push_back(cedar::computeBounds(mesh));
+			}
+			return unionOf(each);
 		}
 
 		// Where cedar::fitToRect puts `src` inside `dst`.
@@ -124,6 +132,34 @@ namespace assets {
 		if (ground && bounds.width > 0.0F) {
 			result.clip = fittedRect(bounds, target);
 		}
+		return result;
+	}
+
+	PreparedAsset prepareTemplate(const std::string& defName, TreeTraits traits, const cedar::Rect& target) {
+		PreparedAsset				  result;
+		AssetRegistry&				  registry = AssetRegistry::Get();
+		const AssetDefinition*		  def = registry.getDefinition(defName);
+		const cedar::TessellatedMesh* wanted = def != nullptr ? registry.getTemplate(defName, traits) : nullptr;
+		if (wanted == nullptr) {
+			result.hasOutput = false;
+			return result;
+		}
+		std::vector<cedar::Rect> each;
+		for (std::size_t ageClass = 0; ageClass < def->ageClasses.size(); ++ageClass) {
+			for (std::uint32_t variant = 0; variant < def->ageClasses[ageClass].variants; ++variant) {
+				const cedar::TessellatedMesh* mesh = registry.getTemplate(
+					defName, {.ageClass = static_cast<std::uint8_t>(ageClass), .variant = static_cast<std::uint16_t>(variant)}
+				);
+				if (mesh != nullptr) {
+					each.push_back(cedar::computeBounds(*mesh));
+				}
+			}
+		}
+		const cedar::Rect bounds = unionOf(each);
+		result.meshes.push_back(*wanted);
+		cedar::fitToRect(result.meshes.front(), bounds, target);
+		result.sourceBounds = bounds;
+		result.targetRect = target;
 		return result;
 	}
 

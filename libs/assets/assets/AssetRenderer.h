@@ -4,6 +4,8 @@
 // render pipeline (tessellation + BatchRenderer), with no world or camera inputs.
 // This is the shared render path used by the headless CLI and the GUI previews.
 
+#include "assets/TreeTraits.h"
+
 #include <cedar/graphics/Color.h>
 #include <cedar/graphics/Rect.h>
 #include <cedar/vector/Types.h>
@@ -32,6 +34,10 @@ namespace assets {
 	PreparedAsset prepareAsset(
 		const std::string& defName, const cedar::Rect& target, uint32_t seed, float pixelScale = 1.0F, std::string_view mark = {}
 	);
+
+	// One template of a def with age classes, fitted into `target` by the bounds of all of them together, so every
+	// stage and variant prepared for the same target is drawn at one scale with its foot in one place.
+	PreparedAsset prepareTemplate(const std::string& defName, TreeTraits traits, const cedar::Rect& target);
 
 	// Prepare `count` procedural forms from seeds baseSeed .. baseSeed + count - 1.
 	std::vector<PreparedAsset> prepareSamples(const std::string& defName, const cedar::Rect& target, int count, uint32_t baseSeed);

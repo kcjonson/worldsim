@@ -271,10 +271,40 @@ Age stages of a tree. Replaces variantCount; a def with both drops the block. Ea
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | name | string | - | - | not empty, unique | yes | Name of the stage. |
-| weight | number | - | - | above 0 | yes | Share of the population in this stage. |
+| weight | number | - | - | above 0 | yes, but no in a def with `<cultivation>` | Share of the wild population in this stage. In a def with `<cultivation>` a stage that leaves it out never grows wild. |
 | variants | integer | - | - | 1 to 65535 | yes | Generated variants of the stage. |
 | yieldScale | number | - | 1 | above 0 | no | Scale on the harvest yield of a plant in this stage. |
 | workScale | number | - | 1 | above 0 | no | Scale on the work to harvest it. |
+
+### cultivation
+
+Makes a plant a crop: what it takes to grow it in a field. The asset must be procedural and have `<ageClasses>`, which are the crop's stages, with one named `Ripe` and one named `PastRipe`. The Ripe stage is the one the crop is measured by: a stand takes the width of its widest Ripe variant, to the centimetre. A crop has no collision shape and is under 1 m tall at every stage. Any error drops the whole block. For now the game checks the block and the asset manager shows the stages; nothing grows from it yet.
+
+```xml
+<cultivation>
+  <seed item="CropOneGrain" perM2="0.5"/>
+  <product item="CropOneGrain" perM2="3"/>
+  <growth baseC="0" ceilingC="30" sowAtLeastC="5">
+    <stage name="Growing" degreeDays="800"/>
+    <stage name="Ripe" degreeDays="600"/>
+  </growth>
+  <afterRipe holdsDays="30" lossPerDay="0.03"/>
+</cultivation>
+```
+
+| Element | Attribute | Type | Unit | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| seed | item | string | - | the defName of an asset with an `<item>` | yes | What the field is sown with. |
+| seed | perM2 | number | units per square metre | above 0 | yes | Seed used. |
+| product | item | string | - | the defName of an asset with an `<item>` | yes | What the harvest gives. It may be the seed. |
+| product | perM2 | number | units per square metre | above 0 | yes | Full yield. |
+| growth | baseC | number | degrees Celsius | - | yes | Daily mean temperature at and below which it doesn't grow. |
+| growth | ceilingC | number | degrees Celsius | above baseC | yes | Daily mean above which more warmth adds nothing. |
+| growth | sowAtLeastC | number | degrees Celsius | - | yes | Lowest daily mean it is sown at. |
+| stage | name | string | - | an age class other than `PastRipe` | yes | One `<stage>` for each, in the order they come, `Ripe` last. |
+| stage | degreeDays | number | degree-days | above 0 | yes | Warmth it takes to reach the stage from the one before, or from sowing for the first. |
+| afterRipe | holdsDays | number | days | above 0 | yes | How long a ripe crop stands before it is `PastRipe`. |
+| afterRipe | lossPerDay | number | share of the full yield | above 0 | yes | What it loses each day after that. |
 
 ### detailLevels
 
@@ -543,7 +573,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |
-| `AssetDef '%s' <%s> %s ('%s'); ignoring the block` | A tree element broke its schema. The second `%s` is ageClasses, ageClass, scale, samplePitch, crownSpacing, or detailLevels; the third is one of the tree messages below; the last is the value as written. |
+| `AssetDef '%s' <%s> %s ('%s'); ignoring the block` | A tree element broke its schema. The second `%s` is ageClasses, ageClass, scale, samplePitch, crownSpacing, or detailLevels; the third is one of the tree messages below; the last is the value as written. A `<cultivation>` problem has the same form, naming cultivation, seed, product, growth, stage, or afterRipe. |
 | `Ground AssetDef '%s' has no valid <surface> ('%s')` | A ground def's surface is missing or unknown. |
 | `Ground AssetDef '%s' has unknown <rotate> '%s'; using free` | rotate is not one of the four values. |
 | `Ground AssetDef '%s' <transition>: %s (%s)` | A transition block broke its schema; the message is one of the transition messages below, and the context names the block. |
@@ -558,7 +588,7 @@ Tree messages, the third `%s` of the tree line:
 | `at most 256 age classes` | More than 256 classes. |
 | `name must not be empty` | An age class has no name. |
 | `duplicate age class name` | Two classes share a name. |
-| `weight must be a number above 0 that a float can hold` | A weight is missing, zero, negative, or not a number. |
+| `weight must be a number above 0 that a float can hold` | A weight is zero, negative, or not a number, or is missing in a def without `<cultivation>`. |
 | `variants must be a whole number from 1 to 65535` | variants is missing or out of range. |
 | `yieldScale must be a number above 0 that a float can hold` | yieldScale is not above 0. |
 | `workScale must be a number above 0 that a float can hold` | workScale is not above 0. |
@@ -568,6 +598,32 @@ Tree messages, the third `%s` of the tree line:
 | `<crownSpacing> must be a number above 0 and at most 2` | crownSpacing is out of range. |
 | `must list 1 to 8 pixels-a-meter densities above 0, strictly ascending, comma separated` | detailLevels is empty, longer than 8, not ascending, or not numbers. |
 | `only a procedural def's generator or a parts def's views are cut for a density` | detailLevels on a simple asset. |
+
+Crop messages, in the same place as the tree messages:
+
+| Message | Cause |
+|---|---|
+| `needs <ageClasses>, which are the crop's stages` | The def has no `<ageClasses>`. |
+| `needs a <%s>` | seed, product, growth, or afterRipe is missing. |
+| `needs an age class named PastRipe` | No age class has that name. |
+| `item must name an item` | seed or product has no item. |
+| `%s must be a number` | A temperature is missing or not a number. |
+| `%s must be a number above 0` | perM2, degreeDays, holdsDays, or lossPerDay is missing, not a number, or not above 0. |
+| `ceilingC must be above baseC` | The ceiling is at or under the base. |
+| `name must be one of the plant's age classes` | A stage names no age class. |
+| `PastRipe is no stage of growth: <afterRipe> says when it comes` | A stage is named PastRipe. |
+| `duplicate stage` | Two stages share a name. |
+| `the last <stage> must be Ripe` | Ripe is missing or is not last. |
+| `every age class but PastRipe needs a <stage> with its degree-days` | An age class has no stage. |
+
+Once everything is loaded, a crop is checked against the other assets and its own art. These are errors in the validation report, for the field cultivation:
+
+| Message | Cause |
+|---|---|
+| `its <seed> must name an item`, `its <product> must name an item` | No asset has that defName, or the one that does has no `<item>`. |
+| `a crop may not have a collision shape` | It has a `<collision>`, or its script sets one. |
+| `a crop's stages are drawn by a generator, so it must be procedural` | The assetType is another one. |
+| `a crop must be under 1 m tall at every stage` | A variant of the named stage is 1 m tall or more, before its placement scale. |
 
 Transition messages, the second `%s` of the transition line:
 

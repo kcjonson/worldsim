@@ -361,7 +361,8 @@ So a marked bush's sticks that nothing takes lie beside the bush, and he goes on
 stay with him from mark to mark, since marked work outranks stocking, and go in after the last.
 
 A note keeps where the goods were bound (`GoodsBound`): for storage or not, for goods pulled out of a storage container
-which one that was, and for those and goods gathered for a minimum which one they are for. A carry-in takes that on again.
+which one that was, and for those and goods gathered for a minimum which one they are for (`boundFor`). A carry-in takes that on
+again, and a pile they are set down in keeps the last (`ResourceStack::boundFor`).
 
 Goods no work of his gathered (a dev verb's gift) carry no note and stay with him until a put of the same item.
 
@@ -499,7 +500,7 @@ site, and storage container to storage container (storage-to-storage pull, sourc
 |---|---|
 | Accept | SourceQuantity(source, item, Q), Inbound(destination, item, Q), In-flight(root, item, Q) |
 | Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item as cargo skips the pickup and rewrites the same way, to what is carried; food or a tool of the colonist's own is not cargo ([Provisions and equipment](#provisions-and-equipment)), so the colonist picks up all the same |
-| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task; cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
+| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for a minimum puts in the shortage alone while the rest scores better elsewhere, and that is claimed toward the other only at his next decision. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
 
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile
@@ -594,8 +595,8 @@ rung, a failed route, the site cancelled, or Clear site switched off stops him. 
 does the work (`TakeSource::setsAside`) and stays its owner's, as one hauled to storage does.
 
 Where it goes down is `groundOffSites`: 0.5 m past the nearest edge that leads to ground off every unbuilt site and
-every floor being taken up, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
-the pile, off built floors and with no built wall between where there is such ground. It is found from the outlines and the
+every floor being taken up, and every built door's doorway, a courtyard in one of them counting as part of it, that a mover can stand on and walk to from
+the pile, off built floors and with no built wall between where there is such ground. Out of a doorway, a built floor is as good. It is found from the outlines and the
 nav mesh when a thing is first marked, and again when the structures change or, where there was none, when the mesh does.
 
 A foundation is built on bare ground. As it enters construction (`ConstructionSystem::bareSites`),

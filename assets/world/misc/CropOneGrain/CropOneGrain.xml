@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Crop One Grain - gathered from Crop One, eaten as it is, and what a field of it is sown with (the
+     plant's <seed> says so). One unit is a handful of 0.03 kg.
+-->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>CropOneGrain</defName>
+    <label>Crop One Grain</label>
+    <assetType>simple</assetType>
+    <svgPath>grain.svg</svgPath>
+    <worldHeight>0.08</worldHeight>
+
+    <rendering>
+      <complexity>simple</complexity>
+    </rendering>
+
+    <category>Food</category>
+
+    <item>
+      <stackSize>200</stackSize>
+      <mass>0.03</mass>
+      <edible nutrition="0.1" quality="50" spoilable="false"/>
+    </item>
+
+    <capabilities>
+      <carryable quantity="1"/>
+      <edible nutrition="0.1" quality="50"/>
+    </capabilities>
+  </AssetDef>
+</AssetDefinitions>

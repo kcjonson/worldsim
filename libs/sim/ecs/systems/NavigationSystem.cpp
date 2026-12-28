@@ -1118,8 +1118,10 @@ namespace ecs {
 		if (time != nullptr && time->isPaused()) {
 			return;
 		}
-		if (!closedDoors.isCurrent(constructionWorld)) {
-			const nav::ClosedDoors::Changes changes = closedDoors.takeUp(constructionWorld);
+		const DoorSystem*			   doors = world != nullptr ? world->tryGetSystem<DoorSystem>() : nullptr;
+		const nav::ClosedDoors::Held held = doors != nullptr ? nav::ClosedDoors::Held(doors->heldByThings()) : nav::ClosedDoors::Held{};
+		if (!closedDoors.isCurrent(constructionWorld, held)) {
+			const nav::ClosedDoors::Changes changes = closedDoors.takeUp(constructionWorld, held);
 			bool							isMoved = false;
 			bool							isOpened = false;
 			for (const nav::RouteMover mover : nav::kRouteMovers) {
@@ -1140,7 +1142,6 @@ namespace ecs {
 		}
 		dropLeavers();
 		// Whoever is shoved into a locked doorway while another still holds it open.
-		const DoorSystem*		   doors = world != nullptr ? world->tryGetSystem<DoorSystem>() : nullptr;
 		const nav::ClosedDoorList& locked = closedDoors.closedTo(nav::RouteMover::Person);
 		if (doors == nullptr || locked == nullptr) {
 			return;

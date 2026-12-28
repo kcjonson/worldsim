@@ -11,6 +11,7 @@
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
 #include "../../UniqueItems.h"
+#include "../../WorkServices.h"
 #include "../../WhereItGoes.h"
 #include "../../ChunkHolding.h"
 #include "../../EntityPosition.h"
@@ -340,7 +341,9 @@ namespace ecs {
 			return;
 		}
 		const std::string armful = inventory.leftHand->defName;
-		ecs::storeOrDrop(*world, inventory.putDown(armful), actor.position, m_onDropResource);
+		Goods			  goods = inventory.putDown(armful);
+		goods.boundFor = containerBoundFor(actor.task, registry.getDefNameId(armful));
+		ecs::storeOrDrop(*world, std::move(goods), actor.position, m_onDropResource);
 		if (actor.task.suspended && actor.task.suspended->itemDefNameId == registry.getDefNameId(armful)) {
 			actor.task.discardSuspended();
 		}
@@ -353,7 +356,12 @@ namespace ecs {
 		if (inventory.leftHand.has_value() && inventory.rightHand.has_value()
 			&& inventory.leftHand->defName == inventory.rightHand->defName
 			&& ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory.leftHand->defName)) {
-			ecs::storeOrDrop(*world, inventory.putDown(), dropPosition, m_onDropResource);
+			const uint32_t item = assets::AssetRegistry::Get().getDefNameId(inventory.leftHand->defName);
+			Goods		   armful = inventory.putDown();
+			if (const Task* task = world->getComponent<Task>(colonist)) {
+				armful.boundFor = containerBoundFor(*task, item);
+			}
+			ecs::storeOrDrop(*world, std::move(armful), dropPosition, m_onDropResource);
 			return;
 		}
 		clearHandItem(colonist, inventory.leftHand, inventory, dropPosition, "left");

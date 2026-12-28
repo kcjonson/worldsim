@@ -79,7 +79,7 @@ namespace ecs {
 			.row = task.chain.row,
 			.stocks = ownGoods && task.chain.goal.stocks,
 			.pulledFrom = ownGoods ? task.pulledFrom : kInvalidEntity,
-			.fetchedForMinimum = ownGoods && task.fetchedForMinimum,
+			.boundFor = ownGoods ? task.boundFor : kInvalidEntity,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {

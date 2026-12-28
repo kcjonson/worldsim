@@ -40,6 +40,11 @@ namespace ecs {
 		return noted != task.abandoned.end() && noted->bound.stocks ? std::optional(noted->bound) : std::nullopt;
 	}
 
+	EntityID containerBoundFor(const Task& task, uint32_t item) {
+		const std::optional<GoodsBound> bound = boundForStorage(task, item);
+		return bound.has_value() ? bound->boundFor : kInvalidEntity;
+	}
+
 	bool onWorkDelivery(const Task& task) {
 		return task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
 			   (task.chain.goal.carried || task.chain.goodsTaken);

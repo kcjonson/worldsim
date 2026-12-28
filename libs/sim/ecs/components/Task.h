@@ -178,10 +178,10 @@ struct SuspendedWork {
 	/// He is out searching for a need's source, which may take hours, so the record holds its goods for no one until another
 	/// chain starts. On the record, not read off the running chain, so it lasts from one leg of a search to the next.
 	bool letGo = false;
-	/// ChainGoal::stocks, Task::pulledFrom, and Task::fetchedForMinimum of the task it was.
+	/// ChainGoal::stocks, Task::pulledFrom, and Task::boundFor of the task it was.
 	bool	 stocks = false;
 	EntityID pulledFrom = kInvalidEntity;
-	bool	 fetchedForMinimum = false;
+	EntityID boundFor = kInvalidEntity;
 };
 
 /// Where goods on a colonist were bound.
@@ -201,17 +201,6 @@ struct AbandonedCargo {
 	uint32_t   quantity = 0;
 	GoodsBound bound;
 };
-
-/// The storage container, site, or station the Inbound of `item` names; none with no such claim.
-template <uint8_t Capacity>
-[[nodiscard]] EntityID inboundOf(const BasicClaimList<Capacity>& claims, uint32_t itemDefNameId) {
-	for (const Claim& claim : claims) {
-		if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
-			return static_cast<EntityID>(claim.target().entityId());
-		}
-	}
-	return kInvalidEntity;
-}
 
 /// One source a need's route request names: where the source is, where a route to it ends (beside the
 /// placed obstacle it lies in, or the source itself), and what the task takes from it (the Task fields
@@ -344,9 +333,9 @@ struct Task {
 	/// chosen at the take. Any other storage container, this one too, would only have them pulled again. None for other goods.
 	EntityID pulledFrom = kInvalidEntity;
 
-	/// The goods it carries for its root were cut or picked up to fill the minimum of the storage container they go to. Put into
-	/// another while that one is short, they would have him cut for it again and again.
-	bool fetchedForMinimum = false;
+	/// The storage container the goods it carries for its root were pulled for, or cut or picked up to fill the minimum of
+	/// (GoodsBound::boundFor). Put into another while that one is short, they would have him cut for it again and again.
+	EntityID boundFor = kInvalidEntity;
 
 	/// The chain's progress: its chain and step, its targets, and what its takes lifted; the task is active while its chain
 	/// is. Reset by clear().
@@ -454,20 +443,10 @@ struct Task {
 		if (chain.goal.item != itemDefNameId) {
 			return {};
 		}
-		return {
-			.stocks = chain.goal.stocks,
-			.pulledFrom = pulledFrom,
-			.boundFor = pulledFrom != kInvalidEntity || fetchedForMinimum ? chain.destination.entity() : kInvalidEntity
-		};
+		return {.stocks = chain.goal.stocks, .pulledFrom = pulledFrom, .boundFor = boundFor};
 	}
 	[[nodiscard]] GoodsBound suspendedBound() const {
-		return {
-			.stocks = suspended->stocks,
-			.pulledFrom = suspended->pulledFrom,
-			.boundFor = suspended->pulledFrom != kInvalidEntity || suspended->fetchedForMinimum
-							? inboundOf(suspended->claims, suspended->itemDefNameId)
-							: kInvalidEntity
-		};
+		return {.stocks = suspended->stocks, .pulledFrom = suspended->pulledFrom, .boundFor = suspended->boundFor};
 	}
 
 	/// Note `quantity` of the item as abandoned, beside what is already noted.
@@ -537,7 +516,7 @@ struct Task {
 		targetPosition = {};
 		deliveryChosen = false;
 		pulledFrom = kInvalidEntity;
-		fetchedForMinimum = false;
+		boundFor = kInvalidEntity;
 		chain = ChainProgress{};
 		boundForSleep = false;
 		bumpedBy = kInvalidEntity;

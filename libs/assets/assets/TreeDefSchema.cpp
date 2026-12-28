@@ -73,6 +73,7 @@ namespace assets {
 		std::vector<AgeClass>  classes;
 		std::set<std::string>  names;
 		double				   weightSum = 0.0;
+		const bool			   isCrop = !defNode.child("cultivation").empty();
 		for (const pugi::xml_node node : block.children("ageClass")) {
 			AgeClass ageClass;
 			ageClass.name = node.attribute("name").as_string();
@@ -83,7 +84,9 @@ namespace assets {
 			}
 
 			const std::optional<double> weight = parseFloatNumber(node.attribute("weight"));
-			if (!weight.has_value() || *weight <= 0.0) {
+			if (isCrop && !node.attribute("weight")) {
+				ageClass.weight = 0.0F;
+			} else if (!weight.has_value() || *weight <= 0.0) {
 				issues.push_back({"ageClass", "weight must be a number above 0 that a float can hold", node.attribute("weight").value()});
 			} else {
 				ageClass.weight = static_cast<float>(*weight);
