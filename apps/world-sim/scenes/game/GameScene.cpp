@@ -430,6 +430,7 @@ namespace {
 					.world = *ecsWorld,
 					.construction = m_drawingSystem->world(),
 					.fields = simulation->fields(),
+					.worked = simulation->workedGround(),
 					.entries = entries,
 				});
 			}

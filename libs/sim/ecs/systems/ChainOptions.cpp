@@ -2243,12 +2243,12 @@ namespace ecs {
 		// id order: an available goal, and a root waiting on its materials for work that brings goods to it or crafts (the
 		// craft's row reads its station). A child goal waiting is not worked for, and nothing is worked for a goal whose
 		// root has nowhere to stand. Only goals within kWorkDistanceLimitMeters of him are read, and the goal of the work
-		// chain he runs and its root wherever they are, so a chain whose source is far from its site keeps its row. Work on
-		// marks reads the marks nearest him first (offerMarkedWork).
+		// chain he runs and its root wherever they are, so a chain whose source is far from its site keeps its row. The marks
+		// are left out of these: work on them reads the ones nearest him first (offerMarkedWork).
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
 		nearGoals.clear();
-		goals.goalsWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
+		goals.goalsBesidesMarksWithin(decision.position, kWorkDistanceLimitMeters, nearGoals);
 		if (const ChainProgress& running = decision.currentTask.chain; running.active() && running.entryKind == ChainEntryKind::Work) {
 			for (const uint64_t goalId : {running.goal.goalId, running.goal.rootGoalId}) {
 				if (goalId != 0) {
@@ -2292,11 +2292,9 @@ namespace ecs {
 			goalOrder.clear();
 			for (const uint64_t goalId : nearGoals) {
 				const GoalTask* goal = goals.getGoal(goalId);
-				// A mark's goal is no root that work for any root serves (takesGoods), and work for any root serves a
-				// build site, a crafting station, or a storage container.
+				// Work for any root serves a build site, a crafting station, or a storage container (takesGoods).
 				if (goal != nullptr &&
-					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && takesGoods(*goal)
-						   : goal->type == *resolved.goalType)) {
+					(roots ? !goal->parentGoalId.has_value() && takesGoods(*goal) : goal->type == *resolved.goalType)) {
 					goalOrder.push_back(goalId);
 				}
 			}
@@ -2593,8 +2591,7 @@ namespace ecs {
 		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
-			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !takesGoods(*root) ||
-				root->status == GoalStatus::NowhereToStand) {
+			if (root == nullptr || root->parentGoalId.has_value() || !takesGoods(*root) || root->status == GoalStatus::NowhereToStand) {
 				continue;
 			}
 			if (root->owner != GoalOwner::StorageGoalSystem) {

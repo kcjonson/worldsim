@@ -7,6 +7,9 @@
 #include <pugixml.hpp>
 
 #include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <string_view>
 #include <utility>
 
 namespace fields {
@@ -18,6 +21,18 @@ namespace fields {
 		constexpr const char* kLeastPointDistance = "leastPointDistanceMeters";
 		constexpr const char* kLeastArea = "leastAreaSquareMeters";
 		constexpr const char* kRowLineSpacing = "rowLineSpacingMeters";
+		constexpr const char* kStripWidth = "stripWidthMeters";
+		constexpr const char* kStripLength = "stripLengthMeters";
+		constexpr std::initializer_list<std::string_view> kNumbers{
+			kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing, kStripWidth, kStripLength
+		};
+
+		// A smaller strip is no more than a few of the crumbs that count as done.
+		constexpr float kLeastStripMeters = 0.1F;
+
+		std::int64_t millimeters(double meters) {
+			return std::llround(meters * static_cast<double>(geometry::kMillimetersPerMeter));
+		}
 
 	} // namespace
 
@@ -37,24 +52,32 @@ namespace fields {
 			  }
 			  return static_cast<double>(number);
 		};
+		const auto stripSide = [&](const char* name) {
+			const float number = reader.childNumber(root, kRoot, name);
+			if (number < kLeastStripMeters) {
+				reader.refuseChild(root, kRoot, name, "at least 0.1");
+			}
+			return static_cast<double>(number);
+		};
 		construction::OutlineLimits& outline = load.config.outline;
 		outline.maxPoints = reader.childInteger(root, kRoot, kMostPoints, 3);
 		const double leastPointDistanceMeters = moreThanNone(kLeastPointDistance);
 		outline.leastAreaSquareMeters = moreThanNone(kLeastArea);
 		load.config.rowLineSpacingMeters = moreThanNone(kRowLineSpacing);
-		assets::onlyChildren(
-			root, {kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing}, std::string("<") + kRoot + ">", source, load.errors
-		);
-		for (const char* name : {kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing}) {
-			if (root.child(name).next_sibling(name)) {
-				load.errors.push_back(source + ": <" + name + "> is there twice");
+		const double stripWidthMeters = stripSide(kStripWidth);
+		const double stripLengthMeters = stripSide(kStripLength);
+		assets::onlyChildren(root, kNumbers, std::string("<") + kRoot + ">", source, load.errors);
+		for (const std::string_view name : kNumbers) {
+			if (root.child(name.data()).next_sibling(name.data())) {
+				load.errors.push_back(source + ": <" + std::string(name) + "> is there twice");
 			}
 		}
 		for (std::string& problem : reader.takeProblems()) {
 			load.errors.push_back(std::move(problem));
 		}
 		if (load.errors.empty()) {
-			outline.leastPointDistanceMm = std::llround(leastPointDistanceMeters * static_cast<double>(geometry::kMillimetersPerMeter));
+			outline.leastPointDistanceMm = millimeters(leastPointDistanceMeters);
+			load.config.strips = {.widthMm = millimeters(stripWidthMeters), .lengthMm = millimeters(stripLengthMeters)};
 		}
 		return load;
 	}

@@ -29,6 +29,8 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <fields/FieldEntity.h>
+#include <fields/RowAxes.h>
+#include <fields/WorkedGround.h>
 #include <polygon/Polygon.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
@@ -263,6 +265,7 @@ namespace {
 				.world = game.entities(),
 				.construction = game.plans().world(),
 				.fields = game.running().fields(),
+				.worked = game.running().workedGround(),
 				.entries = data.rules().entries
 			};
 			const std::unique_ptr<OrderRecorder> recorder = recordings.next(recorded);
@@ -432,6 +435,8 @@ namespace {
 			}
 
 			entities.getComponent<ecs::Attributes>(first)->strength += 1.0F; // as the dev tools do
+			ASSERT_NE(drawnFields.get(1), nullptr);
+			game.running().workedGround().join(fields::axesOf(*drawnFields.get(1)), {{{{0, 0}, {2000, 0}, {2000, 1000}, {0, 1000}}, {}}});
 			recorder->beforeUpdate();
 			const auto left = folder.path() / "orders-2.txt";
 			std::ofstream(left) << "from another run";
@@ -444,10 +449,12 @@ namespace {
 		std::ifstream		written(file);
 		RecordingRead		recording = readRecording(written);
 		ASSERT_TRUE(recording.game.has_value()) << recording.problem;
-		ASSERT_FALSE(recording.game->orders.empty());
-		EXPECT_EQ(recording.game->orders.back().line.verb, kUnrecordedVerb);
-		EXPECT_EQ(recording.game->orders.back().line.value("what"), "people");
-		recording.game->orders.pop_back();
+		for (const ecs::ChecksumPart part : {ecs::ChecksumPart::Fields, ecs::ChecksumPart::People}) {
+			ASSERT_FALSE(recording.game->orders.empty());
+			EXPECT_EQ(recording.game->orders.back().line.verb, kUnrecordedVerb);
+			EXPECT_EQ(recording.game->orders.back().line.value("what"), ecs::checksumPartName(part));
+			recording.game->orders.pop_back();
+		}
 		std::map<std::string, int> given;
 		for (const RecordedOrder& order : recording.game->orders) {
 			++given[order.line.verb];
