@@ -10,8 +10,9 @@
 // The run fails if a site holds no mark, or with the doorway if its pile has none.
 //
 // BM_FieldClearing: one field in thick growth, driven alone, its poll in parts. range(0) its square metres, range(1) the
-// loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, small stones 4 m, with a nav mesh over it, and 20
-// storage containers that take none of it. Each part's best and middle round, in microseconds:
+// loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
+// it, and 20 storage containers that take none of it. It tells how many of each stand or lie on the field, and fails
+// unless every one but the grass holds a mark. Each part's best and middle round, in microseconds:
 // - read: its ground looked over, the walk over every pile included.
 // - match: its marks matched to what that found, with nothing changed.
 // - spots: ground to set each loose thing down on found again, over what match costs.
@@ -55,6 +56,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string>
 #include <utility>
@@ -66,6 +68,7 @@ namespace {
 	using ecs::test::kLanding;
 
 	constexpr const char* kTree = "BenchClearing_Tree";
+	constexpr const char* kBush = "BenchClearing_Bush";
 	constexpr const char* kGrass = "BenchClearing_Grass";
 	constexpr const char* kStone = "BenchClearing_Stone";
 	constexpr const char* kShelf = "BenchClearing_Shelf";
@@ -93,7 +96,11 @@ namespace {
 		tree.capabilities.harvestable->destructive = true;
 		tree.capabilities.harvestable->orderKind = "chop";
 		tree.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+		assets::AssetDefinition bush = tree;
+		bush.defName = kBush;
+		bush.capabilities.harvestable->orderKind = "harvest";
 		registry.registerTestDefinition(std::move(tree));
+		registry.registerTestDefinition(std::move(bush));
 		assets::AssetDefinition grass;
 		grass.defName = kGrass;
 		grass.role = assets::AssetRole::Groundcover;
@@ -334,7 +341,13 @@ namespace {
 			constexpr glm::vec2	  kRound{4.0F, 4.0F};
 			standInRows(things, kGrass, -kRound, size + kRound, 0.7F, 0.3F);
 			standInRows(things, kTree, -kRound, size + kRound, kTreesApartMeters, 1.0F);
+			standInRows(things, kBush, -kRound, size + kRound, 3.0F, 1.6F);
 			standInRows(things, kStone, -kRound, size + kRound, 4.0F, 2.0F);
+			for (const Standing& each : things) {
+				const bool isOn = each.position.x >= 0.0F && each.position.x <= size.x && each.position.y >= 0.0F && each.position.y <= size.y;
+				onField[each.defName] += isOn ? 1U : 0U;
+			}
+			onField["piles"] = static_cast<std::size_t>((piles + 9) / 10);
 			const float reach = glm::length(size) + 20.0F;
 			placeGround(land, executor, size / 2.0F, reach, things);
 
@@ -350,12 +363,12 @@ namespace {
 			world.addComponent<Memory>(mover, std::move(memory));
 			navigation.finishPendingBuilds();
 
-			// Somewhere between the trees.
 			for (int index = 0; index < piles; ++index) {
-				const auto spread = [index](int step, float within) { return std::fmod(static_cast<float>(index * step), within); };
+				// Those on the field spread evenly over it, no two at one place.
+				const auto part = [index](float step) { return std::fmod(static_cast<float>(index / 10) * step + 0.5F, 1.0F); };
 				addPile(
-					world, index % 10 == 0 ? glm::vec2(spread(7, size.x), spread(3, size.y))
-										   : glm::vec2(spread(1, 100.0F), -30.0F - static_cast<float>(index / 100))
+					world, index % 10 == 0 ? glm::vec2(part(0.7548777F), part(0.5698403F)) * size
+										   : glm::vec2(static_cast<float>(index % 100), -30.0F - static_cast<float>(index / 100))
 				);
 			}
 			const auto far = topology.commitFoundation(
@@ -414,6 +427,8 @@ namespace {
 		}
 
 		[[nodiscard]] std::size_t	marked() const { return marks->registry().regionMarkCount(owner); }
+		/// How many of each kind stand or lie on the field, its loose piles as "piles".
+		[[nodiscard]] const std::map<std::string, std::size_t>& things() const { return onField; }
 		[[nodiscard]] std::uint64_t searches() const { return clearing.setDownSearches(); }
 
 	  private:
@@ -425,6 +440,7 @@ namespace {
 		MarkSystem*								 marks = nullptr;
 		glm::vec2								 size;
 		world::PointRing						 outline;
+		std::map<std::string, std::size_t>		 onField;
 		EntityID								 owner = kInvalidEntity;
 		uint64_t								 root = 0;
 		construction::FoundationId				 elsewhere = construction::kInvalidFoundation;
@@ -451,8 +467,13 @@ namespace {
 				spots.push_back(field.poll().markUs);
 				searches = field.searches() - searches;
 			}
-			if (field.marked() == 0 || searches == 0) {
-				state.SkipWithError("nothing was marked, or no spot looked for");
+			std::size_t cleared = 0;
+			for (const auto& [name, count] : field.things()) {
+				state.counters[name] = static_cast<double>(count);
+				cleared += name != kGrass ? count : 0;
+			}
+			if (field.marked() != cleared || searches == 0) {
+				state.SkipWithError("not all that is on the field was marked, or no spot looked for");
 				break;
 			}
 			const auto told = [&state](const std::string& part, std::vector<double>& rounds, double less = 0.0) {
