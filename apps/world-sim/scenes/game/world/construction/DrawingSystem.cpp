@@ -945,27 +945,31 @@ namespace world_sim {
 		if (!stroke_) {
 			return;
 		}
-		Stroke& stroke = *stroke_;
-		if (!stroke.hasMoved && stroke.areaVersion == area_->version()) {
+		if (!stroke_->hasMoved && stroke_->areaVersion == area_->version()) {
 			return;
 		}
-		if (stroke.hasMoved) {
-			stroke.outline = stroke.painted.outline();
-			stroke.places = frame_.ring(stroke.outline.ring);
-			std::vector<cedar::VectorPath> loops{closedPath(stroke.outline.ring)};
-			for (const geometry::Ring& hole : stroke.outline.holes) {
-				loops.push_back(closedPath(hole));
-			}
-			cedar::Tessellator tessellator;
-			const bool		   isFilled = loops.size() == 1 ? tessellator.Tessellate(loops.front(), stroke.fill)
-															: tessellator.Tessellate(std::span<const cedar::VectorPath>(loops), stroke.fill);
-			if (!isFilled) {
-				stroke.fill = {};
-			}
-			stroke.hasMoved = false;
+		if (stroke_->hasMoved) {
+			outlineStroke();
 		}
-		stroke.areaVersion = area_->version();
-		stroke.verdict = strokeVerdict();
+		stroke_->areaVersion = area_->version();
+		stroke_->verdict = strokeVerdict();
+	}
+
+	void DrawingSystem::outlineStroke() {
+		Stroke& stroke = *stroke_;
+		stroke.outline = stroke.painted.outline();
+		stroke.places = frame_.ring(stroke.outline.ring);
+		std::vector<cedar::VectorPath> loops{closedPath(stroke.outline.ring)};
+		for (const geometry::Ring& hole : stroke.outline.holes) {
+			loops.push_back(closedPath(hole));
+		}
+		cedar::Tessellator tessellator;
+		const bool		   isFilled = loops.size() == 1 ? tessellator.Tessellate(loops.front(), stroke.fill)
+														: tessellator.Tessellate(std::span<const cedar::VectorPath>(loops), stroke.fill);
+		if (!isFilled) {
+			stroke.fill = {};
+		}
+		stroke.hasMoved = false;
 	}
 
 	DrawingSystem::CloseVerdict DrawingSystem::strokeVerdict() const {
@@ -996,13 +1000,17 @@ namespace world_sim {
 		if (!stroke_) {
 			return;
 		}
-		refreshStroke();
+		if (stroke_->hasMoved) {
+			outlineStroke();
+		}
+		// Asked again now: no version moves with what has been seen and where a colonist can walk.
+		const CloseVerdict verdict = strokeVerdict();
 		if (stroke_->outline.tooManyPoints) {
 			const std::size_t limit = area_->paintPointLimit().value_or(0);
 			const std::string most = limit < 1000 ? std::to_string(limit) : std::format("{},{:03}", limit / 1000, limit % 1000);
 			toast({.title = "Cannot place", .message = "Shape too complex: " + most + " points at most"});
-		} else if (!stroke_->verdict.accepted) {
-			toast(stroke_->verdict.notice);
+		} else if (!verdict.accepted) {
+			toast(verdict.notice);
 		} else {
 			toast(area_->commit(frame_, stroke_->outline.ring).notice);
 		}

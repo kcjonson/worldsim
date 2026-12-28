@@ -261,6 +261,16 @@ TEST_F(FieldTargetTest, AStrokeLetGoOffTheWorldIsPlacedAsShown) {
 	EXPECT_EQ(store.all().size(), 1U) << "with nothing held";
 }
 
+// What a colonist has seen since the last move counts, though nothing drawn on the ground has changed.
+TEST_F(FieldTargetTest, AStrokeIsJudgedAgainWhenItIsLetGo) {
+	pickPaint(geometry::BrushShape::Circle, 4.0F);
+	hold({{35.0F, 0.0F}, {42.0F, 0.0F}});
+	ASSERT_EQ(drawing->status().message, "the area is unexplored");
+	seen.visibility.revealLanding(ecs::test::fromLanding(0.0, 0.0), 60.0F);
+	drawing->releaseStroke();
+	EXPECT_EQ(store.all().size(), 1U) << lastToast().second;
+}
+
 TEST_F(FieldTargetTest, APaintedRingIsRefusedUntilItsMiddleIsPainted) {
 	const std::vector<glm::vec2> ring{{-3.0F, -3.0F}, {3.0F, -3.0F}, {3.0F, 3.0F}, {-3.0F, 3.0F}, {-3.0F, -3.0F}};
 	pickPaint(geometry::BrushShape::Square, 2.0F);

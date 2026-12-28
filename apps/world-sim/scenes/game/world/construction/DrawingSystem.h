@@ -1006,6 +1006,7 @@ namespace world_sim {
 
 		void handlePaintMove(cedar::Vec2 world);
 		void sweepTo(cedar::Vec2 world);
+		void outlineStroke();
 		/// Whether releasing would place what is painted.
 		[[nodiscard]] CloseVerdict strokeVerdict() const;
 
