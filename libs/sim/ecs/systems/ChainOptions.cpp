@@ -4064,9 +4064,9 @@ namespace ecs {
 		option.reservedBy = kInvalidEntity;
 	}
 
-	bool AIDecisionSystem::fillsShortage(const ChainOffer& offer, uint32_t underWay) {
+	bool AIDecisionSystem::fillsShortage(const ChainOffer& offer) {
 		const bool carriesSome = offer.supply.has_value() && offer.supply->carriesSome;
-		return offer.goal.refills && (offer.shortage > 0 || (underWay > 0 && !carriesSome));
+		return offer.goal.refills && (offer.shortage > 0 || !carriesSome);
 	}
 
 	bool AIDecisionSystem::settleStocking(
@@ -4089,7 +4089,7 @@ namespace ecs {
 		const bool pile = offer.source.kind() == ChainTarget::Kind::Thing && offer.source.defNameId == offer.goal.item;
 		const ResourceStack* lying = pile ? pileAt(offer.goal.item, offer.source.position) : nullptr;
 		offer.waitedHours = hoursWaited(lying, decision.now);
-		offer.liftsBoundGoods = fillsShortage(offer, underWay) && lying != nullptr && lying->boundFor == offer.destination.entity();
+		offer.liftsBoundGoods = fillsShortage(offer) && lying != nullptr && lying->boundFor == offer.destination.entity();
 		return true;
 	}
 
@@ -4181,7 +4181,7 @@ namespace ecs {
 		if (!resolved.cutsSource) {
 			const PilesKnown& piles = pilesKnown(decision, offer.goal.item);
 			offer.waitedHours = piles.longestWait;
-			offer.liftsBoundGoods = fillsShortage(offer, awaiting.underWay) && piles.nearestFor(offer.destination.entity()).has_value();
+			offer.liftsBoundGoods = fillsShortage(offer) && piles.nearestFor(offer.destination.entity()).has_value();
 		}
 		offer.wholeTrip = resolved.ranksByTrip;
 		EvaluatedOption most = option;
@@ -4374,7 +4374,7 @@ namespace ecs {
 	}
 
 	float AIDecisionSystem::boundPileSeconds(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) const {
-		if (!offer.goal.refills || source.kind() != queries::CandidateKind::Thing || source.defNameId != offer.goal.item) {
+		if (!fillsShortage(offer) || source.kind() != queries::CandidateKind::Thing || source.defNameId != offer.goal.item) {
 			return 0.0F;
 		}
 		const ResourceStack* pile = pileAt(offer.goal.item, source.position);

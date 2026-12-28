@@ -23,7 +23,7 @@ Three things kept the score from deciding:
 |---|---|---|
 | Container level | 0, 300, 600, or 900, for Low to Critical | A level says where the rest goes |
 | Below its minimum | 900, plus up to 150 by the share that is missing | Being short matters most, more than any level; how short matters a little |
-| Cut for it | 1500 | Goods cut for a container's minimum go there while it is short of more than the hauler has on him, whoever hauls them |
+| Cut for it | 1500 | Goods cut for a container's minimum go there while it is short of more than the load the hauler already has for it, whoever hauls them. If he set out with no such load, this holds though others fill it on his way |
 | Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
 | Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
 | More of the same | 150 | A load of stones looks more natural than a mix |

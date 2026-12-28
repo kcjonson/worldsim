@@ -5730,6 +5730,43 @@ namespace ecs::test {
 		}
 	}
 
+	// The ten he carries are the Critical box's, so the pile beside him cut for the Low one is worth as much as ever: he brings
+	// his in and goes back for it, and doesn't add it to the Critical box's load.
+	TEST_F(HaulingScoreTest, ALoadForAnotherContainerLeavesAPileCutForTheMinimumItsWorth) {
+		const EntityID critical = boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+		world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
+		const EntityID low = boxFor({60.0F, 0.0F}, "Stick", 0, 10);
+		world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
+		const std::array<EntityID, 1> hauler{createColonist({30.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(hauler[0], {60.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {30.0F, 0.0F}, stickId, 10);
+		ASSERT_TRUE(lift(hauler, "Stick", 10));
+		ASSERT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(critical));
+		world->getComponent<ResourceStack>(lay(hauler, {31.0F, 0.0F}, stickId, 10))->boundFor = low;
+		letEverybodyDecide();
+		EXPECT_TRUE(bringsIn(hauler[0]));
+		EXPECT_EQ(deliveryDestination(*getTask(hauler[0])), static_cast<uint64_t>(critical));
+		ASSERT_TRUE(runUntil([&] { return stored(critical, "Stick") + stored(low, "Stick") == 20U; }));
+		EXPECT_EQ(stored(low, "Stick"), 10U);
+	}
+
+	// He set out with empty hands for a pile cut for the box. Another fills the box on his way, and he goes on, past the
+	// Stones for an empty one.
+	TEST_F(HaulingScoreTest, HeGoesOnForAPileCutForAMinimumOthersMeetOnHisWay) {
+		makeTwoBoxes(0.0F, 0, 5, 5);
+		const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 0.0F)};
+		world->getComponent<ResourceStack>(lay(hauler, {-60.0F, 0.0F}, stickId, 5))->boundFor = stickBox;
+		ASSERT_EQ(setsOutOn(hauler[0]), "haul_from_pile");
+		addItem(*world->getComponent<Inventory>(stickBox), "Stick", 5);
+		ecs::storageChanged(*world);
+		lay(hauler, {-6.0F, 0.0F}, stoneId, 5);
+		letEverybodyDecide();
+		ASSERT_TRUE(scoreOf(hauler[0], stoneId).has_value());
+		EXPECT_TRUE(running(hauler[0], "haul_from_pile"));
+		EXPECT_EQ(getTask(hauler[0])->chain.goal.item, stickId);
+	}
+
 	// Another has the nearest pile cut for the box, so he goes for the next one cut for it, not for the one beside him.
 	TEST_F(HaulingScoreTest, TheNextPileCutForTheMinimumIsTakenOnceTheNearestIsSpokenFor) {
 		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stick", 0, 10);
