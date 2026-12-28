@@ -1258,8 +1258,9 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    could still win from. A query that weighs `trip_seconds` is bounded the same way: the definition's yield, pool,
    and cut time give the least a trip to one of its items could cost with no walk, and the least a metre adds. What a
    part-cut thing costs less than that bound allows, so the few there are are asked before the walk. What a
-   pile holds is known only once it is read, so the bound takes every pile for a full load, and many tiny piles widen
-   the search. The walk passes over an item beyond its definition's horizon and ends when the next
+   pile holds is known only once it is read, so the bound takes every pile for a full load; the walk reads what lies in
+   each pile it comes to, once a decision, and passes by one whose own trip, with all that lies there his, can't beat
+   the best found, before it asks about claims or reach. The walk passes over an item beyond its definition's horizon and ends when the next
    candidate is beyond every horizon. A definition with few occupied cells has them all opened at once; one
    with more is walked outward from the creature in rings of cells, until looking costs more than opening
    every occupied cell left. A prefer row's lower class is walked only until the upper class has a
@@ -1348,7 +1349,8 @@ Gathering food serves no need. Anything that is not food (a bed, a latrine, a tu
 holder takes, as the first paragraph says.
 
 A candidate passed over this way is not lost from the decision trace: the first one in score order that
-ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder
+ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder. A pile or a storage
+container's goods taken whole rank there by what they would give him were nobody else to take from them
 ([Task claims](./task-claims.md#reserved-rows-and-option-dedup)).
 
 ---
@@ -1697,7 +1699,8 @@ The loader refuses, besides the rules above:
   chain whose steps are already met is not started every frame. A chain that does not start, an order's
   excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
   target for 300 AI updates, which only chain options read: meanwhile that option
-  is not offered on that target. A query's refused pick gives way to the next candidate the query already
+  is not offered on that target. Work's source query is told what is refused, and passes it over for the next source that is not,
+  in the same search. Any other query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
   (`place="around"`) is another point at every decision. The decision after the failure waits for the

@@ -1176,6 +1176,201 @@ namespace queries::test {
 		EXPECT_LT(visited * 4, known * 3) << "the walk hardly ended early";
 	}
 
+	// What a pile holds ends the search for one early, and never changes what it finds: over random ground, the queries of one
+	// decision (their goals, the units wanted, the claims read, the limits, and the refusals all their own) give the pick, the
+	// alternates, and what is held or refused ahead of them that a search of every pile gives.
+	TEST_F(QueriesTest, PilesPassedByForWhatTheyHoldChangeNoAnswer) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="Berry"/><weigh fact="trip_seconds" by="-1"/></query>
+			<query id="any_source"><from yields="Berry"/><from pile="Berry"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		constexpr float	   kSecondsPerMeter = 30.0F;
+		constexpr uint32_t kHuge = 60;
+		std::mt19937	   generator(1866);
+		const auto		   below = [&generator](uint32_t end) { return static_cast<uint32_t>(generator() % end); };
+		const auto		   point = [&](uint32_t extent) {
+			return glm::vec2{static_cast<float>(below(20 * extent)) / 10.0F, static_cast<float>(below(20 * extent)) / 10.0F} -
+				   static_cast<float>(extent);
+		};
+		// With no huge pile, with one, and with a tenth of them huge: the plain queries for a full load alone.
+		std::array<uint64_t, 3> visited{};
+		std::array<uint64_t, 3> visitedByAll{};
+		uint32_t				held = 0;
+		uint32_t				refusedAhead = 0;
+		uint32_t				cases = 0;
+		for (uint32_t layout = 0; layout < 240; ++layout) {
+			SCOPED_TRACE("layout " + std::to_string(layout));
+			const std::size_t hugePiles = layout % 3;
+			memory = ecs::Memory{};
+			ecs::World			pileWorld;
+			ecs::LoosePileIndex piles;
+			ecs::World			holdersWorld;
+			world.world = &pileWorld;
+			world.piles = &piles;
+			const uint32_t extent = layout % 2 == 0 ? 150 : 40;
+			for (int index = 0; index < 4; ++index) {
+				remember(point(extent), bush, assets::CapabilityType::Harvestable);
+			}
+			for (uint32_t index = 0; index < 90; ++index) {
+				const glm::vec2 at = point(extent);
+				remember(at, berry, assets::CapabilityType::Carryable);
+				// One in nine has gone since he saw it, and one in ten has another in its cell.
+				const bool	   huge = hugePiles == 1 ? index == 40 : hugePiles == 2 && index % 10 == 0;
+				const uint32_t units = huge ? kHuge : index % 9 == 0 ? 0 : 1 + below(8);
+				for (uint32_t pile = 0; pile < (units == 0 ? 0U : index % 10 == 5 ? 2U : 1U); ++pile) {
+					const ecs::EntityID entity = pileWorld.createEntity();
+					pileWorld.addComponent<ecs::ResourceStack>(entity, ecs::ResourceStack{.quantity = pile == 0 ? units : 1 + below(8)});
+					piles.add(entity, berry, kLanding + at);
+				}
+				if (index % 4 == 0) {
+					ecs::Task& task = holdersWorld.addComponent<ecs::Task>(holdersWorld.createEntity());
+					task.chain.depth = 1;
+					task.instanceId = ++instances;
+					task.claimSeq = instances;
+					task.priorityTier = ecs::rungNamed("committed_work");
+					ASSERT_TRUE(task.claims.push(
+						ecs::Claim::sourceQuantity(keyOf(at, berry), berry, below(2) == 0 ? std::max(units, 1U) : 1 + below(4))
+					));
+				}
+			}
+			claims.rebuild(holdersWorld);
+			world.claims = &claims;
+
+			const WayPoint byTool{.position = kLanding + point(extent), .meters = 20.0F};
+			const auto	   throughTool = [&](uint32_t definition) { return GateAnswer(true, definition == bush ? &byTool : nullptr); };
+			evaluator->beginDecision();
+			for (int query = 0; query < 14; ++query) {
+				const QueryGoal goal{.goalId = 1, .destination = 70, .destinationPosition = kLanding + point(extent), .item = berry};
+				QueryRequest	asked = request(below(4) == 0 ? "any_source" : "pile");
+				asked.goal = &goal;
+				asked.alternates = below(3) == 0 ? below(4) : 0;
+				const uint32_t wanted = below(3) == 0 ? 1 + below(8) : 30 + below(30);
+				asked.claims = {.kinds = kSourceClaim, .wanted = below(2) == 0 ? wanted : 1 + below(90)};
+				asked.withinMeters = below(3) == 0 ? 60.0F : kUnbounded;
+				if (below(2) == 0) {
+					asked.gate = DefinitionGate::of(throughTool);
+				}
+				if (below(5) == 0) {
+					asked.keepKey = memory.rememberedOfDefinition(berry)->keys[below(80)];
+					asked.keepWorthSeconds = 2000.0F;
+				}
+				asked.supply = SupplyReading{
+					.secondsPerMeter = kSecondsPerMeter,
+					.wanted = wanted,
+					.takeSeconds = 30.0F,
+					.harvestedLean = 0.2F,
+					.carriesSome = below(2) == 0,
+					.mostAddedSeconds = below(3) == 0 ? 30.0F * kSecondsPerMeter : kUnbounded,
+				};
+				const uint32_t carries = below(3) == 0 ? 1 + below(5) : kHuge * 2;
+				const auto	   tooMuch = [carries](const QueryCandidate& candidate) { return candidate.claimQuantity > carries; };
+				asked.refusal = CandidateRefusal::of(tooMuch);
+
+				struct Answer {
+					QueryOutcome							outcome;
+					std::vector<ecs::TargetIdentity>		ranked;
+					std::vector<float>						scores;
+					std::optional<ecs::TargetIdentity>		reserved;
+					std::optional<ecs::TargetIdentity>		refused;
+				};
+				const auto answerOf = [](const QueryResult& result, std::size_t most) {
+					Answer answer{.outcome = result.outcome};
+					for (std::size_t index = 0; index < std::min(result.ranked.size(), most); ++index) {
+						answer.ranked.push_back(result.ranked[index].identity);
+						answer.scores.push_back(result.ranked[index].score);
+					}
+					answer.reserved = result.reserved.has_value() ? std::optional(result.reserved->identity) : std::nullopt;
+					answer.refused = result.refused.has_value() ? std::optional(result.refused->identity) : std::nullopt;
+					return answer;
+				};
+				const std::size_t most = asked.alternates + 1;
+				const QueryResult early = run(asked);
+				const Answer	  found = answerOf(early, most);
+				const bool plain = most == 1 && wanted >= 30 && carries > kHuge && asked.supply->mostAddedSeconds == kUnbounded;
+				visited[hugePiles] += plain ? early.visits : 0;
+				// Room for every one of them leaves nothing to beat, so none is passed by.
+				asked.alternates = 200;
+				const QueryResult whole = run(asked);
+				const Answer	  expected = answerOf(whole, most);
+				visitedByAll[hugePiles] += plain ? whole.visits : 0;
+				SCOPED_TRACE("query " + std::to_string(query) + ", wanted " + std::to_string(wanted));
+				ASSERT_EQ(found.outcome, expected.outcome);
+				ASSERT_EQ(found.ranked, expected.ranked);
+				ASSERT_EQ(found.scores, expected.scores);
+				ASSERT_EQ(found.reserved, expected.reserved);
+				ASSERT_EQ(found.refused, expected.refused);
+				held += found.reserved.has_value() ? 1 : 0;
+				refusedAhead += found.refused.has_value() ? 1 : 0;
+				++cases;
+			}
+		}
+		EXPECT_GT(held, cases / 50);
+		EXPECT_GT(refusedAhead, cases / 50);
+		for (std::size_t huge = 0; huge < visited.size(); ++huge) {
+			EXPECT_LT(visited[huge] * 4, visitedByAll[huge]) << huge;
+		}
+	}
+
+	// A pile laid larger since the last decision is priced by what lies there now, however little it held before.
+	TEST_F(QueriesTest, APileThatGrewIsFoundAtTheNextDecision) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="Berry"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		ecs::World			pileWorld;
+		ecs::LoosePileIndex piles;
+		world.world = &pileWorld;
+		world.piles = &piles;
+		const auto lay = [&](glm::vec2 at, uint32_t units) {
+			const ecs::EntityID pile = pileWorld.createEntity();
+			pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = units});
+			piles.add(pile, berry, kLanding + at);
+			remember(at, berry, assets::CapabilityType::Carryable);
+			return pile;
+		};
+		lay({5.0F, 0.0F}, 8);
+		const ecs::EntityID small = lay({20.0F, 0.0F}, 1);
+		QueryRequest		asked = request("pile");
+		asked.claims = {.kinds = kSourceClaim, .wanted = 40};
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 40, .takeSeconds = 30.0F};
+		evaluator->beginDecision();
+		const QueryResult before = run(asked);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(before).identity), keyOf({5.0F, 0.0F}, berry));
+		EXPECT_EQ(before.visits, 1U) << "one berry 20 m off can't beat eight beside him";
+		pileWorld.getComponent<ecs::ResourceStack>(small)->quantity = 40;
+		evaluator->beginDecision();
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({20.0F, 0.0F}, berry));
+	}
+
+	// A pile another colonist takes whole is shown ahead of the pick only where it would have been picked but for them, priced
+	// by what lies in it.
+	TEST_F(QueriesTest, APileHeldWholeIsAheadOnlyByWhatLiesInIt) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="Berry"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		ecs::World			pileWorld;
+		ecs::LoosePileIndex piles;
+		world.world = &pileWorld;
+		world.piles = &piles;
+		const auto lay = [&](glm::vec2 at, uint32_t units) {
+			const ecs::EntityID pile = pileWorld.createEntity();
+			pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = units});
+			piles.add(pile, berry, kLanding + at);
+			remember(at, berry, assets::CapabilityType::Carryable);
+			return pile;
+		};
+		const ecs::EntityID heldPile = lay({5.0F, 0.0F}, 1);
+		lay({8.0F, 0.0F}, 8);
+		holdClaim(ecs::Claim::sourceQuantity(keyOf({5.0F, 0.0F}, berry), berry, 8), Holding::Work, "committed_work");
+		QueryRequest asked = request("pile");
+		asked.claims = {.kinds = kSourceClaim, .wanted = 8};
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 8, .takeSeconds = 30.0F};
+		evaluator->beginDecision();
+		EXPECT_FALSE(run(asked).reserved.has_value()) << "one berry is no nearer load than eight";
+		pileWorld.getComponent<ecs::ResourceStack>(heldPile)->quantity = 8;
+		evaluator->beginDecision();
+		const QueryResult held = run(asked);
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(held).identity), keyOf({8.0F, 0.0F}, berry));
+		ASSERT_TRUE(held.reserved.has_value());
+		EXPECT_EQ(std::get<ecs::PlaceKey>(held.reserved->identity), keyOf({5.0F, 0.0F}, berry));
+	}
+
 	// The ring walk anywhere on the smallest planet, longitude 180 through the block or a pole beside it: more than 32
 	// occupied cells, asked from inside them at either end and from far off, give a brute-force sort's order, and take
 	// about as many looks everywhere.

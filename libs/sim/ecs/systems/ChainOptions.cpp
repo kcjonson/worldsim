@@ -3546,14 +3546,14 @@ namespace ecs {
 				// His load is in by then, so nothing he goes for adds to walking it in.
 				asked.supply->mostAddedSeconds = std::numeric_limits<float>::infinity();
 			}
+			asked.topUpCarry.reset();
 			const queries::QueryResult picked = askChainQuery(
 				decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, others.size() + kSourcesPassedOver,
 				std::nullopt, std::nullopt, std::nullopt
 			);
 			const auto free = std::ranges::find_if(picked.ranked, [&](const queries::QueryCandidate& candidate) {
 				const ChainTarget from = chainTargetOf(candidate);
-				return !spokenFor(from, candidate.left) && !chainRefused(decision.entity, offer, from) &&
-					   chainRouteEnd(decision, from).has_value();
+				return !spokenFor(from, candidate.left) && chainRouteEnd(decision, from).has_value();
 			});
 			if (free == picked.ranked.end()) {
 				return std::nullopt;
@@ -4916,11 +4916,27 @@ namespace ecs {
 			request.keepMarginMeters = keepMarginMeters();
 		}
 		request.keepWorthSeconds = keepWorthSeconds;
+		// A work entry's source refused him a short while ago gives way to the next, and so does a pile he has too little room
+		// for: toward a root he gathers for, one is a leg of the trip only with room for all it gives him toward the root.
+		std::array<bool, 2> anyFits{}; // by prefer class
+		const auto			refuses = [&](const queries::QueryCandidate& candidate) {
+			 const bool fits = !offer.topUpCarry.has_value() || *offer.topUpCarry >= candidate.claimQuantity;
+			 anyFits[candidate.preferClass] = anyFits[candidate.preferClass] || fits;
+			 return !fits || chainRefused(decision.entity, offer, chainTargetOf(candidate));
+		};
+		const bool asksSource = work != nullptr && work->source.has_value() && work->source->handle == query;
+		if (asksSource && (offer.topUpCarry.has_value() || !chainRefusals.empty())) {
+			request.refusal = queries::CandidateRefusal::of(refuses);
+		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
 			queryWorld.storageContainers = storageContainersFor(offer.goal.rootGoalId, queryWorld.storageContainersStamp);
 		}
-		return evaluator->evaluate(request, queryWorld);
+		queries::QueryResult result = evaluator->evaluate(request, queryWorld);
+		if (asksSource) {
+			offer.noPileFits = result.target() == nullptr && result.refused.has_value() && !anyFits[result.refused->preferClass];
+		}
+		return result;
 	}
 
 	void AIDecisionSystem::settleIdlePlace(const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option) {
@@ -4996,51 +5012,27 @@ namespace ecs {
 			offer.knowsNoSource = (resolved.cutsSource || resolved.fetches) &&
 								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded ||
 								   picked.outcome == queries::QueryOutcome::FactNotAnswered);
+			// A remembered thing, or a storage container, another holds ahead of the pick is shown as its own Reserved row, so
+			// the player sees why the nearer one is not taken; a builder spot reads Reserved only while every one is held.
+			if ((picked.target() != nullptr || picked.refused.has_value()) && picked.reserved.has_value() &&
+				(picked.reserved->kind() == queries::CandidateKind::Thing || picked.reserved->kind() == queries::CandidateKind::StorageContainer)) {
+				offer.heldAhead = picked.reserved;
+				offer.heldAheadBy = picked.reservedBy;
+			}
+			// What he can't take now may be what he comes back for.
+			if (picked.refused.has_value()) {
+				noteReturnTrip(decision, offer, *picked.refused);
+			}
+			if (picked.target() == nullptr && picked.refused.has_value()) {
+				option.targetDefNameId = picked.refused->defNameId;
+				return;
+			}
 			if (!takeQueryPick(picked, offer.source, option)) {
 				return;
 			}
 			offer.trip = tripFor(decision, offer, picked.ranked.front());
 			offer.sourceLeft = picked.ranked.front().left;
 			noteReturnTrip(decision, offer, picked.ranked.front());
-			// A remembered thing, or a storage container, another holds ahead of the pick is shown as its own Reserved row, so
-			// the player sees why the nearer one is not taken; a builder spot reads Reserved only while every one is held.
-			if (picked.reserved.has_value() && (picked.reserved->kind() == queries::CandidateKind::Thing ||
-												picked.reserved->kind() == queries::CandidateKind::StorageContainer)) {
-				offer.heldAhead = picked.reserved;
-				offer.heldAheadBy = picked.reservedBy;
-			}
-			// A refused pick gives way to the next candidate the query ranks that is not refused, as a `go`'s query does; the
-			// query is asked again, keeping every survivor and nothing kept, only when the pick is refused, or a pile that does
-			// not fit.
-			const auto refused = [&](const queries::QueryCandidate& candidate) {
-				return chainRefused(decision.entity, offer, chainTargetOf(candidate));
-			};
-			// A pile toward a root he gathers for is a leg of the trip only with room for all it gives him toward the root:
-			// one with less is passed over for the next that fits.
-			const auto fits = [&offer](const queries::QueryCandidate& candidate) {
-				return !offer.topUpCarry.has_value() || *offer.topUpCarry >= candidate.claimQuantity;
-			};
-			const auto passedOver = [&](const queries::QueryCandidate& candidate) { return !fits(candidate) || refused(candidate); };
-			if (passedOver(picked.ranked.front())) {
-				const std::span<const queries::QueryCandidate> all =
-					askChainQuery(
-						decision, offer, option, work->source->handle, kinds, std::max<std::size_t>(picked.visits, 1), std::nullopt, std::nullopt,
-						std::nullopt
-					)
-						.ranked;
-				for (const queries::QueryCandidate& candidate : all) {
-					noteReturnTrip(decision, offer, candidate);
-				}
-				const auto next = std::ranges::find_if_not(all, passedOver);
-				if (next == all.end()) {
-					offer.noPileFits = std::ranges::none_of(all, fits);
-					option.targetDefNameId = offer.source.defNameId;
-					return;
-				}
-				offer.source = chainTargetOf(*next);
-				offer.trip = tripFor(decision, offer, *next);
-				offer.sourceLeft = next->left;
-			}
 		}
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
 		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.entity, decision.inventory, start);
