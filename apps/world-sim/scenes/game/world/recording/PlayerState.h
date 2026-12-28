@@ -13,6 +13,7 @@
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/WorkPriorities.h>
 #include <ecs/systems/TimeSystem.h>
+#include <fields/FieldStore.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
@@ -97,10 +98,12 @@ namespace world_sim {
 		std::map<construction::FoundationId, Floor>			   floors;
 		std::map<construction::SegmentId, Wall>				   walls;
 		std::map<construction::OpeningId, Opening>			   openings;
+		std::map<fields::FieldId, fields::Field>			   drawnFields;
 		std::uint64_t										   outfitsRevision = 0;
 	};
 
-	[[nodiscard]] PlayerState playerStateOf(const ecs::World& world, const construction::ConstructionWorld& construction);
+	[[nodiscard]] PlayerState
+	playerStateOf(const ecs::World& world, const construction::ConstructionWorld& construction, const fields::FieldStore& fields);
 
 	/// The orders that make `after` out of `before`, in an order they can be given in.
 	[[nodiscard]] std::vector<RecordedLine>

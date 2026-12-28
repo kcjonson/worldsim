@@ -74,7 +74,9 @@ namespace world_sim {
 		/// One frame of the game scene: the ground, the player's orders, and the simulation.
 		void step();
 
-		[[nodiscard]] ecs::SimulationChecksum checksum() const { return ecs::checksumOf(simulation->entities(), &drawing->world()); }
+		[[nodiscard]] ecs::SimulationChecksum checksum() const {
+			return ecs::checksumOf(simulation->entities(), &drawing->world(), &simulation->fields());
+		}
 
 		[[nodiscard]] GameSimulation&			 running() { return *simulation; }
 		[[nodiscard]] ecs::World&				 entities() { return simulation->entities(); }

@@ -14,9 +14,10 @@
 namespace construction {
 
 	class ConstructionWorld;
+	class DrawnAreas;
 
 	/// What a snap hit or a guide came from: a closed shape by its kind, or a single wall segment.
-	enum class ShapeKind { Foundation, WallSegment };
+	enum class ShapeKind { Foundation, Field, WallSegment };
 
 	struct ShapeKey {
 		ShapeKind	  kind = ShapeKind::Foundation;
@@ -47,5 +48,10 @@ namespace construction {
 
 	/// Every foundation `frame` reaches whole, blueprints included, in foundations() order.
 	[[nodiscard]] SnapShapes foundationSnapShapes(const ConstructionWorld& world, const world::Frame& frame);
+
+	/// What a drawn area snaps to: the foundations in foundationSnapShapes' order, then the fields in id order, those that may
+	/// come within `reachMeters` of the frame's origin. Infinity takes all the frame reaches. `areas` reads `world`.
+	[[nodiscard]] SnapShapes
+	areaSnapShapes(const ConstructionWorld& world, const DrawnAreas& areas, const world::Frame& frame, double reachMeters);
 
 } // namespace construction

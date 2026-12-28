@@ -1,5 +1,6 @@
 #include "ItemClearance.h"
 
+#include "DrawnAreas.h"
 #include "OpeningGeometry.h"
 #include "SeamClosure.h"
 #include "StructureFrame.h"
@@ -453,6 +454,8 @@ namespace construction {
 				return "Too tall for indoors";
 			case PlacementRefusal::BeingRemoved:
 				return "Being removed";
+			case PlacementRefusal::OnField:
+				return "Overlaps a field";
 			case PlacementRefusal::NotBuildableGround:
 				return "Not buildable ground";
 			case PlacementRefusal::Unexplored:
@@ -742,5 +745,22 @@ namespace construction {
 			}
 		}
 		return false;
+	}
+
+	const DrawnArea* fieldUnder(const DrawnAreas& areas, const world::Frame& frame, const ecs::ItemOutlines& held) {
+		for (const std::vector<std::vector<glm::vec2>>* rings : {&held.collider, &held.flat}) {
+			for (const std::vector<glm::vec2>& ring : *rings) {
+				geometry::Ring outline;
+				outline.reserve(ring.size());
+				for (const glm::vec2 point : ring) {
+					outline.push_back(geometry::quantize(point));
+				}
+				geometry::ensureCounterClockwise(outline);
+				if (const DrawnArea* field = areas.conflictWith(frame, outline, AreaKind::Foundation)) {
+					return field;
+				}
+			}
+		}
+		return nullptr;
 	}
 } // namespace construction

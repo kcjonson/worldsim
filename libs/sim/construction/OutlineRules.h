@@ -42,10 +42,17 @@ namespace construction {
 	/// The first two edges, not neighbours, that cross or touch. `closed` takes in the edge back to the first point.
 	[[nodiscard]] std::optional<OutlinePair> edgesMeeting(const geometry::Ring& points, bool closed);
 
+	/// The first corner of a closed ring within `withinMm` of an edge it is no end of, and that edge. Two outlines whose
+	/// corners each stray by under half as much still have their edges on the same sides of each other.
+	[[nodiscard]] std::optional<OutlinePair> cornerNearEdge(const geometry::Ring& ring, std::int64_t withinMm);
+
 	/// Whether an area is under the least, allowing for the rounding of the points all round its edges.
 	[[nodiscard]] bool isAreaTooSmall(double areaSquareMeters, double perimeterMeters, const OutlineLimits& limits);
 
 	/// The first point where nothing is built for being too near a pole (BuildableGround.h).
 	[[nodiscard]] std::optional<std::size_t> pointNearPole(const world::Frame& frame, const geometry::Ring& points);
+
+	/// The same of a closed ring's edges, each at its nearest to the pole, for edges too long for their ends to answer.
+	[[nodiscard]] bool ringNearPole(const world::Frame& frame, const geometry::Ring& ring);
 
 } // namespace construction

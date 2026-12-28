@@ -709,40 +709,41 @@ namespace ecs {
 			return true;
 		}
 
-		// Whether a shape lies wholly on the mesh and `face` accepts every triangle it meets, a triangle
+		// Buildable when a shape lies wholly on the mesh and `face` accepts every triangle it meets, a triangle
 		// it only touches included, read exactly from the mesh. The triangles are found by walking out
-		// from the one under `start`, a point of the shape, so nothing narrower than a sampling pitch can
-		// pass between probes. A shape that reaches the mesh's edge is off it. `meetsSegment` and
+		// from `first`, one under a point of the shape, so nothing narrower than a sampling pitch can
+		// pass between probes. A shape that reaches the mesh's edge is off it, and the walk goes on, since a face
+		// refused farther along says more than ground nobody has read. `meetsSegment` and
 		// `meetsTriangle` say whether the shape shares a point with a mesh edge or triangle.
 		template <typename MeetsSegment, typename MeetsTriangle, typename Face>
-		bool shapeOnFaces(const PatchableMesh& mesh, const geometry::globe::Frame& frame, const Place& start, const MeetsSegment& meetsSegment, const MeetsTriangle& meetsTriangle,
-						  const Face& face) {
-			const std::int32_t first = mesh.locate(start);
+		Buildability shapeOnFaces(const PatchableMesh& mesh, const geometry::globe::Frame& frame, std::int32_t first, const MeetsSegment& meetsSegment, const MeetsTriangle& meetsTriangle,
+								  const Face& face) {
 			if (first < 0) {
-				return false;
+				return Buildability::NotMeshed;
 			}
+			Buildability					 found = Buildability::Buildable;
 			std::vector<std::int32_t>		 pending{first};
 			std::unordered_set<std::int32_t> reached{first};
 			while (!pending.empty()) {
 				const std::int32_t tri = pending.back();
 				pending.pop_back();
 				if (!face(mesh, tri)) {
-					return false;
+					return Buildability::Unbuildable;
 				}
 				const gnav::NavTriangle&			   triangle = mesh.triangles()[static_cast<std::size_t>(tri)];
 				const std::array<geometry::Vec2i64, 3> corners	= triangleCorners(mesh, tri, frame);
 				for (std::size_t e = 0; e < 3; ++e) {
 					const std::int32_t across = triangle.neighbor[2 - e];
 					if (across < 0) {
-						if (meetsSegment(corners[e], corners[(e + 1) % 3])) {
-							return false;
+						if (found == Buildability::Buildable && meetsSegment(corners[e], corners[(e + 1) % 3])) {
+							found = Buildability::NotMeshed;
 						}
 					} else if (reached.insert(across).second && meetsTriangle(triangleCorners(mesh, across, frame))) {
 						pending.push_back(across);
 					}
 				}
 			}
-			return true;
+			return found;
 		}
 
 		// Whole-line validity: every point of the open polyline, its vertices and every segment between
@@ -770,7 +771,7 @@ namespace ecs {
 					return geometry::intersectSegments(a, b, p, q).relation != geometry::SegmentRelation::Disjoint;
 				};
 				const auto meetsTriangle = [&](const std::array<geometry::Vec2i64, 3>& corners) { return triangleMeetsSegment(corners, p, q); };
-				if (!shapeOnFaces(mesh, frame.globe(), points[i].place(), meetsSegment, meetsTriangle, face)) {
+				if (shapeOnFaces(mesh, frame.globe(), mesh.locate(points[i].place()), meetsSegment, meetsTriangle, face) != Buildability::Buildable) {
 					return false;
 				}
 			}
@@ -778,16 +779,19 @@ namespace ecs {
 		}
 
 		// Whole-footprint validity: the closed polygon, its interior included, on triangles `face`
-		// accepts (shapeOnFaces). A ring of fewer than 3 points validates it as a line.
-		template <typename Face> bool areaOnFaces(const PatchableMesh& mesh, const std::vector<world::WorldPoint>& polygon, const Face& face) {
-			if (polygon.size() < 3) {
-				return lineOnFaces(mesh, polygon, face);
+		// accepts (shapeOnFaces), walked from the first corner that is on the mesh.
+		template <typename Face> Buildability areaOnFaces(const PatchableMesh& mesh, const std::vector<world::WorldPoint>& polygon, const Face& face) {
+			std::size_t	 corner = 0;
+			std::int32_t first = mesh.locate(polygon.front().place());
+			while (first < 0 && ++corner < polygon.size()) {
+				first = mesh.locate(polygon[corner].place());
 			}
 			const world::Frame	 frame = world::Frame::at(polygon.front());
 			const geometry::Ring footprint = frame.millimeters(polygon);
 			const auto meetsSegment = [&](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return segmentMeetsPolygon(a, b, footprint); };
 			const auto meetsTriangle = [&](const std::array<geometry::Vec2i64, 3>& corners) { return triangleMeetsPolygon(corners, footprint); };
-			return shapeOnFaces(mesh, frame.globe(), polygon.front().place(), meetsSegment, meetsTriangle, face);
+			const Buildability found = shapeOnFaces(mesh, frame.globe(), first, meetsSegment, meetsTriangle, face);
+			return found == Buildability::Buildable && corner > 0 ? Buildability::NotMeshed : found;
 		}
 
 	} // namespace
@@ -2014,17 +2018,22 @@ namespace ecs {
 
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const {
 		join();
-		return areaOnFaces(mesh, polygon, buildableNowFace);
+		return polygon.size() < 3 ? lineOnFaces(mesh, polygon, buildableNowFace)
+								  : areaOnFaces(mesh, polygon, buildableNowFace) == Buildability::Buildable;
 	}
 
-	bool NavigationSystem::isAreaBuildableOnceCleared(const std::vector<world::WorldPoint>& polygon) const {
+	Buildability NavigationSystem::areaOnceCleared(const std::vector<world::WorldPoint>& polygon) const {
 		join();
 		return areaOnFaces(mesh, polygon, buildableOnceClearedFace);
 	}
 
-	bool NavigationSystem::isPointBuildableOnceCleared(world::WorldPoint point) const {
+	Buildability NavigationSystem::pointOnceCleared(world::WorldPoint point) const {
 		join();
-		return pointOnGround(mesh, point.place(), buildableOnceClearedFace);
+		const std::int32_t triangle = mesh.locate(point.place());
+		if (triangle < 0) {
+			return Buildability::NotMeshed;
+		}
+		return buildableOnceClearedFace(mesh, triangle) ? Buildability::Buildable : Buildability::Unbuildable;
 	}
 
 	bool NavigationSystem::isLineBuildableOnceCleared(const std::vector<world::WorldPoint>& points) const {

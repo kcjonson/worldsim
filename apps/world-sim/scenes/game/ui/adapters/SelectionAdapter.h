@@ -16,6 +16,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/World.h>
 #include <ecs/systems/RoomDetectionSystem.h>
+#include <fields/FieldStore.h>
 
 #include <functional>
 #include <optional>
@@ -139,6 +140,17 @@ struct FoundationActions {
 	const FoundationActions&					   actions,
 	std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms
 );
+
+/// What a field's panel can do with it; a null callback drops its button.
+struct FieldActions {
+	std::function<void()> onTurnRows;
+	std::function<void()> onRename;
+	std::function<void()> onRemove;
+	/// Remove field has been pressed once, and its button asks for the press that removes it.
+	bool removalAsked = false;
+};
+
+[[nodiscard]] PanelContent adaptField(const fields::Field& field, std::int32_t rowMillidegrees, const FieldActions& actions);
 
 /// Convert a selected wall segment into panel content.
 /// Pulls material, thickness preset (name + meters), and length (from the

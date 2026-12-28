@@ -259,13 +259,13 @@ namespace assets {
 	/// How competing guides are ranked: by source first, or purely by distance.
 	enum class GuidePriorityRule { SourceFirst, Closest };
 
-	/// The two foundation tools, between which the Build menu's Foundation entry, the config
-	/// strip's tool picker, and the Drawing Settings presets choose.
-	enum class FoundationTool { Rectangle, Freeform };
+	/// How an area is drawn, by its corners or point by point: what the Build menu's entry, the
+	/// config strip's tool picker, and the Drawing Settings presets choose between.
+	enum class DrawingMode { Rectangle, Freeform };
 
 	/// Starting value of each player-facing Drawing Setting, one field per setting: what a
 	/// new player meets, every helper on, Round lengths and Show key guide on,
-	/// and the Rectangle tool behind Build > Foundation.
+	/// and the Rectangle tool behind Build > Foundation and Zones > Field.
 	struct DrawingSettingsDefaults {
 		bool operator==(const DrawingSettingsDefaults&) const = default;
 
@@ -279,7 +279,8 @@ namespace assets {
 		bool		   angleReadout = true;
 		bool		   roundLengths = true;
 		bool		   showKeyGuide = true;
-		FoundationTool foundationTool = FoundationTool::Rectangle;
+		DrawingMode	   foundationMode = DrawingMode::Rectangle;
+		DrawingMode	   fieldMode = DrawingMode::Rectangle;
 	};
 
 	/// The most common lengths the snap engine keeps and reports, so a snap never allocates
@@ -451,6 +452,22 @@ namespace assets {
 		float	   progressAlphaMax = 0.9F;
 	};
 
+	/// A placed field: a faint fill and its outline, and while it is selected or one is being drawn, the lines of its rows.
+	/// Widths and lengths are logical pixels.
+	struct FieldStyle {
+		StyleColor lineColor{0.91F, 0.77F, 0.48F, 1.0F}; // rgb only, each part has its own alpha
+		float	   lineAlpha = 0.8F;
+		float	   lineWidth = 1.5F;
+		float	   fillAlpha = 0.1F;
+		float	   rowLineAlpha = 0.65F;
+		float	   rowLineWidth = 1.5F;
+		/// The lines are left out where they would be closer together on the screen than this.
+		float rowLineMinGapPx = 4.0F;
+		/// The selected field's row handle, from its middle to the grip, and the grip.
+		float rowHandleLengthPx = 56.0F;
+		float rowHandleRadiusPx = 7.0F;
+	};
+
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
 	/// a cap's colour when its material has no palette, and outlineWidthBuilt the
 	/// centrelines of walls whose view cannot be built.
@@ -576,6 +593,7 @@ namespace assets {
 	struct RenderingConfig {
 		BlueprintStyle	 blueprint;
 		FoundationStyle	 foundation;
+		FieldStyle		 field;
 		WallStyle		 wall;
 		OpeningStyle	 opening;
 		RoomShadeStyle	 roomShade;

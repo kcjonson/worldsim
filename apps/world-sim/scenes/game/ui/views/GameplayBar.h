@@ -30,7 +30,7 @@ namespace world_sim {
 			UI_COMMON_ARGS
 			std::function<void(const std::string&)> onOrderSelected; // an order tool: a mark kind's id, or "" for Cancel
 			std::function<void(const std::string&)> onProductionSelected;
-			std::function<void(const std::string&)> onStructureSelected; // a structure tool, such as "foundation"
+			std::function<void(const std::string&)> onStructureSelected; // a drawing tool, such as "foundation" or "field"
 			std::function<void()>					onWork;				 // opens the work table, as the P hotkey does
 			std::function<void()>					onConditions;		 // opens the colony's conditions
 			std::function<void()>					onOutfits;			 // opens the colony's outfits

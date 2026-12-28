@@ -1143,6 +1143,15 @@ namespace construction {
 		return byCorner != kInvalidFoundation ? byCorner : byEdge;
 	}
 
+	double firstPointSnapReachMeters(const assets::SnappingConfig& snapping) {
+		if (snapping.commonLengthAllBuildings) {
+			return std::numeric_limits<double>::infinity();
+		}
+		return static_cast<double>(std::max(
+			{snapping.vertexSnapRadiusMeters, snapping.edgeSnapRadiusMeters, snapping.guideRangeMeters, snapping.commonLengthRangeMeters}
+		));
+	}
+
 	std::optional<ShapeCornerHit>
 	nearestShapeCorner(const SnapShapes& shapes, ::cedar::Vec2 cursor, float radiusMeters, std::optional<ShapeKey> only) {
 		std::optional<ShapeCornerHit> nearest;

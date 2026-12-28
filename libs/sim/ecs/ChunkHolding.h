@@ -1,7 +1,7 @@
 #pragma once
 
-// The writes of a ChunkHolder (docs/technical/world-coordinates.md section 9): what a structure, a site, a piece of
-// furniture, or a crate holds, and the moves that change it. Each lays the footprint at the new place before the
+// The writes of a ChunkHolder (docs/technical/world-coordinates.md section 9): what a structure, a site, a field, a
+// piece of furniture, or a crate holds, and the moves that change it. Each lays the footprint at the new place before the
 // Location goes there, so a chunk both places cover is never given back and taken again.
 
 #include "EntityID.h"

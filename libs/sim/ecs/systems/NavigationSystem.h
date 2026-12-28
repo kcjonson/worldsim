@@ -91,6 +91,10 @@ namespace ecs {
 // The built walls' collision bands, resolved once per ConstructionWorld version (NavigationSystem.cpp).
 struct BuiltWallBands;
 
+// Whether something can be built on an area. NotMeshed is an area with nothing against it on the ground that is
+// meshed, and some of it, or all, where no mover has been near: nobody can say what is there.
+enum class Buildability { Buildable, Unbuildable, NotMeshed };
+
 /// Holds the nav mesh, patched from live world data, and serves path and placement queries.
 ///
 /// Priority 51: below the AI/goal band (those sit at 50-60), so the patches the previous tick
@@ -261,16 +265,19 @@ class NavigationSystem : public ISystem {
 
 	// Whole-footprint buildability once the site is cleared: isAreaBuildableNow's exact check with
 	// the mesh's placed obstacles read as the ground beneath them (ConstructionSystem turns them into
-	// clear tasks). Only water, a fordable channel a mover could wade included, and ground that isn't
-	// meshed block; wall conflicts are ConstructionValidator's job. The placement gate for the
-	// foundation tool.
-	[[nodiscard]] bool isAreaBuildableOnceCleared(const std::vector<world::WorldPoint>& polygon) const;
+	// clear tasks). Water, a fordable channel a mover could wade included, is Unbuildable wherever the walk
+	// over the meshed part finds it; wall conflicts are ConstructionValidator's job. `polygon` has 3 points or
+	// more. The ground gate for a drawn area (construction::groundRefusal).
+	[[nodiscard]] Buildability areaOnceCleared(const std::vector<world::WorldPoint>& polygon) const;
 
-	// Single-point buildability, the per-vertex / live-cursor counterpart of isAreaBuildableOnceCleared.
-	[[nodiscard]] bool isPointBuildableOnceCleared(world::WorldPoint point) const;
+	// Single-point buildability, the per-vertex / live-cursor counterpart of areaOnceCleared.
+	[[nodiscard]] Buildability pointOnceCleared(world::WorldPoint point) const;
+	[[nodiscard]] bool isPointBuildableOnceCleared(world::WorldPoint point) const {
+		return pointOnceCleared(point) == Buildability::Buildable;
+	}
 
 	// isPointBuildableOnceCleared for every point of the open polyline, its vertices and every segment
-	// between them, read as isAreaBuildableOnceCleared reads a polygon. One point validates just it;
+	// between them, read as areaOnceCleared reads a polygon. One point validates just it;
 	// empty is trivially true. The ground gate for a wall chain (the wall tool and the /api/dev/walls
 	// verb): a wall's band lies on its host foundation, which clears what stands there first.
 	[[nodiscard]] bool isLineBuildableOnceCleared(const std::vector<world::WorldPoint>& points) const;

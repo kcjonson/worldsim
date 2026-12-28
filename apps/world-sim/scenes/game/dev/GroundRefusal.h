@@ -19,7 +19,7 @@ namespace world_sim {
 	class PlacementSystem;
 
 	/// The foundation verb's: the whole closed footprint `pts`, interior included, is buildable
-	/// (NavigationSystem::isAreaBuildableOnceCleared: placed obstacles become clear tasks; water, a ford, and
+	/// (construction::groundRefusal, seen or not: placed obstacles become clear tasks; water, a ford, and
 	/// ground no mover has meshed refuse), the same gate as the foundation tool.
 	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts);
 
