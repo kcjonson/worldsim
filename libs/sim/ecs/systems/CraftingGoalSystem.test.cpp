@@ -42,6 +42,9 @@ using ecs::test::kLanding;
 
 namespace ecs::test {
 
+// The updates from one pass over the stations to the next.
+constexpr std::uint32_t kPass = CraftingGoalSystem::updateFrameInterval;
+
 class CraftingGoalSystemTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -78,9 +81,6 @@ class CraftingGoalSystemTest : public ::testing::Test {
 		}
 		return entity;
 	}
-
-	/// The updates from one pass over the stations to the next.
-	static constexpr std::uint32_t kPass = CraftingGoalSystem::updateFrameInterval;
 
 	void runUpdates(std::uint32_t count) {
 		for (std::uint32_t i = 0; i < count; ++i) {
@@ -286,8 +286,8 @@ class MultiSystemGoalTest : public ::testing::Test {
 		return entity;
 	}
 
-	void runUpdates(int count) {
-		for (int i = 0; i < count; ++i) {
+	void runUpdates(std::uint32_t count) {
+		for (std::uint32_t i = 0; i < count; ++i) {
 			world->update(0.016F);
 		}
 	}

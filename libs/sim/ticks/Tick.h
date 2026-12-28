@@ -6,7 +6,7 @@
 
 namespace ticks {
 
-	/// Taken as such by whatever counts updates. An update lasts as long as the frame it belongs to, so at another frame rate
+	/// Assumed, not measured: an update lasts as long as the frame it belongs to, so at another frame rate
 	/// a count takes that much longer or shorter.
 	inline constexpr double kUpdatesPerSecond = 60.0;
 
