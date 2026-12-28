@@ -62,6 +62,9 @@ namespace fields {
 	std::string removeField(ecs::World& world, FieldStore& store, FieldId id) {
 		const Field* field = store.get(id);
 		if (field != nullptr) {
+			if (auto* construction = world.tryGetSystem<ecs::ConstructionSystem>()) {
+				construction->letGoOf(field->entity);
+			}
 			world.destroyEntity(field->entity);
 		}
 		return store.remove(id);

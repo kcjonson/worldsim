@@ -100,6 +100,11 @@ namespace construction {
 	struct WallStand;
 } // namespace construction
 
+namespace fields {
+	class FieldStore;
+	struct Field;
+} // namespace fields
+
 namespace ecs {
 
 	class ColonySupply;
@@ -144,6 +149,11 @@ namespace ecs {
 		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) {
 			m_constructionWorld = constructionWorld;
 			clearing.setConstructionWorld(constructionWorld);
+		}
+		/// The fields whose ground is kept clear.
+		void setFields(const fields::FieldStore* store) {
+			fieldStore = store;
+			clearing.setFields(store);
 		}
 		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::globe::GroundKeeper* chunkGround) {
 			m_placementExecutor = placementExecutor;
@@ -206,6 +216,11 @@ namespace ecs {
 		/// made anew at the next poll, from what it is then.
 		void letGoOf(EntityID owner);
 
+		/// What the field `field` stands for still had on it at the last poll; not known before its first.
+		[[nodiscard]] FieldLeft leftOn(EntityID field) const { return clearing.leftOn(field); }
+		/// What a field of `outline` would have to clear, looked over now.
+		[[nodiscard]] FieldLeft wouldClear(const world::PointRing& outline) { return clearing.wouldClear(*world, outline); }
+
 		/// Follow a foundation blueprint reshaped in place: its goal tree keeps its identity, so the claims
 		/// and deliveries in flight on it stay good, and takes the site's new position; the new outline is
 		/// scanned at once, so marks outside it go and what the added ground holds is marked, and an
@@ -242,6 +257,8 @@ namespace ecs {
 	  private:
 		/// Bring the goals of the site `entity` up to date; false when it is to have none.
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
+		/// Keep `field`'s root goal, and its marks to what lies on it now.
+		void keepFieldGoals(const fields::Field& field);
 		/// Whether the wall or opening waits for what it stands on to be built.
 		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
 		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.
@@ -374,6 +391,7 @@ namespace ecs {
 
 		construction::ConstructionWorld*				  m_constructionWorld = nullptr;
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
+		const fields::FieldStore*						  fieldStore = nullptr;
 		RegionClearing									  clearing;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and

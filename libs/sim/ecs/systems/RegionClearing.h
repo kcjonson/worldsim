@@ -1,7 +1,7 @@
 #pragma once
 
-// RegionClearing - keeps ground clear through marks (MarkRegistry): a building site's, a part of a floor's being taken
-// up, and a built door's doorway. A region goes by the entity it belongs to. Every look reads its ground in full, and all
+// RegionClearing - keeps ground clear through marks (MarkRegistry): a building site's, a field's, a part of a floor's
+// being taken up, and a built door's doorway. A region goes by the entity it belongs to. Every look reads its ground in full, and all
 // the looks of one pass share one walk over the loose piles and crates. Between passes only what the last look found is
 // kept.
 
@@ -29,9 +29,14 @@ namespace construction {
 	class ConstructionWorld;
 } // namespace construction
 
+namespace fields {
+	class FieldStore;
+} // namespace fields
+
 namespace ecs {
 
 	class World;
+	struct ResourceStack;
 
 	/// How far past a foundation site's ring its scan for blockers reads: the farthest any placed collider reaches, so a
 	/// trunk standing outside with its foot on the site is found. A site holds its chunks out to it, so no chunk its scan
@@ -41,8 +46,20 @@ namespace ecs {
 	/// The box round `site` widened by `reach` on every side: its corners, in its own frame.
 	[[nodiscard]] world::PointRing siteCorners(const FootprintBounds& site, float reach);
 
-	/// The ground what is carried off is not set down on: the construction sites and the built doors' doorways.
-	[[nodiscard]] std::vector<FootprintBounds> groundKeptClear(const construction::ConstructionWorld& constructionWorld);
+	/// The ground what is carried off is not set down on: the construction sites, the built doors' doorways, and the fields.
+	[[nodiscard]] std::vector<FootprintBounds>
+	groundKeptClear(const construction::ConstructionWorld& constructionWorld, const fields::FieldStore* fieldStore);
+
+	/// What keeps a field from being clear.
+	struct FieldLeft {
+		struct Kind {
+			uint32_t defNameId = 0;
+			uint32_t count = 0;
+		};
+		std::vector<Kind> standing;	 // in the order they were met
+		uint32_t		  loose = 0; // piles, crates, and small stones, those that wait to be hauled to storage included
+		bool			  isKnown = false; // the field was looked over, with every chunk under it placed
+	};
 
 	/// How far past the edge of the ground kept clear a thing taken off it goes.
 	inline constexpr float kSetDownMarginMeters = 0.5F;
@@ -55,6 +72,7 @@ namespace ecs {
 		};
 
 		void setConstructionWorld(const construction::ConstructionWorld* newConstructionWorld) { constructionWorld = newConstructionWorld; }
+		void setFields(const fields::FieldStore* newFieldStore) { fieldStore = newFieldStore; }
 		void setPlacementData(const assets::PlacementExecutor* placement, const world::globe::GroundKeeper* chunkGround) {
 			placementExecutor = placement;
 			ground = chunkGround;
@@ -71,6 +89,14 @@ namespace ecs {
 		/// alike, those outside the ring with a body over it included. Loose is a crate, or a pile or a placed thing that can
 		/// be carried, that the blueprint asks for no more of. On a part of a floor only piles and crates are looked for.
 		Left follow(World& world, EntityID owner, const FootprintBounds& outline, MarkedFor purpose);
+
+		/// Look over the field `owner` stands for. It goes by where a thing stands, so a trunk leaning in from outside is
+		/// left. Goods storage would take are left to ordinary hauling, and gear laid by to sleep to the sleeper.
+		void followField(World& world, EntityID owner, const world::PointRing& outline);
+		/// What the last look at that field found.
+		[[nodiscard]] FieldLeft leftOn(EntityID owner) const;
+		/// What a field of `outline` would have to clear now. Nothing is kept or marked.
+		[[nodiscard]] FieldLeft wouldClear(World& world, const world::PointRing& outline);
 
 		/// Match the marks of `owner` to what the last look found, each a child of `rootGoalId`, its umbrella or its
 		/// Deconstruct goal; a doorway has none. Where a loose thing goes is found as it is marked, and again when the
@@ -98,10 +124,13 @@ namespace ecs {
 			MarkedFor			  purpose = MarkedFor::BuildSite;
 			std::vector<OnRegion> standing;
 			std::vector<OnRegion> loose;
+			uint32_t			  leftLying = 0; // piles on a field that somebody else sees to
+			bool				  isPlaced = false; // every chunk under it
 		};
 		/// What the set-down spots depend on. The nav mesh's epoch counts for a thing with no spot alone.
 		struct SpotTriggers {
 			std::uint64_t structures = 0;
+			std::uint64_t fields = 0;
 			std::uint64_t closedDoors = 0;
 			std::uint64_t meshEpoch = 0;
 		};
@@ -112,28 +141,37 @@ namespace ecs {
 			geometry::globe::SpaceBox box; // round the point
 		};
 
+		[[nodiscard]] static FieldLeft leftOf(const Region& region);
+
+		/// Find all there is on `region` anew.
+		void read(World& world, Region& region);
 		/// Every pile and crate there is, into `piles` and `crates`; once in a pass, and anew for each look outside one.
 		void lookAtLoose(World& world);
 		/// Those of them that are to be carried off, each into the region `regionOf` gives for it; null where there is none.
 		template <typename RegionOf>
 		void findLoose(World& world, const RegionOf& regionOf);
-		void findPile(World& world, Region& region, const Lying& pile) const;
+		void findPile(World& world, Region& region, const Lying& pile);
+		/// Whether ordinary hauling takes `stack`, lying on a field, to storage, or a sleeper takes it up again.
+		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
 		/// Any but one to be installed there or where it lies. One in somebody's arms is still where he lifted it, until he
 		/// sets it down or carries it to its placement: work begun before then would have him set it down off that ground,
 		/// metres away.
 		void findCrate(World& world, Region& region, const Lying& crate) const;
-		/// What was placed or spawned on a building site; false when a chunk under it has no flora placed yet.
-		bool findPlaced(World& world, Region& site);
+		/// What was placed or spawned on a building site or a field; false when a chunk under it has no flora placed yet.
+		bool findPlaced(World& world, Region& region);
 
 		[[nodiscard]] SpotTriggers triggersNow(World& world) const;
 
 		const construction::ConstructionWorld* constructionWorld = nullptr;
+		const fields::FieldStore*			   fieldStore = nullptr;
 		const assets::PlacementExecutor*	   placementExecutor = nullptr;
 		const world::globe::GroundKeeper*	   ground = nullptr;
 
 		std::map<EntityID, Region> regions;
 		std::vector<Lying>		   piles; // each in its view's order
 		std::vector<Lying>		   crates;
+		/// Where the storage stands that takes each kind of goods asked about since the piles were looked at.
+		std::map<uint32_t, std::vector<world::WorldPoint>> storageByKind;
 		bool					   isPassing = false;
 		bool					   hasLooked = false; // in this pass
 		SpawnedHarvestables		   spawnedHarvestables;

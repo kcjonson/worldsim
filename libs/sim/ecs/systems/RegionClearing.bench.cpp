@@ -9,9 +9,9 @@
 // - 2: nothing, with one of the piles in a built door's doorway, which has the door asked about every pile and crate.
 // The run fails if a site holds no mark, or with the doorway if its pile has none.
 //
-// BM_FieldClearing: one region of a field's size in thick growth, driven alone, its poll in parts. range(0) its square
-// metres, range(1) the loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, small stones 4 m, with a nav
-// mesh over it. Each part's best and middle round, in microseconds:
+// BM_FieldClearing: one field in thick growth, driven alone, its poll in parts. range(0) its square metres, range(1) the
+// loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, small stones 4 m, with a nav mesh over it, and 20
+// storage containers that take none of it. Each part's best and middle round, in microseconds:
 // - read: its ground looked over, the walk over every pile included.
 // - match: its marks matched to what that found, with nothing changed.
 // - spots: ground to set each loose thing down on found again, over what match costs.
@@ -33,7 +33,9 @@
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/Inventory.h"
 #include "../components/Memory.h"
+#include "../components/StorageConfiguration.h"
 #include "../components/Packaged.h"
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
@@ -53,7 +55,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -317,10 +318,10 @@ namespace {
 		}
 	}
 
-	/// A region, and nothing else to clear.
-	class LoneRegion {
+	/// A field, and nothing else to clear.
+	class LoneField {
 	  public:
-		LoneRegion(float squareMeters, int piles)
+		LoneField(float squareMeters, int piles)
 			: size(std::sqrt(squareMeters * 2.0F), std::sqrt(squareMeters / 2.0F)) {
 			GoalTaskRegistry::Get().clear();
 			registerDefinitions();
@@ -364,22 +365,28 @@ namespace {
 			owner = world.createEntity();
 			setPosition(world, owner, kLanding + size / 2.0F);
 			GoalTask goal;
-			goal.type = GoalType::Build;
+			goal.type = GoalType::Field;
 			goal.owner = GoalOwner::ConstructionGoalSystem;
 			goal.destinationEntity = owner;
 			goal.status = GoalStatus::Blocked;
 			root = GoalTaskRegistry::Get().createGoal(std::move(goal));
 			clearing.setConstructionWorld(&topology);
 			clearing.setPlacementData(&executor, &land.keeper());
-			outline.emplace(world::PointRing{kLanding, kLanding + glm::vec2(size.x, 0.0F), kLanding + size, kLanding + glm::vec2(0.0F, size.y)});
+			outline = {kLanding, kLanding + glm::vec2(size.x, 0.0F), kLanding + size, kLanding + glm::vec2(0.0F, size.y)};
+			for (int index = 0; index < 20; ++index) {
+				const EntityID container = world.createEntity();
+				setPosition(world, container, kLanding + glm::vec2(static_cast<float>(index), -20.0F));
+				world.addComponent<Inventory>(container);
+				world.addComponent<StorageConfiguration>(container, StorageConfiguration::createEmpty());
+			}
 		}
 
-		~LoneRegion() {
+		~LoneField() {
 			GoalTaskRegistry::Get().clear();
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
-		LoneRegion(const LoneRegion&) = delete;
-		LoneRegion& operator=(const LoneRegion&) = delete;
+		LoneField(const LoneField&) = delete;
+		LoneField& operator=(const LoneField&) = delete;
 
 		struct Poll {
 			double readUs = 0.0;
@@ -389,7 +396,7 @@ namespace {
 			using Clock = std::chrono::steady_clock;
 			clearing.beginPass(world);
 			const auto start = Clock::now();
-			clearing.follow(world, owner, *outline, MarkedFor::BuildSite);
+			clearing.followField(world, owner, outline);
 			const auto read = Clock::now();
 			clearing.mark(world, owner, root);
 			const auto marked = Clock::now();
@@ -417,7 +424,7 @@ namespace {
 		RegionClearing							 clearing;
 		MarkSystem*								 marks = nullptr;
 		glm::vec2								 size;
-		std::optional<FootprintBounds>			 outline;
+		world::PointRing						 outline;
 		EntityID								 owner = kInvalidEntity;
 		uint64_t								 root = 0;
 		construction::FoundationId				 elsewhere = construction::kInvalidFoundation;
@@ -427,24 +434,24 @@ namespace {
 	void BM_FieldClearing(benchmark::State& state) {
 		constexpr int kRounds = 15;
 		for (auto iteration : state) {
-			LoneRegion			region(static_cast<float>(state.range(0)), static_cast<int>(state.range(1)));
+			LoneField			field(static_cast<float>(state.range(0)), static_cast<int>(state.range(1)));
 			std::vector<double> read;
 			std::vector<double> match;
 			std::vector<double> spots;
 			std::vector<double> first;
 			std::uint64_t		searches = 0;
 			for (int round = 0; round < kRounds; ++round) {
-				region.drop();
-				first.push_back(region.poll().markUs);
-				const LoneRegion::Poll still = region.poll();
+				field.drop();
+				first.push_back(field.poll().markUs);
+				const LoneField::Poll still = field.poll();
 				read.push_back(still.readUs);
 				match.push_back(still.markUs);
-				region.changeStructures();
-				searches = region.searches();
-				spots.push_back(region.poll().markUs);
-				searches = region.searches() - searches;
+				field.changeStructures();
+				searches = field.searches();
+				spots.push_back(field.poll().markUs);
+				searches = field.searches() - searches;
 			}
-			if (region.marked() == 0 || searches == 0) {
+			if (field.marked() == 0 || searches == 0) {
 				state.SkipWithError("nothing was marked, or no spot looked for");
 				break;
 			}
@@ -457,7 +464,7 @@ namespace {
 			told("match", match);
 			told("spots", spots, match[match.size() / 2]);
 			told("first", first);
-			state.counters["marks"] = static_cast<double>(region.marked());
+			state.counters["marks"] = static_cast<double>(field.marked());
 			state.counters["searches"] = static_cast<double>(searches);
 			benchmark::DoNotOptimize(iteration);
 		}

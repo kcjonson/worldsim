@@ -30,7 +30,7 @@ namespace fields {
 		std::int32_t					rowMillidegrees
 	);
 
-	/// Between updates: the entity goes at once. Answers why it can't, or an empty text.
+	/// Between updates: its marks, the work on them, and the entity go at once. Answers why it can't, or an empty text.
 	[[nodiscard]] std::string removeField(ecs::World& world, FieldStore& store, FieldId id);
 
 } // namespace fields

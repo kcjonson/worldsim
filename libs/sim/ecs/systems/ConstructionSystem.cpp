@@ -29,6 +29,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <fields/FieldStore.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/CornerBox.h>
 #include <world/coordinates/WorldGrid.h>
@@ -133,6 +134,13 @@ namespace ecs {
 			}
 		}
 
+		if (fieldStore != nullptr) {
+			for (const fields::Field& field : fieldStore->all()) {
+				keepFieldGoals(field);
+				entitiesWithGoals.erase(field.entity);
+			}
+		}
+
 		// Any construction-owned goals left over belong to blueprints that disappeared
 		// (demolished, completed and removed). Drop them and their children.
 		for (EntityID stale : entitiesWithGoals) {
@@ -142,6 +150,23 @@ namespace ecs {
 		clearing.clearDoorways(*world);
 		clearing.endPass();
 		bareSites();
+	}
+
+	void ConstructionSystem::keepFieldGoals(const fields::Field& field) {
+		clearing.followField(*world, field.entity, field.outline);
+		auto&			registry = GoalTaskRegistry::Get();
+		const GoalTask* known = registry.getGoalByDestination(field.entity);
+		uint64_t		root = known != nullptr ? known->id : 0;
+		if (known == nullptr) {
+			GoalTask goal;
+			goal.type = GoalType::Field;
+			goal.owner = GoalOwner::ConstructionGoalSystem;
+			goal.destinationEntity = field.entity;
+			goal.destinationPosition = placeOf(*world, field.entity);
+			goal.status = GoalStatus::Blocked;
+			root = registry.createGoal(std::move(goal));
+		}
+		clearing.mark(*world, field.entity, root);
 	}
 
 	void ConstructionSystem::openHostedSites() {
@@ -363,7 +388,7 @@ namespace ecs {
 
 	world::WorldPoint
 	ConstructionSystem::pastSites(const world::WorldPoint& from, const FootprintBounds& site) const {
-		std::vector<FootprintBounds> sites = groundKeptClear(*m_constructionWorld);
+		std::vector<FootprintBounds> sites = groundKeptClear(*m_constructionWorld, fieldStore);
 		sites.push_back(site);
 		return GroundOffSites(sites, *m_constructionWorld, kSetDownMarginMeters, true)
 			.nearest(from, world->tryGetSystem<NavigationSystem>())

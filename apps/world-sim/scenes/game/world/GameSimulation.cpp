@@ -302,6 +302,7 @@ namespace world_sim {
 
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setConstructionWorld(&drawing->world());
+		constructionSystem.setFields(&fieldStore);
 		placing->setConstructionWorld(&drawing->world());
 		areas.emplace(drawing->world(), fieldStore);
 		placing->setDrawnAreas(&*areas);

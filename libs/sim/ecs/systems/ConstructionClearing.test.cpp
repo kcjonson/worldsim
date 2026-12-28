@@ -29,6 +29,7 @@
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/ClothesChange.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
 #include "../components/Location.h"
@@ -53,6 +54,9 @@
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
+#include <fields/FieldEntity.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -69,6 +73,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -2246,6 +2251,259 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
 		EXPECT_FALSE(stands(onStrip));
 		EXPECT_TRUE(stands(offStrip)) << "inside the strip's bounding box but off the strip";
+	}
+
+	namespace {
+
+		/// A field from x 12 to 24 m and y 0 to 10 m, beside a site with its materials in.
+		class FieldClearingTest : public FootprintClearingTest {
+		  protected:
+			void SetUp() override {
+				FootprintClearingTest::SetUp();
+				construction->setFields(&store);
+				followDestroyedHoldersAndOwners(*world);
+				layDrops();
+				deliverEverything();
+				giveTreesTrunks();
+				registerGrass();
+			}
+
+			EntityID drawField(geometry::Ring ring = {{12'000, 0}, {24'000, 0}, {24'000, 10'000}, {12'000, 10'000}}) {
+				const fields::FieldStore::Added added = store.add(construction::test::landingFrame(), std::move(ring), 0);
+				EXPECT_EQ(added.refusal, "");
+				const EntityID entity = world->createEntity();
+				ecs::setPosition(*world, entity, store.get(added.id)->outline.front());
+				store.setEntity(added.id, entity);
+				return entity;
+			}
+
+			void poll(EntityID held = kInvalidEntity) {
+				runUntil([] { return false; }, 31, held);
+			}
+
+			/// The mark `field` has on the thing at `at`, or none.
+			[[nodiscard]] const Mark* fieldMark(EntityID field, glm::vec2 at, const char* defName = kTree) const {
+				const Mark* mark = marks->registry().find(keyOf(at, defName));
+				return mark != nullptr && std::ranges::find(mark->regions, field) != mark->regions.end() ? mark : nullptr;
+			}
+
+			EntityID storageAt(glm::vec2 at) {
+				const EntityID container = world->createEntity();
+				ecs::setPosition(*world, container, kLanding + at);
+				Inventory held;
+				held.maxCapacity = 1;
+				world->addComponent<Inventory>(container, std::move(held));
+				world->addComponent<StorageConfiguration>(container, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+				return container;
+			}
+
+			fields::FieldStore store{fields::test::kRules};
+		};
+
+	} // namespace
+
+	// Without it a field fells the trees beside it, cuts its grass, or skips what is on it.
+	TEST_F(FieldClearingTest, EachThingOnAFieldIsMarkedForItsOwnWorkAndNothingElseIs) {
+		const glm::vec2 tree{14.0F, 2.0F};
+		const glm::vec2 leaning{11.9F, 5.0F};
+		const glm::vec2 bush{16.0F, 2.0F};
+		const glm::vec2 stone{18.0F, 2.0F};
+		const glm::vec2 grass{20.0F, 2.0F};
+		placeAroundTheSite({placed(kTree, tree), placed(kTree, leaning), placed(kBush, bush), placed("Pebble", stone), placed(kGrass, grass)});
+		const EntityID field = drawField();
+		EXPECT_FALSE(construction->leftOn(field).isKnown) << "not looked over yet";
+		const glm::vec2 crate{20.0F, 6.0F};
+		// The work table lists what somebody has seen.
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {tree});
+		remember(*world->getComponent<Memory>(colonist), bush, kBush);
+		remember(*world->getComponent<Memory>(colonist), stone, "Pebble");
+		sees(colonist, crateAt(crate));
+		poll(colonist);
+
+		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(field);
+		ASSERT_NE(root, nullptr);
+		EXPECT_EQ(root->type, GoalType::Field);
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const OpenWorkCount			open = countOpenWork(*world, library);
+		struct Expected {
+			glm::vec2	at;
+			const char* defName;
+			const char* kind;
+			const char* row;
+		};
+		for (const Expected& each :
+			 {Expected{tree, kTree, "chop", "fell_trees"},
+			  Expected{bush, kBush, "harvest", "gather_plants"},
+			  Expected{stone, "Pebble", "carry_off", "hauling"},
+			  Expected{crate, kShelf, "carry_off", "hauling"}}) {
+			const Mark* mark = fieldMark(field, each.at, each.defName);
+			ASSERT_NE(mark, nullptr) << each.defName;
+			EXPECT_EQ(mark->kind, library.findMark(each.kind)) << each.defName;
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(mark->goalId);
+			ASSERT_NE(goal, nullptr) << each.defName;
+			EXPECT_EQ(goal->parentGoalId, std::optional(root->id)) << each.defName;
+			EXPECT_EQ(markBonusOf(*goal), 0) << each.defName;
+			const auto work = std::ranges::find(open.work, mark->goalId, &OpenWork::goalId);
+			ASSERT_NE(work, open.work.end()) << each.defName;
+			EXPECT_EQ(library.workRows[work->row.index].id, each.row) << each.defName;
+		}
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 4U) << "a tree leaning in from outside, or grass";
+
+		const FieldLeft left = construction->leftOn(field);
+		EXPECT_TRUE(left.isKnown);
+		ASSERT_EQ(left.standing.size(), 2U);
+		EXPECT_EQ(left.standing[0].count + left.standing[1].count, 2U);
+		EXPECT_EQ(left.loose, 2U);
+		const FieldLeft would = construction->wouldClear(store.all().front().outline);
+		EXPECT_EQ(would.standing.size(), 2U);
+		EXPECT_EQ(would.loose, 2U);
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 4U) << "asking marks nothing";
+	}
+
+	// The whole of it with the game's own work: without it a field's marks are never offered, or what is carried off lies on it still.
+	TEST_F(FieldClearingTest, AColonistClearsAField) {
+		const glm::vec2 tree{14.0F, 2.0F};
+		const glm::vec2 bush{16.0F, 2.0F};
+		const glm::vec2 stone{23.0F, 5.0F};
+		placeAroundTheSite({placed(kTree, tree), placed(kBush, bush), placed("Pebble", stone)});
+		const EntityID field = drawField();
+		const EntityID colonist = createColonist({13.0F, 1.0F}, {tree});
+		remember(*world->getComponent<Memory>(colonist), bush, kBush);
+		remember(*world->getComponent<Memory>(colonist), stone, "Pebble");
+
+		std::set<std::string> told;
+		const auto			  isClear = [&] {
+			   told.insert(world->getComponent<Task>(colonist)->reason);
+			   const FieldLeft left = construction->leftOn(field);
+			   return left.isKnown && left.standing.empty() && left.loose == 0;
+		};
+		EXPECT_TRUE(runUntil(isClear, 20'000));
+		EXPECT_FALSE(stands(tree));
+		EXPECT_FALSE(stands(bush, kBush)) << "ripe or not, a plant goes";
+		EXPECT_FALSE(stands(stone, "Pebble"));
+		EXPECT_TRUE(told.contains("Clearing Clear Test Tree from field")) << ::testing::PrintToString(told);
+		EXPECT_NE(GoalTaskRegistry::Get().getGoalByDestination(field), nullptr) << "its root stays as long as the field";
+	}
+
+	// Without it goods bound for storage are first dragged off the field, or goods nothing takes lie there for good.
+	TEST_F(FieldClearingTest, GoodsStorageTakesAreLeftToHaulingAndCounted) {
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID	field = drawField();
+		const glm::vec2 lying{18.0F, 5.0F};
+		auto&			registry = assets::AssetRegistry::Get();
+		auto			wood = *registry.getDefinition("Wood");
+		wood.capabilities.carryable = assets::CarryableCapability{1};
+		registry.registerTestDefinition(std::move(wood));
+		pileAt(lying, "Wood", 5);
+		const auto isMarked = [&] {
+			poll();
+			EXPECT_EQ(construction->leftOn(field).loose, 1U) << "it lies there either way";
+			return fieldMark(field, lying, "Wood") != nullptr;
+		};
+		EXPECT_TRUE(isMarked()) << "no storage";
+		const EntityID container = storageAt({30.0F, 5.0F});
+		EXPECT_FALSE(isMarked());
+		auto& held = *world->getComponent<Inventory>(container);
+		addItem(held, "Wood", 40);
+		EXPECT_TRUE(isMarked()) << "full";
+		held.items.clear();
+		EXPECT_FALSE(isMarked()) << "emptied";
+		ecs::setPosition(*world, container, fromLanding(2100.0F, 5.0F));
+		EXPECT_TRUE(isMarked()) << "farther than anybody hauls";
+	}
+
+	// Without it a field taken away goes on being cleared until the next poll, or takes the player's own marks with it.
+	TEST_F(FieldClearingTest, RemovingAFieldEndsItsClearingAtOnce) {
+		const glm::vec2 tree{14.0F, 2.0F};
+		const glm::vec2 chosen{20.0F, 8.0F};
+		plantTrees({tree, chosen});
+		const EntityID field = drawField();
+		const EntityID colonist = createColonist({13.0F, 1.0F}, {tree});
+		marks->registry().mark(
+			ecs::testing::shippedEntries().findMark("chop"), assets::AssetRegistry::Get().getDefNameId(kTree), kLanding + chosen, 0.0
+		);
+		ASSERT_TRUE(runUntil([&] { return clearing(colonist) && world->getComponent<Action>(colonist)->isActive(); }));
+		ASSERT_NE(fieldMark(field, tree), nullptr);
+		ASSERT_NE(fieldMark(field, chosen), nullptr);
+
+		EXPECT_EQ(fields::removeField(*world, store, store.all().front().id), "");
+		EXPECT_EQ(marks->registry().find(keyOf(tree)), nullptr);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(field), nullptr);
+		ASSERT_NE(marks->registry().find(keyOf(chosen)), nullptr) << "the player's own";
+		EXPECT_EQ(marks->registry().find(keyOf(chosen))->owner(), MarkOwner::Player);
+		runUntil([] { return false; }, 5, colonist);
+		EXPECT_FALSE(clearing(colonist));
+		EXPECT_TRUE(stands(tree));
+	}
+
+	// Without it, whichever of the two lets go first takes the work off a tree the other still wants gone.
+	TEST_F(FieldClearingTest, ATreeOnAFieldAndOverASitesEdgeIsOnePieceOfWork) {
+		const glm::vec2 tree{8.1F, 4.0F};
+		plantTrees({tree});
+		const EntityID field = drawField({{8'000, 0}, {20'000, 0}, {20'000, 10'000}, {8'000, 10'000}});
+		poll();
+		ASSERT_NE(siteMark(tree), nullptr);
+		ASSERT_NE(fieldMark(field, tree), nullptr);
+		const uint64_t goal = siteMark(tree)->goalId;
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Marked), 1U);
+		world->destroyEntity(site);
+		construction->letGoOf(site);
+		ASSERT_NE(fieldMark(field, tree), nullptr);
+		EXPECT_EQ(fieldMark(field, tree)->goalId, goal);
+		EXPECT_EQ(markedFor(*GoalTaskRegistry::Get().getGoal(goal)), MarkedFor::Field);
+	}
+
+	// Without it a field is cleared once, and overgrown or littered after.
+	TEST_F(FieldClearingTest, AClearFieldIsKeptClear) {
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID field = drawField();
+		poll();
+		EXPECT_TRUE(construction->leftOn(field).isKnown);
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
+		const EntityID grown = world->createEntity();
+		ecs::setPosition(*world, grown, fromLanding(15.0F, 5.0F));
+		world->addComponent<Appearance>(grown, Appearance{kBush, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		pileAt({20.0F, 5.0F}, "Pebble");
+		poll();
+		EXPECT_NE(fieldMark(field, {15.0F, 5.0F}, kBush), nullptr);
+		EXPECT_NE(fieldMark(field, {20.0F, 5.0F}, "Pebble"), nullptr);
+	}
+
+	// Without it the panel calls a field clear that nobody has looked at.
+	TEST_F(FieldClearingTest, AFieldOverAnUnplacedChunkIsNotKnownClear) {
+		const EntityID field = drawField();
+		poll();
+		EXPECT_FALSE(construction->leftOn(field).isKnown);
+		plantTrees({{14.0F, 2.0F}});
+		poll();
+		EXPECT_TRUE(construction->leftOn(field).isKnown);
+		EXPECT_NE(fieldMark(field, {14.0F, 2.0F}), nullptr);
+	}
+
+	// Without it somebody asleep on a field has their pack carried off.
+	TEST_F(FieldClearingTest, GearLaidByForASleeperIsLeft) {
+		assets::AssetDefinition pack;
+		pack.defName = "Pack";
+		pack.label = "Pack";
+		pack.capabilities.carryable = assets::CarryableCapability{1};
+		pack.itemProperties = assets::ItemProperties{};
+		pack.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(pack));
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID	field = drawField();
+		const glm::vec2 lying{18.0F, 5.0F};
+		const EntityID	item = world->getComponent<ResourceStack>(pileAt(lying, "Pack", 1))->uniqueItem;
+		const EntityID	sleeper = world->createEntity();
+		ClothesChange	change;
+		change.steps.push_back({.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = {}, .laidBy = true});
+		world->addComponent<ClothesChange>(sleeper, std::move(change));
+		poll();
+		EXPECT_EQ(fieldMark(field, lying, "Pack"), nullptr);
+		EXPECT_EQ(construction->leftOn(field).loose, 1U);
+
+		world->removeComponent<ClothesChange>(sleeper);
+		poll();
+		EXPECT_NE(fieldMark(field, lying, "Pack"), nullptr) << "left behind";
 	}
 
 } // namespace ecs::test
