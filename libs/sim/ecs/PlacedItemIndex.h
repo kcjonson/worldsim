@@ -9,8 +9,9 @@
 // Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
 // (placedParts, flat items with no collider included), re-read when it moves, and the pending targets the crates the
 // ECS holds with a target, diffed in place each refresh. An item the dev spawn has just put down, which the ECS reports
-// only at the next tick, is held (hold) until the next refresh, which by then sees it. An item packed up is taken out and
-// a crate's target put in or taken out as it happens (takeOut, setTarget), so the index is right between refreshes too.
+// only at the next tick, is held (hold) until the next refresh, which by then sees it. An item the player sets up is put
+// in, one packed up taken out, and a crate's target put in or taken out as it happens (setInstalled, takeOut, setTarget),
+// so the index is right between refreshes too.
 // revision() moves on any change, so a reader settling on it (the still placement ghost) needs nothing else to notice an
 // item installed, moved, turned, targeted, removed, blocked, or cleared.
 //
@@ -103,6 +104,8 @@ namespace ecs {
 		/// entry, until the next refresh.
 		void hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 
+		/// Puts in `item`, just set up there. The next refresh finds it there itself.
+		void setInstalled(EntityID item, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 		/// Puts in the target `crate` has been given, in place of the one it had. The spot was judged to have room to use it
 		/// as it was given, whatever the one before had. The next refresh keeps it while the ECS holds it.
 		void setTarget(EntityID crate, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);

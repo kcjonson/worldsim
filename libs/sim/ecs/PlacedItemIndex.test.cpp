@@ -250,6 +250,20 @@ TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
 	EXPECT_TRUE(found.empty());
 }
 
+// An item put in as it is set up is the one entry the next refresh finds, with nothing to tell.
+TEST_F(PlacedItemIndexTest, AnItemSetUpBetweenRefreshesIsSeenOnce) {
+	refresh();
+	const EntityID item = place(world, kItem, {5.0F, 5.0F});
+	index.setInstalled(item, kItem, fromLanding(5.0F, 5.0F), 0.0F, AssetRegistry::Get());
+	ASSERT_NE(index.find(item), nullptr);
+	EXPECT_FALSE(index.find(item)->pending);
+	const std::uint64_t revision = index.revision();
+	refresh();
+	EXPECT_EQ(index.size(), 1U);
+	EXPECT_EQ(index.revision(), revision);
+	EXPECT_EQ(index.changedBoxes().size(), 1U);
+}
+
 // A crate's target given or taken back between refreshes counts at once, and the next refresh tells where, so the use of
 // the items beside it is worked out again.
 TEST_F(PlacedItemIndexTest, ATargetIsSetAndDroppedBetweenRefreshes) {

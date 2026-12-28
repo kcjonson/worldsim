@@ -1000,6 +1000,49 @@ TEST_F(PlacementFordTest, TwoInstalledItemsSwapPlacesBeforeAnyUpdate) {
 	placement->selectBuildItem("TestPartsBox");
 	hover(stationAt);
 	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem) << "taken again";
+
+	// The ground under the old bodies opens as the patches land.
+	const ecs::PlacedItemIndex& items = seen.world.getSystem<ecs::PlacedItemSystem>().items();
+	for (int tick = 0; tick < 4; ++tick) {
+		seen.world.update(0.016F);
+	}
+	for (const ecs::EntityID item : {box, station}) {
+		const ecs::PlacedItemIndex::Entry* target = items.find(item);
+		ASSERT_NE(target, nullptr);
+		EXPECT_TRUE(target->pending);
+		EXPECT_EQ(target->use, ecs::UseState::Usable) << target->defName;
+	}
+}
+
+// Set up and moved on in one pause, a new item leaves the spot it was first put on free, for itself and for another.
+TEST_F(PlacementFordTest, AnItemPlacedAndMovedBeforeAnyUpdateFreesItsFirstSpot) {
+	loadTestPartsBox();
+	placement->cancel();
+	const glm::vec2 first{10.0F, kCreekY + 3.0F};
+	const glm::vec2 second{14.0F, kCreekY + 5.0F};
+	const auto		put = [this](glm::vec2 spot) {
+		 hover(spot);
+		 EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
+		 return release();
+	};
+	placement->selectBuildItem("TestPartsBox");
+	ASSERT_TRUE(put(first));
+	placement->cancel();
+	ecs::EntityID item = ecs::kInvalidEntity;
+	for (auto [entity, appearance] : seen.world.view<ecs::Appearance>()) {
+		item = appearance.defName == "TestPartsBox" ? entity : item;
+	}
+	ASSERT_NE(item, ecs::kInvalidEntity);
+
+	ecs::package(seen.world, item, ecs::Packaged{});
+	placement->beginRelocation(item, "TestPartsBox");
+	hover(first + glm::vec2{0.2F, 0.0F});
+	EXPECT_EQ(placement->ghostRefusal(), std::nullopt) << "over its own first spot";
+	EXPECT_TRUE(put(second));
+	placement->selectBuildItem("TestPartsBox");
+	EXPECT_TRUE(put(first));
+	hover(second);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
 }
 
 // An item packed up with a target, as the dev verb does, takes the target's spot at once.

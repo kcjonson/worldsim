@@ -235,6 +235,14 @@ namespace ecs {
 		++revisionCount;
 	}
 
+	void PlacedItemIndex::setInstalled(
+		EntityID item, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry
+	) {
+		if (!outlinesOf(defName, registry).empty() && place({item, false}, defName, position, turnRadians, registry)) {
+			++revisionCount;
+		}
+	}
+
 	void PlacedItemIndex::setTarget(
 		EntityID crate, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry
 	) {

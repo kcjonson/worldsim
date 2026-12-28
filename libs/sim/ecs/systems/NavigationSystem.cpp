@@ -2026,12 +2026,13 @@ namespace ecs {
 
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const {
 		join();
-		const std::function<bool(gnav::RingId)> isPackedUp = [rings = packedUpRings()](gnav::RingId ring) {
-			return std::ranges::find(rings, ring) != rings.end();
-		};
+		const std::vector<gnav::RingId>			rings = packedUpRings();
+		const std::function<bool(gnav::RingId)> isPackedUp = [&rings](gnav::RingId ring) { return std::ranges::find(rings, ring) != rings.end(); };
 		// Nothing to clear first: a placed obstacle blocks, as it does a mover.
-		const auto isBuildable = [&isPackedUp](const PatchableMesh& on, std::int32_t triangle) {
-			return gnav::terrainTraversable(nav::globe::groundWithout(on, triangle, isPackedUp)) && !nav::globe::isInFord(on, triangle);
+		const auto isBuildable = [&rings, &isPackedUp](const PatchableMesh& on, std::int32_t triangle) {
+			const bool isOpen = rings.empty() ? gnav::terrainTraversable(on.triangles()[static_cast<std::size_t>(triangle)])
+											  : gnav::terrainTraversable(nav::globe::groundWithout(on, triangle, isPackedUp));
+			return isOpen && !nav::globe::isInFord(on, triangle);
 		};
 		return polygon.size() < 3 ? lineOnFaces(mesh, polygon, isBuildable) : areaOnFaces(mesh, polygon, isBuildable) == Buildability::Buildable;
 	}

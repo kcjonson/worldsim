@@ -264,9 +264,9 @@ namespace world_sim {
 				relocatingEntityId = ecs::EntityID{0};
 			} else {
 				// Spawning new entity
-				spawnEntity(defName, point, turnQuanta);
+				const ecs::EntityID item = spawnEntity(defName, point, turnQuanta);
 				if (items != nullptr) {
-					items->items().hold(defName, point, turnRadians, assets::AssetRegistry::Get());
+					items->items().setInstalled(item, defName, point, turnRadians, assets::AssetRegistry::Get());
 				}
 			}
 		}}};
