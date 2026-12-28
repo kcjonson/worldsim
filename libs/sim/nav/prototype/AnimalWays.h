@@ -54,7 +54,8 @@ namespace prototype {
 			const RouteReply&	exact,
 			const RouteReply&	merged,
 			bool				isTight,
-			const SearchWays&	onMerged);
+			const SearchWays&	onMerged,
+			const Country&		country);
 
 		struct Meshes {
 			SearchWays											 exact;
@@ -119,6 +120,11 @@ namespace prototype {
 		double metersToSolid(const geometry::globe::Place& place, const Ground& ground) const;
 		// What stepping straight off a solid may add to a way at an end that is nearer to one than the radius.
 		double stepOffMeters(const geometry::globe::Place& end, const Ground& ground) const;
+		// A way's length on one mesh, held to it at a spot on each leg that has one well clear of all that is solid, and not at its
+		// bends: those are nearer to a corner than the radius by as much as the triangles there make them, and a mesh with other
+		// triangles goes out of its way to such a spot.
+		std::optional<double>
+		walkedOn(const SearchWays& mesh, const RouteRequest& route, const std::vector<geometry::globe::Place>& way, const Country& country) const;
 		// All that is solid where a way no longer than `most` could go.
 		std::vector<Ring> ringsWithin(const RouteRequest& route, double most, const Country& country) const;
 		// The shortest way for a walker, by the recorded country and no mesh, or none if that is longer than `most`. Within his width

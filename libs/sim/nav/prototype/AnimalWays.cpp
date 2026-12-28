@@ -27,7 +27,7 @@ namespace prototype {
 		constexpr double kSameMeters = 0.03;
 		constexpr double kSameTightMeters = 0.05;
 		constexpr double kSameByWallsMeters = 0.1;
-		constexpr double kSameByLegsMeters = 0.2;
+		constexpr double kSameByLegsMeters = 0.1; // 3.3 cm is seen, over 242 m of shore
 		constexpr double kMostExcused = 0.01;
 		constexpr double kSameOnDetailedMeters = 0.001; // the same search over the same ground
 
@@ -163,19 +163,6 @@ namespace prototype {
 			return leg;
 		}
 
-		// A way's length on a mesh, each leg of it searched for alone.
-		std::optional<double> walkedOn(const SearchWays& mesh, const RouteRequest& route, const std::vector<Place>& way) {
-			double meters = 0.0;
-			for (std::size_t at = 1; at < way.size(); ++at) {
-				const auto leg = mesh(between(route, way[at - 1], way[at]), SearchWay::FromStart);
-				if (!leg) {
-					return std::nullopt;
-				}
-				meters += leg->lengthMeters;
-			}
-			return meters;
-		}
-
 	} // namespace
 
 	AnimalWays::AnimalWays(const CountryMap& map, const Play& play, double within)
@@ -218,7 +205,8 @@ namespace prototype {
 		const RouteReply&	exact,
 		const RouteReply&	merged,
 		bool				isTight,
-		const SearchWays&	onMerged
+		const SearchWays&	onMerged,
+		const Country&		country
 	) {
 		++asked;
 		lately.push_back(route.id);
@@ -242,7 +230,7 @@ namespace prototype {
 		if (*has < *wanted - same) {
 			// Either it goes through something, or the search on one mesh missed the best way there.
 			const auto best = bestOn(onMerged, route);
-			const auto walked = walkedOn(onMerged, route, answer.waypoints);
+			const auto walked = walkedOn(onMerged, route, answer.waypoints, country);
 			if ((best && *has >= best->lengthMeters - same) || (walked && *walked < *has + kSameByLegsMeters && *walked < *wanted)) {
 				++excused;
 			} else {
@@ -452,6 +440,50 @@ namespace prototype {
 		const glm::dvec2 low = glm::min(start, goal) - aside;
 		const glm::dvec2 high = glm::max(start, goal) + aside;
 		return ringsNear({map.frame().toPlace(low), map.frame().toPlace(high)}, country);
+	}
+
+	std::optional<double> AnimalWays::walkedOn(
+		const SearchWays& mesh, const RouteRequest& route, const std::vector<Place>& way, const Country& country
+	) const {
+		constexpr double kStep = 0.25;
+		const auto		 isWellClear = [&](const glm::dvec2& spot) {
+			  constexpr int kTurns = 16;
+			  for (const double off : {kLeastClearMeters / 2.0, kLeastClearMeters}) {
+				  for (int turn = 0; turn < kTurns; ++turn) {
+					  const double angle = 2.0 * std::numbers::pi * turn / kTurns;
+					  if (map.isWater(spot + glm::dvec2(std::cos(angle), std::sin(angle)) * off)) {
+						  return false;
+					  }
+				  }
+			  }
+			  return std::ranges::none_of(ringsNear({map.frame().toPlace(spot)}, country), [&](const Ring& ring) {
+				  return distanceTo(ring, spot) < kLeastClearMeters;
+			  });
+		};
+		std::vector<Place> stops{way.front()};
+		for (std::size_t at = 1; at < way.size(); ++at) {
+			const glm::dvec2 from = map.frame().toMeters(way[at - 1]);
+			const glm::dvec2 leg = map.frame().toMeters(way[at]) - from;
+			const int		 half = static_cast<int>(glm::length(leg) / 2.0 / kStep);
+			for (int step = 0; step <= 2 * half; ++step) { // from the middle out, to either side in turn
+				const double	 off = (step % 2 == 0 ? 0.5 : -0.5) * (step + step % 2) * kStep;
+				const glm::dvec2 spot = from + leg * (0.5 + off / std::max(glm::length(leg), kStep));
+				if (isWellClear(spot)) {
+					stops.push_back(map.frame().toPlace(spot));
+					break;
+				}
+			}
+		}
+		stops.push_back(way.back());
+		double meters = 0.0;
+		for (std::size_t at = 1; at < stops.size(); ++at) {
+			const auto piece = mesh(between(route, stops[at - 1], stops[at]), SearchWay::FromStart);
+			if (!piece) {
+				return std::nullopt;
+			}
+			meters += piece->lengthMeters;
+		}
+		return meters;
 	}
 
 	double AnimalWays::metersToSolid(const Place& place, const Ground& ground) const {
@@ -697,7 +729,7 @@ namespace prototype {
 			return;
 		}
 		// As in `add`.
-		const auto walked = walkedOn(on.merged, route, exact->waypoints);
+		const auto walked = walkedOn(on.merged, route, exact->waypoints, ground.country);
 		if (walked && *walked < exact->lengthMeters + kSameByLegsMeters && *walked < merged->lengthMeters) {
 			++comparedExcused;
 			return;

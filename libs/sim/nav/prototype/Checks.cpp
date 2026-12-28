@@ -791,7 +791,8 @@ namespace prototype {
 				} else if (ways) {
 					searchAgain(answer, route);
 					ways->add(route, answer, exact ? best.at(at) : answer, other.at(at),
-							  walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight, searchOn(twin->mesh(), other[at].version));
+							  walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight, searchOn(twin->mesh(), other[at].version),
+							  {.solids = known, .version = answer.version, .activeChunks = tested.activeChunks()});
 				} else if (twin) {
 					// More searches only where there is something to settle: a hopeless one floods the mesh each time.
 					if (const auto has = metersOf(answer); isSame(has, metersOf(other.at(at)))) {
