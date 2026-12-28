@@ -360,7 +360,7 @@ Where a round stands decides at which update a mark is made, and so its goal's i
 
 Benchmarks to write, in `sim-benchmarks`:
 
-- `RegionClearing.bench.cpp`, written: `BM_FieldClearing` gives the dearest single update of a round over 600, 5,000, and 20,000 m2 of thick growth, with no piles and with 3,000, and over 5,000 m2 with an outline of 300 corners and with 300 spawned plants in the world: with nothing changed, with every spot found again, and new. A field's work is to stay under about 0.5 ms in any one update. With 300 corners it is somewhat over that while spots are found, from the searches and from making the outline ready once for all of them.
+- `RegionClearing.bench.cpp`, written: `BM_FieldClearing` gives the dearest single update of a round over 600, 5,000, and 20,000 m2 of thick growth, with no piles and with 3,000, and over 5,000 m2 with an outline of 300 corners and with 300 spawned plants in the world: with nothing changed, with every spot found again, and new. A field's work is to stay under about 0.5 ms in any one update. On an idle machine (2026-12-28) it is 0.1 to 0.2 ms with nothing changed. Three cases go over, each for one update at a time: a new field of 20,000 m2 (0.8 ms), one over 300 piles close together (1.0 ms, and 0.8 ms while spots are found), and one with 300 corners (0.9 ms, and 0.7 ms while spots are found).
 - In `AIDecision.bench.cpp`: eight colonists choosing work with 5,000 region marks, against the same number of player marks.
 - `SnapEngine` with 1,000-point neighbours, beside the shapes it is tested on now.
 
