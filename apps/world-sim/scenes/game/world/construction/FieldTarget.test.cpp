@@ -3,6 +3,7 @@
 
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/construction/DrawingSystemFixture.test.h"
+#include "scenes/game/world/construction/FieldClearing.h"
 #include "scenes/game/world/construction/FieldGeometryCache.h"
 
 #include <assets/AssetRegistry.h>
@@ -24,7 +25,9 @@
 #include <world/globe/MadeUpGround.h>
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
@@ -70,6 +73,22 @@ namespace {
 		void drawRectangle(glm::vec2 from, glm::vec2 to) {
 			press(from);
 			place({to});
+		}
+		// The Paint tool on, for a field, with this brush.
+		void pickPaint(geometry::BrushShape shape, float widthMeters) {
+			world_sim::UserSettings::Get().drawing.brushShape = shape;
+			world_sim::UserSettings::Get().drawing.brushWidthMeters = widthMeters;
+			drawing->pickAreaTool(drawing->fields(), assets::DrawingMode::Paint);
+		}
+		// Pressed at the first place and dragged through the rest, the button still held.
+		void hold(const std::vector<glm::vec2>& path) {
+			press(path.front());
+			for (const glm::vec2 at : path) {
+				dragTo(at);
+			}
+		}
+		[[nodiscard]] double areaOfOnlyField() const {
+			return store.all().size() == 1 ? geometry::signedAreaSquareMeters(store.all().front().ring) : 0.0;
 		}
 		[[nodiscard]] Toast lastToast() const { return toasts.empty() ? Toast{} : toasts.back(); }
 
@@ -157,6 +176,173 @@ TEST_F(FieldTargetTest, TheStripCountsWhatTheShapeWouldClear) {
 	dragTo({4.0F, 3.0F});
 	EXPECT_EQ(drawing->status().clears, "") << "not known";
 	registry.clearDefinitions();
+}
+
+// A click is one dab. Its corners are 0.3 m apart, nearer than two points placed by hand may be.
+TEST_F(FieldTargetTest, AClickPaintsOneDab) {
+	pickPaint(geometry::BrushShape::Circle, 3.0F);
+	press({1.0F, 1.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	EXPECT_TRUE(store.all().empty()) << "nothing before the release";
+	place({{1.0F, 1.0F}});
+	EXPECT_NEAR(areaOfOnlyField(), 7.02, 0.05) << lastToast().second;
+	EXPECT_EQ(lastToast(), Toast("Field placed", "Field 1"));
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Paint) << "ready for the next one";
+	EXPECT_FALSE(drawing->hasPendingPress());
+}
+
+// Every move between two frames is painted, not a straight sweep from where one frame found the pointer to the next.
+TEST_F(FieldTargetTest, AFastStrokeGoesWhereThePointerWent) {
+	pickPaint(geometry::BrushShape::Square, 2.0F);
+	press({-4.0F, -4.0F});
+	const glm::vec2 corner = seen.screenOf({-4.0F, 4.0F});
+	drawing->paintTo(corner.x, corner.y, kViewportWidth, kViewportHeight);
+	place({{4.0F, 4.0F}});
+	EXPECT_NEAR(areaOfOnlyField(), 36.0, 0.3) << lastToast().second;
+}
+
+TEST_F(FieldTargetTest, EscDropsWhatIsBeingPainted) {
+	pickPaint(geometry::BrushShape::Circle, 4.0F);
+	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+	EXPECT_TRUE(drawing->cancel());
+	place({{4.0F, 0.0F}});
+	EXPECT_TRUE(store.all().empty()) << "the release of a dropped stroke";
+	EXPECT_TRUE(toasts.empty());
+	EXPECT_TRUE(drawing->isActive());
+	EXPECT_TRUE(drawing->cancel());
+	EXPECT_FALSE(drawing->isActive()) << "a second Esc leaves the tool";
+}
+
+// The button comes up over the interface or outside the window, where the tool is paused.
+TEST_F(FieldTargetTest, AStrokeLetGoOffTheWorldIsPlacedAsShown) {
+	pickPaint(geometry::BrushShape::Square, 2.0F);
+	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+	drawing->pause();
+	EXPECT_TRUE(drawing->status().valid);
+	drawing->releaseStroke();
+	EXPECT_NEAR(areaOfOnlyField(), 20.0, 0.1) << lastToast().second;
+	drawing->releaseStroke();
+	EXPECT_EQ(store.all().size(), 1U) << "with nothing held";
+}
+
+TEST_F(FieldTargetTest, APaintedRingIsRefusedUntilItsMiddleIsPainted) {
+	const std::vector<glm::vec2> ring{{-3.0F, -3.0F}, {3.0F, -3.0F}, {3.0F, 3.0F}, {-3.0F, 3.0F}, {-3.0F, -3.0F}};
+	pickPaint(geometry::BrushShape::Square, 2.0F);
+	hold(ring);
+	EXPECT_FALSE(drawing->status().valid);
+	place({ring.back()});
+	EXPECT_EQ(lastToast(), Toast("Can't put a field here", "would enclose a hole"));
+	EXPECT_TRUE(store.all().empty());
+
+	hold(ring);
+	for (const glm::vec2 at : {glm::vec2{-3.0F, -1.0F}, glm::vec2{3.0F, -1.0F}, glm::vec2{3.0F, 1.0F}}) {
+		dragTo(at);
+	}
+	EXPECT_EQ(drawing->status().message, "would enclose a hole");
+	dragTo({-3.0F, 1.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	place({{-3.0F, 1.0F}});
+	EXPECT_NEAR(areaOfOnlyField(), 64.0, 0.3) << lastToast().second;
+}
+
+TEST_F(FieldTargetTest, APaintedFieldIsRefusedOverAnotherAndAlongItsEdge) {
+	drawing->pickAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
+	drawRectangle({-8.0F, -8.0F}, {-2.0F, -2.0F});
+	ASSERT_EQ(store.all().size(), 1U);
+	pickPaint(geometry::BrushShape::Square, 3.0F);
+	press({-0.6F, -5.0F});
+	EXPECT_EQ(drawing->status().message, "overlaps Field 1") << "by 0.1 m";
+	place({{-0.6F, -5.0F}});
+	EXPECT_EQ(lastToast(), Toast("Cannot place", "overlaps Field 1"));
+	EXPECT_EQ(store.all().size(), 1U);
+	press({-0.5F, -5.0F});
+	place({{-0.5F, -5.0F}});
+	EXPECT_EQ(lastToast(), Toast("Cannot place", "overlaps Field 1")) << "along the edge";
+	EXPECT_EQ(store.all().size(), 1U);
+	press({-0.4F, -5.0F});
+	place({{-0.4F, -5.0F}});
+	EXPECT_EQ(store.all().size(), 2U) << lastToast().second;
+}
+
+TEST_F(FieldTargetTest, AStrokeOfTooManyPointsPlacesNothingAndSaysSo) {
+	fields::FieldConfig few = store.config();
+	few.outline.maxPoints = 40;
+	fields::FieldStore			   small(few);
+	const construction::DrawnAreas smallAreas(drawing->world(), small);
+	drawing->setFields(small, smallAreas);
+	pickPaint(geometry::BrushShape::Circle, 1.0F);
+	const glm::vec2 middle{0.0F, 0.0F};
+	hold({middle, {7.0F, 0.0F}, middle, {0.0F, 7.0F}, middle, {-7.0F, 0.0F}, middle, {0.0F, -7.0F}});
+	EXPECT_EQ(drawing->status().message, "too complex");
+	place({{0.0F, -7.0F}});
+	EXPECT_EQ(lastToast(), Toast("Cannot place", "Shape too complex: 40 points at most"));
+	EXPECT_TRUE(small.all().empty());
+	EXPECT_FALSE(drawing->hasPendingPress());
+	drawing->setFields(store, *areas);
+}
+
+// A bend has no straight edge to speak of: its rows run the way it lies, and a round dab's to the east.
+TEST_F(FieldTargetTest, APaintedBendsRowsRunAlongIt) {
+	pickPaint(geometry::BrushShape::Circle, 4.0F);
+	std::vector<glm::vec2> bend;
+	for (int degrees = 15; degrees <= 75; degrees += 2) {
+		const float radians = static_cast<float>(degrees) * std::numbers::pi_v<float> / 180.0F;
+		bend.push_back(glm::vec2{-5.6F, -5.6F} + 8.0F * glm::vec2{std::cos(radians), std::sin(radians)});
+	}
+	hold(bend);
+	ASSERT_TRUE(drawing->status().rowMillidegrees.has_value());
+	EXPECT_NEAR(*drawing->status().rowMillidegrees, 135'000, 2000);
+	drawing->cancel();
+	press({0.0F, 0.0F});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 0);
+}
+
+TEST_F(FieldTargetTest, TheBrushStaysAsItWasPressed) {
+	using geometry::BrushShape;
+	pickPaint(BrushShape::Circle, 4.0F);
+	EXPECT_TRUE(drawing->stepBrush(true));
+	EXPECT_NEAR(drawing->status().brushWidthMeters, 4.4F, 1e-4F);
+	EXPECT_TRUE(drawing->pickBrushShape(BrushShape::Square));
+	EXPECT_FALSE(drawing->pickBrushShape(BrushShape::Square)) << "it is that already";
+	press({0.0F, 0.0F});
+	EXPECT_FALSE(drawing->stepBrush(true));
+	EXPECT_FALSE(drawing->pickBrushShape(BrushShape::Circle));
+	EXPECT_NEAR(drawing->status().brushWidthMeters, 4.4F, 1e-4F);
+	EXPECT_EQ(drawing->status().brushShape, BrushShape::Square);
+	drawing->cancel();
+	EXPECT_TRUE(drawing->stepBrush(false));
+	drawing->pickMode(assets::DrawingMode::Rectangle);
+	EXPECT_FALSE(drawing->stepBrush(false)) << "no brush in hand";
+}
+
+TEST_F(FieldTargetTest, AFoundationIsNeverPainted) {
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Freeform);
+	EXPECT_FALSE(drawing->status().offersPaint);
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Paint);
+	EXPECT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
+	EXPECT_EQ(world_sim::UserSettings::Get().drawing.foundationMode, assets::DrawingMode::Freeform);
+	drawing->pickAreaTool(drawing->fields(), assets::DrawingMode::Freeform);
+	EXPECT_TRUE(drawing->status().offersPaint);
+}
+
+// While the brush is held the outline changes with every move, and what lies on it is counted a few times a second.
+TEST(KeptLookTest, AHeldOutlineIsNotLookedOverOnEveryMove) {
+	const auto outlineTo = [](float side) {
+		return world::PointRing{
+			ecs::test::pointFromLanding({0.0F, 0.0F}), ecs::test::pointFromLanding({side, 0.0F}), ecs::test::pointFromLanding({side, side})
+		};
+	};
+	int		   looks = 0;
+	const auto look = [&looks] {
+		++looks;
+		return ecs::FieldLeft{};
+	};
+	world_sim::KeptLook kept;
+	(void)kept.over(outlineTo(4.0F), /*held=*/true, look);
+	(void)kept.over(outlineTo(5.0F), /*held=*/true, look);
+	EXPECT_EQ(looks, 1);
+	(void)kept.over(outlineTo(5.0F), /*held=*/false, look);
+	EXPECT_EQ(looks, 2) << "an outline not held is looked over as soon as it changes";
 }
 
 // Along the longest edge until the player turns them, then as turned, for that shape alone.

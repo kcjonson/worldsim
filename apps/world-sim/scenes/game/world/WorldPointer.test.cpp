@@ -57,7 +57,32 @@ TEST(WorldPointer, PastTheWindowEdgeIsOutside) {
 	}
 }
 
-// Only the Rectangle tool takes a press, and only a left one on the world.
+// The Paint tool's stroke starts on the world as the Rectangle tool's drag does, but it ends wherever the button comes
+// up, with what the preview showed: over the interface, outside the window, or with the window's focus gone.
+TEST(WorldPointer, AStrokeEndsWhereverTheButtonComesUp) {
+	EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, ToolKind::Paint), PointerAction::DeliverPress);
+	EXPECT_EQ(press(MouseButton::Left, PointerTarget::Interface, ToolKind::Paint), PointerAction::Ignore);
+	EXPECT_EQ(press(MouseButton::Right, PointerTarget::World, ToolKind::Paint), PointerAction::Ignore);
+	EXPECT_EQ(release(MouseButton::Left, PointerTarget::World, ToolKind::Paint), PointerAction::DeliverClick);
+	EXPECT_EQ(release(MouseButton::Left, PointerTarget::Interface, ToolKind::Paint), PointerAction::EndStroke);
+	EXPECT_EQ(release(MouseButton::Left, PointerTarget::OutsideWindow, ToolKind::Paint), PointerAction::EndStroke);
+	EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, ToolKind::Paint), PointerAction::RightClick);
+	for (const bool pressPending : {true, false}) {
+		EXPECT_EQ(
+			world_sim::toolPointerAction(
+				PointerInput::LeftButtonUpThisFrame,
+				MouseButton::Left,
+				PointerTarget::Interface,
+				false,
+				world_sim::ToolPointer::Stroke,
+				pressPending
+			),
+			pressPending ? PointerAction::EndStroke : PointerAction::Ignore
+		);
+	}
+}
+
+// Of the tools that take no stroke only the Rectangle tool takes a press, and only a left one on the world.
 TEST(WorldPointer, OnlyTheRectangleToolsLeftPressOnTheWorldIsDelivered) {
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, ToolKind::Rectangle), PointerAction::DeliverPress);
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::Interface, ToolKind::Rectangle), PointerAction::Ignore);

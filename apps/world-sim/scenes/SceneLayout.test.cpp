@@ -233,6 +233,8 @@ namespace world_sim::testing {
 							pickedModes.push_back(mode);
 							drawingSystem->pickMode(mode);
 						},
+					.onBrushShapeSelected = [this](geometry::BrushShape shape) { drawingSystem->pickBrushShape(shape); },
+					.onBrushStepped = [this](bool larger) { drawingSystem->stepBrush(larger); },
 					.onOpeningThicknessSelected = [this](const std::string& name) { drawingSystem->setActiveOpeningThickness(name); },
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
 				};
@@ -843,6 +845,10 @@ namespace world_sim::testing {
 				{"Freeform",
 				 [](DrawingSystem& drawing, construction::FoundationId) {
 					 drawing.activateAreaTool(drawing.foundations(), assets::DrawingMode::Freeform);
+				 }},
+				{"Paint",
+				 [](DrawingSystem& drawing, construction::FoundationId) {
+					 drawing.activateAreaTool(drawing.fields(), assets::DrawingMode::Paint);
 				 }},
 				{"Wall", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateWallTool(); }},
 				{"Door", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateOpeningTool("Door"); }},
@@ -1578,6 +1584,8 @@ namespace world_sim::testing {
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
 		ASSERT_NE(shown("config_strip_tool_Rectangle"), nullptr);
+		EXPECT_EQ(shown("config_strip_tool_Paint"), nullptr) << "no foundation is painted";
+		EXPECT_EQ(shown("config_strip_brush"), nullptr);
 		EXPECT_NE(shown("config_strip_card_Wood"), nullptr);
 		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
@@ -1637,8 +1645,24 @@ namespace world_sim::testing {
 		EXPECT_EQ(scene.drawing().areaUse(), AreaUse::Field);
 		EXPECT_EQ(shown("config_strip_materials"), nullptr);
 		EXPECT_EQ(rowsRead(), "Points: 0  Rows: -");
+		EXPECT_EQ(shown("config_strip_brush"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
+		press("config_strip_tool_Paint");
+		frame();
+		EXPECT_EQ(scene.drawing().status().mode, assets::DrawingMode::Paint);
+		EXPECT_EQ(rowsRead(), "Rows: -");
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({}), "");
+		const float width = scene.drawing().status().brushWidthMeters;
+		press("config_strip_brush_larger");
+		EXPECT_GT(scene.drawing().status().brushWidthMeters, width);
+		press("config_strip_brush_smaller");
+		EXPECT_LE(scene.drawing().status().brushWidthMeters, width);
+		press("config_strip_brush_Square");
+		EXPECT_EQ(scene.drawing().status().brushShape, geometry::BrushShape::Square);
+		press("config_strip_brush_Circle");
+		EXPECT_EQ(scene.drawing().status().brushShape, geometry::BrushShape::Circle);
 	}
 
 	TEST_F(SceneLayout, AFieldsPanelRenamesItAndRemovesItOnASecondPress) {

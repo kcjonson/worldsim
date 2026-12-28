@@ -326,6 +326,13 @@ namespace {
 							world_sim::UserSettings::Get().save(owner->settings());
 						}
 					},
+				.onBrushShapeSelected =
+					[this](geometry::BrushShape shape) {
+						if (m_drawingSystem && m_drawingSystem->pickBrushShape(shape)) {
+							world_sim::UserSettings::Get().save(owner->settings());
+						}
+					},
+				.onBrushStepped = [this](bool larger) { stepBrush(larger); },
 				.onConstructionMaterialSelected =
 					[this](const std::string& material) {
 						if (m_drawingSystem) {
@@ -711,6 +718,15 @@ namespace {
 			);
 		}
 
+		// The Paint tool's brush a step larger or smaller, kept for next time. False when it has none to change.
+		bool stepBrush(bool larger) {
+			if (!m_drawingSystem || !m_drawingSystem->stepBrush(larger)) {
+				return false;
+			}
+			world_sim::UserSettings::Get().save(owner->settings());
+			return true;
+		}
+
 		// What salal's ui didn't take: Escape, the world's hotkeys, the key guide's toggle, a press or release
 		// for the drawing tool, a release for placement or selection, and the scroll that zooms. The HUD takes
 		// no focus, so a key the ui took is a dialog's. The tools' previews follow the pointer in update().
@@ -734,6 +750,13 @@ namespace {
 				// Typing in a dialog's field sends its keys here too, so a modal dialog holds them off the world.
 				return !modalDialogOpen() && handleHotkey(event.key, (event.mods & sitka::ModAlt) != 0);
 			}
+			if (event.type == Type::Char) {
+				// By the character, so the keys are where the player's layout has them.
+				const assets::BrushConfig& brush = assets::ConstructionRegistry::Get().snapping().brush;
+				const bool				   larger = event.codepoint == static_cast<char32_t>(brush.largerKey);
+				const bool				   smaller = event.codepoint == static_cast<char32_t>(brush.smallerKey);
+				return (larger || smaller) && !modalDialogOpen() && stepBrush(larger);
+			}
 			if (event.type == Type::Scroll) {
 				if (!modalDialogOpen()) {
 					m_pendingScroll += event.scroll.y;
@@ -744,6 +767,12 @@ namespace {
 			int logicalH = 0;
 			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 
+			// Every move of a stroke counts, where update() sees only where a frame leaves the pointer.
+			if (event.type == Type::PointerMove && m_drawingSystem->hasPendingPress() &&
+				pointerTargetOf(event.position) == world_sim::PointerTarget::World) {
+				m_drawingSystem->paintTo(event.position.x, event.position.y, logicalW, logicalH);
+				return false;
+			}
 			if (event.type != Type::PointerDown && event.type != Type::PointerUp) {
 				return false;
 			}
@@ -802,6 +831,9 @@ namespace {
 						return true;
 					}
 					m_drawingSystem->cancelPress();
+					return true;
+				case world_sim::PointerAction::EndStroke:
+					m_drawingSystem->releaseStroke();
 					return true;
 				case world_sim::PointerAction::RightClick:
 					if (ordering) {
@@ -893,8 +925,8 @@ namespace {
 				return worldKeys && theme::key(frame.input, key).down;
 			};
 
-			// A Rectangle drag whose release the interface took, or that ended without the window's focus, never
-			// reached handleEvent.
+			// A Rectangle drag or a stroke whose release the interface took, or that ended without the window's focus,
+			// never reached handleEvent.
 			const world_sim::PointerTarget pointer = pointerTargetOf(frame.input.pointer);
 			const bool withTool =
 				world_sim::pointerWithTool(pointer, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch);
@@ -904,18 +936,20 @@ namespace {
 				orderTool.leave();
 			}
 			const bool ordering = orderTool.active();
-			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down &&
-				world_sim::toolPointerAction(
+			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
+				const world_sim::PointerAction lostRelease = world_sim::toolPointerAction(
 					world_sim::PointerInput::LeftButtonUpThisFrame,
 					sitka::MouseButton::Left,
 					pointer,
 					withTool,
 					activeToolPointer(),
 					ordering ? orderTool.pressPending() : m_drawingSystem->hasPendingPress()
-				) == world_sim::PointerAction::CancelPress) {
-				if (ordering) {
+				);
+				if (lostRelease == world_sim::PointerAction::EndStroke) {
+					m_drawingSystem->releaseStroke();
+				} else if (lostRelease == world_sim::PointerAction::CancelPress && ordering) {
 					orderTool.cancelPress();
-				} else {
+				} else if (lostRelease == world_sim::PointerAction::CancelPress) {
 					m_drawingSystem->cancelPress();
 				}
 			}

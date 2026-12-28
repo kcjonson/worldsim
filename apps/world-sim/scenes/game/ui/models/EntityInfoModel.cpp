@@ -332,7 +332,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			if (auto* construction = world.tryGetSystem<ecs::ConstructionSystem>(); construction != nullptr) {
 				left = construction->leftOn(field->entity);
 				if (!left.isKnown) {
-					left = fieldLook.over(field->outline, [&] { return construction->wouldClear(field->outline); });
+					left = fieldLook.over(field->outline, /*held=*/false, [&] { return construction->wouldClear(field->outline); });
 				}
 			}
 			contentData = adaptField(world, *field, left, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);

@@ -45,7 +45,14 @@ namespace world_sim {
 			{"landing.showSuggestedSites", &LandingSettings::showSuggestedSites},
 		}};
 
-		const std::array<assets::DrawingMode, 2> kDrawingModes{assets::DrawingMode::Rectangle, assets::DrawingMode::Freeform};
+		constexpr const char* kBrushShape = "drawing.brushShape";
+		constexpr const char* kBrushWidth = "drawing.brushWidthMeters";
+
+		const std::array<assets::DrawingMode, 3> kDrawingModes{
+			assets::DrawingMode::Rectangle,
+			assets::DrawingMode::Paint,
+			assets::DrawingMode::Freeform
+		};
 
 	} // namespace
 
@@ -62,7 +69,19 @@ namespace world_sim {
 	}
 
 	const char* drawingModeName(assets::DrawingMode mode) {
-		return mode == assets::DrawingMode::Rectangle ? "Rectangle" : "Freeform";
+		switch (mode) {
+			case assets::DrawingMode::Rectangle:
+				return "Rectangle";
+			case assets::DrawingMode::Paint:
+				return "Paint";
+			case assets::DrawingMode::Freeform:
+				break;
+		}
+		return "Freeform";
+	}
+
+	const char* brushShapeName(geometry::BrushShape shape) {
+		return shape == geometry::BrushShape::Circle ? "Circle" : "Square";
 	}
 
 	void UserSettings::load(const app::Settings& file) {
@@ -73,10 +92,22 @@ namespace world_sim {
 		for (const auto& [key, mode] : kModes) {
 			const std::string kept = file.get(key, drawingModeName(drawing.*mode));
 			for (const assets::DrawingMode offered : kDrawingModes) {
-				if (kept == drawingModeName(offered)) {
+				const bool painted = offered == assets::DrawingMode::Paint;
+				if (kept == drawingModeName(offered) && (!painted || mode == &DrawingSettings::fieldMode)) {
 					drawing.*mode = offered;
 				}
 			}
+		}
+		const std::string shape = file.get(kBrushShape, brushShapeName(drawing.brushShape));
+		for (const geometry::BrushShape offered : {geometry::BrushShape::Circle, geometry::BrushShape::Square}) {
+			if (shape == brushShapeName(offered)) {
+				drawing.brushShape = offered;
+			}
+		}
+		const assets::BrushConfig& brush = assets::ConstructionRegistry::Get().snapping().brush;
+		const float				   width = file.get(kBrushWidth, drawing.brushWidthMeters);
+		if (width >= brush.minimumWidthMeters && width <= brush.maximumWidthMeters) {
+			drawing.brushWidthMeters = width;
 		}
 		landing = LandingSettings{};
 		for (const auto& [key, field] : kLandingSwitches) {
@@ -91,6 +122,8 @@ namespace world_sim {
 		for (const auto& [key, mode] : kModes) {
 			file.set(key, std::string(drawingModeName(drawing.*mode)));
 		}
+		file.set(kBrushShape, std::string(brushShapeName(drawing.brushShape)));
+		file.set(kBrushWidth, drawing.brushWidthMeters);
 		for (const auto& [key, field] : kLandingSwitches) {
 			file.set(key, landing.*field);
 		}

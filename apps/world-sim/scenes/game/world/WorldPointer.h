@@ -69,24 +69,27 @@ namespace world_sim {
 		DeliverPress, // the tool's press: DrawingSystem::handlePress, OrderTool::press
 		DeliverClick, // the tool's release: DrawingSystem::handleClick, OrderTool::release
 		CancelPress,  // DrawingSystem::cancelPress, OrderTool::cancelPress
+		EndStroke,	  // the brush is lifted off the world: DrawingSystem::releaseStroke
 		RightClick,	  // DrawingSystem::rightClick; an order tool is left
 		Ignore,		  // nothing takes it
 		PassOn,		  // no tool is on: placement or selection takes the release
 	};
 
 	/// How a tool takes the pointer: a gesture tool (the Rectangle drawing tool, the order tools) takes a left press
-	/// and its release as one RectangleGesture; any other tool takes its releases as clicks.
+	/// and its release as one RectangleGesture; the Paint tool takes them as a stroke, which ends wherever the button
+	/// comes up; any other tool takes its releases as clicks.
 	enum class ToolPointer {
 		Clicks,
 		Gesture,
+		Stroke,
 	};
 
 	/// How the drawing tool `drawingTool` takes the pointer; none with no drawing tool on.
 	[[nodiscard]] std::optional<ToolPointer> toolPointer(std::optional<ToolKind> drawingTool);
 
-	/// The tools' routing. A gesture tool alone takes a press, a left one on the world; a left
-	/// release off the world, or a frame with the left button up while a press waits, cancels its
-	/// press. Any tool takes a left release on the world as a click, and a right release as a
+	/// The tools' routing. A gesture tool and the Paint tool alone take a press, a left one on the
+	/// world; a left release off the world, or a frame with the left button up while a press waits,
+	/// cancels a gesture's press and ends a stroke. Any tool takes a left release on the world as a click, and a right release as a
 	/// right-click. A press or a left release while the pointer is not with the tool
 	/// (pointerWithTool) places nothing. `tool` is how the tool on takes the pointer, if one is on.
 	[[nodiscard]] PointerAction toolPointerAction(

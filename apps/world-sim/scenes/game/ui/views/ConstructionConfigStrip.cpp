@@ -4,6 +4,8 @@
 #include "scenes/game/world/construction/RowDirection.h"
 #include "scenes/shared/SalalUi.h"
 
+#include <assets/ConstructionRegistry.h>
+
 #include <sitka/Context.h>
 #include <sitka/components/Control.h>
 
@@ -16,8 +18,10 @@ namespace world_sim {
 	namespace {
 
 		constexpr float kWidthShare = 0.6F; // of the viewport
+		constexpr float kPaintWidthShare = 0.7F; // Paint has the brush's cards to fit
 		constexpr float kCardWidth = 120.0F; // the narrowest; a longer name widens its card
 		constexpr float kPresetCardWidth = 88.0F;
+		constexpr float kBrushCardWidth = 56.0F;
 		constexpr float kCardHeight = 40.0F;
 		constexpr float kCardSpacing = 8.0F;
 		constexpr float kPadding = 12.0F;
@@ -34,6 +38,10 @@ namespace world_sim {
 			return std::format("{:.1f} /m\xC2\xB2", costPerSquareMeter);
 		}
 
+		std::string brushText(float meters) {
+			return std::format("{:.1f} m", meters);
+		}
+
 		std::string thicknessText(float meters) {
 			return std::format("{:.2f} m", meters);
 		}
@@ -44,10 +52,13 @@ namespace world_sim {
 			const char*			   name;
 			const char*			   detail;
 		};
-		constexpr std::array<DrawingModeCard, 2> kDrawingModeCards{{
+		constexpr std::array<DrawingModeCard, 3> kDrawingModeCards{{
 			{assets::DrawingMode::Rectangle, "Rectangle", "Two corners"},
+			{assets::DrawingMode::Paint, "Paint", "Brush"},
 			{assets::DrawingMode::Freeform, "Freeform", "Point by point"},
 		}};
+
+		constexpr std::array<geometry::BrushShape, 2> kBrushShapes{geometry::BrushShape::Circle, geometry::BrushShape::Square};
 
 		// Modify's toggle cards, Add then Subtract.
 		struct ModifyCard {
@@ -146,6 +157,8 @@ namespace world_sim {
 
 	ConstructionConfigStrip::ConstructionConfigStrip(const Args& args)
 		: onDrawingModeSelected(args.onDrawingModeSelected),
+		  onBrushShapeSelected(args.onBrushShapeSelected),
+		  onBrushStepped(args.onBrushStepped),
 		  onMaterialSelected(args.onMaterialSelected),
 		  onThicknessSelected(args.onThicknessSelected),
 		  onOpeningThicknessSelected(args.onOpeningThicknessSelected),
@@ -194,6 +207,38 @@ namespace world_sim {
 				},
 			}));
 		}
+		brushCards = addChild<sitka::Component>({.id = "config_strip_brush", .margin = {0.0F, kCardSpacing, 0.0F, 0.0F}, .layout = cards});
+		for (std::size_t index = 0; index < kBrushShapes.size(); ++index) {
+			const geometry::BrushShape shape = kBrushShapes[index];
+			brushShapeCards[index] = brushCards.addChild<StripCard>({
+				.id = std::string("config_strip_brush_") + brushShapeName(shape),
+				.size = {sitka::kAuto, kCardHeight},
+				.minSize = {kBrushCardWidth, sitka::kAuto},
+				.name = brushShapeName(shape),
+				.onPick =
+					[this, shape](const std::string&) {
+						if (onBrushShapeSelected) {
+							onBrushShapeSelected(shape);
+						}
+					},
+			});
+		}
+		const auto stepCard = [this](const char* id, const char* name, bool larger) {
+			return brushCards.addChild<StripCard>({
+				.id = id,
+				.size = {sitka::kAuto, kCardHeight},
+				.minSize = {kBrushCardWidth, sitka::kAuto},
+				.name = name,
+				.onPick =
+					[this, larger](const std::string&) {
+						if (onBrushStepped) {
+							onBrushStepped(larger);
+						}
+					},
+			});
+		};
+		smallerCard = stepCard("config_strip_brush_smaller", "Smaller", false);
+		largerCard = stepCard("config_strip_brush_larger", "Larger", true);
 		modifyToggle =
 			addChild<sitka::Component>({.id = "config_strip_modify", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
 		modifyCards.clear();
@@ -265,7 +310,9 @@ namespace world_sim {
 		const bool picksChanged = status.material != value.material || status.thicknessPreset != value.thicknessPreset ||
 								  status.wall != value.wall || status.modify != value.modify ||
 								  status.subtractToggle != value.subtractToggle || status.mode != value.mode || status.use != value.use ||
-								  status.opening != value.opening || status.openingThickness != value.openingThickness ||
+								  status.offersPaint != value.offersPaint || status.brushShape != value.brushShape ||
+								  status.brushWidthMeters != value.brushWidthMeters || status.opening != value.opening ||
+								  status.openingThickness != value.openingThickness ||
 								  status.openingThicknessesRefused != value.openingThicknessesRefused || pointerOnStrip != isHovered();
 		status = value;
 		pointerOnStrip = isHovered();
@@ -277,16 +324,23 @@ namespace world_sim {
 	}
 
 	void ConstructionConfigStrip::keepCardsRightOf(float left) {
+		cardsLeft = left;
+		place();
+	}
+
+	void ConstructionConfigStrip::place() {
+		const bool	painting = status.mode == assets::DrawingMode::Paint;
+		const float share = painting ? kPaintWidthShare : kWidthShare;
 		const float viewportWidth = getContext()->getViewport().x;
-		const float centredStart = (viewportWidth * (1.0F - kWidthShare) * 0.5F) + kPadding;
-		const float move = std::max(0.0F, left - centredStart);
-		if (move == cardsMoved) {
+		const float centredStart = (viewportWidth * (1.0F - share) * 0.5F) + kPadding;
+		const float move = std::max(0.0F, cardsLeft - centredStart);
+		if (move == cardsMoved && painting == paintWidth) {
 			return;
 		}
 		cardsMoved = move;
+		paintWidth = painting;
 		setSize(
-			{move > 0.0F ? sitka::Length((viewportWidth * kWidthShare) + (move * 2.0F)) : sitka::percent(kWidthShare * 100.0F),
-			 getSizeSpec().height}
+			{move > 0.0F ? sitka::Length((viewportWidth * share) + (move * 2.0F)) : sitka::percent(share * 100.0F), getSizeSpec().height}
 		);
 		sitka::Layout row = getLayout();
 		row.padding = {0.0F, kPadding, 0.0F, kPadding + (move * 2.0F)};
@@ -301,6 +355,8 @@ namespace world_sim {
 		if (toolRow == nullptr || materialRow == nullptr || presetRow == nullptr || modifyRow == nullptr) {
 			return;
 		}
+		place();
+		showBrush();
 		modifyRow->setVisible(status.modify);
 		for (std::size_t index = 0; index < modifyCards.size(); ++index) {
 			if (auto* card = static_cast<StripCard*>(modifyCards[index].get())) {
@@ -311,6 +367,7 @@ namespace world_sim {
 		for (std::size_t index = 0; index < toolCards.size(); ++index) {
 			if (auto* card = static_cast<StripCard*>(toolCards[index].get())) {
 				card->show(kDrawingModeCards[index].detail, status.mode == kDrawingModeCards[index].tool);
+				card->setVisible(kDrawingModeCards[index].tool != assets::DrawingMode::Paint || status.offersPaint);
 			}
 		}
 		// The foundation tools offer no material they would refuse.
@@ -371,6 +428,22 @@ namespace world_sim {
 		);
 	}
 
+	void ConstructionConfigStrip::showBrush() {
+		brushCards.get()->setVisible(status.mode == assets::DrawingMode::Paint);
+		for (std::size_t index = 0; index < kBrushShapes.size(); ++index) {
+			static_cast<StripCard*>(brushShapeCards[index].get())
+				->show(brushText(status.brushWidthMeters), status.brushShape == kBrushShapes[index]);
+		}
+		const assets::BrushConfig& brush = assets::ConstructionRegistry::Get().snapping().brush;
+		const auto				   showStep = [&](const sitka::Ref<sitka::Component>& card, bool larger) {
+			const float stepped = assets::steppedBrushWidth(brush, status.brushWidthMeters, larger);
+			static_cast<StripCard*>(card.get())->show(brushText(stepped), false);
+			card.get()->setEnabled(stepped != status.brushWidthMeters);
+		};
+		showStep(smallerCard, false);
+		showStep(largerCard, true);
+	}
+
 	void ConstructionConfigStrip::showReadouts() {
 		sitka::Text* top = readoutTop.get();
 		sitka::Text* bottom = readoutBottom.get();
@@ -388,19 +461,19 @@ namespace world_sim {
 			top->setStyle(topStyle);
 		}
 
-		const bool rectangle = status.mode == assets::DrawingMode::Rectangle;
+		const bool placesNoPoints = status.mode == assets::DrawingMode::Rectangle || status.mode == assets::DrawingMode::Paint;
 		const bool field = status.mode && status.use == AreaUse::Field;
-		// A rectangle has no points to count, and its size reads at the cursor.
-		bottom->setVisible(!rectangle || field);
+		// A rectangle and a stroke have no points to count, and a rectangle's size reads at the cursor.
+		bottom->setVisible(!placesNoPoints || field);
 		if (status.modify) {
 			// The edit and the foundation's material, then the outline the commit would leave and how
 			// much it changes the foundation by.
 			top->setText("Modify foundation (" + lowercase(status.material) + ")");
 			bottom->setText(std::format("Area: {:.1f} m\xC2\xB2 ({:+.1f})", status.areaSquareMeters, status.areaDeltaSquareMeters));
 		} else if (status.mode) {
-			// The shape's area, then its point count (none for a rectangle) and a field's row direction.
+			// The shape's area, then the count of the points placed and a field's row direction.
 			top->setText(std::format("Area: {:.1f} m\xC2\xB2", status.areaSquareMeters));
-			std::string detail = rectangle ? std::string{} : std::format("Points: {}", status.pointCount);
+			std::string detail = placesNoPoints ? std::string{} : std::format("Points: {}", status.pointCount);
 			if (field) {
 				detail += (detail.empty() ? "Rows: " : "  Rows: ") + (status.rowMillidegrees ? rowDirectionText(*status.rowMillidegrees) : "-");
 			}
