@@ -5,6 +5,7 @@
 #include "PatchableMesh.h"
 #include "PlacePredicates.h"
 #include "PlainVector.h"
+#include "Spots.h"
 
 #include <glm/ext/vector_int3_sized.hpp>
 
@@ -111,6 +112,21 @@ namespace geometry::nav::search {
 		bool pastSight(const Spot& apex, const Spot& a, const Spot& b, const Spot& target) const {
 			return !isNear && isPastSight(apex, a, b, target);
 		}
+
+		static int side(const globe::Place& a, const globe::Place& b, const globe::Place& place) {
+			const globe::Side side = globe::sideOf(a, b, place);
+			return side == globe::Side::On ? 0 : (side == globe::Side::Left ? 1 : -1);
+		}
+		// Marks and arms are in space, from the planet's centre in millimetres.
+		Spot		  markOf(const globe::Place& place) const { return globe::spotOf(planet, place); }
+		globe::Place  placeAt(const Spot& mark) const { return globe::placeToward(planet, glm::dvec3(mark.x, mark.y, mark.z)); }
+		static double away(const Spot& mark, const Spot& a, const Spot& b) { return globe::SpotLine{a, b}.distanceTo(mark); }
+		Spot		  armTo(const Spot& center, const Spot& mark) const {
+			 const Spot gap = mark - center;
+			 return gap - center * (globe::dot(gap, center) * perSquare);
+		}
+		Spot		  turnedLeft(const Spot& center, const Spot& arm) const { return globe::cross(center, arm) * perRadius; }
+		static double dot(const Spot& a, const Spot& b) { return globe::dot(a, b); }
 
 		// Or off it by no more than rounding.
 		static bool onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place);

@@ -578,6 +578,53 @@ TEST(GlobePathQuery, OverAPole) {
 	}
 }
 
+// As on flat ground, wherever on the planet, and when the way there is so long that the search does its sums in space.
+TEST(GlobePathQuery, WalksKeepTheRadiusFromCorners) {
+	std::mt19937 random(11);
+	bool		 areBoxes = false;
+	int			 found = 0;
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : {Spot{0.0, 10.0}, Spot{90.0, 0.0}, Spot{35.264389682754654, 45.0}}) {
+			SCOPED_TRACE(spot.latitude);
+			areBoxes = !areBoxes;
+			const nav::testing::Scatter ground = nav::testing::scatter(random, 30, areBoxes);
+			const Frame					frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			// A road to the west from the middle of the square's side.
+			const Vec2i64		farEnd{-static_cast<std::int64_t>(planet.radiusMillimeters() / 500), 10'000};
+			std::vector<Meters> square{{0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 11}};
+			square.push_back(Meters(farEnd.x, farEnd.y + 1000) / 1000.0);
+			square.push_back(Meters(farEnd.x, farEnd.y - 1000) / 1000.0);
+			square.emplace_back(0, 9);
+			std::vector<NavOutline> outlines{outline(frame, square, false, 1)};
+			for (const std::vector<Vec2i64>& ring : ground.rings) {
+				std::vector<Meters> corners;
+				for (const Vec2i64& corner : ring) {
+					corners.push_back(Meters(corner.x, corner.y) / 1000.0);
+				}
+				outlines.push_back(outline(frame, corners, true, static_cast<std::int64_t>(outlines.size()) + 1));
+			}
+			const globe::PatchableMesh mesh = meshOf(planet, std::move(outlines));
+			for (int route = 0; route < 12; ++route) {
+				const Vec2i64	 start = route < 4 ? farEnd + Vec2i64{1000, 0} : ground.clearSpot(random);
+				const PathResult path = pathThrough(mesh.view(), frame.toPlace(start), frame.toPlace(ground.clearSpot(random)), 300);
+				if (!path.reachable) {
+					continue;
+				}
+				++found;
+				std::vector<Vec2i64> walk;
+				for (const Place& place : path.points) {
+					const Meters where = frame.toMeters(place) * 1000.0;
+					walk.push_back({std::llround(where.x), std::llround(where.y)});
+				}
+				EXPECT_LE(ground.mostShort(walk, 300.0), 11.0) << route;
+				EXPECT_LE(lengthOf(planet, path), 1.07 * path.cost) << route;
+				EXPECT_EQ(pathThrough(mesh.view(), path.points.front(), path.points.back(), 300).points, path.points) << route;
+			}
+		}
+	}
+	EXPECT_GT(found, 80);
+}
+
 // A road round the planet along a parallel, cut in one place, so that the only way is the long one, more than half way
 // round, along the corners of its northern side. Along the 10th it passes all but opposite its start.
 TEST(GlobePathQuery, LapsOfThePlanet) {

@@ -316,6 +316,17 @@ namespace geometry::nav::search {
 			return search::shortestCrossing(a, b, from, target);
 		}
 		static constexpr bool pastSight(const Vec2d&, const Vec2d&, const Vec2d&, const Vec2d&) { return false; }
+		static int			  side(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return crossSign(b - a, p - a); }
+		static double		  dot(const Vec2d& a, const Vec2d& b) { return a.x * b.x + a.y * b.y; }
+		static Vec2d		  markOf(const Vec2i64& p) { return toD(p); }
+		static Vec2i64		  placeAt(const Vec2d& mark) { return rounded(mark); }
+		static double		  away(const Vec2d& mark, const Vec2d& a, const Vec2d& b) {
+			const Vec2d	 way = b - a;
+			const double squared = dot(way, way);
+			return distance(mark, a + way * (squared > 0.0 ? std::clamp(dot(mark - a, way) / squared, 0.0, 1.0) : 0.0));
+		}
+		static Vec2d		  armTo(const Vec2d& center, const Vec2d& mark) { return mark - center; }
+		static Vec2d		  turnedLeft(const Vec2d& /*center*/, const Vec2d& arm) { return {-arm.y, arm.x}; }
 		static bool			  onLine(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return orientation(a, b, p) == Orientation::Collinear; }
 		// True of a walk that turns straight back at b as well: it loses b, though its cost counts the way there.
 		static bool			  runsOn(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return onLine(a, b, p); }

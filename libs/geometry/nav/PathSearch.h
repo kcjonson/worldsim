@@ -42,6 +42,12 @@
 //                       too far apart for a bound through [a, b]; the straight distance is the bound
 //   onLine(a, b, point), tieKey(corners, entry, apex)
 //   runsOn(a, b, point) whether the walk a -> b -> point goes straight on at b, which then says nothing
+//   side(a, b, c)       1 when c is left of the line from a to b, -1 right of it, 0 on it: exact, of Points
+//   markOf(point), placeAt(mark)
+//                       a point to measure from near by, wherever the search began, and the Point nearest to one
+//   away(mark, a, b)    how far a mark is from [a, b]
+//   armTo(center, mark), turnedLeft(center, arm), dot(arm, arm)
+//                       the way along the ground from one mark to another, and turned a quarter left
 //   kDoorCornersAreFree whether a door's outline can have a corner out in the open, clear of the walls
 //   kFreeCornerSlackMm  how much less than a disc's radius clear such a corner may be
 
@@ -273,11 +279,9 @@ namespace geometry::nav::search {
 	// taut path keeps that clearance from the walls.
 	//
 	// CLEARANCE CAVEAT: this per-endpoint inset along the portal edge approximates
-	// the true radius-offset (Minkowski) shortest path. When a leg rounds an obstacle
-	// vertex at an oblique angle, the emitted polyline can under-clear that vertex by
-	// a few percent of the radius. The routing DECISION is sound (the width gates
-	// never route a disc through a gap narrower than its diameter); only the emitted
-	// geometry is approximate near oblique corners.
+	// the true radius-offset (Minkowski) shortest path. A leg that rounds an obstacle
+	// vertex at an oblique angle can come much nearer to it than the radius. The search
+	// scores corridors by that walk; CornerClearance then moves the one written out.
 	template <typename Spot> struct PortalSpan {
 		Spot left;
 		Spot right;
@@ -1401,6 +1405,252 @@ namespace geometry::nav::search {
 		return SearchProgress::Exhausted;
 	}
 
+	// Goes over a written route once and puts points on the circles of the corners its legs pass at less than the disc's radius:
+	// the string-pull only pulls portals in along their own edges, so its legs cut those. Nothing the search checked says there
+	// is room beside a corner, so a change is taken only once the mesh itself shows it no worse than what it replaces.
+	template <typename View>
+	struct CornerClearance {
+		using Surface = PathSurface<View>;
+		using Point = typename Surface::Point;
+		using Spot = typename Surface::Spot;
+
+		static constexpr std::size_t kTriesPerLeg = 6;
+		static constexpr int		 kCornersPerTry = 4;
+		static constexpr int		 kHalvings = 3;
+		static constexpr double		 kLeastCosine = 0.97; // of half the turn from point to point round a circle: 3% of it is cut
+		static constexpr double		 kRoundingMillimeters = 1.0;
+		static constexpr double		 kNoiseMillimeters = 0.001; // in a distance worked out twice
+
+		const Surface&		surface;
+		const View&			mesh;
+		const SearchBelief& belief;
+		Touched&			touched;
+		double				radius;
+
+		struct Stop {
+			Point point;
+			Spot  mark;
+		};
+		using Route = std::vector<Stop>;
+		using Legs = std::span<const Stop>;
+
+		// The edges, within the radius of some legs, of what blocks this walker, and an open triangle that holds the last leg's end.
+		struct Surroundings {
+			std::vector<std::array<Stop, 2>> walls;
+			std::int32_t					 holdingEnd = -1;
+			bool							 isBlocked = false; // a leg crosses one, or touches its corner, where it could slip in
+		};
+
+		Stop stopAt(const Point& point) const { return {point, surface.markOf(point)}; }
+
+		// `holding` is the triangle the route starts in.
+		void widen(std::vector<Point>& points, std::int32_t holding) const {
+			Route route;
+			for (const Point& point : points) {
+				route.push_back(stopAt(point));
+			}
+			std::size_t triesLeft = kTriesPerLeg * (route.size() - 1);
+			for (std::size_t at = 0; at + 1 < route.size() && holding >= 0; ++at) {
+				Surroundings	   around = lookAlong(Legs(route).subspan(at, 2), holding);
+				std::vector<Point> refused;
+				// No leg is further from a corner than its own ends, but a bend can go.
+				const auto allowed = [&](const Stop& corner) {
+					const Stop& end = route[at + stopsReplaced(corner, route, at) - 1];
+					return std::ranges::find(refused, corner.point) != refused.end()
+							   ? 0.0
+							   : std::min({radius, between(corner, route[at]), between(corner, end)});
+				};
+				for (; triesLeft > 0; --triesLeft) {
+					const std::optional<Cut> cut = deepestCut(around, Legs(route).subspan(at, 2), allowed, radius * (1.0 - kLeastCosine));
+					if (!cut) {
+						break;
+					}
+					const std::size_t count = stopsReplaced(cut->corner, route, at);
+					const Route		  after = takenRound(cut->corner, Legs(route).subspan(at, count), holding);
+					if (after.empty()) {
+						refused.push_back(cut->corner.point);
+						continue;
+					}
+					replace(route, at, count, after);
+					around = lookAlong(Legs(route).subspan(at, 2), holding);
+					refused.clear();
+				}
+				holding = around.holdingEnd;
+			}
+			points.clear();
+			for (const Stop& stop : route) {
+				if (points.empty() || stop.point != points.back()) {
+					points.push_back(stop.point);
+				}
+			}
+		}
+
+		Surroundings lookAlong(Legs legs, std::int32_t holding) const {
+			Surroundings found;
+			Touched		 open;
+			open.add(holding);
+			for (std::size_t next = 0; next < open.ids.size(); ++next) {
+				const std::int32_t		  triangle = open.ids[next];
+				const NavTriangle&		  face = mesh.triangle(triangle);
+				const std::array<Stop, 3> corners{
+					stopAt(mesh.vertex(face.v[0])), stopAt(mesh.vertex(face.v[1])), stopAt(mesh.vertex(face.v[2]))
+				};
+				touched.add(triangle);
+				bool holdsEnd = true;
+				for (std::size_t edge = 0; edge < 3; ++edge) {
+					const Stop& from = corners[edge];
+					const Stop& to = corners[(edge + 1) % 3];
+					double		distance = radius;
+					bool		isMet = false;
+					for (std::size_t leg = 0; leg + 1 < legs.size(); ++leg) {
+						const Stop&	 start = legs[leg];
+						const Stop&	 end = legs[leg + 1];
+						const double atCorner =
+							std::min(Surface::away(from.mark, start.mark, end.mark), Surface::away(to.mark, start.mark, end.mark));
+						const bool isAcross =
+							Surface::side(start.point, end.point, from.point) * Surface::side(start.point, end.point, to.point) < 0 &&
+							(Surface::side(from.point, to.point, start.point) < 0) != (Surface::side(from.point, to.point, end.point) < 0);
+						isMet = isMet || isAcross || atCorner < kRoundingMillimeters;
+						distance = isAcross ? 0.0
+											: std::min(
+												  {distance,
+												   atCorner,
+												   Surface::away(start.mark, from.mark, to.mark),
+												   Surface::away(end.mark, from.mark, to.mark)}
+											  );
+					}
+					holdsEnd = holdsEnd && Surface::side(from.point, to.point, legs.back().point) >= 0;
+					if (distance >= radius) {
+						continue;
+					}
+					const std::int32_t neighbor = face.neighbor[edge];
+					if (neighbor >= 0) {
+						touched.add(neighbor);
+					}
+					if (neighbor >= 0 && traversable(mesh, neighbor, belief)) {
+						open.add(neighbor);
+					} else {
+						found.walls.push_back({from, to});
+						found.isBlocked = found.isBlocked || isMet;
+					}
+				}
+				found.holdingEnd = holdsEnd ? triangle : found.holdingEnd;
+			}
+			return found;
+		}
+
+		static double between(const Stop& one, const Stop& other) { return Surface::away(one.mark, other.mark, other.mark); }
+
+		// The corner some legs come nearest to for what is allowed there, by more than `least`, and which of them does.
+		struct Cut {
+			Stop		corner;
+			std::size_t leg;
+		};
+		template <typename Allowed>
+		static std::optional<Cut> deepestCut(const Surroundings& around, Legs legs, const Allowed& allowed, double least) {
+			std::optional<Cut> deepest;
+			for (const std::array<Stop, 2>& wall : around.walls) {
+				for (const Stop& corner : wall) {
+					const double most = allowed(corner);
+					for (std::size_t leg = 0; leg + 1 < legs.size(); ++leg) {
+						if (const double depth = most - Surface::away(corner.mark, legs[leg].mark, legs[leg + 1].mark); depth > least) {
+							least = depth;
+							deepest = {corner, leg};
+						}
+					}
+				}
+			}
+			return deepest;
+		}
+
+		// A leg goes round a corner between its two ends, or without the second when that is a bend inside the circle.
+		std::size_t stopsReplaced(const Stop& corner, Legs route, std::size_t leg) const {
+			return leg + 2 < route.size() && between(corner, route[leg + 1]) < radius ? 3 : 2;
+		}
+
+		static void replace(Route& route, std::size_t at, std::size_t count, const Route& with) {
+			const auto first = route.begin() + static_cast<std::ptrdiff_t>(at);
+			route.insert(route.erase(first, first + static_cast<std::ptrdiff_t>(count)), with.begin(), with.end());
+		}
+
+		// Some legs taken round a corner, and round those that brings them nearer to. Empty unless it is proven that no leg meets
+		// what blocks this walker or comes further inside a corner's circle than before, and that no point put in is within the
+		// radius of a wall between its corners.
+		Route takenRound(const Stop& corner, Legs before, std::int32_t holding) const {
+			const auto allowed = [&](const Stop& other) {
+				double nearest = radius;
+				for (std::size_t leg = 0; leg + 1 < before.size(); ++leg) {
+					nearest = std::min(nearest, Surface::away(other.mark, before[leg].mark, before[leg + 1].mark));
+				}
+				return nearest;
+			};
+			Route			   after(before.begin(), before.end());
+			std::optional<Cut> cut = Cut{corner, 0};
+			for (int tried = 0; tried < kCornersPerTry; ++tried) {
+				const std::size_t count = stopsReplaced(cut->corner, after, cut->leg);
+				replace(after, cut->leg, count, arcRound(cut->corner, Legs(after).subspan(cut->leg, count)));
+				const Surroundings around = lookAlong(after, holding);
+				if (around.isBlocked) {
+					return {};
+				}
+				cut = deepestCut(around, after, allowed, kNoiseMillimeters);
+				if (!cut) {
+					const auto isBesideWall = [&](const Stop& stop) {
+						return std::ranges::any_of(around.walls, [&](const std::array<Stop, 2>& wall) {
+							const double atCorner = std::min({radius, between(wall[0], stop), between(wall[1], stop)});
+							return Surface::away(stop.mark, wall[0].mark, wall[1].mark) < atCorner - kRoundingMillimeters;
+						});
+					};
+					return std::any_of(after.begin() + 1, after.end() - 1, isBesideWall) ? Route{} : after;
+				}
+			}
+			return {};
+		}
+
+		// Two stops, and between them points on a corner's circle, from where the line from the first touches it to where the line
+		// to the last does, on the side a bend between them is or the straight way passes. An end inside the circle has its own
+		// direction from the corner for that.
+		Route arcRound(const Stop& corner, Legs before) const {
+			const double wide = radius + kRoundingMillimeters;
+			const auto	 lengthOf = [](const Spot& arm) {
+				  return std::sqrt(Surface::dot(arm, arm));
+			};
+			const auto turn = [&](const Spot& arm, const Spot& other) {
+				return Surface::dot(surface.turnedLeft(corner.mark, arm), other);
+			};
+			const Spot	 first = surface.armTo(corner.mark, before.front().mark);
+			const Spot	 middle = surface.armTo(corner.mark, before[1].mark);
+			const Spot	 last = surface.armTo(corner.mark, before.back().mark);
+			const double way = turn(first, middle) + turn(middle, last) < 0.0 ? -1.0 : 1.0;
+			const auto	 touching = [&](const Spot& arm, double side) {
+				  const double cosine = std::min(1.0, wide / lengthOf(arm));
+				  return (arm * cosine + surface.turnedLeft(corner.mark, arm) * (side * std::sqrt(1.0 - cosine * cosine))) *
+						 (1.0 / lengthOf(arm));
+			};
+			std::vector<Spot> arms{touching(first, way), touching(last, -way)};
+			if (before.size() > 2 && turn(arms[0], middle) * way > 0.0 && turn(middle, arms[1]) * way > 0.0) {
+				arms.insert(arms.begin() + 1, middle * (1.0 / lengthOf(middle)));
+			} else if (turn(arms[0], arms[1]) * way <= 0.0) {
+				return {before.front(), before.back()};
+			}
+			for (int halving = 0; halving < kHalvings; ++halving) {
+				for (std::size_t i = arms.size() - 1; i > 0; --i) {
+					const Spot	 sum = arms[i - 1] + arms[i];
+					const double cosine = lengthOf(sum) * 0.5;
+					if (cosine < kLeastCosine) {
+						arms.insert(arms.begin() + static_cast<std::ptrdiff_t>(i), sum * (0.5 / cosine));
+					}
+				}
+			}
+			Route route{before.front()};
+			for (std::size_t i = lengthOf(first) > wide ? 0 : 1; i + (lengthOf(last) > wide ? 0 : 1) < arms.size(); ++i) {
+				route.push_back(stopAt(surface.placeAt(corner.mark + arms[i] * wide)));
+			}
+			route.push_back(before.back());
+			return route;
+		}
+	};
+
 	template <typename View>
 	std::int32_t standingOn(const View& mesh, const typename View::Point& p, const BeliefFilter& belief) {
 		const PathSurface<View> surface(mesh, p);
@@ -1604,6 +1854,13 @@ namespace geometry::nav {
 			return progress;
 		}
 
+		void widenRoute(const View& mesh) {
+			if (args.agentRadiusMm > 0 && answer.points.front() != answer.points.back()) {
+				const auto radius = static_cast<double>(args.agentRadiusMm);
+				search::CornerClearance<View>{*surface, mesh, args.belief, touched, radius}.widen(answer.points, startTri);
+			}
+		}
+
 		std::int64_t expanded() const {
 			if (progress != SearchProgress::Running) {
 				return answer.nodesExpanded;
@@ -1623,7 +1880,11 @@ namespace geometry::nav {
 
 	template <typename View>
 	SearchProgress PathSearch<View>::step(const View& mesh, std::uint32_t expansions) {
-		return impl->step(mesh.resolved(), expansions);
+		const bool wasRunning = impl->progress == SearchProgress::Running;
+		if (impl->step(mesh.resolved(), expansions) == SearchProgress::Found && wasRunning) {
+			impl->widenRoute(mesh.resolved());
+		}
+		return impl->progress;
 	}
 
 	template <typename View>

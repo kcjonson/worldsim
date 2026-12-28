@@ -65,7 +65,8 @@ namespace geometry::nav {
 		std::int64_t portalsPulled = 0;
 		std::int64_t stretchesCompared = 0;
 
-		// The returned walk's length.
+		// The length the search chose this walk by: its corridor's taut length, not quite that of `points`, which keep further
+		// from corners.
 		double cost = 0.0;
 	};
 
