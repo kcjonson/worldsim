@@ -29,6 +29,7 @@
 #include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -254,9 +255,9 @@ namespace queries {
 
 	/// Whether the asker refuses a candidate nothing else passes over: asked of each once its claims are read and it is scored.
 	using CandidateRefusal = CandidateQuestion<bool>;
-	/// What a candidate costs the asker, infinity for one that is no good to him. It is asked of the trip alone, and never
-	/// costs more for a source that holds more.
-	using CandidateCost = CandidateQuestion<float>;
+	/// What a candidate costs the asker by each of two measures, infinity for one that is no good to him. It is asked of the
+	/// trip alone, and never costs more for a source that holds more.
+	using CandidateCosts = CandidateQuestion<std::array<float, 2>>;
 
 	/// What one evaluation is for: the creature, where it stands, what it remembers, and the step's claims.
 	struct QueryRequest {
@@ -304,7 +305,7 @@ namespace queries {
 		/// better one: with none there, there is no pick (QueryResult::refused).
 		CandidateRefusal refusal{};
 		/// With `refusal` and `supply`: what coming back for a source later costs (QueryResult::cheapestBack).
-		CandidateCost comingBack{};
+		CandidateCosts comingBack{};
 		/// The room and the way points `gate` goes by, so that a wait recorded with one is never replayed for another; 0 for
 		/// none.
 		uint64_t gateStamp = 0;
@@ -471,8 +472,8 @@ namespace queries {
 		/// The best candidate the request refused, when it ranks ahead of the pick or there is none.
 		std::optional<QueryCandidate> refused;
 		/// With `refused`: of every source of its prefer class he could take from, refused or not and however poor a pick, the
-		/// one that costs least by QueryRequest::comingBack.
-		std::optional<QueryCandidate> cheapestBack;
+		/// one that costs least by each measure of QueryRequest::comingBack.
+		std::array<std::optional<QueryCandidate>, 2> cheapestBack;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
 		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
 		/// joined, somebody else's), and that reason.
@@ -691,9 +692,9 @@ namespace queries {
 
 		/// A remembered source, by the least coming back for it could cost.
 		struct SourceToComeBackFor {
-			float		  atLeast = 0.0F;
-			uint32_t	  seed = 0;
-			ecs::PlaceKey key;
+			std::array<float, 2> atLeast{};
+			uint32_t			 seed = 0;
+			ecs::PlaceKey		 key;
 		};
 
 		/// An occupied cell of a definition, or the next circle round the walk's origin to look for them in (`circleMeters`

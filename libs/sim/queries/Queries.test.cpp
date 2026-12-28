@@ -1342,6 +1342,7 @@ namespace queries::test {
 		uint32_t refusals = 0;
 		uint32_t reservedAhead = 0;
 		uint32_t backForAnother = 0;
+		uint32_t favorDecides = 0;
 		for (uint32_t layout = 0; layout < 200; ++layout) {
 			memory = ecs::Memory{};
 			ecs::World			pileWorld;
@@ -1408,16 +1409,26 @@ namespace queries::test {
 					.mostAddedSeconds = mostAdded,
 				};
 				const auto tooMuch = [carries](const QueryCandidate& candidate) { return candidate.claimQuantity > carries; };
-				const auto comingBack = [later](const QueryCandidate& candidate) {
-					return joinsLoad(*candidate.trip) ? tripCostPerUnit(returnTrip(*candidate.trip, later)) : kUnbounded;
+				// The asker favors every seventh pile, as he does one laid down for his container.
+				const auto favorOf = [this, &laid, later](const ecs::TargetIdentity& identity) {
+					for (std::size_t index = 0; index < laid.size(); index += 7) {
+						if (identity == ecs::TargetIdentity{ecs::placeKey(laid[index].at, berry)}) {
+							return 1500.0F / later;
+						}
+					}
+					return 0.0F;
+				};
+				const auto comingBack = [&favorOf, later](const QueryCandidate& candidate) -> std::array<float, 2> {
+					const float cost = joinsLoad(*candidate.trip) ? tripCostPerUnit(returnTrip(*candidate.trip, later)) : kUnbounded;
+					return {cost - favorOf(candidate.identity), cost};
 				};
 				asked.refusal = CandidateRefusal::of(tooMuch);
-				asked.comingBack = CandidateCost::of(comingBack);
+				asked.comingBack = CandidateCosts::of(comingBack);
 
 				std::optional<Costed> free;
 				std::optional<Costed> refused;
 				std::optional<Costed> held;
-				std::optional<Costed> back;
+				std::array<float, 2>  back{kUnbounded, kUnbounded};
 				bool				  close = false; // two that rank within the rounding of a place
 				const auto			  keep = [&close](std::optional<Costed>& best, const Costed& each) {
 					   close = close || (best.has_value() && best->near(each));
@@ -1447,7 +1458,7 @@ namespace queries::test {
 					keep(gives > static_cast<float>(carries) ? refused : free, each);
 					if (!each.pastLimit) {
 						each.seconds = ((in + kTakeSeconds) * later / std::min(later, gives) + in) * (1.0F - kLean) / later;
-						back = !back.has_value() || each.seconds < back->seconds ? each : back;
+						back = {std::min(back[0], each.seconds - favorOf(each.identity)), std::min(back[1], each.seconds)};
 					}
 				}
 				close = close || (free && refused && free->near(*refused)) || (held && free && held->near(*free)) ||
@@ -1475,11 +1486,15 @@ namespace queries::test {
 				}
 				ASSERT_EQ(identityOf(result.refused), identityOf(refused));
 				ASSERT_EQ(identityOf(result.reserved), identityOf(held));
-				ASSERT_EQ(result.cheapestBack.has_value(), refused.has_value() && !refused->pastLimit);
-				if (result.cheapestBack.has_value()) {
-					ASSERT_NEAR(comingBack(*result.cheapestBack), back->seconds, 0.1F);
-					backForAnother += result.cheapestBack->identity != refused->identity && (!free || result.cheapestBack->identity != free->identity);
+				for (std::size_t measure = 0; measure < back.size(); ++measure) {
+					const std::optional<QueryCandidate>& cheapest = result.cheapestBack[measure];
+					ASSERT_EQ(cheapest.has_value(), refused.has_value() && !refused->pastLimit);
+					if (cheapest.has_value()) {
+						ASSERT_NEAR(comingBack(*cheapest)[measure], back[measure], 0.1F);
+						backForAnother += cheapest->identity != refused->identity && (!free || cheapest->identity != free->identity);
+					}
 				}
+				favorDecides += result.cheapestBack[0].has_value() && result.cheapestBack[0]->identity != result.cheapestBack[1]->identity;
 				refusals += refused.has_value();
 				reservedAhead += held.has_value();
 			}
@@ -1488,6 +1503,7 @@ namespace queries::test {
 		EXPECT_GT(refusals, cases / 10);
 		EXPECT_GT(reservedAhead, cases / 10);
 		EXPECT_GT(backForAnother, cases / 20);
+		EXPECT_GT(favorDecides, cases / 50);
 	}
 
 	// A pile laid larger since the last decision is priced by what lies there now, however little it held before.

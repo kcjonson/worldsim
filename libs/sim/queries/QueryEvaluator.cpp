@@ -1616,10 +1616,12 @@ namespace queries {
 			if (!request.comingBack.asked()) {
 				return;
 			}
-			const float cost = request.comingBack(candidate);
-			if (cost < cheapestBackCost[candidate.preferClass]) {
-				cheapestBackCost[candidate.preferClass] = cost;
-				cheapestBack[candidate.preferClass] = candidate;
+			const std::array<float, 2> costs = request.comingBack(candidate);
+			for (std::size_t measure = 0; measure < costs.size(); ++measure) {
+				if (float& least = cheapestBackCost[candidate.preferClass][measure]; costs[measure] < least) {
+					least = costs[measure];
+					cheapestBack[candidate.preferClass][measure] = candidate;
+				}
 			}
 		}
 
@@ -2178,9 +2180,10 @@ namespace queries {
 
 		/// The search passes by what can't be the pick, and one of those may lie beside the destination and be the cheapest to
 		/// come back for. Every remembered source within reach is costed as if all of it were his, and those that could cost
-		/// less than the cheapest found are considered, the likeliest first, until none left could.
+		/// less than the cheapest found are considered, the likeliest first, until none left could; so for each measure.
 		void findCheapestBack(bool fallbackPhase, uint8_t preferClass) {
 			std::vector<SourceToComeBackFor>& sources = evaluator.toComeBackFor;
+			const std::array<float, 2>&		  cheapest = cheapestBackCost[preferClass];
 			sources.clear();
 			for (uint32_t index = 0; index < evaluator.seeds.size(); ++index) {
 				Seed& seed = evaluator.seeds[index];
@@ -2209,17 +2212,19 @@ namespace queries {
 					candidate.claimQuantity = thing.pile ? mostUnitsOf(thing) : 1;
 					candidate.trip = tripTo(candidate);
 					candidate.trip->favoredSeconds = tripWeight < 0.0F ? seed.apartFromTrip / -tripWeight : 0.0F;
-					if (const float atLeast = request.comingBack(candidate); atLeast < cheapestBackCost[preferClass]) {
+					if (const std::array<float, 2> atLeast = request.comingBack(candidate); atLeast[0] < cheapest[0] || atLeast[1] < cheapest[1]) {
 						sources.push_back({.atLeast = atLeast, .seed = index, .key = thing.key});
 					}
 				}
 			}
-			std::ranges::sort(sources, {}, &SourceToComeBackFor::atLeast);
-			for (const SourceToComeBackFor& source : sources) {
-				if (source.atLeast >= cheapestBackCost[preferClass]) {
-					break;
+			for (std::size_t measure = 0; measure < cheapest.size(); ++measure) {
+				std::ranges::sort(sources, {}, [measure](const SourceToComeBackFor& source) { return source.atLeast[measure]; });
+				for (const SourceToComeBackFor& source : sources) {
+					if (source.atLeast[measure] >= cheapest[measure]) {
+						break;
+					}
+					considerRemembered(*memory.getWorldEntity(source.key), source.key, evaluator.seeds[source.seed], fallbackPhase);
 				}
-				considerRemembered(*memory.getWorldEntity(source.key), source.key, evaluator.seeds[source.seed], fallbackPhase);
 			}
 		}
 
@@ -2943,9 +2948,9 @@ namespace queries {
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		std::optional<QueryCandidate> bestRefused;
-		/// By prefer class.
-		std::array<std::optional<QueryCandidate>, 2> cheapestBack;
-		std::array<float, 2>						 cheapestBackCost{kInfinity, kInfinity};
+		/// By prefer class, then by measure.
+		std::array<std::array<std::optional<QueryCandidate>, 2>, 2> cheapestBack;
+		std::array<std::array<float, 2>, 2>							cheapestBackCost{{{kInfinity, kInfinity}, {kInfinity, kInfinity}}};
 		std::optional<QueryCandidate> bestClaimed;
 		ecs::EntityID				  bestClaimedHolder = ecs::kInvalidEntity;
 	};

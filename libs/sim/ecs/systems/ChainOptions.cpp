@@ -3728,8 +3728,10 @@ namespace ecs {
 			if (picked.target() != nullptr) {
 				noteReturnTrip(decision, emptyHanded, *picked.target());
 			}
-			if (picked.cheapestBack.has_value()) {
-				noteReturnTrip(decision, emptyHanded, *picked.cheapestBack);
+			for (const std::optional<queries::QueryCandidate>& back : picked.cheapestBack) {
+				if (back.has_value()) {
+					noteReturnTrip(decision, emptyHanded, *back);
+				}
 			}
 			break;
 		}
@@ -4932,17 +4934,22 @@ namespace ecs {
 			 return !fits || chainRefused(decision.entity, offer, chainTargetOf(candidate));
 		};
 		const bool asksSource = work != nullptr && work->source.has_value() && work->source->handle == query;
-		const auto comingBack = [&](const queries::QueryCandidate& candidate) {
+		// What a source is favored by is spread over the most any trip back is for (returnTripPerUnit), which other work may yet
+		// raise: it counts for most spread over this one's units, and for less and less beyond, so the cheapest with all of it and
+		// the cheapest without any are kept.
+		const auto comingBack = [&](const queries::QueryCandidate& candidate) -> std::array<float, 2> {
 			if (!joinsLoad(*candidate.trip)) {
-				return std::numeric_limits<float>::infinity();
+				return {std::numeric_limits<float>::infinity(), std::numeric_limits<float>::infinity()};
 			}
 			const queries::SupplyTrip back = queries::returnTrip(*tripFor(decision, offer, candidate), static_cast<float>(*offer.returnWanted));
-			return weighedCostPerUnit(back, tripCostPerUnit(back), back.wanted);
+			const float				  perUnit = tripCostPerUnit(back);
+			return {weighedCostPerUnit(back, perUnit, back.wanted), perUnit};
 		};
-		if (asksSource && (offer.topUpCarry.has_value() || !chainRefusals.empty())) {
+		const bool wasRefused = std::ranges::find(chainRefusals, decision.entity, &ChainRefusal::creature) != chainRefusals.end();
+		if (asksSource && (offer.topUpCarry.has_value() || wasRefused)) {
 			request.refusal = queries::CandidateRefusal::of(refuses);
 			if (offer.supply.has_value() && offer.returnWanted.has_value()) {
-				request.comingBack = queries::CandidateCost::of(comingBack);
+				request.comingBack = queries::CandidateCosts::of(comingBack);
 			}
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
@@ -5037,8 +5044,10 @@ namespace ecs {
 				offer.heldAheadBy = picked.reservedBy;
 			}
 			// What he can't take now may be what he comes back for, and so may one no better to take now than the pick.
-			if (picked.cheapestBack.has_value()) {
-				noteReturnTrip(decision, offer, *picked.cheapestBack);
+			for (const std::optional<queries::QueryCandidate>& back : picked.cheapestBack) {
+				if (back.has_value()) {
+					noteReturnTrip(decision, offer, *back);
+				}
 			}
 			if (picked.target() == nullptr && picked.refused.has_value()) {
 				option.targetDefNameId = picked.refused->defNameId;

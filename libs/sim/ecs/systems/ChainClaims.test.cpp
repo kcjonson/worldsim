@@ -5225,6 +5225,15 @@ namespace ecs::test {
 			int	 leftOut = 0;
 		};
 
+		/// The walks in, in game seconds, of what the last colonist to decide would come back for.
+		static std::vector<float> walksBackIn(World& world) {
+			std::vector<float> walks;
+			for (const auto& back : world.getSystem<AIDecisionSystem>().returnTrips) {
+				walks.push_back(back.trip.walkInSeconds);
+			}
+			return walks;
+		}
+
 		static Compared compare(World& world, EntityID colonist) {
 			AIDecisionSystem& system = world.getSystem<AIDecisionSystem>();
 			system.ensureClaimIndex();
@@ -6387,6 +6396,34 @@ namespace ecs::test {
 			letEverybodyDecide();
 			EXPECT_EQ(goesForAnother(hauler[0], "Ore"), !besideContainer);
 			EXPECT_EQ(bringsIn(hauler[0]), besideContainer);
+		}
+	}
+
+	// A pile laid down for the container is favored, by less the more units he would come back for, and other work may yet raise
+	// those: the nearest pile nobody favors is noted beside it.
+	TEST_F(HaulingScoreTest, TheFavoredPileAndTheNearerPlainOneAreBothWhatHeMightComeBackFor) {
+		registerItem("Ore", 1, 2.5F);
+		const uint32_t oreId = assets::AssetRegistry::Get().getDefNameId("Ore");
+		const EntityID box = boxFor({0.0F, 0.0F}, "Ore", 0, 40);
+		const std::array<EntityID, 1> hauler{createColonist({40.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 25.0F;
+		lay(hauler, {40.0F, 0.0F}, oreId, 8);
+		ASSERT_TRUE(lift(hauler, "Ore", 8));
+		lay(hauler, {41.0F, 0.0F}, oreId, 8);
+		lay(hauler, {20.0F, 11.0F}, oreId, 2);
+		lay(hauler, {-4.0F, 0.0F}, oreId, 8);
+		world->getComponent<ResourceStack>(lay(hauler, {-6.0F, 0.0F}, oreId, 8))->boundFor = box;
+		std::vector<float> walks;
+		for (int frame = 0; frame < 150 && walks.empty(); ++frame) {
+			world->update(0.016F);
+			walks = NoRoomPruning::walksBackIn(*world);
+		}
+		constexpr float kSecondsPerMeter = 30.0F; // at 2 m a second, a game minute each second
+		for (const float meters : {4.0F, 6.0F}) {
+			EXPECT_TRUE(std::ranges::any_of(walks, [&](float seconds) {
+				return std::abs(seconds - (meters * kSecondsPerMeter)) < kSecondsPerMeter / 2.0F;
+			})) << meters << " m from the container, of " << ::testing::PrintToString(walks);
 		}
 	}
 
