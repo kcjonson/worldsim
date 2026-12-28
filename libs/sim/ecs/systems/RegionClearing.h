@@ -77,8 +77,14 @@ namespace ecs {
 			bool nothingLoose = true;	 // nothing to carry off
 		};
 
-		void setConstructionWorld(const construction::ConstructionWorld* newConstructionWorld) { constructionWorld = newConstructionWorld; }
-		void setFields(const fields::FieldStore* newFieldStore) { fieldStore = newFieldStore; }
+		void setConstructionWorld(const construction::ConstructionWorld* newConstructionWorld) {
+			constructionWorld = newConstructionWorld;
+			offFields.reset();
+		}
+		void setFields(const fields::FieldStore* newFieldStore) {
+			fieldStore = newFieldStore;
+			offFields.reset();
+		}
 		void setPlacementData(const assets::PlacementExecutor* placement, const world::globe::GroundKeeper* chunkGround) {
 			placementExecutor = placement;
 			ground = chunkGround;
@@ -205,8 +211,9 @@ namespace ecs {
 		/// sets it down or carries it to its placement: work begun before then would have him set it down off that ground,
 		/// metres away.
 		void findCrate(World& world, Region& region, const Lying& crate) const;
-		/// What was placed or spawned on a building site or a field; false when a chunk under it has no flora placed yet.
-		bool findPlaced(World& world, Region& region);
+		/// What was placed or spawned on a building site or a field, whose box is `around`; false when a chunk under it has
+		/// no flora placed yet.
+		bool findPlaced(World& world, Region& region, const geometry::globe::SpaceBox& around);
 
 		[[nodiscard]] SpotTriggers triggersNow(World& world) const;
 		/// Match the marks on `part` of `region` to what was found there. Its spots were last found at `foundAt`, and any

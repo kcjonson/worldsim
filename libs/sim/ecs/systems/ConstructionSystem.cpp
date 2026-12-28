@@ -37,6 +37,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -179,6 +180,10 @@ namespace ecs {
 			root = registry.createGoal(std::move(goal));
 		}
 		const bool isWhole = clearing.followField(*world, field.entity, field.outline, root);
+		if (isWhole && std::next(next) == fieldStore->all().end()) {
+			fieldLookedOver.reset(); // now, or a round that ends just before a poll would wait for the one after
+			return;
+		}
 		fieldLookedOver = isWhole ? field.id + 1 : field.id;
 	}
 

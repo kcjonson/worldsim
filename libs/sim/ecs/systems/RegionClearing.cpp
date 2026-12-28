@@ -177,7 +177,8 @@ namespace ecs {
 		auto followed = followedFields.find(owner);
 		if (followed == followedFields.end()) {
 			Region fresh{.owner = owner, .outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
-			followed = followedFields.emplace(owner, FollowedField{.region = std::move(fresh), .leftSoFar = {}, .left = {}, .spotsFoundAt = {}}).first;
+			FollowedField unread{.region = std::move(fresh), .leftSoFar = {}, .left = {}, .spotsFoundAt = {}};
+			followed = followedFields.emplace(owner, std::move(unread)).first;
 		}
 		FollowedField&			field = followed->second;
 		const geometry::Vec2i64 lowest = field.region.outline.lowest;
@@ -250,6 +251,7 @@ namespace ecs {
 		region.standing.clear();
 		region.loose.clear();
 		region.leftLying = 0;
+		geometry::globe::SpaceBox around{};
 		if (!region.outline.ring.empty()) {
 			const world::PointRing ring = region.tile.has_value()
 											  ? boxCorners(region.outline.frame, region.tile->low, region.tile->end, 0.0F)
@@ -259,7 +261,7 @@ namespace ecs {
 			std::ranges::transform(ring, std::back_inserter(corners), [](const world::WorldPoint& corner) {
 				return corner.place();
 			});
-			const auto around = geometry::globe::boxRound(world::WorldGrid::active().planet(), corners).grown(kRoundingMillimeters);
+			around = geometry::globe::boxRound(world::WorldGrid::active().planet(), corners).grown(kRoundingMillimeters);
 			findLoose(world, looseThings, [&](const Lying& each) -> Region* {
 				if (!each.box.meets(around) || !region.holds(each.point)) {
 					return nullptr;
@@ -269,7 +271,7 @@ namespace ecs {
 			});
 		}
 		const bool holdsPlaced = region.purpose == MarkedFor::BuildSite || region.purpose == MarkedFor::Field;
-		region.isPlaced = !holdsPlaced || findPlaced(world, region);
+		region.isPlaced = !holdsPlaced || findPlaced(world, region, around);
 	}
 
 	const RegionClearing::LooseThings& RegionClearing::lookAtLoose(World& world) {
@@ -391,7 +393,7 @@ namespace ecs {
 		return ClearedDoorway{.door = opening->entity, .corners = doorway->corners};
 	}
 
-	bool RegionClearing::findPlaced(World& world, Region& region) {
+	bool RegionClearing::findPlaced(World& world, Region& region, const geometry::globe::SpaceBox& around) {
 		const auto&				  assetRegistry = assets::AssetRegistry::Get();
 		const StructureBlueprint* blueprint = blueprintOf(world, region.owner, region.purpose);
 		const bool				  isField = region.purpose == MarkedFor::Field;
@@ -413,7 +415,10 @@ namespace ecs {
 
 		spawnedHarvestables.refresh(world, assetRegistry);
 		for (const SpawnedHarvestables::Entry& spawned : spawnedHarvestables.all()) {
-			check(spawned.defNameId, spawned.point, spawned.placed);
+			// A body reaches onto a site from outside its box.
+			if (!isField || spawned.box.meets(around)) {
+				check(spawned.defNameId, spawned.point, spawned.placed);
+			}
 		}
 
 		if (placementExecutor == nullptr || ground == nullptr) {

@@ -2448,9 +2448,12 @@ namespace ecs::test {
 		const glm::vec2 near{13.0F, 4.0F};
 		const glm::vec2 middle = world::offset(kLanding, FootprintBounds{store.all().front().outline}.interiorPoint());
 		plantTrees({near, middle});
+		poll();
+		step(2);
+		ASSERT_NE(fieldMark(field, near), nullptr);
+		ASSERT_NE(fieldMark(field, middle), nullptr);
 		const EntityID colonist = createColonist({13.0F, 1.0F}, {near, middle});
 		ASSERT_TRUE(runUntil([&] { return clearing(colonist); }, 200, colonist));
-		ASSERT_NE(fieldMark(field, near), nullptr);
 		EXPECT_EQ(world->getComponent<Task>(colonist)->chain.goal.goalId, fieldMark(field, near)->goalId);
 	}
 
@@ -2587,9 +2590,10 @@ namespace ecs::test {
 			}, 100);
 		};
 		EXPECT_TRUE(areMarkedFor(MarkedFor::Doorway));
-		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
 		step(1);
 		EXPECT_EQ(construction->leftOn(field).loose, 2U) << "they lie on it all the same";
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
+		EXPECT_TRUE(areMarkedFor(MarkedFor::Doorway));
 		world->getComponent<StructureBlueprint>(door)->demolishing = true;
 		EXPECT_TRUE(areMarkedFor(MarkedFor::Field)) << "no doorway to clear any more";
 	}
@@ -2711,6 +2715,47 @@ namespace ecs::test {
 	}
 
 	// Without it many small fields are read in one frame, or one taken away has the round skip those after it or stop.
+	TEST_F(FieldClearingTest, TwoCratesOnATileLineAreClearedInTurn) {
+		placeBareChunk({32.0F, 4.0F});
+		const glm::vec2 west{31.98F, 5.0F};
+		const glm::vec2 east{32.02F, 5.0F};
+		ASSERT_EQ(keyOf(west, kShelf), keyOf(east, kShelf));
+		const EntityID field = drawField({{12'000, 0}, {60'000, 0}, {60'000, 10'000}, {12'000, 10'000}});
+		const EntityID first = crateAt(west);
+		const EntityID second = crateAt(east);
+		const auto	   goalOnThem = [&] { return GoalTaskRegistry::Get().getGoal(fieldMark(field, west, kShelf)->goalId); };
+		step(31);
+		ASSERT_NE(fieldMark(field, west, kShelf), nullptr);
+		const uint64_t goalId = goalOnThem()->id;
+		EXPECT_EQ(goalOnThem()->destinationEntity, first);
+		for (int update = 0; update < 60; ++update) {
+			step(1);
+			ASSERT_NE(fieldMark(field, west, kShelf), nullptr) << update;
+			ASSERT_EQ(goalOnThem()->id, goalId) << update;
+		}
+		EXPECT_EQ(construction->leftOn(field).loose, 2U);
+
+		ecs::setPosition(*world, first, kLanding + glm::vec2{4.0F, -4.0F});
+		step(32);
+		ASSERT_NE(fieldMark(field, west, kShelf), nullptr);
+		EXPECT_EQ(goalOnThem()->destinationEntity, second);
+		ecs::setPosition(*world, second, kLanding + glm::vec2{4.0F, -4.0F});
+		step(30);
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
+	}
+
+	// Without it a round whose last tile comes just before a poll is followed by none until the poll after.
+	TEST_F(FieldClearingTest, ARoundThatEndsJustBeforeAPollIsFollowedAtOnce) {
+		const EntityID field = drawField({{12'000, 0}, {592'000, 0}, {592'000, 10'000}, {12'000, 10'000}}); // 29 tiles
+		step(58);
+		const glm::vec2 lying{14.0F, 5.0F};
+		pileAt(lying, "Pebble");
+		step(2);
+		EXPECT_EQ(fieldMark(field, lying, "Pebble"), nullptr);
+		step(1);
+		EXPECT_NE(fieldMark(field, lying, "Pebble"), nullptr);
+	}
+
 	TEST_F(FieldClearingTest, ManyFieldsAreLookedOverOneByOneThoughOneGoes) {
 		std::vector<glm::vec2>	  trees;
 		std::vector<geometry::Ring> rings;
