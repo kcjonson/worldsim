@@ -280,7 +280,7 @@ namespace ecs::test {
   <creature mood="false"><behavior id="test/pairing"/><behavior id="common/wandering"/></creature>
 </AssetDef></AssetDefinitions>)";
 
-		/// A creature that does nothing but wander, deciding every frame while it walks.
+		/// A creature that does nothing but wander, looking for better every half second of play while it walks.
 		constexpr const char* kWanderer = R"(<AssetDefinitions><AssetDef><defName>Wanderer</defName><assetType>simple</assetType>
   <creature mood="false"><behavior id="common/wandering"/></creature>
 </AssetDef></AssetDefinitions>)";

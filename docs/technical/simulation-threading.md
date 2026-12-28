@@ -22,7 +22,7 @@ The rest is proposed.
 
 - The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists decide less often for each hour of play.
 - Pause sets the game's speed to nothing, and every system goes on running.
-- A colonist who is working decides again every frame, partly to keep the panel fresh.
+- A colonist who is working looks for better work every half second of play. Whether his work still holds is checked every frame.
 - Each decision sees what the one before it claimed, and takes effect at once.
 - Some calls that look like reads write: a question to the nav mesh can wait for a worker and change routes.
 - The same game doesn't play out the same way twice, though [Far Simulation](./far-simulation.md) (2.1) promises it.

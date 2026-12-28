@@ -321,6 +321,9 @@ namespace ecs {
 		/// kInvalidEntity otherwise.
 		EntityID heldTarget = kInvalidEntity;
 
+		/// The creature has decided since the action began (DecisionCause::ActionStarted).
+		bool decidedDuring = false;
+
 		// --- Query methods ---
 
 		/// Check if an action is currently in progress
@@ -397,6 +400,7 @@ namespace ecs {
 			startPosition = {};
 			interruptable = true;
 			rowTarget = std::monostate{};
+			decidedDuring = false;
 			heldTarget = kInvalidEntity;
 		}
 

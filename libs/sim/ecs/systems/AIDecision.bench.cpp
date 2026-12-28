@@ -36,6 +36,9 @@
 // his arms have no room for any other kind. Each is put back in that state before every decision, and the run fails if one
 // isn't in it. With range(4) he carries that many other kinds for the same box as well.
 //
+// BM_HeldWorkCheck: the gathering's colony, those with work at a cut and the rest strolling, in updates in which nobody decides: what asking each one
+// whether his work still holds costs, which every update of every action pays.
+//
 // BM_ColonyHaulersDecision: the loaded haulers of a colony some way in, each with range(4) other kinds in his load: range(2)
 // Storage Boxes under the mixed rules and levels of colonyRules and stockAt, and range(3) piles of every kind all over.
 //
@@ -808,12 +811,26 @@ namespace {
 		return all;
 	}
 
+	/// Everybody with work to his plant and into his cut, then the update they decide in as it starts; how many cut.
+	std::ptrdiff_t beginCuts(ecs::World& world, ecs::AIDecisionSystem& ai, const std::vector<ecs::EntityID>& colonists) {
+		for (const ecs::EntityID e : colonists) {
+			ecs::Task& task = *world.getComponent<ecs::Task>(e);
+			if (task.chain.entryKind == ecs::ChainEntryKind::Work) {
+				ecs::setPosition(world, e, task.targetPosition);
+				task.state = ecs::TaskState::Arrived;
+			}
+		}
+		world.getSystem<ecs::ActionSystem>().update(kTickSeconds);
+		world.updateOnly(ai, kTickSeconds);
+		return std::ranges::count_if(colonists, [&](ecs::EntityID e) { return world.getComponent<ecs::Action>(e)->isActive(); });
+	}
+
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
 	void runWorkDecision(
 		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, const Stock& stock = {},
-		const GroundToClear& ground = {}
+		const GroundToClear& ground = {}, bool timesTheCheck = false
 	) {
 		const std::optional<uint32_t> rawMinimum = stock.rawMinimum;
 		const int colonistCount = static_cast<int>(state.range(0));
@@ -950,6 +967,33 @@ namespace {
 				return us;
 			};
 
+			if (timesTheCheck) {
+				const bool			 decided = decide().has_value();
+				const std::ptrdiff_t cutting = beginCuts(world, ai, colonists);
+				if (!decided || cutting == 0) {
+					state.SkipWithError("nobody began a cut");
+					break;
+				}
+				state.counters["cutting"] = static_cast<double>(cutting);
+				ai.resetDecisionCounts();
+				constexpr int		kUpdates = 1000;
+				std::vector<double> updateUs;
+				updateUs.reserve(kUpdates);
+				for (int update = 0; update < kUpdates; ++update) {
+					const Clock::time_point start = Clock::now();
+					world.updateOnly(ai, 0.0F); // no time passes, so no look comes due
+					updateUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+				}
+				if (ai.decisionCounts().total(ecs::MoverKind::Colonist).made != 0) {
+					state.SkipWithError("somebody decided in an update that was to check alone");
+					break;
+				}
+				state.counters["updateMeanUs"] = meanOf(updateUs);
+				state.counters["updateP99Us"] = atPercentile(updateUs, 0.99);
+				state.counters["perColonistMeanUs"] = meanOf(updateUs) / static_cast<double>(colonistCount);
+				continue;
+			}
+
 			constexpr int kWarmup	 = 3;
 			const int	  timedUpdates = stock.scatteredPiles > 0 ? 10 : 200; // a colony that size takes hundreds of milliseconds an update
 			bool		  allDecided = true;
@@ -1036,6 +1080,10 @@ namespace {
 		runWorkDecision(state, BenchChains::Gathering, 8);
 	}
 
+	void BM_HeldWorkCheck(benchmark::State& state) {
+		runWorkDecision(state, BenchChains::Gathering, 0, {}, {}, /*timesTheCheck=*/true);
+	}
+
 	void BM_StorageGatheringDecision(benchmark::State& state) {
 		runWorkDecision(state, BenchChains::Gathering, 0, {.boxes = static_cast<int>(state.range(2))});
 	}
@@ -1079,6 +1127,7 @@ BENCHMARK(BM_ChainGatheringDecision)
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_HeldWorkCheck)->Args({8, 1000})->Args({50, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CategoryMinimumDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 40})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_LoadedHaulerDecision)
