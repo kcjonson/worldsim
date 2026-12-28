@@ -37,6 +37,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -106,6 +107,7 @@ namespace ecs {
 			if (!suppliedSites.empty()) {
 				startSuppliedSites();
 			}
+			lookOverNextTile();
 			return;
 		}
 		m_frameCounter = 0;
@@ -136,8 +138,11 @@ namespace ecs {
 
 		if (fieldStore != nullptr) {
 			for (const fields::Field& field : fieldStore->all()) {
-				keepFieldGoals(field);
 				entitiesWithGoals.erase(field.entity);
+			}
+			if (!fieldLookedOver.has_value() && !fieldStore->all().empty()) {
+				clearing.beginFieldRound(*world);
+				fieldLookedOver = fieldStore->all().front().id;
 			}
 		}
 
@@ -152,8 +157,16 @@ namespace ecs {
 		bareSites();
 	}
 
-	void ConstructionSystem::keepFieldGoals(const fields::Field& field) {
-		clearing.followField(*world, field.entity, field.outline);
+	void ConstructionSystem::lookOverNextTile() {
+		if (!fieldLookedOver.has_value() || fieldStore == nullptr) {
+			return;
+		}
+		const auto next = std::ranges::lower_bound(fieldStore->all(), *fieldLookedOver, {}, &fields::Field::id);
+		if (next == fieldStore->all().end()) {
+			fieldLookedOver.reset();
+			return;
+		}
+		const fields::Field& field = *next;
 		auto&			registry = GoalTaskRegistry::Get();
 		const GoalTask* known = registry.getGoalByDestination(field.entity);
 		uint64_t		root = known != nullptr ? known->id : 0;
@@ -166,7 +179,12 @@ namespace ecs {
 			goal.status = GoalStatus::Blocked;
 			root = registry.createGoal(std::move(goal));
 		}
-		clearing.mark(*world, field.entity, root);
+		const bool isWhole = clearing.followField(*world, field.entity, field.outline, root);
+		if (isWhole && std::next(next) == fieldStore->all().end()) {
+			fieldLookedOver.reset(); // now, or a round that ends just before a poll would wait for the one after
+			return;
+		}
+		fieldLookedOver = isWhole ? field.id + 1 : field.id;
 	}
 
 	void ConstructionSystem::openHostedSites() {

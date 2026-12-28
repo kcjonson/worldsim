@@ -6,6 +6,7 @@
 #include "../PlaceKeyChangeLog.h"
 #include "../TargetIdentity.h"
 
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <glm/vec2.hpp>
@@ -41,9 +42,9 @@ namespace ecs {
 		/// fail before the mesh or his belief moves.
 		static constexpr std::size_t kMaxVerdicts = 256;
 
-		/// The youngest a verdict is forgotten at when the connectivity epoch moves: about 5 s at 60 ticks
-		/// a second. A count of AI updates, so when one is forgotten never depends on the machine.
-		static constexpr std::uint64_t kVerdictMinTicks = 300;
+		/// The youngest a verdict is forgotten at when the connectivity epoch moves. A count of AI updates, so when
+		/// one is forgotten never depends on the machine.
+		static constexpr std::uint64_t kVerdictMinTicks = ticks::updatesFor(5.0);
 
 		/// A creature this far from where its verdict was found has walked out of the place there was no way to.
 		static constexpr double kCreatureMovedMeters = 5.0;

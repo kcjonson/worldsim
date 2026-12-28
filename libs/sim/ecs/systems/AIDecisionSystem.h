@@ -45,6 +45,7 @@
 #include <construction/ConstructionWorld.h>
 #include <nav/MeshComponents.h>
 #include <queries/QueryEvaluator.h>
+#include <ticks/Tick.h>
 
 #include <array>
 #include <deque>
@@ -2097,7 +2098,7 @@ private:
 	};
 	std::vector<ChainRefusal> chainRefusals;
 	/// How long a refusal lasts, in AI updates (m_tick), not seconds.
-	static constexpr uint64_t kChainRefusalTicks = 300;
+	static constexpr uint64_t kChainRefusalTicks = ticks::updatesFor(5.0);
 	/// GoalTaskRegistry::removals and clears when the evaluator last dropped what it kept for goals gone.
 	uint64_t goalRemovalsSeen = 0;
 	uint64_t goalClearsSeen = 0;

@@ -9,14 +9,18 @@
 // - 2: nothing, with one of the piles in a built door's doorway, which has the door asked about every pile and crate.
 // The run fails if a site holds no mark, or with the doorway if its pile has none.
 //
-// BM_FieldClearing: one field in thick growth, driven alone, its poll in parts. range(0) its square metres, range(1) the
-// loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
+// BM_FieldClearing: one field in thick growth, driven alone, a round at a time. range(0) its square metres, range(1) the
+// loose piles, one in ten of them on it, range(2) the corners of its outline, range(3) the plants spawned as entities, one
+// in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
 // it, and 20 storage containers that take none of it. It tells how many of each stand or lie on the field, and fails
-// unless every one but the grass holds a mark. Each part's best and middle round, in microseconds:
-// - read: its ground looked over, the walk over every pile included.
-// - match: its marks matched to what that found, with nothing changed.
-// - spots: ground to set each loose thing down on found again, over what match costs.
-// - first: every mark made and every spot found, as when the region is new.
+// unless every one but the grass holds a mark. Each update of a round reads and matches one tile; of each the best and the
+// middle of 8 rounds are taken, and the dearest update's told, in microseconds:
+// - still: with nothing changed.
+// - spots: with ground to set each loose thing down on found again.
+// - first: with every mark made and every spot found, as when the field is new.
+// And of a round where nothing changed:
+// - whole: its updates together.
+// - list: where every pile and crate lies noted down, which falls in the poll before the round.
 
 #include "ConstructionSystem.h"
 #include "DoorSystem.h"
@@ -46,6 +50,7 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
+#include <fields/FieldStore.h>
 #include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/globe/MadeUpGround.h>
@@ -56,8 +61,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
+#include <numeric>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -325,10 +333,35 @@ namespace {
 		}
 	}
 
+	/// The rectangle from the landing to `size`, with `corners` corners: past four, every other one of them set half a metre in.
+	geometry::Ring outlineOf(glm::vec2 size, int corners) {
+		const auto			  far = geometry::Vec2i64{std::llround(size.x * 1000.0F), std::llround(size.y * 1000.0F)};
+		const geometry::Ring  rectangle{{0, 0}, {far.x, 0}, far, {0, far.y}};
+		if (corners == 4) {
+			return rectangle;
+		}
+		geometry::Ring	   ring;
+		const std::int64_t round = 2 * (far.x + far.y);
+		for (std::int64_t corner = 0; corner < corners; ++corner) {
+			std::int64_t	   along = round * corner / corners;
+			const std::int64_t in = corner % 2 == 0 ? 0 : 500;
+			if (along < far.x) {
+				ring.push_back({along, in});
+			} else if ((along -= far.x) < far.y) {
+				ring.push_back({far.x - in, along});
+			} else if ((along -= far.y) < far.x) {
+				ring.push_back({far.x - along, far.y - in});
+			} else {
+				ring.push_back({in, far.y - (along - far.x)});
+			}
+		}
+		return ring;
+	}
+
 	/// A field, and nothing else to clear.
 	class LoneField {
 	  public:
-		LoneField(float squareMeters, int piles)
+		LoneField(float squareMeters, int piles, int corners, int spawned)
 			: size(std::sqrt(squareMeters * 2.0F), std::sqrt(squareMeters / 2.0F)) {
 			GoalTaskRegistry::Get().clear();
 			registerDefinitions();
@@ -337,6 +370,13 @@ namespace {
 			marks->setPlacementData(&executor);
 			marks->setEntries(&ecs::testing::shippedEntries());
 
+			const fields::FieldStore::Added added = fields.add(construction::test::landingFrame(), outlineOf(size, corners), 0);
+			if (!added.refusal.empty()) {
+				throw std::runtime_error("no such field: " + added.refusal);
+			}
+			outline = fields.get(added.id)->outline;
+			const FootprintBounds ground{outline};
+
 			std::vector<Standing> things;
 			constexpr glm::vec2	  kRound{4.0F, 4.0F};
 			standInRows(things, kGrass, -kRound, size + kRound, 0.7F, 0.3F);
@@ -344,10 +384,8 @@ namespace {
 			standInRows(things, kBush, -kRound, size + kRound, 3.0F, 1.6F);
 			standInRows(things, kStone, -kRound, size + kRound, 4.0F, 2.0F);
 			for (const Standing& each : things) {
-				const bool isOn = each.position.x >= 0.0F && each.position.x <= size.x && each.position.y >= 0.0F && each.position.y <= size.y;
-				onField[each.defName] += isOn ? 1U : 0U;
+				onField[each.defName] += ground.contains(kLanding + each.position) ? 1U : 0U;
 			}
-			onField["piles"] = static_cast<std::size_t>((piles + 9) / 10);
 			const float reach = glm::length(size) + 20.0F;
 			placeGround(land, executor, size / 2.0F, reach, things);
 
@@ -363,19 +401,31 @@ namespace {
 			world.addComponent<Memory>(mover, std::move(memory));
 			navigation.finishPendingBuilds();
 
+			// Those on the field spread evenly over it, no two at one place.
+			const auto spread = [&](int index, float start) {
+				const auto part = [index, start](float step) { return std::fmod(static_cast<float>(index / 10) * step + start, 1.0F); };
+				return index % 10 == 0 ? glm::vec2(part(0.7548777F), part(0.5698403F)) * size
+									   : glm::vec2(static_cast<float>(index % 100), -30.0F - static_cast<float>(index / 100));
+			};
 			for (int index = 0; index < piles; ++index) {
-				// Those on the field spread evenly over it, no two at one place.
-				const auto part = [index](float step) { return std::fmod(static_cast<float>(index / 10) * step + 0.5F, 1.0F); };
-				addPile(
-					world, index % 10 == 0 ? glm::vec2(part(0.7548777F), part(0.5698403F)) * size
-										   : glm::vec2(static_cast<float>(index % 100), -30.0F - static_cast<float>(index / 100))
-				);
+				const glm::vec2 at = spread(index, 0.5F);
+				addPile(world, at);
+				onField["piles"] += ground.contains(kLanding + at) ? 1U : 0U;
+			}
+			for (int index = 0; index < spawned; ++index) {
+				const glm::vec2 at = spread(index, 0.3F);
+				const EntityID	plant = world.createEntity();
+				setPosition(world, plant, kLanding + at);
+				world.addComponent<Appearance>(plant, Appearance{kBush});
+				onField["spawned"] += ground.contains(kLanding + at) ? 1U : 0U;
 			}
 			const auto far = topology.commitFoundation(
 				construction::test::landingFrame(), {{-60'000, 0}, {-50'000, 0}, {-50'000, 10'000}, {-60'000, 10'000}}, "Wood"
 			);
 			elsewhere = far.id;
 			owner = world.createEntity();
+			fields.setEntity(added.id, owner);
+			clearing.setFields(&fields);
 			setPosition(world, owner, kLanding + size / 2.0F);
 			GoalTask goal;
 			goal.type = GoalType::Field;
@@ -385,7 +435,6 @@ namespace {
 			root = GoalTaskRegistry::Get().createGoal(std::move(goal));
 			clearing.setConstructionWorld(&topology);
 			clearing.setPlacementData(&executor, &land.keeper());
-			outline = {kLanding, kLanding + glm::vec2(size.x, 0.0F), kLanding + size, kLanding + glm::vec2(0.0F, size.y)};
 			for (int index = 0; index < 20; ++index) {
 				const EntityID container = world.createEntity();
 				setPosition(world, container, kLanding + glm::vec2(static_cast<float>(index), -20.0F));
@@ -401,23 +450,28 @@ namespace {
 		LoneField(const LoneField&) = delete;
 		LoneField& operator=(const LoneField&) = delete;
 
-		struct Poll {
-			double readUs = 0.0;
-			double markUs = 0.0;
+		struct Round {
+			double				listUs = 0.0;
+			std::vector<double> updateUs;
 		};
-		Poll poll() {
+		Round round() {
 			using Clock = std::chrono::steady_clock;
-			clearing.beginPass(world);
-			const auto start = Clock::now();
-			clearing.followField(world, owner, outline);
-			const auto read = Clock::now();
-			clearing.mark(world, owner, root);
-			const auto marked = Clock::now();
-			clearing.endPass();
-			return {
-				.readUs = std::chrono::duration<double, std::micro>(read - start).count(),
-				.markUs = std::chrono::duration<double, std::micro>(marked - read).count(),
+			const auto since = [](Clock::time_point start) {
+				return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 			};
+			Round	   round;
+			const auto listing = Clock::now();
+			clearing.beginFieldRound(world);
+			round.listUs = since(listing);
+			for (bool isWhole = false; !isWhole;) {
+				const auto start = Clock::now();
+				isWhole = clearing.followField(world, owner, outline, root);
+				round.updateUs.push_back(since(start));
+				// As MarkSystem does each update, or they pile up over the whole run.
+				(void)marks->registry().takeChanges();
+				(void)marks->registry().takeUnread();
+			}
+			return round;
 		}
 		void drop() { clearing.drop(world, owner); }
 		/// Something about the structures changes, far off.
@@ -427,7 +481,7 @@ namespace {
 		}
 
 		[[nodiscard]] std::size_t	marked() const { return marks->registry().regionMarkCount(owner); }
-		/// How many of each kind stand or lie on the field, its loose piles as "piles".
+		/// How many of each kind stand or lie on the field, its loose piles as "piles", the plants that are entities as "spawned".
 		[[nodiscard]] const std::map<std::string, std::size_t>& things() const { return onField; }
 		[[nodiscard]] std::uint64_t searches() const { return clearing.setDownSearches(); }
 
@@ -438,6 +492,7 @@ namespace {
 		World									 world;
 		RegionClearing							 clearing;
 		MarkSystem*								 marks = nullptr;
+		fields::FieldStore						 fields{{.outline = {.maxPoints = 1000, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}}};
 		glm::vec2								 size;
 		world::PointRing						 outline;
 		std::map<std::string, std::size_t>		 onField;
@@ -448,23 +503,21 @@ namespace {
 	};
 
 	void BM_FieldClearing(benchmark::State& state) {
-		constexpr int kRounds = 15;
+		constexpr int kRounds = 8;
 		for (auto iteration : state) {
-			LoneField			field(static_cast<float>(state.range(0)), static_cast<int>(state.range(1)));
-			std::vector<double> read;
-			std::vector<double> match;
-			std::vector<double> spots;
-			std::vector<double> first;
-			std::uint64_t		searches = 0;
+			const auto setting = [&state](int index) { return static_cast<int>(state.range(index)); };
+			LoneField  field(static_cast<float>(state.range(0)), setting(1), setting(2), setting(3));
+			std::vector<LoneField::Round> still;
+			std::vector<LoneField::Round> spots;
+			std::vector<LoneField::Round> first;
+			std::uint64_t				  searches = 0;
 			for (int round = 0; round < kRounds; ++round) {
 				field.drop();
-				first.push_back(field.poll().markUs);
-				const LoneField::Poll still = field.poll();
-				read.push_back(still.readUs);
-				match.push_back(still.markUs);
+				first.push_back(field.round());
+				still.push_back(field.round());
 				field.changeStructures();
 				searches = field.searches();
-				spots.push_back(field.poll().markUs);
+				spots.push_back(field.round());
 				searches = field.searches() - searches;
 			}
 			std::size_t cleared = 0;
@@ -476,15 +529,36 @@ namespace {
 				state.SkipWithError("not all that is on the field was marked, or no spot looked for");
 				break;
 			}
-			const auto told = [&state](const std::string& part, std::vector<double>& rounds, double less = 0.0) {
-				std::ranges::sort(rounds);
-				state.counters[part + "BestUs"] = rounds.front() - less;
-				state.counters[part + "MidUs"] = rounds[rounds.size() / 2] - less;
+			struct Cost {
+				double best = 0.0;
+				double middle = 0.0;
 			};
-			told("read", read);
-			told("match", match);
-			told("spots", spots, match[match.size() / 2]);
-			told("first", first);
+			const auto costOf = [](const std::vector<LoneField::Round>& rounds, const auto& partOf) {
+				std::vector<double> costs;
+				std::ranges::transform(rounds, std::back_inserter(costs), partOf);
+				std::ranges::sort(costs);
+				return Cost{.best = costs.front(), .middle = costs[costs.size() / 2]};
+			};
+			const auto told = [&state](const std::string& part, Cost cost) {
+				state.counters[part + "BestUs"] = cost.best;
+				state.counters[part + "MidUs"] = cost.middle;
+			};
+			const auto dearest = [&costOf](const std::vector<LoneField::Round>& rounds) {
+				Cost most;
+				for (std::size_t update = 0; update < rounds.front().updateUs.size(); ++update) {
+					const Cost cost = costOf(rounds, [update](const LoneField::Round& round) { return round.updateUs[update]; });
+					most = {.best = std::max(most.best, cost.best), .middle = std::max(most.middle, cost.middle)};
+				}
+				return most;
+			};
+			told("still", dearest(still));
+			told("spots", dearest(spots));
+			told("first", dearest(first));
+			told("whole", costOf(still, [](const LoneField::Round& round) {
+					 return std::accumulate(round.updateUs.begin(), round.updateUs.end(), 0.0);
+				 }));
+			told("list", costOf(still, &LoneField::Round::listUs));
+			state.counters["updates"] = static_cast<double>(still.front().updateUs.size());
 			state.counters["marks"] = static_cast<double>(field.marked());
 			state.counters["searches"] = static_cast<double>(searches);
 			benchmark::DoNotOptimize(iteration);
@@ -494,8 +568,10 @@ namespace {
 } // namespace
 
 BENCHMARK(BM_FieldClearing)
-	->ArgsProduct({{600, 5000}, {0, 3000}})
-	->ArgNames({"squareMeters", "piles"})
+	->ArgsProduct({{600, 5000, 20'000}, {0, 3000}, {4}, {0}})
+	->Args({5000, 0, 300, 0})
+	->Args({5000, 0, 4, 300})
+	->ArgNames({"squareMeters", "piles", "corners", "spawned"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 
