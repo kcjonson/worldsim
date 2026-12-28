@@ -201,6 +201,22 @@ TEST_F(FieldTargetTest, AFastStrokeGoesWhereThePointerWent) {
 	EXPECT_NEAR(areaOfOnlyField(), 36.0, 0.3) << lastToast().second;
 }
 
+// Whatever is given as one is drawn as a building, and every place asked for on the screen is held against its outline.
+TEST_F(FieldTargetTest, AFieldBeingDrawnIsNoBuildingToTheView) {
+	pickPaint(geometry::BrushShape::Circle, 4.0F);
+	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+	EXPECT_TRUE(drawing->previewOutline().empty());
+	drawing->cancel();
+	drawing->pickMode(assets::DrawingMode::Rectangle);
+	press({-4.0F, -4.0F});
+	dragTo({4.0F, 4.0F});
+	EXPECT_TRUE(drawing->previewOutline().empty());
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+	press({-4.0F, -4.0F});
+	dragTo({4.0F, 4.0F});
+	EXPECT_EQ(drawing->previewOutline().size(), 4U);
+}
+
 TEST_F(FieldTargetTest, EscDropsWhatIsBeingPainted) {
 	pickPaint(geometry::BrushShape::Circle, 4.0F);
 	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});

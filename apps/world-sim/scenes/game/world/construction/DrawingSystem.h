@@ -524,7 +524,8 @@ namespace world_sim {
 		/// Fields as a thing to draw. After setFields.
 		[[nodiscard]] FieldTarget& fields() { return *fields_; }
 
-		/// The outline being drawn, its placed corners and the pointer's; empty for none.
+		/// The outline of the building being drawn, its placed corners and the pointer's; empty for none, and for a field,
+		/// which is no building.
 		[[nodiscard]] world::PointRing previewOutline() const;
 
 		// --- Dev/test hook ---

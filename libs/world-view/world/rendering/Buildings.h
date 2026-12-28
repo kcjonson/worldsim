@@ -65,9 +65,6 @@ namespace worldview {
 		/// A place on the building the preview touches, asked for each time, since the buildings may have changed.
 		bool			  previewTouches = false;
 		world::WorldPoint previewTouch;
-		/// The outline `preview` was made from, and the version of the buildings it was held against.
-		world::PointRing previewOutline;
-		std::uint64_t	 previewVersion = std::numeric_limits<std::uint64_t>::max();
 
 		std::uint64_t seenVersion = std::numeric_limits<std::uint64_t>::max();
 	};

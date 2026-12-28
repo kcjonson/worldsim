@@ -310,8 +310,8 @@ namespace world_sim {
 	}
 
 	world::PointRing DrawingSystem::previewOutline() const {
-		if (stroke_) {
-			return stroke_->places;
+		if (area_->use() != AreaUse::Foundation) {
+			return {};
 		}
 		if (!rectangleCorners_.empty()) {
 			return worldPoints(rectangleCorners_);

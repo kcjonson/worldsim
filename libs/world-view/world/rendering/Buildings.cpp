@@ -200,11 +200,6 @@ namespace worldview {
 	}
 
 	void Buildings::setPreview(const world::PointRing& outline) {
-		if (outline == previewOutline && previewVersion == seenVersion) {
-			return;
-		}
-		previewOutline = outline;
-		previewVersion = seenVersion;
 		preview = shapeOf(outline);
 		previewTouches = false;
 		if (outline.empty()) {
