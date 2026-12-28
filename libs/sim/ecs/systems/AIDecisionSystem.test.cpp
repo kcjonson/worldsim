@@ -116,6 +116,7 @@
 #include <format>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -9336,8 +9337,9 @@ namespace ecs::test {
 			return buildWalls(std::array<geometry::Vec2i64, 4>{{{-2500, -2500}, {2500, -2500}, {2500, 2500}, {-2500, 2500}}}, true);
 		}
 
-		/// He knows the `count` ripe bushes of `bush` nearest the room of buildRoom, 1.5 m apart on the ground outside it.
-		void knowBushesOutside(EntityID colonist, uint32_t bush, std::size_t count) {
+		/// He knows the `count` ripe bushes of `bush` nearest the room of buildRoom, 1.5 m apart on the ground outside it, or
+		/// with none given, as many shores.
+		void knowSourcesOutside(EntityID colonist, std::optional<uint32_t> bush, std::size_t count) {
 			constexpr int		   kAcross = 10;
 			constexpr float		   kApart = 1.5F;
 			std::vector<glm::vec2> places;
@@ -9353,8 +9355,40 @@ namespace ecs::test {
 			places.resize(count);
 			for (const glm::vec2 place : places) {
 				ASSERT_TRUE(nav->connected(kLanding, kLanding + place)) << "test setup: walls read open to the ground's labels";
-				addKnownEntity(colonist, place, bush, assets::CapabilityType::Harvestable);
+				if (bush.has_value()) {
+					addKnownEntity(colonist, place, *bush, assets::CapabilityType::Harvestable);
+				} else {
+					addKnownShore(colonist, place);
+				}
 			}
+		}
+
+		/// Four built walls in a square, `half` metres to each side of `middle`.
+		std::vector<construction::SegmentId> buildSquare(glm::vec2 middle, float half) {
+			const auto toMm = [](float meters) { return static_cast<std::int64_t>(std::lround(meters * 1000.0F)); };
+			const geometry::Vec2i64 low{toMm(middle.x - half), toMm(middle.y - half)};
+			const geometry::Vec2i64 high{toMm(middle.x + half), toMm(middle.y + half)};
+			return buildWalls(std::array<geometry::Vec2i64, 4>{{low, {high.x, low.y}, high, {low.x, high.y}}}, true);
+		}
+
+		/// A human at `at` with every need met and an empty pack, who knows `walls`: to gather food is what he does first.
+		EntityID addIdleHuman(glm::vec2 at, const std::vector<construction::SegmentId>& walls) {
+			const EntityID colonist = createHuman(at);
+			satisfyAllNeeds(*getNeeds(colonist));
+			rememberWalls(colonist, walls);
+			nav->finishPendingBuilds();
+			return colonist;
+		}
+
+		[[nodiscard]] bool walksToTheBushAt(EntityID colonist, glm::vec2 at) {
+			return followingRoute(colonist) &&
+				   world::distanceMeters(getTask(colonist)->chain.stepTarget.position, kLanding + at) < 0.01;
+		}
+
+		/// Whether he is known to be shut in, which only a walk over his own ground tells.
+		[[nodiscard]] bool knownShutIn(EntityID colonist) {
+			const auto& ground = world->getComponent<SourceReachMemo>(colonist)->hisGround();
+			return ground.has_value() && ground->extent.has_value();
 		}
 
 		/// The built wall `wall`, its middle at `at`, ordered down; it leaves the construction world once it is.
@@ -9740,17 +9774,19 @@ namespace ecs::test {
 		EXPECT_TRUE(searchesOutside()) << fromStart() << " m from his pen's middle: " << getTask(colonist)->reason;
 	}
 
-	// Urgently hungry in a room by walls he knows, every ripe bush he knows of outside it: after a few tries he gives them up.
+	// Urgently hungry or thirsty in a room by walls he knows, every ripe bush or shore he knows of outside it: after a few tries
+	// he gives them up.
 	struct HungryShutInCase {
 		const char* name;
-		std::size_t bushes;
+		std::size_t sources;
 		bool		wallOrderedDown;
+		bool		thirsty = false;
 	};
 	class HungryShutInTest : public AIDecisionWallTest, public ::testing::WithParamInterface<HungryShutInCase> {};
 
 	// He starts on the wall he was told to take down, or with no such order leaves every wall alone and strolls about inside,
-	// trying again only now and then, however many bushes he knows (WOR-1942).
-	TEST_P(HungryShutInTest, GivesUpOnTheFoodOutside) {
+	// trying again only now and then, however many of them he knows (WOR-1942).
+	TEST_P(HungryShutInTest, GivesUpOnWhatIsOutside) {
 		const HungryShutInCase& given = GetParam();
 		if (given.wallOrderedDown && construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody builds this near a pole";
@@ -9768,9 +9804,9 @@ namespace ecs::test {
 		const EntityID colonist = addBuilder({0.0F, 0.0F});
 		makeHuman(colonist);
 		rememberWalls(colonist, walls);
-		setNeedValue(colonist, "hunger", 20.0F);
+		setNeedValue(colonist, given.thirsty ? "thirst" : "hunger", 20.0F);
 		nav->finishPendingBuilds();
-		ASSERT_NO_FATAL_FAILURE(knowBushesOutside(colonist, bush, given.bushes));
+		ASSERT_NO_FATAL_FAILURE(knowSourcesOutside(colonist, given.thirsty ? std::nullopt : std::optional(bush), given.sources));
 
 		const auto startedOnTheWall = [&] {
 			return wall != kInvalidEntity && (!world->isAlive(wall) || world->getComponent<StructureBlueprint>(wall)->workDone < 20.0F);
@@ -9798,7 +9834,8 @@ namespace ecs::test {
 			HungryShutInCase{"MoreThanTheMemoKeeps_WallOrderedDown", 300, true},
 			HungryShutInCase{"MoreThanTheMemoKeeps_NoOrder", 300, false},
 			HungryShutInCase{"AFew_WallOrderedDown", 30, true},
-			HungryShutInCase{"AFew_NoOrder", 30, false}
+			HungryShutInCase{"AFew_NoOrder", 30, false},
+			HungryShutInCase{"MoreShoresThanTheMemoKeeps_NoOrder", 300, false, true}
 		),
 		[](const auto& run) { return std::string(run.param.name); }
 	);
@@ -14325,7 +14362,7 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		rememberWalls(colonist, walls);
 		nav->finishPendingBuilds();
-		ASSERT_NO_FATAL_FAILURE(knowBushesOutside(colonist, bush, GetParam().bushes));
+		ASSERT_NO_FATAL_FAILURE(knowSourcesOutside(colonist, bush, GetParam().bushes));
 
 		// A wall he does not know, far from the room, goes up and comes down by turns, one or the other each second.
 		std::vector<construction::SegmentId> farOff;
@@ -14366,6 +14403,88 @@ namespace ecs::test {
 		::testing::Values(IdleShutInCase{"MoreThanTheMemoKeeps", 300, false}, IdleShutInCase{"AFewAsTheEpochMoves", 30, true}),
 		[](const auto& run) { return std::string(run.param.name); }
 	);
+
+	// Refused at one walled-off bush after another, he is still free, and gets to the open one behind them all.
+	TEST_F(AIDecisionWallTest, WalledOffBushesNeverMakeAFreeColonistShutIn) {
+		constexpr glm::vec2						   kOpen{11.0F, 11.0F};
+		constexpr std::array<glm::vec2, 5>		   kWalledOff{{{6.0F, 0.0F}, {-6.0F, 0.0F}, {0.0F, 6.0F}, {0.0F, -6.0F}, {-6.0F, -6.0F}}};
+		const uint32_t							   bush = registerBerryBush(assets::AssetRegistry::Get());
+		std::vector<construction::SegmentId>	   walls;
+		for (const glm::vec2 at : kWalledOff) {
+			std::ranges::copy(buildSquare(at, 1.5F), std::back_inserter(walls));
+		}
+		const EntityID colonist = addIdleHuman(kStart, walls);
+		for (const glm::vec2 at : kWalledOff) {
+			addKnownEntity(colonist, at, bush, assets::CapabilityType::Harvestable);
+		}
+		addKnownEntity(colonist, kOpen, bush, assets::CapabilityType::Harvestable);
+
+		const Strolls asked = strollsOver(colonist, 300, kTick, [&] { return walksToTheBushAt(colonist, kOpen); });
+		EXPECT_GE(asked.refused, SourceReachMemo::kRefusalsToMeasure) << "test setup: enough refusals to look at his ground";
+		EXPECT_TRUE(walksToTheBushAt(colonist, kOpen)) << asked.refused << " refused, now: " << getTask(colonist)->reason;
+	}
+
+	// Shut in with a bush behind an inner wall that he can walk round: found shut in, he still goes to that one.
+	TEST_F(AIDecisionWallTest, ShutInHeGoesRoundAnInnerWallToTheFoodInside) {
+		constexpr glm::vec2					 kInside{3.0F, -3.0F};
+		const uint32_t						 bush = registerBerryBush(assets::AssetRegistry::Get());
+		std::vector<construction::SegmentId> walls = buildSquare(kStart, 4.0F);
+		std::ranges::copy(buildWalls(std::array<geometry::Vec2i64, 2>{{{0, -3700}, {0, 1500}}}, false), std::back_inserter(walls));
+		const EntityID colonist = addIdleHuman({-3.0F, -3.0F}, walls);
+		for (const glm::vec2 outside : {glm::vec2{-6.0F, -3.0F}, glm::vec2{-3.0F, -6.0F}, glm::vec2{-6.0F, -1.5F}, glm::vec2{-6.0F, -4.5F}}) {
+			addKnownEntity(colonist, outside, bush, assets::CapabilityType::Harvestable);
+		}
+		addKnownEntity(colonist, kInside, bush, assets::CapabilityType::Harvestable);
+
+		const Strolls asked = strollsOver(colonist, 300, kTick, [&] { return walksToTheBushAt(colonist, kInside); });
+		EXPECT_TRUE(knownShutIn(colonist)) << "test setup: he is found shut in first";
+		EXPECT_TRUE(walksToTheBushAt(colonist, kInside)) << asked.refused << " refused, now: " << getTask(colonist)->reason;
+	}
+
+	// How far his ground reaches is told from where he stood when it was walked over, and holds wherever in the room he goes.
+	TEST_F(AIDecisionWallTest, ShutInHisGroundReachesAsFarFromTheOtherEndOfTheRoom) {
+		constexpr glm::vec2 kInside{6.5F, 1.5F};
+		const uint32_t		bush = registerBerryBush(assets::AssetRegistry::Get());
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-7500, -2500}, {7500, -2500}, {7500, 2500}, {-7500, 2500}}}, true);
+		const EntityID colonist = addIdleHuman({-6.5F, 0.0F}, walls);
+		for (float x = -9.0F; x <= 9.0F; x += 3.0F) {
+			addKnownEntity(colonist, {x, 5.0F}, bush, assets::CapabilityType::Harvestable);
+			addKnownEntity(colonist, {x, -5.0F}, bush, assets::CapabilityType::Harvestable);
+		}
+		const int refusedHere = strollsOver(colonist, 300).refused;
+		ASSERT_TRUE(knownShutIn(colonist));
+
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2{6.5F, -1.0F});
+		const int refusedThere = strollsOver(colonist, 300).refused;
+		// The three that found it out, and a stroll or two.
+		EXPECT_LE(refusedHere + refusedThere, 6) << refusedHere << " here, " << refusedThere << " there, of 14 bushes";
+
+		addKnownEntity(colonist, kInside, bush, assets::CapabilityType::Harvestable);
+		static_cast<void>(strollsOver(colonist, 100, kTick, [&] { return walksToTheBushAt(colonist, kInside); }));
+		EXPECT_TRUE(walksToTheBushAt(colonist, kInside)) << "now: " << getTask(colonist)->reason;
+	}
+
+	// Found shut in behind a locked door, he is off to the food outside within a verdict's life of its unlocking.
+	TEST_F(AIDecisionWallTest, OnceTheDoorIsUnlockedHeGoesForTheFoodOutside) {
+		constexpr float							   kFrame = 1.0F / 60.0F;
+		constexpr int							   kADecision = 60;
+		const uint32_t							   bush = registerBerryBush(assets::AssetRegistry::Get());
+		const std::vector<construction::SegmentId> walls = buildRoom();
+		const construction::OpeningId			   door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		const EntityID colonist = addIdleHuman(kStart, walls);
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		ASSERT_NO_FATAL_FAILURE(knowSourcesOutside(colonist, bush, 300));
+		static_cast<void>(strollsOver(colonist, 600, kFrame, [&] { return knownShutIn(colonist); }));
+		ASSERT_TRUE(knownShutIn(colonist));
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
+		const auto offToABush = [&] { return followingRoute(colonist) && !wandering(colonist); };
+		static_cast<void>(strollsOver(colonist, static_cast<int>(SourceReachMemo::kVerdictMinTicks) + kADecision, kFrame, offToABush));
+		EXPECT_TRUE(offToABush()) << "now: " << getTask(colonist)->reason;
+	}
 
 	// Shut in a room with a wall in the middle he has not seen, across the line back to where he was found shut in: his first
 	// stroll is the one he would take without it. Once he has met it he goes round it, and neither stands about nor asks again

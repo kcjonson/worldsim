@@ -173,7 +173,19 @@ namespace ecs {
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().container = 7; },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().at = pointFromLanding(kPlaces[0]); },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().ticket = 7; },
-				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; }}
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; },
+				 [](SourceReachMemo& memo) { static_cast<void>(memo.noteRefusal({}, 0)); },
+				 [](SourceReachMemo& memo) { memo.recordGround({}); },
+				 [](SourceReachMemo& memo) { memo.recordGround({.at = pointFromLanding(kPlaces[0])}); },
+				 [](SourceReachMemo& memo) { memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7}); },
+				 [](SourceReachMemo& memo) {
+					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = geometry::globe::GroundExtent{}});
+				 },
+				 [](SourceReachMemo& memo) {
+					 geometry::globe::GroundExtent extent;
+					 extent.add({1.0, 0.0});
+					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = extent});
+				 }}
 			);
 			edits.operator()<StorageConfiguration>(
 				ChecksumPart::Goals,

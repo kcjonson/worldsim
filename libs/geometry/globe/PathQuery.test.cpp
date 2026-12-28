@@ -17,6 +17,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <string>
 #include <unordered_set>
@@ -516,6 +517,35 @@ TEST(GlobePathQuery, ReachFromPassesTheSearchsSqueezes) {
 					EXPECT_EQ(reach.reaches(goal), isReachable) << from.x << ", " << from.y << " to " << to.x << ", " << to.y;
 				}
 			}
+		}
+	}
+}
+
+// How far the ground a disc can walk to reaches: to the wall across a border 4 m by 2 m, or past it by a gap wide enough. A
+// walk stopped short tells nothing, nor does one from inside the wall.
+TEST(GlobePathQuery, ReachFromTellsHowFarTheGroundReaches) {
+	constexpr double kRounded = 2.0; // millimetres
+	for (const Planet& planet : planets()) {
+		for (const auto& [gap, south] : {std::pair{0, 600.0}, std::pair{1000, 1700.0}}) {
+			const Laid	laid(planet, placeAtLatitudeLongitude(planet, 35.0, 20.0), nav::testing::buildWallGap(gap));
+			const Place start = laid.frame.toPlace(Vec2i64{300, 300});
+			ReachFrom	stopped(laid.round.view(), start, start, 300);
+			EXPECT_FALSE(stopped.extent(0).has_value());
+
+			ReachFrom						  reach(laid.round.view(), start, start, 300);
+			const std::optional<GroundExtent> extent = reach.extent(1000);
+			ASSERT_TRUE(extent.has_value()) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[0]), 3700.0, kRounded) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[4]), south, kRounded) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[8]), 300.0, kRounded) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[12]), 300.0, kRounded) << gap;
+			EXPECT_FALSE(extent->isPast({3.6, 0.5}, 0.0));
+			EXPECT_FALSE(extent->isPast({0.0, 2.0}, 1.5));
+			EXPECT_EQ(extent->isPast({0.0, 2.0}, 1.0), gap == 0);
+
+			const Place inWall = laid.frame.toPlace(Vec2i64{500, 1000});
+			ReachFrom	fromWall(laid.round.view(), inWall, inWall, 300);
+			EXPECT_FALSE(fromWall.extent(1000).has_value());
 		}
 	}
 }
