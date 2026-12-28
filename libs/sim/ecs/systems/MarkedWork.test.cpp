@@ -54,6 +54,7 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -816,6 +817,103 @@ namespace ecs::test {
 		EXPECT_GT(compared, 0) << "no re-decision kept its task, so nothing was compared";
 		EXPECT_GT(marksPicked, 0) << "no one picked a mark";
 		EXPECT_GT(fetches, 0) << "no one went for an axe";
+	}
+
+	// Of many stones to carry off, ranked by the way to each and on to where it goes, he is offered the few that could be his
+	// pick, and it is the one that offering every stone would make: a stone farther off but by the edge is found.
+	TEST_F(MarkedWorkTest, OfManyStonesToCarryOffHeIsOfferedAFewAndPicksAsFromAll) {
+		int compared = 0;
+		int walkedPast = 0;
+		int mostOffered = 0;
+		for (const GoalType rootType : {GoalType::Field, GoalType::Build}) {
+			for (const uint32_t seed : {1U, 2U, 3U, 4U, 5U, 6U}) {
+				SCOPED_TRACE(::testing::Message() << (rootType == GoalType::Field ? "field" : "site") << ", seed " << seed);
+				TearDown();
+				SetUp();
+				auto&					registry = assets::AssetRegistry::Get();
+				assets::AssetDefinition stone;
+				stone.defName = "MarkTestStone";
+				stone.label = "Mark Test Stone";
+				stone.capabilities.carryable = assets::CarryableCapability{1};
+				stone.itemProperties = assets::ItemProperties{};
+				stone.itemProperties->stackSize = 40;
+				stone.itemProperties->massKg = 0.5F;
+				registry.registerTestDefinition(std::move(stone));
+				const uint32_t stoneId = registry.getDefNameId("MarkTestStone");
+
+				constexpr float kSize = 60.0F;
+				std::mt19937	draws(seed);
+				const auto		coordinate = [&] { return 0.5F + static_cast<float>(draws() % 590U) / 10.0F; };
+				std::vector<glm::vec2>	 stones;
+				std::vector<RegionThing> things;
+				for (int index = 0; index < 300; ++index) {
+					const glm::vec2 at{coordinate(), coordinate()};
+					stones.push_back(at);
+					const std::array<glm::vec2, 4> past{
+						glm::vec2(at.x, -0.5F), glm::vec2(at.x, kSize + 0.5F), glm::vec2(-0.5F, at.y), glm::vec2(kSize + 0.5F, at.y)
+					};
+					const glm::vec2 spot = *std::ranges::min_element(past, {}, [&at](const glm::vec2& each) { return glm::length(each - at); });
+					things.push_back(
+						{.kind = ecs::testing::shippedEntries().findMark("carry_off"),
+						 .defNameId = stoneId,
+						 .position = kLanding + at,
+						 .setDownAt = kLanding + spot}
+					);
+				}
+				plantTrees(stones, "MarkTestStone");
+				const glm::vec2 standing{coordinate(), coordinate()};
+				const EntityID	colonist = createColonist(standing, stones, "MarkTestStone");
+				GoalTask		root;
+				root.type = rootType;
+				root.owner = GoalOwner::ConstructionGoalSystem;
+				root.destinationPosition = kLanding;
+				const uint64_t rootId = GoalTaskRegistry::Get().createGoal(std::move(root));
+				marks->registry().keepRegion(
+					MarkRegion{.owner = world->createEntity(), .rootGoalId = rootId, .footprint = rectangleFootprint({0.0F, 0.0F}, {kSize, kSize})},
+					things,
+					0.0
+				);
+				ASSERT_TRUE(decide(colonist));
+				mostOffered = std::max(mostOffered, markOptions(colonist));
+
+				// A later decision that kept his task is compared, as in NoMarkOfferingEveryMarkWouldOfferOutranksThePick.
+				float lastDecision = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+				for (int frame = 0; frame < 30; ++frame) {
+					const uint64_t before = world->getComponent<Task>(colonist)->instanceId;
+					world->update(0.1F);
+					const DecisionTrace&   trace = *world->getComponent<DecisionTrace>(colonist);
+					const bool			   decided = trace.lastEvaluationTime != lastDecision;
+					const EvaluatedOption* selected = trace.getSelected();
+					lastDecision = trace.lastEvaluationTime;
+					if (!decided || selected == nullptr || before == 0 || world->getComponent<Task>(colonist)->instanceId != before) {
+						continue;
+					}
+					++compared;
+					mostOffered = std::max(mostOffered, markOptions(colonist));
+					const EvaluatedOption* nearest = nullptr;
+					const auto			   all = MarkPruning::everyMark(*world, colonist);
+					bool				   offeredPick = false;
+					for (const auto& [workIndex, option] : all) {
+						if (option.status != OptionStatus::Available || !option.targetReachable) {
+							continue;
+						}
+						offeredPick = offeredPick || option.chainGoalId == selected->chainGoalId;
+						EXPECT_FALSE(EvaluatedOption::higherPriority(option, *selected) && option.chainGoalId != selected->chainGoalId)
+							<< "mark goal " << option.chainGoalId << " outranks the pick " << selected->chainGoalId;
+						const auto metersTo = [&](const EvaluatedOption& each) {
+							return metersApart(world->getComponent<Location>(colonist)->point, *each.targetPosition);
+						};
+						nearest = nearest == nullptr || metersTo(option) < metersTo(*nearest) ? &option : nearest;
+					}
+					EXPECT_TRUE(offeredPick);
+					ASSERT_NE(nearest, nullptr);
+					walkedPast += nearest->chainGoalId != selected->chainGoalId;
+				}
+			}
+		}
+		EXPECT_GT(compared, 0) << "no re-decision kept its task, so nothing was compared";
+		EXPECT_GT(walkedPast, 0) << "every pick was the nearest stone, so the way on was never put to the test";
+		EXPECT_LE(mostOffered, 12);
 	}
 
 	// A mark's ceiling is never below the score its option is ranked at, and the ceiling for any mark of the kind is never
