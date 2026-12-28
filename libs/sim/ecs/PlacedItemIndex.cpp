@@ -175,7 +175,8 @@ namespace ecs {
 
 	void PlacedItemIndex::refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry) {
 		++pass;
-		changed.clear();
+		// What changed since the last refresh stays, to be told with this one's.
+		changed.erase(changed.begin(), changed.begin() + static_cast<std::ptrdiff_t>(changedAtRefresh));
 		bool moved = !heldSpawns.empty();
 		for (const Entry& held : heldSpawns) {
 			changed.push_back(worldBoxOf(held));
@@ -220,6 +221,7 @@ namespace ecs {
 			held = entries.erase(held);
 			moved = true;
 		}
+		changedAtRefresh = changed.size();
 		if (moved) {
 			++revisionCount;
 		}
@@ -230,6 +232,24 @@ namespace ecs {
 		entry.world = placedOutlines(outlinesOf(defName, registry), entry.frame.meters(position), turnRadians);
 		boxOf(entry);
 		heldSpawns.push_back(std::move(entry));
+		++revisionCount;
+	}
+
+	void PlacedItemIndex::setTarget(
+		EntityID crate, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry
+	) {
+		if (place({crate, true}, defName, position, turnRadians, registry)) {
+			++revisionCount;
+		}
+	}
+
+	void PlacedItemIndex::dropTarget(EntityID crate) {
+		const auto target = entries.find({crate, true});
+		if (target == entries.end()) {
+			return;
+		}
+		unlist(target->first, target->second);
+		entries.erase(target);
 		++revisionCount;
 	}
 

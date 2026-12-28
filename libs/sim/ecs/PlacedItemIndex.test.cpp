@@ -250,6 +250,42 @@ TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
 	EXPECT_TRUE(found.empty());
 }
 
+// A crate's target given or taken back between refreshes counts at once, and the next refresh tells where, so the use of
+// the items beside it is worked out again.
+TEST_F(PlacedItemIndexTest, ATargetIsSetAndDroppedBetweenRefreshes) {
+	const EntityID crate = place(world, kItem, {50.0F, 50.0F});
+	world.addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(5.0F, 5.0F)});
+	refresh();
+	refresh();
+	ASSERT_TRUE(index.changedBoxes().empty());
+	const auto standsAt = [&](glm::vec2 spot) {
+		std::vector<const PlacedItemIndex::Entry*> found;
+		index.query(world::Frame::at(kLanding), spot - glm::vec2{0.1F, 0.1F}, spot + glm::vec2{0.1F, 0.1F}, found);
+		return !found.empty();
+	};
+
+	std::uint64_t revision = index.revision();
+	world.getComponent<Packaged>(crate)->targetPosition = fromLanding(15.0F, 5.0F);
+	index.setTarget(crate, kItem, fromLanding(15.0F, 5.0F), 0.0F, AssetRegistry::Get());
+	EXPECT_GT(index.revision(), revision);
+	EXPECT_FALSE(standsAt({5.0F, 5.0F}));
+	EXPECT_TRUE(standsAt({15.0F, 5.0F}));
+	refresh();
+	EXPECT_TRUE(standsAt({15.0F, 5.0F}));
+	EXPECT_EQ(index.changedBoxes().size(), 2U) << "where it was and where it is";
+
+	revision = index.revision();
+	world.getComponent<Packaged>(crate)->targetPosition.reset();
+	index.dropTarget(crate);
+	EXPECT_GT(index.revision(), revision);
+	EXPECT_FALSE(standsAt({15.0F, 5.0F}));
+	refresh();
+	EXPECT_EQ(index.changedBoxes().size(), 1U);
+	EXPECT_EQ(index.size(), 0U);
+	refresh();
+	EXPECT_TRUE(index.changedBoxes().empty());
+}
+
 // A reload is seen by the refresh even when placement read the outlines after it first (a pointer move comes before
 // the tick): the installed item is re-read at the def's new size without moving.
 TEST_F(PlacedItemIndexTest, AReloadIsSeenWhateverReadTheOutlinesFirst) {

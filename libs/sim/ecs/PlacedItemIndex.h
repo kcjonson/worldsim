@@ -9,9 +9,10 @@
 // Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
 // (placedParts, flat items with no collider included), re-read when it moves, and the pending targets the crates the
 // ECS holds with a target, diffed in place each refresh. An item the dev spawn has just put down, which the ECS reports
-// only at the next tick, is held (hold) until the next refresh, which by then sees it. revision() moves on any change,
-// so a reader settling on it (the still placement ghost) needs nothing else to notice an item installed, moved, turned,
-// targeted, removed, blocked, or cleared.
+// only at the next tick, is held (hold) until the next refresh, which by then sees it. A crate's target is put in and
+// taken out as the player gives it (setTarget, dropTarget), so the index is right between refreshes too. revision()
+// moves on any change, so a reader settling on it (the still placement ghost) needs nothing else to notice an item
+// installed, moved, turned, targeted, removed, blocked, or cleared.
 //
 // Each entry carries whether a colonist can use it (section 12): its standing region and its use state, which
 // PlacedItemSystem works out and sets (setUse); nothing else decides them.
@@ -102,6 +103,12 @@ namespace ecs {
 		/// entry, until the next refresh.
 		void hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 
+		/// Puts in the target the player has given `crate`, in place of the one it had. The next refresh keeps it while the
+		/// ECS holds it.
+		void setTarget(EntityID crate, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
+		/// Takes out `crate`'s target, if it has one.
+		void dropTarget(EntityID crate);
+
 		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper` in `asked`, appended to `out`:
 		/// installed and pending in entity order, then the held spawns.
 		void query(const world::Frame& asked, glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const;
@@ -120,7 +127,7 @@ namespace ecs {
 		[[nodiscard]] std::size_t	size() const { return entries.size() + heldSpawns.size(); }
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }
 
-		/// The boxes of the entries the last refresh added, moved, or removed: where an item's standing region may have
+		/// The boxes of the entries added, moved, or removed by the last refresh and since the one before it: where an item's standing region may have
 		/// changed because of them.
 		[[nodiscard]] const std::vector<std::pair<world::WorldPoint, world::WorldPoint>>& changedBoxes() const { return changed; }
 
@@ -151,6 +158,7 @@ namespace ecs {
 		std::vector<Entry>								   heldSpawns;
 		std::unordered_map<BucketKey, std::vector<Key>> buckets;
 		std::vector<std::pair<world::WorldPoint, world::WorldPoint>> changed;
+		std::size_t													 changedAtRefresh = 0; ///< the first of `changed`, up to the last refresh
 		std::uint64_t									   revisionCount = 0;
 		std::uint64_t									   pass = 0;
 		std::uint64_t									   registrySeen = UINT64_MAX;

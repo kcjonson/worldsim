@@ -923,6 +923,37 @@ TEST_F(PlacementFordTest, ASpotChosenForACrateIsTakenBeforeAnyUpdate) {
 	EXPECT_FALSE(release());
 }
 
+// With no update between: a spot given up, by a cancel or for another, is free at once, and a crate's own is never in its way.
+TEST_F(PlacementFordTest, ASpotACrateNoLongerGoesToIsFreeBeforeAnyUpdate) {
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	const auto pick = [&](glm::vec2 spot) {
+		placement->beginRelocation(crate, kBox);
+		hover(spot);
+		return release();
+	};
+	const auto refusedOn = [&](glm::vec2 spot) {
+		placement->selectBuildItem(kBox);
+		hover(spot);
+		return placement->ghostRefusal();
+	};
+	const glm::vec2 first{10.0F, kCreekY + 3.0F};
+	const glm::vec2 second{13.0F, kCreekY + 6.0F};
+	ASSERT_TRUE(pick(first));
+	placement->cancelInstall(crate);
+	EXPECT_EQ(refusedOn(first), std::nullopt);
+
+	ASSERT_TRUE(pick(second));
+	EXPECT_EQ(refusedOn(first), std::nullopt);
+	EXPECT_EQ(refusedOn(second), construction::PlacementRefusal::OverlapsItem);
+
+	EXPECT_TRUE(pick(second + glm::vec2{0.2F, 0.0F})) << "over its own spot";
+	ASSERT_TRUE(pick(first));
+	EXPECT_EQ(refusedOn(second), std::nullopt) << "picked elsewhere with no cancel";
+	EXPECT_EQ(refusedOn(first), construction::PlacementRefusal::OverlapsItem);
+}
+
 // Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
 // and can be placed again.
 TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
@@ -948,7 +979,6 @@ TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
 	EXPECT_FALSE(packaged.targetRotation.has_value());
 	EXPECT_EQ(seen.world.getComponent<ecs::Location>(item)->point, lies);
 
-	seen.world.getSystem<ecs::PlacedItemSystem>().update(0.0F); // the spot is held until then
 	ASSERT_TRUE(place());
 	EXPECT_TRUE(packaged.targetPosition.has_value());
 
