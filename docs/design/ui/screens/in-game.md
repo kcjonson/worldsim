@@ -181,7 +181,7 @@ Mock resources: Wood 142, Stone 88, Food 36, Metal Scrap 21, Plant Fiber 54.
 
 ### Tasks panel
 
-A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a fixed-height box (320px with the header) under it whose rows scroll. One row per goal with something to do (a storage container to stock, a cut, a craft, a build site, a placement), and per storage container short of a minimum, whether or not anybody can do anything about it. A rule with no minimum takes what turns up: with nothing for it to take it is no row, or every container would be one. Rows are sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
+A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a box under it whose rows scroll (320px with the header, less where the lists down the right end would otherwise cover the zoom buttons). One row per goal with something to do (a storage container to stock, a cut, a craft, a build site, a placement), and per storage container short of a minimum, whether or not anybody can do anything about it. A rule with no minimum takes what turns up: with nothing for it to take it is no row, or every container would be one. Rows are sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
 
 Each row is two lines, both wrapping to the row's width:
 - Line 1: the goal ("Haul Wood", "Cut for Wood (for crafting)", "Haul Stone (for building)", "Build structure"), with its position and distance at the right (`(10, 15)  5m`).
