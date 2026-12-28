@@ -826,9 +826,11 @@ namespace assets {
 			defaults.angleReadout = settings.flag("angleReadout");
 			defaults.roundLengths = settings.flag("roundLengths");
 			defaults.showKeyGuide = settings.flag("showKeyGuide");
-			defaults.foundationTool = settings.choice<FoundationTool>(
-				"foundationTool", {{"rectangle", FoundationTool::Rectangle}, {"freeform", FoundationTool::Freeform}}
-			);
+			const auto mode = [&settings](const char* name) {
+				return settings.choice<DrawingMode>(name, {{"rectangle", DrawingMode::Rectangle}, {"freeform", DrawingMode::Freeform}});
+			};
+			defaults.foundationMode = mode("foundationMode");
+			defaults.fieldMode = mode("fieldMode");
 			settings.refuseTheRest(snappingProblems);
 		}
 		file.refuseTheRest(snappingProblems);
@@ -870,6 +872,18 @@ namespace assets {
 				config.foundation.blueprintFill = section.color("blueprintFill");
 				config.foundation.progressAlphaMin = section.number("progressAlphaMin");
 				config.foundation.progressAlphaMax = section.number("progressAlphaMax");
+			});
+			readSection("Field", [&](StyleSection& section) {
+				FieldStyle& style = config.field;
+				style.lineColor = section.color("lineColor");
+				style.lineAlpha = section.number("lineAlpha");
+				style.lineWidth = section.number("lineWidth");
+				style.fillAlpha = section.number("fillAlpha");
+				style.rowLineAlpha = section.number("rowLineAlpha");
+				style.rowLineWidth = section.number("rowLineWidth");
+				style.rowLineMinGapPx = section.positiveNumber("rowLineMinGapPx");
+				style.rowHandleLengthPx = section.positiveNumber("rowHandleLengthPx");
+				style.rowHandleRadiusPx = section.positiveNumber("rowHandleRadiusPx");
 			});
 			readSection("Wall", [&](StyleSection& section) {
 				config.wall.fallbackColor = section.color("fallbackColor");

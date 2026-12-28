@@ -10,6 +10,7 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/NeedLevels.h>
 #include <ecs/WildAnimals.h>
+#include <fields/FieldConfig.h>
 #include <outfits/ClothingConditions.h>
 #include <outfits/OutfitWeights.h>
 
@@ -36,6 +37,7 @@ namespace world_sim {
 		/// The conditions that can trigger an outfit, written in the rules' vocabulary.
 		outfits::ClothingConditions clothingConditions;
 		outfits::OutfitWeights		outfitWeights;
+		fields::FieldConfig			fields;
 		std::vector<std::string>  errors;
 	};
 

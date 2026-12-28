@@ -1,6 +1,7 @@
 #include "ConstructionConfigStrip.h"
 
 #include "scenes/game/world/construction/DrawingStatusHint.h"
+#include "scenes/game/world/construction/RowDirection.h"
 #include "scenes/shared/SalalUi.h"
 
 #include <sitka/Context.h>
@@ -38,14 +39,14 @@ namespace world_sim {
 		}
 
 		// The tool picker's cards, in the order they show.
-		struct FoundationToolCard {
-			assets::FoundationTool tool;
+		struct DrawingModeCard {
+			assets::DrawingMode	   tool;
 			const char*			   name;
 			const char*			   detail;
 		};
-		constexpr std::array<FoundationToolCard, 2> kFoundationToolCards{{
-			{assets::FoundationTool::Rectangle, "Rectangle", "Two corners"},
-			{assets::FoundationTool::Freeform, "Freeform", "Point by point"},
+		constexpr std::array<DrawingModeCard, 2> kDrawingModeCards{{
+			{assets::DrawingMode::Rectangle, "Rectangle", "Two corners"},
+			{assets::DrawingMode::Freeform, "Freeform", "Point by point"},
 		}};
 
 		// Modify's toggle cards, Add then Subtract.
@@ -144,7 +145,7 @@ namespace world_sim {
 	} // namespace
 
 	ConstructionConfigStrip::ConstructionConfigStrip(const Args& args)
-		: onFoundationToolSelected(args.onFoundationToolSelected),
+		: onDrawingModeSelected(args.onDrawingModeSelected),
 		  onMaterialSelected(args.onMaterialSelected),
 		  onThicknessSelected(args.onThicknessSelected),
 		  onOpeningThicknessSelected(args.onOpeningThicknessSelected),
@@ -178,17 +179,17 @@ namespace world_sim {
 		toolPicker =
 			addChild<sitka::Component>({.id = "config_strip_tools", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
 		toolCards.clear();
-		for (const FoundationToolCard& card : kFoundationToolCards) {
+		for (const DrawingModeCard& card : kDrawingModeCards) {
 			toolCards.push_back(toolPicker.addChild<StripCard>({
 				.id = std::string("config_strip_tool_") + card.name,
 				.size = {sitka::kAuto, kCardHeight},
 				.minSize = {kPresetCardWidth, sitka::kAuto},
 				.name = card.name,
 				.detail = card.detail,
-				.picked = status.foundationTool == card.tool,
+				.picked = status.mode == card.tool,
 				.onPick = [this, tool = card.tool](const std::string&) {
-					if (onFoundationToolSelected) {
-						onFoundationToolSelected(tool);
+					if (onDrawingModeSelected) {
+						onDrawingModeSelected(tool);
 					}
 				},
 			}));
@@ -262,7 +263,7 @@ namespace world_sim {
 	void ConstructionConfigStrip::setStatus(const DrawingStatus& value) {
 		const bool picksChanged = status.material != value.material || status.thicknessPreset != value.thicknessPreset ||
 								  status.wall != value.wall || status.modify != value.modify ||
-								  status.subtractToggle != value.subtractToggle || status.foundationTool != value.foundationTool ||
+								  status.subtractToggle != value.subtractToggle || status.mode != value.mode || status.use != value.use ||
 								  status.opening != value.opening || status.openingThickness != value.openingThickness ||
 								  status.openingThicknessesRefused != value.openingThicknessesRefused || pointerOnStrip != isHovered();
 		status = value;
@@ -305,19 +306,20 @@ namespace world_sim {
 				card->show(kModifyCards[index].detail, status.subtractToggle == kModifyCards[index].subtract);
 			}
 		}
-		toolRow->setVisible(status.foundationTool.has_value());
+		toolRow->setVisible(status.mode.has_value());
 		for (std::size_t index = 0; index < toolCards.size(); ++index) {
 			if (auto* card = static_cast<StripCard*>(toolCards[index].get())) {
-				card->show(kFoundationToolCards[index].detail, status.foundationTool == kFoundationToolCards[index].tool);
+				card->show(kDrawingModeCards[index].detail, status.mode == kDrawingModeCards[index].tool);
 			}
 		}
 		// The foundation tools offer no material they would refuse.
 		std::vector<std::pair<std::string, float>> offeredMaterials = materials;
-		if (status.foundationTool.has_value()) {
+		if (status.mode.has_value()) {
 			std::erase_if(offeredMaterials, [](const auto& material) { return !foundationMaterialRefusal(material.first).empty(); });
 		}
-		// Modify keeps the foundation's material, so there's nothing to pick.
-		materialRow->setVisible(!status.modify && !offeredMaterials.empty());
+		// Modify keeps the foundation's material and a field has none, so there's nothing to pick.
+		const bool drawingField = status.mode && status.use == AreaUse::Field;
+		materialRow->setVisible(!status.modify && !drawingField && !offeredMaterials.empty());
 		materialRow->reconcileChildren(
 			offeredMaterials,
 			[](const std::pair<std::string, float>& material) { return material.first; },
@@ -385,18 +387,23 @@ namespace world_sim {
 			top->setStyle(topStyle);
 		}
 
-		const bool rectangle = status.foundationTool == assets::FoundationTool::Rectangle;
+		const bool rectangle = status.mode == assets::DrawingMode::Rectangle;
+		const bool field = status.mode && status.use == AreaUse::Field;
 		// A rectangle has no points to count, and its size reads at the cursor.
-		bottom->setVisible(!rectangle);
+		bottom->setVisible(!rectangle || field);
 		if (status.modify) {
 			// The edit and the foundation's material, then the outline the commit would leave and how
 			// much it changes the foundation by.
 			top->setText("Modify foundation (" + lowercase(status.material) + ")");
 			bottom->setText(std::format("Area: {:.1f} m\xC2\xB2 ({:+.1f})", status.areaSquareMeters, status.areaDeltaSquareMeters));
-		} else if (status.foundationTool) {
-			// The shape's area and its point count (hidden for a rectangle).
+		} else if (status.mode) {
+			// The shape's area, then its point count (none for a rectangle) and a field's row direction.
 			top->setText(std::format("Area: {:.1f} m\xC2\xB2", status.areaSquareMeters));
-			bottom->setText(std::format("Points: {}", status.pointCount));
+			std::string detail = rectangle ? std::string{} : std::format("Points: {}", status.pointCount);
+			if (field) {
+				detail += (detail.empty() ? "Rows: " : "  Rows: ") + (status.rowMillidegrees ? rowDirectionText(*status.rowMillidegrees) : "-");
+			}
+			bottom->setText(std::move(detail));
 		} else if (status.opening) {
 			// The type comes from the Build menu and the thickness from the cards; the validity line carries the
 			// snap and placement feedback.

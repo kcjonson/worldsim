@@ -111,7 +111,7 @@ namespace {
 
 	class DrawingFeedbackTest : public ::testing::Test {
 	  protected:
-		world_sim::ToolKind				tool = world_sim::ToolKind::Foundation;
+		world_sim::ToolKind				tool = world_sim::ToolKind::Freeform;
 		construction::SnapResult		snap;
 		std::vector<cedar::Vec2>	points;
 		cedar::Vec2				cursor{0.0F, 0.0F};
@@ -1119,8 +1119,7 @@ TEST_F(DrawingFeedbackTest, OffBuildableGroundTheMarkerDotIsTheInvalidColor) {
 // existing corner or a wall endpoint, cyan 7 px on an existing edge or along a wall, 2 px wide.
 TEST_F(DrawingFeedbackTest, TheSnapRingMarksACornerOrAnEdgeInEveryTool) {
 	cursor = {1.0F, 1.0F};
-	for (const world_sim::ToolKind each :
-		 {world_sim::ToolKind::Foundation, world_sim::ToolKind::FoundationModify, world_sim::ToolKind::Wall}) {
+	for (const world_sim::ToolKind each : {world_sim::ToolKind::Freeform, world_sim::ToolKind::Modify, world_sim::ToolKind::Wall}) {
 		SCOPED_TRACE(static_cast<int>(each));
 		tool = each;
 		for (const SnapKind kind : {SnapKind::Vertex, SnapKind::WallEndpoint}) {
@@ -1182,7 +1181,7 @@ TEST_F(DrawingFeedbackTest, TheWallToolDashesFromARawCornerToItsInset) {
 	EXPECT_FLOAT_EQ(dashes[0].dash->gap, 2.0F);
 	expectColor(dashes[0].color, style.snapVertexColor, style.snapVertexColor.a);
 
-	tool = world_sim::ToolKind::Foundation;
+	tool = world_sim::ToolKind::Freeform;
 	EXPECT_TRUE(strokesIn(plan(), FeedbackLayer::Marker).empty());
 }
 
@@ -1190,8 +1189,7 @@ TEST_F(DrawingFeedbackTest, TheWallToolDashesFromARawCornerToItsInset) {
 // the snap moved the point, a dark stroke under one in the raw-pointer colour, then a hollow 9 px
 // ring, dark 5 px under 2.5 px, all under the snapped-point marker and kept off by the labels.
 TEST_F(DrawingFeedbackTest, ThePullLineAndThePointersRingDrawWhereTheSnapMovedThePoint) {
-	for (const world_sim::ToolKind each :
-		 {world_sim::ToolKind::Foundation, world_sim::ToolKind::FoundationRectangle, world_sim::ToolKind::Wall}) {
+	for (const world_sim::ToolKind each : {world_sim::ToolKind::Freeform, world_sim::ToolKind::Rectangle, world_sim::ToolKind::Wall}) {
 		SCOPED_TRACE(static_cast<int>(each));
 		tool = each;
 		points = {{0.0F, 0.0F}};
@@ -1473,7 +1471,7 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 		frame.style.guideLineStyle = static_cast<assets::GuideLineStyle>(oneOf(3));
 		frame.style.guideColorMode = chance(0.5F) ? assets::GuideColorMode::One : assets::GuideColorMode::BySource;
 		frame.style.guideLabelPx = chance(0.5F) ? 11.0F : 14.0F;
-		frame.tool = chance(0.5F) ? world_sim::ToolKind::Wall : world_sim::ToolKind::Foundation;
+		frame.tool = chance(0.5F) ? world_sim::ToolKind::Wall : world_sim::ToolKind::Freeform;
 		frame.zoom = between(1.0F, 12.0F);
 		// Across the screen and a little past its edges, so labels meet the edges too.
 		const float halfWidthMeters = static_cast<float>(kWidth) / (2.0F * kPixelsPerMeter * frame.zoom);
@@ -1781,7 +1779,7 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 	viewportHeight = kViewportHeight;
 	camera.setZoom(kZoom);
 	style = assets::PreviewStyle{};
-	tool = world_sim::ToolKind::Foundation;
+	tool = world_sim::ToolKind::Freeform;
 	keepClear.reset();
 	canClose = false;
 	willClose = false;
@@ -2106,8 +2104,8 @@ TEST_F(DrawingFeedbackTest, AngleReadoutReadsAFoundationsInteriorAngleAndAnOpenC
 	points = {{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}};
 	cursor = {6.0F, 5.0F}; // a reflex corner at (4, 3)
 	for (const auto& [drawingTool, degrees] : {
-			 std::pair{world_sim::ToolKind::Foundation, "225.0"},
-			 std::pair{world_sim::ToolKind::FoundationModify, "135.0"},
+			 std::pair{world_sim::ToolKind::Freeform, "225.0"},
+			 std::pair{world_sim::ToolKind::Modify, "135.0"},
 			 std::pair{world_sim::ToolKind::Wall, "135.0"},
 		 }) {
 		SCOPED_TRACE(degrees);
@@ -2134,9 +2132,9 @@ TEST_F(DrawingFeedbackTest, AngleReadoutShowsNothingUnderAltInTheRectangleToolBe
 	freeform = true;
 	expectNothing("Alt");
 	freeform = false;
-	tool = world_sim::ToolKind::FoundationRectangle;
+	tool = world_sim::ToolKind::Rectangle;
 	expectNothing("the Rectangle tool");
-	tool = world_sim::ToolKind::Foundation;
+	tool = world_sim::ToolKind::Freeform;
 	points = {{4.0F, 0.0F}};
 	expectNothing("one point");
 	points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
@@ -2854,7 +2852,7 @@ TEST_F(DegreesLabelTest, ACornerWithEdgesWellOnScreenShowsItsDegreesInNearlyEver
 			style = {};
 			style.cursorRadiusPx = std::array{2.0F, 6.0F, 7.0F}[static_cast<std::size_t>(oneOf(3))];
 			style.guideLabelPx = chance(0.5F) ? 11.0F : 14.0F;
-			tool = chance(0.5F) ? world_sim::ToolKind::Wall : world_sim::ToolKind::Foundation;
+			tool = chance(0.5F) ? world_sim::ToolKind::Wall : world_sim::ToolKind::Freeform;
 			camera.setZoom(between(1.0F, 12.0F));
 			uiScale = scale;
 			const cedar::Vec2 vertex{between(0.0F, static_cast<float>(kWidth)), between(0.0F, static_cast<float>(kHeight))};
@@ -2942,7 +2940,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			DrawingFeedbackTest::SetUp();
-			tool = world_sim::ToolKind::FoundationRectangle;
+			tool = world_sim::ToolKind::Rectangle;
 			style.guideColorMode = assets::GuideColorMode::BySource;
 		}
 

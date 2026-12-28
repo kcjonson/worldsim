@@ -86,12 +86,12 @@ namespace world_sim {
 			 item("build_menu_window", "Window", onStructureSelected, "window")}
 		);
 		production = dropdown("production_dropdown", "Production", {});
-		// Placeholders: no zone system exists yet, this holds the slot the zones work will fill.
+		// Stockpile and Dumping are placeholders: neither exists yet.
 		dropdown(
 			"zones_dropdown",
 			"Zones",
-			{{.id = "zones_menu_stockpile", .label = "Stockpile", .enabled = false},
-			 {.id = "zones_menu_growing", .label = "Growing", .enabled = false},
+			{item("zones_menu_field", "Field", onStructureSelected, "field"),
+			 {.id = "zones_menu_stockpile", .label = "Stockpile", .enabled = false},
 			 {.id = "zones_menu_dumping", .label = "Dumping", .enabled = false}}
 		);
 

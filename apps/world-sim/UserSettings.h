@@ -19,8 +19,8 @@ namespace world_sim {
 	/// The player's Drawing Settings (building-construction D14). The helper switches
 	/// and Round lengths reach the snap engine through drawingAids(); guide
 	/// distances, the angle readout, and the key guide are display only. The
-	/// foundation tool is what Build > Foundation opens, set by the presets and the
-	/// config strip's tool cards.
+	/// modes are what Build > Foundation and Zones > Field open: a preset sets both, and
+	/// the config strip's tool cards the one of what is being drawn.
 	struct DrawingSettings {
 		bool				   angleSteps = false;
 		bool				   guidesFromShape = false;
@@ -32,7 +32,8 @@ namespace world_sim {
 		bool				   angleReadout = false;
 		bool				   roundLengths = false;
 		bool				   showKeyGuide = false;
-		assets::FoundationTool foundationTool = assets::FoundationTool::Rectangle;
+		assets::DrawingMode	   foundationMode = assets::DrawingMode::Rectangle;
+		assets::DrawingMode	   fieldMode = assets::DrawingMode::Rectangle;
 
 		bool operator==(const DrawingSettings&) const = default;
 	};
@@ -45,11 +46,11 @@ namespace world_sim {
 	};
 
 	/// `settings` with `preset` applied: the eight helper switches all off or all on, Round
-	/// lengths on, and the foundation tool; Show key guide stays as it is.
+	/// lengths on, and both modes; Show key guide stays as it is.
 	[[nodiscard]] DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset);
 
-	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a tool.
-	[[nodiscard]] const char* foundationToolName(assets::FoundationTool tool);
+	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a mode.
+	[[nodiscard]] const char* drawingModeName(assets::DrawingMode mode);
 
 	/// The world creator's options (landing-sites.md section 6).
 	struct LandingSettings {
@@ -117,7 +118,8 @@ namespace world_sim {
 				.angleReadout = defaults.angleReadout,
 				.roundLengths = defaults.roundLengths,
 				.showKeyGuide = defaults.showKeyGuide,
-				.foundationTool = defaults.foundationTool,
+				.foundationMode = defaults.foundationMode,
+				.fieldMode = defaults.fieldMode,
 			};
 		}
 	};

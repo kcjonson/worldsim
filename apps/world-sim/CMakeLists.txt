@@ -76,6 +76,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/dialogs/OutfitsDialog.cpp
     scenes/game/ui/dialogs/OutfitsModel.cpp
     scenes/game/ui/dialogs/PauseMenuDialog.cpp
+    scenes/game/ui/dialogs/RenameFieldDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialog.cpp
     scenes/game/ui/dialogs/StorageConfigDialogModel.cpp
     scenes/game/ui/dialogs/storage/GarmentPictures.cpp
@@ -126,12 +127,19 @@ add_library(world-sim-game STATIC
     scenes/game/world/selection/LiveSelection.cpp
     scenes/game/world/selection/SelectionSystem.cpp
     scenes/game/world/selection/WorldEntityResolve.cpp
+    scenes/game/world/construction/AreaTarget.cpp
     scenes/game/world/construction/CommittedGeometryCache.cpp
     scenes/game/world/construction/DrawingFeedback.cpp
     scenes/game/world/construction/DrawingStatusHint.cpp
     scenes/game/world/construction/DrawingSystem.cpp
+    scenes/game/world/construction/FieldGeometryCache.cpp
+    scenes/game/world/construction/FieldRowHandle.cpp
+    scenes/game/world/construction/FieldTarget.cpp
+    scenes/game/world/construction/FoundationSizing.cpp
+    scenes/game/world/construction/FoundationTarget.cpp
     scenes/game/world/construction/KeyGuideVisibility.cpp
     scenes/game/world/construction/LockMarks.cpp
+    scenes/game/world/construction/RowDirection.cpp
     scenes/game/world/rooms/RoomOverlay.cpp
     scenes/game/world/nav/NavOverlay.cpp
     scenes/game/world/vision/VisionOverlay.cpp
@@ -304,12 +312,16 @@ if(BUILD_TESTING)
         scenes/game/world/EscapeKey.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp
+        scenes/game/world/construction/AreaTarget.test.cpp
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingByHand.test.cpp
         scenes/game/world/construction/DrawingFeedback.test.cpp
         scenes/game/world/construction/DrawingSeams.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
+        scenes/game/world/construction/FieldRowHandle.test.cpp
+        scenes/game/world/construction/FieldTarget.test.cpp
         scenes/game/world/construction/LockMarks.test.cpp
+        scenes/game/world/construction/RowDirection.test.cpp
         scenes/game/world/mood/EpisodeMarkers.test.cpp
         scenes/game/world/orders/BadgeClusters.test.cpp
         scenes/game/world/orders/HuntSightings.test.cpp

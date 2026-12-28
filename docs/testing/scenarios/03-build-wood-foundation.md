@@ -154,7 +154,7 @@ The drawing steps expect the Drawing Settings at their defaults, which a launch 
 
 Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground across the river from the landing, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
 
-12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `settings.foundationTool` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
+12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `rectangle`, `settings.foundationMode` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
 
 13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits where the pointer is (`snap.kind` `None`, `snap.point` (40.4, 10.3)). Move it to (40, 10).
 
@@ -174,7 +174,7 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 21. Move the pointer to (39, 13) to make a 1 m by 1 m rectangle: it previews red with "area too small" beside the pointer (`status.message` the same).
 
-22. Press Esc: the first corner goes (`rectangle.firstCorner` null), and the tool stays on (`tool` `foundationRectangle`).
+22. Press Esc: the first corner goes (`rectangle.firstCorner` null), and the tool stays on (`tool` `rectangle`).
 
 23. Press Esc again: the tool closes (`tool` `none`).
 
@@ -186,9 +186,9 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 27. Click (55, 14), then move to (51, 15), back along the edge: the rubber band turns red and "corner too tight" shows beside the pointer and in the strip. Click (55, 19) and (50, 19), then move to (50.2, 14.1) (`snap.kind` `Origin`, `snap.closesShape` true) and click the first point again: it closes into another foundation with `"area":25`.
 
-28. Press Esc to leave the tool and pick Foundation in the Build menu: Freeform opens (`tool` `foundationFreeform`, `settings.foundationTool` `Freeform`), picked in the strip.
+28. Press Esc to leave the tool and pick Foundation in the Build menu: Freeform opens (`tool` `freeform`, `settings.foundationMode` `Freeform`), picked in the strip.
 
-29. Pick Rectangle in the picker: the Rectangle tool is on again (`tool` `foundationRectangle`).
+29. Pick Rectangle in the picker: the Rectangle tool is on again (`tool` `rectangle`).
 
 30. Pick Freeform, click (58, 6) and (62, 6), and move the pointer out of the game's window (a person can also bring another window to the front; a `--background` launch ignores focus, so only leaving the window counts there): the rubber band, the marker, and its label go, the two points and their edge stay, and the strip shows no red reason (`followingPointer` false, `points` still two).
 
@@ -208,7 +208,7 @@ Run steps 33 to 61 after the pass / fail check below: they go to the main menu a
 
 37. Pick Back, then Quick Start: a new game shows, and `settings` has `angleSteps`, `guidesFromShape`, `commonLengths` and `angleReadout` true.
 
-38. Pick Foundation in the Build menu, then Freeform in the strip's picker: the strip shows Freeform picked (`tool` `foundationFreeform`).
+38. Pick Foundation in the Build menu, then Freeform in the strip's picker: the strip shows Freeform picked (`tool` `freeform`).
 
 39. Click (40, 12) and (44, 12), 4 m apart, left to right: a dot marks each, with an edge between them (`points` has both).
 
@@ -248,7 +248,7 @@ Run steps 33 to 61 after the pass / fail check below: they go to the main menu a
 
 57. Press Esc: the tool closes and the key guide goes with it (`keyGuide.shown` false).
 
-58. Pick Foundation, then Rectangle in the picker: the key guide lists the Rectangle tool's keys and no marks (`tool` `foundationRectangle`).
+58. Pick Foundation, then Rectangle in the picker: the key guide lists the Rectangle tool's keys and no marks (`tool` `rectangle`).
 
 59. Press Esc, open the top bar's Menu, pick Main Menu, then Settings, and switch Show key guide while drawing off (scroll down to it): it reads off.
 
