@@ -4,6 +4,7 @@
 // spawned as movers that decide through the same chains, routes, and actions as a colonist. They have no colony, mood,
 // or memory model beyond what a route needs. See /docs/technical/colony-orders.md (Animals and hunting).
 
+#include "AnimalKey.h"
 #include "EntityID.h"
 #include "NeedLevels.h"
 
@@ -36,6 +37,8 @@ namespace ecs {
 
 	/// One animal a chunk's placement puts down.
 	struct HerdAnimal {
+		/// Its herd by its place among the chunk's, and its own place in the herd, one left out for its ground counted.
+		AnimalKey		  key;
 		std::string		  creature;
 		world::WorldPoint point;
 	};
@@ -82,8 +85,9 @@ namespace ecs {
 		/// Whether `creature` names a wild creature this loaded.
 		[[nodiscard]] bool isWild(std::string_view creature) const;
 
-		/// Spawns one animal of `creature` standing at `point`; kInvalidEntity when it is no wild creature.
-		EntityID spawn(World& world, std::string_view creature, world::WorldPoint point) const;
+		/// Puts the animal `key` names, of `creature`, at `point`; kInvalidEntity when that is no wild creature, or the animal
+		/// is simulated already. One that belongs to no herd takes LiveAnimals::nextLooseKey.
+		EntityID spawn(World& world, const AnimalKey& key, std::string_view creature, world::WorldPoint point) const;
 
 	  private:
 		struct Species {

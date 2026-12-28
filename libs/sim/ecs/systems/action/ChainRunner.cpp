@@ -97,13 +97,15 @@ namespace ecs {
 			if (!on.has_value()) {
 				return std::nullopt;
 			}
-			if (const PlaceKey* place = on->place()) {
-				return sourceQuantity ? Claim::sourceQuantity(*place, target.item, quantity) : Claim::use(*place);
-			}
-			if (const EntityID* entity = std::get_if<EntityID>(&*on)) {
-				return sourceQuantity ? Claim::sourceQuantity(*entity, target.item, quantity) : Claim::use(*entity);
-			}
-			return std::nullopt;
+			const auto claimed = [&](const auto& thing) -> std::optional<Claim> {
+				return sourceQuantity ? Claim::sourceQuantity(thing, target.item, quantity) : Claim::use(thing);
+			};
+			return on->match(
+				[&](const PlaceKey& place) { return claimed(place); },
+				[&](EntityID entity) { return claimed(entity); },
+				[](const GoalId&) -> std::optional<Claim> { return std::nullopt; },
+				[](const AnimalKey& animal) -> std::optional<Claim> { return Claim::use(animal); }
+			);
 		}
 
 		[[nodiscard]] bool performsWork(const ActionValues& values) {

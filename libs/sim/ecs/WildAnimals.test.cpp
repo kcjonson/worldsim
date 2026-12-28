@@ -3,7 +3,9 @@
 
 #include "WildAnimals.h"
 
+#include "AnimalKeys.test.h"
 #include "ColonyMembership.h"
+#include "MoverNames.h"
 #include "World.h"
 #include "components/Memory.h"
 #include "components/Mood.h"
@@ -16,6 +18,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -174,14 +178,85 @@ namespace ecs::test {
 
 		World					world;
 		const world::WorldPoint at = world::test::origin(kChunk);
-		EXPECT_EQ(animals.spawn(world, "Wolf", at), kInvalidEntity);
-		EXPECT_EQ(animals.spawn(world, kHumanDefinition, at), kInvalidEntity);
-		const EntityID deer = animals.spawn(world, "RedDeer", at);
+		EXPECT_EQ(animals.spawn(world, testAnimalKey(), "Wolf", at), kInvalidEntity);
+		EXPECT_EQ(animals.spawn(world, testAnimalKey(), kHumanDefinition, at), kInvalidEntity);
+		const EntityID deer = animals.spawn(world, testAnimalKey(), "RedDeer", at);
 		ASSERT_NE(deer, kInvalidEntity);
 		EXPECT_TRUE(world.hasComponent<WildAnimal>(deer));
 		EXPECT_FALSE(world.hasComponent<Mood>(deer));
 		EXPECT_FLOAT_EQ(world.getComponent<MovementTarget>(deer)->speed, 1.4F) << "the creature's walkSpeed";
 		EXPECT_FLOAT_EQ(world.getComponent<Memory>(deer)->sightRadius, 12.0F) << "the creature's sightRadius";
+	}
+
+	// Two creatures' herds share a chunk's numbers, and one of a herd that has nowhere to stand leaves the rest their keys.
+	TEST(WildAnimalsTest, EveryAnimalOfAChunkHasAKeyOfItsOwnWhateverItsHerdsGround) {
+		assets::EntryLibrary library = deerLibrary();
+		library.creatures.push_back(library.creatures.front());
+		library.creatures.back().name = "OtherDeer";
+		const HerdGround					   ground = everywhere(world::Biome::TemperateGrassland);
+		std::map<AnimalKey, world::WorldPoint> standing;
+		std::set<std::uint32_t>					   numbers;
+		for (const HerdAnimal& animal : herdsInChunk(library, kChunk, 424242, ground)) {
+			EXPECT_EQ(animal.key.chunk, kChunk);
+			EXPECT_NE(animal.key.group, kLooseAnimals);
+			EXPECT_TRUE(standing.emplace(animal.key, animal.point).second) << "two animals of one key";
+			numbers.insert(animal.key.number);
+		}
+		ASSERT_GE(numbers.size(), 2U) << "precondition: herds of more than one";
+
+		HerdGround partlyWet = ground;
+		int		   asked = 0;
+		partlyWet.standable = [&asked](world::WorldPoint) { return ++asked % 3 != 0; };
+		const std::vector<HerdAnimal> fewer = herdsInChunk(library, kChunk, 424242, partlyWet);
+		ASSERT_LT(fewer.size(), standing.size());
+		for (const HerdAnimal& animal : fewer) {
+			ASSERT_TRUE(standing.contains(animal.key));
+			EXPECT_EQ(animal.point, standing.at(animal.key)) << "the ground moved a key to another animal";
+		}
+	}
+
+	TEST(WildAnimalsTest, AnAnimalIsFoundByItsKeyWhileItIsSimulatedAndNeverTwice) {
+		WildAnimals animals;
+		ASSERT_TRUE(animals.load(deerLibrary()).empty());
+		World					world;
+		const world::WorldPoint at = world::test::origin(kChunk);
+		const AnimalKey			key = testAnimalKey(3);
+		EXPECT_EQ(world.liveAnimals().find(key), kInvalidEntity);
+		const EntityID first = animals.spawn(world, key, "RedDeer", at);
+		EXPECT_EQ(world.liveAnimals().find(key), first);
+		EXPECT_EQ(moverNameOf(world, first), MoverName(key));
+		EXPECT_EQ(moverNamed(world, key), first);
+		EXPECT_EQ(animals.spawn(world, key, "RedDeer", at), kInvalidEntity) << "the same animal twice";
+
+		uint64_t version = world.liveAnimals().version();
+		world.destroyEntity(first);
+		EXPECT_EQ(world.liveAnimals().find(key), kInvalidEntity);
+		EXPECT_NE(world.liveAnimals().version(), version);
+
+		// Another in the entity's old index, then the same animal again.
+		const EntityID other = animals.spawn(world, testAnimalKey(4), "RedDeer", at);
+		EXPECT_EQ(getIndex(other), getIndex(first)) << "precondition: the index is used again";
+		EXPECT_EQ(world.liveAnimals().find(key), kInvalidEntity);
+		version = world.liveAnimals().version();
+		const EntityID again = animals.spawn(world, key, "RedDeer", at);
+		EXPECT_EQ(world.liveAnimals().find(key), again);
+		EXPECT_NE(world.liveAnimals().version(), version);
+		world.removeComponent<WildAnimal>(again);
+		EXPECT_EQ(world.liveAnimals().find(key), kInvalidEntity);
+		EXPECT_EQ(moverNameOf(world, again), MoverName(again));
+	}
+
+	// An animal put down by hand never takes a dead one's key.
+	TEST(WildAnimalsTest, ALooseKeyIsNeverGivenAgain) {
+		World			world;
+		const AnimalKey first = world.liveAnimals().nextLooseKey(kChunk);
+		EXPECT_EQ(first.group, kLooseAnimals);
+		const EntityID animal = world.createEntity();
+		world.addComponent<WildAnimal>(animal, WildAnimal{first});
+		const AnimalKey second = world.liveAnimals().nextLooseKey(kChunk);
+		EXPECT_NE(second, first);
+		world.destroyEntity(animal);
+		EXPECT_EQ(world.liveAnimals().nextLooseKey(kChunk), second);
 	}
 
 } // namespace ecs::test

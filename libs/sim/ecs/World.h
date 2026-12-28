@@ -4,6 +4,7 @@
 #include "ChunkHolds.h"
 #include "EntityDraws.h"
 #include "ISystem.h"
+#include "LiveAnimals.h"
 #include "Registry.h"
 #include "SystemCosts.h"
 #include "View.h"
@@ -61,8 +62,12 @@ public:
             observer(entity);
         }
         holdRegistry.release(entity);
+        forgetLiveAnimal(entity);
         registry.destroyEntity(entity);
     }
+
+    /// The wild animals simulated now, by their keys.
+    [[nodiscard]] const LiveAnimals& liveAnimals() const { return animalsByKey; }
 
     /// The things that hold chunks (setPosition moves their holds).
     [[nodiscard]] ChunkHolds& chunkHolds() { return holdRegistry; }
@@ -82,10 +87,19 @@ public:
     // Component Management (delegated to Registry)
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// Add a component to an entity
+    /// Add a component to an entity. A WildAnimal is filed by its key, checked when the type is compiled as removeComponent's is.
     template <typename T, typename... Args>
     T& addComponent(EntityID entity, Args&&... args) {
-        return registry.addComponent<T>(entity, std::forward<Args>(args)...);
+        if constexpr (std::is_same_v<T, WildAnimal>) {
+            forgetLiveAnimal(entity);
+            WildAnimal& animal = registry.addComponent<WildAnimal>(entity, std::forward<Args>(args)...);
+            if (registry.isAlive(entity)) {
+                animalsByKey.add(animal.key, entity);
+            }
+            return animal;
+        } else {
+            return registry.addComponent<T>(entity, std::forward<Args>(args)...);
+        }
     }
 
     /// Get a component from an entity
@@ -106,12 +120,16 @@ public:
         return registry.hasComponent<T>(entity);
     }
 
-    /// Remove a component from an entity. Removing a ChunkHolder gives its chunks back, as destroying the entity does;
-    /// the check is made when the type is compiled, so removing any other component costs nothing more.
+    /// Remove a component from an entity. Removing a ChunkHolder gives its chunks back and a WildAnimal takes the animal out of
+    /// liveAnimals, as destroying the entity does; the check is made when the type is compiled, so removing any other
+    /// component costs nothing more.
     template <typename T>
     void removeComponent(EntityID entity) {
         if constexpr (std::is_same_v<T, ChunkHolder>) {
             holdRegistry.release(entity);
+        }
+        if constexpr (std::is_same_v<T, WildAnimal>) {
+            forgetLiveAnimal(entity);
         }
         registry.removeComponent<T>(entity);
     }
@@ -311,6 +329,12 @@ public:
     }
 
 private:
+    void forgetLiveAnimal(EntityID entity) {
+        if (const auto* animal = registry.getComponent<WildAnimal>(entity)) {
+            animalsByKey.remove(animal->key, entity);
+        }
+    }
+
     void sortSystemsIfNeeded() {
         if (sorted) {
             return;
@@ -332,6 +356,7 @@ private:
     uint64_t updates = 0;
     Registry registry;
     ChunkHolds holdRegistry;
+    LiveAnimals animalsByKey;
     std::vector<std::function<void(EntityID)>> destroyObservers;
     std::vector<std::unique_ptr<ISystem>> systems;
     std::unordered_map<std::type_index, ISystem*> systemMap;

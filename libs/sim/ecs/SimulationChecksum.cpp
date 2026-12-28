@@ -93,6 +93,7 @@ namespace ecs {
 			hash.add(key.container);
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
+		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -142,7 +143,7 @@ namespace ecs {
 		void add(StateHash& hash, const std::optional<ClaimTarget>& target) {
 			hash.add(target.has_value());
 			if (target.has_value()) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId>&>(*target));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(*target));
 			}
 		}
 
@@ -159,7 +160,7 @@ namespace ecs {
 		void add(StateHash& hash, const BasicClaimList<Capacity>& claims) {
 			hash.add(claims.size());
 			for (const Claim& claim : claims) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId>&>(claim.target()));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(claim.target()));
 				hash.addAll(claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
 			}
 		}

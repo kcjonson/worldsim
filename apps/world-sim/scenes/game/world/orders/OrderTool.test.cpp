@@ -21,6 +21,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/PlaceRounding.test.h>
@@ -341,7 +342,7 @@ namespace world_sim {
 				world.addComponent<ecs::Appearance>(entity, ecs::Appearance{.defName = kDeer});
 				world.addComponent<ecs::AgentRadius>(entity, ecs::AgentRadius{});
 				if (wild) {
-					world.addComponent<ecs::WildAnimal>(entity, ecs::WildAnimal{});
+					world.addComponent<ecs::WildAnimal>(entity, ecs::WildAnimal{world.liveAnimals().nextLooseKey(point.chunk())});
 				}
 				return entity;
 			}

@@ -63,7 +63,11 @@ namespace world_sim {
 				std::size_t standing = 0;
 				for (std::size_t index = 0; standing < wanted && index < 20 * wanted; ++index) {
 					const auto point = navigation.nearestPathablePoint(game.home() + spiral(index + 1, 8.0F));
-					if (point && game.data().rules().wildAnimals.spawn(game.entities(), kDeer, *point) != ecs::kInvalidEntity) {
+					if (!point) {
+						continue;
+					}
+					const ecs::AnimalKey key = game.entities().liveAnimals().nextLooseKey(point->chunk());
+					if (game.data().rules().wildAnimals.spawn(game.entities(), key, kDeer, *point) != ecs::kInvalidEntity) {
 						++standing;
 					}
 				}

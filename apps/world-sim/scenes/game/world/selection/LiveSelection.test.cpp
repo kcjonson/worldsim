@@ -20,6 +20,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 
@@ -85,7 +86,7 @@ namespace world_sim {
 			const ecs::EntityID pile = addEntity();
 			entities.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{3});
 			const ecs::EntityID deer = addEntity();
-			entities.addComponent<ecs::WildAnimal>(deer);
+			entities.addComponent<ecs::WildAnimal>(deer, ecs::test::testAnimal());
 			const ecs::EntityID bioPile = addEntity();
 			const ecs::EntityID shelf = addEntity();
 			const ecs::EntityID station = addEntity();

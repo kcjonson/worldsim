@@ -1643,7 +1643,7 @@ namespace {
 						footing = navigation.nearestPathablePoint(animal.point);
 					}
 					if (footing) {
-						wildAnimals.spawn(*ecsWorld, animal.creature, *footing);
+						wildAnimals.spawn(*ecsWorld, animal.key, animal.creature, *footing);
 					}
 				}
 				if (!animals.empty()) {

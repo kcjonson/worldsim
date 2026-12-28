@@ -32,6 +32,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/TimeSystem.h>
@@ -303,7 +304,7 @@ TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisi
 	const auto addAnimal = [this](glm::vec2 at) {
 		const ecs::EntityID animal = addMarker(at, kPlain);
 		seen.world.addComponent<ecs::AgentRadius>(animal, ecs::AgentRadius{});
-		seen.world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{});
+		seen.world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{seen.world.liveAnimals().nextLooseKey(ecs::test::kLanding.chunk())});
 	};
 	addAnimal({10.0F, 0.0F});
 	addAnimal({30.0F, 0.0F});
@@ -748,7 +749,7 @@ TEST_F(SelectionAnimatedOutlineTest, AWildAnimalOutOfSightHasNoOutline) {
 	seen.world.addComponent<ecs::Rotation>(deer, ecs::Rotation{0.0F});
 	seen.world.addComponent<ecs::Appearance>(deer, ecs::Appearance{"Test_Still", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
-	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::test::testAnimal());
 	seen.look();
 	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	selection->setSelection(world_sim::AnimalSelection{deer});
@@ -769,7 +770,7 @@ TEST_F(SelectionAnimatedOutlineTest, AMoverIsClickedAndOutlinedWhereItIsDrawn) {
 	seen.world.addComponent<ecs::Rotation>(deer, ecs::Rotation{0.0F});
 	seen.world.addComponent<ecs::Appearance>(deer, ecs::Appearance{"Test_Still", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
-	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::test::testAnimal());
 	seen.visibility.setRevealed(true);
 	movers.record(seen.world, 1.0);
 	const double before = movers.latest();

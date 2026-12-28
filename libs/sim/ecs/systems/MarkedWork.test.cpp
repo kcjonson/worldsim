@@ -275,7 +275,7 @@ namespace ecs::test {
 
 			/// A red deer standing at `at`, which `seenBy` (when given) has seen there.
 			EntityID spawnDeer(glm::vec2 at, EntityID seenBy = kInvalidEntity) {
-				const EntityID deer = animals.spawn(*world, kDeer, kLanding + at);
+				const EntityID deer = animals.spawn(*world, world->liveAnimals().nextLooseKey((kLanding + at).chunk()), kDeer, kLanding + at);
 				if (seenBy != kInvalidEntity) {
 					world->getComponent<Memory>(seenBy)->rememberDynamicEntity(
 						deer, assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + at, simulationSeconds(*world)

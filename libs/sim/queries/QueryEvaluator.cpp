@@ -8,6 +8,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/MoverNames.h>
 #include <ecs/Ownership.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
@@ -1311,8 +1312,11 @@ namespace queries {
 			if (reading.mealShortfall.has_value()) {
 				candidate.claimQuantity = candidate.wanted;
 			}
-			candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
-																 : ecs::ClaimTarget::entity(candidate.entity());
+			// A mover's was named as it was found (moverCandidate).
+			if (candidate.kind() != CandidateKind::Mover) {
+				candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
+																	 : ecs::ClaimTarget::entity(candidate.entity());
+			}
 			// A placed thing (a bed) is its owner's to use, whatever he is at; a step that uses nothing may still be about it.
 			if (namesClaim(reading.kinds, assets::ClaimKind::Use)) {
 				const ecs::EntityID owner = ownerOf(candidate);
@@ -2109,6 +2113,15 @@ namespace queries {
 			return candidate;
 		}
 
+		/// The mover `entity`, as directCandidate makes one, with the claim on it.
+		[[nodiscard]] QueryCandidate
+		moverCandidate(ecs::EntityID entity, const SourcePlan& source, bool fallbackPhase, world::WorldPoint position) const {
+			QueryCandidate candidate = directCandidate(ecs::MoverKey{entity}, source, fallbackPhase, position);
+			candidate.claimTarget =
+				ecs::claimOnMover(world.world != nullptr ? ecs::moverNameOf(*world.world, entity) : ecs::MoverName(entity));
+			return candidate;
+		}
+
 		/// Ground joined to the creature where his disc stands as it is, clear of built walls too.
 		[[nodiscard]] bool discFits(world::WorldPoint point) const {
 			if (world.navigation == nullptr) {
@@ -2453,7 +2466,7 @@ namespace queries {
 					(world.world != nullptr && !world.world->isAlive(creature->entity))) {
 					return;
 				}
-				QueryCandidate candidate = directCandidate(*creature, source, fallbackPhase, known->second.lastKnownPosition);
+				QueryCandidate candidate = moverCandidate(creature->entity, source, fallbackPhase, known->second.lastKnownPosition);
 				candidate.defNameId = known->second.defNameId;
 				considerDefined(candidate, fallbackPhase);
 				return;
@@ -2508,8 +2521,8 @@ namespace queries {
 								// Memory says whom he knows is about; where one stands is where it is now, so a range or a
 								// distance never reaches someone who has walked off since he saw them.
 								const ecs::Location* live = world.world != nullptr ? world.world->getComponent<ecs::Location>(known.entityId) : nullptr;
-								QueryCandidate		 candidate = directCandidate(
-									ecs::MoverKey{known.entityId},
+								QueryCandidate		 candidate = moverCandidate(
+									known.entityId,
 									source,
 									fallbackPhase,
 									live != nullptr ? live->point : known.lastKnownPosition

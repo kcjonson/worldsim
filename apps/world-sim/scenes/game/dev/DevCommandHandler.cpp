@@ -830,7 +830,8 @@ namespace world_sim {
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, creature, *placed, 0).empty()) {
 				continue;
 			}
-			spawned.push_back(m_ctx.wildAnimals->spawn(*m_ctx.world, creature, *placed));
+			const ecs::AnimalKey key = m_ctx.world->liveAnimals().nextLooseKey(placed->chunk());
+			spawned.push_back(m_ctx.wildAnimals->spawn(*m_ctx.world, key, creature, *placed));
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (spawned.empty()) {

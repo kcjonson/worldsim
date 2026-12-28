@@ -75,6 +75,8 @@ namespace ecs {
 	using TargetIdentity =
 		std::variant<std::monostate, PlaceKey, StorageContainerKey, MoverKey, EntityKey, SpotIndex, GoalStand, DrawIndex, PointPlace>;
 
+	static_assert(sizeof(MarkTarget) == sizeof(std::variant<PlaceKey>), "a creature's name makes no mark's target larger");
+	static_assert(sizeof(TargetIdentity) == sizeof(std::variant<StorageContainerKey>), "a storage container's key is the largest");
 	static_assert(!std::is_constructible_v<TargetIdentity, std::uint64_t> && !std::is_convertible_v<std::uint64_t, TargetIdentity>);
 
 	/// A remembered thing's or a storage container's place key, the key their route verdicts are under; none otherwise.
