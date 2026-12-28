@@ -136,6 +136,7 @@ namespace worldview {
 			count = std::min(count + 1, kRecordsKept);
 			records[newest] = {.mover = mover, .seconds = seconds, .jumped = jumped};
 		} else {
+			// Moved by hand in a pause, by more than the slack: he shows there at once.
 			if (world::distanceMeters(last.mover.place, mover.place) > kJumpSlackMeters) {
 				count = 1;
 			}

@@ -52,7 +52,7 @@ namespace worldview {
 	class DrawnMovers {
 	  public:
 		/// Takes every mover as it is now, `seconds` of play after the last record. One of no time (a pause) replaces the
-		/// last, and one moved by hand in it loses his older records, so he shows at his new place at once.
+		/// last, and one moved more than 0.25 m by hand in it loses his older records, so he shows at his new place at once.
 		void record(ecs::World& world, double seconds);
 
 		/// The time of the last record.

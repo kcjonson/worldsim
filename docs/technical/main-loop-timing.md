@@ -114,7 +114,7 @@ Clocks: **F** frame count; **R** real seconds (the frame delta, unscaled, still 
 | Wall and placed-obstacle collision | `WallCollisionSystem`, `PlacedObstacleCollisionSystem` | every frame | none | F | runs |
 | Actions | `ActionSystem::update` | every frame | `kActionReachMeters` 0.4 m (`ActionSystem.cpp`) | G for progress, F for the arrival check | arrival check runs, progress stops |
 | Removal and spawn drains | `DeferredEditsSystem::update` at 800 | every frame, work when queued | none | F | runs |
-| Mover record | `DrawnMovers::record` | every frame, after the ECS update | the last 12 records of each mover | G | replaces the newest record; one moved by hand loses his older ones |
+| Mover record | `DrawnMovers::record` | every frame, after the ECS update | the last 12 records of each mover | G | replaces the newest record; one moved more than 0.25 m by hand loses his older ones |
 | Render data collect | `DynamicEntityRenderSystem::collect` | every frame, after the mover record | none | F; clips and eased turns G | runs; clips and turns stand still |
 | Chunk generation | `world::globe::ChunkLoader` queues a job | per chunk entering the camera's ground or a holder's range | the camera's: what the window can show, and what a pan reaches in 2 s (`ChunkLoader.h`); a mover's: takes within the larger of 128 m and R, keeps within the larger of 256 m and 2R | W | runs |
 | Placement | `AsyncChunkProcessor::update` queues a job | per generated chunk not yet placed | none | W | runs |
