@@ -4,6 +4,7 @@
 #include "../ActionSystem.h"
 #include "../MarkSystem.h"
 
+#include "../../MoverNames.h"
 #include "../../PointText.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -33,8 +34,8 @@ namespace ecs {
 		// he has looked where he saw it and it is not there: that sighting is forgotten, so he takes the hunt up again only
 		// once he sees it.
 		if (!besideCreature(actor, target, true)) {
-			if (!inSight(actor.memory, creature)) {
-				actor.memory.forgetDynamicEntity(creature);
+			if (const MoverName who = moverNameOf(*world, creature); !inSight(actor.memory, who)) {
+				actor.memory.forgetDynamicEntity(who);
 			}
 			LOG_DEBUG(
 				Engine,
@@ -57,7 +58,8 @@ namespace ecs {
 			return refuseWithoutTarget(action, "kill");
 		}
 		// One killed earlier this update is destroyed only as it ends, so it is still alive here; another kill on it is none.
-		const bool	gone = !world->isAlive(killing->creature) || std::ranges::find(killed, killing->creature) != killed.end();
+		const bool	gone =
+			!world->isAlive(killing->creature) || std::ranges::find(killed, killing->creature, &Killed::entity) != killed.end();
 		const auto* location = gone ? nullptr : world->getComponent<Location>(killing->creature);
 		if (location == nullptr) {
 			LOG_DEBUG(Engine, "[Action] %s: the creature it hunted is gone, so it kills nothing", action.values->id.c_str());
@@ -69,9 +71,10 @@ namespace ecs {
 		} else {
 			LOG_WARNING(Engine, "[Action] No drop callback: the %s a kill leaves is lost", killing->yieldDefName.c_str());
 		}
-		killed.push_back(killing->creature);
-		if (auto* marks = world->tryGetSystem<MarkSystem>()) {
-			marks->killed(MoverKey{killing->creature});
+		killed.push_back({.entity = killing->creature, .who = moverNameOf(*world, killing->creature)});
+		const auto* animal = std::get_if<AnimalKey>(&killed.back().who);
+		if (auto* marks = world->tryGetSystem<MarkSystem>(); marks != nullptr && animal != nullptr) {
+			marks->killed(*animal);
 		}
 		LOG_INFO(
 			Engine,
@@ -89,12 +92,12 @@ namespace ecs {
 		}
 		// The update's view walks the component pools by index, and destroying an entity moves another into its slot, so
 		// a creature killed mid-walk goes only once the walk is over.
-		for (const EntityID creature : killed) {
-			world->destroyEntity(creature);
+		for (const Killed& creature : killed) {
+			world->destroyEntity(creature.entity);
 		}
 		for (auto [entity, memory] : world->view<Memory>()) {
-			for (const EntityID creature : killed) {
-				memory.forgetDynamicEntity(creature);
+			for (const Killed& creature : killed) {
+				memory.forgetDynamicEntity(creature.who);
 			}
 		}
 		killed.clear();

@@ -122,7 +122,8 @@ namespace ecs {
 	/// What a mark clears its thing for.
 	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway, Field };
 
-	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
+	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, or a creature's animal key,
+	/// and its mark's kind.
 	struct MarkedThing {
 		MarkTarget							   key;
 		assets::EntryHandle<assets::MarkEntry> kind;

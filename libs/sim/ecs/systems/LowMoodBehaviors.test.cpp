@@ -285,7 +285,7 @@ namespace ecs::test {
 		void knows(EntityID who, EntityID other) {
 			const uint32_t	human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
 			const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(other)->point);
-			world->getComponent<Memory>(who)->rememberDynamicEntity(other, human, kLanding + at, time->simulationSeconds());
+			world->getComponent<Memory>(who)->rememberDynamicEntity(MoverName(other), human, kLanding + at, time->simulationSeconds());
 		}
 
 		/// What he is doing, to tell it untouched by another's episode: his task, his action and how far along it is, and

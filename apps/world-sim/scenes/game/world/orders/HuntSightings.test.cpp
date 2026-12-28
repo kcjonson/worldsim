@@ -16,6 +16,7 @@
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Movement.h>
+#include <ecs/components/WildAnimal.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/rendering/DrawnFrame.test.h>
 #include <world/rendering/TurnedView.test.h>
@@ -59,9 +60,12 @@ namespace world_sim {
 				ecs::setPosition(world, deer, ecs::test::pointFromLanding(at));
 				world.addComponent<ecs::Appearance>(deer, ecs::Appearance{.defName = kDeer});
 				world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
+				world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{world.liveAnimals().nextLooseKey(ecs::test::kLanding.chunk())});
 				worldview::test::showNow(world, movers);
 				return deer;
 			}
+
+			[[nodiscard]] ecs::AnimalKey keyOf(ecs::EntityID deer) const { return world.getComponent<ecs::WildAnimal>(deer)->key; }
 
 			void moveTo(ecs::EntityID deer, world::WorldPoint point) {
 				ecs::setPosition(world, deer, point);
@@ -116,24 +120,31 @@ namespace world_sim {
 	}
 
 	// A click finds a held badge within the badge's radius of where it draws (its lift above the held top), nearest
-	// first; not a badge over a deer in sight, which selection finds by the deer itself, nor one over a dead deer.
+	// first, whether its deer is simulated or not; not a badge over a deer in sight, which selection finds by the deer itself,
+	// nor one over a dead deer, whose mark its kill took off.
 	TEST_F(HuntSightingsTest, AClickFindsAHeldBadgeWithinItsRadiusAndNoOtherNearestFirst) {
 		// At 64 px a metre and a 12 px badge radius, 0.1 m is about 6 px: every deer's badge is within reach of the first's.
-		const ecs::EntityID near = deerAt({0.0F, 0.0F});
-		const ecs::EntityID beside = deerAt({0.1F, 0.0F});
-		const ecs::EntityID inSight = deerAt({-0.1F, 0.0F});
-		const ecs::EntityID dead = deerAt({0.05F, 0.0F});
-		ecs::MarkRegistry	marks;
-		for (const ecs::EntityID deer : {near, beside, inSight, dead}) {
+		const ecs::EntityID	 nearDeer = deerAt({0.0F, 0.0F});
+		const ecs::EntityID	 takenOut = deerAt({0.07F, 0.0F});
+		const ecs::EntityID	 deadDeer = deerAt({0.05F, 0.0F});
+		const ecs::AnimalKey near = keyOf(nearDeer);
+		const ecs::AnimalKey beside = keyOf(deerAt({0.1F, 0.0F}));
+		const ecs::AnimalKey inSight = keyOf(deerAt({-0.1F, 0.0F}));
+		const ecs::AnimalKey away = keyOf(takenOut);
+		const ecs::AnimalKey dead = keyOf(deadDeer);
+		ecs::MarkRegistry	 marks;
+		for (const ecs::AnimalKey& deer : {near, beside, inSight, away, dead}) {
 			marks.markCreature({.index = 0}, deer, 0, ecs::test::pointFromLanding({0.0F, 0.0F}), 0.0);
 		}
 		HuntSightings sightings;
 		sightings.update(world, movers, marks, seeing, boxes, kGround);
-		// Only the deer at -0.1 is still in sight; the others walked off out of sight, and one died.
+		// Only the deer at -0.1 is still in sight; the others walked off out of sight, one is simulated no more, and one died.
 		const world::WorldPoint inSightAt = ecs::test::pointFromLanding({-0.1F, 0.0F});
 		const PlayerSight		partly{.visible = [&](world::WorldPoint point) { return point == inSightAt; }};
-		world.destroyEntity(dead);
-		moveTo(near, ecs::test::pointFromLanding({50.0F, 0.0F}));
+		world.destroyEntity(takenOut);
+		world.destroyEntity(deadDeer);
+		marks.settle(dead);
+		moveTo(nearDeer, ecs::test::pointFromLanding({50.0F, 0.0F}));
 		sightings.update(world, movers, marks, partly, boxes, kGround);
 
 		world::WorldCamera camera;
@@ -141,19 +152,17 @@ namespace world_sim {
 		camera.setZoom(4.0F);
 		constexpr float	  kUiScale = 1.5F;
 		const BadgeScreen screen{.camera = camera, .viewportW = 1000, .viewportH = 1000, .pixelsPerMeter = 16.0F, .uiScale = kUiScale};
-		const auto		  badgeOf = [&](ecs::EntityID deer) {
+		const auto		  badgeOf = [&](const ecs::AnimalKey& deer) {
 			   const cedar::Vec2 top = camera.worldToScreen(*sightings.lastSeen(deer), 1000, 1000, 16.0F);
 			   return glm::vec2(top.x, top.y - badgeLiftPx(kUiScale));
 		};
 
-		const glm::vec2					 atNear = badgeOf(near);
-		const std::vector<ecs::EntityID> under = sightings.heldBadgesUnder(atNear, screen, world, movers, partly);
-		ASSERT_EQ(under.size(), 2U) << "the deer beside it is within the radius too; the one in sight and the dead one are not";
-		EXPECT_EQ(under[0], near) << "nearest first";
-		EXPECT_EQ(under[1], beside);
+		const glm::vec2 atNear = badgeOf(near);
+		EXPECT_EQ(sightings.heldBadgesUnder(atNear, screen, world, movers, partly), (std::vector{near, away, beside}))
+			<< "nearest first; the one in sight and the dead one are not";
 
 		const auto finds = [&](glm::vec2 at) {
-			const std::vector<ecs::EntityID> found = sightings.heldBadgesUnder(at, screen, world, movers, partly);
+			const std::vector<ecs::AnimalKey> found = sightings.heldBadgesUnder(at, screen, world, movers, partly);
 			return std::ranges::find(found, near) != found.end();
 		};
 		EXPECT_TRUE(finds(atNear + glm::vec2(0.0F, -badgeRadiusPx(kUiScale) * 0.9F))) << "inside the plate's edge";
@@ -164,36 +173,37 @@ namespace world_sim {
 	// With the picture behind the simulation, a deer shows only while both where it is drawn and where it stands are in
 	// sight. The badge is over it as drawn, holds over where it was truly seen last, and is clicked where it is.
 	TEST_F(HuntSightingsTest, ABadgeIsWhereItsDeerIsDrawn) {
-		const ecs::EntityID deer = deerAt({0.0F, 0.0F});
-		const double		before = movers.latest();
+		const ecs::EntityID	 deer = deerAt({0.0F, 0.0F});
+		const ecs::AnimalKey animal = keyOf(deer);
+		const double		 before = movers.latest();
 		world.addComponent<ecs::Velocity>(deer, ecs::Velocity{{1.0F, 0.0F}});
 		ecs::setPosition(world, deer, ecs::test::pointFromLanding({1.0F, 0.0F}));
 		movers.record(world, 1.0);
 		movers.showAt(before);
 		ecs::MarkRegistry marks;
-		marks.markCreature({.index = 0}, deer, 0, ecs::placeOf(world, deer), 0.0);
+		marks.markCreature({.index = 0}, animal, 0, ecs::placeOf(world, deer), 0.0);
 		const PlayerSight onlyDrawn{.visible = [](world::WorldPoint point) { return ecs::test::metersFromLanding(point).x < 0.5F; }};
 		const PlayerSight onlyTrue{.visible = [](world::WorldPoint point) { return ecs::test::metersFromLanding(point).x > 0.5F; }};
 		HuntSightings	  sightings;
 		for (const PlayerSight& half : {onlyDrawn, onlyTrue}) {
 			EXPECT_FALSE(half.seesCreature(world, movers, deer));
 			sightings.update(world, movers, marks, half, boxes, kGround);
-			EXPECT_FALSE(sightings.lastSeen(deer).has_value());
+			EXPECT_FALSE(sightings.lastSeen(animal).has_value());
 		}
 		EXPECT_TRUE(seeing.seesCreature(world, movers, deer));
 		sightings.update(world, movers, marks, seeing, boxes, kGround);
-		ASSERT_TRUE(sightings.lastSeen(deer).has_value());
-		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(deer)).x, 0.0F, 0.01F) << "over it as drawn";
+		ASSERT_TRUE(sightings.lastSeen(animal).has_value());
+		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(animal)).x, 0.0F, 0.01F) << "over it as drawn";
 
 		sightings.update(world, movers, marks, onlyDrawn, boxes, kGround);
-		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(deer)).x, 1.0F, 0.01F) << "where it was when last in sight";
+		EXPECT_NEAR(ecs::test::metersFromLanding(*sightings.lastSeen(animal)).x, 1.0F, 0.01F) << "where it was when last in sight";
 		world::WorldCamera camera;
 		camera.setCenter(ecs::test::kLanding);
 		camera.setZoom(4.0F);
 		const BadgeScreen screen{.camera = camera, .viewportW = 1000, .viewportH = 1000, .pixelsPerMeter = 16.0F, .uiScale = 1.0F};
-		const cedar::Vec2 top = camera.worldToScreen(*sightings.lastSeen(deer), 1000, 1000, 16.0F);
+		const cedar::Vec2 top = camera.worldToScreen(*sightings.lastSeen(animal), 1000, 1000, 16.0F);
 		const glm::vec2	  badge(top.x, top.y - badgeLiftPx(1.0F));
-		EXPECT_EQ(sightings.heldBadgesUnder(badge, screen, world, movers, onlyDrawn), std::vector{deer});
+		EXPECT_EQ(sightings.heldBadgesUnder(badge, screen, world, movers, onlyDrawn), std::vector{animal});
 		const glm::vec2 asDrawn = badge - glm::vec2(64.0F, 0.0F);
 		EXPECT_TRUE(sightings.heldBadgesUnder(asDrawn, screen, world, movers, onlyDrawn).empty());
 	}

@@ -8,6 +8,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/MarkRegistry.h>
+#include <ecs/MoverNames.h>
 #include <ecs/Ownership.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
@@ -714,10 +715,10 @@ namespace queries {
 				// Whether the destination seeks the item, which `below_destination` reads (ecs::mayPull) and its rank does not tell.
 				stamp = combined(stamp, uint64_t{world.world != nullptr && ecs::isNamedByRule(*world.world, evaluator.registry, goal.destination, goal.item)});
 				if (goal.marked.has_value()) {
-					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
+					const auto* creature = std::get_if<ecs::AnimalKey>(&*goal.marked);
 					stamp = combined(
 						stamp,
-						creature != nullptr ? std::hash<ecs::EntityID>{}(creature->entity)
+						creature != nullptr ? std::hash<ecs::AnimalKey>{}(*creature)
 											: std::hash<ecs::PlaceKey>{}(std::get<ecs::PlaceKey>(*goal.marked))
 					);
 				}
@@ -1312,8 +1313,11 @@ namespace queries {
 			if (reading.mealShortfall.has_value()) {
 				candidate.claimQuantity = candidate.wanted;
 			}
-			candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
-																 : ecs::ClaimTarget::entity(candidate.entity());
+			// A mover's was named as it was found (moverCandidate).
+			if (candidate.kind() != CandidateKind::Mover) {
+				candidate.claimTarget = candidate.thing() != nullptr ? ecs::ClaimTarget::worldKey(*candidate.thing())
+																	 : ecs::ClaimTarget::entity(candidate.entity());
+			}
 			// A placed thing (a bed) is its owner's to use, whatever he is at; a step that uses nothing may still be about it.
 			if (namesClaim(reading.kinds, assets::ClaimKind::Use)) {
 				const ecs::EntityID owner = ownerOf(candidate);
@@ -2138,6 +2142,25 @@ namespace queries {
 			return candidate;
 		}
 
+		/// The mover `known`, whose entity is `entity` now, as directCandidate makes one, with the claim on it.
+		[[nodiscard]] QueryCandidate moverCandidate(
+			const ecs::KnownDynamicEntity& known, ecs::EntityID entity, const SourcePlan& source, bool fallbackPhase, world::WorldPoint position
+		) const {
+			QueryCandidate candidate = directCandidate(ecs::MoverKey{entity}, source, fallbackPhase, position);
+			candidate.claimTarget = ecs::claimOnMover(known.who);
+			candidate.defNameId = known.defNameId;
+			return candidate;
+		}
+
+		/// The entity of whom `who` names; kInvalidEntity for a wild animal not simulated now.
+		[[nodiscard]] ecs::EntityID entityOf(const ecs::MoverName& who) const {
+			if (world.world != nullptr) {
+				return ecs::moverNamed(*world.world, who);
+			}
+			const auto* entity = std::get_if<ecs::EntityID>(&who);
+			return entity != nullptr ? *entity : ecs::kInvalidEntity;
+		}
+
 		/// Ground joined to the creature where his disc stands as it is, clear of built walls too.
 		[[nodiscard]] bool discFits(world::WorldPoint point) const {
 			if (world.navigation == nullptr) {
@@ -2475,15 +2498,15 @@ namespace queries {
 		/// creature it saw lately (the recent-sighting window), where it saw it last. The walk to it follows it from there
 		/// while it is in sight (ActionSystem::sightedAt).
 		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
-			if (const auto* creature = std::get_if<ecs::MoverKey>(&*request.goal->marked)) {
-				const auto	 known = memory.knownDynamicEntities.find(creature->entity);
+			if (const auto* creature = std::get_if<ecs::AnimalKey>(&*request.goal->marked)) {
+				const ecs::EntityID entity = entityOf(*creature);
+				const auto			known = memory.knownDynamicEntities.find(*creature);
 				const double since = world.now - (world.recentSightingGameMinutes * ecs::kSimulationSecondsPerGameMinute);
-				if (known == memory.knownDynamicEntities.end() || known->second.lastSeenAt < since ||
-					(world.world != nullptr && !world.world->isAlive(creature->entity))) {
+				if (entity == ecs::kInvalidEntity || known == memory.knownDynamicEntities.end() || known->second.lastSeenAt < since) {
 					return;
 				}
-				QueryCandidate candidate = directCandidate(*creature, source, fallbackPhase, known->second.lastKnownPosition);
-				candidate.defNameId = known->second.defNameId;
+				QueryCandidate candidate =
+					moverCandidate(known->second, entity, source, fallbackPhase, known->second.lastKnownPosition);
 				considerDefined(candidate, fallbackPhase);
 				return;
 			}
@@ -2531,19 +2554,21 @@ namespace queries {
 						}
 						memory.forEachDynamicEntitySeenWithin(
 							source.mover, world.now, world.recentSightingGameMinutes, [&](const ecs::KnownDynamicEntity& known) {
-								if (source.members && (world.world == nullptr || !ecs::isColonyMember(*world.world, known.entityId))) {
+								const ecs::EntityID entity = entityOf(known.who);
+								if (entity == ecs::kInvalidEntity ||
+									(source.members && (world.world == nullptr || !ecs::isColonyMember(*world.world, entity)))) {
 									return true;
 								}
 								// Memory says whom he knows is about; where one stands is where it is now, so a range or a
 								// distance never reaches someone who has walked off since he saw them.
-								const ecs::Location* live = world.world != nullptr ? world.world->getComponent<ecs::Location>(known.entityId) : nullptr;
-								QueryCandidate		 candidate = directCandidate(
-									ecs::MoverKey{known.entityId},
+								const ecs::Location* live = world.world != nullptr ? world.world->getComponent<ecs::Location>(entity) : nullptr;
+								QueryCandidate		 candidate = moverCandidate(
+									known,
+									entity,
 									source,
 									fallbackPhase,
 									live != nullptr ? live->point : known.lastKnownPosition
 								  );
-								candidate.defNameId = known.defNameId;
 								considerDefined(candidate, fallbackPhase);
 								return true;
 							}

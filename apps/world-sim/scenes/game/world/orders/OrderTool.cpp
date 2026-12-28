@@ -69,8 +69,12 @@ namespace world_sim {
 				changed += marks.unmark(thing.target) ? 1U : 0U;
 				continue;
 			}
-			if (const auto* creature = std::get_if<ecs::MoverKey>(&thing.target)) {
-				marks.markCreature(thing.kind, creature->entity, thing.defNameId, ecs::placeOf(world, creature->entity), now);
+			if (const auto* creature = std::get_if<ecs::AnimalKey>(&thing.target)) {
+				const ecs::EntityID entity = world.liveAnimals().find(*creature);
+				if (entity == ecs::kInvalidEntity) {
+					continue;
+				}
+				marks.markCreature(thing.kind, *creature, thing.defNameId, ecs::placeOf(world, entity), now);
 			} else {
 				marks.mark(thing.kind, thing.defNameId, thing.point, now);
 			}
@@ -140,35 +144,33 @@ namespace world_sim {
 		};
 	}
 
-	std::optional<OrderThing> orderCreature(const OrderWorld& from, ecs::EntityID creature) {
-		if (!from.world.isAlive(creature) || !from.world.hasComponent<ecs::WildAnimal>(creature)) {
-			return std::nullopt;
-		}
-		const auto* appearance = from.world.getComponent<ecs::Appearance>(creature);
-		if (appearance == nullptr) {
-			return std::nullopt;
-		}
-		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, appearance->defName, MarkTargetType::Creature);
-		if (!kind.valid()) {
-			return std::nullopt;
-		}
-		const ecs::MoverKey				 target{creature};
-		const ecs::Mark*				 mark = from.marks.find(target);
+	std::optional<OrderThing> orderCreature(const OrderWorld& from, const ecs::AnimalKey& creature) {
+		const ecs::EntityID				 entity = from.world.liveAnimals().find(creature);
+		const auto*						 appearance = from.world.getComponent<ecs::Appearance>(entity);
+		const ecs::Mark*				 mark = from.marks.find(creature);
+		uint32_t						 defNameId = 0;
 		std::optional<world::WorldPoint> point;
-		if (from.sight.seesCreature(from.world, from.movers, creature)) {
-			point = from.movers.shown(creature)->place;
+		if (appearance != nullptr && from.sight.seesCreature(from.world, from.movers, entity)) {
+			defNameId = from.registry.getDefNameId(appearance->defName);
+			point = from.movers.shown(entity)->place;
 		} else if (mark != nullptr && mark->owner() == ecs::MarkOwner::Player && from.sightings != nullptr) {
+			defNameId = mark->defNameId;
 			point = from.sightings->lastSeen(creature);
 		}
 		if (!point.has_value()) {
 			return std::nullopt;
 		}
+		const std::string&							 defName = from.registry.getDefName(defNameId);
+		const assets::EntryHandle<assets::MarkEntry> kind = markKindOf(from.entries, from.registry, defName, MarkTargetType::Creature);
+		if (!kind.valid()) {
+			return std::nullopt;
+		}
 		return OrderThing{
-			.target = target,
-			.defNameId = from.registry.getDefNameId(appearance->defName),
+			.target = creature,
+			.defNameId = defNameId,
 			.point = *point,
 			.kind = kind,
-			.noun = &from.registry.getDefinition(appearance->defName)->noun,
+			.noun = &from.registry.getDefinition(defName)->noun,
 			.mark = mark,
 		};
 	}
@@ -195,15 +197,22 @@ namespace world_sim {
 
 	std::vector<OrderThing> creatureOrderThings(const OrderWorld& from, const OrderBox& box) {
 		std::vector<OrderThing> things;
+		const auto				take = [&](const ecs::AnimalKey& creature) {
+			 if (std::optional<OrderThing> thing = orderCreature(from, creature); thing.has_value() && box.holds(thing->point)) {
+				 things.push_back(*thing);
+			 }
+		};
 		for (auto [entity, animal] : from.world.view<ecs::WildAnimal>()) {
 			// A creature is looked at only when its feet, or the badge the player last saw it under, may be in the box.
 			const std::optional<worldview::DrawnMover> shown = from.movers.shown(entity);
-			if ((!shown.has_value() || !box.holds(shown->place)) &&
-				(from.sightings == nullptr || !from.sightings->lastSeen(entity).has_value())) {
-				continue;
+			if ((shown.has_value() && box.holds(shown->place)) ||
+				(from.sightings != nullptr && from.sightings->lastSeen(animal.key).has_value())) {
+				take(animal.key);
 			}
-			if (std::optional<OrderThing> thing = orderCreature(from, entity); thing.has_value() && box.holds(thing->point)) {
-				things.push_back(*thing);
+		}
+		for (const auto& [target, mark] : from.marks.creatures()) {
+			if (from.world.liveAnimals().find(*mark.creature()) == ecs::kInvalidEntity) {
+				take(*mark.creature());
 			}
 		}
 		return things;
@@ -217,15 +226,19 @@ namespace world_sim {
 	}
 
 	std::vector<OrderThing> orderThingsUnder(
-		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::EntityID> heldBadges,
+		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::AnimalKey> heldBadges,
 		std::span<const ThingUnder> placed
 	) {
 		std::vector<OrderThing> under;
-		for (const std::span<const ecs::EntityID> creatures : {heldBadges, animals}) {
-			for (const ecs::EntityID creature : creatures) {
-				if (std::optional<OrderThing> thing = orderCreature(from, creature)) {
-					under.push_back(*thing);
-				}
+		const auto				take = [&](const ecs::AnimalKey& creature) {
+			 if (std::optional<OrderThing> thing = orderCreature(from, creature)) {
+				 under.push_back(*thing);
+			 }
+		};
+		std::ranges::for_each(heldBadges, take);
+		for (const ecs::EntityID entity : animals) {
+			if (const auto* animal = from.world.getComponent<ecs::WildAnimal>(entity)) {
+				take(animal->key);
 			}
 		}
 		for (const ThingUnder& clicked : placed) {

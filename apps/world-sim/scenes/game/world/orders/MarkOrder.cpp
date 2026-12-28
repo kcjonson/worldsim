@@ -3,6 +3,8 @@
 #include "scenes/game/world/selection/WorldEntityResolve.h"
 
 #include <ecs/SpawnedThings.h>
+#include <ecs/World.h>
+#include <ecs/components/WildAnimal.h>
 
 #include <cctype>
 #include <variant>
@@ -56,7 +58,8 @@ namespace world_sim {
 
 	std::optional<OrderThing> selectedOrderThing(const OrderWorld& from, const Selection& selection) {
 		if (const auto* animal = std::get_if<AnimalSelection>(&selection)) {
-			return orderCreature(from, animal->entityId);
+			const auto* wild = from.world.getComponent<ecs::WildAnimal>(animal->entityId);
+			return wild != nullptr ? orderCreature(from, wild->key) : std::nullopt;
 		}
 		const auto* thing = std::get_if<WorldEntitySelection>(&selection);
 		if (thing == nullptr) {
