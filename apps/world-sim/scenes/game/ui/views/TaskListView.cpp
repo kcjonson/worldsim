@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -34,6 +35,7 @@ namespace world_sim {
 		constexpr float kSectionSpacing = 8.0F;
 		constexpr float kCloseButtonSize = 16.0F;
 		constexpr float kScrollbarReserve = 10.0F;
+		constexpr const char* kCurrentActionKey = "current_action";
 
 		// One line of the trace: a section header, or a status line. A key always names the same kind.
 		struct Line {
@@ -133,6 +135,23 @@ namespace world_sim {
 			return {.key = std::move(key), .text = std::move(text), .status = lineStatus};
 		}
 
+		// What he does now, with how far along it is; none for a colonist without an Action.
+		std::optional<Line> currentActionLine(const ecs::World& world, ecs::EntityID colonistId) {
+			const auto* action = world.getComponent<ecs::Action>(colonistId);
+			if (action == nullptr) {
+				return std::nullopt;
+			}
+			if (!action->isActive()) {
+				return status(kCurrentActionKey, "Idle", LineStatus::Idle);
+			}
+			const float progress = adapters::actionProgress(world, *action);
+			return status(
+				kCurrentActionKey,
+				progress >= 0.0F ? std::format("{} ({}%)", action->values->label, static_cast<int>(progress * 100.0F)) : action->values->label,
+				LineStatus::Pending
+			);
+		}
+
 		std::vector<Line> linesOf(const ecs::World& world, ecs::EntityID colonistId) {
 			std::vector<Line>		  lines;
 			const ecs::DecisionTrace* trace = world.getComponent<ecs::DecisionTrace>(colonistId);
@@ -149,17 +168,8 @@ namespace world_sim {
 									 : status("current_task", "(No active task)", LineStatus::Idle)
 				);
 			}
-			if (const auto* action = world.getComponent<ecs::Action>(colonistId)) {
-				if (action->isActive()) {
-					const float progress = adapters::actionProgress(world, *action);
-					lines.push_back(status(
-						"current_action",
-						progress >= 0.0F ? std::format("{} ({}%)", action->values->label, static_cast<int>(progress * 100.0F)) : action->values->label,
-						LineStatus::Pending
-					));
-				} else {
-					lines.push_back(status("current_action", "Idle", LineStatus::Idle));
-				}
+			if (std::optional<Line> action = currentActionLine(world, colonistId)) {
+				lines.push_back(std::move(*action));
 			}
 
 			lines.push_back(header("queue_header", "Task Queue"));
@@ -263,6 +273,10 @@ namespace world_sim {
 			traceTime = trace->lastEvaluationTime;
 		}
 		if (built && lastColonistId == colonistId && traceTime <= lastEvaluationTime) {
+			const std::optional<Line> action = currentActionLine(world, colonistId);
+			if (StatusTextLine* shown = actionLine.get(); shown != nullptr && action.has_value()) {
+				shown->setStatus(action->status, action->text);
+			}
 			return;
 		}
 		lastColonistId = colonistId;
@@ -281,13 +295,13 @@ namespace world_sim {
 		column->reconcileChildren(
 			linesOf(world, colonistId),
 			[](const Line& line) { return line.key; },
-			[column](const Line& line) -> sitka::Ref<sitka::Component> {
+			[this, column](const Line& line) -> sitka::Ref<sitka::Component> {
 				if (line.header) {
 					return column->addChild<SectionHeader>(
 						{.id = line.key, .margin = {line.margin, 0.0F}, .text = line.text, .fontSize = line.fontSize}
 					);
 				}
-				return column->addChild<StatusTextLine>({
+				const sitka::Ref<StatusTextLine> added = column->addChild<StatusTextLine>({
 					.id = line.key,
 					.margin = {line.margin, 0.0F},
 					.text = line.text,
@@ -295,6 +309,10 @@ namespace world_sim {
 					.fontSize = line.fontSize,
 					.wrap = true,
 				});
+				if (line.key == kCurrentActionKey) {
+					actionLine = added;
+				}
+				return added;
 			},
 			[](sitka::Component& shown, const Line& line) {
 				if (line.header) {

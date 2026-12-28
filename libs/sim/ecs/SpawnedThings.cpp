@@ -9,6 +9,7 @@
 #include "components/ResourceStack.h"
 
 #include <assets/AssetRegistry.h>
+#include <world/coordinates/WorldGrid.h>
 
 namespace ecs {
 
@@ -59,7 +60,11 @@ namespace ecs {
 			}
 			places.emplace(placeKey(point, defNameId), entries.size());
 			entries.push_back(
-				{.entity = entity, .defNameId = defNameId, .point = point, .placed = spawnedPlacement(world, entity, point, appearance)}
+				{.entity = entity,
+				 .defNameId = defNameId,
+				 .point = point,
+				 .placed = spawnedPlacement(world, entity, point, appearance),
+				 .box = geometry::globe::boxAt(world::WorldGrid::active().planet(), geometry::globe::directionOf(point.place()))}
 			);
 			return true;
 		});

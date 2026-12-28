@@ -475,12 +475,13 @@ namespace ecs {
 			const uint64_t tableRevision = workPrioritiesRevision(world);
 			return sumOver<Task>(
 					   world,
-					   [](StateHash& hash, const Task& task) {
+					   [tableRevision](StateHash& hash, const Task& task) {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
 							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
 							   task.boundFor, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
-							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner
+							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner,
+							   task.playSinceDecision, task.lossesAtDecision, task.workTableSeen == tableRevision
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
 							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.boundFor);
@@ -491,7 +492,7 @@ namespace ecs {
 				   sumOver<Action>(world, [](StateHash& hash, const Action& action) {
 					   hash.addAll(
 						   std::string_view(actionName(action)), action.state, action.duration, action.elapsed, action.paidFraction, action.rounds,
-						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.heldTarget,
+						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.decidedDuring, action.heldTarget,
 						   action.context.consumedDefNameId, action.context.bestConsumedDefNameId, action.context.nutrition,
 						   action.context.sleepQuality, action.context.targetCreature
 					   );
@@ -506,7 +507,7 @@ namespace ecs {
 				   sumOver<DecisionTrace>(world, [tableRevision](StateHash& hash, const DecisionTrace& trace) {
 					   // As needsForbiddenTo reads them: none once the work table has changed.
 					   hash.add(trace.needsOff.tableRevision == tableRevision ? trace.needsOff.needs : NeedMask{0});
-					   hash.add(trace.next.has_value());
+					   hash.addAll(trace.rowsOff, trace.next.has_value());
 					   if (trace.next.has_value()) {
 						   hash.addAll(trace.next->rootGoalId, trace.next->item, trace.next->units);
 						   add(hash, trace.next->source);
@@ -567,14 +568,13 @@ namespace ecs {
 		void addClaims(StateHash& hash, const Task& task) {
 			hash.addAll(task.instanceId, task.claimSeq);
 			add(hash, task.claims);
-			hash.add(task.suspended.has_value());
-			if (task.suspended.has_value()) {
-				const SuspendedWork& suspended = *task.suspended;
+			hash.add(task.load.size());
+			for (const SuspendedWork& record : task.load) {
 				hash.addAll(
-					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
-					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom, suspended.boundFor
+					record.instanceId, record.claimSeq, record.rootGoalId, record.goalId, record.itemDefNameId, record.row.index, record.letGo,
+					record.stocks, record.pulledFrom, record.boundFor, record.deliveryChosen
 				);
-				add(hash, suspended.claims);
+				add(hash, record.claims);
 			}
 		}
 

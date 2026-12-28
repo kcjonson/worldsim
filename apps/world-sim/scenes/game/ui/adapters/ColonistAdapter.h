@@ -50,8 +50,8 @@ struct ColonistActivity {
 /// of the need included, and for a need with no such label.
 [[nodiscard]] const std::string* servedBehaviorLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task);
 
-/// What `creature` is doing on `task`: its behavior's label on a need's chain ("Drinking"), else the task's reason, which
-/// is empty for none.
+/// What `creature` is doing on `task`: its behavior's label on a need's chain ("Drinking"), else the task's reason
+/// (ecs::taskReason), which is empty for none.
 [[nodiscard]] std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task);
 
 /// How far along a running action is, 0..1: what a build, a craft, or a cut works on keeps its own progress, across

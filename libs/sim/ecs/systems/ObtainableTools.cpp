@@ -84,7 +84,7 @@ namespace ecs {
 		std::vector<EntityID> setAside = ownTools(world, colonist, toolType);
 		std::erase_if(setAside, [&, decisions = world.tryGetSystem<AIDecisionSystem>(), task = world.getComponent<Task>(colonist)](EntityID tool) {
 			return decisions == nullptr || task == nullptr ||
-				   !ItemsClaimed{.index = &decisions->claimIndex(), .self = ClaimExclusion::of(*task)}.holderOf(tool).has_value();
+				   !ItemsClaimed{.index = &decisions->claimIndex(), .self = {.colonist = colonist}}.holderOf(tool).has_value();
 		});
 		const bool	waitsForHis = !setAside.empty() || ownToolToBeSetDown(world, colonist, toolType);
 		const Kind* kind = kindOf(toolType);
@@ -216,14 +216,14 @@ namespace ecs {
 	}
 
 	bool ObtainableTools::othersHaveEach(const std::string& toolType, EntityID colonist, const Memory& memory) {
-		const auto* decisions = world.tryGetSystem<AIDecisionSystem>();
+		auto* decisions = world.tryGetSystem<AIDecisionSystem>();
 		auto* actions = world.tryGetSystem<ActionSystem>();
 		const Task* task = world.getComponent<Task>(colonist);
 		if (decisions == nullptr || actions == nullptr || task == nullptr ||
 			heldToolOf(world, colonist, *world.getComponent<Inventory>(colonist), registry, toolType) != 0) {
 			return false;
 		}
-		const ItemsClaimed byId{.index = &decisions->claimIndex(), .self = ClaimExclusion::of(*task)};
+		const ItemsClaimed byId{.index = &decisions->claimIndex(), .self = {.colonist = colonist}};
 		const auto		   claimed = [&](const ClaimTarget& source, uint32_t item) { return byId.index->sourceClaimed(source, item, byId.self); };
 		if (const Kind* kind = kindOf(toolType); kind != nullptr && std::ranges::any_of(kind->stored, [&](const Kind::Stored& stored) {
 				if (stored.owner != kInvalidEntity) {

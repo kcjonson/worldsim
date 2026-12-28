@@ -57,7 +57,7 @@ namespace ecs {
 	/// them, freeing only what limits it and no more than the meal needs. A slot: the pack's last stack that is neither
 	/// a tool, food, nor somebody's goes whole, or failing that a tool or a thing somebody owns moves to the belt or a free
 	/// hand. Weight: just enough units of such goods, pack (last stack first) then hands, or failing that a garment of its own
-	/// moves to the belt. Goods the task's suspended record carries go only once nothing else can. What goes is put away by the
+	/// moves to the belt. Goods the task's suspended records carry go only once nothing else can. What goes is put away by the
 	/// store-or-drop rule, dropping through `drop`. Its own things never go, and a tool the record carries does only where no
 	/// hand is free for it.
 	void makeRoomToEat(

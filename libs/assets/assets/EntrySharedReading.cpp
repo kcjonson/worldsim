@@ -154,7 +154,7 @@ namespace assets::entry_loading {
 		optional(node, "deliveringCard", entry.deliveringCard, label);
 		for (const pugi::xml_node row : node.children("text")) {
 			const std::string where = label + " <text>";
-			attributesOnly(row, {"root", "label", "noRoom"}, where);
+			attributesOnly(row, {"root", "label", "noRoom", "twoKinds", "moreKinds"}, where);
 			childrenOnly(row, {}, where);
 			const std::optional<std::size_t> root = choice(row, "root", where, kWorkRootNames, true);
 			if (!root) {
@@ -167,6 +167,8 @@ namespace assets::entry_loading {
 			}
 			optional(row, "label", text.label, where);
 			optional(row, "noRoom", text.noRoom, where);
+			optional(row, "twoKinds", text.twoKinds, where);
+			optional(row, "moreKinds", text.moreKinds, where);
 			entry.rootTexts.push_back(std::move(text));
 		}
 		optional(node, "skill", entry.skill, label);
@@ -232,6 +234,11 @@ namespace assets::entry_loading {
 		for (const WorkRootText& row : entry.rootTexts) {
 			placeholdersOnly(row.label, placeholders, "label", label + " <text>");
 			placeholdersOnly(row.noRoom, placeholders, "noRoom", label + " <text>");
+			placeholdersOnly(row.twoKinds, std::span(kLoadTextPlaceholders).first(2), "twoKinds", label + " <text>");
+			placeholdersOnly(row.moreKinds, kLoadTextPlaceholders, "moreKinds", label + " <text>");
+			if (!(row.twoKinds.empty() && row.moreKinds.empty()) && !(entry.sourceCarried && row.root == WorkRoot::Storage)) {
+				failAt(label + " <text> gives twoKinds or moreKinds, which only the storage row of source=\"carried\" work may");
+			}
 		}
 		placeholdersOnly(entry.card, {}, "card", label);
 		placeholdersOnly(entry.deliveringCard, {}, "deliveringCard", label);

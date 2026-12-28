@@ -324,6 +324,17 @@ namespace ecs {
 			EXPECT_EQ(ownerOf(*world, coat), kInvalidEntity);
 		}
 
+		TEST_F(DressingTest, AChangeTakenBackHalfWayStopsInTheNextUpdate) {
+			const EntityID coat = wearing(ada, "Coat");
+			tellAda({off(coat)});
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "take_off_clothes"); }));
+			runFrames(3);
+			ASSERT_TRUE(performs(ada, "take_off_clothes"));
+			tellAda({});
+			runFrames(1);
+			EXPECT_FALSE(performs(ada, "take_off_clothes"));
+		}
+
 		TEST_F(DressingTest, ATakingOffTakenBackHalfWayLeavesItOn) {
 			const EntityID coat = wearing(ada, "Coat");
 			tellAda({off(coat)});
@@ -1154,7 +1165,7 @@ namespace ecs {
 			ASSERT_NO_FATAL_FAILURE(haulPutDownForSleep());
 			walking = false;
 			fallAsleep();
-			ASSERT_TRUE(world->getComponent<Task>(ada)->suspended.has_value());
+			ASSERT_EQ(world->getComponent<Task>(ada)->load.size(), 1U);
 			EXPECT_EQ(inventoryOf(ada).getQuantity("Stone"), 4U);
 			EXPECT_EQ(inventoryOf(ada).getQuantity("Berry"), 0U) << "in the pack";
 			setNeed(ada, "energy", 100.0F);
@@ -1168,7 +1179,7 @@ namespace ecs {
 		TEST_F(ToBedTest, WorkPutDownForSleepGoesOnWhenTheBedGoes) {
 			makeBed({5.0F, 0.0F});
 			ASSERT_NO_FATAL_FAILURE(haulPutDownForSleep());
-			ASSERT_TRUE(world->getComponent<Task>(ada)->suspended.has_value());
+			ASSERT_EQ(world->getComponent<Task>(ada)->load.size(), 1U);
 			setNeed(ada, "energy", 100.0F);
 			world->getComponent<Memory>(ada)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Bed"));
 			walking = false;
@@ -1190,6 +1201,9 @@ namespace ecs {
 				runFrames(5);
 				treeToChop(ada, kTree);
 				remember(bo, kTree, "Tree", assets::CapabilityType::Harvestable);
+				// Both look in one update, she first.
+				requestDecision(*world->getComponent<Task>(ada));
+				requestDecision(*world->getComponent<Task>(bo));
 			}
 
 			virtual void beforeBed() {}

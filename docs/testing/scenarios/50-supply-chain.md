@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. 2026-12-27 (RelWithDebInfo), steps 22 to 26.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. 2026-12-27 (RelWithDebInfo), steps 22 to 26. Steps 28 to 31 not run yet.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -62,3 +62,10 @@ Goods cut for a far box, in a fresh launch, paused: Ann at -28,-30 with Hauling 
 A box waiting for one load, in a fresh launch, paused, with Bob alone at -20,-50 and no box: with `/api/dev/give?where=loose&n=1` a `Stick` at -20,-65. Run a second so that he sees it, and pause. Teleport him to -20,-25, then a `def=StorageBox` at -20,-28, 10 `Stick` at -22,-25 (`n=10`), and `/api/dev/storage?at=-20,-28&item=Stick&min=10`.
 
 27. Run. Bob takes the 10 sticks and puts them in the box straight away. The far stick he fetches after that, once nothing better is left.
+
+A load of several kinds. For each of steps 28 to 31 a fresh launch, paused, with Bob alone at -6,-27 and a `def=StorageBox` at 10,-28: `/api/dev/storage?at=10,-28` with `item=*&category=RawMaterial&takes=0`, then `item=Stick`, `item=Shirt`, `item=PlantFiber`, and `item=Wood`. Read `inventory` and `task` in `/api/state?what=colonists`; his panel shows the task's text too. What a box holds is in `what=storage`.
+
+28. `/api/dev/storage?at=10,-28&item=Stick&min=10`, and with `/api/dev/give?where=loose`, 10 `Stick` at -8,-27, 1 `Shirt` at -12,-26, and 1 `PlantFiber` at -28,-25. Run. Bob takes the sticks, then the shirt ("Hauling Shirt to storage"), and walks in with both: "Stocking Stick and Shirt into storage", in either order. Both go in at one visit. The fiber he fetches on another trip.
+29. 10 `Stick` at -8,-27 and 1 `Shirt` at -12,-26. Run until he has walked in past x = 0 with both, and pause. A second `def=StorageBox` at -5,-28, `item=*&category=RawMaterial&takes=0` and `item=Shirt` for it, and `item=Shirt&takes=0` for the first. Run: the sticks go in the first box and the shirt in the second. Nothing is left on the ground.
+30. The goods of step 29. As he walks in with both, `/api/dev/need?colonist=<id>&need=Thirst&value=20`. He goes to drink with both kinds on him, then brings both in.
+31. 3 `Wood` at -8,-27, 2 `Stick` at -9,-27, and 1 `PlantFiber` at -10,-27. He brings all three in one trip, the wood in his arms. On the way his task names one of the three, whichever, and "2 more": "Stocking Plant Fiber and 2 more into storage".
