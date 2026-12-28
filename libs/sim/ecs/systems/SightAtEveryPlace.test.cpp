@@ -199,7 +199,7 @@ namespace ecs {
 				world.update(0.016F);
 				if (const std::optional<VisionSystem::SightBodies> bodies = vision.sightBodies(colonist); bodies.has_value()) {
 					const auto count = [&](vision::SightBody::Source source, vision::BodyKind kind) {
-						return static_cast<std::size_t>(std::ranges::count_if(*bodies->bodies, [&](const vision::SightBody& body) {
+						return static_cast<std::size_t>(std::ranges::count_if(bodies->all(), [&](const vision::SightBody& body) {
 							return body.source == source && body.kind == kind;
 						}));
 					};

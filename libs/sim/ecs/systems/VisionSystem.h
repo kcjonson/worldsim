@@ -103,18 +103,26 @@ class VisionSystem : public ISystem {
 	[[nodiscard]] const vision::SightTunables& sightTunables() const { return tunables; }
 	void									   setSightTunables(const vision::SightTunables& next);
 
-	/// The bodies within `reach` of an observer's last build (sight-softening.md 2.4), each with its
-	/// outline, kind, serial or wall body, and arrival fraction, in millimetres of the frame at its eye; the build's
+	/// The bodies within `reach` of an observer's last build (sight-softening.md 2.4), in millimetres of the frame at its eye:
+	/// the walls and the opaque placed rings in `bodies`, each with its outline, kind, serial or wall body, and arrival fraction,
+	/// and the soft placed ones in `softRings`, in the order they came, whose outlines outlineOf makes; the build's
 	/// shadow edges, indexing into `bodies`; the `lead` that pass computed, the step and the pass's walk, which the
 	/// drawing widens by; and the reach lead the shape was built to, that walk up to whole kLeadWalkStepMm and
 	/// one more, with `reach`. Valid until vision's next pass. Empty for an entity vision has not observed.
 	struct SightBodies {
 		const std::vector<vision::SightBody>*  bodies	   = nullptr;
+		const std::vector<vision::SoftRing>*   softRings   = nullptr;
 		const std::vector<vision::ShadowEdge>* shadowEdges = nullptr;
 		std::int64_t						   leadMm	   = 0;
 		std::int64_t						   reachLeadMm = 0;
 		std::int64_t						   reachMm	   = 0;
 		const world::Frame*					   eye		   = nullptr;
+		const vision::globe::PlacedSight*	   placed	   = nullptr;
+
+		/// One of `softRings` as a body, into `out`, whose storage it uses again.
+		void outlineOf(const vision::SoftRing& ring, vision::SightBody& out) const { placed->outlineOf(ring, eye->globe(), out); }
+		/// `bodies`, then the soft rings with their outlines, for the dev views.
+		[[nodiscard]] std::vector<vision::SightBody> all() const;
 	};
 	[[nodiscard]] std::optional<SightBodies> sightBodies(EntityID observer) const;
 
@@ -287,12 +295,12 @@ class VisionSystem : public ISystem {
 	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
 	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
 	/// (vision-architecture D4) and into the entry. `backsHidden` is what SightBodies::facing said of the edges
-	/// the polygon was built from. The opaque ones among `placedNear`, the last of the entry's bodies in their order, that it
+	/// the polygon was built from. Those of `opaqueNear`, the last of the entry's bodies in their order, that it
 	/// sees by the same test, one of their outline edges, go into the entry as their outlines.
 	void rememberStructures(
 		std::int64_t											 radiusMm,
 		bool													 backsHidden,
-		std::span<const vision::globe::PlacedOccluder* const> placedNear,
+		std::span<const vision::globe::RingInReach>				 opaqueNear,
 		Memory&													 memory,
 		VisibilityCache&										 entry
 	) const;
@@ -372,10 +380,11 @@ class VisionSystem : public ISystem {
 	std::optional<double>	 passAt; // the game time of the last pass begun
 
 	// Reused across observers.
-	std::vector<const vision::globe::PlacedOccluder*> placedScratch;
-	std::vector<std::uint64_t>						  serialScratch;
-	std::vector<geometry::ForestBody>				  forestScratch;
-	std::vector<geometry::globe::SightBodies::Flat>	  opaqueScratch;
+	std::vector<vision::globe::RingInReach>			placedScratch;
+	std::vector<vision::globe::RingInReach>			opaqueRingScratch;
+	std::vector<std::uint64_t>						serialScratch;
+	std::vector<geometry::ForestBody>				forestScratch;
+	std::vector<geometry::globe::SightBodies::Flat> opaqueScratch;
 
 	vision::SightTunables tunables;
 	// Bumped by every change of the tunables: a shape built before it is rebuilt.
@@ -415,7 +424,9 @@ class VisionSystem : public ISystem {
 		std::vector<DoorMet>				 doorsMet;
 		std::vector<construction::OpeningId> openDoors; // of those met
 		std::vector<construction::OpeningId> shutDoors;
-		std::vector<vision::SightBody>		 bodies;	  // within reach of the build: the walls', then the placed rings'
+		std::vector<vision::SightBody>		 bodies;	  // within reach of the build: the walls', then the opaque placed rings'
+		std::vector<vision::SoftRing>		 softRings;
+		bool								 isArriving = false; // a ring in sight of the build hadn't come in whole
 		std::vector<vision::ShadowEdge>		 shadowEdges; // of the polygon, into bodies
 		bool		   built = false;
 		bool		   hasPolygon = false;

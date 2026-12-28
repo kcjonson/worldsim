@@ -10,6 +10,8 @@
 #include <offset/WallOffset.h>
 #include <visibility/Visibility.h>
 #include <vision/globe/LaidGround.test.h>
+#include <vision/globe/PlacedSight.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
@@ -163,6 +165,7 @@ namespace {
 				}
 			}
 			handed.bodies = &bodies;
+			handed.softRings = &softRings;
 			handed.eye = &eye;
 		}
 		SightThere(const SightThere&) = delete;
@@ -176,6 +179,7 @@ namespace {
 	  private:
 		world::Frame				   eye;
 		std::vector<vision::SightBody> bodies;
+		std::vector<vision::SoftRing>  softRings; // none: a test's soft bodies are all outlined
 		ecs::VisionSystem::SightBodies handed;
 	};
 
@@ -1174,6 +1178,79 @@ TEST(CoverPieces, EachRingKeepsItsCadenceAndTheBandsFollowHim) {
 	EXPECT_EQ(builds[1], 1 + 10);
 	EXPECT_EQ(builds[3], 1 + 2);
 	EXPECT_EQ(bandRebuilds, static_cast<std::size_t>(kFrames) + 1U) << "every frame he moves";
+}
+
+// A wood as sight hands it out, rings whose outlines are made as they are drawn, draws what the same trunks do handed out as
+// whole bodies: as he comes to stand there, after a new build with some arrived, and with trunks felled since the build.
+TEST(CoverPieces, PlacedRingsDrawWhatTheirBodiesWould) {
+	const geometry::globe::Planet&	  planet = world::WorldGrid::active().planet();
+	geometry::globe::SightBodies	  occluders(planet);
+	vision::globe::PlacedSight		  placed(planet, occluders);
+	std::vector<nav::globe::ObstacleKey> keys;
+	for (int trunk = 0; trunk < 60; ++trunk) {
+		const std::vector<Vec2i64> outline = regularRing(0.0, 0.0, 120.0 + 5.0 * trunk, 3U + static_cast<std::size_t>(trunk % 6));
+		const glm::dvec2		   at = along(2.4 * trunk, 900.0 + 480.0 * trunk);
+		keys.push_back({testFrame().point(Vec2i64{std::llround(at.x), std::llround(at.y)}).place(), trunk});
+		placed.add(keys.back(), std::vector<geometry::Ring>{outline}, "Trunk", 0);
+	}
+	const std::vector<vision::SightBody>  noBodies;
+	const std::vector<vision::SoftRing>	  noRings;
+	const std::vector<vision::ShadowEdge> noEdges;
+	worldview::DrawnShadows				  fromRings;
+	worldview::DrawnShadows				  fromBodies;
+	std::uint64_t						  frame = 0;
+	std::size_t							  pieces = 0;
+	for (std::uint64_t build = 1; build <= 3; ++build) {
+		const world::Frame eye = world::Frame::at(testFrame().point(Vec2i64{static_cast<std::int64_t>(build) * 500, 0}));
+		std::vector<vision::globe::RingInReach> found;
+		placed.within(eye.globe(), 30'800, found);
+		std::vector<vision::SoftRing>  rings;
+		std::vector<vision::SightBody> bodies;
+		for (const vision::globe::RingInReach& ring : found) {
+			const std::int64_t arrival = ring.serial % 7 == build ? geometry::kFractionOne / 3 : geometry::kFractionOne;
+			rings.push_back(
+				{.serial = ring.serial, .slot = ring.slot, .centre = ring.centre, .diameterMm = placed.ring(ring.slot).diameterMm, .arrival = arrival}
+			);
+			bodies.push_back(placed.sightBody(ring, eye.globe(), arrival));
+		}
+		// One he stands beside, and one far off.
+		placed.remove(keys[build]);
+		placed.remove(keys[40 + build]);
+		const auto step = [&](worldview::DrawnShadows& shadows, const ecs::VisionSystem::SightBodies& sight, Vec2i64 at) {
+			shadows.update(sight, build, at, 100.0, false, 1.0 / 60.0, kOpenBright, 30'000.0, kPixelsPerMm, vision::SightTunables{}, frame);
+			std::vector<worldview::DrawnShadows::Due> due;
+			shadows.appendDue(due);
+			for (const worldview::DrawnShadows::Due& ring : due) {
+				shadows.build(ring.ring);
+			}
+			return due.size();
+		};
+		for (std::int64_t walked = 0; walked < 500; walked += 100) {
+			++frame;
+			const Vec2i64 at{walked, 0};
+			EXPECT_EQ(
+				step(
+					fromRings,
+					{.bodies = &noBodies, .softRings = &rings, .shadowEdges = &noEdges, .leadMm = 670, .reachMm = 30'800, .eye = &eye, .placed = &placed},
+					at
+				),
+				step(fromBodies, {.bodies = &bodies, .softRings = &noRings, .shadowEdges = &noEdges, .leadMm = 670, .reachMm = 30'800, .eye = &eye}, at)
+			);
+			for (std::size_t ring = 0; ring < worldview::DrawnShadows::kSoftRings; ++ring) {
+				const auto& first = fromRings.rings()[ring];
+				const auto& second = fromBodies.rings()[ring];
+				expectSamePieces(first.pieces, second.pieces, "a ring's pieces");
+				ASSERT_EQ(first.drawn.size(), second.drawn.size());
+				for (std::size_t body = 0; body < first.drawn.size(); ++body) {
+					EXPECT_EQ(first.drawn[body].bodyId, second.drawn[body].bodyId);
+					EXPECT_EQ(first.drawn[body].diameterMm, second.drawn[body].diameterMm);
+				}
+				pieces += first.pieces.size();
+			}
+		}
+		placed.forgetGone();
+	}
+	EXPECT_GT(pieces, 1'000U);
 }
 
 // Walking toward a stand that starts out of his reach, each build holding the bodies within 30.8 m of
