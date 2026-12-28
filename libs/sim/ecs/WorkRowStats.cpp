@@ -477,12 +477,11 @@ namespace ecs {
 				struct MarkRow {
 					assets::EntryHandle<assets::MarkEntry> kind;
 					uint32_t							   defNameId = 0;
-					bool								   region = false;
-					bool								   removal = false;
+					MarkedFor							   purpose = MarkedFor::Player;
 					RowHandle							   row;
 				};
-				// Marks fall under a row by their kind, their thing, and who asked (nobody's site, a build site, or a floor being
-				// taken up): a few rows however many marks.
+				// Marks fall under a row by their kind, their thing, and who asked (the player, a build site, a floor
+				// being taken up, or a doorway): a few rows however many marks.
 				std::vector<MarkRow> rows;
 				goals.forEachGoalOfType(GoalType::Marked, [&](const GoalTask& goal) {
 					++count.reads.goals;
@@ -496,17 +495,15 @@ namespace ecs {
 					if (!work.valid()) {
 						return;
 					}
-					const bool region = goal.marked->region.has_value();
-					auto	   known = std::ranges::find_if(rows, [&](const MarkRow& each) {
-						  return each.kind == goal.marked->kind && each.defNameId == goal.destinationDefNameId && each.region == region &&
-								 each.removal == goal.marked->ofRemoval;
+					const MarkedFor purpose = markedFor(goal);
+					auto			known = std::ranges::find_if(rows, [&](const MarkRow& each) {
+						  return each.kind == goal.marked->kind && each.defNameId == goal.destinationDefNameId && each.purpose == purpose;
 					  });
 					if (known == rows.end()) {
 						rows.push_back(
 							{.kind = goal.marked->kind,
 							 .defNameId = goal.destinationDefNameId,
-							 .region = region,
-							 .removal = goal.marked->ofRemoval,
+							 .purpose = purpose,
 							 .row = goalWorkRow(reading, {.work = work, .goal = goal, .root = root})}
 						);
 						known = std::prev(rows.end());

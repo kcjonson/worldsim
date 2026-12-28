@@ -41,6 +41,7 @@
 #include <world/rendering/PackagedLayout.h>
 #include <world/rendering/PileLayout.h>
 #include <world/rendering/TemplateBounds.h>
+#include <ecs/systems/DoorSystem.h>
 #include <world/rendering/ViewFrame.h>
 
 #include <glm/common.hpp>
@@ -232,6 +233,7 @@ namespace world_sim {
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
 		  constructionSites(args.constructionSites),
+		  doorways(args.doorways),
 		  sitesBeingCleared(args.sitesBeingCleared),
 		  partsBeingCleared(args.partsBeingCleared) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
@@ -445,6 +447,14 @@ namespace world_sim {
 		placementMode.updateGhost(position, turnQuanta, !refusal.has_value());
 	}
 
+	std::vector<ecs::FootprintBounds> PlacementSystem::groundKeptClear() const {
+		std::vector<ecs::FootprintBounds> grounds = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		if (doorways) {
+			std::ranges::move(doorways(), std::back_inserter(grounds));
+		}
+		return grounds;
+	}
+
 	bool PlacementSystem::insideConstructionSite(world::WorldPoint point) const {
 		return constructionSites && ecs::anyFootprintContains(constructionSites(), point);
 	}
@@ -500,6 +510,19 @@ namespace world_sim {
 		};
 	}
 
+	ecs::GroundBox PlacementSystem::groundCoveredBy(ecs::EntityID thing) const {
+		const auto* stack = ecsWorld->getComponent<ecs::ResourceStack>(thing);
+		const auto* appearance = ecsWorld->getComponent<ecs::Appearance>(thing);
+		if (stack == nullptr || appearance == nullptr) {
+			return {.center = worldview::packagedFootprintCenter({0.0F, 0.0F}), .half = kCrateGround.half};
+		}
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		return pileGround(
+			worldview::templateBounds(registry.getTemplate(appearance->defName, {})), appearance->scale,
+			worldview::pileItem(registry.getDefinition(appearance->defName)), stack->quantity
+		);
+	}
+
 	PlacementSystem::GroundSurvey
 	PlacementSystem::groundSurvey(const std::string& dropDef, const std::vector<ecs::FootprintBounds>& sites) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -514,11 +537,13 @@ namespace world_sim {
 			return it->second;
 		};
 
+		const auto*	 doors = ecsWorld->tryGetSystem<ecs::DoorSystem>();
 		GroundSurvey survey;
 		// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so any cutoff could leave out
 		// something a crowded drop ends up next to.
 		for (auto [entity, location, appearance, stack] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::ResourceStack>()) {
-			const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !ecs::anyFootprintContains(sites, location.point);
+			const bool topUpTarget = !dropDef.empty() && appearance.defName == dropDef && !ecs::anyFootprintContains(sites, location.point) &&
+									 (doors == nullptr || !doors->doorwayReachedBy(entity).has_value());
 			const auto& [bounds, item] = layoutInputs(appearance.defName);
 			survey.occupants.push_back(
 				{location.point, pileGround(bounds, appearance.scale, item, stack.quantity),
@@ -572,8 +597,16 @@ namespace world_sim {
 		return survey;
 	}
 
-	ecs::DropGround::AtBox PlacementSystem::offWalls(const world::Frame& frame, const DropReach& within) const {
-		return [frame, rings = ringsNear(wallRings(frame), frame.meters(within.at), frame.meters(within.fallback), within.reach)](
+	ecs::DropGround::AtBox PlacementSystem::offWallsAndDoorways(const world::Frame& frame, const DropReach& within) const {
+		std::vector<std::vector<glm::vec2>> solid = wallRings(frame);
+		for (const ecs::FootprintBounds& doorway : doorways ? doorways() : std::vector<ecs::FootprintBounds>{}) {
+			if (std::ranges::all_of(doorway.ring, [&frame](const world::WorldPoint& point) { return frame.reaches(point); })) {
+				std::ranges::transform(doorway.ring, std::back_inserter(solid.emplace_back()), [&frame](const world::WorldPoint& point) {
+					return frame.meters(point);
+				});
+			}
+		}
+		return [frame, rings = ringsNear(solid, frame.meters(within.at), frame.meters(within.fallback), within.reach)](
 				   world::WorldPoint point, const ecs::GroundBox& covered
 			   ) {
 			const std::vector<glm::vec2> box = boxAround(frame.meters(point) + covered.center, covered.half);
@@ -655,7 +688,7 @@ namespace world_sim {
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
 		const uint32_t				   cap = def != nullptr && def->itemProperties.has_value() ? def->itemProperties->stackSize : UINT32_MAX;
 
-		std::vector<ecs::FootprintBounds> sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds> sites = groundKeptClear();
 		// Gear laid by for the night keeps off a site, where it would be carried off from beside its sleeper.
 		if (fallback != at || order == ecs::DropOrder::WideFirst) {
 			if (sitesBeingCleared) {
@@ -683,7 +716,7 @@ namespace world_sim {
 			return navigation != nullptr && (!acrossFromSpot(point) || (acrossFromSource && !acrossFromSource(point))) &&
 				   (navigation->isValidPosition(point) || (atStump && point == at));
 		};
-		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offTheWalls = offWallsAndDoorways(frame, within);
 		const ecs::DropGround::AtBox offTheThings = offThings(frame, sites, within);
 		const auto planned = [&](const std::vector<ecs::GroundOccupant>& occupants, ecs::DropGround::AtPoint ground,
 								 ecs::DropGround::AtBox offWhat, ecs::DropSearch until) {
@@ -796,7 +829,7 @@ namespace world_sim {
 		// Worked in a frame at the colonist's feet.
 		const world::Frame						frame = world::Frame::at(atPoint);
 		const glm::vec2							at = frame.meters(atPoint);
-		std::vector<ecs::FootprintBounds>		sites = constructionSites ? constructionSites() : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds>		sites = groundKeptClear();
 		for (const auto* cleared : {&sitesBeingCleared, &partsBeingCleared}) {
 			if (*cleared) {
 				sites = ecs::sitesToKeepOff(atPoint, std::move(sites), (*cleared)());
@@ -807,7 +840,7 @@ namespace world_sim {
 		const DropReach							within{
 										.at = atPoint, .fallback = frame.point(center), .reach = ecs::dropSearchReach(kCrateGround)
 		};
-		const ecs::DropGround::AtBox offTheWalls = offWalls(frame, within);
+		const ecs::DropGround::AtBox offTheWalls = offWallsAndDoorways(frame, within);
 		const ecs::DropGround::AtBox offThePlanned = offThings(frame, sites, within);
 
 		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line

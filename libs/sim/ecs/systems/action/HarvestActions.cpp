@@ -267,6 +267,7 @@ namespace ecs {
 				spend(*world, std::move(goods));
 				return;
 			}
+			goods.boundFor = source.boundFor;
 			const world::WorldPoint at = source.dropAt.value_or(source.sourcePosition);
 			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at %s", goods.quantity(), source.itemDefName.c_str(), pointText(at).c_str());
 			m_onDropResource(std::move(goods), at, colonistPosition);

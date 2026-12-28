@@ -51,6 +51,11 @@ namespace assets {
 		int16_t bonus = 0;
 	};
 
+	/// What a haul gains for a loose pile cut for the minimum it fills (ResourceStack::boundFor).
+	struct BoundGoodsConfig {
+		int16_t bonus = 0;
+	};
+
 	/// What a haul of a loose pile gains for each game hour it has lain there (ResourceStack::waitingSince), up to `maxBonus`.
 	struct WaitingConfig {
 		int16_t bonusPerHour = 0;
@@ -74,6 +79,11 @@ namespace assets {
 
 	/// Marked work (colony-orders.md): a player mark adds `bonus` to its work option's within-rung score.
 	struct MarkBonusConfig {
+		int16_t bonus = 0;
+	};
+
+	/// Clearing a doorway (doors.md): what carrying a thing out of one adds to that work's within-rung score.
+	struct DoorwayBonusConfig {
 		int16_t bonus = 0;
 	};
 
@@ -163,6 +173,9 @@ namespace assets {
 		/// The within-rung score a player mark adds to its work option.
 		[[nodiscard]] int16_t getMarkBonus() const { return markBonusConfig.bonus; }
 
+		/// The within-rung score that clearing a doorway adds to its work option.
+		[[nodiscard]] int16_t getDoorwayBonus() const { return doorwayBonusConfig.bonus; }
+
 		/// How much less than its time a trip for goods already harvested costs, as a share of it.
 		[[nodiscard]] float getHarvestedLean() const { return harvestedLeanConfig.share; }
 
@@ -188,6 +201,9 @@ namespace assets {
 
 		/// What the source a hauler tops his load up from gains.
 		[[nodiscard]] int16_t getSameGoodsBonus() const { return sameGoodsConfig.bonus; }
+
+		/// What a haul gains for a pile cut for the minimum it fills.
+		[[nodiscard]] int16_t getBoundGoodsBonus() const { return boundGoodsConfig.bonus; }
 
 		/// What a haul gains for a pile that has lain `gameHours`.
 		[[nodiscard]] float calculateWaitingBonus(double gameHours) const;
@@ -225,9 +241,11 @@ namespace assets {
 		StoragePriorityConfig storagePriorityConfig;
 		BelowMinimumConfig	  belowMinimumConfig;
 		SameGoodsConfig		  sameGoodsConfig;
+		BoundGoodsConfig	  boundGoodsConfig;
 		WaitingConfig		  waitingConfig;
 		OwnContainerConfig	  ownContainerConfig;
 		MarkBonusConfig		  markBonusConfig;
+		DoorwayBonusConfig	  doorwayBonusConfig;
 		HarvestedLeanConfig	  harvestedLeanConfig;
 		WorkPriorityConfig	  workPriorityConfig;
 
