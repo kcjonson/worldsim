@@ -2,7 +2,6 @@
 
 #include "DoorSystem.h"
 #include "Doorway.h"
-#include "TimeSystem.h"
 
 #include "../EntityPosition.h"
 #include "../World.h"
@@ -1118,10 +1117,6 @@ namespace ecs {
 	// --- Doors ---------------------------------------------------------------------
 
 	void NavigationSystem::takeUpDoorSettings() {
-		const TimeSystem* time = world != nullptr ? world->tryGetSystem<TimeSystem>() : nullptr;
-		if (time != nullptr && time->isPaused()) {
-			return;
-		}
 		const DoorSystem*			   doors = world != nullptr ? world->tryGetSystem<DoorSystem>() : nullptr;
 		const nav::ClosedDoors::Held held = doors != nullptr ? nav::ClosedDoors::Held(doors->heldByThings()) : nav::ClosedDoors::Held{};
 		if (!closedDoors.isCurrent(constructionWorld, held)) {

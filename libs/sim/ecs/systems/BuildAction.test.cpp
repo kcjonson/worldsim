@@ -219,18 +219,15 @@ namespace ecs::test {
 		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
 	}
 
-	// A teardown started in a paused game has taken nothing off: it has not begun, its order can still be withdrawn, and
-	// the next tick clears the action with the structure keeping every bit of its work.
-	TEST_F(BuildActionSystemTest, ATeardownStartedWhilePausedCanBeWithdrawnAndTakesNothingDown) {
+	// A teardown whose order is withdrawn before its first work has not begun: the next tick ends it with the structure
+	// keeping every bit of its work.
+	TEST_F(BuildActionSystemTest, ATeardownWithdrawnBeforeItsFirstWorkTakesNothingDown) {
 		auto& construction = world->registerSystem<ConstructionSystem>();
 		auto  builder = createBuilder(5.0F);
 		auto  blueprint = createBlueprint(100.0F);
 		world->getComponent<StructureBlueprint>(blueprint)->phase = StructureBlueprint::BuildPhase::Complete;
 		world->getComponent<StructureBlueprint>(blueprint)->workDone = 100.0F;
 		startDeconstruct(builder, blueprint);
-		world->update(0.0F);
-		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "deconstruct"));
-		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
 
 		ASSERT_TRUE(construction.withdrawDemolition(blueprint));
 		world->update(1.0F);
@@ -239,13 +236,12 @@ namespace ecs::test {
 		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
 	}
 
-	// Begun means work came off: the first tick with time in it.
+	// Begun means work came off.
 	TEST_F(BuildActionSystemTest, ATeardownBeginsAtItsFirstWork) {
 		auto builder = createBuilder(5.0F);
 		auto blueprint = createBlueprint(100.0F);
 		world->getComponent<StructureBlueprint>(blueprint)->workDone = 100.0F;
 		startDeconstruct(builder, blueprint);
-		world->update(0.0F);
 		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
 		world->update(0.1F);
 		EXPECT_LT(world->getComponent<StructureBlueprint>(blueprint)->workDone, 100.0F);
@@ -692,25 +688,6 @@ namespace ecs::test {
 		for (const EntityID colonist : {above, below, onLine}) {
 			EXPECT_FALSE(band->overlaps(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), AgentRadius{}.radiusMeters));
 		}
-	}
-
-	// In a paused game no time passes: a wall whose hold has just ended does not complete, and nobody is
-	// moved, until time runs again.
-	TEST_F(WallBandHoldTest, NothingCompletesOrMovesOnATickInWhichNoTimePasses) {
-		const EntityID blueprint = wallSite(wall({0.0F, 0.0F}, {4.0F, 0.0F}, false));
-		const EntityID standing = colonistAt({2.0F, 0.35F}, true);
-		const EntityID crossing = colonistAt({1.0F, 0.1F}, false);
-		world->update(0.5F);
-		world->update(0.5F);
-		ASSERT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
-
-		ecs::setPosition(*world, standing, fromLanding(2.0F, 2.0F));
-		world->update(0.0F);
-		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
-		EXPECT_EQ(world->getComponent<ecs::Location>(crossing)->point, kLanding + glm::vec2(1.0F, 0.1F));
-
-		world->update(0.5F);
-		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
 	}
 
 	// As a wall completes, the door waiting on it is on offer at the next update, not at ConstructionSystem's next poll;

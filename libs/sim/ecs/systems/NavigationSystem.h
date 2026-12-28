@@ -461,7 +461,7 @@ class NavigationSystem : public ISystem {
 	// The mesh's reports since the last slice to the route queue, its answers out, and the next slice
 	// on the route worker.
 	void startRouteSlice();
-	// The door settings the player has changed since time last ran. Between slices only.
+	// The door settings the player has changed since the last slice. Between slices only.
 	void takeUpDoorSettings();
 	// The routes current before those changes are stamped current, but for the ones through a door that closed: whoever walks
 	// one stands where he is until he has another. Somebody in the doorway as it closes walks on.

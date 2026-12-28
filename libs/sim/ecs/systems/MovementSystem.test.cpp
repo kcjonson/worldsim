@@ -1,5 +1,5 @@
 // Movement integrates at the player's speed: PhysicsSystem scales the integration step by
-// TimeSystem::speedScale, never the clock rate (so fast-forward moves colonists faster, pause freezes them,
+// TimeSystem::speedScale, never the clock rate (so fast-forward moves colonists faster,
 // and a walk keeps its on-screen pace however fast the game clock runs),
 // and MovementSystem caps each step to the current target so the larger fast-forward step can't
 // overshoot the arrival threshold. These tests pin all three behaviors, with the still-arrives-at-10x
@@ -84,21 +84,6 @@ class MovementTimeScaleTest : public ::testing::Test {
 // At 1x the step is 0.1 m/tick and the target is a multiple of it, so the mover lands cleanly.
 constexpr float kDt = 0.05F;
 constexpr glm::vec2 kTarget{9.5F, 0.0F};
-
-// Pause freezes movement: an active mover holds position and never arrives.
-TEST_F(MovementTimeScaleTest, PauseFreezesMovement) {
-	timeSystem->setSpeed(GameSpeed::Paused);
-	auto entity = createMover({0.0F, 0.0F}, kTarget);
-
-	for (int i = 0; i < 20; ++i) {
-		world->update(kDt);
-	}
-
-	const auto* location = world->getComponent<Location>(entity);
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).x, 0.0F) << "Paused colonist must not move";
-	EXPECT_FLOAT_EQ(world::offset(kLanding, location->point).y, 0.0F);
-	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active) << "Still en route, just frozen";
-}
 
 // A walk runs at the speed alone, never the clock rate (game-clock.md, Walking is the exception): a real
 // second walks 2 m at 1x and 20 m at 10x while the game clock runs 60 and 600 game seconds.
@@ -228,23 +213,6 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 	}();
 	EXPECT_GT(ticks, 0) << "arrives";
 	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F + test::kPlaceRoundingMeters);
-}
-
-// Paused, a mover on a route doesn't move, and still faces where it is going.
-TEST_F(MovementTimeScaleTest, PausedRouteHoldsStill) {
-	timeSystem->setSpeed(GameSpeed::Paused);
-	auto	entity = createMover({0.0F, 0.0F}, {0.0F, 5.0F});
-	NavPath path;
-	path.waypoints = test::pointsFromLanding({{0.0F, 5.0F}});
-	path.valid	   = true;
-	world->addComponent<NavPath>(entity, path);
-	world->addComponent<FacingDirection>(entity, FacingDirection{});
-	for (int i = 0; i < 10; ++i) {
-		world->update(kDt);
-	}
-	EXPECT_EQ(world::offset(kLanding, world->getComponent<ecs::Location>(entity)->point), glm::vec2(0.0F, 0.0F));
-	EXPECT_EQ(world->getComponent<FacingDirection>(entity)->direction, CardinalDirection::Down);
-	EXPECT_TRUE(world->getComponent<MovementTarget>(entity)->active);
 }
 
 // A mover is held only when it is told to walk and gets nowhere: one walking very slowly, and one waiting for ground to

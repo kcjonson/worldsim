@@ -49,7 +49,7 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 }
 
 // The stall check (WalkProgress) goes by the metres a mover is told to walk, so it runs alike at every speed and on any
-// ground, and stands still while he is paused or waits at the edge of meshed ground. Each kLookMeters of them it looks
+// ground, and stands still while he waits at the edge of meshed ground. Each kLookMeters of them it looks
 // whether he has got kLeftSpotMeters away from where he was; kStallLooks looks in a row that find him there are a stall.
 constexpr float        kLookMeters = 1.0f;
 constexpr float        kLeftSpotMeters = 0.5f;
@@ -193,7 +193,7 @@ void MovementSystem::update(float deltaTime) {
             vel.value = {0.0f, 0.0f};
             // Nobody stands in a locked doorway, whatever he is doing: he steps out of it.
             const std::optional<world::WorldPoint> out = nav != nullptr ? nav->stepOutOfLockedDoorway(entity) : std::nullopt;
-            if (out.has_value() && scaledDt > 0.0f) {
+            if (out.has_value()) {
                 const glm::vec2 toOut = glm::vec2(world::offsetExact(location.point, *out));
                 const float     distance = glm::length(toOut);
                 const float     stride = std::min(target.speed * groundSpeedScale(location.point) * scaledDt, distance);
@@ -279,25 +279,18 @@ void MovementSystem::update(float deltaTime) {
             const glm::vec2 toWaypoint = waypointAt(navPath->current) - at;
             const float     distance = glm::length(toWaypoint);
             const glm::vec2 end = within(at, distance > 0.0001f ? at + toWaypoint * (std::min(left, distance) / distance) : at);
-            if (scaledDt > 0.0f) {
-                vel.value = (end - position) / scaledDt;
-                if (lookIsDue(target.progress, glm::distance(end, position))) {
-                    // The stand point beside a target may be picked anew with each route to it, and a creature he follows
-                    // moves.
-                    const auto*             task = world->getComponent<Task>(entity);
-                    const auto*             followed = task != nullptr ? std::get_if<MoverKey>(&task->chain.stepTarget.identity) : nullptr;
-                    const EntityID          creature = followed != nullptr ? followed->entity : kInvalidEntity;
-                    const world::WorldPoint goal = task != nullptr ? task->workTarget() : target.target;
-                    if (hasStalled(target.progress, creature, goal, frame, location.point, position)) {
-                        stall(entity, location, target, *navPath, nav);
-                        vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
-                    }
+            vel.value = (end - position) / scaledDt;
+            if (lookIsDue(target.progress, glm::distance(end, position))) {
+                // The stand point beside a target may be picked anew with each route to it, and a creature he follows
+                // moves.
+                const auto*             task = world->getComponent<Task>(entity);
+                const auto*             followed = task != nullptr ? std::get_if<MoverKey>(&task->chain.stepTarget.identity) : nullptr;
+                const EntityID          creature = followed != nullptr ? followed->entity : kInvalidEntity;
+                const world::WorldPoint goal = task != nullptr ? task->workTarget() : target.target;
+                if (hasStalled(target.progress, creature, goal, frame, location.point, position)) {
+                    stall(entity, location, target, *navPath, nav);
+                    vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
                 }
-            } else {
-                // Paused: nothing moves, but the mover still faces where it is going.
-                const glm::vec2 heading = waypointAt(navPath->current) - position;
-                const float     headingLength = glm::length(heading);
-                vel.value = headingLength > 0.0001f ? heading * (speed / headingLength) : glm::vec2{0.0f, 0.0f};
             }
             continue;
         }

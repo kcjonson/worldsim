@@ -1302,7 +1302,7 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPart) {
 	EXPECT_TRUE(drops.empty() && setDowns.empty()) << "nothing moves by itself";
 }
 
-// A floor with no work to undo (a material with no work rate) still waits on the wall over its part, paused or not,
+// A floor with no work to undo (a material with no work rate) still waits on the wall over its part,
 // and is never dumped as a cancelled site: it completes through the deconstructed callback once the wall is gone.
 TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
 	const cw::CommitResult target = construction::test::commitFoundation(topology, construction::test::points(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}), "wood");

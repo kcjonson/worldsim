@@ -529,7 +529,9 @@ namespace world_sim {
 		uint32_t before = model.readings();
 		const auto readIn = [&](int frames, float seconds) {
 			for (int frame = 0; frame < frames; ++frame) {
-				world.update(seconds);
+				if (!world.getSystem<ecs::TimeSystem>().isPaused()) {
+					world.update(seconds);
+				}
 				(void)model.refresh(world);
 			}
 			return model.readings() - std::exchange(before, model.readings());

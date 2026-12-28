@@ -240,11 +240,7 @@ namespace ecs {
 			world.update(kTick);
 			setPosition(world, animal, kLanding + kDoorway);
 			world.update(kTick);
-			setSpeed(GameSpeed::Paused);
 			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
-			world.update(kTick);
-			EXPECT_LT(glm::distance(placeOf(animal), kDoorway), 0.01F) << "the setting waits out the pause";
-			setSpeed(GameSpeed::Normal);
 			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "the animal is in it";
 			EXPECT_LT(glm::distance(placeOf(animal), kDoorway), 0.01F);
 
@@ -483,17 +479,13 @@ namespace ecs {
 			EXPECT_EQ(revision(), 2U);
 		}
 
-		// Whoever gets into the doorway before the lock is taken up is not shut in it, a pause between them included. It shuts
-		// the moment he is out, and then opens for no touch and no route until it is unlocked.
+		// Whoever gets into the doorway before the lock is taken up is not shut in it. It shuts the moment he is out, and
+		// then opens for no touch and no route until it is unlocked.
 		TEST_F(DoorSystemTest, LockedShutsOnceTheDoorwayIsClearAndOpensForNobody) {
 			const EntityID body = stand(kOutside);
 			world.update(kTick);
-			setPosition(world, body, kLanding + kDoorway); // as the last tick before the pause left him
-			setSpeed(GameSpeed::Paused);
+			setPosition(world, body, kLanding + kDoorway); // as the last tick left him
 			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
-			world.update(kTick);
-			EXPECT_FALSE(isOpen());
-			setSpeed(GameSpeed::Normal);
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
 			EXPECT_EQ(secondsUntilShut(5.0), std::nullopt) << "somebody is in it";
@@ -519,29 +511,6 @@ namespace ecs {
 			EXPECT_TRUE(isOpen());
 		}
 
-		TEST_F(DoorSystemTest, NothingMovesInAPauseAndASettingWaitsItOut) {
-			world.update(kTick);
-			setSpeed(GameSpeed::Paused);
-			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::AlwaysOpen));
-			for (int tick = 0; tick < 100; ++tick) {
-				world.update(kTick);
-				ASSERT_FALSE(isOpen());
-			}
-			setSpeed(GameSpeed::Normal);
-			world.update(kTick);
-			EXPECT_TRUE(isOpen());
-
-			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::Ordinary));
-			world.update(kTick);
-			setSpeed(GameSpeed::Paused);
-			for (int tick = 0; tick < 100; ++tick) {
-				world.update(kTick);
-				ASSERT_TRUE(isOpen()) << "the hold ran on in the pause";
-			}
-			setSpeed(GameSpeed::Normal);
-			EXPECT_TRUE(secondsUntilShut(2.0).has_value());
-		}
-
 		// A door has a state from the update after it is built, and none once it is taken out. A window and a blueprint have
 		// none.
 		TEST_F(DoorSystemTest, ADoorStartsShutUnlessItIsKeptOpenOrSomebodyIsInIt) {
@@ -551,7 +520,6 @@ namespace ecs {
 			const OpeningId window = walls.addOpening(buildWall({0, 6000}, {4000, 6000}), 0.5F, "Window", "Wood", "Regular");
 			ASSERT_TRUE(walls.setOpeningState(window, FoundationState::Built));
 			ASSERT_TRUE(walls.setDoorSetting(kept, DoorSetting::AlwaysOpen));
-			setSpeed(GameSpeed::Paused);
 			world.update(kTick);
 			EXPECT_FALSE(doors->stateOf(door).value().isOpen);
 			EXPECT_TRUE(doors->stateOf(kept).value().isOpen);
@@ -646,13 +614,9 @@ namespace ecs {
 			world.update(kTick);
 			EXPECT_EQ(moved(), 1U) << "kept open";
 
-			setSpeed(GameSpeed::Paused);
-			ASSERT_TRUE(walls.setDoorSetting(door, DoorSetting::LockedClosed));
-			world.update(kTick);
-			EXPECT_EQ(moved(), 0U) << "paused";
 			const OpeningId second = buildDoor(wall, 0.25F);
 			world.update(kTick);
-			EXPECT_EQ(moved(), 1U) << "one built in the pause";
+			EXPECT_EQ(moved(), 1U) << "one built";
 			walls.removeOpening(second);
 			world.update(kTick);
 			EXPECT_EQ(moved(), 1U) << "and taken out";

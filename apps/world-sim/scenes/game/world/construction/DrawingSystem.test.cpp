@@ -3969,35 +3969,6 @@ TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsIts
 	EXPECT_TRUE(drops.empty());
 }
 
-// A colonist starts a wall while the game is paused and the player cancels before time runs: nothing came off it, so
-// it and every other wall stay built with no order, and he lets it go.
-TEST_F(DrawingRemovalCancelTest, AWallStartedWhilePausedStaysWhenTheRemovalIsCancelled) {
-	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
-	const ecs::EntityID colonist = teardownBy(wallEntity(inCut));
-	actions().update(0.0F);
-	const auto& action = *seen.world.getComponent<ecs::Action>(colonist);
-	ASSERT_TRUE(action.isActive());
-	ASSERT_TRUE(action.hasWorkedBlueprint());
-	ASSERT_EQ(static_cast<ecs::EntityID>(action.workedBlueprint().targetEntityId), wallEntity(inCut));
-	ASSERT_FALSE(blueprintOf(wallEntity(inCut)).teardownBegun);
-
-	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
-	for (int tick = 0; tick < 30; ++tick) {
-		actions().update(0.1F);
-	}
-	EXPECT_FALSE(seen.world.getComponent<ecs::Action>(colonist)->isActive());
-	EXPECT_FALSE(seen.world.getComponent<ecs::Task>(colonist)->isActive());
-	runConstruction(30);
-	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
-		EXPECT_FALSE(demolishing(entity));
-		EXPECT_FALSE(blueprintOf(entity).teardownBegun);
-		EXPECT_EQ(goalOn(entity), nullptr);
-	}
-	EXPECT_EQ(blueprintOf(wallEntity(inCut)).workDone, wallWork);
-	EXPECT_NE(drawing->world().getSegment(inCut), nullptr);
-	EXPECT_TRUE(drops.empty());
-}
-
 // One wall a colonist has started taking down and one untouched: the begun wall keeps its order and finishes with one
 // drop, and the untouched wall stays with no order.
 TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOneStays) {
