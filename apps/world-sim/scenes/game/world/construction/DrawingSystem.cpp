@@ -3100,7 +3100,7 @@ namespace world_sim {
 		s.wall = (activeTool_ == ToolKind::Wall);
 		s.opening = (activeTool_ == ToolKind::Opening);
 		s.pointCount = static_cast<int>(points_.size());
-		area_->describe(s);
+		area_->describe(frame_, activeMode() ? shapeSoFar() : geometry::Ring{}, s);
 
 		// The strip reads the verdict the preview reads, so the two cannot disagree.
 		const ClickVerdict click = clickVerdict();

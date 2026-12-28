@@ -41,6 +41,9 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -594,6 +597,15 @@ namespace world_sim {
 			blueprint->workDone = 1.0F;
 		}
 
+		static std::vector<std::string> toolsNeeded(const PanelContent& panel) {
+			for (const InfoSlot& slot : panel.slots) {
+				if (const auto* list = std::get_if<TextListSlot>(&slot); list != nullptr && list->header == kMissingToolHeading) {
+					return list->items;
+				}
+			}
+			return {};
+		}
+
 		// A closed loop of walls round `corners` (mm) on `host`, built.
 		std::vector<construction::SegmentId> wallLoop(const geometry::Ring& corners, construction::FoundationId host) {
 			std::vector<construction::SegmentId> walls;
@@ -842,15 +854,7 @@ namespace world_sim {
 		tree.capabilities.harvestable = assets::HarvestableCapability{};
 		tree.capabilities.harvestable->requiredToolType = "Axe";
 		registry.registerTestDefinition(std::move(tree));
-		const auto needingTool = [&] {
-			const PanelContent panel = adaptFoundation(world, topology, {foundation}, {}, {});
-			for (const InfoSlot& slot : panel.slots) {
-				if (const auto* list = std::get_if<TextListSlot>(&slot); list != nullptr && list->header == kMissingToolHeading) {
-					return list->items;
-				}
-			}
-			return std::vector<std::string>{};
-		};
+		const auto needingTool = [&] { return toolsNeeded(adaptFoundation(world, topology, {foundation}, {}, {})); };
 		const ecs::RegionThing thing{
 			.kind = {.index = 0}, .defNameId = registry.getDefNameId("Test_SiteTree"), .position = ecs::test::fromLanding(2.0F, 2.0F)
 		};
@@ -884,6 +888,44 @@ namespace world_sim {
 		EXPECT_EQ(needingTool(), std::vector<std::string>{"Oak Tree: the only Axe is Ana's"});
 		marks.dropRegion(foundationEntity);
 		EXPECT_EQ(state(), "Awaiting materials") << "until the pass that starts the work";
+		registry.clearDefinitions();
+	}
+
+	// Without it a field reads Clear before anybody looked, or with goods still lying on it, and nothing says why its last
+	// trees stand.
+	TEST_F(StructurePanelTest, AFieldsStateNamesWhatIsLeftOnItAndTheToolItWaitsFor) {
+		auto&		registry = assets::AssetRegistry::Get();
+		const auto	define = [&](const char* defName, assets::Noun noun) {
+			 assets::AssetDefinition plant;
+			 plant.defName = defName;
+			 plant.label = "Oak Tree";
+			 plant.noun = std::move(noun);
+			 plant.capabilities.harvestable = assets::HarvestableCapability{};
+			 plant.capabilities.harvestable->requiredToolType = "Axe";
+			 registry.registerTestDefinition(std::move(plant));
+			 return registry.getDefNameId(defName);
+		};
+		const uint32_t	   tree = define("Test_FieldTree", {.one = "tree", .other = "trees"});
+		const uint32_t	   bush = define("Test_FieldBush", {.one = "berry bush", .other = "berry bushes"});
+		fields::FieldStore store{fields::test::kRules};
+		const auto		   added = store.add(construction::test::landingFrame(), {{20'000, 0}, {30'000, 0}, {30'000, 8'000}, {20'000, 8'000}}, 0);
+		ASSERT_EQ(added.refusal, "");
+		store.setEntity(added.id, world.createEntity());
+		const fields::Field& field = *store.get(added.id);
+		const auto			 state = [&](const ecs::FieldLeft& left) { return textOf(adaptField(world, field, left, 0, {}), "State"); };
+
+		EXPECT_EQ(state({}), "(none)") << "not looked over yet";
+		EXPECT_EQ(state({.standing = {{tree, 2}, {bush, 12}}, .loose = 4, .isKnown = true}), "Clearing: 12 berry bushes, 2 trees, 4 loose items");
+		EXPECT_EQ(state({.standing = {}, .loose = 1, .isKnown = true}), "Clearing: 1 loose item");
+		EXPECT_EQ(state({.standing = {}, .loose = 0, .isKnown = true}), "Clear");
+
+		auto&				   marks = world.registerSystem<ecs::MarkSystem>().registry();
+		const ecs::RegionThing thing{.kind = {.index = 0}, .defNameId = tree, .position = ecs::test::fromLanding(22.0F, 2.0F)};
+		marks.keepRegion(
+			{.owner = field.entity, .rootGoalId = 0, .footprint = ecs::FootprintBounds{field.outline}}, std::span(&thing, 1), 0.0
+		);
+		marks.setWait(ecs::placeKey(thing.position, thing.defNameId), ecs::MarkWait::NeedsTool);
+		EXPECT_EQ(toolsNeeded(adaptField(world, field, {}, 0, {})), std::vector<std::string>{"Oak Tree: Axe"});
 		registry.clearDefinitions();
 	}
 

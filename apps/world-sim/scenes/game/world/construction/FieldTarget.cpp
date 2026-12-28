@@ -1,5 +1,6 @@
 #include "FieldTarget.h"
 
+#include "DrawingSystem.h"
 #include "RowDirection.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -9,6 +10,7 @@
 #include <construction/OutlineRules.h>
 #include <construction/StructureFrame.h>
 #include <ecs/World.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
@@ -110,6 +112,21 @@ namespace world_sim {
 			static_cast<double>(field.rowMillidegrees) / fields::kMillidegreesPerDegree
 		);
 		return {.ok = true, .notice = {.title = "Field placed", .message = field.name}};
+	}
+
+	void FieldTarget::describe(const world::Frame& frame, const geometry::Ring& shape, DrawingStatus& status) const {
+		auto* construction = ecsWorld.tryGetSystem<ecs::ConstructionSystem>();
+		if (shape.empty() || construction == nullptr) {
+			return;
+		}
+		const world::PointRing outline = frame.ring(shape);
+		const ecs::FieldLeft&  left = lookedOver.over(outline, [&] {
+			 const bool isRefused = !shapeRefusal(frame, shape).empty() || !groundRefusal(outline).empty();
+			 return isRefused ? ecs::FieldLeft{} : construction->wouldClear(outline);
+		 });
+		if (left.isKnown) {
+			status.clears = leftText(left);
+		}
 	}
 
 	std::int32_t FieldTarget::directionOver(const geometry::Ring& ring) const {

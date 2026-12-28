@@ -160,8 +160,8 @@ namespace world_sim {
 		/// Null for a use that has no rows.
 		[[nodiscard]] virtual AreaRows* rows() = 0;
 
-		/// The strip's readouts that are this use's own.
-		virtual void describe(DrawingStatus& status) const = 0;
+		/// The strip's readouts that are this use's own, for the shape drawn so far, empty until there is a closed one.
+		virtual void describe(const world::Frame& frame, const geometry::Ring& shape, DrawingStatus& status) const = 0;
 
 		/// Where `pointMillimeters` lands on `outline`, and on which ring (geometry::attachPoint): within the edge catch
 		/// of it, on the corner nearest it within the vertex catch or the least point distance, whichever is larger, else on
