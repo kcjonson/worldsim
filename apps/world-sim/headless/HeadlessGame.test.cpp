@@ -261,6 +261,7 @@ namespace {
 				.world = game.entities(),
 				.construction = game.plans().world(),
 				.fields = game.running().fields(),
+				.worked = game.running().workedGround(),
 				.entries = data.rules().entries
 			};
 			const std::unique_ptr<OrderRecorder> recorder = recordings.next(recorded);

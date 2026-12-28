@@ -27,6 +27,7 @@ namespace construction {
 
 namespace fields {
 	class FieldStore;
+	class WorkedGround;
 }
 
 namespace ecs {
@@ -63,9 +64,13 @@ namespace ecs {
 		bool operator==(const SimulationChecksum&) const = default;
 	};
 
-	/// The state as it stands between two updates. `construction` and `fields` may be null for a world with none. The goals
-	/// are the process's (GoalTaskRegistry), so only one world's sum means anything at a time.
-	[[nodiscard]] SimulationChecksum
-	checksumOf(const World& world, const construction::ConstructionWorld* construction, const fields::FieldStore* fields);
+	/// The state as it stands between two updates. All but `world` may be null for a world with none. The goals are the
+	/// process's (GoalTaskRegistry), so only one world's sum means anything at a time.
+	[[nodiscard]] SimulationChecksum checksumOf(
+		const World&						   world,
+		const construction::ConstructionWorld* construction,
+		const fields::FieldStore*			   fields,
+		const fields::WorkedGround*			   worked
+	);
 
 } // namespace ecs

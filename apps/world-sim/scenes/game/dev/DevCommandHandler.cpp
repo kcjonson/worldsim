@@ -439,7 +439,9 @@ namespace world_sim {
 			return decisionsJson(m_ctx.world->getSystem<ecs::AIDecisionSystem>().decisionCounts());
 		}));
 		registrations.push_back(server.stateProvider("checksum", [this] {
-			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world(), &m_ctx.simulation->fields()));
+			return checksumJson(
+				ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world(), &m_ctx.simulation->fields(), &m_ctx.simulation->workedGround())
+			);
 		}));
 		view("placement", &DevCommandHandler::serializePlacement);
 		view("stations", &DevCommandHandler::serializeStations);

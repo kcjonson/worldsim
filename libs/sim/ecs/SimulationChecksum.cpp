@@ -52,6 +52,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
 
 #include <ranges>
 #include <utility>
@@ -720,16 +721,24 @@ namespace ecs {
 			return sum;
 		}
 
-		[[nodiscard]] uint64_t fieldsSet(const fields::FieldStore* store) {
-			if (store == nullptr) {
-				return 0;
-			}
+		[[nodiscard]] uint64_t fieldsSet(const fields::FieldStore* store, const fields::WorkedGround* worked) {
 			StateHash hash;
-			hash.add(store->nextId());
-			addEach(hash, store->all(), [](StateHash& into, const fields::Field& field) {
-				into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.entity);
-				addEach(into, field.ring, [](StateHash& corners, const geometry::Vec2i64& corner) { corners.addAll(corner.x, corner.y); });
-			});
+			if (store != nullptr) {
+				hash.add(store->nextId());
+				addEach(hash, store->all(), [](StateHash& into, const fields::Field& field) {
+					into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.entity);
+					add(into, field.ring);
+				});
+			}
+			if (worked != nullptr) {
+				addEach(hash, worked->patches(), [](StateHash& into, const fields::GroundPatch& patch) {
+					into.addAll(patch.rows.frame.origin(), patch.rows.origin.x, patch.rows.origin.y, patch.rows.rowMillidegrees);
+					addEach(into, patch.ground, [](StateHash& polygons, const geometry::RegionPolygon& polygon) {
+						const geometry::RegionRings rings(polygon);
+						addEach(polygons, rings, [](StateHash& corners, const geometry::Ring& ring) { add(corners, ring); });
+					});
+				});
+			}
 			return hash.value();
 		}
 
@@ -749,8 +758,12 @@ namespace ecs {
 		return unlike;
 	}
 
-	SimulationChecksum
-	checksumOf(const World& world, const construction::ConstructionWorld* construction, const fields::FieldStore* fields) {
+	SimulationChecksum checksumOf(
+		const World&						   world,
+		const construction::ConstructionWorld* construction,
+		const fields::FieldStore*			   fields,
+		const fields::WorkedGround*			   worked
+	) {
 		SimulationChecksum sum;
 		sum.of(ChecksumPart::Clock) = clock(world);
 		sum.of(ChecksumPart::Random) = draws(world);
@@ -763,7 +776,7 @@ namespace ecs {
 		sum.of(ChecksumPart::Inventories) = inventories(world);
 		sum.of(ChecksumPart::Goals) = goals(world);
 		sum.of(ChecksumPart::Construction) = constructed(world, construction);
-		sum.of(ChecksumPart::Fields) = fieldsSet(fields);
+		sum.of(ChecksumPart::Fields) = fieldsSet(fields, worked);
 		return sum;
 	}
 
