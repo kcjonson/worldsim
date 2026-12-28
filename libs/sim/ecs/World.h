@@ -316,10 +316,11 @@ private:
             return;
         }
 
-        std::sort(systems.begin(), systems.end(),
-                  [](const std::unique_ptr<ISystem>& a, const std::unique_ptr<ISystem>& b) {
-                      return a->priority() < b->priority();
-                  });
+        // Those of one priority run in the order they were registered.
+        std::stable_sort(systems.begin(), systems.end(),
+                         [](const std::unique_ptr<ISystem>& a, const std::unique_ptr<ISystem>& b) {
+                             return a->priority() < b->priority();
+                         });
 
         costs.clear();
         for (const auto& system : systems) {

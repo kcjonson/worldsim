@@ -6,7 +6,6 @@
 #include <assets/placement/BiomeProvisions.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/systems/NavigationSystem.h>
-#include <ecs/systems/TimeSystem.h>
 #include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/globe/GroundChunks.h>
@@ -133,10 +132,21 @@ namespace world_sim {
 			.placement = *placing,
 			.entries = rules.entries,
 		});
+		ticks.emplace(GameTicks::Args{
+			.simulation = *simulation,
+			.drawing = *drawing,
+			.letGoOfLanding =
+				[this] {
+					if (landingHold) {
+						keeper->release(*std::exchange(landingHold, std::nullopt));
+					}
+				},
+		});
 	}
 
 	HeadlessGame::~HeadlessGame() {
 		plantPlacing.reset();
+		ticks.reset();
 		replay.reset();
 		placing.reset();
 		drawing.reset();
@@ -166,17 +176,10 @@ namespace world_sim {
 		if (args.workers == Workers::WaitedFor) {
 			finishWorkers();
 		}
+		// Paused too, and time runs on for them: the next may be the one that ends the pause.
 		replay->giveUntil(secondsRun);
-		// Paused, time still runs on for the recording, or its next order would never come.
 		secondsRun += static_cast<double>(args.stepSeconds); // added up as OrderRecorder adds it, so an order falls on its step
-		if (simulation->entities().getSystem<ecs::TimeSystem>().isPaused()) {
-			return;
-		}
-		simulation->entities().update(args.stepSeconds);
-		if (landingHold) {
-			keeper->release(*std::exchange(landingHold, std::nullopt));
-		}
-		drawing->mergeTouchingFloors();
+		ticks->frame(args.stepSeconds);
 	}
 
 	Playthrough playThrough(HeadlessGame::Args args, std::size_t steps, const std::function<void(HeadlessGame&)>& prepare) {
