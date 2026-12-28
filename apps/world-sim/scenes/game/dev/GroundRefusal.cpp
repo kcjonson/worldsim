@@ -4,6 +4,7 @@
 #include "scenes/game/world/placement/PlacementSystem.h"
 
 #include <assets/AssetRegistry.h>
+#include <construction/BuildableGround.h>
 #include <ecs/systems/NavigationSystem.h>
 
 namespace world_sim {
@@ -19,10 +20,8 @@ namespace world_sim {
 	} // namespace
 
 	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts) {
-		if (navigation == nullptr || navigation->isAreaBuildableOnceCleared(pts)) {
-			return {};
-		}
-		return "foundation: footprint not on buildable ground (water, a fordable stream, or ground no mover has meshed)";
+		const std::string refusal = construction::groundRefusal(nullptr, navigation, pts);
+		return refusal.empty() ? refusal : "foundation: " + refusal;
 	}
 
 	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<world::WorldPoint>& pts) {
@@ -47,12 +46,12 @@ namespace world_sim {
 			if (placement.insideConstructionSite(at)) {
 				return where() + "is inside a foundation that is not built yet";
 			}
-			const std::optional<construction::PlacementRefusal> refusal =
-				placement.refusalAt(def, at, turnQuanta, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
+			const std::optional<PlacementSystem::Refusal> refusal =
+				placement.refusedAt(def, at, turnQuanta, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
 			if (!refusal.has_value()) {
 				return {};
 			}
-			return where() + "is refused: " + std::string(construction::placementRefusalLabel(*refusal));
+			return where() + "is refused: " + refusal->label();
 		}
 		const std::string refusal = putDownRefusal(navigation, at);
 		return refusal.empty() ? refusal : "spawn: " + def + " at " + refusal;

@@ -207,6 +207,12 @@ namespace world_sim {
 			load.outfitWeights = weights.weights;
 		}
 
+		fields::FieldConfigLoad fields = fields::loadFieldConfig(configRoot / "fields" / "fields.xml");
+		for (const std::string& error : fields.errors) {
+			load.errors.push_back("[fields] " + error);
+		}
+		load.fields = fields.config;
+
 		// Entries name traits, kinds, and thought types, which the colonist rules load after them.
 		if (entriesLoaded && colonistRules.errors.empty()) {
 			const ecs::ColonistRules&	  rules = load.rules;

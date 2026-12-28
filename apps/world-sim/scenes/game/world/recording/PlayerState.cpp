@@ -86,8 +86,10 @@ namespace world_sim {
 
 			std::vector<RecordedLine> lines() {
 				time();
+				fieldsRemoved(); // first, since what is drawn next may lie there
 				construction();
 				things();
+				fieldsMadeAndChanged();
 				marks();
 				stations();
 				storageRules();
@@ -261,6 +263,38 @@ namespace world_sim {
 				}
 			}
 
+			void fieldsRemoved() {
+				for (const auto& [id, held] : before.drawnFields) {
+					if (!after.drawnFields.contains(id)) {
+						write("field_remove", {{"field", corners(held.outline)}});
+					}
+				}
+			}
+			void fieldsMadeAndChanged() {
+				for (const auto& [id, field] : after.drawnFields) {
+					const fields::Field* held = heldIn(before.drawnFields, id);
+					const Values		 which{{"field", corners(field.outline)}};
+					if (held == nullptr) {
+						// Its places alone would give a corner back a millimetre off.
+						write(
+							"field",
+							{{"origin", pointValue(field.frame.origin())},
+							 {"ring", ringValue(field.ring)},
+							 {"rows", std::to_string(field.rowMillidegrees)}}
+						);
+					} else if (held->rowMillidegrees != field.rowMillidegrees) {
+						Values values = which;
+						values.emplace_back("rows", std::to_string(field.rowMillidegrees));
+						write("field_rows", std::move(values));
+					}
+					if (field.name != (held != nullptr ? held->name : fields::nameGiven(id))) {
+						Values values = which;
+						values.emplace_back("name", field.name);
+						write("field_name", std::move(values));
+					}
+				}
+			}
+
 			void mark(const char* verb, const PlayerState::PlayersMark& mark) {
 				write(
 					verb,
@@ -418,7 +452,8 @@ namespace world_sim {
 
 	} // namespace
 
-	PlayerState playerStateOf(const ecs::World& world, const construction::ConstructionWorld& construction) {
+	PlayerState
+	playerStateOf(const ecs::World& world, const construction::ConstructionWorld& construction, const fields::FieldStore& fields) {
 		PlayerState					 state;
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		state.speed = world.getSystem<ecs::TimeSystem>().speed();
@@ -552,6 +587,9 @@ namespace world_sim {
 					.setting = opening.setting,
 				}
 			);
+		}
+		for (const fields::Field& field : fields.all()) {
+			state.drawnFields.emplace(field.id, field);
 		}
 		const outfits::ColonyOutfits* outfits = ecs::colonyOutfits(world);
 		state.outfitsRevision = outfits != nullptr ? outfits->revision() : 0;

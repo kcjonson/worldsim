@@ -1,15 +1,13 @@
 #include "DrawingSystem.h"
 
-#include "DrawingStatusHint.h"
+#include "FoundationSizing.h"
 #include "UserSettings.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/DetailLevels.h>
 #include <assets/ViewConfig.h>
 #include <construction/BuildableGround.h>
-#include <construction/BuilderSpots.h>
 #include <construction/ItemClearance.h>
-#include <construction/LeastDistance.h>
 #include <construction/OpeningGeometry.h>
 #include <construction/RectangleSnap.h>
 #include <construction/StructureFrame.h>
@@ -21,10 +19,10 @@
 #include <ecs/ChunkHolding.h>
 #include <ecs/WorldSource.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
-#include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <polygon/ChainSplice.h>
@@ -56,6 +54,18 @@ namespace world_sim {
 		using assets::StyleColor;
 		namespace ec = construction;
 
+		// The Drawing Settings' mode for `use`.
+		assets::DrawingMode& modeSetting(AreaUse use) {
+			DrawingSettings& drawing = UserSettings::Get().drawing;
+			switch (use) {
+				case AreaUse::Field:
+					return drawing.fieldMode;
+				case AreaUse::Foundation:
+					break;
+			}
+			return drawing.foundationMode;
+		}
+
 		// Why nothing new is built onto a wall marked for demolition: no opening on it, no wall splitting it.
 		constexpr const char* kWallBeingDemolished = "the wall is being demolished";
 
@@ -69,30 +79,6 @@ namespace world_sim {
 			return {c.r, c.g, c.b, alpha};
 		}
 
-		// A foundation entity's Location: the build, haul, and
-		// deconstruct goals all target it, so it must lie on the footprint, which the
-		// area centroid of a concave outline (a U's notch) or of one with a hole does not.
-		world::WorldPoint sitePosition(const world::PointRing& ring, const std::vector<world::PointRing>& holes) {
-			const world::Frame		frame = ec::ringFrame(ring);
-			geometry::RegionPolygon region{frame.millimeters(ring), {}};
-			for (const world::PointRing& hole : holes) {
-				region.holes.push_back(frame.millimeters(hole));
-			}
-			const geometry::Vec2d mm = geometry::interiorPoint(region);
-			const double		  mmPerM = static_cast<double>(geometry::kMillimetersPerMeter);
-			return frame.point(glm::dvec2{mm.x / mmPerM, mm.y / mmPerM});
-		}
-
-		// How many items a floor or a wall of an area needs: whole ones, and one at least. Its corners are rounded to places,
-		// which may leave the area a little over what was drawn, and that little never costs an item.
-		uint32_t itemsFor(double areaSquareMeters, double perimeterMeters, double itemsPerSquareMeter) {
-			if (areaSquareMeters <= 0.0 || itemsPerSquareMeter <= 0.0) {
-				return 0;
-			}
-			const double roundedOver = perimeterMeters * static_cast<double>(ec::kRoundingMm) / static_cast<double>(geometry::kMillimetersPerMeter);
-			return static_cast<uint32_t>(std::max(1.0, std::ceil((areaSquareMeters - roundedOver) * itemsPerSquareMeter)));
-		}
-
 		uint32_t itemsForWall(double lengthMeters, const assets::ThicknessPreset& preset, const assets::MaterialDef& material) {
 			const double thickness = static_cast<double>(preset.thicknessMeters);
 			return itemsFor(
@@ -100,34 +86,6 @@ namespace world_sim {
 				2.0 * (lengthMeters + thickness),
 				static_cast<double>(material.costRatePerSquareMeter) * static_cast<double>(preset.costMultiplier)
 			);
-		}
-
-		// Area-driven foundation sizing, the one formula for spawn and in-place
-		// resize. Invariant: the manifest defName IS the material name; construction
-		// config keys materials by name and the haul chain resolves items by that
-		// same name, so the two stay aligned by design.
-		struct FoundationSizing {
-			uint32_t requiredQty = 0;
-			float	 workTotal = 0.0F;
-			float	 maxHp = 0.0F;
-		};
-
-		FoundationSizing sizeFoundation(const geometry::RegionRings& region, const std::string& materialName) {
-			FoundationSizing sizing;
-			const auto*		 material = ConstructionRegistry::Get().getMaterial(materialName);
-			if (material == nullptr) {
-				return sizing;
-			}
-			const double area = geometry::regionAreaSquareMeters(region);
-			const auto	 areaSquareMeters = static_cast<float>(area);
-			double		 perimeterMeters = 0.0;
-			for (const geometry::Ring& ring : region) {
-				perimeterMeters += ec::ringPerimeterMeters(ring);
-			}
-			sizing.requiredQty = itemsFor(area, perimeterMeters, static_cast<double>(material->costRatePerSquareMeter));
-			sizing.workTotal = areaSquareMeters * material->workRatePerSquareMeter;
-			sizing.maxHp = areaSquareMeters * material->hp;
-			return sizing;
 		}
 
 		// Fill a screen-space polygon of any simple shape (concave included), its outer
@@ -163,14 +121,11 @@ namespace world_sim {
 		constexpr float kChainSeenHalfWidthMeters = 0.05F;
 		constexpr float kChainSeenMinLengthMeters = 0.01F;
 
-		// A closed foundation needs this many points.
+		// A closed shape needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
 
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
 		constexpr float kModifyTargetWidthFactor = 1.5F;
-
-		// How far from a placed point to look for the foundation whose edge it is on: past any rounding.
-		constexpr double kOnEdgeReachMeters = 0.01;
 
 		// Add `from`'s quantities into `into`, per defName.
 		void addManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
@@ -194,26 +149,6 @@ namespace world_sim {
 				static_cast<float>(box.size.x) + 2.0F * marginMeters,
 				static_cast<float>(box.size.y) + 2.0F * marginMeters,
 			};
-		}
-
-		// Why commitRemoval refused, in the validator's words where it has them.
-		std::string removalRefusal(ec::CommitStatus status) {
-			switch (status) {
-				case ec::CommitStatus::ExtensionPending:
-					return construction::validationReason(construction::ValidationCode::ExtensionPending);
-				case ec::CommitStatus::RemovalPending:
-					return construction::validationReason(construction::ValidationCode::RemovalPending);
-				case ec::CommitStatus::UnknownFoundation:
-					return construction::validationReason(construction::ValidationCode::FoundationNotFound);
-				case ec::CommitStatus::TargetNotBuilt:
-					return "the foundation is not built";
-				case ec::CommitStatus::OverlapsExisting:
-					return construction::validationReason(construction::ValidationCode::OverlapsExisting);
-				case ec::CommitStatus::NotSimple:
-					return construction::validationReason(construction::ValidationCode::SelfIntersects);
-				default:
-					return "not a valid shape";
-			}
 		}
 
 		// `quantity` shared by `lengths` (whole millimetres, adding up to `totalLength`), whole units that add up
@@ -250,7 +185,14 @@ namespace world_sim {
 		  accentColor_(args.accentColor),
 		  camera_(args.camera),
 		  navigation_(args.navigation),
-		  callbacks_(args.callbacks) {}
+		  callbacks_(args.callbacks),
+		  foundations_(constructionWorld_, args.world, args.navigation) {}
+
+	void DrawingSystem::setFields(fields::FieldStore& store, const construction::DrawnAreas& areas) {
+		foundations_.setDrawnAreas(&areas);
+		fields_.emplace(constructionWorld_, *ecsWorld_, navigation_, store, areas);
+		fieldStore_ = &store;
+	}
 
 	const ecs::PlayerVisibilitySystem* DrawingSystem::visibilityGate() const {
 		return ecsWorld_ != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld_) : nullptr;
@@ -259,11 +201,6 @@ namespace world_sim {
 	bool DrawingSystem::pointSeen(cedar::Vec2 p) const {
 		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
 		return visibility == nullptr || visibility->isSeen(frame_.point(p));
-	}
-
-	bool DrawingSystem::areaSeen(const world::PointRing& ring) const {
-		const ecs::PlayerVisibilitySystem* visibility = visibilityGate();
-		return visibility == nullptr || visibility->covers(ring);
 	}
 
 	bool DrawingSystem::chainSeen(const std::vector<cedar::Vec2>& pts) const {
@@ -319,6 +256,9 @@ namespace world_sim {
 		if (construction::tooCloseToPole(frame_.point(cursor_))) {
 			return ec::validationReason(ec::ValidationCode::TooCloseToPole);
 		}
+		if (navigation_ != nullptr && navigation_->pointOnceCleared(frame_.point(cursor_)) == ecs::Buildability::NotMeshed) {
+			return "no colonist has been near enough";
+		}
 		return "not on buildable ground";
 	}
 
@@ -327,8 +267,7 @@ namespace world_sim {
 		// gate, which checks only the ground an addition adds (its piece). A cut's builds
 		// nothing in a courtyard either.
 		const auto onTarget = [&] {
-			const auto*							target = activeTool_ == ToolKind::FoundationModify ? constructionWorld_.get(modifyTarget_) : nullptr;
-			const std::optional<geometry::RegionPolygon> region = target != nullptr ? ec::inFrame(frame_, constructionWorld_, *target) : std::nullopt;
+			const std::optional<geometry::RegionPolygon> region = modifiedOutline();
 			const geometry::Vec2i64						 point = ec::nearestMillimeter(p);
 			if (!region) {
 				return false;
@@ -352,6 +291,10 @@ namespace world_sim {
 		return onTarget() || navigation_->isPointBuildableOnceCleared(frame_.point(p));
 	}
 
+	std::optional<geometry::RegionPolygon> DrawingSystem::modifiedOutline() const {
+		return activeTool_ == ToolKind::Modify ? area_->modify()->outline(modifyTarget_, frame_) : std::nullopt;
+	}
+
 	std::vector<world::WorldPoint> DrawingSystem::worldPoints(const std::vector<cedar::Vec2>& frameMeters) const {
 		std::vector<world::WorldPoint> points;
 		points.reserve(frameMeters.size());
@@ -365,7 +308,7 @@ namespace world_sim {
 		if (!rectangleCorners_.empty()) {
 			return worldPoints(rectangleCorners_);
 		}
-		if (points_.empty() || (activeTool_ != ToolKind::Foundation && activeTool_ != ToolKind::FoundationModify)) {
+		if (points_.empty() || (activeTool_ != ToolKind::Freeform && activeTool_ != ToolKind::Modify)) {
 			return {};
 		}
 		world::PointRing outline = worldPoints(points_);
@@ -386,51 +329,51 @@ namespace world_sim {
 	std::optional<cedar::Vec2> DrawingSystem::followPointer(world::WorldPoint pointer) {
 		const bool gesture = !points_.empty() || rectangleGesture_.pending();
 		if (!gesture) {
-			const world::Frame at = constructionWorld_.frameAt(pointer);
+			const world::Frame at = area_->frameAt(pointer);
 			if (!(at == frame_)) {
 				frame_ = at;
 				snapMemoValid_ = false;
 			}
+			frameIsPointers_ = frame_ == world::Frame::at(pointer);
 		} else if (!frame_.reaches(pointer)) {
 			return std::nullopt;
 		}
 		return frame_.meters(pointer);
 	}
 
-	bool DrawingSystem::footprintBuildable(const world::PointRing& ring) const {
-		return navigation_ == nullptr || navigation_->isAreaBuildableOnceCleared(ring);
-	}
-
-	std::string DrawingSystem::placementRefusal(const std::vector<cedar::Vec2>& footprint) const {
-		// Placement gate (the SAME check the /api/dev verbs use): terrain only, a foundation's area or a
-		// wall chain's line, since what stands on the ground is cleared from the foundation before
-		// anything is built on it. One blocked part refuses the whole placement (commit nothing).
-		const bool wall = activeTool_ == ToolKind::Wall;
-		if (!(wall ? chainSeen(footprint) : areaSeen(worldPoints(footprint)))) {
+	std::string DrawingSystem::wallGroundRefusal(const std::vector<cedar::Vec2>& chain) const {
+		// Placement gate (the SAME check the /api/dev verbs use): terrain only, since what stands on the
+		// ground is cleared from the foundation before anything is built on it. One blocked part refuses
+		// the whole placement (commit nothing).
+		if (!chainSeen(chain)) {
 			return "the area is unexplored";
 		}
-		if (navigation_ != nullptr &&
-			!(wall ? navigation_->isLineBuildableOnceCleared(worldPoints(footprint)) : footprintBuildable(worldPoints(footprint)))) {
+		if (navigation_ != nullptr && !navigation_->isLineBuildableOnceCleared(worldPoints(chain))) {
 			return "not on buildable ground";
 		}
 		return {};
 	}
 
-	bool DrawingSystem::requirePlaceable(const std::vector<cedar::Vec2>& footprint, const char* what) {
-		const std::string refusal = placementRefusal(footprint);
+	bool DrawingSystem::requireWallGround(const std::vector<cedar::Vec2>& chain) {
+		const std::string refusal = wallGroundRefusal(chain);
 		if (refusal.empty()) {
 			return true;
 		}
-		if (callbacks_.onToast) {
-			callbacks_.onToast("Can't build here", std::string(what) + ": " + refusal);
-		}
+		toast({.title = "Can't build here", .message = "wall: " + refusal});
 		return false;
+	}
+
+	void DrawingSystem::toast(const AreaNotice& notice) const {
+		if (callbacks_.onToast) {
+			callbacks_.onToast(notice.title, notice.message);
+		}
 	}
 
 	void DrawingSystem::startTool(ToolKind tool) {
 		state_ = DrawingState::Drawing;
 		activeTool_ = tool;
 		clearWallChain();
+		forgetTurnedRows();
 		lastPlacement_.reset();
 		cancelPress();
 		pause();
@@ -439,47 +382,38 @@ namespace world_sim {
 		}
 	}
 
-	void DrawingSystem::activateFoundationTool() {
-		startTool(ToolKind::Foundation);
-		LOG_INFO(Game, "Freeform foundation tool activated (material=%s)", activeMaterial_.c_str());
+	void DrawingSystem::activateAreaTool(AreaTarget& area, assets::DrawingMode mode) {
+		area_ = &area;
+		startTool(mode == assets::DrawingMode::Rectangle ? ToolKind::Rectangle : ToolKind::Freeform);
+		LOG_INFO(Game, "%s tool activated", drawingModeName(mode));
 	}
 
-	void DrawingSystem::activateRectangleTool() {
-		startTool(ToolKind::FoundationRectangle);
-		LOG_INFO(Game, "Rectangle foundation tool activated (material=%s)", activeMaterial_.c_str());
-	}
-
-	void DrawingSystem::pickFoundationTool(assets::FoundationTool tool) {
-		// Recorded even with `tool` already on: a preset may have named the other one since.
-		UserSettings::Get().drawing.foundationTool = tool;
-		if (activeFoundationTool() == tool) {
+	void DrawingSystem::pickAreaTool(AreaTarget& area, assets::DrawingMode mode) {
+		// Recorded even with `mode` already on: a preset may have named the other one since.
+		modeSetting(area.use()) = mode;
+		if (area_ == &area && activeMode() == mode) {
 			return;
 		}
-		if (tool == assets::FoundationTool::Rectangle) {
-			activateRectangleTool();
-		} else {
-			activateFoundationTool();
-		}
+		activateAreaTool(area, mode);
 	}
 
-	void DrawingSystem::followFoundationToolSetting() {
-		const std::optional<assets::FoundationTool> active = activeFoundationTool();
-		if (!active || !points_.empty() || rectangleGesture_.pending()) {
+	void DrawingSystem::followModeSetting() {
+		if (!activeMode() || !points_.empty() || rectangleGesture_.pending()) {
 			return;
 		}
-		pickFoundationTool(UserSettings::Get().drawing.foundationTool);
+		pickAreaTool(*area_, modeSetting(area_->use()));
 	}
 
-	std::optional<assets::FoundationTool> DrawingSystem::activeFoundationTool() const {
+	std::optional<assets::DrawingMode> DrawingSystem::activeMode() const {
 		if (!isActive()) {
 			return std::nullopt;
 		}
 		switch (activeTool_) {
-			case ToolKind::FoundationRectangle:
-				return assets::FoundationTool::Rectangle;
-			case ToolKind::Foundation:
-				return assets::FoundationTool::Freeform;
-			case ToolKind::FoundationModify:
+			case ToolKind::Rectangle:
+				return assets::DrawingMode::Rectangle;
+			case ToolKind::Freeform:
+				return assets::DrawingMode::Freeform;
+			case ToolKind::Modify:
 			case ToolKind::Wall:
 			case ToolKind::Opening:
 				return std::nullopt;
@@ -488,12 +422,14 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::activateWallTool() {
+		area_ = &foundations_;
 		startTool(ToolKind::Wall);
-		LOG_INFO(Game, "Wall tool activated (material=%s, preset=%s)", activeMaterial_.c_str(), activeThicknessPreset_.c_str());
+		LOG_INFO(Game, "Wall tool activated (material=%s, preset=%s)", foundations_.material().c_str(), activeThicknessPreset_.c_str());
 	}
 
 	void DrawingSystem::activateOpeningTool(const std::string& openingType) {
 		activeOpeningType_ = openingType;
+		area_ = &foundations_;
 		startTool(ToolKind::Opening);
 		LOG_INFO(Game, "Opening tool activated (type=%s, thickness=%s)", activeOpeningType_.c_str(), activeOpeningThickness().c_str());
 	}
@@ -512,7 +448,7 @@ namespace world_sim {
 
 	void DrawingSystem::setSubtractToggle(bool subtract) {
 		subtractToggle_ = subtract;
-		if (!isActive() || activeTool_ != ToolKind::FoundationModify || !followingPointer_) {
+		if (!isActive() || activeTool_ != ToolKind::Modify || !followingPointer_) {
 			return;
 		}
 		lastValidation_ = snapMemoValidation_;
@@ -530,12 +466,14 @@ namespace world_sim {
 		modifyTarget_ = target;
 		subtractToggle_ = false;
 		subtractHeld_ = false;
-		startTool(ToolKind::FoundationModify);
+		area_ = &foundations_;
+		startTool(ToolKind::Modify);
 		LOG_INFO(Game, "Modify tool activated on foundation #%llu", static_cast<unsigned long long>(target));
 	}
 
 	void DrawingSystem::deactivate() {
 		state_ = DrawingState::Idle;
+		area_ = &foundations_;
 		clearWallChain();
 		cancelPress();
 		modifyTarget_ = construction::kInvalidFoundation;
@@ -569,15 +507,11 @@ namespace world_sim {
 		openingHostDemolishing_ = false;
 	}
 
-	void DrawingSystem::setActiveMaterial(const std::string& material) {
-		activeMaterial_ = material;
-	}
-
 	void DrawingSystem::handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform, bool ctrl) {
 		if (state_ != DrawingState::Drawing || camera_ == nullptr) {
 			return;
 		}
-		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		const bool modifying = activeTool_ == ToolKind::Modify;
 		if (modifying) {
 			// Ctrl and Alt together are AltGr on many keyboards: neither is read then.
 			const bool altGr = ctrl && freeform;
@@ -605,16 +539,15 @@ namespace world_sim {
 			handleOpeningMove({world.x, world.y});
 			return;
 		}
-		if (activeTool_ == ToolKind::FoundationRectangle) {
+		if (activeTool_ == ToolKind::Rectangle) {
 			handleRectangleMove({world.x, world.y}, freeform);
 			return;
 		}
-		if (modifying && constructionWorld_.get(modifyTarget_) == nullptr) {
+		if (modifying && !area_->modify()->holds(modifyTarget_)) {
 			deactivate(); // the target was demolished or merged away under the tool
 			return;
 		}
 
-		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey({world.x, world.y}, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
 			const assets::SnappingConfig snapping = snappingAtZoom();
@@ -629,15 +562,19 @@ namespace world_sim {
 					.originCloseRadiusMeters = modifying ? 0.0F : effectiveOriginCloseRadiusMeters(),
 				}
 			);
-			snapMemoAttachMm_ =
-				modifying ? attachToTarget(modifyTarget_, points_, snapMemoResult_, snapping) : std::nullopt;
-			snapMemoEdgeClose_ = modifying ? geometry::Ring{} : closeOnEdge(snapMemoResult_, snapping);
-			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_, frame_);
-			snapMemoValidation_ =
-				modifying ? validator.validateModifyPoint(
-								modifyTarget_, ec::nearestMillimeters(points_), snapMemoAttachMm_.value_or(construction::committedPoint(snapMemoResult_))
-							)
-						  : validator.validatePoint(ec::nearestMillimeters(points_), construction::committedPoint(snapMemoResult_));
+			const geometry::Ring placed = ec::nearestMillimeters(points_);
+			if (modifying) {
+				const std::optional<geometry::RegionPolygon> outline = modifiedOutline();
+				snapMemoAttachMm_ = outline ? attachTo(*outline, snapMemoResult_, snapping) : std::nullopt;
+				snapMemoEdgeClose_.clear();
+				snapMemoValidation_ = area_->modify()->judgeChainPoint(
+					modifyTarget_, frame_, placed, snapMemoAttachMm_.value_or(construction::committedPoint(snapMemoResult_))
+				);
+			} else {
+				snapMemoAttachMm_.reset();
+				snapMemoEdgeClose_ = closeOnEdge(snapMemoResult_, snapping);
+				snapMemoValidation_ = area_->judgePoint(frame_, placed, construction::committedPoint(snapMemoResult_));
+			}
 			if (!snapMemoValidation_.ok()) {
 				snapMemoEdgeClose_.clear();
 			}
@@ -685,7 +622,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::Opening) {
 			return handleOpeningClick(pointerWorld_);
 		}
-		if (activeTool_ == ToolKind::FoundationRectangle) {
+		if (activeTool_ == ToolKind::Rectangle) {
 			const bool pressPlacedCorner = rectanglePressPlacedCorner_;
 			rectanglePressPlacedCorner_ = false;
 			const std::optional<GestureRelease> released =
@@ -703,7 +640,7 @@ namespace world_sim {
 		}
 
 		// Modify commits when the snapped point lands on the outline after the first point.
-		if (activeTool_ == ToolKind::FoundationModify && willClose_) {
+		if (activeTool_ == ToolKind::Modify && willClose_) {
 			commitModify();
 			return true;
 		}
@@ -723,21 +660,19 @@ namespace world_sim {
 
 		// Reject the point if it would violate a hard per-vertex constraint.
 		if (!lastValidation_.ok()) {
-			if (callbacks_.onToast) {
-				const char* title = activeTool_ == ToolKind::FoundationModify ? "Can't modify foundation" : "Invalid point";
-				callbacks_.onToast(title, ec::validationReason(lastValidation_.code));
-			}
+			toast({
+				.title = activeTool_ == ToolKind::Modify ? area_->modify()->changeRefusedTitle() : "Invalid point",
+				.message = ec::validationReason(lastValidation_.code),
+			});
 			return true; // consumed: the click was a deliberate (rejected) action
 		}
 
 		// Nav gate: refuse a vertex that lands on genuinely unbuildable ground (water or off-mesh).
 		// A vertex over a clearable entity is allowed (pointOnBuildableGround reads the terrain only).
 		// The whole-footprint re-check on commit
-		// (requirePlaceable) still catches an edge or interior that crosses water between two vertices.
+		// (AreaTarget::groundRefusal) still catches an edge or interior that crosses water between two vertices.
 		if (cursorOffBuildableGround) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast("Can't build here", "foundation: " + cursorGroundReason());
-			}
+			toast(area_->refusedNotice(cursorGroundReason()));
 			return true;
 		}
 
@@ -778,7 +713,7 @@ namespace world_sim {
 		if (!points_.empty()) {
 			// Esc / right-click with points in progress: discard the shape, stay in
 			// the tool (matches the design: a second Esc, now empty, exits).
-			endFoundationShape();
+			endShape();
 			return true;
 		}
 		// Nothing in progress: exit the tool.
@@ -786,14 +721,32 @@ namespace world_sim {
 		return true;
 	}
 
-	void DrawingSystem::endFoundationShape() {
+	void DrawingSystem::endShape() {
 		points_.clear();
 		lastValidation_ = {};
 		willClose_ = false;
 		pendingClose_ = {};
 		modifyPreview_ = {};
 		clearRectangle();
-		followFoundationToolSetting();
+		forgetTurnedRows();
+		followModeSetting();
+	}
+
+	void DrawingSystem::forgetTurnedRows() {
+		if (AreaRows* rows = area_->rows()) {
+			rows->forgetTurn();
+		}
+	}
+
+	bool DrawingSystem::turnRows(int direction, bool freeform) {
+		AreaRows* rows = activeMode() ? area_->rows() : nullptr;
+		if (rows == nullptr) {
+			return false;
+		}
+		if (const geometry::Ring shape = shapeSoFar(); !shape.empty()) {
+			rows->turn(shape, direction, freeform);
+		}
+		return true;
 	}
 
 	bool DrawingSystem::rightClick() {
@@ -846,7 +799,8 @@ namespace world_sim {
 			// only point.
 			clearWallChain();
 			clearRectangle();
-			followFoundationToolSetting();
+			forgetTurnedRows();
+			followModeSetting();
 		}
 		return true;
 	}
@@ -869,9 +823,7 @@ namespace world_sim {
 		}
 		if (cursorOffBuildableGround) {
 			rectangleGesture_.cancel();
-			if (callbacks_.onToast) {
-				callbacks_.onToast("Can't build here", "foundation: " + cursorGroundReason());
-			}
+			toast(area_->refusedNotice(cursorGroundReason()));
 			return true;
 		}
 		points_.push_back(cursor_);
@@ -886,7 +838,6 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::handleRectangleMove(cedar::Vec2 world, bool freeform) {
-		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey(world, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
 			const std::optional<geometry::Vec2i64> firstCorner =
@@ -904,7 +855,7 @@ namespace world_sim {
 			if (!points_.empty()) {
 				if (const std::optional<construction::RectangleShape> rectangle = construction::rectangleFromCorners(*firstCorner, corner.placed)) {
 					const construction::RectangleShape beside =
-						construction::rectangleBeside(constructionWorld_, frame_, *rectangle, /*turns=*/!freeform);
+						area_->fittedRectangle(frame_, *rectangle, /*turns=*/!freeform);
 					snapMemoRectangleCorners_ = ec::metersFloatOf(beside.ring);
 					snapMemoRectangleLabel_ = beside.label;
 				}
@@ -936,9 +887,18 @@ namespace world_sim {
 	}
 
 	const ec::SnapShapes& DrawingSystem::snapShapes() const {
-		if (!snapShapes_ || snapShapesVersion_ != constructionWorld_.version() || snapShapes_->frame != frame_) {
-			snapShapes_ = ec::foundationSnapShapes(constructionWorld_, frame_);
-			snapShapesVersion_ = constructionWorld_.version();
+		const bool		  forArea = activeTool_ != ToolKind::Wall && activeTool_ != ToolKind::Opening;
+		const AreaTarget* area = forArea ? area_ : nullptr;
+		// A frame that goes with the pointer is read again at every move, so it takes only what the point can snap to.
+		const bool	 firstPoint = points_.empty() && !rectangleGesture_.pending();
+		const double reachMeters = forArea && firstPoint && frameIsPointers_ ? ec::firstPointSnapReachMeters(snappingAtZoom())
+																			 : std::numeric_limits<double>::infinity();
+		if (!snapShapes_ || snapShapesArea_ != area || snapShapesVersion_ != area_->version() || snapShapes_->frame != frame_ ||
+			snapShapesReachMeters_ != reachMeters) {
+			snapShapes_ = forArea ? area_->snapShapes(frame_, reachMeters) : ec::foundationSnapShapes(constructionWorld_, frame_);
+			snapShapesArea_ = area;
+			snapShapesVersion_ = area_->version();
+			snapShapesReachMeters_ = reachMeters;
 		}
 		return *snapShapes_;
 	}
@@ -947,9 +907,10 @@ namespace world_sim {
 	DrawingSystem::snapMemoKey(cedar::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const {
 		return SnapMemoKey{
 			.tool = activeTool_,
+			.area = area_,
 			.cursorWorld = cursorWorld,
 			.aids = UserSettings::Get().drawingAids(),
-			.worldVersion = constructionWorld_.version(),
+			.areaVersion = area_->version(),
 			.freeform = freeform,
 			.zoom = camera_ != nullptr ? camera_->zoom() : 0.0F,
 			.preset = preset,
@@ -960,8 +921,8 @@ namespace world_sim {
 	}
 
 	std::uint64_t DrawingSystem::placedItemsRevision() const {
-		const ecs::PlacedItemSystem* items = ecsWorld_ != nullptr ? ecsWorld_->tryGetSystem<ecs::PlacedItemSystem>() : nullptr;
-		return items != nullptr ? items->items().revision() : 0;
+		const ecs::PlacedItemIndex* items = foundations_.placedItems();
+		return items != nullptr ? items->revision() : 0;
 	}
 
 	bool DrawingSystem::reuseSnapMemo(const SnapMemoKey& key) {
@@ -989,7 +950,7 @@ namespace world_sim {
 		if (refusal) {
 			keepClear = refusal->plate;
 		}
-		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		const bool modifying = activeTool_ == ToolKind::Modify;
 		return DrawingFeedbackInput{
 			.tool = activeTool_,
 			.snap = lastSnap_,
@@ -1016,17 +977,16 @@ namespace world_sim {
 			.accentColor = accentColor_,
 			.commonLengthMergeMeters = ConstructionRegistry::Get().snapping().commonLengthMergeMeters,
 			.keepClear = keepClear,
-			.rectangleSnap = activeTool_ == ToolKind::FoundationRectangle ? rectangleSnapKind_ : construction::RectangleSnapKind::None,
+			.rectangleSnap = activeTool_ == ToolKind::Rectangle ? rectangleSnapKind_ : construction::RectangleSnapKind::None,
 			.sizeLabel = rectangleLabel_,
 		};
 	}
 
 	float DrawingSystem::closeRescueRadiusMeters() const {
 		// Cover the non-adjacent edge-clearance dead-zone around the start (a near-start
-		// closing edge within segmentClearance of the first edge is what gets rejected),
+		// closing edge within the side clearance of the first edge is what gets rejected),
 		// but never smaller than the zoom-stable origin-close radius.
-		const float clearance = ConstructionRegistry::Get().constraints().segmentClearanceMeters;
-		return std::max(clearance, effectiveOriginCloseRadiusMeters());
+		return std::max(area_->sideClearanceMeters(), effectiveOriginCloseRadiusMeters());
 	}
 
 	bool DrawingSystem::nearStartVertex(cedar::Vec2 p, float radiusMeters) const {
@@ -1039,8 +999,8 @@ namespace world_sim {
 		return (dx * dx + dy * dy) <= radiusMeters * radiusMeters;
 	}
 
-	DrawingSystem::CloseVerdict DrawingSystem::refusedClose(std::string title, std::string reason) {
-		return {.accepted = false, .title = std::move(title), .reason = std::move(reason)};
+	DrawingSystem::CloseVerdict DrawingSystem::refusedClose(AreaNotice notice) {
+		return {.accepted = false, .notice = std::move(notice)};
 	}
 
 	bool DrawingSystem::closesTheWallChain() const {
@@ -1053,32 +1013,32 @@ namespace world_sim {
 		// the cost the placement cursor's own ground check already pays each frame.
 		if (activeTool_ == ToolKind::Wall) {
 			// The click adds the closing point, then commits the chain: its ground first
-			// (commitWallChain's requirePlaceable), then each segment.
+			// (commitWallChain's requireWallGround), then each segment.
 			std::vector<cedar::Vec2> chain = points_;
 			chain.push_back(cursor_);
-			if (const std::string refusal = placementRefusal(chain); !refusal.empty()) {
-				return refusedClose("Can't build here", "wall: " + refusal);
+			if (const std::string refusal = wallGroundRefusal(chain); !refusal.empty()) {
+				return refusedClose({.title = "Can't build here", .message = "wall: " + refusal});
 			}
 			return closedShapeCheck();
 		}
-		if (activeTool_ == ToolKind::FoundationModify) {
+		if (activeTool_ == ToolKind::Modify) {
 			// While the click commits, the move validated the chain it finishes into
 			// modifyPreview_; it reads the target's blueprint, so it is not kept with the snap.
-			if (const std::string refusal = modifyRefusal(modifyPreview_, frame_); !refusal.empty()) {
-				return refusedClose("Can't modify foundation", refusal);
+			if (const std::string refusal = area_->modify()->changeRefusal(modifyPreview_, frame_); !refusal.empty()) {
+				return refusedClose({.title = area_->modify()->changeRefusedTitle(), .message = refusal});
 			}
 			return {};
 		}
-		if (const std::string refusal = foundationMaterialRefusal(activeMaterial_); !refusal.empty()) {
-			return refusedClose("Can't build here", "foundation: " + refusal);
+		if (const std::string refusal = area_->choiceRefusal(); !refusal.empty()) {
+			return refusedClose(area_->refusedNotice(refusal));
 		}
 		if (const CloseVerdict& ring = closedShapeCheck(); !ring.accepted) {
 			return ring;
 		}
 		// The whole footprint must sit on walkable ground (interior + edges, not just the
-		// vertices). Refuse a foundation that spans water or clips an off-mesh hole.
-		if (const std::string refusal = placementRefusal(closingShape()); !refusal.empty()) {
-			return refusedClose("Can't build here", "foundation: " + refusal);
+		// vertices). Refuse a shape that spans water or clips an off-mesh hole.
+		if (const std::string refusal = area_->groundRefusal(worldPoints(closingShape())); !refusal.empty()) {
+			return refusedClose(area_->refusedNotice(refusal));
 		}
 		return {};
 	}
@@ -1099,15 +1059,14 @@ namespace world_sim {
 					  constructionWorld_.partNear(frame_, ec::nearestMillimeters(chain), wallHost_), trial, chain, *preset, wallHost_, true, WallCommitStop::AtAnyRefusal
 				  );
 				if (attempt.rejected > 0) {
-					snapMemoClosedShape_ = refusedClose("Wall rejected", "wall: " + attempt.firstRefusal);
+					snapMemoClosedShape_ = refusedClose({.title = "Wall rejected", .message = "wall: " + attempt.firstRefusal});
 				}
 			}
 			return *snapMemoClosedShape_;
 		}
-		const char* title = activeTool_ == ToolKind::FoundationRectangle ? "Cannot place" : "Cannot close";
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_);
-		const construction::ValidationResult	  ring = validator.validateRing(ec::nearestMillimeters(closingShape()), activeMaterial_);
-		snapMemoClosedShape_ = ring.ok() ? CloseVerdict{} : refusedClose(title, construction::validationReason(ring.code));
+		const char* title = activeTool_ == ToolKind::Rectangle ? "Cannot place" : "Cannot close";
+		std::string refusal = area_->shapeRefusal(frame_, ec::nearestMillimeters(closingShape()));
+		snapMemoClosedShape_ = refusal.empty() ? CloseVerdict{} : refusedClose({.title = title, .message = std::move(refusal)});
 		return *snapMemoClosedShape_;
 	}
 
@@ -1134,7 +1093,7 @@ namespace world_sim {
 			return {};
 		}
 		if (willClose_) {
-			return {.valid = pendingClose_.accepted, .reason = pendingClose_.reason};
+			return {.valid = pendingClose_.accepted, .reason = pendingClose_.notice.message};
 		}
 		// Off-mesh cursor (on water) reads as invalid just like a geometry violation, so the
 		// band and fill turn red before the player commits.
@@ -1200,7 +1159,7 @@ namespace world_sim {
 			// it would build on: the outline takes the close's verdict. A
 			// rectangle does not close onto a first point, and Modify ends on the outline, so
 			// neither draws a halo.
-			const bool closesOnFirstPoint = activeTool_ != ToolKind::FoundationRectangle && activeTool_ != ToolKind::FoundationModify;
+			const bool closesOnFirstPoint = activeTool_ != ToolKind::Rectangle && activeTool_ != ToolKind::Modify;
 			verdict.closeHalo = pendingClose_.accepted && closesOnFirstPoint;
 			verdict.markerInvalid = !pendingClose_.accepted;
 			verdict.trialOutlineValid = pendingClose_.accepted;
@@ -1213,220 +1172,39 @@ namespace world_sim {
 	DrawingSystem::PointerPreview DrawingSystem::pointerPreview() const {
 		return {
 			.snapFeedback = followingPointer_,
-			.trialOutline = activeTool_ == ToolKind::FoundationModify && followingPointer_ && willClose_ && !modifyPreview_.outline.outer.empty(),
+			.trialOutline = activeTool_ == ToolKind::Modify && followingPointer_ && willClose_ && !modifyPreview_.outline.outer.empty(),
 			.openingGhost = activeTool_ == ToolKind::Opening && openingSnap_.valid && clickVerdict().proposed,
 		};
 	}
 
 	void DrawingSystem::commitShape() {
 		if (const CloseVerdict verdict = closeVerdict(); !verdict.accepted) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast(verdict.title, verdict.reason);
-			}
+			toast(verdict.notice);
 			return;
 		}
 
-		const auto commit = constructionWorld_.commitFoundation(frame_, ec::nearestMillimeters(closingShape()), activeMaterial_);
-		if (!commit.ok()) {
-			// The structural/overlap reject path: surface it plainly. The validator
-			// already gates most of these, so this catches the rare race / rounding.
-			if (callbacks_.onToast) {
-				callbacks_.onToast("Commit failed", "foundation rejected");
-			}
+		const AreaCommit commit = area_->commit(frame_, ec::nearestMillimeters(closingShape()));
+		toast(commit.notice);
+		if (!commit.ok) {
 			return;
-		}
-
-		spawnBlueprintEntity(commit.id);
-
-		if (callbacks_.onToast) {
-			callbacks_.onToast("Foundation placed", activeMaterial_ + " blueprint");
 		}
 
 		// Ready for the next shape.
-		endFoundationShape();
+		endShape();
 	}
 
 	std::vector<cedar::Vec2> DrawingSystem::closingShape() const {
-		if (activeTool_ == ToolKind::FoundationRectangle) {
+		if (activeTool_ == ToolKind::Rectangle) {
 			return rectangleCorners_;
 		}
-		return ec::metersFloatOf(constructionWorld_.fitted(frame_, closesOnEdge() ? snapMemoEdgeClose_ : ec::nearestMillimeters(points_)));
+		return ec::metersFloatOf(area_->fitted(frame_, closesOnEdge() ? snapMemoEdgeClose_ : ec::nearestMillimeters(points_)));
 	}
 
-	ecs::EntityID DrawingSystem::spawnBlueprintEntity(ec::FoundationId id) {
-		if (ecsWorld_ == nullptr) {
-			return ecs::kInvalidEntity;
+	geometry::Ring DrawingSystem::shapeSoFar() const {
+		if (rectangleCorners_.size() < kMinClosingShapePoints && points_.size() < kMinClosingShapePoints && !closesOnEdge()) {
+			return {};
 		}
-
-		const auto* foundation = constructionWorld_.get(id);
-		if (foundation == nullptr) {
-			return ecs::kInvalidEntity;
-		}
-
-		const float			   area = constructionWorld_.areaSquareMeters(id);
-		const FoundationSizing sizing = sizeFoundation(foundation->region(), foundation->material);
-
-		auto entity = ecsWorld_->createEntity();
-
-		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::Foundation, id});
-
-		ecs::StructureBlueprint blueprint;
-		blueprint.phase = ecs::StructureBlueprint::BuildPhase::Clearing;
-		if (sizing.requiredQty > 0) {
-			blueprint.required.emplace_back(foundation->material, sizing.requiredQty);
-		}
-		blueprint.workTotal = sizing.workTotal;
-		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(blueprint));
-		ecs::placeStructure(
-			*ecsWorld_, entity, sitePosition(foundation->ring, foundation->holes), foundation->ring, ecs::siteScanReachMeters()
-		);
-
-		// HP scales with area; full HP is only meaningful once built but the
-		// component exists from creation (architecture: avoid a later migration).
-		ecsWorld_->addComponent<ecs::StructureHealth>(entity, ecs::StructureHealth{sizing.maxHp, sizing.maxHp});
-
-		LOG_INFO(
-			Game,
-			"Foundation #%llu spawned: %.1f m^2, %s, %u materials, %.0f work, entity %u",
-			static_cast<unsigned long long>(id),
-			static_cast<double>(area),
-			foundation->material.c_str(),
-			sizing.requiredQty,
-			static_cast<double>(sizing.workTotal),
-			static_cast<uint32_t>(entity)
-		);
-		constructionWorld_.setEntity(id, entity);
-		return entity;
-	}
-
-	void DrawingSystem::resizeBlueprintEntity(
-		ec::FoundationId id, float areaBefore, const world::Frame& frame, const construction::FoundationModifyResult& result
-	) {
-		const auto* foundation = constructionWorld_.get(id);
-		if (ecsWorld_ == nullptr || foundation == nullptr) {
-			return;
-		}
-		auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(foundation->entity);
-		if (blueprint == nullptr) {
-			return;
-		}
-		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
-
-		const float			   areaAfter = constructionWorld_.areaSquareMeters(id);
-		const FoundationSizing sizing = sizeFoundation(foundation->region(), foundation->material);
-		blueprint->required.clear();
-		if (sizing.requiredQty > 0) {
-			blueprint->required.emplace_back(foundation->material, sizing.requiredQty);
-		}
-		blueprint->workTotal = sizing.workTotal;
-		if (result.subtract) {
-			// The excess lands on the ground the cut freed, not on a floor that may be under construction.
-			const geometry::Vec2d	freed = geometry::interiorPoint(result.piece);
-			const double			millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			const world::WorldPoint freedPoint = frame.point(glm::dvec2(freed.x, freed.y) / millimetersPerMeter);
-			constructionSystem.dropDeliveredBeyondRequired(foundation->entity, freedPoint);
-			// Work is spread over the floor, so what was done on the removed part goes with it.
-			if (areaBefore > 0.0F) {
-				blueprint->workDone = std::min(blueprint->workDone * (areaAfter / areaBefore), blueprint->workTotal);
-			}
-		} else {
-			// The added ground may hold blockers the old footprint didn't.
-			blueprint->phase = ecs::StructureBlueprint::BuildPhase::Clearing;
-		}
-
-		if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(foundation->entity)) {
-			*health = ecs::StructureHealth{sizing.maxHp, sizing.maxHp};
-		}
-		if (ecsWorld_->hasComponent<ecs::Location>(foundation->entity)) {
-			ecs::placeStructure(
-				*ecsWorld_,
-				foundation->entity,
-				sitePosition(foundation->ring, foundation->holes),
-				foundation->ring,
-				ecs::siteScanReachMeters()
-			);
-		}
-
-		constructionSystem.followReshapedFoundation(foundation->entity);
-	}
-
-	void DrawingSystem::takeDownWalls(const construction::FoundationModifyResult& result) {
-		if (ecsWorld_ == nullptr) {
-			return;
-		}
-		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
-		for (const ec::SegmentId wall : result.takenWalls) {
-			const ec::WallSegment* segment = constructionWorld_.getSegment(wall);
-			if (segment == nullptr) {
-				continue;
-			}
-			if (ec::isBuilt(*segment)) {
-				if (auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity)) {
-					blueprint->demolishing = true;
-				}
-			} else {
-				constructionSystem.cancelBlueprint(segment->entity);
-			}
-		}
-	}
-
-	void DrawingSystem::recordRemovalOrders(ec::RemovalId removalId, const construction::FoundationModifyResult& result) {
-		if (ecsWorld_ == nullptr) {
-			return;
-		}
-		const auto notYetOrdered = [this](ecs::EntityID entity) {
-			const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity);
-			return blueprint != nullptr && !blueprint->demolishing;
-		};
-		std::vector<ec::SegmentId> walls;
-		for (const ec::SegmentId wall : result.takenWalls) {
-			const ec::WallSegment* segment = constructionWorld_.getSegment(wall);
-			if (segment != nullptr && ec::isBuilt(*segment) && notYetOrdered(segment->entity)) {
-				walls.push_back(wall);
-			}
-		}
-		std::vector<ec::OpeningId> openings;
-		for (const ec::OpeningId id : result.takenOpenings) {
-			const ec::Opening* opening = constructionWorld_.getOpening(id);
-			if (opening != nullptr && std::find(walls.begin(), walls.end(), opening->segment) != walls.end() &&
-				notYetOrdered(opening->entity)) {
-				openings.push_back(id);
-			}
-		}
-		constructionWorld_.recordRemovalOrders(removalId, std::move(walls), std::move(openings));
-	}
-
-	ecs::EntityID DrawingSystem::spawnRemovalOrder(ec::RemovalId removalId) {
-		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
-		const ec::Foundation*	target = removal != nullptr ? constructionWorld_.get(removal->target) : nullptr;
-		const auto*				targetBlueprint =
-			target != nullptr && ecsWorld_ != nullptr ? ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity) : nullptr;
-		if (targetBlueprint == nullptr) {
-			return ecs::kInvalidEntity;
-		}
-
-		// The remainder keeps exactly what sizeFoundation gives its outline; the order holds the rest, so the
-		// target's teardown later and the order's salvage now refund each share once.
-		const FoundationSizing	remainder = sizeFoundation(removal->outlineRegion(), target->material);
-		ecs::StructureBlueprint order;
-		order.phase = ecs::StructureBlueprint::BuildPhase::Complete;
-		order.demolishing = true;
-		for (const auto& [defName, quantity] : targetBlueprint->required) {
-			const uint32_t kept = defName == target->material ? std::min(quantity, remainder.requiredQty) : quantity;
-			if (quantity > kept) {
-				order.required.emplace_back(defName, quantity - kept);
-				order.delivered.emplace_back(defName, quantity - kept);
-			}
-		}
-		order.workTotal = std::max(targetBlueprint->workTotal - remainder.workTotal, 0.0F);
-		order.workDone = order.workTotal;
-
-		const ecs::EntityID	   entity = ecsWorld_->createEntity();
-		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::FloorRemoval, removalId});
-		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(order));
-		ecs::placeStructure(*ecsWorld_, entity, sitePosition(removal->piece, removal->pieceHoles), removal->piece, 0.0F);
-		constructionWorld_.setRemovalEntity(removalId, entity);
-		return entity;
+		return ec::nearestMillimeters(closingShape());
 	}
 
 	std::optional<DrawingSystem::Manifest> DrawingSystem::completeRemoval(ec::RemovalId removalId) {
@@ -1533,14 +1311,6 @@ namespace world_sim {
 		return entity;
 	}
 
-	std::string foundationMaterialRefusal(const std::string& material) {
-		const assets::MaterialDef* held = ConstructionRegistry::Get().getMaterial(material);
-		if (held == nullptr) {
-			return "unknown material '" + material + "'";
-		}
-		return held->floorPattern.palette.empty() ? material + " has no floor" : std::string();
-	}
-
 	bool removalMayBeCancelled(const ecs::World& world, const ec::ConstructionWorld& constructionWorld, ec::RemovalId removal) {
 		const ec::FloorRemoval* record = constructionWorld.getRemoval(removal);
 		if (record == nullptr) {
@@ -1636,7 +1406,7 @@ namespace world_sim {
 	DrawingSystem::DemolitionOrder DrawingSystem::demolishFoundation(ec::FoundationId foundation) {
 		DemolitionOrder		  order;
 		const ec::Foundation* record = constructionWorld_.get(foundation);
-		if (record == nullptr || foundationBlueprint(foundation) == nullptr) {
+		if (record == nullptr || foundations_.blueprintOf(foundation) == nullptr) {
 			return order;
 		}
 		// Removing the foundation alone would leave a wall on nothing; Demolish building takes those.
@@ -1705,115 +1475,9 @@ namespace world_sim {
 		return order;
 	}
 
-	const ecs::StructureBlueprint* DrawingSystem::foundationBlueprint(ec::FoundationId id) const {
-		const auto* foundation = constructionWorld_.get(id);
-		if (ecsWorld_ == nullptr || foundation == nullptr) {
-			return nullptr;
-		}
-		return ecsWorld_->getComponent<ecs::StructureBlueprint>(foundation->entity);
-	}
-
 	bool DrawingSystem::foundationIsDemolishing(ec::FoundationId id) const {
-		const ecs::StructureBlueprint* blueprint = foundationBlueprint(id);
+		const ecs::StructureBlueprint* blueprint = foundations_.blueprintOf(id);
 		return blueprint != nullptr && blueprint->demolishing;
-	}
-
-	DrawingSystem::FoundationModifyOutcome
-	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<world::WorldPoint>& chain, bool subtract) {
-		// The two ends land on the target as the tool lands them, once, and the chain is judged in the target's
-		// structure's millimetres.
-		if (chain.empty()) {
-			// No chain to read: validateModify refuses it, in any frame.
-			const world::Frame frame;
-			const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
-			return applyValidatedModify(target, frame, 0, validator.validateModify(target, {}, subtract, foundationBlueprint(target)));
-		}
-		const auto*		   edited = constructionWorld_.get(target);
-		const world::Frame frame = edited != nullptr ? constructionWorld_.structureFrame(edited->structure) : constructionWorld_.frameAt(chain.front());
-		geometry::Ring	   chainMm;
-		chainMm.reserve(chain.size());
-		for (const world::WorldPoint& point : chain) {
-			chainMm.push_back(frame.millimeters(point));
-		}
-		const assets::SnappingConfig& snapping = ConstructionRegistry::Get().snapping();
-		const auto					  unrounded = [&frame](world::WorldPoint point) {
-			 const glm::dvec2 at = frame.metersExact(point) * static_cast<double>(geometry::kMillimetersPerMeter);
-			 return geometry::Vec2d{at.x, at.y};
-		};
-		chainMm.front() =
-			landOnTarget(target, frame, unrounded(chain.front()), snapping).value_or(geometry::RegionAttach{0, chainMm.front()}).point;
-		chainMm.back() =
-			landOnTarget(target, frame, unrounded(chain.back()), snapping).value_or(geometry::RegionAttach{0, chainMm.back()}).point;
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame, placedItems());
-		return applyValidatedModify(target, frame, chain.size(), validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
-	}
-
-	DrawingSystem::FoundationModifyOutcome DrawingSystem::applyValidatedModify(
-		construction::FoundationId					target,
-		const world::Frame&							frame,
-		std::size_t									chainPoints,
-		const construction::FoundationModifyResult& result
-	) {
-		FoundationModifyOutcome outcome;
-		outcome.target = target;
-		if (std::string refusal = modifyRefusal(result, frame); !refusal.empty()) {
-			outcome.reason = std::move(refusal);
-			return outcome;
-		}
-
-		const auto* foundation = constructionWorld_.get(target);
-		if (foundation->state == ec::FoundationState::Built && result.subtract) {
-			// The built outline stays as it is until the order's floor work is done.
-			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, frame, result.piece, result.outline);
-			if (!removal.ok()) {
-				outcome.reason = removalRefusal(removal.status);
-				return outcome;
-			}
-			outcome.entity = spawnRemovalOrder(removal.id);
-			if (outcome.entity == ecs::kInvalidEntity) {
-				constructionWorld_.removeRemoval(removal.id);
-				outcome.reason = "the foundation has no site to work";
-				return outcome;
-			}
-			outcome.removal = removal.id;
-			recordRemovalOrders(removal.id, result);
-			takeDownWalls(result);
-		} else if (foundation->state == ec::FoundationState::Built) {
-			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
-			const ec::CommitResult extension = constructionWorld_.commitExtension(target, frame, result.piece.outer);
-			if (!extension.ok()) {
-				outcome.reason = "extension rejected";
-				return outcome;
-			}
-			outcome.extension = extension.id;
-			outcome.entity = spawnBlueprintEntity(extension.id);
-		} else {
-			const float areaBefore = constructionWorld_.areaSquareMeters(target);
-			if (constructionWorld_.reshapeFoundation(target, frame, result.outline) != ec::CommitStatus::Ok) {
-				outcome.reason = "modify rejected";
-				return outcome;
-			}
-			takeDownWalls(result);
-			resizeBlueprintEntity(target, areaBefore, frame, result);
-			outcome.entity = constructionWorld_.get(target)->entity;
-		}
-
-		outcome.ok = true;
-		outcome.areaSquareMeters = constructionWorld_.areaSquareMeters(target);
-		LOG_INFO(
-			Game,
-			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s, %zu walls and %zu openings taken",
-			static_cast<unsigned long long>(target),
-			result.subtract ? "cut" : "addition",
-			chainPoints,
-			static_cast<double>(outcome.areaSquareMeters),
-			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)"
-			: outcome.removal != ec::kInvalidRemoval	? " (removal pending)"
-														: "",
-			result.takenWalls.size(),
-			result.takenOpenings.size()
-		);
-		return outcome;
 	}
 
 	void DrawingSystem::mergeTouchingFloors() {
@@ -1988,44 +1652,17 @@ namespace world_sim {
 		}
 	}
 
-	std::optional<geometry::RegionAttach> DrawingSystem::landOnTarget(
-		construction::FoundationId	  target,
-		const world::Frame&			  frame,
-		geometry::Vec2d				  pointMillimeters,
-		const assets::SnappingConfig& snapping
-	) const {
-		const auto*									 foundation = constructionWorld_.get(target);
-		const std::optional<geometry::RegionPolygon> region = foundation != nullptr ? ec::inFrame(frame, constructionWorld_, *foundation) : std::nullopt;
-		if (!region) {
-			return std::nullopt;
-		}
-		const double mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-		// An end closer to a corner than the vertex spacing would make an outline refused as points too
-		// close, so it takes the corner.
-		const double cornerCatchMm = std::max(
-			static_cast<double>(snapping.vertexSnapRadiusMeters) * mmPerMeter,
-			static_cast<double>(ec::leastMeasuredMm(ConstructionRegistry::Get().constraints().minVertexSpacingMm))
-		);
-		const double edgeCatchMm = static_cast<double>(snapping.edgeSnapRadiusMeters) * mmPerMeter;
-		return geometry::attachPoint(*region, pointMillimeters, cornerCatchMm, edgeCatchMm);
-	}
-
-	std::optional<geometry::Vec2i64> DrawingSystem::attachToTarget(
-		construction::FoundationId		target,
-		const std::vector<cedar::Vec2>& placed,
-		construction::SnapResult&		snapped,
-		const assets::SnappingConfig&	snapping
-	) const {
-		const std::optional<geometry::RegionAttach> attach = landOnTarget(target, frame_, ec::unroundedMillimeters(snapped.point), snapping);
+	std::optional<geometry::Vec2i64>
+	DrawingSystem::attachTo(const geometry::RegionRings& outline, construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
+		const std::optional<geometry::RegionAttach> attach = area_->landOn(outline, ec::unroundedMillimeters(snapped.point), snapping);
 		if (!attach) {
 			return std::nullopt;
 		}
-		const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(target));
 		// Another ring's edge ends no chain: the point there is an ordinary one, as it was snapped.
-		if (!placed.empty() && geometry::ringHolding(*region, ec::nearestMillimeter(placed.front())) != attach->ringIndex) {
+		if (!points_.empty() && geometry::ringHolding(outline, ec::nearestMillimeter(points_.front())) != attach->ringIndex) {
 			return std::nullopt;
 		}
-		const geometry::Ring& ring = geometry::RegionRings(*region)[attach->ringIndex];
+		const geometry::Ring& ring = outline[attach->ringIndex];
 		const bool			  corner = std::ranges::find(ring, attach->point) != ring.end();
 		snapped.point = ec::metersFloatOf(attach->point);
 		snapped.construction = ec::SnapConstruction{.from = attach->point, .offsetMillimeters = {}};
@@ -2037,32 +1674,19 @@ namespace world_sim {
 		if (points_.empty() || snapped.closesShape()) {
 			return {};
 		}
-		std::vector<ec::FoundationId> nearStart;
-		constructionWorld_.visitPiecesNear(
-			frame_.point(points_.front()),
-			kOnEdgeReachMeters,
-			[&nearStart](const ec::Foundation* foundation, const ec::WallSegment* /*wall*/) {
-				if (foundation != nullptr) {
-					nearStart.push_back(foundation->id);
-				}
-				return false;
-			}
-		);
-		std::ranges::sort(nearStart);
 		const geometry::Ring placed = ec::nearestMillimeters(points_);
-		for (const ec::FoundationId id : nearStart) {
-			const std::optional<geometry::RegionPolygon> region = ec::inFrame(frame_, constructionWorld_, *constructionWorld_.get(id));
-			if (!region || !geometry::ringHolding(*region, placed.front())) {
+		for (const ec::SnapShape& shape : snapShapes().shapes) {
+			const geometry::RegionRings rings = shape.drawn();
+			if (!geometry::ringHolding(rings, placed.front())) {
 				continue;
 			}
-			ec::SnapResult							landed = snapped;
-			const std::optional<geometry::Vec2i64> attach = attachToTarget(id, points_, landed, snapping);
+			ec::SnapResult						   landed = snapped;
+			const std::optional<geometry::Vec2i64> attach = attachTo(rings, landed, snapping);
 			if (!attach) {
 				continue;
 			}
 			// Sides drawn along the edge from the first point enclose nothing: the chain starts where the shape leaves it.
-			const geometry::RegionRings rings(*region);
-			std::size_t					leaves = 0;
+			std::size_t leaves = 0;
 			while (leaves + 1 < placed.size() &&
 				   geometry::spliceChain(rings, std::span(placed).subspan(leaves, 2)).status == geometry::ChainSpliceStatus::LiesOnOutline) {
 				++leaves;
@@ -2085,11 +1709,11 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::refreshModifyPreview() {
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame_, placedItems());
-		const bool								  subtract = modifySubtracting();
+		const AreaModify& modify = *area_->modify();
+		const bool		  subtract = modifySubtracting();
 		modifyPreview_ = {};
 		// The target's refusal of the mode outranks the point's: no point is placed while it holds.
-		modifyTargetRefusal_ = validator.validateModifyTarget(modifyTarget_, subtract, foundationBlueprint(modifyTarget_));
+		modifyTargetRefusal_ = modify.judgeChange(modifyTarget_, subtract);
 		if (!modifyTargetRefusal_.ok()) {
 			lastValidation_ = modifyTargetRefusal_;
 			return;
@@ -2099,55 +1723,22 @@ namespace world_sim {
 		}
 		geometry::Ring chain = ec::nearestMillimeters(points_);
 		chain.push_back(*cursorAttachMm_);
-		modifyPreview_ = validator.validateModify(modifyTarget_, chain, subtract, foundationBlueprint(modifyTarget_));
+		modifyPreview_ = modify.judgeChain(modifyTarget_, frame_, chain, subtract);
 		willClose_ = true;
-	}
-
-	std::string DrawingSystem::modifyRefusal(const construction::FoundationModifyResult& result, const world::Frame& frame) const {
-		if (!result.ok()) {
-			return construction::validationReason(result.validation.code);
-		}
-		if (!result.subtract) {
-			const world::PointRing piece = frame.ring(result.piece.outer);
-			if (!areaSeen(piece)) {
-				return "the area is unexplored";
-			}
-			if (!footprintBuildable(piece)) {
-				return "not on buildable ground";
-			}
-		}
-		return {};
 	}
 
 	void DrawingSystem::commitModify() {
 		if (const CloseVerdict verdict = closeVerdict(); !verdict.accepted) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast(verdict.title, verdict.reason);
-			}
+			toast(verdict.notice);
 			return;
 		}
-		// The verdict passed modifyPreview_, the chain's validation from this click's move.
-		std::vector<cedar::Vec2> chain = points_;
-		chain.push_back(cursor_);
-		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, frame_, chain.size(), modifyPreview_);
-		if (!outcome.ok) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast("Can't modify foundation", outcome.reason);
-			}
+		// The verdict passed modifyPreview_, the validation of this click's chain: the placed points and the snapped one.
+		const ModifyCommit commit = area_->modify()->commitChange(modifyTarget_, frame_, points_.size() + 1, modifyPreview_);
+		toast(commit.notice);
+		if (!commit.ok) {
 			return;
 		}
-		if (callbacks_.onToast) {
-			if (outcome.extension != ec::kInvalidFoundation) {
-				callbacks_.onToast("Extension placed", "merges into the foundation once built");
-			} else if (outcome.removal != ec::kInvalidRemoval) {
-				callbacks_.onToast("Removal placed", "the part goes once its walls are down");
-			} else {
-				callbacks_.onToast("Foundation reshaped", modifyPreview_.subtract ? "area removed" : "area added");
-			}
-		}
-
-		// The foundation takes no other change until its removal is done, so the tool goes and the foundation stays selected.
-		if (outcome.removal != ec::kInvalidRemoval) {
+		if (commit.endsTool) {
 			deactivate();
 			modifyPreview_ = {};
 			return;
@@ -2158,7 +1749,7 @@ namespace world_sim {
 		willClose_ = false;
 		pendingClose_ = {};
 		modifyPreview_ = {};
-		if (outcome.extension != ec::kInvalidFoundation) {
+		if (commit.leavesNewPiece) {
 			recordPlacement();
 		}
 	}
@@ -2172,18 +1763,13 @@ namespace world_sim {
 	// =========================================================================
 
 	const assets::ThicknessPreset* DrawingSystem::activePreset() const {
-		return ConstructionRegistry::Get().getThicknessPreset(activeMaterial_, activeThicknessPreset_);
-	}
-
-	const ecs::PlacedItemIndex* DrawingSystem::placedItems() const {
-		const ecs::PlacedItemSystem* items = ecsWorld_ != nullptr ? ecsWorld_->tryGetSystem<ecs::PlacedItemSystem>() : nullptr;
-		return items != nullptr ? &items->items() : nullptr;
+		return ConstructionRegistry::Get().getThicknessPreset(foundations_.material(), activeThicknessPreset_);
 	}
 
 	bool DrawingSystem::wallMeetsItems(
 		const construction::ConstructionWorld& world, const std::vector<cedar::Vec2>& chain, const assets::ThicknessPreset& preset
 	) const {
-		const ecs::PlacedItemIndex* items = placedItems();
+		const ecs::PlacedItemIndex* items = foundations_.placedItems();
 		if (items == nullptr) {
 			return false;
 		}
@@ -2303,7 +1889,7 @@ namespace world_sim {
 		}
 		std::vector<cedar::Vec2> chain = home.points;
 		chain.push_back(check.snap.point);
-		return placementRefusal({home.points.back(), check.snap.point}).empty() && !wallMeetsItems(constructionWorld_, chain, preset);
+		return wallGroundRefusal({home.points.back(), check.snap.point}).empty() && !wallMeetsItems(constructionWorld_, chain, preset);
 	}
 
 	std::vector<DrawingSystem::WallHome>
@@ -2380,7 +1966,7 @@ namespace world_sim {
 				// The ground wallHomeTakes reads: the wall to the point.
 				const cedar::Vec2 last = home->points.back();
 				const cedar::Vec2 point = checks.back().snap.point;
-				closesAsked.push_back({.from = last, .to = point, .buildable = placementRefusal({last, point}).empty()});
+				closesAsked.push_back({.from = last, .to = point, .buildable = wallGroundRefusal({last, point}).empty()});
 				if (preset != nullptr && wallHomeTakes(*home, checks.back(), *preset)) {
 					taker = checks.size() - 1;
 					break;
@@ -2461,7 +2047,7 @@ namespace world_sim {
 		cursorOffBuildableGround = !pointOnBuildableGround(cursor_);
 		wallSegmentRefusal_.clear();
 		if (!cursorOffBuildableGround && !points_.empty()) {
-			wallSegmentRefusal_ = placementRefusal({points_.back(), cursor_});
+			wallSegmentRefusal_ = wallGroundRefusal({points_.back(), cursor_});
 			cursorOffBuildableGround = !wallSegmentRefusal_.empty();
 		}
 
@@ -2473,7 +2059,7 @@ namespace world_sim {
 		const auto* preset = activePreset();
 		if (preset == nullptr) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("No wall preset", activeMaterial_ + " has no wall thickness");
+				callbacks_.onToast("No wall preset", foundations_.material() + " has no wall thickness");
 			}
 			return true;
 		}
@@ -2547,9 +2133,7 @@ namespace world_sim {
 
 		const bool closes = closesTheWallChain();
 		if (closes && !pendingClose_.accepted) {
-			if (callbacks_.onToast) {
-				callbacks_.onToast(pendingClose_.title, pendingClose_.reason);
-			}
+			toast(pendingClose_.notice);
 			return true;
 		}
 		points_.push_back(cursor_);
@@ -2587,7 +2171,7 @@ namespace world_sim {
 
 		// The whole chain centerline must sit on buildable ground. One off-mesh segment
 		// (e.g. one that bridges water) refuses the WHOLE chain so nothing is stamped.
-		if (!requirePlaceable(points_, "wall")) {
+		if (!requireWallGround(points_)) {
 			clearWallChain();
 			lastValidation_ = {};
 			willClose_ = false;
@@ -2608,7 +2192,7 @@ namespace world_sim {
 		if (callbacks_.onToast) {
 			const auto segments = [](int count) { return std::to_string(count) + (count == 1 ? " segment" : " segments"); };
 			if (commit.committed > 0) {
-				callbacks_.onToast("Wall placed", segments(commit.committed) + " (" + activeMaterial_ + ")");
+				callbacks_.onToast("Wall placed", segments(commit.committed) + " (" + foundations_.material() + ")");
 			}
 			if (commit.rejected > 0) {
 				callbacks_.onToast("Wall not built", segments(commit.rejected) + ": " + commit.firstRefusal);
@@ -2772,7 +2356,7 @@ namespace world_sim {
 	) const {
 		// The close's own ground first, as closeVerdict reads it: the wall back over water, a ford, or unexplored
 		// ground is refused at the close, so it can't be what lets the open end wait.
-		const bool buildable = placementRefusal({chain.back(), chain.front()}).empty();
+		const bool buildable = wallGroundRefusal({chain.back(), chain.front()}).empty();
 		closesAsked.push_back({.from = chain.back(), .to = chain.front(), .buildable = buildable});
 		if (!buildable) {
 			return false;
@@ -2789,7 +2373,7 @@ namespace world_sim {
 
 	bool DrawingSystem::closesStillAnswer(const std::vector<CloseGround>& closesAsked) const {
 		return std::ranges::all_of(closesAsked, [this](const CloseGround& close) {
-			return placementRefusal({close.from, close.to}).empty() == close.buildable;
+			return wallGroundRefusal({close.from, close.to}).empty() == close.buildable;
 		});
 	}
 
@@ -2839,7 +2423,7 @@ namespace world_sim {
 				continue;
 			}
 			const construction::SegmentCommitResult result = into.commitSegment(
-				frame_, ec::nearestMillimeter(start), ec::nearestMillimeter(end), activeMaterial_, activeThicknessPreset_, host, placementOrder
+				frame_, ec::nearestMillimeter(start), ec::nearestMillimeter(end), foundations_.material(), activeThicknessPreset_, host, placementOrder
 			);
 			if (!result.ok()) {
 				skip("segment rejected");
@@ -2986,7 +2570,7 @@ namespace world_sim {
 
 		// Edge fill bypasses the chain-commit gate, so apply the same whole-centerline nav
 		// check here: the inset corners must lie on buildable ground (one shared predicate).
-		if (!requirePlaceable({wallStart, wallEnd}, "wall")) {
+		if (!requireWallGround({wallStart, wallEnd})) {
 			return false;
 		}
 
@@ -3004,7 +2588,7 @@ namespace world_sim {
 		// wall splits it, so this commit can touch more than result.id.
 		reconcileSegmentEntities();
 		if (callbacks_.onToast) {
-			callbacks_.onToast("Wall placed", "edge fill (" + activeMaterial_ + ")");
+			callbacks_.onToast("Wall placed", "edge fill (" + foundations_.material() + ")");
 		}
 		return true;
 	}
@@ -3516,7 +3100,7 @@ namespace world_sim {
 		s.wall = (activeTool_ == ToolKind::Wall);
 		s.opening = (activeTool_ == ToolKind::Opening);
 		s.pointCount = static_cast<int>(points_.size());
-		s.material = activeMaterial_;
+		area_->describe(s);
 
 		// The strip reads the verdict the preview reads, so the two cannot disagree.
 		const ClickVerdict click = clickVerdict();
@@ -3566,7 +3150,7 @@ namespace world_sim {
 
 			// Each wall of the chain needs whole items of its own, as it will once placed.
 			const auto* preset = activePreset();
-			const auto* material = ConstructionRegistry::Get().getMaterial(activeMaterial_);
+			const auto* material = ConstructionRegistry::Get().getMaterial(foundations_.material());
 			if (preset != nullptr && material != nullptr) {
 				const float areaEq = s.totalLengthMeters * preset->thicknessMeters;
 				for (std::size_t i = 0; i + 1 < points_.size(); ++i) {
@@ -3578,31 +3162,26 @@ namespace world_sim {
 			return s;
 		}
 
-		if (activeTool_ == ToolKind::FoundationModify) {
+		if (activeTool_ == ToolKind::Modify) {
 			// The material is the target's. The area is the outline the commit would leave
 			// while the click would commit, and the target's own otherwise.
 			s.modify = true;
 			s.modifySubtract = modifySubtracting();
 			s.subtractToggle = subtractToggle_;
-			if (const auto* target = constructionWorld_.get(modifyTarget_)) {
-				s.material = target->material;
-			}
-			const float current = constructionWorld_.areaSquareMeters(modifyTarget_);
-			s.areaSquareMeters = current;
-			if (pointerPreview().trialOutline) {
-				s.areaSquareMeters = static_cast<float>(geometry::regionAreaSquareMeters(modifyPreview_.outline));
-				s.areaDeltaSquareMeters = s.areaSquareMeters - current;
-				s.modifyTakes = cutTakesText(modifyPreview_, constructionWorld_);
-			}
+			area_->modify()->describeChange(modifyTarget_, pointerPreview().trialOutline ? &modifyPreview_ : nullptr, s);
 			return s;
 		}
 
-		// The foundation tools: the area tracks the shape whatever its validity, once there is
+		// An area tool: the area tracks the shape whatever its validity, once there is
 		// a closed one (three placed points, or a rectangle's two corners).
-		s.foundationTool = activeFoundationTool();
+		s.mode = activeMode();
+		s.use = area_->use();
 		s.finishesOnEdge = closesOnEdge();
-		if (rectangleCorners_.size() >= kMinClosingShapePoints || points_.size() >= kMinClosingShapePoints || s.finishesOnEdge) {
-			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(ec::nearestMillimeters(closingShape()))));
+		if (const geometry::Ring shape = shapeSoFar(); !shape.empty()) {
+			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(shape)));
+			if (const AreaRows* rows = area_->rows()) {
+				s.rowMillidegrees = rows->directionOver(shape);
+			}
 		}
 		return s;
 	}
@@ -3615,7 +3194,7 @@ namespace world_sim {
 		if (!shot.tool) {
 			// The tool kind outlives the tool, so status() would still carry the last tool's extras.
 			shot.verdict = {.valid = true, .proposed = false};
-			shot.status = DrawingStatus{.active = false, .material = activeMaterial_};
+			shot.status = DrawingStatus{.active = false, .material = foundations_.material()};
 			return shot;
 		}
 
@@ -3629,14 +3208,14 @@ namespace world_sim {
 		shot.rectangleLabel = rectangleLabel_;
 		shot.status = status();
 		switch (activeTool_) {
-			case ToolKind::FoundationModify:
+			case ToolKind::Modify:
 				shot.modifyTarget = modifyTarget_;
 				shot.modifySubtract = modifySubtracting();
 				break;
 			case ToolKind::Wall: shot.wallHost = wallHost_; break;
 			case ToolKind::Opening: shot.openingType = activeOpeningType_; break;
-			case ToolKind::Foundation:
-			case ToolKind::FoundationRectangle: break;
+			case ToolKind::Freeform:
+			case ToolKind::Rectangle: break;
 		}
 
 		const ClickVerdict click = clickVerdict();
@@ -3678,7 +3257,108 @@ namespace world_sim {
 		return 0.0F;
 	}
 
-	void DrawingSystem::renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat) {
+	void DrawingSystem::drawRowLines(
+		const world::Frame&			frame,
+		std::span<const RowLine>	lines,
+		double						spacingMeters,
+		cedar::Color				color,
+		int							key,
+		const world::VisibleGround& visible,
+		int							viewportW,
+		int							viewportH
+	) const {
+		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
+		if (static_cast<float>(spacingMeters) * pixelsPerWorldMeter() < style.rowLineMinGapPx) {
+			return;
+		}
+		const cedar::Rect shown = visibleIn(frame, visible, 0.0F);
+		for (const RowLine& line : lines) {
+			const cedar::Rect box{
+				std::min(line[0].x, line[1].x),
+				std::min(line[0].y, line[1].y),
+				std::abs(line[1].x - line[0].x),
+				std::abs(line[1].y - line[0].y),
+			};
+			if (!box.intersects(shown)) {
+				continue;
+			}
+			cedar::Primitives::drawLine({
+				.start = camera_->worldToScreen(frame.point(line[0]), viewportW, viewportH, kPixelsPerMeter),
+				.end = camera_->worldToScreen(frame.point(line[1]), viewportW, viewportH, kPixelsPerMeter),
+				.style = {.color = {color.r, color.g, color.b, style.rowLineAlpha}, .width = style.rowLineWidth},
+				.id = "field_row",
+				.key = key,
+			});
+		}
+	}
+
+	void DrawingSystem::renderRowPreview(int viewportW, int viewportH, cedar::Color color, int key) {
+		const AreaRows*		 rows = area_->rows();
+		const geometry::Ring shape = rows != nullptr ? shapeSoFar() : geometry::Ring{};
+		if (shape.empty()) {
+			return;
+		}
+		const std::int32_t direction = rows->directionOver(shape);
+		if (rowPreview_.shape != shape || rowPreview_.rowMillidegrees != direction) {
+			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->lineSpacingMeters())};
+		}
+		drawRowLines(
+			frame_, rowPreview_.lines, rows->lineSpacingMeters(), color, key, camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter), viewportW,
+			viewportH
+		);
+	}
+
+	void DrawingSystem::renderFields(
+		const world::VisibleGround& visible, float marginMeters, int viewportW, int viewportH, const ShownRows& shownRows
+	) {
+		if (fieldStore_ == nullptr) {
+			return;
+		}
+		fieldCache_.refresh(*fieldStore_, shownRows.turning);
+		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
+		const cedar::Color		  color = toColor(style.lineColor);
+		const bool				  drawingOne = activeMode() && area_->use() == AreaUse::Field;
+		std::vector<cedar::Vec2>  screen;
+		for (const FieldGeom& field : fieldCache_.all()) {
+			if (!field.aabb.intersects(visibleIn(field.frame, visible, marginMeters))) {
+				continue;
+			}
+			const auto toScreen = [&](cedar::Vec2 meters) {
+				return camera_->worldToScreen(field.frame.point(meters), viewportW, viewportH, kPixelsPerMeter);
+			};
+			screen.clear();
+			for (const cedar::Vec2 vertex : field.fillVertices) {
+				screen.push_back(toScreen(vertex));
+			}
+			cedar::Primitives::drawTriangles({
+				.vertices = screen.data(),
+				.indices = field.fillIndices.data(),
+				.vertexCount = screen.size(),
+				.indexCount = field.fillIndices.size(),
+				.color = {color.r, color.g, color.b, style.fillAlpha},
+				.id = "field_fill",
+				.key = 47,
+			});
+			if (drawingOne || shownRows.selected == field.id) {
+				drawRowLines(
+					field.frame, field.rowLines, fieldStore_->config().rowLineSpacingMeters, color, 48, visible, viewportW, viewportH
+				);
+			}
+			for (std::size_t corner = 0; corner < field.outline.size(); ++corner) {
+				cedar::Primitives::drawLine({
+					.start = toScreen(field.outline[corner]),
+					.end = toScreen(field.outline[(corner + 1) % field.outline.size()]),
+					.style = {.color = {color.r, color.g, color.b, style.lineAlpha}, .width = style.lineWidth},
+					.id = "field_edge",
+					.key = 49,
+				});
+			}
+		}
+	}
+
+	void DrawingSystem::renderCommitted(
+		int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat, const ShownRows& shownRows
+	) {
 		if (camera_ == nullptr) {
 			return;
 		}
@@ -3702,6 +3382,8 @@ namespace world_sim {
 		// half-thickness so edge geometry doesn't pop at the screen border.
 		constexpr float			 kCullMarginMeters = 2.0F;
 		const world::VisibleGround visible = camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter);
+
+		renderFields(visible, kCullMarginMeters, viewportW, viewportH, shownRows);
 
 		const auto&				fs = ConstructionRegistry::Get().rendering().foundation;
 		const auto&				blueprintStyle = ConstructionRegistry::Get().rendering().blueprint;
@@ -3816,7 +3498,7 @@ namespace world_sim {
 		}
 
 		// The centrelines of the wall graphs with no wall view and the openings on them, from the same cache. The
-		// z values (50-64) only order committed construction against itself: the caller flushes this pass before
+		// z values (47-64, the fields' first) only order this pass against itself: the caller flushes it before
 		// the entity pass, so they never compete with entity, preview, or UI order.
 		renderCommittedWalls(viewportW, viewportH);
 		renderCommittedOpenings(visible, kCullMarginMeters, viewportW, viewportH);
@@ -3829,11 +3511,11 @@ namespace world_sim {
 
 		const std::optional<FeedbackLabel> refusal = refusalLabel(viewportWidth, viewportHeight, uiScale, measureFeedbackText);
 		switch (activeTool_) {
-			case ToolKind::Foundation:
-			case ToolKind::FoundationModify:
+			case ToolKind::Freeform:
+			case ToolKind::Modify:
 				renderPolygonPreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
-			case ToolKind::FoundationRectangle:
+			case ToolKind::Rectangle:
 				renderRectanglePreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
 			case ToolKind::Wall:
@@ -3859,7 +3541,7 @@ namespace world_sim {
 		};
 
 		// Modify: the target and the outline the commit would leave, under the chain.
-		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		const bool modifying = activeTool_ == ToolKind::Modify;
 		if (modifying) {
 			renderModifyPreview(viewportWidth, viewportHeight);
 		}
@@ -3884,6 +3566,7 @@ namespace world_sim {
 		if (!modifying && screen.size() >= 3) {
 			const cedar::Color fillColor{lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
+			renderRowPreview(viewportWidth, viewportHeight, lineColor, 900);
 		}
 
 		// Committed edges between placed points. A shape finishing on a foundation's edge has sides not
@@ -3953,7 +3636,7 @@ namespace world_sim {
 		// The prototype's order: the first corner, the fill, and the outline, then the rings, the size label, and the marker over
 		// them. The rectangle draws at the rings' key before the feedback, so the rings, drawn
 		// later at the same key, go over it.
-		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);
+		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::Rectangle, FeedbackLayer::Marker);
 		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
 		if (!points_.empty()) {
 			cedar::Primitives::drawCircle({
@@ -3973,6 +3656,7 @@ namespace world_sim {
 				screen.push_back(toScreen(corner));
 			}
 			fillPolygon(screen, {lineColor.r, lineColor.g, lineColor.b, previewStyle.fillPreviewAlpha}, "drawing_fill_preview", rectangleKey);
+			renderRowPreview(viewportWidth, viewportHeight, lineColor, rectangleKey);
 			for (std::size_t index = 0; index < screen.size(); ++index) {
 				cedar::Primitives::drawLine({
 					.start = screen[index],
@@ -4196,11 +3880,10 @@ namespace world_sim {
 		};
 
 		// The target, highlighted in the shape guide colour.
-		if (const auto* target = constructionWorld_.get(modifyTarget_)) {
+		if (const std::optional<geometry::RegionPolygon> target = modifiedOutline()) {
 			const StyleColor highlight =
 				previewStyle.guideColorMode == assets::GuideColorMode::BySource ? previewStyle.guideColorShape : previewStyle.guideColor;
-			const geometry::RegionPolygon region = ec::inFrame(frame_, constructionWorld_, *target).value_or(geometry::RegionPolygon{});
-			for (const geometry::Ring& ring : geometry::RegionRings(region)) {
+			for (const geometry::Ring& ring : geometry::RegionRings(*target)) {
 				drawRing(
 					ring,
 					toColor(highlight, previewStyle.markerOpacity),

@@ -24,6 +24,10 @@ namespace construction {
 	class ConstructionWorld;
 }
 
+namespace fields {
+	class FieldStore;
+}
+
 namespace ecs {
 
 	class World;
@@ -41,8 +45,9 @@ namespace ecs {
 		Inventories, // what is carried, stored, and lying about, and whose it is
 		Goals,		 // goals, claims, marks, the work done on crafts and part-cut plants, and what the player set that makes them
 		Construction,
+		Fields,
 	};
-	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Construction) + 1;
+	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Fields) + 1;
 
 	[[nodiscard]] const char* checksumPartName(ChecksumPart part);
 
@@ -57,8 +62,9 @@ namespace ecs {
 		bool operator==(const SimulationChecksum&) const = default;
 	};
 
-	/// The state as it stands between two updates. `construction` may be null for a world with none. The goals are the
-	/// process's (GoalTaskRegistry), so only one world's sum means anything at a time.
-	[[nodiscard]] SimulationChecksum checksumOf(const World& world, const construction::ConstructionWorld* construction);
+	/// The state as it stands between two updates. `construction` and `fields` may be null for a world with none. The goals
+	/// are the process's (GoalTaskRegistry), so only one world's sum means anything at a time.
+	[[nodiscard]] SimulationChecksum
+	checksumOf(const World& world, const construction::ConstructionWorld* construction, const fields::FieldStore* fields);
 
 } // namespace ecs

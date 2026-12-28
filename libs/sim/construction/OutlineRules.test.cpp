@@ -34,7 +34,25 @@ TEST(OutlineRules, AThousandPointsAreTakenAndOneMoreIsNot) {
 	EXPECT_FALSE(hasTooManyPoints(full, kLimits));
 	EXPECT_FALSE(pointsTooClose(full, /*closed=*/true, kLimits).has_value());
 	EXPECT_FALSE(edgesMeeting(full, /*closed=*/true).has_value());
+	EXPECT_FALSE(cornerNearEdge(full, 4).has_value());
 	EXPECT_TRUE(hasTooManyPoints(roundOutline(1001), kLimits));
+}
+
+// A corner is found by an edge it is no end of, a triangle's too. The edges either side of a short one at a sharp end keep
+// apart by its length.
+TEST(OutlineRules, ACornerWithinReachOfAnEdgeIsFound) {
+	const auto notchedTo = [](std::int64_t off) {
+		return Ring{{0, 0}, {10'000, 0}, {10'000, 8000}, {5000, off}, {0, 8000}};
+	};
+	const auto near = cornerNearEdge(notchedTo(4), 4);
+	ASSERT_TRUE(near.has_value());
+	EXPECT_EQ(near->first, 3U);
+	EXPECT_EQ(near->second, 0U);
+	EXPECT_FALSE(cornerNearEdge(notchedTo(5), 4).has_value());
+
+	EXPECT_TRUE(cornerNearEdge({{0, 0}, {1'900'000, 0}, {950'000, 3}}, 4).has_value());
+	EXPECT_FALSE(cornerNearEdge({{0, 0}, {100'000, 0}, {0, 2000}}, 4).has_value()) << "a sharp corner";
+	EXPECT_FALSE(cornerNearEdge({{0, 0}, {100'000, 0}, {100'000, 500}, {0, 2000}}, 4).has_value()) << "a sharp end cut short";
 }
 
 TEST(OutlineRules, TheLastOfAThousandPointsIsJudgedToo) {

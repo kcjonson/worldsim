@@ -1,6 +1,6 @@
 # Fields: drawing and clearing
 
-**Status:** settled, not built.
+**Status:** settled. Items 1 to 4 of the [build order](#build-order) are written; the rest are not.
 **Created:** 2026-12-27
 
 The player draws a field, and colonists clear it. This is the first of four steps toward the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). Step 2 gives each spot of ground a state that is remembered (cleared, tilled, sown) and cuts work into strips, step 3 adds air temperature, and step 4 the crop. They appear here only where they attach ([What the next steps attach to](#what-the-next-steps-attach-to)).
@@ -36,7 +36,7 @@ namespace fields {
         std::string      name;               // "Field 2" until the player renames it
         world::Frame     frame;              // at its first corner
         geometry::Ring   ring;               // whole millimetres in `frame`, counter-clockwise
-        world::PointRing outline;            // the same corners as places
+        world::PointRing outline;            // the same corners as places, to within a millimetre
         std::int32_t     rowMillidegrees;    // clockwise from the frame's east, 0 up to 180,000
         ecs::EntityID    entity;
     };
@@ -48,7 +48,7 @@ namespace fields {
 - `outline` is worked out from `ring` once, by one function. Everything that compares a field with something outside its own frame reads the places.
 - A field is **not** a structure piece. `ConstructionWorld` joins structures that touch and moves one into the other's frame, and its version makes nav, sight, rooms, and walls work themselves out again. A field blocks nothing and none of those should hear of it.
 
-`fields::FieldStore` (`libs/sim/fields/`) holds the records in id order, the number the next field takes, and a `version()` that moves with every change. It is plain data with no pointers. `GameSimulation` owns it; the drawing tool, the clearing, the panel, the recorder, and the checksum are given it. Its writes are `add`, `setRows`, `rename`, and `remove`, each checking the rules that concern fields alone, so no caller can store a bad ring.
+`fields::FieldStore` (`libs/sim/fields/`) holds the records in id order, the number the next field takes, and a `version()` that moves with every change. It is plain data with no pointers. `GameSimulation` owns it; the drawing tool, the clearing, the panel, the recorder, and the checksum are given it. Its writes are `add`, `setRows`, `rename`, and `remove`, each checking the rules that concern fields alone, so no caller can store a bad ring, and `setEntity`, which only the function that makes the entity calls.
 
 Names count up and are never given out twice in a game: removing Field 2 doesn't make the next one Field 2.
 
@@ -72,9 +72,9 @@ struct DrawnArea {                 // libs/sim/construction/DrawnAreas.h
 };
 ```
 
-`DrawnAreas` is built from the `ConstructionWorld` and the `FieldStore`, and built again only when either version moves. `conflictWith(frame, ring, ignoring)` moves each area in reach into the drawing's frame and tests it with `sharesGround` (`libs/sim/construction/StructureFrame.h`), which already treats an overlap within the touch tolerance as only touching. That tolerance is needed here for the reason foundations need it: two outlines snapped flush in different frames can cross by a millimetre when rounded. A shared edge or a shared corner is allowed.
+`DrawnAreas` is built from the `ConstructionWorld` and the `FieldStore`, and built again only when either version moves. `conflictWith(frame, region, ignoring)` moves each area in reach into the drawing's frame, leaving out the kind `ignoring` names, and tests it with `sharesGround` (`libs/sim/construction/StructureFrame.h`), which already treats an overlap within the touch tolerance as only touching. That tolerance is needed here for the reason foundations need it: two outlines snapped flush in different frames can cross by a millimetre when rounded. A shared edge or a shared corner is allowed.
 
-The tool, the dev verbs, and the replay all ask this before a commit. Stockpiles, dumping zones, and paths join the list when they exist. Walls need no entry: they stand only on foundations.
+`overlapRefusal` is the same answer in the player's words, and `areasNear` lists the areas round a place. The tool, the dev verbs, and the replay all ask before a commit. A foundation asks with foundations ignored, since `ConstructionValidator` judges those with the ones they would join. Stockpiles, dumping zones, and paths join the list when they exist. Walls need no entry: they stand only on foundations.
 
 **Installed things** (furniture, stations, storage containers) follow what a foundation does today: nothing refuses a new foundation drawn over one, and it stays where it stands. A field drawn over one is accepted too. The thing stays, `clearAt` reads the ground under it as taken, and it isn't listed as left to clear, since nobody can clear it yet. The owner's decision, recorded in [Farming](../design/game-systems/world/farming.md#addendum-decisions), is that placed items are uninstalled and moved out like anything else, and that joins the driver with WOR-1231 (uninstall a placed item back into its packaged form).
 
@@ -88,34 +88,45 @@ The other way round, nothing new is installed on a field: `PlacementSystem::refu
 
 ```cpp
 class AreaTarget {
+    virtual AreaUse            use() const = 0;                   // whose drawing mode setting this is
     // what is on the ground already
-    virtual world::Frame               frameAt(world::WorldPoint first) const = 0;
-    virtual const SnapShapes&          snapShapes() const = 0;
-    virtual std::uint64_t              version() const = 0;       // part of the snap memo's key
+    virtual world::Frame       frameAt(const world::WorldPoint& first) const = 0;
+    virtual SnapShapes         snapShapes(const world::Frame&, double reachMeters) const = 0;
+    virtual std::uint64_t      version() const = 0;               // part of the snap memo's key
     // what a shape must be
-    virtual geometry::Ring             fitted(const world::Frame&, geometry::Ring) const = 0;
-    virtual ShapeVerdict               judge(const world::Frame&, const geometry::Ring&) const = 0;
-    virtual ShapeVerdict               judgePoint(const world::Frame&, const geometry::Ring&, geometry::Vec2i64) const = 0;
+    virtual geometry::Ring     fitted(const world::Frame&, geometry::Ring) const = 0;
+    virtual RectangleShape     fittedRectangle(const world::Frame&, const RectangleShape&, bool turns) const = 0;
+    virtual std::int64_t       leastPointDistanceMm() const = 0;
+    virtual float              sideClearanceMeters() const = 0;
+    virtual ValidationResult   judgePoint(const world::Frame&, const geometry::Ring& placed, geometry::Vec2i64) const = 0;
+    virtual std::string        choiceRefusal() const = 0;
+    virtual std::string        shapeRefusal(const world::Frame&, const geometry::Ring&) const = 0;
+    virtual std::string        groundRefusal(const world::PointRing&) const = 0;
+    virtual AreaNotice         refusedNotice(const std::string& reason) const = 0;
     // what a click does
-    virtual CommitOutcome              commit(const world::Frame&, const geometry::Ring&) = 0;
+    virtual AreaCommit         commit(const world::Frame&, const geometry::Ring&) = 0;
     // its Modify; null for a use that has none yet
-    virtual AreaModify*                modify() = 0;
+    virtual AreaModify*        modify() = 0;
+    // which way its rows run over the shape being drawn; null for a use without rows
+    virtual AreaRows*          rows() = 0;
     // the strip
-    virtual void                       describe(const ShapeInProgress&, DrawingStatus&) const = 0;
+    virtual void               describe(DrawingStatus&) const = 0;
 };
 ```
 
-`AreaModify` holds what only Modify asks: the target's outline, the verdict on an attached chain, and its commit. `FoundationTarget` has one and `FieldTarget` gives null, so the shared code never offers it for a field.
+A finished shape is judged in three parts, asked in this order, because they are kept for different times. The choice (a foundation's material) costs nothing. The shape is the expensive one, and its answer is kept in the snap memo until the points or `version()` change. The ground reads player visibility and the navigation mesh, which no version covers, so it is asked on every move, and with places on the planet since both read those.
+
+`DrawingSystem` keeps the last `snapShapes()` and asks again when the target, its `version()`, the frame, or the reach changes. Before the first point, away from every structure, each pointer place is a new frame, so it asks only for the shapes in reach of the snaps, guides, and common lengths (`firstPointSnapReachMeters`); after it, or in a structure's frame, for all the frame reaches. `version()` moves with everything the shapes, the fits, `judgePoint`, and `shapeRefusal` read. `leastPointDistanceMm` and `sideClearanceMeters` are what closing on an edge and near the first point need of the use's own limits.
+
+`AreaModify` holds what only Modify asks: whether the target is still there, its outline, the verdicts on the change, on each point, and on the finished chain, the commit, and the strip's readouts. `FoundationTarget` is its own `AreaModify`, and `FieldTarget` gives null, so the shared code never offers it for a field. It speaks of a chain's result as `construction::FoundationModifyResult`, since foundations are its only user.
 
 `FoundationTarget` and `FieldTarget` are the two. The interface is as wide as these two need and no wider; dumping zones and paths should fit it, but nothing is added for them now.
 
-`ToolKind` becomes `Rectangle, Freeform, Modify, Wall, Opening`, and an `AreaUse { Foundation, Field }` beside it says which target is on. Walls and openings aren't areas and keep their code as it is, still reading the `ConstructionWorld`.
+`ToolKind` becomes `Rectangle, Freeform, Modify, Wall, Opening`, and `AreaTarget::use()`, an `AreaUse { Foundation, Field }`, says what the target on is for. A tool is started on a target (`pickAreaTool(target, mode)`), which the memo's key holds. Walls and openings aren't areas and keep their code as it is, still reading the `ConstructionWorld`.
 
-**What moves out of `DrawingSystem`** into `FoundationTarget`: the material and its refusal, `closingShape`'s fitting onto neighbours, `commitShape`'s commit and blueprint entity, `placementRefusal`'s area half, `modifyRefusal`, `applyValidatedModify`, `commitModify`, what a cut takes with it, and the foundation half of `status()`. The words in toasts and reasons come from the target ("Overlaps Field 2"), so the shared code names neither use.
+**What moved out of `DrawingSystem`** into `FoundationTarget`: the material and its refusal, the fitting onto neighbours, the commit and the blueprint entity, the ground check of an area, everything Modify asks and does, what a cut takes with it, and the foundation half of `status()`. The words in toasts and reasons come from the target ("Overlaps Field 2"), but for the titles over a point or a shape refused, which name no use. What a foundation's size needs in materials and work, and where its entity stands, is in `FoundationSizing`, which removals and merges read too.
 
 **What stays with construction in `DrawingSystem`**: the wall and opening tools, removal orders, demolition, merging, and drawing committed construction.
-
-The foundation path is moved, never copied. The same change deletes `FoundationRectangle`, `FoundationModify`, `pickFoundationTool`, and `followFoundationToolSetting`.
 
 ### Snapping
 
@@ -135,7 +146,7 @@ struct SnapShapes {
 };
 ```
 
-A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version or the frame changes.
+A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version, the frame, or the reach it asks for changes.
 
 The list keeps the order the code walks now, foundations as `ConstructionWorld::foundations()` gives them, with fields after. Equal hits and equal guides are settled by walk order, so another order would snap differently.
 
@@ -154,26 +165,30 @@ The specs give foundations and fields the same snap geometry, each other include
 - least area
 - a point too near a pole
 
-Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, 1 m between the row lines when there is no crop. `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
+Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
 
-A field takes no corner angle or clearance rule. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
+A field takes no corner angle or clearance rule, but no corner of it may come within 4 mm (`kFoundationTouchToleranceMm`) of an edge it isn't an end of: that reads as crossing itself. Rounded again in another frame, an outline nearer to itself could touch, and one that touches itself is found to overlap nothing. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
 
 ### Ground a field may have
 
-One function, `fields::judgeGround`, answers for the tool, the dev verb, and a replay. It makes a foundation's checks through the same calls, for the whole outline:
+One function, `fields::judgeGround`, answers for the tool, the dev verb, and a replay. It makes a foundation's checks through the same calls, for the whole outline, in this order:
 
+- `ringNearPole`, within 50 km. A foundation asks this of its corners alone. A field's edges can be kilometres long and pass tens of metres nearer than their ends, so each is asked at its nearest point.
 - `PlayerVisibilitySystem::covers`: all of it explored ("the area is unexplored").
 - `NavigationSystem`'s check of ground that can be built on once cleared: no water, a stream shallow enough to wade included. It reads plants, rocks, and installed things as the ground under them.
-- `tooCloseToPole`, within 50 km.
-- `DrawnAreas::conflictWith`.
+- `DrawnAreas::overlapRefusal`.
 
-**Explored ground nobody has been near.** The nav mesh grows only round movers and the landing, and a player can have seen ground beyond it. `isAreaBuildableOnceCleared` answers no there and can't say why, so it would read "not on buildable ground" over a good meadow. A field is still refused there, since nothing can say where its water is, but with a reason of its own: "no colonist has been near enough". For that the nav check answers buildable, unbuildable, or not meshed, in place of yes or no, and foundations get the same truer reason. The field can be drawn once somebody walks closer.
+The second and third are `construction::groundRefusal` (`libs/sim/construction/BuildableGround.h`), which foundations ask too.
+
+**Explored ground nobody has been near.** The nav mesh grows only round movers and the landing, and a player can have seen ground beyond it. A field is refused there, since nothing can say where its water is, but with a reason of its own: "no colonist has been near enough". For that the nav check, `areaOnceCleared`, answers buildable, unbuildable, or not meshed, and foundations get the same truer reason. The field can be drawn once somebody walks closer.
 
 ### Row direction
 
 When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. A shape with no straight edge can't be drawn in Rectangle or Freeform, so the long-axis rule arrives with Paint.
 
-Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. The panel's Row direction puts a handle on the field; dragging it uses the same steps, and the release writes `setRows`.
+Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. `FieldTarget` is its own `AreaRows`, which holds the turn until the shape is placed or dropped.
+
+A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandle`) on it: a line along its rows to a round grip, the same size on the screen at any zoom. It stands on the field's middle, or, where that is out of view, on the field's ground nearest the middle of the view, and a drag keeps it where it stood at the press. Dragging the grip round its foot takes multiples of 15 degrees, or any angle with Alt, as an item turned by a drag does; the lines follow, and the release writes `setRows`. Esc or a right click drops the drag. The handle goes when Turn rows is pressed again or something else is selected.
 
 ### On the ground
 
@@ -186,11 +201,11 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 ### Menu, strip, panel, and picking
 
 - **Zones menu.** The Growing placeholder becomes Field, enabled. Stockpile and Dumping stay disabled.
-- **Mode.** `DrawingSettings::foundationTool` becomes one mode for each use (`assets::DrawingMode`), Rectangle by default. A preset sets both.
-- **Strip.** The shared mode picker, area, and message, then the row direction and `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only.
+- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both.
+- **Strip.** The shared mode picker, area, and message, then the row direction, and with item 6 `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only, by `DrawingStatus::use`.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
-- **Panel.** Name (editable), area, State, Row direction, and Remove field, which asks for a second click. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
+- **Panel.** The name as its title, area, State, Row direction, Turn rows, Rename, and Remove field, which asks for a second click: its button reads Confirm removal until it is pressed or something else is selected. Rename opens a small dialog, since the HUD takes no keyboard focus and a name typed in the panel would set off the hotkeys. State comes with item 6: it is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
 
 ## Clearing
 
@@ -316,11 +331,13 @@ Field marks earn no mark bonus, as no region's do. A colonist only cuts what the
 
 | Line | Carries |
 |---|---|
-| `field` | ring, row direction |
+| `field` | the frame's origin, ring in millimetres there, row direction |
 | `field_rows` | field, direction |
 | `field_name` | field, name |
 | `field_remove` | field |
 | `field_crop`, with [Crops](./crops.md) | field, crop |
+
+A place goes back to its millimetres only to within one, so the `field` line carries the ring itself. The other lines name the field by two corners in a row, as a floor is named.
 
 A replay goes through the same function as the tool, `judgeGround` included, and a refused line says why.
 
@@ -385,8 +402,8 @@ Each item merges alone and leaves the game working. The first four stay out of `
 
 **Pure refactor.** `AreaTarget` and `FoundationTarget`; `ToolKind` loses the foundation's names; the drawing mode is kept for each use.
 
-- **Files:** in `world/construction/`, new `AreaTarget.h` (with `AreaModify`) and `FoundationTarget.h/.cpp`; `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `KeyGuideVisibility`, and their tests. `world/WorldPointer`, `GameScene.cpp`, `ui/GameUI`, `ui/views/ConstructionConfigStrip`, `ui/views/DrawingKeyGuide`, `dev/DrawingStateJson`, `dev/DevCommandHandler`, `scenes/SceneLayout.test.cpp`, `scenes/settings/SettingsScene.cpp`, `UserSettings`. `libs/assets/assets/ConstructionRegistry`, `assets/config/construction/snapping.xml`, `libs/sim/construction/SnapLengths.test.cpp`. `apps/world-sim/CMakeLists.txt`. Docs that name the old tools and setting: `docs/technical/building-construction-architecture.md`, `docs/testing/README.md`, and scenarios 03 and 20.
-- **Tests:** the existing drawing tests, unchanged in intent. Scenarios 03, 20, and 30.
+- **Files:** in `world/construction/`, new `AreaTarget.h/.cpp` (with `AreaModify`), `FoundationTarget.h/.cpp`, and `FoundationSizing.h/.cpp`; `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `KeyGuideVisibility`, and their tests. `world/WorldPointer`, `GameScene.cpp`, `ui/GameUI`, `ui/views/ConstructionConfigStrip`, `ui/views/DrawingKeyGuide`, `dev/DrawingStateJson`, `dev/DevCommandHandler`, `dev/TestBase.cpp`, `world/recording/OrderReplay.cpp`, `headless/MadeUpWork.cpp`, `scenes/SceneLayout.test.cpp`, `scenes/settings/SettingsScene.cpp`, `UserSettings`. `libs/assets/assets/ConstructionRegistry`, `assets/config/construction/snapping.xml`, `libs/sim/construction/SnapLengths.test.cpp`. `apps/world-sim/CMakeLists.txt`. Docs that name the old tools and setting: `docs/technical/building-construction-architecture.md`, `docs/testing/README.md`, and scenarios 03 and 20.
+- **Tests:** the existing drawing tests, unchanged in intent, and `AreaTarget.test.cpp`, the shared gestures over a target that is no foundation. Scenarios 03, 20, and 30.
 - **Benchmark:** none; it runs only while drawing.
 - **Depends on:** 1.
 
@@ -394,8 +411,8 @@ Each item merges alone and leaves the game working. The first four stay out of `
 
 The store, the entity and its hold, the ground rules, `DrawnAreas` with overlap refused both ways, installing refused on a field, the recorder, the checksum, and a dev verb that makes a field. Nothing for the player yet.
 
-- **Files:** new `libs/sim/fields/FieldStore.h/.cpp`, `FieldEntity.h/.cpp`, `FieldGround.h/.cpp` (`judgeGround`), and `FieldConfig.h/.cpp`; new `libs/sim/construction/DrawnAreas.h/.cpp`, `libs/sim/ecs/components/FieldArea.h`, `assets/config/fields/fields.xml`. `libs/world/world/chunk/HoldKind.h`, `libs/sim/ecs/ChunkHolding.h/.cpp`, `libs/sim/ecs/SimulationChecksum.h/.cpp`, `libs/sim/ecs/systems/NavigationSystem.h/.cpp`, `libs/sim/construction/ItemClearance.h/.cpp`, `libs/sim/CMakeLists.txt`. In `apps/world-sim/scenes/game/`: `world/GameSimulation`, `world/construction/FoundationTarget`, `world/placement/PlacementSystem`, `world/recording/PlayerState`, `OrderRecorder`, `OrderReplay`, and `RecordedGame`, `dev/DevCommandHandler`, `dev/DevWorldRefusal`, `dev/GroundRefusal`, `dev/ConstructionStateJson`, and `dev/ChunkMemoryJson.cpp`, whose list of names is sized by `kHoldKindCount`.
-- **Tests:** ring and name rules; overlap by edge, corner, and area, in both directions, across frames and beside a pole's limit; water and unmeshed ground told apart; a field accepted over an installed item, and an item refused on a field; an install ordered before the field still going ahead; a ring that comes back to the same millimetres through its places; record, replay, and checksum for every line; chunks held and given back.
+- **Files:** new `libs/sim/fields/FieldStore.h/.cpp`, `FieldEntity.h/.cpp`, `FieldGround.h/.cpp` (`judgeGround`), and `FieldConfig.h/.cpp`; new `libs/sim/construction/DrawnAreas.h/.cpp`, `libs/sim/ecs/components/FieldArea.h`, `assets/config/fields/fields.xml`. `libs/world/world/chunk/HoldKind.h`, `libs/sim/ecs/ChunkHolding.h/.cpp`, `libs/sim/ecs/SimulationChecksum.h/.cpp`, `libs/sim/ecs/systems/NavigationSystem.h/.cpp`, `libs/sim/construction/ItemClearance.h/.cpp`, `libs/sim/CMakeLists.txt`. In `apps/world-sim/scenes/game/`: `world/GameSimulation`, `world/construction/FoundationTarget`, `world/placement/PlacementSystem`, `world/recording/PlayerState`, `OrderRecorder`, `OrderReplay`, and `RecordedGame`, `dev/DevCommandHandler`, `dev/DevWorldRefusal`, `dev/GroundRefusal`, `dev/ConstructionStateJson`, and `dev/ChunkMemoryJson.cpp`, whose list of names is sized by `kHoldKindCount`. `libs/sim/construction/BuildableGround.h/.cpp` and `OutlineRules.h/.cpp`. The config's way in: `scenes/loading/GameConfig` and `GameLoadingScene.cpp`, `GameWorldState.h`, `GameScene.cpp`, `headless/HeadlessGame`. `dev/TestBase.cpp`, which commits foundations.
+- **Tests:** ring and name rules; overlap by edge, corner, and area, in both directions, across frames and beside a pole's limit; water and unmeshed ground told apart; a field accepted over an installed item, and an item refused on a field; an install ordered before the field still going ahead; a recorded ring that comes back to the same millimetres; record, replay, and checksum for every line; chunks held and given back.
 - **Benchmark:** none.
 - **Depends on:** 2.
 
@@ -403,7 +420,7 @@ The store, the entity and its hold, the ground rules, `DrawnAreas` with overlap 
 
 Rectangle and Freeform; row direction; the Zones entry, strip, key guide, picking, panel, and look. A field can be drawn, named, turned, and removed. Nobody clears it yet.
 
-- **Files:** new `world/construction/FieldTarget.h/.cpp`, `FieldGeometryCache.h/.cpp`, and `RowDirection.h/.cpp`. `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `GameScene.cpp`, `ui/GameUI`, `ui/views/GameplayBar`, `ConstructionConfigStrip`, `DrawingKeyGuide`, and `EntityInfoView`, `ui/models/EntityInfoModel`, `ui/adapters/SelectionAdapter`, `world/selection/SelectionTypes.h`, `SelectionSystem`, and `LiveSelection`, `dev/DrawingStateJson`, `UserSettings`, `scenes/settings/SettingsScene.cpp`, `scenes/SceneLayout.test.cpp`, `assets/config/construction/rendering.xml`, `apps/world-sim/CMakeLists.txt`.
+- **Files:** new `world/construction/FieldTarget.h/.cpp`, `FieldGeometryCache.h/.cpp`, `FieldRowHandle.h/.cpp`, and `RowDirection.h/.cpp`, and `ui/dialogs/RenameFieldDialog.h/.cpp`. `AreaTarget.h`, `FoundationTarget`, `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `GameScene.cpp`, `ui/GameUI`, `ui/views/GameplayBar`, `ConstructionConfigStrip`, `DrawingKeyGuide`, and `EntityInfoView`, `ui/models/EntityInfoModel`, `ui/adapters/SelectionAdapter`, `world/selection/SelectionTypes.h`, `SelectionSystem`, and `LiveSelection`, `dev/DrawingStateJson`, `UserSettings`, `scenes/settings/SettingsScene.cpp`, `scenes/SceneLayout.test.cpp`, `assets/config/construction/rendering.xml` and `snapping.xml` with `ConstructionRegistry` and `ConfigValidator`, `assets/config/fields/fields.xml` with `FieldConfig`, `libs/sim/construction/SnapShapes`, `libs/sim/ecs/systems/NavigationSystem` for a point nobody has been near, `apps/world-sim/CMakeLists.txt`.
 - **Tests:** each refusal and its words; row direction by longest edge and by keys; no Modify offered; drawing flush to a turned foundation. A new scenario, "Draw a field".
 - **Benchmark:** a perf capture with a field of several hectares in view, when the machine is idle.
 - **Depends on:** 3.

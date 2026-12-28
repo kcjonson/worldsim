@@ -316,6 +316,10 @@ namespace construction {
 	[[nodiscard]] std::optional<ShapeEdgeHit>
 	nearestShapeEdge(const SnapShapes& shapes, ::cedar::Vec2 cursor, float radiusMeters, std::optional<ShapeKey> only = std::nullopt);
 
+	/// How far from the pointer a shape can be, by its box, and still bear on where the first point of an outline snaps.
+	/// Infinity where common lengths are read from every building.
+	[[nodiscard]] double firstPointSnapReachMeters(const assets::SnappingConfig& snapping);
+
 	/// The foundations a wall-tool pointer could put a point on: each one under it, or with a corner
 	/// within the vertex snap radius or an edge within the edge snap radius of it, in ascending id.
 	[[nodiscard]] std::vector<FoundationId>

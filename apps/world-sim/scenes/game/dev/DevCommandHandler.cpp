@@ -25,6 +25,7 @@
 #include "scenes/game/dev/WorkPriorityCommand.h"
 #include "scenes/game/dev/WorkRowsJson.h"
 #include "scenes/game/ui/GameUI.h"
+#include "scenes/game/world/GameSimulation.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -48,6 +49,9 @@
 #include <construction/SnapEngine.h>
 
 #include <debug/Tunables.h>
+
+#include <fields/FieldEntity.h>
+#include <fields/FieldStore.h>
 
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
@@ -181,6 +185,7 @@ namespace world_sim {
 		}
 
 		constexpr std::size_t kFoundationLeastPoints = 3;
+		constexpr std::size_t kFieldLeastPoints = 3;
 		constexpr std::size_t kWallsLeastPoints = 2;
 		constexpr std::size_t kModifyLeastPoints = 2;
 
@@ -336,6 +341,8 @@ namespace world_sim {
 		verb("foundation-modify",
 			 {DevParam::id("id").required(), DevParam::text("pts").required(), DevParam::flag("subtract")},
 			 &DevCommandHandler::devFoundationModify, kModifyLeastPoints);
+		verb("field", {DevParam::text("pts").required(), DevParam::number("rows", 0.0, 180.0)}, &DevCommandHandler::devField, kFieldLeastPoints);
+		verb("field-remove", {DevParam::id("id").required()}, &DevCommandHandler::devFieldRemove);
 		verb("walls",
 			 {DevParam::text("pts").required(), DevParam::text("material"), DevParam::text("thickness"), DevParam::id("host"),
 			  DevParam::flag("built"), DevParam::flag("close")},
@@ -429,7 +436,7 @@ namespace world_sim {
 			return decisionsJson(m_ctx.world->getSystem<ecs::AIDecisionSystem>().decisionCounts());
 		}));
 		registrations.push_back(server.stateProvider("checksum", [this] {
-			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world()));
+			return checksumJson(ecs::checksumOf(*m_ctx.world, &m_ctx.drawing->world(), &m_ctx.simulation->fields()));
 		}));
 		view("placement", &DevCommandHandler::serializePlacement);
 		view("stations", &DevCommandHandler::serializeStations);
@@ -1465,9 +1472,9 @@ namespace world_sim {
 		}
 		// The target is held to the rules a target the player picks is, but for the explored rule, as for any dev verb.
 		if (targetSpot.has_value()) {
-			if (const std::optional<construction::PlacementRefusal> refusal =
-					m_ctx.placement->refusalAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
-				return refuse("package: the target is refused: " + std::string(construction::placementRefusalLabel(*refusal)));
+			if (const std::optional<PlacementSystem::Refusal> refusal =
+					m_ctx.placement->refusedAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
+				return refuse("package: the target is refused: " + refusal->label());
 			}
 		}
 		const ecs::EntityID crate = m_ctx.placement->spawnEntity(def, at, 0);
@@ -1494,8 +1501,8 @@ namespace world_sim {
 				out << ",\"x\":" << ghostLanding.x << ",\"y\":" << ghostLanding.y << ",\"point\":" << devPointJson(ghost);
 			}
 			out << ",\"turnDegrees\":" << degreesOfQuanta(placement.ghostTurnQuanta()) << ",\"valid\":" << (placement.ghostValid() ? "true" : "false");
-			if (const std::optional<construction::PlacementRefusal> refusal = placement.ghostRefusal()) {
-				out << ",\"reason\":\"" << construction::placementRefusalLabel(*refusal) << "\"";
+			if (const std::string reason = placement.ghostRefusalLabel(); !reason.empty()) {
+				out << ",\"reason\":\"" << jsonEscape(reason) << "\"";
 			}
 		}
 		out << ",\"items\":[";
@@ -1815,12 +1822,16 @@ namespace world_sim {
 			!clear.ok()) {
 			return refuse("foundation: " + construction::validationReason(clear.code));
 		}
-		const auto commit = constructionWorld.commitFoundation(frame, constructionWorld.fitted(frame, ring), material);
+		const geometry::Ring fitted = constructionWorld.fitted(frame, ring);
+		if (const std::string refusal = m_ctx.drawing->foundations().overlapRefusal(frame, fitted); !refusal.empty()) {
+			return refuse("foundation: " + refusal);
+		}
+		const auto commit = constructionWorld.commitFoundation(frame, fitted, material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
 		}
 
-		const ecs::EntityID entity = m_ctx.drawing->spawnBlueprintEntity(commit.id);
+		const ecs::EntityID entity = m_ctx.drawing->foundations().spawnBlueprintEntity(commit.id);
 		if (entity == ecs::kInvalidEntity) {
 			return refuse("foundation: spawn failed for #" + std::to_string(commit.id));
 		}
@@ -1842,11 +1853,40 @@ namespace world_sim {
 		return {};
 	}
 
+	DevRefusal DevCommandHandler::devField(const DevCall& cmd) {
+		const std::vector<world::WorldPoint> points = pointsParam(cmd, "pts").points;
+		const world::Frame					 frame = world::Frame::at(points.front());
+		const double						 rows = std::strtod(param(cmd, "rows", "0").c_str(), nullptr);
+		const fields::FieldStore::Added		 added = fields::makeField(
+			*m_ctx.world,
+			m_ctx.simulation->fields(),
+			m_ctx.simulation->drawnAreas(),
+			frame,
+			frame.millimeters(points),
+			static_cast<std::int32_t>(std::lround(rows * fields::kMillidegreesPerDegree))
+		);
+		if (!added.refusal.empty()) {
+			return refuse("field: " + added.refusal);
+		}
+		const fields::Field& field = *m_ctx.simulation->fields().get(added.id);
+		LOG_INFO(Game, "[DevAPI] field #%llu made (%zu pts)", static_cast<unsigned long long>(field.id), field.ring.size());
+		return {.okFields = ",\"id\":" + std::to_string(field.id) + ",\"entity\":" + std::to_string(field.entity)};
+	}
+
+	DevRefusal DevCommandHandler::devFieldRemove(const DevCall& cmd) {
+		const fields::FieldId id = std::strtoull(param(cmd, "id").c_str(), nullptr, 10);
+		if (const std::string refusal = fields::removeField(*m_ctx.world, m_ctx.simulation->fields(), id); !refusal.empty()) {
+			return refuse("field-remove: " + refusal);
+		}
+		return {};
+	}
+
 	DevRefusal DevCommandHandler::devFoundationModify(const DevCall& cmd) {
 		const auto target = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "id").c_str(), nullptr, 10));
 		const bool subtract = devFlag(param(cmd, "subtract"));
 		// The SAME validate + apply path the Modify tool's commit takes.
-		const DrawingSystem::FoundationModifyOutcome outcome = m_ctx.drawing->applyModify(target, pointsParam(cmd, "pts").points, subtract);
+		const FoundationTarget::ModifyOutcome outcome =
+			m_ctx.drawing->foundations().applyModify(target, pointsParam(cmd, "pts").points, subtract);
 		if (!outcome.ok) {
 			return refuse("foundation-modify: " + outcome.reason + " (foundation #" + std::to_string(target) + ")");
 		}
@@ -2944,7 +2984,7 @@ namespace world_sim {
 
 		// Openings: the wall each is on, where along it, that point in meters from the landing, its build state and, with an entity, its phase and progress.
 		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
-			<< "}";
+			<< ",\"fields\":" << fieldsJson(m_ctx.simulation->fields()) << "}";
 	}
 
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {

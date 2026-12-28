@@ -96,6 +96,7 @@ namespace world_sim {
 		  ground(args.ground),
 		  placement(args.placement),
 		  notices(std::move(args.notices)),
+		  fieldStore(rules.fields),
 		  evaluator(rules.entries, assets::AssetRegistry::Get(), rules.colonists.kinds, rules.rowConditions) {
 		LOG_INFO(Game, "Session seed: %llu", static_cast<unsigned long long>(args.sessionSeed));
 		registerSystems(args);
@@ -304,6 +305,9 @@ namespace world_sim {
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setConstructionWorld(&drawing->world());
 		placing->setConstructionWorld(&drawing->world());
+		areas.emplace(drawing->world(), fieldStore);
+		placing->setDrawnAreas(&*areas);
+		drawing->setFields(fieldStore, *areas);
 
 		// NavigationSystem reads the same ConstructionWorld (walls/doors) to build
 		// its navmesh input; wired here for the same reason ConstructionSystem is.

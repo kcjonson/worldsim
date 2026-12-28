@@ -18,7 +18,10 @@
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionWorld.h>
+#include <construction/DrawnAreas.h>
 #include <construction/ItemClearance.h>
+#include <fields/FieldEntity.h>
+#include <ecs/ChunkHolding.h>
 #include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/CreaturePose.h>
@@ -29,13 +32,18 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Body.h>
 #include <ecs/components/Location.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/ShippedConfig.test.h>
+#include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -68,6 +76,7 @@
 #include <string>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <fields/FieldTestSupport.h>
 
 namespace {
 
@@ -684,6 +693,87 @@ TEST_F(PlacementFordTest, AGhostOnAPartBeingRemovedIsRefused) {
 		construction::PlacementRefusal::BeingRemoved
 	);
 	placement->setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// Nothing new is set up on a field. One is drawn over what stands there, or is waiting to be set up there, all the same.
+TEST_F(PlacementFordTest, AGhostOnAFieldIsRefusedByItsName) {
+	loadTestPartsBox();
+	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
+	const construction::ConstructionWorld floors;
+	fields::FieldStore					  store(fields::test::kRules);
+	const construction::DrawnAreas		  areas(floors, store);
+	placement->setDrawnAreas(&areas);
+	const glm::vec2		corner{6.0F, kCreekY + 2.0F};
+	const glm::vec2		target = corner + glm::vec2{2.0F, 2.0F};
+	const ecs::EntityID standing = placement->spawnEntity("TestPartsBox", pointFromLanding(corner + glm::vec2{6.0F, 2.0F}), 0);
+	const ecs::EntityID crate = placement->spawnEntity("TestPartsBox", pointFromLanding(corner + glm::vec2{-4.0F, 2.0F}), 0);
+	ecs::package(seen.world, crate, ecs::Packaged{.targetPosition = pointFromLanding(target)});
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	placement->cancel();
+	placement->selectBuildItem("TestPartsBox");
+	const glm::vec2 free = corner + glm::vec2{5.0F, 6.0F};
+	hover(free);
+	ASSERT_TRUE(placement->ghostValid());
+
+	const auto square = [&corner](float side) {
+		return geometry::Ring{
+			geometry::quantize(corner), geometry::quantize(corner + glm::vec2{side, 0.0F}), geometry::quantize(corner + glm::vec2{side, side}),
+			geometry::quantize(corner + glm::vec2{0.0F, side})
+		};
+	};
+	ASSERT_EQ(fields::makeField(seen.world, store, areas, construction::test::landingFrame(), square(8.0F), 0).refusal, "");
+	hover(free);
+	EXPECT_FALSE(placement->ghostValid()) << "settled again with the pointer still";
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OnField);
+	EXPECT_EQ(placement->ghostRefusalLabel(), "Overlaps Field 1");
+	EXPECT_FALSE(release());
+	hover(corner + glm::vec2{8.7F, 6.0F});
+	EXPECT_TRUE(placement->ghostValid()) << "beside it";
+
+	// The placing ordered before the field, by a colonist beside the crate. The chains outlive the world, whose actions read them.
+	static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
+		ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
+	);
+	ASSERT_TRUE(chains.errors.empty()) << chains.errors.front();
+	seen.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+	ecs::testing::wireChains(seen.world, ecs::testing::shippedEntries(), chains);
+	const ecs::EntityID colonist = seen.addColonist(corner + glm::vec2{-4.0F, 2.0F}, 10.0F);
+	seen.world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
+	seen.world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+	seen.world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	seen.world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	ecs::ChainTarget lifted;
+	lifted.identity = ecs::EntityKey{crate};
+	lifted.position = seen.world.getComponent<ecs::Location>(crate)->point;
+	lifted.goal = lifted.position;
+	ecs::ChainTarget spot;
+	spot.identity = ecs::PointPlace{};
+	spot.position = pointFromLanding(target);
+	spot.goal = spot.position;
+	ASSERT_EQ(
+		ecs::testing::startChainAt(
+			seen.world, ecs::testing::shippedEntries(), colonist, "place_packaged", 0,
+			{.target = lifted, .destination = spot, .entryKind = ecs::ChainEntryKind::Work}
+		),
+		ecs::ChainRun::Running
+	);
+	seen.world.update(0.1F);
+	seen.world.update(2.0F);
+	ASSERT_EQ(seen.world.getComponent<ecs::Inventory>(colonist)->carryingPackagedEntity, static_cast<std::uint64_t>(crate));
+	// Nothing here walks him, so he is put at the spot.
+	ecs::setPosition(seen.world, colonist, pointFromLanding(target));
+	auto* task = seen.world.getComponent<ecs::Task>(colonist);
+	task->state = ecs::TaskState::Arrived;
+	task->targetPosition = pointFromLanding(target);
+	seen.world.getComponent<ecs::Action>(colonist)->clear();
+	seen.world.update(0.1F);
+	seen.world.update(2.0F);
+	EXPECT_FALSE(seen.world.hasComponent<ecs::Packaged>(crate)) << "set up on the field";
+	EXPECT_EQ(seen.world.getComponent<ecs::Location>(crate)->point, pointFromLanding(target));
+	EXPECT_TRUE(seen.world.isAlive(standing));
+	placement->setDrawnAreas(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }
 

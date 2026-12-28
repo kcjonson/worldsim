@@ -42,6 +42,10 @@ namespace world_sim {
 			Reach{"opening", {ChecksumPart::Positions, ChecksumPart::Construction}},
 			Reach{"door", {ChecksumPart::Construction}},
 			Reach{"demolish", {ChecksumPart::Construction, ChecksumPart::Goals}},
+			Reach{"field", {ChecksumPart::Positions, ChecksumPart::Fields}},
+			Reach{"field_rows", {ChecksumPart::Fields}},
+			Reach{"field_name", {ChecksumPart::Fields}},
+			Reach{"field_remove", {ChecksumPart::Positions, ChecksumPart::Fields}},
 		};
 
 		bool reaches(const RecordedLine& line, ChecksumPart part) {
@@ -65,16 +69,17 @@ namespace world_sim {
 	OrderRecorder::OrderRecorder(std::ofstream file, const Args& args)
 		: world(args.world),
 		  construction(args.construction),
+		  fields(args.fields),
 		  entries(args.entries),
 		  out(std::move(file)),
-		  before(playerStateOf(world, construction)),
-		  sumBefore(ecs::checksumOf(world, &construction)) {}
+		  before(playerStateOf(world, construction, fields)),
+		  sumBefore(ecs::checksumOf(world, &construction, &fields)) {}
 
 	void OrderRecorder::beforeUpdate() {
-		std::vector<RecordedLine> lines = ordersBetween(before, playerStateOf(world, construction), entries);
+		std::vector<RecordedLine> lines = ordersBetween(before, playerStateOf(world, construction, fields), entries);
 		// Something with no words for it is known to have changed, whatever parts it reached.
 		if (std::ranges::find(lines, kUnrecordedVerb, &RecordedLine::verb) == lines.end()) {
-			for (const ChecksumPart part : sumBefore.partsUnlike(ecs::checksumOf(world, &construction))) {
+			for (const ChecksumPart part : sumBefore.partsUnlike(ecs::checksumOf(world, &construction, &fields))) {
 				if (std::ranges::none_of(lines, [part](const RecordedLine& line) { return reaches(line, part); })) {
 					lines.push_back({.verb = kUnrecordedVerb, .values = {{"what", ecs::checksumPartName(part)}}});
 				}
@@ -87,8 +92,8 @@ namespace world_sim {
 
 	void OrderRecorder::afterUpdate(double seconds) {
 		secondsRun += seconds;
-		before = playerStateOf(world, construction);
-		sumBefore = ecs::checksumOf(world, &construction);
+		before = playerStateOf(world, construction, fields);
+		sumBefore = ecs::checksumOf(world, &construction, &fields);
 	}
 
 	void OrderRecorder::write(RecordedLine line) {

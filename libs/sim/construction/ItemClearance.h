@@ -30,6 +30,9 @@
 
 namespace construction {
 
+	class DrawnAreas;
+	struct DrawnArea;
+
 	/// Why an item can't go where the ghost stands (rotatable-placed-items 14.2), in the order the checks run; NotPlaceable,
 	/// before them all, for a def that is not a parts def (validation rule 14).
 	enum class PlacementRefusal : std::uint8_t {
@@ -37,6 +40,7 @@ namespace construction {
 		WallInTheWay,
 		TooTallIndoors,
 		BeingRemoved,
+		OnField,
 		NotBuildableGround,
 		Unexplored,
 		TooClose,
@@ -142,5 +146,9 @@ namespace construction {
 	/// The "Being removed" rule of 14.2: whether `held`'s collider or a flat footprint (metres in `frame`) meets the part a
 	/// pending removal in `world` is taking off a foundation.
 	[[nodiscard]] bool bodyMeetsRemoval(const ConstructionWorld& world, const world::Frame& frame, const ecs::ItemOutlines& held);
+
+	/// The first field that `held`'s collider or a flat footprint (metres in `frame`, which stands at the item) meets, or
+	/// null. Good until the areas change.
+	[[nodiscard]] const DrawnArea* fieldUnder(const DrawnAreas& areas, const world::Frame& frame, const ecs::ItemOutlines& held);
 
 } // namespace construction

@@ -277,6 +277,8 @@ namespace {
 					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, FloorRemovalSelection>) {
 					return {type, static_cast<std::uint64_t>(s.id)};
+				} else if constexpr (std::is_same_v<T, FieldSelection>) {
+					return {type, static_cast<std::uint64_t>(s.id)};
 				} else if constexpr (std::is_same_v<T, WorldEntitySelection>) {
 					// Positional, no integer id: the point's hash folded with the defName's, so two different-defName
 					// entities stacked at the same spot get distinct, frame-stable keys (same entity -> same key, so
@@ -364,6 +366,7 @@ SelectionSystem::SelectionSystem(const Args& args)
 	, camera(args.camera)
 	, placementExecutor(args.placementExecutor)
 	, constructionWorld(args.constructionWorld)
+	, fieldStore(args.fields)
 	, movers(args.movers)
 	, renderSystem(args.renderSystem)
 	, callbacks(args.callbacks) {}
@@ -865,13 +868,22 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 	}
 
-	// Priority 3: Foundations (lowest). Quantize the click to integer mm and ask
+	// Priority 3: Foundations. Quantize the click to integer mm and ask
 	// the ConstructionWorld for the topmost foundation containing it. A colonist or
 	// item sitting on the foundation outranks it via its earlier candidate slot.
 	if (constructionWorld != nullptr && clickSeen) {
 		auto foundationId = constructionWorld->foundationAt(point);
 		if (foundationId != construction::kInvalidFoundation) {
 			candidates.emplace_back(FoundationSelection{foundationId});
+		}
+	}
+
+	if (fieldStore != nullptr && clickSeen) {
+		for (const fields::Field& field : fieldStore->all()) {
+			if (field.frame.reaches(point) &&
+				geometry::pointInPolygon(field.frame.millimeters(point), field.ring) != geometry::PointInPolygon::Outside) {
+				candidates.emplace_back(FieldSelection{field.id});
+			}
 		}
 	}
 
@@ -1008,6 +1020,14 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 			(constructionWorld != nullptr) ? constructionWorld->get(foundationSel->id) : nullptr;
 		if (foundation != nullptr) {
 			outlineRings(foundation->ring, foundation->holes, "foundation-selection-indicator");
+		}
+		return;
+	}
+
+	if (auto* fieldSel = std::get_if<FieldSelection>(&selection)) {
+		const fields::Field* field = fieldStore != nullptr ? fieldStore->get(fieldSel->id) : nullptr;
+		if (field != nullptr) {
+			outlineRing(field->outline, "field-selection-indicator");
 		}
 		return;
 	}
