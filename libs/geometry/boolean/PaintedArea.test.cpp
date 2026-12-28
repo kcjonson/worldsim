@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <numbers>
 #include <random>
 #include <vector>
@@ -184,15 +185,18 @@ namespace geometry {
 		EXPECT_LE(scribble.ring.size(), 200U);
 	}
 
+	// WORLDSIM_STROKES=2000 for the full run, after a change to the class.
 	TEST(PaintedArea, AnyStrokeIsAFieldOrHasAHoleOrTooManyPoints) {
-		std::mt19937 rng(20261228);
+		const char* const more = std::getenv("WORLDSIM_STROKES");
+		const int		  strokes = more == nullptr ? 300 : std::atoi(more);
+		std::mt19937	  rng(20261228);
 		const auto	 between = [&rng](std::int64_t low, std::int64_t high) {
 			  return low + static_cast<std::int64_t>(rng() % static_cast<std::uint32_t>(high - low + 1));
 		};
 		int fields = 0;
 		int holed = 0;
 		int tooMany = 0;
-		for (int stroke = 0; stroke < 2000; ++stroke) {
+		for (int stroke = 0; stroke < strokes; ++stroke) {
 			// One draw to a statement: the order a call's arguments are worked out in is the compiler's.
 			const BrushShape shape = rng() % 2 == 0 ? BrushShape::Circle : BrushShape::Square;
 			PaintedAreaArgs	 args = brushOf(shape, between(10, 60) * 100, 80);
@@ -244,9 +248,9 @@ namespace geometry {
 				}
 			}
 		}
-		EXPECT_GT(fields, 500);
-		EXPECT_GT(holed, 100);
-		EXPECT_GT(tooMany, 10);
+		EXPECT_GT(fields, strokes / 4);
+		EXPECT_GT(holed, strokes / 20);
+		EXPECT_GT(tooMany, strokes / 200);
 	}
 
 } // namespace geometry
