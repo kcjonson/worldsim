@@ -26,7 +26,8 @@ namespace world_sim {
 			const auto eachPass = [&](uint64_t count) { return jsonNumber(static_cast<double>(count) / static_cast<double>(sight.passes)); };
 			out << ",\"sight\":{\"passes\":" << sight.passes << ",\"looksEach\":" << eachPass(sight.looks)
 				<< ",\"stoodStillEach\":" << eachPass(sight.stoodStill) << ",\"unchangedEach\":" << eachPass(sight.unchanged)
-				<< ",\"microsecondsEach\":" << jsonNumber(microsecondsEach(sight.milliseconds, sight.passes)) << ",\"parts\":{";
+				<< ",\"microsecondsEach\":" << jsonNumber(microsecondsEach(sight.milliseconds, sight.passes))
+				<< ",\"countingMicrosecondsEach\":" << jsonNumber(microsecondsEach(sight.countingMilliseconds, sight.passes)) << ",\"parts\":{";
 			for (std::size_t index = 0; index < ecs::kSightPartNames.size(); ++index) {
 				out << (index > 0 ? "," : "") << "\"" << ecs::kSightPartNames[index]
 					<< "\":" << jsonNumber(microsecondsEach(sight.partMilliseconds[index], sight.passes));

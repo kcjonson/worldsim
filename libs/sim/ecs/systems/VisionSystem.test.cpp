@@ -1834,6 +1834,10 @@ TEST_F(VisionSystemTest, OnlyALookThatCouldFindNothingNewCountsAsUnchanged) {
 	sys.setPlacementData(&executor);
 	const EntityID observer = spawnObserver(world, {0.5F, 0.5F});
 	const EntityID pile = spawnTarget(world, {3.0F, 1.0F});
+	const EntityID crate = spawnTarget(world, {1.0F, 3.0F});
+	world.addComponent<Packaged>(crate, Packaged{});
+	ConstructionWorld walls;
+	sys.setConstructionWorld(&walls);
 	const EntityID mover = world.createEntity();
 	ecs::setPosition(world, mover, kLanding + glm::vec2(2.0F, 2.0F));
 	Appearance appearance;
@@ -1868,8 +1872,45 @@ TEST_F(VisionSystemTest, OnlyALookThatCouldFindNothingNewCountsAsUnchanged) {
 	EXPECT_EQ(lookAgain(), kChanged) << "he forgot something";
 	EXPECT_EQ(lookAgain(), kUnchanged);
 
+	world.getComponent<Packaged>(crate)->beingCarried = true;
+	EXPECT_EQ(lookAgain(), kChanged) << "a crate was lifted";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	buildWall(walls, {-5000, 0}, {-5000, 3000});
+	EXPECT_EQ(lookAgain(), kChanged) << "a wall was built, and his sight shape with it";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
 	ecs::setPosition(world, observer, kLanding + glm::vec2(0.6F, 0.5F));
 	EXPECT_EQ(lookAgain(), kMoved) << "he moved";
+}
+
+// Ground that lands without a plant he remembers there has him forget it, though there is no plant to read before or after.
+TEST_F(VisionSystemTest, ALookThatForgetsSomethingIsNotUnchanged) {
+	PlacementExecutor executor(AssetRegistry::Get());
+	const glm::vec2	  plantPos{6.0F, 6.0F};
+	World			  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {0.5F, 0.5F});
+	const uint32_t target = AssetRegistry::Get().getDefNameId(kTargetDefName);
+	world.getComponent<Memory>(observer)->rememberWorldEntity(kLanding + plantPos, target, AssetRegistry::Get().getCapabilityMask(target));
+
+	world.timeMovers(true);
+	tick(sys);
+	tick(sys);
+	ASSERT_EQ(sys.sightCounts().unchanged, 1U);
+	ASSERT_TRUE(remembers(world, observer, plantPos));
+
+	placeTargets(executor, {plantPos});
+	const ChunkCoordinate chunk = (kLanding + plantPos).chunk();
+	ASSERT_TRUE(executor.removeEntity(chunk, kLanding + plantPos, kTargetDefName));
+	tick(sys);
+	EXPECT_FALSE(remembers(world, observer, plantPos));
+	EXPECT_EQ(sys.sightCounts().unchanged, 1U);
+	tick(sys);
+	EXPECT_EQ(sys.sightCounts().unchanged, 2U);
 }
 
 // A colonist who looks where he remembers a pile and sees it gone knows it is gone while another still remembers it, and no

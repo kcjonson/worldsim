@@ -200,7 +200,7 @@ A frame there is 1/60 s of real time. What each case reports:
 | `us/colonist`, `us/deer` | one mover's share of a frame, over the systems that go through movers one by one. This is the figure to compare between counts of movers: one that grows with the count says a mover costs more in a crowd |
 | `us/decision` | one decision of a colonist |
 | `decisions/...`, `changed/...` | decisions in a frame, and those that changed what the mover does |
-| `sight_us/<part>`, `looks/...` | one pass of sight, whole and by part (`SightPart` in `SightCounts.h`), and its looks: all, by those who stood exactly where they last looked from, and of these the ones round whom nothing but movers changed that a look reads. Deer look too |
+| `sight_us/<part>`, `looks/...` | one pass of sight, whole and by part (`SightPart` in `SightCounts.h`), and its looks: all, by those who stood exactly where they last looked from, and of these the ones round whom nothing but movers changed that a look reads. Deer look too. `sight_us/counting`, what telling those apart takes, is in neither the whole nor the parts, but it is in `us/colonist` and `us/deer`. `looks/unchanged` errs low, since any wall built anywhere rebuilds every shape |
 
 One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks`, and sight on its own is `BM_SightTickTown` there.
 

@@ -615,10 +615,11 @@ namespace ecs {
 		};
 		++counts.looks;
 		counts.stoodStill += entry.lastLook.has_value() && entry.lastLook->standing == standing ? 1 : 0;
-		counts.unchanged += entry.lastLook == now ? 1 : 0;
-		now.memoryVersion = memory.worldEntityChanges.version();
+		const std::uint64_t memoryAfter = memory.worldEntityChanges.version();
+		counts.unchanged += entry.lastLook == now && memoryAfter == memoryBefore ? 1 : 0;
+		now.memoryVersion = memoryAfter;
 		entry.lastLook = now;
-		clock.charge(SightPart::Counting);
+		clock.chargeCounting();
 	}
 
 	std::uint64_t VisionSystem::thingsInReach(EntityID observer, const world::WorldPoint& center, float radiusMeters) const {

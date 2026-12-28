@@ -19,17 +19,18 @@ namespace ecs {
 		Remembered, ///< whether what he remembers in reach is still there
 		Plants,		///< placed entities in reach
 		Things,		///< piles, items, furniture, and movers in reach
-		Shore,		///< shore points in reach
-		Counting	///< telling the unchanged looks apart, which only counting costs
+		Shore		///< shore points in reach
 	};
-	inline constexpr std::array kSightPartNames{"walls", "index", "shapes", "remembered", "plants", "things", "shore", "counting"};
+	inline constexpr std::array kSightPartNames{"walls", "index", "shapes", "remembered", "plants", "things", "shore"};
+	static_assert(kSightPartNames.size() == static_cast<std::size_t>(SightPart::Shore) + 1, "a name for every part");
 
 	struct SightCounts {
 		uint64_t passes = 0;
 		uint64_t looks = 0;		 ///< everybody's, animals too
 		uint64_t stoodStill = 0; ///< by somebody exactly where he was at his last look
 		uint64_t unchanged = 0;	 ///< of those, with nothing but movers changed that the look reads
-		double	 milliseconds = 0.0; ///< all of the system's updates, those between passes too
+		double	 milliseconds = 0.0; ///< all of the system's updates, those between passes too, but for the counting
+		double	 countingMilliseconds = 0.0; ///< telling the unchanged looks apart, which nobody pays while not counting
 		std::array<double, kSightPartNames.size()> partMilliseconds{};
 
 		[[nodiscard]] double&		of(SightPart part) { return partMilliseconds[static_cast<std::size_t>(part)]; }
@@ -49,7 +50,7 @@ namespace ecs {
 		}
 		~SightClock() {
 			if (counts != nullptr) {
-				counts->milliseconds += millisecondsSince(start);
+				counts->milliseconds += millisecondsSince(start) - countingMilliseconds;
 			}
 		}
 		SightClock(const SightClock&) = delete;
@@ -57,16 +58,29 @@ namespace ecs {
 
 		void charge(SightPart part) {
 			if (counts != nullptr) {
-				const auto now = std::chrono::steady_clock::now();
-				counts->of(part) += std::chrono::duration<double, std::milli>(now - charged).count();
-				charged = now;
+				counts->of(part) += lap();
+			}
+		}
+		void chargeCounting() {
+			if (counts != nullptr) {
+				const double milliseconds = lap();
+				counts->countingMilliseconds += milliseconds;
+				countingMilliseconds += milliseconds;
 			}
 		}
 
 	  private:
+		double lap() {
+			const auto	 now = std::chrono::steady_clock::now();
+			const double milliseconds = std::chrono::duration<double, std::milli>(now - charged).count();
+			charged = now;
+			return milliseconds;
+		}
+
 		SightCounts*						  counts;
 		std::chrono::steady_clock::time_point start;
 		std::chrono::steady_clock::time_point charged;
+		double								  countingMilliseconds = 0.0;
 	};
 
 } // namespace ecs

@@ -61,6 +61,7 @@ namespace world_sim {
 			for (std::size_t part = 0; part < ecs::kSightPartNames.size(); ++part) {
 				state.counters[std::string("sight_us/") + ecs::kSightPartNames[part]] = 1000.0 * sight.partMilliseconds[part] / passes;
 			}
+			state.counters["sight_us/counting"] = 1000.0 * sight.countingMilliseconds / passes;
 			state.counters["looks/all"] = static_cast<double>(sight.looks) / passes;
 			state.counters["looks/stood_still"] = static_cast<double>(sight.stoodStill) / passes;
 			state.counters["looks/unchanged"] = static_cast<double>(sight.unchanged) / passes;

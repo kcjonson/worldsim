@@ -31,7 +31,7 @@ namespace {
 	}
 
 	TEST(SimulationJsonTest, SightIsEachPasses) {
-		ecs::SightCounts sight{.passes = 4, .looks = 12, .stoodStill = 8, .unchanged = 2, .milliseconds = 2.0};
+		ecs::SightCounts sight{.passes = 4, .looks = 12, .stoodStill = 8, .unchanged = 2, .milliseconds = 2.0, .countingMilliseconds = 0.4};
 		sight.of(ecs::SightPart::Index) = 1.0;
 		const json view = json::parse(world_sim::costJson({}, sight, {}, true))["sight"];
 		EXPECT_EQ(view["passes"], 4);
@@ -39,6 +39,7 @@ namespace {
 		EXPECT_DOUBLE_EQ(view["stoodStillEach"], 2.0);
 		EXPECT_DOUBLE_EQ(view["unchangedEach"], 0.5);
 		EXPECT_DOUBLE_EQ(view["microsecondsEach"], 500.0);
+		EXPECT_DOUBLE_EQ(view["countingMicrosecondsEach"], 100.0);
 		EXPECT_EQ(view["parts"].size(), ecs::kSightPartNames.size());
 		EXPECT_DOUBLE_EQ(view["parts"]["index"], 250.0);
 	}
