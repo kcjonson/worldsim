@@ -51,9 +51,12 @@ namespace ecs {
 		}
 		const std::optional<uint64_t> parent = region != nullptr ? region->rootGoalId : std::nullopt;
 		const std::optional<EntityID> owner = region != nullptr ? std::optional(region->owner) : std::nullopt;
-		const world::WorldPoint		  destination = mark.setDownAt.has_value() ? *mark.setDownAt
-													: region != nullptr		   ? region->footprint.interiorPoint()
-																			   : mark.position;
+		// A field is wide: ranked by the trip on to its middle, a tree there would go before the one beside him.
+		const GoalTask*				  root = parent.has_value() ? goals.getGoal(*parent) : nullptr;
+		const bool					  isOnField = root != nullptr && root->type == GoalType::Field;
+		const world::WorldPoint		  destination = mark.setDownAt.has_value()		 ? *mark.setDownAt
+													: region != nullptr && !isOnField ? region->footprint.interiorPoint()
+																					 : mark.position;
 		// The goal keeps its id across a change of owner, so work under way on it carries on.
 		if (const GoalTask* goal = goals.getGoal(mark.goalId); goal != nullptr && goal->marked.has_value() && goal->marked->kind == mark.kind) {
 			if (goal->parentGoalId != parent || goal->marked->region != owner) {

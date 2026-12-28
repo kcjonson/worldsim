@@ -166,8 +166,9 @@ namespace ecs {
 		// For Harvest goals: what item type is yielded when harvesting completes
 		uint32_t yieldDefNameId = 0; // e.g., Tree yields Wood
 
-		// A Marked goal's thing, set on Marked goals only. A player's mark's destination is where the thing stands; a
-		// region's is a point inside its footprint, so its things rank by the trip there, as the build's other work does.
+		// A Marked goal's thing, set on Marked goals only. A player's or a field's mark's destination is where the thing
+		// stands; another region's is a point inside its footprint, so its things rank by the trip there, as the build's
+		// other work does.
 		std::optional<MarkedThing> marked;
 
 		// A foundation's construction Build umbrella: the candidate points its builders work from, spaced round the

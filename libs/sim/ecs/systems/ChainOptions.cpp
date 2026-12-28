@@ -2061,7 +2061,7 @@ namespace ecs {
 			return false;
 		}
 		const GoalTask* root = GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId);
-		return root != nullptr && workRootOf(*root).has_value() &&
+		return root != nullptr && takesGoods(*root) &&
 			   carryingForbidden(world->getComponent<WorkPriorities>(colonist), *root, task.chain.goal.item);
 	}
 
@@ -2270,10 +2270,10 @@ namespace ecs {
 			goalOrder.clear();
 			for (const uint64_t goalId : nearGoals) {
 				const GoalTask* goal = goals.getGoal(goalId);
-				// A mark's goal is no root that work for any root serves (workRootOf), and work for any root serves a
+				// A mark's goal is no root that work for any root serves (takesGoods), and work for any root serves a
 				// build site, a crafting station, or a storage container.
 				if (goal != nullptr &&
-					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && workRootOf(*goal).has_value()
+					(roots ? goal->type != GoalType::Marked && !goal->parentGoalId.has_value() && takesGoods(*goal)
 						   : goal->type == *resolved.goalType)) {
 					goalOrder.push_back(goalId);
 				}
@@ -2395,7 +2395,7 @@ namespace ecs {
 		const auto allowed = [&] { return !priorities.settings[assets::workRowOf(*library, task).index].forbidden; };
 		for (std::size_t kind = 0; kind < assets::kWorkRootKinds; ++kind) {
 			task.root = static_cast<assets::WorkRoot>(kind);
-			if (allowed()) {
+			if (takesGoods(*task.root) && allowed()) {
 				return true;
 			}
 		}
@@ -2576,7 +2576,7 @@ namespace ecs {
 		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
-			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !workRootOf(*root).has_value() ||
+			if (root == nullptr || root->parentGoalId.has_value() || root->type == GoalType::Marked || !takesGoods(*root) ||
 				root->status == GoalStatus::NowhereToStand) {
 				continue;
 			}

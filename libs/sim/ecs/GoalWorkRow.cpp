@@ -26,6 +26,11 @@ namespace ecs {
 		return std::nullopt;
 	}
 
+	bool takesGoods(const GoalTask& root) {
+		const std::optional<assets::WorkRoot> kind = workRootOf(root);
+		return kind.has_value() && takesGoods(*kind);
+	}
+
 	assets::EntryHandle<assets::WorkRow> goalWorkRow(const GoalWorkReading& reading, const GoalWork& work) {
 		const GoalTask&	 goal = work.goal;
 		const GoalTask&	 root = work.root;

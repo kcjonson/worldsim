@@ -89,8 +89,8 @@
     <drop to="ground"/>
   </chain>
 
-  <!-- A player's mark's goal stands where the thing does; a region's stands on its site, or where the thing is to be set
-       down, so its things rank by the whole trip, to the thing and on. -->
+  <!-- A player's or a field's mark's goal stands where the thing does, another region's on its site, and one on a thing to
+       be carried off where that is to be set down, so things rank by the whole trip, to the thing and on. -->
   <query id="marked_thing">
     <from goal="marked"/>
     <weigh fact="distance" by="-1"/>

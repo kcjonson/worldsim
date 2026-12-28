@@ -2385,6 +2385,31 @@ namespace ecs::test {
 		EXPECT_NE(GoalTaskRegistry::Get().getGoalByDestination(field), nullptr) << "its root stays as long as the field";
 	}
 
+	// Without it he walks past the near trees of a wide field to those in its middle.
+	TEST_F(FieldClearingTest, TheNearestThingOnAWideFieldGoesFirst) {
+		const EntityID	field = drawField({{12'000, 0}, {60'000, 0}, {60'000, 10'000}, {12'000, 10'000}});
+		const glm::vec2 near{13.0F, 4.0F};
+		const glm::vec2 middle = world::offset(kLanding, FootprintBounds{store.all().front().outline}.interiorPoint());
+		plantTrees({near, middle});
+		const EntityID colonist = createColonist({13.0F, 1.0F}, {near, middle});
+		ASSERT_TRUE(runUntil([&] { return clearing(colonist); }, 200, colonist));
+		ASSERT_NE(fieldMark(field, near), nullptr);
+		EXPECT_EQ(world->getComponent<Task>(colonist)->chain.goal.goalId, fieldMark(field, near)->goalId);
+	}
+
+	// Without it a field counts as somewhere he may take the wood, and he carries off an armful he may bring nowhere.
+	TEST_F(FieldClearingTest, WhoMayBringGoodsNowhereLeavesWhatHeCutsOnAField) {
+		const glm::vec2 tree{14.0F, 2.0F};
+		plantTrees({tree});
+		(void)drawField();
+		const EntityID				colonist = createColonist({13.0F, 1.0F}, {tree});
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		for (const char* row : {"stock", "supply"}) {
+			setWorkPriority(*world, library.workRows, colonist, library.findWorkRow(row), WorkPrioritySetting{.forbidden = true});
+		}
+		EXPECT_TRUE(runUntil([&] { return ecs::testing::isRunning(library, *world->getComponent<Task>(colonist), "cut_and_leave"); }, 200, colonist));
+	}
+
 	// Without it goods bound for storage are first dragged off the field, or goods nothing takes lie there for good.
 	TEST_F(FieldClearingTest, GoodsStorageTakesAreLeftToHaulingAndCounted) {
 		placeBareChunk({4.0F, 4.0F});
