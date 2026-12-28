@@ -4131,7 +4131,7 @@ namespace ecs {
 			noRoom(option, texts.noRoom);
 			fileChainOffer(std::move(offer), option, goal.id);
 			if (roomLater > 0) {
-				chainOffers.back().awaitingRoom = awaitingRoom.size();
+				chainOffers.back().awaitingRoomAt = awaitingRoom.size();
 				awaitingRoom.push_back({.chainOffer = option.chainOffer, .containerRoom = room, .underWay = underWay});
 			}
 			trace.options.push_back(option);
@@ -4295,7 +4295,7 @@ namespace ecs {
 	}
 
 	AIDecisionSystem::AwaitingRoom* AIDecisionSystem::awaitingRoomOf(const EvaluatedOption& option) {
-		const std::optional<std::size_t> place = option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].awaitingRoom : std::nullopt;
+		const std::optional<std::size_t> place = option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].awaitingRoomAt : std::nullopt;
 		return place.has_value() ? &awaitingRoom[*place] : nullptr;
 	}
 

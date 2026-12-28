@@ -264,7 +264,7 @@ struct ChainOffer {
 	std::optional<queries::SupplyReading> supply;
 	std::optional<queries::SupplyTrip>	  trip;
 	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
-	std::optional<std::size_t> awaitingRoom;
+	std::optional<std::size_t> awaitingRoomAt;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
 	uint32_t sourceLeft = 0;
 	/// While he gathers for the root, this kind of goods or others of his load: the units another trip would be for, were he to
@@ -2045,7 +2045,7 @@ private:
 	std::vector<ChainOffer> chainOffers;
 	/// The options reconsiderOnArrival ranks; reused across colonists, and never the creature's own trace.
 	DecisionTrace arrivalOptions;
-	/// This decision's work awaiting room, each named by its offer (ChainOffer::awaitingRoom); reused across colonists.
+	/// This decision's work awaiting room, each named by its offer (ChainOffer::awaitingRoomAt); reused across colonists.
 	std::vector<AwaitingRoom> awaitingRoom;
 	/// What requestsNow has worked out this decision; reused across colonists.
 	struct RequestsRead {

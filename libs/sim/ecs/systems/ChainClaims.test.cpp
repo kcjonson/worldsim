@@ -5274,6 +5274,7 @@ namespace ecs::test {
 			int	 leftOut = 0;
 			bool inOrder = true; ///< the rows lie as a sort of them all would leave them
 			int	 tied = 0;		 ///< rows whose sources were asked for that score as the row before them does
+			int	 moved = 0;		 ///< rows whose sources were asked for, below one with no room that was not and that follows them in a tie
 		};
 
 		/// The walks in, in game seconds, of what the last colonist to decide would come back for.
@@ -5309,8 +5310,19 @@ namespace ecs::test {
 			}
 			compared.inOrder = std::ranges::is_sorted(trace.options, EvaluatedOption::higherPriority);
 			for (std::size_t at = 1; at < trace.options.size(); ++at) {
-				const auto* awaiting = system.awaitingRoomOf(trace.options[at]);
-				compared.tied += awaiting != nullptr && awaiting->found.has_value() && trace.options[at].score == trace.options[at - 1].score;
+				const EvaluatedOption& row = trace.options[at];
+				const auto			   askedFor = [&](const EvaluatedOption& option) {
+					const auto* awaiting = system.awaitingRoomOf(option);
+					return awaiting != nullptr && awaiting->found.has_value();
+				};
+				if (!askedFor(row)) {
+					continue;
+				}
+				compared.tied += row.score == trace.options[at - 1].score;
+				// With no room and not asked about, all score alike, so it stood above that one before.
+				compared.moved += std::any_of(trace.options.begin(), trace.options.begin() + static_cast<std::ptrdiff_t>(at), [&](const EvaluatedOption& above) {
+					return above.status == OptionStatus::NoRoom && above.tier == row.tier && !askedFor(above) && above.tiebreakId > row.tiebreakId;
+				});
 			}
 
 			DecisionTrace all = before;
@@ -5649,6 +5661,7 @@ namespace ecs::test {
 		const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
 		EXPECT_GE(compared.asked, 4);
 		EXPECT_GE(compared.tied, 2);
+		EXPECT_GE(compared.moved, 1);
 		EXPECT_TRUE(compared.inOrder);
 	}
 
@@ -5657,6 +5670,9 @@ namespace ecs::test {
 		enum class Differs : uint8_t { Lift, Held, KnownPile, RoomLater };
 		for (const Differs differs : {Differs::Lift, Differs::Held, Differs::KnownPile, Differs::RoomLater}) {
 			for (const bool otherFirst : {true, false}) {
+				if (differs == Differs::RoomLater && !otherFirst) {
+					continue; // the other reads no room later that he could be given
+				}
 				SCOPED_TRACE(::testing::Message() << "reading " << static_cast<int>(differs) << (otherFirst ? ", the other first" : ", he first"));
 				startOver();
 				registerItem("Log", 2, 2.5F);
