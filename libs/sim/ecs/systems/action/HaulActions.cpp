@@ -187,7 +187,7 @@ namespace ecs {
 			);
 			return added > 0;
 		}
-		LOG_WARNING(
+		LOG_DEBUG(
 			Engine, "[Action] Deposit target %llu not found, the goods stay carried", static_cast<unsigned long long>(receiver.receiverEntityId)
 		);
 		return false;
