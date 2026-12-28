@@ -180,6 +180,9 @@ namespace prototype {
 	}
 
 	void SeparateMesh::make(Layer layer, Patch& change) {
+		if (isRead[layer].load()) {
+			throw std::logic_error("a mesh is changed while a turn of the search reads it");
+		}
 		const WorkTimer			timer(change.record.time);
 		const Clock::time_point begun = Clock::now();
 		KindMesh&				mesh = layer == kDetailed ? detailed.mesh : sparse;
@@ -328,9 +331,15 @@ namespace prototype {
 		collectAnswers(); // so that the tickets left are those with a search
 		slice = SliceRecord{.startedAt = now};
 		isSliceOnBoth = hasAnimals;
+		isRead[kDetailed] = true;
+		isRead[kSparse] = hasAnimals;
 		routeWorker.start([this, on = ground(), colonists = colonistTickets.size(), hasAnimals] {
-			const WorkTimer timer(slice->time);
-			slice->tally = runSlice(on, colonists, hasAnimals, budgets.search * budgets.searchTurn);
+			{
+				const WorkTimer timer(slice->time);
+				slice->tally = runSlice(on, colonists, hasAnimals, budgets.search * budgets.searchTurn);
+			}
+			isRead[kDetailed] = false;
+			isRead[kSparse] = false;
 		});
 	}
 

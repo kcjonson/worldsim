@@ -4,6 +4,7 @@
 #include "KindMesh.h"
 #include "KindSearch.h"
 #include "Seam.h"
+#include "SeparateMesh.h"
 #include "Solids.h"
 
 #include <globe/Frame.h>
@@ -107,7 +108,7 @@ namespace prototype {
 
 			JoinedSearch searchFor(const glm::dvec2& start, const glm::dvec2& goal) const {
 				return JoinedSearch(
-					{.start = at(start), .goal = at(goal), .radiusMillimeters = kMoverRadiusMillimeters, .within = kWithin}
+					{.start = at(start), .goal = at(goal), .radiusMillimeters = kMoverRadiusMillimeters, .within = SeparateOptions{}.within}
 				);
 			}
 			void finish(JoinedSearch& search) const {
@@ -249,6 +250,81 @@ namespace prototype {
 			};
 		}
 
+		// A leg goes round three sides of a hollow over sparse ground, and more comes into the hollow while it is searched for. There is
+		// no gate to hear of it by. The way across is a third as long.
+		//
+		// Undo in JoinedSearch::hasRead: what it does for the sparse mesh.
+		CheckResult chunkUnderLeg() {
+			const glm::dvec2 start(-25.0, 55.0);
+			const glm::dvec2 goal(25.0, 55.0);
+			Field			 field;
+			field.put(
+				kSparse,
+				{field.ground({{-30.0, -10.0}, {30.0, -10.0}, {30.0, 60.0}, {20.0, 60.0}, {20.0, 0.0}, {-20.0, 0.0}, {-20.0, 60.0}, {-30.0, 60.0}})}
+			);
+			JoinedSearch old = field.searchFor(start, goal);
+			field.finish(old);
+			JoinedSearch search = field.searchFor(start, goal);
+			while (search.expansions() == 0 && search.takeTally().legs == 0) {
+				search.step(field.ground(), 1);
+			}
+			search.step(field.ground(), 2);
+			const bool			wasDone = search.isDone();
+			const GroundChanges changes = field.put(kSparse, {field.ground(box({-20.0, 0.0}, {20.0, 60.0}))});
+			const bool			isHeard = search.hasRead(changes);
+			const bool			isByGates = search.hasTaken(field.gatesMoved());
+			if (isHeard) {
+				search.restart();
+			}
+			field.finish(search);
+			JoinedSearch fresh = field.searchFor(start, goal);
+			field.finish(fresh);
+			const auto before = metersOf(old);
+			const auto now = metersOf(fresh);
+			return {
+				.name = "a search hears of a chunk that comes where its leg has read",
+				.isPassed = !wasDone && isHeard && !isByGates && before && now && *now < 0.5 * *before && search.waypoints() == fresh.waypoints(),
+				.detail = std::string(isHeard ? "heard" : "not heard") + (wasDone ? ", but it was done before" : "") +
+						  (isByGates ? ", and by its gates too" : "") + ", " + text(metersOf(search)) + ", a fresh one " + text(now) +
+						  ", and before the chunk came " + text(before)
+			};
+		}
+
+		// Its answer is settled, and it still pays for its work while ground comes far from all it has read.
+		//
+		// Undo in JoinedSearch::doneOn: `state.doneOn`, for the version it saw last.
+		CheckResult settledBeforeChange() {
+			Field field;
+			field.put(kSparse, {field.ground(box({-60.0, -10.0}, {-40.0, 10.0})), field.ground(box({40.0, -10.0}, {60.0, 10.0}))});
+			JoinedSearch search = field.searchFor({-50.0, 0.0}, {50.0, 0.0});
+			search.step(field.ground(), 1);
+			const bool			isPaying = search.isDone() && !search.isEnded();
+			const std::uint64_t settledOn = field.ground().version;
+			const GroundChanges changes = field.put(kSparse, {field.ground(box({-10.0, 400.0}, {10.0, 420.0}))});
+			const bool			isHeard = search.hasRead(changes);
+			field.finish(search);
+			return {
+				.name = "an answer names the version that settled it, and not one that came as it paid for its work",
+				.isPassed = isPaying && !isHeard && search.doneOn() == settledOn && search.doneOn() < field.ground().version,
+				.detail = std::string(isPaying ? "paying" : "not paying") + (isHeard ? ", and it was in its way" : "") + ", names " +
+						  std::to_string(search.doneOn()) + ", settled on " + std::to_string(settledOn) + " of " +
+						  std::to_string(field.ground().version)
+			};
+		}
+
+		// The way on goes by the left end of a wall, which looks shorter and leads into a corner, or by the right one.
+		//
+		// Undo in SeparateMesh.h: `within = 1.1`, for 2.
+		CheckResult pastCorner() {
+			Field field;
+			field.put(kSparse, {field.ground(box({-30.0, -20.0}, {30.0, 40.0}))});
+			field.put(
+				kDetailed,
+				{field.tree(box({-3.0, 10.0}, {4.0, 10.5})), field.tree(box({0.0, 10.55}, {0.5, 13.95})), field.tree(box({-7.0, 14.0}, {0.5, 14.5}))}
+			);
+			return likeOnOne("a way that looks shorter and isn't is no longer than it is let off with", field, {0.0, 0.0}, {0.0, 20.0}, 0.0);
+		}
+
 		// Trees stand all over a small piece of detailed ground and out past its edge on every side, 40 cm apart. It has no gate, and
 		// the way is round the lot over sparse ground, which knows of no tree.
 		//
@@ -285,6 +361,26 @@ namespace prototype {
 			result.isPassed = result.isPassed && !search.waypoints().empty() && nearest >= kNearest;
 			result.detail += ", " + std::to_string(nearest) + " m from the corner";
 			return result;
+		}
+
+		// The one link of the edge there is ground on both sides of has a pond by its middle. Nothing solid is near it, so there is no place
+		// to turn either, and the goal is behind a wall that only a leg over detailed ground goes round.
+		//
+		// Undo in Seam.cpp: all of `kTries` but the first.
+		CheckResult pondByMiddle() {
+			Field							 field;
+			const NavOutline				 pond = field.water(box({0.1, -0.2}, {0.5, 0.2}));
+			const std::vector<NavOutline> waters{
+				field.water(box({-10.0, -31.0}, {10.0, -1.9})), field.water(box({-10.0, 1.9}, {10.0, 31.0})), pond
+			};
+			std::vector<NavOutline> sparse = waters;
+			sparse.insert(sparse.begin(), field.ground(box({-40.0, -30.0}, {40.0, 30.0})));
+			field.put(kSparse, sparse);
+			std::vector<NavOutline> detailed = waters;
+			detailed.insert(detailed.begin(), field.ground(box({0.0, -40.0}, {50.0, 40.0})));
+			detailed.push_back(field.tree(box({20.0, -28.0}, {21.0, 20.0})));
+			field.put(kDetailed, detailed);
+			return likeOnOne("a gate stands by the edge where its middle is taken by a pond", field, {-30.0, 0.0}, {30.0, 0.0}, 0.0);
 		}
 
 		// Land between two waters, with the edge of detailed ground across it.
@@ -347,6 +443,10 @@ namespace prototype {
 		std::vector<CheckResult> results{
 			goalBehindLog(),
 			chunkUnderSearch(),
+			chunkUnderLeg(),
+			settledBeforeChange(),
+			pastCorner(),
+			pondByMiddle(),
 			roundThicket(),
 			alongWall("a way to a goal close by one end of a wall keeps off the other end", {40.0, -0.2}, {1.0, -0.05}, {20.0, 0.0}),
 			alongWall("a goal close by the middle of a wall can be got to", {-20.0, -0.4}, {10.0, -0.05}, {0.0, 0.0})

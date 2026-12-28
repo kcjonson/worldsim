@@ -12,6 +12,7 @@
 #include <globe/PatchableMesh.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -164,6 +165,7 @@ namespace prototype {
 		std::array<Side, 2>						  sides;
 		std::optional<SliceRecord>				  slice;
 		bool									  isSliceOnBoth = false;
+		std::array<std::atomic<bool>, 2>		  isRead{}; // by the turn under way, so that a patch that didn't wait for it is found out
 		bool									  isAnimalsTurn = false; // the route worker's: who goes on where the last turn stopped
 		std::vector<geometry::globe::PatchReport> reports;				 // the colonists' routes haven't been told of
 		GroundChanges							  changes;				 // nor the animals' of these
