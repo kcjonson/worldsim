@@ -829,6 +829,31 @@ namespace ecs::test {
 		EXPECT_NEAR(moody.firstHourIn, moody.firstHourDrawn, 0.001) << "the roll's first draw, the same on every machine";
 	}
 
+	// Each colonist's rolls are his own: one who rolls before him, in the same update or an earlier one, changes none of his.
+	TEST_F(LowMoodTest, OneColonistsRollsChangeNoOtherColonistsEpisodes) {
+		useEpisodes(1.0F, 0.0F);
+		const auto episodes = [&](float firstsMood) {
+			start(kSeed);
+			load({thinker("hold", 30, "test_held"), thinker("sigh", 20, "test_sighed")});
+			const EntityID first = colonist(firstsMood);
+			const EntityID second = colonist(0.0F, {20.0F, 0.0F});
+			world->update(0.016F);
+			hours(12);
+			EXPECT_EQ(thoughtsOf(first, "test_held") + thoughtsOf(first, "test_sighed") > 0, firstsMood == 0.0F) << "test setup: only a low one rolls";
+			std::vector<ThoughtEventTypeId> seconds;
+			for (const Thought& thought : world->getComponent<Thoughts>(second)->record) {
+				if (thought.eventType == thoughtTypes->type("test_held") || thought.eventType == thoughtTypes->type("test_sighed")) {
+					seconds.push_back(thought.eventType);
+				}
+			}
+			world.reset();
+			return seconds;
+		};
+		const std::vector<ThoughtEventTypeId> alone = episodes(100.0F);
+		ASSERT_GE(alone.size(), 10U);
+		EXPECT_EQ(episodes(0.0F), alone);
+	}
+
 	// An episode beginning while his order waits put down (here for a meal) ends the order, as one taking him off a running
 	// order does: it is not taken up again after.
 	TEST_F(LowMoodTest, AnEpisodeBeginningWhileAnOrderIsPutDownEndsIt) {

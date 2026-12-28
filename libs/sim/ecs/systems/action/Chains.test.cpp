@@ -1482,6 +1482,34 @@ namespace ecs::test {
 		EXPECT_EQ(world::offset(kLanding, other.getComponent<Task>(again)->targetPosition), first);
 	}
 
+	// What a running chain draws is its colonist's own: one who harvests before him changes nothing of what he gets.
+	TEST_F(ChainsTest, OneColonistsHarvestChangesNoOtherColonistsYield) {
+		assets::AssetDefinition bush;
+		bush.defName = "UnevenBush";
+		bush.capabilities.harvestable = assets::HarvestableCapability{.yieldDefName = "Berry", .amountMin = 1, .amountMax = 1000, .durability = 10.0F};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bush));
+		const auto yields = [this](bool firstHarvests) {
+			buildWorld();
+			const EntityID first = createColonist({0.0F, 10.0F});
+			const EntityID second = createColonist();
+			const auto	   sendTo = [this](EntityID colonist, glm::vec2 at) {
+				EXPECT_TRUE(startChainAt(colonist, "take_target", 0, remember(colonist, at, "UnevenBush", assets::CapabilityType::Harvestable)));
+			};
+			if (firstHarvests) {
+				sendTo(first, {3.0F, 10.0F});
+			}
+			sendTo(second, {4.0F, 0.0F});
+			EXPECT_FALSE(action(second).isActive()) << "test setup: the yield is drawn after the walk, by the running chain";
+			EXPECT_TRUE(runUntil([&] { return action(second).isActive(); }));
+			EXPECT_EQ(action(first).isActive(), firstHarvests) << "test setup: the first one drew before him";
+			return std::pair{firstHarvests ? action(first).takeSource().quantity : 0U, action(second).takeSource().quantity};
+		};
+		const auto [none, alone] = yields(false);
+		const auto [firsts, beside] = yields(true);
+		EXPECT_EQ(beside, alone);
+		EXPECT_NE(firsts, beside) << "each has his own";
+	}
+
 	TEST_F(ChainsTest, R15_AWalkingGoKeepsItsTargetWhenANearerOneAppears) {
 		const EntityID	  colonist = createColonist();
 		const ChainTarget far = remember(colonist, {8.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);

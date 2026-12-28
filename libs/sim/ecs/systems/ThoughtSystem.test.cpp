@@ -710,15 +710,19 @@ namespace ecs::test {
     <line>I could eat a whole tree.</line>
   </thought>
 )";
-		const auto				   pickLines = [&](uint32_t seed) {
+		const auto				   pickLines = [&](uint32_t seed, bool anotherThinksFirst = false) {
 			testing::TestThoughtTypes rules(kQuips);
 			EXPECT_TRUE(rules.errors.empty());
 			World world(seed);
 			world.registerSystem<TimeSystem>(testPlanetClock());
 			ThoughtSystem&		  thoughts = world.registerSystem<ThoughtSystem>(rules.types);
+			const EntityID		  another = world.createEntity();
 			const EntityID		  who = world.createEntity();
 			std::vector<uint16_t> lines;
 			for (int pick = 0; pick < 30; ++pick) {
+				if (anotherThinksFirst) {
+					thoughts.create({.colonist = another, .eventType = rules.type("idle")});
+				}
 				const ThoughtHandle handle = thoughts.create({.colonist = who, .eventType = rules.type("idle")});
 				lines.push_back(*findThought(*world.getComponent<Thoughts>(who), handle.thought)->line);
 			}
@@ -731,6 +735,7 @@ namespace ecs::test {
 		EXPECT_EQ(std::set<uint16_t>(lines.begin(), lines.end()).size(), 3U) << "every line gets used";
 		EXPECT_EQ(pickLines(kSeed), lines) << "the same seed picks the same lines";
 		EXPECT_NE(pickLines(kSeed + 1), lines);
+		EXPECT_EQ(pickLines(kSeed, true), lines) << "another colonist's thoughts change none of his lines";
 	}
 
 	// A label names its subject as a line does, and reads "someone" for a subject with no name, since a label always shows.
