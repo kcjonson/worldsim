@@ -644,7 +644,8 @@ namespace ecs {
 
 				const bool dressingForAJob = letGoOfHeldJob(entity);
 				// Build full decision trace (always, for UI updates)
-				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, *trace);
+				foundation::Pcg32	draws = world->drawsFor(entity, DrawPurpose::Decision);
+				const ChainDecision decision = buildDecisionTrace(entity, location.point, needs, memory, task, inventory, *sourceReach, draws, *trace);
 				// Filed as this decision ends, whichever way it does.
 				JobToHold toHold{.system = *this, .job = std::nullopt};
 				if (const EvaluatedOption* job = jobToDressFor(decision, *trace, dressingForAJob)) {
@@ -961,7 +962,7 @@ namespace ecs {
 						if (!handedCargo) {
 							putDownArmfulFor(entity, *selected, task, inventory, location.point);
 						}
-						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo, decision.draws);
+						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo, draws);
 					} else {
 						holdWithNoOption(task, movementTarget, waitsToSearch ? decision.waitsToSearch : "Waiting for the area to settle");
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
@@ -1150,6 +1151,7 @@ namespace ecs {
 		const Task&			  currentTask,
 		const Inventory&	  inventory,
 		SourceReachMemo&	  sourceReach,
+		foundation::Pcg32&	  draws,
 		DecisionTrace&		  trace
 	) {
 		const std::optional<DecisionTrace::NextWork> nextBefore = trace.next;
@@ -1223,7 +1225,7 @@ namespace ecs {
 			.haveMesh = haveMesh,
 			.hisLabel = hisLabel,
 			.nextBefore = nextBefore,
-			.draws = world->drawsFor(entity, DrawPurpose::Decision),
+			.draws = draws,
 		};
 		addChainOptions(chainDecision, trace);
 

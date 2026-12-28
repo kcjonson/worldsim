@@ -458,7 +458,7 @@ namespace ecs::test {
 		};
 
 		/// What his decision reads, as things stand now.
-		static AIDecisionSystem::ChainDecision decisionOf(World& world, EntityID colonist) {
+		static AIDecisionSystem::ChainDecision decisionOf(World& world, EntityID colonist, foundation::Pcg32& draws) {
 			const auto* priorities = world.getComponent<WorkPriorities>(colonist);
 			return {
 				.entity = colonist,
@@ -471,7 +471,7 @@ namespace ecs::test {
 				.actions = &world.getSystem<ActionSystem>(),
 				.now = world.getSystem<TimeSystem>().simulationSeconds(),
 				.priorities = priorities != nullptr && !priorities->settings.empty() ? priorities : nullptr,
-				.draws = world.drawsFor(colonist, DrawPurpose::Decision),
+				.draws = draws,
 			};
 		}
 
@@ -480,7 +480,8 @@ namespace ecs::test {
 		static std::vector<Offered> everyMark(World& world, EntityID colonist) {
 			AIDecisionSystem& system = world.getSystem<AIDecisionSystem>();
 			system.ensureClaimIndex();
-			const AIDecisionSystem::ChainDecision decision = decisionOf(world, colonist);
+			foundation::Pcg32					  draws = world.drawsFor(colonist, DrawPurpose::Decision);
+			const AIDecisionSystem::ChainDecision decision = decisionOf(world, colonist, draws);
 			system.m_routeEnds.clear();
 			system.cantCut.clear();
 			system.cantClear.clear();
@@ -525,7 +526,8 @@ namespace ecs::test {
 			if (goal != nullptr) {
 				priority = workPriorityPoints(workPriorityOf(world, colonist, row).setting);
 			} else {
-				system.readMarkGroups(decisionOf(world, colonist), workIndex);
+				foundation::Pcg32 draws = world.drawsFor(colonist, DrawPurpose::Decision);
+				system.readMarkGroups(decisionOf(world, colonist, draws), workIndex);
 				priority = system.markGroups.empty() ? 0.0F : system.markGroups.front().priority;
 			}
 			return AIDecisionSystem::markScoreCeiling(bonus, meters, goal, priority);

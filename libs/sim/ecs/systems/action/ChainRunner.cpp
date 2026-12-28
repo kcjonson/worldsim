@@ -60,6 +60,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -1174,6 +1175,7 @@ namespace ecs {
 		if (step.to) {
 			return optionTarget(actor.task, *step.to);
 		}
+		assert(actor.draws != nullptr && "a chain's step draws only in a turn that was given a generator");
 		queries::QueryRequest request;
 		request.query = step.query->handle;
 		request.creature = actor.entity;

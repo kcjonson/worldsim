@@ -751,6 +751,7 @@ private:
 	/// @param currentTask Current task (used to preserve target when already pursuing a need)
 	/// @param inventory Colonist inventory (for checking food availability)
 	/// @param sourceReach The colonist's route verdicts (targets a route found no known way to)
+	/// @param draws The generator of his decision (ChainDecision::draws), kept by the caller for the chain it starts
 	/// @return The decision's context, for checking another of its rows (checkRow) before the decision acts.
 	struct ChainDecision;
 	[[nodiscard]] ChainDecision buildDecisionTrace(
@@ -761,6 +762,7 @@ private:
 		const struct Task& currentTask,
 		const struct Inventory& inventory,
 		struct SourceReachMemo& sourceReach,
+		foundation::Pcg32& draws,
 		struct DecisionTrace& trace);
 
 	/// With no option at all he holds where he stands, with no task and movement off, and decides again at the interval;
@@ -1117,8 +1119,9 @@ private:
 		const char* waitsToSearch = nullptr;
 		/// What his last decision had him go for next (DecisionTrace::next).
 		std::optional<DecisionTrace::NextWork> nextBefore;
-		/// What its queries draw from, and the chain it starts after them. Mutable, as a draw changes nothing the decision reads.
-		mutable foundation::Pcg32 draws;
+		/// What its queries draw from, and the chain it starts after them: held beside the decision, so a copy of it draws on
+		/// from the same generator and never the same numbers again.
+		foundation::Pcg32& draws;
 	};
 
 	/// A tool the deciding creature could go and get for work whose source takes one, worked out once a decision for each

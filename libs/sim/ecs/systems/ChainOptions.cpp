@@ -5010,7 +5010,8 @@ namespace ecs {
 		ensureClaimIndex();
 		const auto*	  radius = world->getComponent<AgentRadius>(entity);
 		const bool	  haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
-		ChainDecision decision{
+		foundation::Pcg32 draws = world->drawsFor(entity, DrawPurpose::ArrivalDecision);
+		ChainDecision	  decision{
 			.entity = entity,
 			.position = position->point,
 			.needs = *needs,
@@ -5024,7 +5025,7 @@ namespace ecs {
 			.actions = actions,
 			.now = world->getSystem<TimeSystem>().simulationSeconds(),
 			.priorities = prioritiesOf(entity),
-			.draws = world->drawsFor(entity, DrawPurpose::ArrivalDecision),
+			.draws = draws,
 		};
 		m_routeEnds.clear();
 		cantCut.clear();
@@ -5066,7 +5067,7 @@ namespace ecs {
 			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
 			setDownCarriedPackage(entity, *inventory, position->point, *best);
 			m_claims.retire(task->instanceId);
-			startChainOption(entity, *task, *movementTarget, *best, position->point, *memory, std::nullopt, decision.draws);
+			startChainOption(entity, *task, *movementTarget, *best, position->point, *memory, std::nullopt, draws);
 			if (chainRefusals.size() > refusals) {
 				*task = arrived;
 				chainRefusals.resize(refusals);

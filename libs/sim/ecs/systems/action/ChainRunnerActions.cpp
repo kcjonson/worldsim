@@ -35,6 +35,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <limits>
 #include <variant>
 
@@ -402,6 +403,7 @@ namespace ecs {
 			}
 			uint32_t yield = harvestable.amountMin;
 			if (harvestable.amountMax > harvestable.amountMin) {
+				assert(actor.draws != nullptr && "a chain's step draws only in a turn that was given a generator");
 				yield += actor.draws->nextRange(harvestable.amountMax - harvestable.amountMin + 1U);
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
