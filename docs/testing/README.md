@@ -379,6 +379,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 60 | Doors | [scenarios/60-doors.md](./scenarios/60-doors.md) |
 | 61 | Draw a field | [scenarios/61-draw-a-field.md](./scenarios/61-draw-a-field.md) |
 | 62 | Clear a field | [scenarios/62-clear-a-field.md](./scenarios/62-clear-a-field.md) |
+| 63 | Paint a field | [scenarios/63-paint-a-field.md](./scenarios/63-paint-a-field.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
@@ -627,11 +628,12 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 `what=drawing` answers what the drawing tools hold, so a check reads it instead of the screen. It is built when asked for and costs nothing between requests. The game scene answers it; any other scene answers 404. Every number is printed to three decimals, lengths and areas are in meters and square meters, points are `{x, y}` in meters east and south of the landing's origin, and the enum names are the engine's own. Under the dev server's `control?action=pause` the view still answers, but injected input waits, so it shows the state before the pause.
 
 - `lengthIncrementMeters`: what Round lengths rounds to at the camera's zoom, from the rounding bands: 0.1 m from 48 px per metre (zoom 6 and closer), 0.5 m from 16 (zoom 2 to 4, the default zoom 3 among them), 1 m from 6 (zoom 0.75 to 1.5), 5 m below.
-- `tool`: `none`, `rectangle`, `freeform`, `modify`, `wall` or `opening`. The tool the Build menu's Foundation entry opens is `settings.foundationMode`, and the Zones menu's Field entry `settings.fieldMode`. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
+- `tool`: `none`, `rectangle`, `paint`, `freeform`, `modify`, `wall` or `opening`. The tool the Build menu's Foundation entry opens is `settings.foundationMode`, and the Zones menu's Field entry `settings.fieldMode`. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
 - `followingPointer`: false while the tool is paused (the pointer is outside the window, or the window is unfocused) and before its first move. Then `snap` and `pointer` are null and `verdict.proposed` is false, and the placed `points` stay.
 - `pointer`: the pointer's world position as the tool last saw it, before any snap, or null when the tool is not following the pointer. A move over a HUD panel (the top bar, the zoom buttons, the strip, the key guide) leaves `pointer` and `snap` at their last values, and a click there is taken by the ui.
 - `points`: the placed points. In the Rectangle tool, its first corner.
 - `rectangle` (Rectangle tool only): `pressPending` (a press awaits its release), `firstCorner` or null, `corners` (the pending rectangle's four, empty when the two corners make none) and `sizeLabel`.
+- `paint` (Paint tool only): `held` (the button is down), and the `points` and `holes` of what is painted so far. The tool has no `snap`.
 - `modify` (Modify only): `target` foundation id and `subtract`, true when the next commit cuts (Ctrl held, or the strip's toggle on Subtract). `snap.closesShape` is true while the next click commits: the snapped point on the target's outline after the first point.
 - `wall`: `hostFoundation`, the foundation the chain is on, 0 until the first point is placed; a pointer over a foundation does not set it.
   - Before the first point, `verdict.proposed` is true with the pointer on a foundation and false off every one (a click there places nothing), and `status.valid` is true with the hint `Click a foundation to start` either way.
@@ -647,9 +649,10 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 - `settings`: the Drawing Settings as they are now, there with or without a tool; see [the settings keys](#the-settings-keys). The views exist only while a game is running (`what=drawing` and `what=camera` answer 404 in the Settings scene and the menus), and `settings` shows the values the Settings scene set once one is. They start at the defaults ([the settings keys](#the-settings-keys)) under `--no-settings`, and at the saved values without it.
 - `keyGuide`: `{shown, collapsed}`, there with or without a tool. `shown` is true while a tool is active and `settings.showKeyGuide` is on, which is the panel's own rule; `collapsed` is true while it is folded to its chip (the `?` or H key, or the chip, toggles it), and stays what it was while the panel is hidden. A folded guide is still `shown`.
 - `dialogOpen`: true while a modal dialog is open over the game (the pause menu; the colonist details dialog is not modal), false otherwise, tool or not. While it is true the world's hotkeys and the key guide's toggle do not act.
-- `status`: the strip's readouts: `active`, `material`, `pointCount`, `areaSquareMeters`, `valid`, `message`, `hint`, plus `use` for a rectangle or freeform tool (`foundation` or `field`, what it draws) and `rowDegrees` once a field has a shape (which way its rows run, degrees from east toward south, 0 up to 180), `thicknessPreset`, `segmentLengthMeters`, `totalLengthMeters`, `wallCost`, `wallWork` for a wall, `subtractToggle` (the strip's toggle on Subtract) and `areaDeltaSquareMeters` for Modify, `openingType`, `openingWidthMeters`, `openingThickness` (the picked thickness preset), and `openingThicknessesRefused` (the presets thicker than the wall under the pointer, which the strip fades; empty off a wall) for an opening. Each group is there only while its tool is active.
+- `status`: the strip's readouts: `active`, `material`, `pointCount`, `areaSquareMeters`, `valid`, `message`, `hint`, plus `use` for a rectangle, paint, or freeform tool (`foundation` or `field`, what it draws) and `rowDegrees` once a field has a shape (which way its rows run, degrees from east toward south, 0 up to 180), `thicknessPreset`, `segmentLengthMeters`, `totalLengthMeters`, `wallCost`, `wallWork` for a wall, `subtractToggle` (the strip's toggle on Subtract) and `areaDeltaSquareMeters` for Modify, `openingType`, `openingWidthMeters`, `openingThickness` (the picked thickness preset), and `openingThicknessesRefused` (the presets thicker than the wall under the pointer, which the strip fades; empty off a wall) for an opening. Each group is there only while its tool is active.
   - `hint` is the line the strip shows under its readouts, from the same function the strip calls. It is the refusal or an instruction, by tool:
     - Field, in Rectangle or Freeform: `Ready`, the refusal, or what the shape would clear (`Clears 3 trees, 2 rocks`), never an instruction. The lines below are a foundation's.
+    - Paint: `Drag to paint` (nothing painted), then as a field's other tools.
     - Rectangle: `Click or drag from a corner` (no corner yet), `Click the opposite corner` (one corner placed).
     - Freeform once a point is placed: `Keep placing points` (one or two points), `Click origin to close` (three or more, valid), `Click the edge to finish` (the pointer back on the edge of the foundation the first point is on, where a click finishes the shape).
     - Modify: `Start on the foundation's edge` (no point), `Ctrl to subtract` (the first point placed, adding), `Click the edge to finish` (a point off the edge, or the first point placed while cutting), and while a cut the click would commit takes wall blueprints, what it cancels in their place (`Cancels 2 wall blueprints, 1 door`). Its `areaSquareMeters` is the target's own area until the click would commit, then the outline the commit would leave, with `areaDeltaSquareMeters` the change.
@@ -677,7 +680,7 @@ A Freeform shape with two points placed and the pointer on a third, after the Fr
  "status":{"active":true,"material":"Wood","pointCount":2,"areaSquareMeters":0.000,"valid":true,"message":"","hint":"Keep placing points","use":"foundation"},
  "settings":{"angleSteps":false,"guidesFromShape":false,"alignToExistingBuildings":false,"guidesFromNorthAndSouth":false,"guideCrossings":false,
              "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,
-             "foundationMode":"Freeform","fieldMode":"Freeform"},
+             "foundationMode":"Freeform","fieldMode":"Freeform","brushShape":"Circle","brushWidthMeters":4.000},
  "keyGuide":{"shown":true,"collapsed":false},"dialogOpen":false}
 ```
 
@@ -701,8 +704,10 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 | `showKeyGuide` | true | Show key guide while drawing |
 | `foundationMode` | Rectangle | No row: the presets and the config strip's tool picker set it |
 | `fieldMode` | Rectangle | No row: as `foundationMode`, while a field is drawn |
+| `brushShape` | Circle | No row: the strip sets it, in Paint |
+| `brushWidthMeters` | 4 | No row: the strip sets it, and `[` and `]`, in Paint |
 
-Every key but the last two is true or false. Those are `Rectangle` or `Freeform`: `foundationMode` the mode Build > Foundation opens, `fieldMode` the one Zones > Field opens. The settings file holds each under `drawing.<key>`.
+Every key but the last four is true or false. `foundationMode` is the mode Build > Foundation opens, `Rectangle` or `Freeform`; `fieldMode` the one Zones > Field opens, `Rectangle`, `Paint`, or `Freeform`; `brushShape` is `Circle` or `Square`. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
