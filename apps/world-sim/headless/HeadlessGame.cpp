@@ -107,6 +107,7 @@ namespace world_sim {
 				 .rowConditions = rules.rowConditions,
 				 .clothingConditions = rules.clothingConditions,
 				 .outfitWeights = rules.outfitWeights,
+				 .fields = rules.fields,
 				 .needLevels = rules.needLevels},
 			.ground = *keeper,
 			.placement = *placement,

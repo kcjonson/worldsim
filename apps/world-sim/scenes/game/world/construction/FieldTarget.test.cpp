@@ -1,0 +1,212 @@
+// Drawing a field with the shared tools: what is refused and in which words, which way its rows run, and what a click
+// leaves on the ground.
+
+#include "scenes/game/world/construction/DrawingSystem.h"
+#include "scenes/game/world/construction/DrawingSystemFixture.test.h"
+#include "scenes/game/world/construction/FieldGeometryCache.h"
+
+#include <construction/ConstructionPoints.test.h>
+#include <construction/DrawnAreas.h>
+#include <ecs/World.h>
+#include <fields/FieldConfig.h>
+#include <fields/FieldEntity.h>
+#include <fields/FieldStore.h>
+#include <polygon/Polygon.h>
+
+#include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+
+#include <algorithm>
+#include <initializer_list>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+using world_sim::testing::kViewportHeight;
+using world_sim::testing::kViewportWidth;
+
+namespace {
+
+	using Toast = std::pair<std::string, std::string>;
+
+	class FieldTargetTest : public world_sim::testing::DrawingVisibilityTest {
+	  protected:
+		void SetUp() override {
+			DrawingVisibilityTest::SetUp();
+			if (!drawing) {
+				return;
+			}
+			areas.emplace(drawing->world(), store);
+			drawing->setFields(store, *areas);
+		}
+		void TearDown() override {
+			drawing.reset();
+			DrawingVisibilityTest::TearDown();
+		}
+
+		// With Alt held, so no snap moves a point.
+		void place(std::initializer_list<glm::vec2> corners) {
+			for (const glm::vec2 corner : corners) {
+				const glm::vec2 screen = seen.screenOf(corner);
+				drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+			}
+		}
+		void press(glm::vec2 corner) {
+			const glm::vec2 screen = seen.screenOf(corner);
+			drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		}
+		void dragTo(glm::vec2 corner) {
+			const glm::vec2 screen = seen.screenOf(corner);
+			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
+		}
+		void drawRectangle(glm::vec2 from, glm::vec2 to) {
+			press(from);
+			place({to});
+		}
+		[[nodiscard]] Toast lastToast() const { return toasts.empty() ? Toast{} : toasts.back(); }
+
+		fields::FieldStore store{
+			fields::loadFieldConfig(test_support::repoRoot() / "assets" / "config" / "fields" / "fields.xml").config
+		};
+		std::optional<construction::DrawnAreas> areas;
+	};
+
+} // namespace
+
+TEST_F(FieldTargetTest, ARectangleBecomesAFieldWithItsNameAndItsEntity) {
+	drawing->pickAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
+	EXPECT_EQ(world_sim::UserSettings::Get().drawing.fieldMode, assets::DrawingMode::Rectangle);
+	drawRectangle({-6.0F, -4.0F}, {6.0F, 4.0F});
+	ASSERT_EQ(store.all().size(), 1U);
+	const fields::Field& field = store.all().front();
+	EXPECT_NEAR(geometry::signedAreaSquareMeters(field.ring), 96.0, 0.1);
+	EXPECT_TRUE(seen.world.isAlive(field.entity));
+	EXPECT_EQ(lastToast(), Toast("Field placed", "Field 1"));
+	EXPECT_TRUE(drawing->world().foundations().empty());
+	EXPECT_EQ(drawing->status().use, world_sim::AreaUse::Field) << "ready for the next one";
+	EXPECT_EQ(drawing->fields().modify(), nullptr) << "no Modify to offer";
+}
+
+TEST_F(FieldTargetTest, APointIsRefusedAsSoonAsItIsWrong) {
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Freeform);
+	place({{-6.0F, -4.0F}, {-5.8F, -4.0F}});
+	EXPECT_EQ(lastToast(), Toast("Invalid point", "points too close"));
+	place({{6.0F, 4.0F}, {6.0F, -4.0F}, {-6.0F, 4.0F}});
+	EXPECT_EQ(lastToast(), Toast("Invalid point", "shape crosses itself"));
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	place({world_sim::testing::kUnseenPoint});
+	EXPECT_EQ(lastToast(), Toast("Can't put a field here", "the area is unexplored"));
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	EXPECT_TRUE(store.all().empty());
+}
+
+TEST_F(FieldTargetTest, AShapeIsRefusedForItsSizeAndForWhatItOverlaps) {
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
+	drawRectangle({0.0F, 0.0F}, {1.0F, 1.0F});
+	EXPECT_EQ(lastToast(), Toast("Cannot place", "area too small"));
+	drawing->cancel();
+	drawRectangle({-8.0F, -8.0F}, {-2.0F, -2.0F});
+	ASSERT_EQ(store.all().size(), 1U);
+	drawRectangle({-4.0F, -4.0F}, {4.0F, 4.0F});
+	EXPECT_EQ(lastToast(), Toast("Cannot place", "overlaps Field 1"));
+	drawing->cancel();
+
+	ASSERT_TRUE(construction::test::commitFoundation(
+					drawing->world(), construction::test::pointsAtMeters({{2.0F, 2.0F}, {8.0F, 2.0F}, {8.0F, 8.0F}, {2.0F, 8.0F}}), "Wood"
+	).ok());
+	drawRectangle({0.0F, 0.0F}, {5.0F, 5.0F});
+	EXPECT_EQ(lastToast(), Toast("Cannot place", "overlaps a foundation"));
+	EXPECT_EQ(store.all().size(), 1U);
+}
+
+// Along the longest edge until the player turns them, then as turned, for that shape alone.
+TEST_F(FieldTargetTest, RowsFollowTheLongestEdgeUntilTurned) {
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
+	EXPECT_TRUE(drawing->turnRows(1, false)) << "taken, with no shape to turn";
+	press({-4.0F, -4.0F});
+	EXPECT_FALSE(drawing->status().rowMillidegrees.has_value());
+	dragTo({4.0F, -1.0F});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 0);
+	dragTo({-1.0F, 4.0F});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 90'000);
+	drawing->turnRows(1, false);
+	EXPECT_EQ(drawing->status().rowMillidegrees, 105'000);
+	drawing->turnRows(-1, true);
+	EXPECT_EQ(drawing->status().rowMillidegrees, 104'000);
+	dragTo({4.0F, -1.0F});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 104'000) << "the shape changes and the player's turn stays";
+	place({{4.0F, -1.0F}});
+	ASSERT_EQ(store.all().size(), 1U) << lastToast().second;
+	EXPECT_EQ(store.all().front().rowMillidegrees, 104'000);
+
+	press({-4.0F, 1.0F});
+	dragTo({4.0F, 4.0F});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 0);
+	drawing->turnRows(1, false);
+	drawing->cancel();
+	press({-4.0F, 1.0F});
+	dragTo({4.0F, 4.0F});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 0) << "a dropped shape takes its turn with it";
+
+	drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+	EXPECT_FALSE(drawing->turnRows(1, false));
+}
+
+// Out from one corner of a foundation turned 20 degrees and back to the next: its edge is the field's, to the millimetre.
+TEST_F(FieldTargetTest, AFieldIsDrawnFlushToATurnedFoundation) {
+	const glm::vec2 west{-6.0F, 2.0F};
+	const glm::vec2 along{0.93969F, 0.34202F};
+	const glm::vec2 out{0.34202F, -0.93969F};
+	const glm::vec2 east = west + 8.0F * along;
+	ASSERT_TRUE(construction::test::commitFoundation(
+					drawing->world(), construction::test::pointsAtMeters({west, east, east - 5.0F * out, west - 5.0F * out}), "Wood"
+	).ok());
+	const construction::Foundation& foundation = drawing->world().foundations().front();
+
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Freeform);
+	click(east);
+	place({east + 5.0F * out, west + 5.0F * out});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast().second;
+	click(west);
+	ASSERT_EQ(store.all().size(), 1U) << lastToast().second;
+	const fields::Field& field = store.all().front();
+	EXPECT_EQ(field.frame, drawing->world().frameAt(foundation.ring.front()));
+	EXPECT_NEAR(geometry::signedAreaSquareMeters(field.ring), 40.0, 0.5);
+	const auto shared = std::ranges::count_if(field.ring, [&foundation](const geometry::Vec2i64& corner) {
+		return std::ranges::find(foundation.ringMillimeters, corner) != foundation.ringMillimeters.end();
+	});
+	EXPECT_EQ(shared, 2);
+}
+
+// The ground pass works out a field again only when that field changed.
+TEST_F(FieldTargetTest, OnlyAChangedFieldIsWorkedOutAgain) {
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
+	drawRectangle({-8.0F, -8.0F}, {-2.0F, -4.0F});
+	drawRectangle({2.0F, -8.0F}, {8.0F, -4.0F});
+	ASSERT_EQ(store.all().size(), 2U);
+	const fields::FieldId first = store.all().front().id;
+
+	world_sim::FieldGeometryCache cache;
+	cache.refresh(store, std::nullopt);
+	ASSERT_EQ(cache.all().size(), 2U);
+	EXPECT_EQ(cache.all().front().rowLines.size(), 4U);
+	EXPECT_EQ(cache.outlineBuilds(), 2U);
+	EXPECT_EQ(cache.rowBuilds(), 2U);
+
+	ASSERT_EQ(store.rename(first, "By the creek"), "");
+	cache.refresh(store, std::nullopt);
+	EXPECT_EQ(cache.rowBuilds(), 2U) << "a name is not drawn on the ground";
+	cache.refresh(store, world_sim::FieldRowTurn{.field = first, .rowMillidegrees = 90'000});
+	EXPECT_EQ(cache.all().front().rowLines.size(), 6U);
+	EXPECT_EQ(cache.rowBuilds(), 3U);
+	cache.refresh(store, std::nullopt);
+	EXPECT_EQ(cache.all().front().rowLines.size(), 4U) << "let go of without being set";
+	EXPECT_EQ(cache.outlineBuilds(), 2U);
+
+	ASSERT_EQ(fields::removeField(seen.world, store, first), "");
+	cache.refresh(store, std::nullopt);
+	ASSERT_EQ(cache.all().size(), 1U);
+	EXPECT_NE(cache.all().front().id, first);
+	EXPECT_EQ(cache.outlineBuilds(), 2U);
+}

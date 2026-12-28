@@ -458,7 +458,7 @@ TEST_F(CommonLengths, WallToolReadsInsetAndWalls) {
 	EXPECT_FALSE(kept(raw, kInsetFourMeters));
 }
 
-TEST_F(CommonLengths, FoundationToolIgnoresWalls) {
+TEST_F(CommonLengths, PolygonToolIgnoresWalls) {
 	built.addFoundation(rectangle(0.0, 0.0, 0.0, 4.0, 3.0));
 	built.addWall({millimeters(0.0, 10.0), millimeters(2.5, 10.0)});
 	expectLengths(keptLengths(lengths({}, {0.0F, -6.0F})), {3.0, 4.0});

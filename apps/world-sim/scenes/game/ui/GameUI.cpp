@@ -87,7 +87,7 @@ namespace world_sim {
 		keyGuide = dock.addChild<DrawingKeyGuide>({.id = "key_guide", .onOpen = args.onKeyGuideOpened});
 		configStrip = dock.addChild<ConstructionConfigStrip>({
 			.id = "construction_config_strip",
-			.onFoundationToolSelected = args.onFoundationToolSelected,
+			.onDrawingModeSelected = args.onDrawingModeSelected,
 			.onMaterialSelected = args.onConstructionMaterialSelected,
 			.onThicknessSelected = args.onConstructionThicknessSelected,
 			.onOpeningThicknessSelected = args.onOpeningThicknessSelected,
@@ -165,6 +165,9 @@ namespace world_sim {
 			.onDemolishOpening = args.onDemolishOpening,
 			.onDoorSetting = args.onDoorSetting,
 			.onCancelRemoval = args.onCancelRemoval,
+			.onTurnFieldRows = args.onTurnFieldRows,
+			.onRenameField = [this](fields::FieldId field, const std::string& name) { renameFieldDialog->open(*root.get(), field, name); },
+			.onRemoveField = args.onRemoveField,
 			.markOrders = args.markOrders,
 			.onOwnerChosen = args.onOwnerChosen,
 			.onWearerChosen = args.onWearerChosen,
@@ -228,6 +231,7 @@ namespace world_sim {
 			ConditionsDialog::Args{.workRows = args.entries.workRows, .onClose = [this] { hideConditions(); }}
 		);
 		outfitsDialog = std::make_unique<OutfitsDialog>(OutfitsDialog::Args{.onClose = [this] { hideOutfits(); }});
+		renameFieldDialog = std::make_unique<RenameFieldDialog>(args.onFieldRenamed);
 		pauseMenuDialog = std::make_unique<PauseMenuDialog>(PauseMenuDialog::Args{
 			.onClose = args.onPauseMenuClosed,
 			.onSettings = args.onSettings,
@@ -245,6 +249,7 @@ namespace world_sim {
 		workPrioritiesDialog->close();
 		conditionsDialog->close();
 		outfitsDialog->close();
+		renameFieldDialog->close();
 		pauseMenuDialog->close();
 	}
 
@@ -276,7 +281,9 @@ namespace world_sim {
 		const assets::RecipeRegistry&		   recipeRegistry,
 		const Selection&					   selection,
 		const construction::ConstructionWorld* constructionWorld,
-		const ecs::RoomDetectionSystem*		   roomDetection
+		const ecs::RoomDetectionSystem*		   roomDetection,
+		const fields::FieldStore*			   fieldStore,
+		const std::optional<FieldRowTurn>& fieldRowTurn
 	) {
 		fitViewport(root.get()->getContext()->getViewport());
 
@@ -331,7 +338,7 @@ namespace world_sim {
 				toggleTaskList();
 			}
 		}
-		infoPanel.get()->update(ecsWorld, movers, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection);
+		infoPanel.get()->update(ecsWorld, movers, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection, fieldStore, fieldRowTurn);
 		configStrip.get()->keepCardsRightOf(infoPanel.get()->isVisible() ? kEdge + EntityInfoView::kWidth : 0.0F);
 		if (taskListExpanded && selectedColonistId != 0) {
 			taskListPanel.get()->update(ecsWorld, selectedColonistId);
@@ -351,6 +358,9 @@ namespace world_sim {
 		}
 		if (storageConfigDialog->isOpen() && itemState(ecsWorld, storageConfigDialog->getContainerId()) != ItemState::Furniture) {
 			hideStorageConfigDialog();
+		}
+		if (renameFieldDialog->isOpen() && selection != Selection{FieldSelection{renameFieldDialog->fieldId()}}) {
+			renameFieldDialog->close();
 		}
 		if (craftingDialog->isOpen()) {
 			craftingDialog->update(ecsWorld, recipeRegistry);
@@ -470,8 +480,8 @@ namespace world_sim {
 		configStrip.get()->setStatus(status);
 	}
 
-	void GameUI::setKeyGuide(std::optional<ToolKind> tool, bool placing, const DrawingSettings& settings, bool collapsed) {
-		keyGuide.get()->show(tool, placing, settings, collapsed);
+	void GameUI::setKeyGuide(std::optional<ToolKind> tool, AreaUse use, bool placing, const DrawingSettings& settings, bool collapsed) {
+		keyGuide.get()->show(tool, use, placing, settings, collapsed);
 	}
 
 	void GameUI::setRoomsOverlayActive(bool active) {

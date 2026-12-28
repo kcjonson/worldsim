@@ -5,11 +5,12 @@
 // kind. OrderRecorder.h writes one and OrderReplay.h gives its orders again.
 //
 // Nothing in it goes by an entity's id, which another run may give to something else. A colonist is his place among the
-// colonists, in the order they came. Anything else is its definition and where it stands, and a wall or a floor is two
-// corners of it.
+// colonists, in the order they came. Anything else is its definition and where it stands, and a wall, a floor, or a field
+// is two corners of it.
 
 #include "NewGameSetup.h"
 
+#include <polygon/Polygon.h>
 #include <world/coordinates/WorldPoint.h>
 #include <worldgen/orbit/PlanetClock.h>
 
@@ -68,6 +69,9 @@ namespace world_sim {
 	[[nodiscard]] std::string					   numberValue(double number);
 	[[nodiscard]] std::optional<world::WorldPoint> readPoint(std::string_view text);
 	[[nodiscard]] std::optional<double>			   readNumber(std::string_view text);
+	// Whole millimetres in a frame the line gives beside them.
+	[[nodiscard]] std::string					ringValue(const geometry::Ring& ring);
+	[[nodiscard]] std::optional<geometry::Ring> readRing(std::string_view text);
 	[[nodiscard]] std::vector<std::string_view>	   splitValue(std::string_view text, char separator);
 
 } // namespace world_sim

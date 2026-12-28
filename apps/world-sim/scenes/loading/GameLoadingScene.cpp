@@ -379,6 +379,7 @@ namespace {
 			worldState->rowConditions = std::move(config.rowConditions);
 			worldState->clothingConditions = std::move(config.clothingConditions);
 			worldState->outfitWeights = config.outfitWeights;
+			worldState->fields = config.fields;
 			worldState->needLevels = config.needLevels;
 			worldState->wildAnimals = config.wildAnimals;
 			if (!config.errors.empty()) {

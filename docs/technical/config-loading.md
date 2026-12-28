@@ -108,6 +108,7 @@ assets/config/construction/*.xml
 assets/config/conditions/*.xml
 assets/config/thoughts/*.xml
 assets/config/outfits/conditions/*.xml
+assets/config/fields/fields.xml
 assets/world/creatures/<Name>/<Name>.xml (the <creature> block)
 assets/world/creatures/Human/mood.xml
 assets/world/creatures/Human/memory.xml

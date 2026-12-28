@@ -805,7 +805,7 @@ namespace world_sim {
 				return Circle{*center, radius};
 			}
 
-			bool rectangleTool() const { return input.tool == ToolKind::FoundationRectangle; }
+			bool rectangleTool() const { return input.tool == ToolKind::Rectangle; }
 
 			// The prototype's ring on what the point landed on, in every tool, under the marker: amber on an
 			// existing corner or a wall endpoint, cyan on an existing edge or along a wall.
@@ -1095,12 +1095,12 @@ namespace world_sim {
 			// polygon, the wall tool an open chain until it closes, and Modify an open chain.
 			std::optional<construction::AngleReadoutTool> angleReadoutTool() const {
 				switch (input.tool) {
-					case ToolKind::Foundation:
+					case ToolKind::Freeform:
 						return construction::AngleReadoutTool::Foundation;
 					case ToolKind::Wall:
-					case ToolKind::FoundationModify:
+					case ToolKind::Modify:
 						return construction::AngleReadoutTool::Wall;
-					case ToolKind::FoundationRectangle:
+					case ToolKind::Rectangle:
 					case ToolKind::Opening:
 						return std::nullopt;
 				}

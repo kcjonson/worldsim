@@ -53,7 +53,7 @@ TEST(DrawingStateJson, NoToolIsNoneWithNothingProposed) {
 
 TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 	DrawingSnapshot shot = atLanding();
-	shot.tool = world_sim::ToolKind::Foundation;
+	shot.tool = world_sim::ToolKind::Freeform;
 	shot.followingPointer = true;
 	shot.pointer = cedar::Vec2{4.2F, -2.6F};
 	shot.points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
@@ -77,7 +77,7 @@ TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 	shot.status.pointCount = 2;
 	shot.status.material = "Wood";
 	const std::string json = render(shot);
-	EXPECT_TRUE(contains(json, "\"tool\":\"foundationFreeform\"")) << json;
+	EXPECT_TRUE(contains(json, "\"tool\":\"freeform\"")) << json;
 	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"pointer\":{\"x\":4.200,\"y\":-2.600},\"points\":[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000}]")) << json;
 	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"point\":{\"x\":4.000,\"y\":-2.500},\"kind\":\"GuideLine\"")) << json;
 	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"source\":\"NearbyStructure\",\"relation\":\"Perpendicular\",\"from\":{\"x\":4.000,\"y\":0.000},\"distanceFromNodeMeters\":2.500")) << json;
@@ -89,7 +89,7 @@ TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 
 TEST(DrawingStateJson, TheRectangleToolReportsItsCornersUnderTheRectangleKey) {
 	DrawingSnapshot shot = atLanding();
-	shot.tool = world_sim::ToolKind::FoundationRectangle;
+	shot.tool = world_sim::ToolKind::Rectangle;
 	shot.followingPointer = true;
 	shot.pressPending = true;
 	shot.points = {{2.0F, 1.0F}};
@@ -98,7 +98,7 @@ TEST(DrawingStateJson, TheRectangleToolReportsItsCornersUnderTheRectangleKey) {
 	shot.snap =
 		DrawingSnapshot::Snap{.point = {6.0F, 4.0F}, .rectangleKind = construction::RectangleSnapKind::Rounded, .closesShape = true};
 	const std::string json = render(shot);
-	EXPECT_TRUE(contains(json, "\"tool\":\"foundationRectangle\"")) << json;
+	EXPECT_TRUE(contains(json, "\"tool\":\"rectangle\"")) << json;
 	EXPECT_TRUE(contains(json, "\"rectangle\":{\"pressPending\":true,\"firstCorner\":{\"x\":2.000,\"y\":1.000},\"corners\":[")) << json;
 	EXPECT_TRUE(contains(json, "\"sizeLabel\":\"4 x 3 m\"")) << json;
 	EXPECT_TRUE(contains(json, "\"kind\":\"Rounded\"")) << json;
@@ -125,12 +125,12 @@ TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
 
 TEST(DrawingStateJson, ModifyNamesItsTargetAndWhetherTheNextCommitCuts) {
 	DrawingSnapshot shot;
-	shot.tool = world_sim::ToolKind::FoundationModify;
+	shot.tool = world_sim::ToolKind::Modify;
 	shot.modifyTarget = 4;
 	shot.modifySubtract = true;
 	shot.status = {.active = true, .modify = true, .modifySubtract = true, .subtractToggle = false, .areaDeltaSquareMeters = -12.0F};
 	const std::string json = render(shot);
-	EXPECT_TRUE(contains(json, "\"tool\":\"foundationModify\"")) << json;
+	EXPECT_TRUE(contains(json, "\"tool\":\"modify\"")) << json;
 	EXPECT_TRUE(contains(json, "\"modify\":{\"target\":4,\"subtract\":true}")) << json;
 	EXPECT_TRUE(contains(json, "\"subtractToggle\":false,\"areaDeltaSquareMeters\":-12.000")) << json;
 }
@@ -144,7 +144,7 @@ TEST(DrawingStateJson, SettingsKeyGuideAndDialogAreThereWithOrWithoutATool) {
 	for (const DrawingSnapshot& shot : {DrawingSnapshot{}, withTool}) {
 		const auto parsed = nlohmann::json::parse(render(shot, context));
 		const auto& settings = parsed.at("settings");
-		EXPECT_EQ(settings.size(), 11U);
+		EXPECT_EQ(settings.size(), 12U);
 		EXPECT_TRUE(settings.at("angleSteps").get<bool>());
 		EXPECT_FALSE(settings.at("guidesFromShape").get<bool>());
 		EXPECT_TRUE(parsed.at("dialogOpen").get<bool>());
@@ -181,7 +181,7 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		return nlohmann::json::parse(render(DrawingSnapshot{}, context)).at("settings");
 	};
 	const auto baseline = settingsOf(DrawingSettings{});
-	EXPECT_EQ(baseline.size(), flags.size() + 1);
+	EXPECT_EQ(baseline.size(), flags.size() + 2);
 	for (const Flag& flag : flags) {
 		DrawingSettings changed;
 		changed.*flag.member = true;
@@ -190,9 +190,12 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		EXPECT_EQ(settingsOf(changed), expected) << flag.key;
 	}
 	DrawingSettings freeform;
-	freeform.foundationTool = assets::FoundationTool::Freeform;
+	freeform.foundationMode = assets::DrawingMode::Freeform;
 	auto expected = baseline;
-	expected["foundationTool"] = "Freeform";
+	expected["foundationMode"] = "Freeform";
+	EXPECT_EQ(settingsOf(freeform), expected);
+	freeform.fieldMode = assets::DrawingMode::Freeform;
+	expected["fieldMode"] = "Freeform";
 	EXPECT_EQ(settingsOf(freeform), expected);
 }
 
@@ -212,7 +215,7 @@ TEST(DrawingStateJson, TheKeyGuideIsShownWhenAToolIsActiveAndTheSettingIsOn) {
 	for (const Case& entry : cases) {
 		DrawingSnapshot shot;
 		if (entry.tool) {
-			shot.tool = world_sim::ToolKind::Foundation;
+			shot.tool = world_sim::ToolKind::Freeform;
 		}
 		DrawingStateContext context;
 		context.settings.showKeyGuide = entry.showKeyGuide;
@@ -233,12 +236,17 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 	};
 	const auto rectangle = [](int points, bool valid, const char* message) {
 		return DrawingStatus{
-			.active = true, .foundationTool = assets::FoundationTool::Rectangle, .pointCount = points, .valid = valid, .message = message
+			.active = true, .mode = assets::DrawingMode::Rectangle, .pointCount = points, .valid = valid, .message = message
 		};
 	};
 	const auto freeform = [](int points, bool valid, const char* message) {
 		return DrawingStatus{
-			.active = true, .foundationTool = assets::FoundationTool::Freeform, .pointCount = points, .valid = valid, .message = message
+			.active = true, .mode = assets::DrawingMode::Freeform, .pointCount = points, .valid = valid, .message = message
+		};
+	};
+	const auto field = [](assets::DrawingMode mode, int points, bool valid, const char* message) {
+		return DrawingStatus{
+			.active = true, .mode = mode, .use = world_sim::AreaUse::Field, .pointCount = points, .valid = valid, .message = message
 		};
 	};
 	const auto wall = [](int points, bool valid, const char* message) {
@@ -263,6 +271,12 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		{"freeform, refused", freeform(3, false, "crosses itself"), "crosses itself", StatusHintTone::Crit},
 		{"freeform, refused with one point", freeform(1, false, "crosses itself"), "crosses itself", StatusHintTone::Crit},
 		{"freeform, invalid with no message", freeform(3, false, ""), "Ready", StatusHintTone::Ok},
+		{"field, no corner", field(assets::DrawingMode::Rectangle, 0, true, ""), "Ready", StatusHintTone::Ok},
+		{"field, two points", field(assets::DrawingMode::Freeform, 2, true, ""), "Ready", StatusHintTone::Ok},
+		{"field, refused",
+		 field(assets::DrawingMode::Freeform, 2, false, "overlaps Field 1"),
+		 "overlaps Field 1",
+		 StatusHintTone::Crit},
 		{"modify, no point", modify(0, false, true, ""), "Start on the foundation's edge", StatusHintTone::Ok},
 		{"modify, first point off the edge",
 		 modify(0, false, false, "start on the foundation's edge"),
@@ -296,4 +310,22 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		const auto parsed = nlohmann::json::parse(render(shot));
 		EXPECT_EQ(parsed.at("status").at("hint").get<std::string>(), entry.text) << entry.name;
 	}
+}
+
+// The status names what an area tool draws, and which way its rows run once it has a shape; no other tool has either.
+TEST(DrawingStateJson, AnAreaToolNamesItsUseAndAFieldItsRowDirection) {
+	const auto statusOf = [](const world_sim::DrawingStatus& status) {
+		DrawingSnapshot shot;
+		shot.status = status;
+		return nlohmann::json::parse(render(shot)).at("status");
+	};
+	const auto field = statusOf(
+		{.active = true, .mode = assets::DrawingMode::Rectangle, .use = world_sim::AreaUse::Field, .rowMillidegrees = 22500, .pointCount = 1}
+	);
+	EXPECT_EQ(field.at("use").get<std::string>(), "field");
+	EXPECT_DOUBLE_EQ(field.at("rowDegrees").get<double>(), 22.5);
+	const auto foundation = statusOf({.active = true, .mode = assets::DrawingMode::Freeform});
+	EXPECT_EQ(foundation.at("use").get<std::string>(), "foundation");
+	EXPECT_FALSE(foundation.contains("rowDegrees"));
+	EXPECT_FALSE(statusOf({.active = true, .wall = true}).contains("use"));
 }

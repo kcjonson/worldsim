@@ -1,11 +1,12 @@
 #pragma once
 
-// The pieces of `/api/state?what=construction` that read the construction world alone, kept apart
+// The pieces of `/api/state?what=construction` that read the construction world or the fields alone, kept apart
 // from the dev server so a test can build them. Points are {x, y} in meters from the landing,
 // printed to three decimals.
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
+#include <fields/FieldStore.h>
 
 #include <functional>
 #include <string>
@@ -34,5 +35,8 @@ namespace world_sim {
 	/// resolves it, 0 for a preset it does not hold), its wall, `fractionAlongWall` (0 at the wall's first vertex, 1 at its
 	/// second) and the point that is on the wall, in meters from the landing, with the blueprint fragment of an opening that has an entity.
 	std::string openingsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment);
+
+	/// Every field as a JSON array: its id, name, entity, rows in degrees clockwise from east, and corners.
+	std::string fieldsJson(const fields::FieldStore& store);
 
 } // namespace world_sim

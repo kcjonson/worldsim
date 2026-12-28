@@ -34,6 +34,21 @@
     <progressAlphaMax>0.9</progressAlphaMax>
   </Foundation>
 
+  <!-- A placed field, on the ground under everything that stands: its outline and a faint fill, and while it is
+       selected or a field is being drawn, the lines of its rows. The lines' distance apart is config/fields/fields.xml's.
+       Widths and lengths are logical pixels. -->
+  <Field>
+    <lineColor>#E8C47AFF</lineColor>           <!-- rgb only, each part has its own alpha -->
+    <lineAlpha>0.8</lineAlpha>
+    <lineWidth>1.5</lineWidth>
+    <fillAlpha>0.1</fillAlpha>
+    <rowLineAlpha>0.65</rowLineAlpha>          <!-- the rows of a field being drawn too, in the preview's colour -->
+    <rowLineWidth>1.5</rowLineWidth>
+    <rowLineMinGapPx>4.0</rowLineMinGapPx>     <!-- closer together on the screen than this, no lines are drawn -->
+    <rowHandleLengthPx>56.0</rowHandleLengthPx> <!-- the selected field's row handle, from its middle to the grip -->
+    <rowHandleRadiusPx>7.0</rowHandleRadiusPx>
+  </Field>
+
   <!-- Walls. A wall is drawn with height by the wall views (rendering/view.xml <walls>). -->
   <Wall>
     <fallbackColor>#80A6E6FF</fallbackColor>   <!-- a wall's colour when its material has no palette -->
