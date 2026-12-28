@@ -82,7 +82,7 @@ TEST(WorldPointer, AStrokeEndsWhereverTheButtonComesUp) {
 	}
 }
 
-// Of the tools that take no stroke only the Rectangle tool takes a press, and only a left one on the world.
+// The Rectangle tool takes a left press on the world, and no other press. The tools drawn click by click take none.
 TEST(WorldPointer, OnlyTheRectangleToolsLeftPressOnTheWorldIsDelivered) {
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, ToolKind::Rectangle), PointerAction::DeliverPress);
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::Interface, ToolKind::Rectangle), PointerAction::Ignore);
