@@ -450,7 +450,9 @@ adding to it on the way. A first pickup that covers the need or fills his hands 
 
 With goods in hand he adds a source only when a unit from it costs him no more now, as a detour on the way in,
 than it would if he walked his goods in first and came back for as much as he could then carry, from the best
-source he knows. Otherwise it ranks last (-1) and he walks his goods in.
+source he knows. Toward storage, food and tools aside, only sources that add little enough to his walk in count for
+either: at most 100 m, and down to 23 m once his load covers all the container is short of
+([What a source costs](./queries-and-chains.md#what-a-source-costs)). Otherwise it ranks last (-1) and he walks his goods in.
 
 Toward storage he adds one only while it also outscores all other work he could do on its rung
 ([Storage](./queries-and-chains.md#a-trip-that-ends-for-other-work)). Otherwise his carry-in takes its place (1).

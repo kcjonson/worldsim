@@ -1160,6 +1160,15 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
 - With goods in hand for the same goal, the walk he makes anyway is taken off, so a source on the way costs next to
   nothing.
+- With goods in hand for a storage container, food and tools aside, a source joins the load only while the walking it adds
+  is within `SupplyReading::mostAddedSeconds` (`queries::joinsLoad`), which comes from
+  `PriorityConfig::calculateMostAddedMeters`: 100 m, and down to 23 m once his load covers all the container is short of. The
+  query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
+  none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
+  `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
+  from the sources within it alone (`returnTripPerUnit`). The source he is on his way to may add 100 m and the in-progress
+  margin whatever the container is short of by then (`keptMarginSeconds`), so neither goods others take on nor a way round
+  something turns him back.
 - The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2: harvested goods count a fifth less than their
   time, so they win a close call and nothing more.
 
@@ -2260,7 +2269,7 @@ The gathering rank puts the source a hauler adds to his goods from ahead of ever
 source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). It is weighed without its rank, by what
 goes first and then by score, 150 of it for being more of the same, against every other option on the rung that he could do,
 the carry-ins aside. While he holds goods he could bring in, a stocking option is as far as the walk it adds to that: its
-whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from, the source ranks last and the carry-ins of those goods take
+whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from (each adds too much to the walk in, or costs less to come back for), the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
 for one storage container goes to the best that takes it, past the guard that otherwise keeps an armful to its own delivery.
 Goods cut or picked up while it was short of its minimum (`Task::boundFor`) go to that

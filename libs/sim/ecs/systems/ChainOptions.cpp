@@ -3141,11 +3141,13 @@ namespace ecs {
 				// keeps does.
 				const bool	headingThere = chainMatches(offer, task) && !task.chain.goodsTaken;
 				const float nearer = headingThere ? margin : 0.0F;
+				const float mayAdd = headingThere ? offer.supply->keptMarginSeconds : 0.0F;
 				supplyLegs.push_back({
 					.root = root,
 					.item = item,
 					.trip = *offer.trip,
 					.secondsPerUnit = tripCostPerUnit(*offer.trip, nearer),
+					.joins = joinsLoad(*offer.trip, mayAdd),
 					.cuts = offer.gatheringLeg == GatheringLeg::Cut,
 					.option = at,
 				});
@@ -3154,18 +3156,20 @@ namespace ecs {
 		for (SupplyLeg& leg : supplyLegs) {
 			leg.weighedPerUnit = weighedCostPerUnit(leg.trip, leg.secondsPerUnit, mostWanted(supplyLegs, leg.root, leg.item));
 		}
-		// The cheapest for each root and item first; of two that cost the same, goods already harvested, then the one
-		// offered first.
+		// The cheapest for each root and item first, with goods in hand after those that add no more than they may to the walk
+		// in; of two that cost the same, goods already harvested, then the one offered first.
 		std::ranges::sort(supplyLegs, {}, [](const SupplyLeg& leg) {
-			return std::tuple(leg.root, leg.item, leg.weighedPerUnit, leg.cuts, leg.option);
+			return std::tuple(leg.root, leg.item, !leg.joins, leg.weighedPerUnit, leg.cuts, leg.option);
 		});
 		for (std::size_t first = 0; first < supplyLegs.size();) {
 			const SupplyLeg& cheapest = supplyLegs[first];
 			const bool		 gathering = gathersFor(task, cheapest.root, cheapest.item);
-			// With goods in hand he adds more only from a source that costs no more now than coming back for it would.
+			// With goods in hand he adds more only from a source that adds little enough to his walk in, and costs no more now than
+			// coming back for it would.
 			const bool worthIt =
 				!gathering ||
-				queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace));
+				(cheapest.joins &&
+				 queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
 			std::size_t at = first;
 			for (; at < supplyLegs.size() && supplyLegs[at].root == cheapest.root && supplyLegs[at].item == cheapest.item; ++at) {
 				const bool		 taken = at == first && worthIt;
@@ -3444,6 +3448,10 @@ namespace ecs {
 			// Beside those the others speak for, a few may be refused him or out of reach. Past that many he counts on none.
 			constexpr std::size_t	   kSourcesPassedOver = 8;
 			ChainOffer				   asked = offer;
+			if (asked.supply.has_value()) {
+				// His load is in by then, so nothing he goes for adds to walking it in.
+				asked.supply->mostAddedSeconds = std::numeric_limits<float>::infinity();
+			}
 			const queries::QueryResult picked = askChainQuery(
 				decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, others.size() + kSourcesPassedOver,
 				std::nullopt, std::nullopt, std::nullopt
@@ -3620,7 +3628,7 @@ namespace ecs {
 			}
 			break;
 		}
-		// He would pick then as he picks now (rankGatheringLegs).
+		// Weighed against each other as the sources to add from are (rankGatheringLegs).
 		const float most = mostWanted(returnTrips, root, item);
 		float		leastWeighed = std::numeric_limits<float>::infinity();
 		float		seconds = std::numeric_limits<float>::infinity();
@@ -3674,7 +3682,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) {
-		if (!offer.returnWanted.has_value() || !source.trip.has_value()) {
+		if (!offer.returnWanted.has_value() || !source.trip.has_value() || !joinsLoad(*source.trip)) {
 			return;
 		}
 		returnTrips.push_back({
@@ -3910,6 +3918,17 @@ namespace ecs {
 				.harvestedLean = assets::PriorityConfig::Get().getHarvestedLean(),
 				.carriesSome = gathering,
 			};
+			// Food and tools he adds by the cost of the trip alone.
+			if (gathering && toContainer && carryRoom > 0 && !carriedAsOwn(m_registry.getDefinitionById(item))) {
+				const float covered = offer.shortage == 0 ? offer.missingShare : 0.0F;
+				const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+				const float					  mostMeters = tuning.calculateMostAddedMeters(covered);
+				// On his way he is in no more of a hurry than one whose load leaves the container short.
+				const float onHisWayMeters = tuning.calculateMostAddedMeters(0.0F) + keepMarginMeters();
+				offer.supply->mostAddedSeconds = mostMeters * decision.secondsPerMeter;
+				// With no cost on distance there is no limit, and no margin past it.
+				offer.supply->keptMarginSeconds = std::isinf(mostMeters) ? 0.0F : (onHisWayMeters - mostMeters) * decision.secondsPerMeter;
+			}
 			if (gathering) {
 				// Once his goods are down his hands hold as much as they now have room for and these goods besides.
 				offer.returnWanted = std::max(std::min({need, carryRoom + cargo, room}), 1U);
@@ -4223,6 +4242,9 @@ namespace ecs {
 			return true;
 		}
 		const float margin = keepMarginMeters() * decision.secondsPerMeter;
+		if (joinsLoad(*kept.trip, offer.supply->keptMarginSeconds) && !joinsLoad(*other.trip)) {
+			return false;
+		}
 		const auto	cost = [&](const queries::QueryCandidate& source, float nearer) {
 			 return tripCostSeconds(*source.trip, nearer) - source.trip->favoredSeconds - boundPileSeconds(decision, offer, source);
 		};
