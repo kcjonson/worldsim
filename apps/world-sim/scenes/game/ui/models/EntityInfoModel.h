@@ -14,6 +14,7 @@
 
 #include "scenes/game/ui/adapters/StorageAdapter.h"
 #include "scenes/game/ui/components/InfoSlot.h"
+#include "scenes/game/world/construction/FieldGeometryCache.h"
 #include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 
@@ -26,6 +27,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace worldview {
@@ -140,6 +142,7 @@ class EntityInfoModel {
 	/// @param constructionWorld Topology store for FoundationSelection (nullable)
 	/// @param roomDetection Room records for RoomSelection (nullable)
 	/// @param fieldStore The fields, for FieldSelection (nullable)
+	/// @param fieldRowTurn The rows being turned by their handle, shown before they are set
 	/// @return Type of update the panel should perform
 	[[nodiscard]] UpdateType refresh(
 		const Selection&							   selection,
@@ -151,7 +154,8 @@ class EntityInfoModel {
 		double										   nowMs,
 		const construction::ConstructionWorld* constructionWorld = nullptr,
 		const ecs::RoomDetectionSystem*				   roomDetection = nullptr,
-		const fields::FieldStore*					   fieldStore = nullptr
+		const fields::FieldStore*					   fieldStore = nullptr,
+		const std::optional<FieldRowTurn>& fieldRowTurn = std::nullopt
 	);
 
 	/// Get the current panel content (valid after refresh())

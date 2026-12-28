@@ -282,7 +282,8 @@ namespace world_sim {
 		const Selection&					   selection,
 		const construction::ConstructionWorld* constructionWorld,
 		const ecs::RoomDetectionSystem*		   roomDetection,
-		const fields::FieldStore*			   fieldStore
+		const fields::FieldStore*			   fieldStore,
+		const std::optional<FieldRowTurn>& fieldRowTurn
 	) {
 		fitViewport(root.get()->getContext()->getViewport());
 
@@ -337,7 +338,7 @@ namespace world_sim {
 				toggleTaskList();
 			}
 		}
-		infoPanel.get()->update(ecsWorld, movers, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection, fieldStore);
+		infoPanel.get()->update(ecsWorld, movers, assetRegistry, recipeRegistry, selection, constructionWorld, roomDetection, fieldStore, fieldRowTurn);
 		configStrip.get()->keepCardsRightOf(infoPanel.get()->isVisible() ? kEdge + EntityInfoView::kWidth : 0.0F);
 		if (taskListExpanded && selectedColonistId != 0) {
 			taskListPanel.get()->update(ecsWorld, selectedColonistId);

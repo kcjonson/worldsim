@@ -42,8 +42,8 @@
     <lineAlpha>0.8</lineAlpha>
     <lineWidth>1.5</lineWidth>
     <fillAlpha>0.1</fillAlpha>
-    <rowLineAlpha>0.4</rowLineAlpha>           <!-- the rows of a field being drawn too, in the preview's colour -->
-    <rowLineWidth>1.0</rowLineWidth>
+    <rowLineAlpha>0.65</rowLineAlpha>          <!-- the rows of a field being drawn too, in the preview's colour -->
+    <rowLineWidth>1.5</rowLineWidth>
     <rowLineMinGapPx>4.0</rowLineMinGapPx>     <!-- closer together on the screen than this, no lines are drawn -->
     <rowHandleLengthPx>56.0</rowHandleLengthPx> <!-- the selected field's row handle, from its middle to the grip -->
     <rowHandleRadiusPx>7.0</rowHandleRadiusPx>

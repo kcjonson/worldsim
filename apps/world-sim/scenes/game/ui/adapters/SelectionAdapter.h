@@ -150,7 +150,7 @@ struct FieldActions {
 	bool removalAsked = false;
 };
 
-[[nodiscard]] PanelContent adaptField(const fields::Field& field, const FieldActions& actions);
+[[nodiscard]] PanelContent adaptField(const fields::Field& field, std::int32_t rowMillidegrees, const FieldActions& actions);
 
 /// Convert a selected wall segment into panel content.
 /// Pulls material, thickness preset (name + meters), and length (from the

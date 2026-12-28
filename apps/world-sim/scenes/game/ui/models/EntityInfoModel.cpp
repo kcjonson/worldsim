@@ -182,7 +182,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	double										   nowMs,
 	const construction::ConstructionWorld* constructionWorld,
 	const ecs::RoomDetectionSystem*				   roomDetection,
-	const fields::FieldStore*					   fieldStore
+	const fields::FieldStore*					   fieldStore,
+	const std::optional<FieldRowTurn>& fieldRowTurn
 ) {
 	if (std::holds_alternative<NoSelection>(selection)) {
 		if (visible) {
@@ -325,7 +326,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 					}
 				};
 			}
-			contentData = adaptField(*field, actions);
+			const bool turning = fieldRowTurn && fieldRowTurn->field == field->id;
+			contentData = adaptField(*field, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
 		}
 	} else if (const auto* roomSel = std::get_if<RoomSelection>(&selection);
 			   roomSel != nullptr && roomDetection != nullptr && constructionWorld != nullptr) {

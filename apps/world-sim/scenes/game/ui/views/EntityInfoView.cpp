@@ -356,11 +356,12 @@ namespace world_sim {
 		const Selection&					   selection,
 		const construction::ConstructionWorld* constructionWorld,
 		const ecs::RoomDetectionSystem*		   roomDetection,
-		const fields::FieldStore*			   fieldStore
+		const fields::FieldStore*			   fieldStore,
+		const std::optional<FieldRowTurn>& fieldRowTurn
 	) {
 		const auto updateType = model.refresh(
 			selection, world, movers, assetRegistry, recipeRegistry, modelCallbacks, getContext()->getClock().now(), constructionWorld,
-			roomDetection, fieldStore
+			roomDetection, fieldStore, fieldRowTurn
 		);
 		switch (updateType) {
 			case EntityInfoModel::UpdateType::None:

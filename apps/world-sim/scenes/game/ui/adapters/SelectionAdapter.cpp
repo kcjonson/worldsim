@@ -700,11 +700,11 @@ namespace world_sim {
 		return content;
 	}
 
-	PanelContent adaptField(const fields::Field& field, const FieldActions& actions) {
+	PanelContent adaptField(const fields::Field& field, std::int32_t rowMillidegrees, const FieldActions& actions) {
 		PanelContent content;
 		content.title = field.name;
 		content.slots.push_back(TextSlot{"Area", areaText(geometry::signedAreaSquareMeters(field.ring))});
-		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(field.rowMillidegrees)});
+		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(rowMillidegrees)});
 		if (actions.onTurnRows) {
 			content.slots.push_back(ActionButtonSlot{.role = "turn_rows", .label = "Turn rows", .onClick = actions.onTurnRows});
 		}

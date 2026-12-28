@@ -196,6 +196,8 @@ namespace world_sim::testing {
 			std::vector<std::string> calls;
 			// What the panel shows; the colonist when unset.
 			std::optional<Selection> selection;
+			/// The rows a field's handle is turning.
+			std::optional<FieldRowTurn> fieldRowTurn;
 
 			void onEnter(app::App& /*app*/) override {
 				theme::apply(ui());
@@ -300,7 +302,8 @@ namespace world_sim::testing {
 					selection.value_or(ColonistSelection{.entityId = spawned.colonist}),
 					&drawingSystem->world(),
 					nullptr,
-					&fieldStore
+					&fieldStore,
+					fieldRowTurn
 				);
 			}
 
@@ -1595,6 +1598,11 @@ namespace world_sim::testing {
 
 		press("entity_action_turn_rows");
 		EXPECT_EQ(scene.calls, std::vector<std::string>{"turn rows 1"});
+		scene.fieldRowTurn = FieldRowTurn{.field = added.id, .rowMillidegrees = 60'000};
+		frame();
+		const std::vector<std::string> turned = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(turned, "Row direction: 60\xC2\xB0"), turned.end()) << "the rows as they turn, before they are set";
+		scene.fieldRowTurn.reset();
 
 		press("entity_action_rename_field");
 		frame();

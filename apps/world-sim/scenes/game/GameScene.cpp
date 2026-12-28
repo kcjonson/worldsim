@@ -1121,7 +1121,8 @@ namespace {
 				m_selectionSystem->current(),
 				&m_drawingSystem->world(),
 				&ecsWorld->getSystem<ecs::RoomDetectionSystem>(),
-				&simulation->fields()
+				&simulation->fields(),
+				rowHandle->turning()
 			);
 
 			// Push drawing-tool status to the config strip (drives its readouts and

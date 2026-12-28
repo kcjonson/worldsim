@@ -31,6 +31,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -89,7 +90,8 @@ namespace world_sim {
 			const Selection&					   selection,
 			const construction::ConstructionWorld* constructionWorld = nullptr,
 			const ecs::RoomDetectionSystem*		   roomDetection = nullptr,
-			const fields::FieldStore*			   fieldStore = nullptr
+			const fields::FieldStore*			   fieldStore = nullptr,
+			const std::optional<FieldRowTurn>& fieldRowTurn = std::nullopt
 		);
 
 		[[nodiscard]] const char* typeName() const override { return "EntityInfoView"; }

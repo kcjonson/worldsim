@@ -50,6 +50,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace worldview {
 	class DrawnMovers;
@@ -144,7 +145,8 @@ namespace world_sim {
 			const Selection&					   selection,
 			const construction::ConstructionWorld* constructionWorld = nullptr,
 			const ecs::RoomDetectionSystem*		   roomDetection = nullptr,
-			const fields::FieldStore*			   fieldStore = nullptr
+			const fields::FieldStore*			   fieldStore = nullptr,
+			const std::optional<FieldRowTurn>& fieldRowTurn = std::nullopt
 		);
 
 		// The minimap is measured from the crash site, its window's centre.

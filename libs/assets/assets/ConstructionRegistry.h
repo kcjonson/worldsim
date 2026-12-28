@@ -459,8 +459,8 @@ namespace assets {
 		float	   lineAlpha = 0.8F;
 		float	   lineWidth = 1.5F;
 		float	   fillAlpha = 0.1F;
-		float	   rowLineAlpha = 0.4F;
-		float	   rowLineWidth = 1.0F;
+		float	   rowLineAlpha = 0.65F;
+		float	   rowLineWidth = 1.5F;
 		/// The lines are left out where they would be closer together on the screen than this.
 		float rowLineMinGapPx = 4.0F;
 		/// The selected field's row handle, from its middle to the grip, and the grip.
