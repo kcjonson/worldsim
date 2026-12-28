@@ -20,8 +20,12 @@ namespace world_sim {
 	/// changes with every move of the brush, is looked over a few times a second and once more when it stops.
 	class KeptLook {
 	  public:
-		const ecs::FieldLeft&
-		over(const world::PointRing& outline, bool held, std::chrono::steady_clock::time_point now, const std::function<ecs::FieldLeft()>& look);
+		const ecs::FieldLeft& over(
+			const world::PointRing&				   outline,
+			bool								   held,
+			std::chrono::steady_clock::time_point  now,
+			const std::function<ecs::FieldLeft()>& look
+		);
 
 	  private:
 		struct Taken {

@@ -24,7 +24,10 @@ namespace world_sim {
 	}
 
 	const ecs::FieldLeft& KeptLook::over(
-		const world::PointRing& outline, bool held, std::chrono::steady_clock::time_point now, const std::function<ecs::FieldLeft()>& look
+		const world::PointRing&				   outline,
+		bool								   held,
+		std::chrono::steady_clock::time_point  now,
+		const std::function<ecs::FieldLeft()>& look
 	) {
 		constexpr std::chrono::milliseconds kSameAgainAfter{1000};
 		constexpr std::chrono::milliseconds kHeldAgainAfter{250};
