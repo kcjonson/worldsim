@@ -216,8 +216,8 @@ namespace world_sim {
 		void			   toggleStoragePanel();
 
 	  private:
-		// What depends on the viewport's size: where the gameplay bar starts, and the most the bottom left takes of the left
-		// column.
+		// What depends on the viewport's size: where the gameplay bar starts, and the most the bottom left and the right
+		// stack take.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
 
@@ -232,6 +232,7 @@ namespace world_sim {
 		sitka::Ref<sitka::Component>				   bottomLeft;
 		sitka::Ref<EntityInfoView>				   infoPanel;
 		sitka::Ref<TaskListView>				   taskListPanel;
+		sitka::Ref<sitka::Component>				   rightStack;
 		sitka::Ref<RegionMinimapPanel>			   minimapPanel;
 		sitka::Ref<ResourcesPanel>				   resourcesPanel;
 		sitka::Ref<GlobalTaskListView>			   globalTaskList;

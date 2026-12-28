@@ -993,7 +993,8 @@ namespace world_sim::testing {
 		EXPECT_EQ(debugReadoutCrowding(), "");
 	}
 
-	// The selected thing's panel, with what is over it, covers none of the gameplay bar at any interface size there is.
+	// The selected thing's panel, and the storage and task lists open, cover none of the gameplay bar at any interface size
+	// there is.
 	TEST_F(SceneLayout, TheSelectionsPanelLeavesTheGameplayBarClear) {
 		HudScene&						scene = openHud();
 		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
@@ -1007,6 +1008,18 @@ namespace world_sim::testing {
 			 FurnitureSelection{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false}},
 			{"a field", FieldSelection{field.id}},
 		}};
+		auto* stored = scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().storageContainer);
+		ASSERT_NE(stored, nullptr);
+		for (int kind = 0; kind < 12; ++kind) {
+			addItem(*stored, std::format("Kind of thing number {:02}", kind), 1);
+		}
+		press("resources_header");
+		press("tasks_header");
+		// Past the storage list's half second refresh.
+		for (int tick = 0; tick < 40; ++tick) {
+			frame();
+		}
+		ASSERT_NE(shown("resource_row_Kind of thing number 11"), nullptr);
 		std::string found;
 		for (const WindowSize& window : windowSizes()) {
 			for (const float size : theme::kInterfaceSizes) {
@@ -1017,7 +1030,14 @@ namespace world_sim::testing {
 					(void)app::lintAt(*app, *platform, window.width, window.height);
 					ASSERT_EQ(shown("entity_panel") != nullptr, !std::holds_alternative<NoSelection>(selection)) << name;
 					std::vector<std::string> covered;
-					overlaps(*shown("gameplay_bar"), {"entity_panel", "colonist_list", "zoom_panel", "right_stack"}, covered);
+					overlaps(
+						*shown("gameplay_bar"),
+						{"entity_panel", "colonist_list", "zoom_panel", "resources_content", "tasks_content"},
+						covered
+					);
+					if (shown("tasks_content")->getSize().y < 150.0F) {
+						covered.emplace_back("the task list has no room");
+					}
 					if (const sitka::Component* panel = shown("entity_panel"); panel != nullptr) {
 						overlaps(*panel, {"top_bar", "colonist_list", "debug_overlay"}, covered);
 					}

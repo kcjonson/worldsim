@@ -175,8 +175,9 @@ namespace world_sim {
 			.onSelected = args.onSelected,
 		});
 
-		// The right: the minimap, the resources and the global task list, restacking as they grow.
-		sitka::Ref<sitka::Component> right = root.addChild<sitka::Component>({
+		// The right, down to over the gameplay bar: the minimap, the resources and the global task list, restacking as they
+		// grow. The task list is the one that gives way.
+		rightStack = root.addChild<sitka::Component>({
 			.id = "right_stack",
 			.layout = stack(
 				{.top = kRightStackTop, .right = theme.get(tokens::spacing::space3)},
@@ -184,9 +185,9 @@ namespace world_sim {
 				theme.get(tokens::spacing::space2)
 			),
 		});
-		minimapPanel = right.addChild<RegionMinimapPanel>({.id = "region_minimap"});
-		resourcesPanel = right.addChild<ResourcesPanel>({.id = "resources_panel"});
-		globalTaskList = right.addChild<GlobalTaskListView>({.id = "global_task_list"});
+		minimapPanel = rightStack.addChild<RegionMinimapPanel>({.id = "region_minimap", .layout = {.flexShrink = 0.0F}});
+		resourcesPanel = rightStack.addChild<ResourcesPanel>({.id = "resources_panel", .layout = {.flexShrink = 0.0F}});
+		globalTaskList = rightStack.addChild<GlobalTaskListView>({.id = "global_task_list"});
 
 		toastStack = sitka::ToastStack::open(
 			*root.get(),
@@ -255,8 +256,9 @@ namespace world_sim {
 
 	void GameUI::fitViewport(cedar::Vec2 viewport) {
 		// Centred in the dock, a margin moves the bar by half of it.
-		constexpr float kPastThePanel = kEdge + EntityInfoView::kWidth + kEdge;
-		const float		move = std::max(0.0F, kPastThePanel - ((viewport.x - gameplayBar.get()->getSize().x) * 0.5F));
+		constexpr float kPanelEnd = kEdge + EntityInfoView::kWidth;
+		const float		centredStart = (viewport.x - gameplayBar.get()->getSize().x) * 0.5F;
+		const float		move = centredStart < kPanelEnd ? kPanelEnd + kEdge - centredStart : 0.0F;
 		if (gameplayBar.get()->getMargin().left != move * 2.0F) {
 			gameplayBar.get()->setMargin({0.0F, 0.0F, 0.0F, move * 2.0F});
 		}
@@ -265,6 +267,7 @@ namespace world_sim {
 		}
 		fittedViewport = viewport;
 		bottomLeft.get()->setMaxSize({sitka::kAuto, viewport.y - TopBar::kHeight - kEdge - kRosterLeastHeight - kEdge});
+		rightStack.get()->setMaxSize({sitka::kAuto, viewport.y - kRightStackTop - kEdge - GameplayBar::kHeight - kDockBottom});
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
