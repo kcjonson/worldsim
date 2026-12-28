@@ -1793,6 +1793,11 @@ TEST(PathQuerySearch,NearestOfReturnsTheGoalWithTheShortestWalk) {
 	ASSERT_EQ(slab.progress, SearchProgress::Found);
 	EXPECT_EQ(slab.goal, 1);
 	EXPECT_EQ(slab.result.points.back(), (Vec2i64{2600, 200}));
+	// One of them is where he stands.
+	const SearchRun here = runInSlices(view, argsFor({2600, 1200}, {{2600, 200}, {2600, 1200}}, 300), kRunToEnd);
+	ASSERT_EQ(here.progress, SearchProgress::Found);
+	EXPECT_EQ(here.goal, 1);
+	EXPECT_EQ(here.result.points, (std::vector<Vec2i64>{{2600, 1200}, {2600, 1200}}));
 
 	const std::vector<Vec2i64> points = refereePoints(120);
 	int						   checked = 0;
@@ -2050,6 +2055,8 @@ namespace {
 		EXPECT_LE(ground.mostShort(walk.points, kColonistRadius), kShortAllowed) << what;
 		EXPECT_FALSE(ground.isCrossedBy(walk.points)) << what;
 		const PathResult back = pathThrough(mesh, goal, start, 300);
+		ASSERT_TRUE(back.reachable) << what << ", back";
+		EXPECT_FALSE(ground.isCrossedBy(back.points)) << what << ", back";
 		EXPECT_LE(ground.mostShort(back.points, kColonistRadius), kShortAllowed) << what << ", back";
 	}
 
@@ -2078,7 +2085,7 @@ TEST(PathQuery, WalksKeepTheRadiusFromCorners) {
 					EXPECT_FALSE(ground.isCrossedBy(walk.points)) << what;
 					EXPECT_EQ(pathThrough(mesh, start, goal, 300).points, walk.points) << what;
 					// What the search compared goals by is the length with the corners cut.
-					EXPECT_LE(walkLength(walk), 1.07 * walk.cost) << what;
+					EXPECT_LE(walkLength(walk), 1.04 * walk.cost) << what;
 					length += walkLength(walk);
 					searched += walk.cost;
 				}
@@ -2127,10 +2134,44 @@ TEST(PathQuery, WalksGoRoundEachKindOfCornerAtTheRadius) {
 }
 
 // Rooms of slightly crooked walls and posts, some of them unknown to the walker.
+// How far a leg runs more than a rounding inside a ring with no hollows, through its corners or its sides.
+static double lengthInside(const std::vector<Vec2i64>& ring, const Vec2i64& from, const Vec2i64& to) {
+	const auto between = [](const Vec2i64& one, const Vec2i64& other) {
+		return Vec2d{static_cast<double>(other.x - one.x), static_cast<double>(other.y - one.y)};
+	};
+	double turn = 0.0;
+	for (std::size_t i = 0; i < ring.size(); ++i) {
+		const Vec2d one = between(ring[0], ring[i]);
+		const Vec2d other = between(ring[0], ring[(i + 1) % ring.size()]);
+		turn += one.x * other.y - one.y * other.x;
+	}
+	double first = 0.0;
+	double last = 1.0;
+	for (std::size_t i = 0; i < ring.size(); ++i) {
+		const Vec2d	 side = between(ring[i], ring[(i + 1) % ring.size()]);
+		const double length = std::hypot(side.x, side.y) * (turn > 0.0 ? 1.0 : -1.0);
+		const auto	 depthOf = [&](const Vec2i64& spot) {
+			  const Vec2d arm = between(ring[i], spot);
+			  return (side.x * arm.y - side.y * arm.x) / length - 1.0;
+		};
+		const double start = depthOf(from);
+		const double end = depthOf(to);
+		if (start < 0.0 && end < 0.0) {
+			return 0.0;
+		}
+		if (start < 0.0) {
+			first = std::max(first, start / (start - end));
+		} else if (end < 0.0) {
+			last = std::min(last, start / (start - end));
+		}
+	}
+	return std::max(0.0, last - first) * std::hypot(static_cast<double>(to.x - from.x), static_cast<double>(to.y - from.y));
+}
+
 TEST(PathQuery, WalksInCrampedRoomsCrossNoWall) {
 	int found = 0;
 	// The numbered ones have starts and goals in gaps too narrow for the disc, at the ends of walls.
-	for (const std::uint32_t seed : {0U, 1U, 2U, 3U, 4U, 5U, 7U, 94U, 109U, 137U, 202U, 222U, 226U, 269U, 383U}) {
+	for (const std::uint32_t seed : {0U, 1U, 2U, 3U, 4U, 5U, 7U, 41U, 94U, 104U, 109U, 120U, 131U, 137U, 202U, 222U, 226U, 269U, 331U, 383U}) {
 		std::mt19937		 random(seed);
 		const bool			 isPartlyKnown = seed % 2 == 1;
 		NavMeshInput		 input = isPartlyKnown ? refereeInput(wallsAndPosts(random), true) : refereeInput(wallAndPosts(random));
@@ -2160,19 +2201,49 @@ TEST(PathQuery, WalksInCrampedRoomsCrossNoWall) {
 				found += walk.reachable ? 1 : 0;
 				for (const NavInputPolygon& polygon : input.polygons) {
 					const bool isWall = polygon.blocked && (!isPartlyKnown || held.contains(static_cast<std::uint64_t>(polygon.provenanceId)));
-					for (std::size_t i = 0; isWall && i < polygon.ring.size(); ++i) {
-						for (std::size_t leg = 0; leg + 1 < walk.points.size(); ++leg) {
-							EXPECT_NE(
-								intersectSegments(walk.points[leg], walk.points[leg + 1], polygon.ring[i], polygon.ring[(i + 1) % polygon.ring.size()]).relation,
-								SegmentRelation::ProperCrossing
-							) << "seed " << seed << " route " << route << " radius " << radius;
-						}
+					for (std::size_t leg = 0; isWall && leg + 1 < walk.points.size(); ++leg) {
+						EXPECT_EQ(lengthInside(polygon.ring, walk.points[leg], walk.points[leg + 1]), 0.0)
+							<< "seed " << seed << " route " << route << " radius " << radius;
 					}
 				}
 			}
 		}
 	}
-	EXPECT_GT(found, 900);
+	EXPECT_GT(found, 1200);
+}
+
+// Most of a turn round the tip of a wedge, from one of its faces to the other.
+TEST(PathQuery, AWalkGoesRoundATip) {
+	NavMeshInput in;
+	in.polygons.push_back(border({{-10000, -10000}, {10000, -10000}, {10000, 10000}, {-10000, 10000}}));
+	const std::vector<Vec2i64> wedge{{0, 0}, {-5000, 437}, {-5000, -437}};
+	in.polygons.push_back(blocked(wedge, 7));
+	const NavMesh mesh = buildNavMesh(in);
+	for (const std::int64_t back : {320, 500, 2000}) {
+		for (const std::int64_t side : {1, -1}) {
+			const std::int64_t aside = back * 437 / 5000 + 2;
+			const Vec2i64	   start{-back, side * aside};
+			const Vec2i64	   goal{-back, -side * aside};
+			const PathResult   walk = pathThrough(mesh, start, goal, 300);
+			ASSERT_TRUE(walk.reachable);
+			double nearest = kColonistRadius;
+			for (std::size_t leg = 0; leg + 1 < walk.points.size(); ++leg) {
+				EXPECT_EQ(lengthInside(wedge, walk.points[leg], walk.points[leg + 1]), 0.0) << back;
+				nearest = std::min(nearest, distanceToSegment({0, 0}, walk.points[leg], walk.points[leg + 1]));
+			}
+			EXPECT_GE(nearest, kColonistRadius - kShortAllowed) << back;
+		}
+	}
+}
+
+// The same to the bit whichever compiler built it.
+TEST(PathQuery, WalksAreWrittenTheSameEverywhere) {
+	const Scatter	 ground{{{{9000, 9000}, {11000, 9000}, {11000, 11000}, {9000, 11000}}, {{12000, 7000}, {12800, 7300}, {12500, 8100}, {11700, 7800}}}};
+	const NavMesh	 mesh = buildNavMesh(ground.input());
+	const PathResult round = pathThrough(mesh, {8000, 10500}, {11517, 10503}, 300);
+	const PathResult between = pathThrough(mesh, {10000, 8700}, {12900, 8000}, 300);
+	EXPECT_EQ(round.points, (std::vector<Vec2i64>{{8000, 10500}, {8799, 11222}, {8917, 11288}, {9000, 11300}, {11000, 11300}, {11132, 11270}, {11236, 11185}, {11279, 11109}, {11517, 10503}}));
+	EXPECT_EQ(between.points, (std::vector<Vec2i64>{{10000, 8700}, {12535, 8398}, {12662, 8352}, {12757, 8255}, {12762, 8247}, {12900, 8000}}));
 }
 
 // The gap between a box and the edge of the ground, 446 mm, which only a start's or a goal's triangle lets a disc of

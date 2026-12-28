@@ -478,6 +478,7 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 						const double off = std::abs(lengthOf(planet, walk) - flatLength);
 						if (belief.knownSegments != nullptr && off > 4.0) {
 							++otherSide; // of a corner of a wall it doesn't know, which it may pass on either
+							EXPECT_LT(off, 25.0) << radius;
 							continue;
 						}
 						ASSERT_LE(off, 4.0 + 0.2 * static_cast<double>(walk.points.size())) << radius;
@@ -834,6 +835,101 @@ TEST(GlobePathQuery, DoorsOnAnEdgeOfTheCube) {
 	}
 }
 
+// The same to the bit whichever compiler built it.
+TEST(GlobePathQuery, WalksAreWrittenTheSameEverywhere) {
+	const Planet			   planet(kEarthRadiusMillimeters);
+	const Frame				   frame(planet, placeToward(planet, glm::dvec3{3.0, -2.0, 1.0}));
+	const globe::PatchableMesh mesh = meshOf(
+		planet, {outline(frame, {{-10, -10}, {10, -10}, {10, 10}, {-10, 10}}, false, 1), outline(frame, {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}, true, 2)}
+	);
+	const PathResult walk = pathThrough(mesh.view(), frame.toPlace(Meters{-2, 0.5}), frame.toPlace(Meters{1.517, 0.503}), 300);
+	const std::vector<Place> expected{
+		{6371000000, -4247336331, 2123666481},
+		{6371000000, -4247335134, 2123665361},
+		{6371000000, -4247334957, 2123665249},
+		{6371000000, -4247334832, 2123665215},
+		{6371000000, -4247331834, 2123664754},
+		{6371000000, -4247331637, 2123664763},
+		{6371000000, -4247331480, 2123664848},
+		{6371000000, -4247331415, 2123664936},
+		{6371000000, -4247331059, 2123665666},
+	};
+	EXPECT_EQ(walk.points, expected);
+}
+
+// Writing out a walk of a corridor of so many bends reads its corners and edges about in line with how many there are.
+TEST(GlobePathQuery, WritingAWalkReadsInLineWithItsLength) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 20.0, 30.0));
+	const auto	 readsFor = [&](int bends) {
+		  std::vector<Meters> ring;
+		  for (int at = 0; at <= bends; ++at) {
+			  ring.push_back({3.0 * at, at % 2 == 0 ? 0.0 : 8.0});
+		  }
+		  for (int at = bends; at >= 0; --at) {
+			  ring.push_back({3.0 * at, at % 2 == 0 ? 5.0 : 13.0});
+		  }
+		  const globe::PatchableMesh mesh = meshOf(planet, {outline(frame, ring, false, 1)});
+		  const NavView				 view = mesh.view();
+		  const Place				 start = frame.toPlace(Meters{0.5, 3.5});
+		  const Place				 goal = frame.toPlace(Meters{3.0 * bends - 0.5, bends % 2 == 0 ? 3.5 : 9.5});
+		  using Surface = nav::search::PathSurface<NavView>;
+		  const Surface						  surface(view, start);
+		  const nav::SearchBelief			  belief;
+		  const std::int32_t				  first = surface.locate(view, start);
+		  std::vector<std::int32_t>			  states{first * 4 + 3};
+		  std::vector<std::size_t>			  cameFrom{0};
+		  std::size_t						  at = 0;
+		  const std::int32_t				  last = surface.locate(view, goal);
+		  // The channel is one way through, so each triangle is come to once.
+		  for (; at < states.size() && states[at] / 4 != last; ++at) {
+			  for (int edge = 0; edge < 3; ++edge) {
+				  const std::int32_t next = view.triangle(states[at] / 4).neighbor[edge];
+				  if (edge != states[at] % 4 && next >= 0 && nav::search::traversable(view, next, belief)) {
+					  states.push_back(next * 4 + nav::search::sharedEdgeIndex(view.triangle(next), states[at] / 4));
+					  cameFrom.push_back(at);
+				  }
+			  }
+		  }
+		  std::vector<std::int32_t> corridor;
+		  for (; at != 0; at = cameFrom[at]) {
+			  corridor.push_back(states[at]);
+		  }
+		  corridor.push_back(states[0]);
+		  std::ranges::reverse(corridor);
+		  std::vector<nav::search::Portal<Surface::Spot>> portals;
+		  for (std::size_t step = 0; step + 1 < corridor.size(); ++step) {
+			  const std::int32_t triangle = corridor[step] / 4;
+			  const int			 edge = nav::search::sharedEdgeIndex(view.triangle(triangle), corridor[step + 1] / 4);
+			  const auto		 isCorner = [&](int corner) { return nav::search::isCorner(view, triangle, corner, belief); };
+			  const auto		 span = nav::search::portalSpan(surface, view, triangle, edge, 300.0, isCorner);
+			  portals.push_back({span.left, span.right, static_cast<std::int32_t>(step) + 1});
+		  }
+		  portals.push_back({surface.spot(goal), surface.spot(goal), -1});
+		  std::vector<nav::search::PortalBend> found;
+		  auto								   funnel = nav::search::funnelAt(surface.spot(start), -1);
+		  nav::search::pull(surface, funnel, portals, [&](const auto& bent, bool isLeft) {
+			  if (bent.leftFrom >= 0) {
+				  found.push_back({static_cast<std::size_t>(bent.leftFrom), isLeft});
+			  }
+		  });
+		  EXPECT_GT(corridor.size(), static_cast<std::size_t>(2 * bends - 10));
+		  nav::search::StarMemo		 stars;
+		  nav::search::CornerAnswers corners;
+		  nav::search::Touched		 touched;
+		  std::int64_t				 reads = 0;
+		  std::vector<Place>		 walk;
+		  nav::search::DiscWalk<NavView>(surface, view, belief, 300, corridor, stars, corners, touched, reads).write(start, goal, found, walk);
+		  EXPECT_GT(walk.size(), static_cast<std::size_t>(bends));
+		  return static_cast<double>(reads) / static_cast<double>(corridor.size());
+	};
+	const double some = readsFor(150);
+	const double many = readsFor(2500);
+	::testing::Test::RecordProperty("readsPerTriangle", std::to_string(many));
+	EXPECT_LT(many, 1.2 * some) << some;
+	EXPECT_LT(many, 100.0);
+}
+
 // This way turns straight round at a corner in the open. The path has to say where.
 TEST(GlobePathQuery, StraightBack) {
 	const Planet			   planet(kEarthRadiusMillimeters);
@@ -853,6 +949,8 @@ TEST(GlobePathQuery, StraightBack) {
 		pathThrough(mesh.view(), frame.toPlace(Meters{1.5, -4.9}), frame.toPlace(Meters{0.5, -1.0}), 450, {&known, &none});
 	ASSERT_TRUE(path.reachable);
 	EXPECT_LE(lengthOf(planet, path), path.cost + 5.0);
+	// It goes round the first obstacle's tip nearer than its radius, as it ends that near.
+	EXPECT_GE(lengthOf(planet, path), path.cost - 135.0);
 	EXPECT_TRUE(std::ranges::any_of(path.points, [&](const Place& place) { return glm::distance(frame.toMeters(place), Meters{0.632, -0.852}) < 0.01; }));
 }
 

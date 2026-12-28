@@ -755,6 +755,7 @@ namespace geometry::nav::search {
 	struct CorridorWork {
 		std::int64_t portals = 0;
 		std::int64_t stretches = 0;
+		std::int64_t walkReads = 0; // for the one written out, not billed
 
 		std::int64_t work() const { return portals * kWorkPerPortalPulled + stretches * kWorkPerStretchCompared; }
 	};
@@ -900,11 +901,11 @@ namespace geometry::nav::search {
 		}
 	}
 
-	// Where the string-pull bends a corridor's walk: at a vertex of the mesh, the left or the right end of a portal. The funnel's
-	// left is the walker's right.
-	struct VertexBend {
-		std::uint32_t vertex;
-		bool		  isLeft;
+	// Where the string-pull bends a corridor's walk: at the left or the right end of the portal into the corridor's triangle
+	// `step`. The funnel's left is the walker's right.
+	struct PortalBend {
+		std::size_t step;
+		bool		isLeft;
 	};
 
 	// The walk of a chosen corridor as a disc takes it: the shortest that stays the disc's radius from the corners it must keep
@@ -913,12 +914,13 @@ namespace geometry::nav::search {
 	//
 	// It holds the walk as the circles it bends round, each on its left or its right, joined by the straight legs that touch
 	// both. It starts with the string-pull's bends, and goes on until nothing changes: a circle the walk would bend round the
-	// wrong way goes, and the corner that a leg cuts deepest into is put in between the leg's two ends. The walk is then the
-	// shortest round its circles, and clear of the rest. It ends because a corner is put in kMostInsertions times at most,
-	// circles only shrink, each to half of one of a few distances, and between those a circle goes or a leg is done with.
+	// wrong way goes, and the corner that a leg cuts deepest into is put in between the leg's two ends. It ends because a corner
+	// is put in kMostInsertions times at most before circles shrink, which they only do so often, each time to half or less, and
+	// between those a circle goes or a leg is done with.
 	//
-	// The leg between two circles bulges out of the corridor by up to a radius, so the corners beside the corridor count too,
-	// found through the edges near the leg. In a gap narrower than the two circles across it, both shrink to meet in its middle.
+	// A corridor can pass a corner twice, on either side of it, so each time is a circle of its own, with the stretch of the
+	// corridor it is by. A leg only reads the stretch between its circles. It bulges out of the corridor by up to a radius, so
+	// the corners beside that count too, found through the edges near it.
 	template <typename View> class DiscWalk {
 	  public:
 		using Surface = PathSurface<View>;
@@ -934,27 +936,35 @@ namespace geometry::nav::search {
 			std::span<const std::int32_t> corridor,
 			StarMemo&					  stars,
 			CornerAnswers&				  answers,
-			Touched&					  touched
+			Touched&					  touched,
+			std::int64_t&				  reads
 		)
 			: surface(surface),
 			  mesh(mesh),
 			  belief(belief),
-			  diameterMm(discDiameterMm(agentRadiusMm)),
 			  radius(static_cast<double>(agentRadiusMm)),
 			  corridor(corridor),
 			  stars(stars),
 			  answers(answers),
-			  touched(touched) {}
+			  touched(touched),
+			  reads(reads) {}
 
-		void write(const Point& start, const Point& goal, std::span<const VertexBend> bends, std::vector<Point>& out) {
+		void write(const Point& start, const Point& goal, std::span<const PortalBend> bends, std::vector<Point>& out) {
+			if (start == goal) {
+				out = {start, goal};
+				return;
+			}
 			circles.push_back({surface.spot(start)});
 			circles.push_back({surface.spot(goal)});
+			circles[kGoal].first = corridor.size() - 1;
+			circles[kGoal].last = corridor.size() - 1;
 			readCorridor();
 			walk.push_back({kStart});
-			for (const VertexBend& bend : bends) {
-				if (const std::int32_t* at = circleOf.find(bend.vertex)) { // else on a way out and back
-					measure(*at, bend.isLeft ? -1.0 : 1.0);
-					walk.push_back({*at});
+			for (const PortalBend& bend : bends) {
+				// The triangle a portal leads into has the portal's right end first.
+				const std::int32_t at = cornersIn[bend.step][static_cast<std::size_t>((corridor[bend.step] % 4 + (bend.isLeft ? 1 : 0)) % 3)];
+				if (!circles[static_cast<std::size_t>(at)].isInWalk) {
+					putIn(walk.size(), at, bend.isLeft ? -1.0 : 1.0);
 				}
 			}
 			walk.push_back({kGoal});
@@ -985,16 +995,18 @@ namespace geometry::nav::search {
 		static constexpr double kLongestChord = 0.46; // over the radius
 		static constexpr int	kMostArcSteps = 13;	  // the whole way round
 
-		// Round a vertex of the mesh, or an end of the walk.
+		// Round a vertex of the mesh where the corridor passes it, or an end of the walk.
 		struct Circle {
 			Spot		  center;
 			double		  radius = 0.0; // 0 at a vertex a disc needn't keep clear of
-			double		  side = 0.0;	// 1 kept on the left, -1 on the right, 0 not known yet
+			double		  side = 0.0;	// 1 kept on the left, -1 on the right, 0 not known in an end's triangle
 			std::uint32_t vertex = 0;
+			std::size_t	  first = 0; // the steps of the corridor it is by
+			std::size_t	  last = 0;
 			int			  insertions = 0;
-			bool		  isMeasured = false;
-			bool		  isSwept = false; // halfTurns is counted
-			int			  halfTurns = 0;
+			bool		  isEither = false; // on whichever side it is of a leg: its place in an end's triangle doesn't tell
+			bool		  isBeside = false; // out of the corridor
+			bool		  isInWalk = false;
 		};
 
 		// A circle of the walk, and the leg from it to the next.
@@ -1005,32 +1017,20 @@ namespace geometry::nav::search {
 			typename Surface::Leg leg{};
 		};
 
-		// An edge out of the corridor, and the triangle past it.
+		// An edge out of the corridor's triangle `step`, the triangle past it, and the side of the walk it is on, 0 if either.
 		struct SideEdge {
+			std::size_t	 step;
 			std::int32_t across;
 			Spot		 from;
 			Spot		 to;
+			double		 side;
 		};
 
-		// An edge of the corridor that the walk can't cross, and the side it has that on, as a circle has.
-		struct BlockedSide {
-			std::array<std::uint32_t, 2> vertices;
-			typename Surface::Leg		 line;
-			double						 side;
+		struct Beside {
+			std::int32_t triangle;
+			double		 side;
+			std::size_t	 step;
 		};
-
-		// The spots a walk bends at round a stop's circle.
-		template <typename OnSpot> void eachArcSpot(std::size_t stop, OnSpot&& onSpot) {
-			const Circle& circle = circleAt(stop);
-			const Spot&	  leaving = walk[stop].leg.from;
-			Spot		  spot = walk[stop - 1].leg.to;
-			onSpot(spot);
-			for (int step = 0; step < kMostArcSteps && surface.distance(spot, leaving) > circle.radius * kLongestChord; ++step) {
-				spot = surface.turned(circle.center, spot, kArcCosine, circle.side * kArcSine);
-				onSpot(spot);
-			}
-			onSpot(leaving);
-		}
 
 		Circle&		  circleAt(std::size_t stop) { return circles[static_cast<std::size_t>(walk[stop].circle)]; }
 		Spot		  vertexSpot(std::int32_t triangle, int i) const { return surface.spot(mesh.vertex(mesh.triangle(triangle).v[i])); }
@@ -1046,13 +1046,13 @@ namespace geometry::nav::search {
 			return traversable(mesh, triangle, belief);
 		}
 
-		std::int32_t addCorner(std::int32_t triangle, int i) {
+		std::int32_t addCorner(std::int32_t triangle, int i, std::size_t step, double side) {
 			const std::uint32_t vertex = vertexOf(triangle, i);
-			if (const std::int32_t* known = circleOf.find(vertex)) {
-				return *known;
-			}
-			Circle circle{vertexSpot(triangle, i)};
+			Circle				circle{vertexSpot(triangle, i)};
 			circle.vertex = vertex;
+			circle.side = side;
+			circle.first = step;
+			circle.last = step;
 			const auto readFan = [&] {
 				corridor::anyAroundVertex(mesh, triangle, vertex, [&](std::int32_t around) {
 					touched.add(around);
@@ -1066,52 +1066,82 @@ namespace geometry::nav::search {
 				);
 				circle.radius = away > kSlackMm ? std::min(radius, away) : 0.0;
 			}
-			const auto at = static_cast<std::int32_t>(circles.size());
 			circles.push_back(circle);
-			circleOf.insert(vertex, at);
-			return at;
+			return static_cast<std::int32_t>(circles.size()) - 1;
 		}
 
 		void readCorridor() {
 			for (std::size_t step = 0; step < corridor.size(); ++step) {
-				const std::int32_t triangle = corridor[step] / 4;
-				const int		   entry = corridor[step] % 4;
-				const int		   leaving = exitOf(step);
+				const std::int32_t			triangle = corridor[step] / 4;
+				const int					entry = corridor[step] % 4;
+				const int					leaving = exitOf(step);
+				std::array<std::int32_t, 3> corners{-1, -1, -1};
 				for (int i = 0; i < 3; ++i) {
-					Circle& circle = circles[static_cast<std::size_t>(addCorner(triangle, i))];
+					std::int32_t& at = corners[static_cast<std::size_t>(i)];
+					for (const std::int32_t before : step > 0 ? cornersIn.back() : corners) {
+						if (before >= 0 && circles[static_cast<std::size_t>(before)].vertex == vertexOf(triangle, i)) {
+							at = before;
+						}
+					}
+					at = at >= 0 ? at : addCorner(triangle, i, step, 0.0);
+					Circle& circle = circles[static_cast<std::size_t>(at)];
+					circle.last = step;
 					if (leaving >= 0 && circle.side == 0.0 && i != (leaving + 2) % 3) {
 						circle.side = i == leaving ? -1.0 : 1.0;
 					}
 				}
+				cornersIn.push_back(corners);
+				middles.push_back(
+					leaving < 0 ? circles[kGoal].center : (vertexSpot(triangle, leaving) + vertexSpot(triangle, (leaving + 1) % 3)) * 0.5
+				);
+				sideEdgesFrom.push_back(sideEdges.size());
 				for (int e = 0; e < 3 && radius > 0.0; ++e) {
 					const std::int32_t across = mesh.triangle(triangle).neighbor[e];
 					if (e == entry || e == leaving) {
 						continue;
 					}
-					const Spot from = vertexSpot(triangle, e);
-					const Spot to = vertexSpot(triangle, (e + 1) % 3);
-					if (across >= 0 && isCrossed(across)) {
-						sideEdges.push_back({across, from, to});
-						continue;
+					// In an end's triangle one corner is on neither side.
+					const double first = circles[static_cast<std::size_t>(corners[static_cast<std::size_t>(e)])].side;
+					const double last = circles[static_cast<std::size_t>(corners[static_cast<std::size_t>((e + 1) % 3)])].side;
+					sideEdges.push_back(
+						{step,
+						 across >= 0 && isCrossed(across) ? across : -1,
+						 vertexSpot(triangle, e),
+						 vertexSpot(triangle, (e + 1) % 3),
+						 first == last ? first : 0.0}
+					);
+				}
+			}
+			sideEdgesFrom.push_back(sideEdges.size());
+			for (std::int32_t at = kGoal + 1; at < static_cast<std::int32_t>(circles.size()); ++at) {
+				Circle& circle = circles[static_cast<std::size_t>(at)];
+				circle.isEither = circle.side == 0.0;
+				for (const double side : {-1.0, 0.0, 1.0}) {
+					if (circle.side * side >= 0.0 && circleOf.find(keyOf(circle.vertex, side)) == nullptr) {
+						circleOf.insert(keyOf(circle.vertex, side), at);
 					}
-					// In an end's triangle one corner is on neither side yet.
-					const std::array<std::uint32_t, 2> vertices{vertexOf(triangle, e), vertexOf(triangle, (e + 1) % 3)};
-					const double					   first = circles[static_cast<std::size_t>(*circleOf.find(vertices[0]))].side;
-					const double					   last = circles[static_cast<std::size_t>(*circleOf.find(vertices[1]))].side;
-					blockedSides.push_back({vertices, surface.legBetween(from, 0.0, to, 0.0), first != 0.0 ? first : last});
 				}
 			}
 		}
 
+		static std::uint64_t keyOf(std::uint32_t vertex, double side) { return std::uint64_t{vertex} * 3 + static_cast<std::uint64_t>(side + 1.0); }
+
+		void putIn(std::size_t stop, std::int32_t at, double side) {
+			Circle& circle = circles[static_cast<std::size_t>(at)];
+			circle.side = side;
+			circle.isInWalk = true;
+			walk.insert(walk.begin() + static_cast<std::ptrdiff_t>(stop), Stop{at});
+		}
+
 		void tighten() {
 			do {
-				settle(0);
 				for (std::size_t at = 0; at + 1 < walk.size();) {
-					if (walk[at].isChecked) {
+					if (!walk[at].isJoined) {
+						at = settle(at > 0 ? at - 1 : 0);
+					} else if (walk[at].isChecked) {
 						++at;
 					} else if (putInWorst(at)) {
-						settle(at);
-						at = 0;
+						at -= at > 0 ? 1 : 0;
 					} else {
 						walk[at].isChecked = true;
 					}
@@ -1125,18 +1155,40 @@ namespace geometry::nav::search {
 			for (std::size_t stop = 1; stop + 1 < walk.size(); ++stop) {
 				Circle& circle = circleAt(stop);
 				double	most = circle.radius;
-				for (const std::vector<BlockedSide>* sides : {&blockedSides, &blockedBeside}) {
-					for (const BlockedSide& wall : *sides) {
-						const double half = distanceTo(wall.line, circle.center) * 0.5;
-						if (wall.vertices[0] == circle.vertex || wall.vertices[1] == circle.vertex || half >= most) {
-							continue;
+				if (most <= 0.0) {
+					continue;
+				}
+				const auto shrink = [&](const Spot& from, const Spot& to) {
+					++reads;
+					if (surface.same(from, circle.center) || surface.same(to, circle.center)) {
+						return;
+					}
+					const typename Surface::Leg wall = surface.legBetween(from, 0.0, to, 0.0);
+					const double				half = distanceTo(wall, circle.center) * 0.5;
+					if (half < most) {
+						eachArcSpot(stop, [&](const Spot& spot) { most = isBetween(wall, circle.center, spot) ? std::min(most, half) : most; });
+					}
+				};
+				for (const std::size_t leg : {stop - 1, stop}) {
+					for (std::size_t edge = sideEdgesFrom[circleAt(leg).first]; edge < sideEdgesFrom[circleAt(leg + 1).last + 1]; ++edge) {
+						if (sideEdges[edge].across < 0) {
+							shrink(sideEdges[edge].from, sideEdges[edge].to);
 						}
-						eachArcSpot(stop, [&](const Spot& spot) { most = isBetween(wall.line, circle.center, spot) ? half : most; });
+					}
+					readBeside(leg);
+					for (const Beside& near : beside) {
+						for (int e = 0; e < 3; ++e) {
+							const std::int32_t across = mesh.triangle(near.triangle).neighbor[e];
+							if (across < 0 || !isCrossed(across)) {
+								shrink(vertexSpot(near.triangle, e), vertexSpot(near.triangle, (e + 1) % 3));
+							}
+						}
 					}
 				}
 				if (most < circle.radius) {
 					circle.radius = most > kSlackMm ? most : 0.0;
-					unjoinFrom(walk[stop].circle);
+					unjoin(stop - 1);
+					unjoin(stop);
 					isAnySmaller = true;
 				}
 			}
@@ -1153,40 +1205,6 @@ namespace geometry::nav::search {
 			return surface.beside(way, wall.from).left * surface.beside(way, wall.to).left < 0.0;
 		}
 
-		// Shrinks a circle to half the way from its corner to what is across the corridor from it.
-		void measure(std::int32_t at, double side) {
-			Circle& circle = circles[static_cast<std::size_t>(at)];
-			circle.side = side;
-			if (circle.isMeasured || circle.radius <= 0.0) {
-				return;
-			}
-			circle.isMeasured = true;
-			for (const BlockedSide& other : blockedSides) {
-				if (other.side * side <= 0.0 && other.vertices[0] != circle.vertex && other.vertices[1] != circle.vertex) {
-					circle.radius = std::min(circle.radius, distanceTo(other.line, circle.center) * 0.5);
-				}
-			}
-			auto blocked = [&](std::int32_t triangle) { return !isCrossed(triangle); };
-			for (std::size_t step = 1; step + 1 < corridor.size(); ++step) {
-				const std::int32_t triangle = corridor[step] / 4;
-				const NavTriangle& face = mesh.triangle(triangle);
-				const int		   apex = apexVertexOfEdgePair(corridor[step] % 4, exitOf(step));
-				if (face.v[apex] != circle.vertex || (face.faceBlocker <= 0 && face.edgePairWallWidthMm[apex] >= diameterMm)) {
-					continue;
-				}
-				Touched visited;
-				auto	firstVisit = [&](std::int32_t other) {
-					   const bool isFirst = !visited.has(other);
-					   visited.add(other);
-					   return isFirst;
-				};
-				const std::int64_t width = corridor::widthAt(mesh, blocked, firstVisit, triangle, apex, diameterMm).mm;
-				if (width < diameterMm) {
-					circle.radius = std::min(circle.radius, static_cast<double>(width) * 0.5);
-				}
-			}
-		}
-
 		double distanceTo(const typename Surface::Leg& leg, const Spot& spot) const {
 			const auto place = surface.beside(leg, spot);
 			if (place.along < 0.0) {
@@ -1195,12 +1213,20 @@ namespace geometry::nav::search {
 			return place.beyond > 0.0 ? surface.distance(spot, leg.to) : std::abs(place.left);
 		}
 
-		void unjoinFrom(std::int32_t circle) {
-			for (std::size_t stop = 0; stop < walk.size(); ++stop) {
-				if (walk[stop].circle == circle || (stop + 1 < walk.size() && walk[stop + 1].circle == circle)) {
-					unjoin(stop);
-				}
+		// The spots a walk bends at round a stop's circle.
+		template <typename OnSpot> void eachArcSpot(std::size_t stop, OnSpot&& onSpot) {
+			const Circle& circle = circleAt(stop);
+			const Spot&	  leaving = walk[stop].leg.from;
+			Spot		  spot = walk[stop - 1].leg.to;
+			// Past half a turn the way left is long however near the two ends are.
+			bool isLong = circle.side * surface.lean(circle.center, spot, leaving) < 0.0;
+			onSpot(spot);
+			for (int step = 0; step < kMostArcSteps && (isLong || surface.distance(spot, leaving) > circle.radius * kLongestChord); ++step) {
+				spot = surface.turned(circle.center, spot, kArcCosine, circle.side * kArcSine);
+				isLong = isLong && circle.side * surface.lean(circle.center, spot, leaving) < 0.0;
+				onSpot(spot);
 			}
+			onSpot(leaving);
 		}
 
 		void unjoin(std::size_t stop) {
@@ -1209,78 +1235,75 @@ namespace geometry::nav::search {
 		}
 
 		void remove(std::size_t stop) {
+			Circle& circle = circleAt(stop);
+			circle.isInWalk = false;
+			circle.side = circle.isEither ? 0.0 : circle.side;
 			walk.erase(walk.begin() + static_cast<std::ptrdiff_t>(stop));
 			unjoin(stop - 1);
 		}
 
-		// Whether the corridor goes more than half way round a corner on its way from the start to the goal.
-		bool goesRound(Circle& circle) const {
-			if (!circle.isSwept) {
-				circle.isSwept = true;
-				// The whole half turns to the left so far, by the corridor's middle.
-				const Spot& first = circles[kStart].center;
-				Spot		from = first;
-				bool		wasLeft = true;
-				for (std::size_t step = 0; step < corridor.size(); ++step) {
-					const int  leaving = exitOf(step);
-					const Spot to = leaving < 0 ? circles[kGoal].center
-												: (vertexSpot(corridor[step] / 4, leaving) + vertexSpot(corridor[step] / 4, (leaving + 1) % 3)) * 0.5;
-					const bool isLeft = surface.lean(circle.center, first, to) >= 0.0;
-					if (isLeft != wasLeft) {
-						circle.halfTurns += surface.lean(circle.center, from, to) >= 0.0 ? 1 : -1;
-					}
-					from = to;
-					wasLeft = isLeft;
-				}
+		// The whole half turns, toward its side, that the corridor makes about a circle's corner from a spot by one circle to a
+		// spot by another.
+		int halfTurns(const Circle& about, const Spot& from, const Circle& before, const Spot& to, const Circle& after) {
+			int			turns = 0;
+			Spot		at = from;
+			bool		wasAhead = true;
+			const auto	goTo = [&](const Spot& next) {
+				 ++reads;
+				 const bool isAhead = about.side * surface.lean(about.center, from, next) >= 0.0;
+				 if (isAhead != wasAhead) {
+					 turns += about.side * surface.lean(about.center, at, next) >= 0.0 ? 1 : -1;
+				 }
+				 at = next;
+				 wasAhead = isAhead;
+			};
+			const std::size_t end = after.first;
+			for (std::size_t step = std::min(before.last, end); step < std::max(end, std::min(before.last, end) + 1) && step + 1 < corridor.size(); ++step) {
+				goTo(middles[step]);
 			}
-			return circle.side > 0.0 ? circle.halfTurns >= 1 : circle.halfTurns <= -2;
+			goTo(to);
+			return turns;
 		}
 
-		// Whether the walk bends at this stop away from the side its circle is on. A bend of more than half a turn, round the end
-		// of a wall, looks like one of less the other way.
+		// Whether the walk bends at this stop away from the side its circle is on. Between the two legs it goes less far round
+		// than the corridor does from the one's start to the other's end, by less than half a turn.
 		bool bendsWrong(std::size_t stop) {
-			Circle&		  circle = circleAt(stop);
-			const Spot&	  arriving = walk[stop - 1].leg.to;
-			const Spot&	  leaving = walk[stop].leg.from;
+			const Circle& circle = circleAt(stop);
+			const int	  turns = halfTurns(circle, walk[stop - 1].leg.from, circleAt(stop - 1), walk[stop].leg.to, circleAt(stop + 1));
 			if (circle.radius <= 0.0) {
-				return circle.side * surface.beside(walk[stop - 1].leg, walk[stop].leg.to).left < 0.0;
+				return turns < 1;
 			}
-			const bool isShort = surface.distance(arriving, leaving) < circle.radius * std::numbers::sqrt2;
-			if (circle.side * surface.lean(circle.center, arriving, leaving) < 0.0) {
-				return isShort || !goesRound(circle);
-			}
-			if (isShort || walk[stop - 1].circle == walk[stop + 1].circle || goesRound(circle)) {
-				return false;
-			}
-			const Circle& before = circleAt(stop - 1);
-			const Circle& after = circleAt(stop + 1);
-			const auto	  past = surface.legBetween(before.center, before.side * before.radius, after.center, after.side * after.radius);
-			return circle.side * surface.beside(past, circle.center).left >= circle.radius;
+			return turns < 0 || (turns == 0 && circle.side * surface.lean(circle.center, walk[stop - 1].leg.to, walk[stop].leg.from) < 0.0);
 		}
 
-		// Joins the walk's circles by legs from stop `at` on, and drops those it bends round the wrong way.
-		void settle(std::size_t at) {
-			while (at + 1 < walk.size()) {
+		// Joins the walk's circles by legs from stop `at` on as far as they aren't, and drops those it bends round the wrong
+		// way. The first stop whose leg it changed.
+		std::size_t settle(std::size_t at) {
+			std::size_t lowest = at;
+			bool		isMoved = true;
+			while (at + 1 < walk.size() && (isMoved || !walk[at].isJoined)) {
+				lowest = std::min(lowest, at);
 				Circle& circle = circleAt(at);
 				Circle& next = circleAt(at + 1);
-				if (!walk[at].isJoined) {
+				isMoved = !walk[at].isJoined;
+				if (isMoved) {
 					const double gap = surface.distance(circle.center, next.center);
 					const bool	 isAcross = circle.side * next.side < 0.0 && circle.radius > 0.0 && next.radius > 0.0;
 					if (isAcross && circle.radius + next.radius > gap) {
 						circle.radius = std::min(circle.radius, gap * 0.5);
 						next.radius = std::min(next.radius, gap * 0.5);
-						unjoinFrom(walk[at].circle);
-						unjoinFrom(walk[at + 1].circle);
-						at = 0;
+						unjoin(at + 1);
+						at -= at > 0 ? 1 : 0;
+						unjoin(at);
 						continue;
 					}
 					// One circle inside the other: the walk goes round the outer one. An end is on a circle at the most.
 					const bool isFromStart = at == 0;
 					const bool isToGoal = at + 2 == walk.size();
-					const bool isEnd = isFromStart || isToGoal;
-					if (isEnd ? gap <= 0.0 : !isAcross && std::abs(circle.radius - next.radius) >= gap) {
+					if (isFromStart || isToGoal ? gap <= 0.0 : !isAcross && std::abs(circle.radius - next.radius) >= gap) {
 						remove(isToGoal || (!isFromStart && circle.radius < next.radius) ? at : at + 1);
 						at -= at > 0 ? 1 : 0;
+						unjoin(at);
 						continue;
 					}
 					walk[at].leg = surface.legBetween(circle.center, circle.side * circle.radius, next.center, next.side * next.radius);
@@ -1289,106 +1312,154 @@ namespace geometry::nav::search {
 				if (at > 0 && bendsWrong(at)) {
 					remove(at);
 					--at;
+					isMoved = true;
 					continue;
 				}
 				++at;
 			}
+			return lowest;
 		}
 
-		// How much nearer to a circle's corner than its radius the leg from a stop comes, and the side it has that corner on.
-		std::pair<double, double> cutInto(const Circle& circle, const typename Surface::Leg& leg) const {
-			const auto	 place = surface.beside(leg, circle.center);
-			const double side = circle.side != 0.0 ? circle.side : (place.left < 0.0 ? -1.0 : 1.0);
-			double		 away = side * place.left;
-			if (std::abs(away) >= radius) {
-				return {0.0, side};
+		// How much nearer to a circle's corner than its radius the leg from a stop comes. More than the radius if it passes it on
+		// the wrong side.
+		double cutInto(const Circle& circle, std::size_t stop) {
+			++reads;
+			const typename Surface::Leg& leg = walk[stop].leg;
+			const double				 away = distanceTo(leg, circle.center);
+			if (circle.side * surface.beside(leg, circle.center).left < 0.0 &&
+				halfTurns(circle, leg.from, circleAt(stop), leg.to, circleAt(stop + 1)) >= 1) {
+				return circle.radius + away;
 			}
-			if (place.along < 0.0) {
-				away = surface.distance(circle.center, leg.from);
-			} else if (place.beyond > 0.0) {
-				away = surface.distance(circle.center, leg.to);
-			}
-			return {circle.radius - away, side};
+			return circle.radius - away;
 		}
 
 		// Puts the corner that the leg from a stop cuts deepest into in after it. False if it cuts into none.
 		bool putInWorst(std::size_t stop) {
 			const typename Surface::Leg leg = walk[stop].leg;
-			addCornersNear(leg);
-			std::int32_t worst = -1;
-			double		 most = kSlackMm;
-			double		 side = 0.0;
-			for (std::int32_t at = kGoal + 1; at < static_cast<std::int32_t>(circles.size()); ++at) {
-				const Circle& circle = circles[static_cast<std::size_t>(at)];
-				if (at == walk[stop].circle || at == walk[stop + 1].circle || circle.insertions == kMostInsertions) {
-					continue;
+			std::int32_t				worst = -1;
+			double						most = kSlackMm;
+			const auto					look = [&](std::int32_t at) {
+				 const Circle& circle = circles[static_cast<std::size_t>(at)];
+				 // One out of the corridor in open ground can be passed on either side.
+				 const Circle& before = circleAt(stop);
+				 const Circle& after = circleAt(stop + 1);
+				 const bool	   canGiveWay = circle.radius > 0.0 || before.radius > 0.0 || after.radius > 0.0;
+				 if (circle.isInWalk || (circle.insertions == kMostInsertions && !canGiveWay) || (circle.isBeside && circle.radius <= 0.0)) {
+					 return;
+				 }
+				 // Along one side the corners come in the corridor's order.
+				 if (!circle.isBeside && ((!before.isBeside && circle.side == before.side && circle.first < before.first) ||
+										  (!after.isBeside && circle.side == after.side && circle.first > after.first))) {
+					 return;
+				 }
+				 if (const double cut = cutInto(circle, stop); cut > most) {
+					 worst = at;
+					 most = cut;
+				 }
+			};
+			const std::size_t from = circleAt(stop).first;
+			for (std::size_t step = from; step <= circleAt(stop + 1).last; ++step) {
+				for (const std::int32_t at : cornersIn[step]) {
+					if (step == std::max(from, circles[static_cast<std::size_t>(at)].first)) {
+						look(at);
+					}
 				}
-				const auto [cut, onSide] = cutInto(circle, leg);
-				if (cut <= most) {
-					continue;
-				}
-				// Where the walk goes round a circle that a vertex of open ground is inside, it needn't keep to its side of that.
-				if (circle.radius <= 0.0 && std::ranges::any_of(walk, [&](const Stop& other) {
-						const Circle& around = circles[static_cast<std::size_t>(other.circle)];
-						return around.radius > 0.0 && surface.distance(around.center, circle.center) <= around.radius;
-					})) {
-					continue;
-				}
-				measure(at, onSide);
-				if (const double measured = cutInto(circle, leg).first; measured > most) {
-					worst = at;
-					most = measured;
-					side = onSide;
+			}
+			readBeside(stop);
+			for (const Beside& near : beside) {
+				for (int i = 0; i < 3; ++i) {
+					look(cornerBeside(near, i));
 				}
 			}
 			if (worst < 0) {
 				return false;
 			}
 			Circle& circle = circles[static_cast<std::size_t>(worst)];
-			++circle.insertions;
-			unjoin(stop);
-			// Past an end of the leg, it is in the way of the circle there: one on the same side bulges out less than it does.
-			const auto place = surface.beside(leg, circle.center);
-			if (place.beyond > 0.0 && circleAt(stop + 1).side == side) {
-				walk[stop + 1] = Stop{worst};
-			} else if (place.along < 0.0 && circleAt(stop).side == side) {
-				walk[stop] = Stop{worst};
-				unjoin(stop - 1);
-			} else {
-				walk.insert(walk.begin() + static_cast<std::ptrdiff_t>(stop) + 1, Stop{worst});
+			if (circle.insertions == kMostInsertions) {
+				giveWay(stop, circle);
+				return true;
 			}
+			++circle.insertions;
+			const auto	 place = surface.beside(leg, circle.center);
+			const double side = circle.side != 0.0 ? circle.side : (place.left < 0.0 ? -1.0 : 1.0);
+			// Out of the corridor and past an end of the leg, it is in the way of the circle there: one on the same side bulges out
+			// less than it does.
+			if (circle.isBeside && place.beyond > 0.0 && circleAt(stop + 1).side == side) {
+				remove(stop + 1);
+			} else if (circle.isBeside && place.along < 0.0 && circleAt(stop).side == side) {
+				remove(stop);
+				--stop;
+			}
+			unjoin(stop);
+			putIn(stop + 1, worst, side);
 			return true;
 		}
 
-		// The corners out of the corridor by a leg: those of the triangles reached over edges within the radius of it.
-		void addCornersNear(const typename Surface::Leg& leg) {
-			const auto isNear = [&](const Spot& from, const Spot& to) {
-				const auto first = surface.beside(leg, from);
-				const auto last = surface.beside(leg, to);
-				return std::min(first.left, last.left) < radius && std::max(first.left, last.left) > -radius &&
-					   std::max(first.along, last.along) > -radius && std::min(first.beyond, last.beyond) < radius;
+		// Three circles that can't all be kept clear of: it keeps on coming back between the other two. At 0 they are the
+		// corners themselves, which the string-pull's walk is round.
+		void giveWay(std::size_t stop, Circle& circle) {
+			circle.insertions = 0;
+			for (Circle* each : {&circle, &circleAt(stop), &circleAt(stop + 1)}) {
+				each->radius = each->radius > 2.0 * kSlackMm ? each->radius * 0.5 : 0.0;
+			}
+			for (const std::size_t leg : {stop > 0 ? stop - 1 : stop, stop, std::min(stop + 1, walk.size() - 2)}) {
+				unjoin(leg);
+			}
+		}
+
+		std::int32_t cornerBeside(const Beside& near, int i) {
+			const std::uint64_t key = keyOf(vertexOf(near.triangle, i), near.side);
+			if (const std::int32_t* known = circleOf.find(key)) {
+				Circle& circle = circles[static_cast<std::size_t>(*known)];
+				if (circle.isBeside && !circle.isInWalk) { // it is by whichever step this leg reaches it from
+					circle.first = near.step;
+					circle.last = near.step;
+				}
+				return *known;
+			}
+			const std::int32_t at = addCorner(near.triangle, i, near.step, near.side);
+			circles[static_cast<std::size_t>(at)].isBeside = true;
+			circles[static_cast<std::size_t>(at)].isEither = near.side == 0.0;
+			circleOf.insert(key, at);
+			return at;
+		}
+
+		// The triangles out of the corridor by a stop's leg: those reached over edges within the radius of it.
+		void readBeside(std::size_t stop) {
+			const typename Surface::Leg& leg = walk[stop].leg;
+			const std::size_t			 first = circleAt(stop).first;
+			const std::size_t			 last = circleAt(stop + 1).last;
+			const auto					 isNear = [&](const Spot& from, const Spot& to) {
+				++reads;
+				const auto one = surface.beside(leg, from);
+				const auto other = surface.beside(leg, to);
+				return std::min(one.left, other.left) < radius && std::max(one.left, other.left) > -radius &&
+					   std::max(one.along, other.along) > -radius && std::min(one.beyond, other.beyond) < radius;
 			};
+			beside.clear();
 			Touched near;
-			for (const SideEdge& edge : sideEdges) {
-				if (isNear(edge.from, edge.to)) {
-					near.add(edge.across);
+			for (std::size_t step = first; step <= last; ++step) {
+				near.add(corridor[step] / 4);
+			}
+			const auto reach = [&](const Beside& next) {
+				if (!near.has(next.triangle)) {
+					near.add(next.triangle);
+					beside.push_back(next);
+				}
+			};
+			for (std::size_t at = sideEdgesFrom[first]; at < sideEdgesFrom[last + 1]; ++at) {
+				const SideEdge& edge = sideEdges[at];
+				if (edge.across >= 0 && isNear(edge.from, edge.to)) {
+					reach({edge.across, edge.side, edge.step});
 				}
 			}
-			for (std::size_t head = 0; head < near.ids.size(); ++head) {
-				const std::int32_t triangle = near.ids[head];
-				const bool		   isNew = !readBeside.has(triangle);
-				readBeside.add(triangle);
-				for (int i = 0; i < 3; ++i) {
-					addCorner(triangle, i);
-					const std::int32_t across = mesh.triangle(triangle).neighbor[i];
-					const Spot		   from = vertexSpot(triangle, i);
-					const Spot		   to = vertexSpot(triangle, (i + 1) % 3);
-					if (across >= 0 && isCrossed(across)) {
-						if (!near.has(across) && isNear(from, to)) {
-							near.add(across);
-						}
-					} else if (isNew) {
-						blockedBeside.push_back({{vertexOf(triangle, i), vertexOf(triangle, (i + 1) % 3)}, surface.legBetween(from, 0.0, to, 0.0), 0.0});
+			for (std::size_t head = 0; head < beside.size(); ++head) {
+				const Beside from = beside[head];
+				for (int e = 0; e < 3; ++e) {
+					const std::int32_t across = mesh.triangle(from.triangle).neighbor[e];
+					if (across >= 0 && !near.has(across) && isNear(vertexSpot(from.triangle, e), vertexSpot(from.triangle, (e + 1) % 3)) &&
+						isCrossed(across)) {
+						reach({across, from.side, from.step});
 					}
 				}
 			}
@@ -1397,19 +1468,20 @@ namespace geometry::nav::search {
 		const Surface&				  surface;
 		const View&					  mesh;
 		const SearchBelief&			  belief;
-		std::int64_t				  diameterMm;
 		double						  radius;
 		std::span<const std::int32_t> corridor;
 		StarMemo&					  stars;
 		CornerAnswers&				  answers;
 		Touched&					  touched;
+		std::int64_t&				  reads; // corners and edges looked at
 
-		std::vector<Circle>										circles;  // the walk's ends, then each corner once
-		IncrementalHashMap<std::uint32_t, std::int32_t, IdHash> circleOf; // by vertex
+		std::vector<Circle>										circles; // the walk's ends, then each corner each time
+		std::vector<std::array<std::int32_t, 3>>				cornersIn; // by step, the circles of its triangle's corners
+		std::vector<Spot>										middles;   // by step, of the edge the corridor leaves it by
 		std::vector<SideEdge>									sideEdges;
-		std::vector<BlockedSide>								blockedSides;
-		std::vector<BlockedSide>								blockedBeside; // out of the corridor, by the legs looked at
-		Touched													readBeside;	   // the triangles those are of
+		std::vector<std::size_t>								sideEdgesFrom; // by step, its first
+		IncrementalHashMap<std::uint64_t, std::int32_t, IdHash> circleOf;	   // by vertex and side
+		std::vector<Beside>										beside;		   // what the last leg looked at has
 		std::vector<Stop>										walk;
 	};
 
@@ -1540,7 +1612,6 @@ namespace geometry::nav::search {
 			std::int32_t label;
 			bool		 isLeft;
 		};
-
 
 		std::uint64_t tieOf(const View& mesh, const NavTriangle& t, const Point& entryFrom, const Point& entryTo, const Spot& apex) const {
 			return Surface::tieKey({mesh.vertex(t.v[0]), mesh.vertex(t.v[1]), mesh.vertex(t.v[2])}, {entryFrom, entryTo}, apex);
@@ -1734,28 +1805,22 @@ namespace geometry::nav::search {
 	double Sweep<View>::answer(const View& mesh, StarMemo& stars, std::vector<Point>& out) {
 		const std::int32_t goal = answerGoal();
 		const double	   length = pullCorridor(goalLabel, goal);
-		std::vector<std::int32_t>								states; // from the goal's triangle
-		IncrementalHashMap<std::int32_t, std::int32_t, IdHash> lastIn; // the last of them in a triangle, on the way from the start
+		std::vector<std::int32_t> steps; // the corridor's labels
 		for (std::int32_t at = goalLabel; at >= 0; at = labels[static_cast<std::size_t>(at)].cameFrom) {
-			const std::int32_t state = labels[static_cast<std::size_t>(at)].state;
-			if (lastIn.find(state / 4) == nullptr) {
-				lastIn.insert(state / 4, static_cast<std::int32_t>(states.size()));
-			}
-			states.push_back(state);
+			steps.push_back(at);
 		}
-		// The corridor, less any way out and back to the same triangle.
+		std::reverse(steps.begin(), steps.end());
 		std::vector<std::int32_t> corridor;
-		for (auto at = static_cast<std::int32_t>(states.size()) - 1; at >= 0;) {
-			corridor.push_back(states[static_cast<std::size_t>(at)]);
-			at = *lastIn.find(corridor.back() / 4) - 1;
+		std::vector<PortalBend>	  rounded;
+		for (std::size_t step = 0; step < steps.size(); ++step) {
+			const Label<Spot>& label = labels[static_cast<std::size_t>(steps[step])];
+			corridor.push_back(label.state);
+			// A label that waits with a goal has the portal of the one it was made from.
+			while (rounded.size() < bends.size() && bends[rounded.size()].label == label.entry.label) {
+				rounded.push_back({step, bends[rounded.size()].isLeft});
+			}
 		}
-		std::vector<VertexBend> rounded;
-		for (const Bend& bend : bends) {
-			// The triangle a portal leads into has the portal's right end first.
-			const std::int32_t state = labels[static_cast<std::size_t>(bend.label)].state;
-			rounded.push_back({mesh.triangle(state / 4).v[(state % 4 + (bend.isLeft ? 1 : 0)) % 3], bend.isLeft});
-		}
-		DiscWalk<View>(surface, mesh, belief, radiusMm, corridor, stars, corners, touched)
+		DiscWalk<View>(surface, mesh, belief, radiusMm, corridor, stars, corners, touched, corridorWork.walkReads)
 			.write(ends.start, ends.goals[static_cast<std::size_t>(goal)], rounded, out);
 		return length;
 	}
@@ -2060,14 +2125,11 @@ namespace geometry::nav {
 				progress		 = SearchProgress::Found;
 				goal			 = liveGoals[0];
 				answer.reachable = true;
-				answer.points	 = {args.start, to};
-				if (args.agentRadiusMm > 0 && args.start != to) {
-					const std::array<std::int32_t, 1> corridor{Sweep::stateId(startTri, Sweep::kStartEntry)};
-					search::CornerAnswers			  corners;
-					search::DiscWalk<View>(*surface, mesh, belief, args.agentRadiusMm, corridor, stars, corners, touched)
-						.write(args.start, to, {}, answer.points);
-				}
 				answer.cost		 = surface->distance(surface->spot(args.start), surface->spot(to));
+				const std::array<std::int32_t, 1> corridor{Sweep::stateId(startTri, Sweep::kStartEntry)};
+				search::CornerAnswers			  corners;
+				search::DiscWalk<View>(*surface, mesh, belief, args.agentRadiusMm, corridor, stars, corners, touched, corridorWork.walkReads)
+					.write(args.start, to, {}, answer.points);
 				return;
 			}
 			if (liveGoals.size() == 1 && args.goalSidePhase > 0) {
