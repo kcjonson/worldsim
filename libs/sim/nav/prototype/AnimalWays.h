@@ -93,16 +93,24 @@ namespace prototype {
 
 		// Whether there was a way to hold against its bound.
 		bool judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground);
-		// Whether 1 and 2 hold for a best way, and it touches nothing solid.
+		// Whether 1 and 2 hold for a best way, and it touches nothing solid. Where an end is nearer to something solid than any animal
+		// of the play is asked for, 2 has another measure: one mesh's way goes wide of that by up to some 30 cm, so a shorter one is
+		// held to the shortest there is by the recorded country alone. And a way all over detailed ground may be what the game's search
+		// finds on a mesh of nothing else: it pulls a way in along the sides of triangles, and `merged` has other triangles there.
 		void compareOne(
 			const RouteRequest&			   route,
 			const std::optional<FoundWay>& exact,
 			const std::optional<FoundWay>& merged,
-			const Meshes&				   on
+			const Meshes&				   on,
+			const Ground&				   ground
 		);
 		// Of a way that is longer than its bound, where one mesh's goes through a pinch: whether it is as short as can be.
 		void judgeTight(const RouteRequest& route, const FoundWay& exact, const FoundWay& merged, double bound, const Pinch& pinch, const Ground& ground);
 		std::vector<Ring> ringsNear(const std::vector<geometry::globe::Place>& places, const Ground& ground) const;
+		// All that is solid some way round both.
+		std::vector<Ring> ringsRound(const FoundWay& one, const FoundWay& other, const Ground& ground) const;
+		// No more than kLeastClearMeters.
+		double metersToSolid(const geometry::globe::Place& place, const Ground& ground) const;
 		// What stepping straight off a solid may add to a way at an end that is nearer to one than the radius.
 		double stepOffMeters(const geometry::globe::Place& end, const Ground& ground) const;
 		// The shortest way for a walker, by the recorded country and no mesh, or none if that is longer than `most`. Within his width
@@ -152,6 +160,8 @@ namespace prototype {
 
 		std::size_t compared = 0; // with `merged`'s, of those that judge asks for
 		std::size_t comparedExcused = 0;
+		std::size_t comparedApart = 0;
+		std::size_t comparedDetailed = 0;
 		Faults		wrong;
 	};
 

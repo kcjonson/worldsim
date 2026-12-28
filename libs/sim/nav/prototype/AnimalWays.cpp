@@ -29,8 +29,11 @@ namespace prototype {
 		constexpr double kSameByWallsMeters = 0.1;
 		constexpr double kSameByLegsMeters = 0.2;
 		constexpr double kMostExcused = 0.01;
+		constexpr double kSameOnDetailedMeters = 0.001; // the same search over the same ground
 
 		constexpr double kRadiusMeters = kMoverRadiusMillimeters / 1000.0;
+		constexpr double kLeastClearMeters = 0.5; // as Play.cpp's kClearMeters, for each end of a way
+		constexpr double kTouchesMeters = 0.01;	  // as WalkCheck.cpp's kRoundingMeters
 
 		// The rule for gates, in Seam.cpp and here apart from each other.
 		constexpr double	 kGateSpacingMeters = 4.0;
@@ -427,6 +430,27 @@ namespace prototype {
 		return rings;
 	}
 
+	std::vector<AnimalWays::Ring> AnimalWays::ringsRound(const FoundWay& one, const FoundWay& other, const Ground& ground) const {
+		constexpr double   kRound = 3.0;
+		std::vector<Place> round;
+		for (const FoundWay* way : {&one, &other}) {
+			for (const Place& place : way->waypoints) {
+				for (const glm::dvec2& off : {glm::dvec2(-kRound, -kRound), glm::dvec2(kRound, kRound)}) {
+					round.push_back(map.frame().toPlace(map.frame().toMeters(place) + off));
+				}
+			}
+		}
+		return ringsNear(round, ground);
+	}
+
+	double AnimalWays::metersToSolid(const Place& place, const Ground& ground) const {
+		double nearest = kLeastClearMeters;
+		for (const Ring& ring : ringsNear({place}, ground)) {
+			nearest = std::min(nearest, distanceTo(ring, map.frame().toMeters(place)));
+		}
+		return nearest;
+	}
+
 	double AnimalWays::stepOffMeters(const Place& end, const Ground& ground) const {
 		constexpr double kSlack = 0.01;
 		if (ground.detailed.locate(end) >= 0) {
@@ -602,6 +626,10 @@ namespace prototype {
 			if (!ground.activeChunks.contains(map.chunkAt(start)) || !ground.activeChunks.contains(map.chunkAt(goal))) {
 				continue;
 			}
+			// No way from there touches nothing, one mesh's neither.
+			if (std::min(metersToSolid(start, ground), metersToSolid(goal, ground)) < kTouchesMeters) {
+				continue;
+			}
 			++searched;
 			const bool isHeld = judgeOne(
 				{.id = static_cast<std::uint32_t>(play.routes.size()) + tried,
@@ -620,7 +648,8 @@ namespace prototype {
 		const RouteRequest&			   route,
 		const std::optional<FoundWay>& exact,
 		const std::optional<FoundWay>& merged,
-		const Meshes&				   on
+		const Meshes&				   on,
+		const Ground&				   ground
 	) {
 		if (!exact) {
 			return;
@@ -642,6 +671,17 @@ namespace prototype {
 		const auto walked = walkedOn(on.merged, route, exact->waypoints);
 		if (walked && *walked < exact->lengthMeters + kSameByLegsMeters && *walked < merged->lengthMeters) {
 			++comparedExcused;
+			return;
+		}
+		const auto onDetailed = bestOn(on.detailed, route);
+		if (onDetailed && std::abs(onDetailed->lengthMeters - exact->lengthMeters) < kSameOnDetailedMeters) {
+			++comparedDetailed;
+			return;
+		}
+		const bool isByEnd =
+			std::min(metersToSolid(route.start, ground), metersToSolid(route.goals.front(), ground)) < kLeastClearMeters;
+		if (isByEnd && shortestApart(route, ringsRound(*exact, *merged, ground), exact->lengthMeters + same, ground)) {
+			++comparedApart;
 		} else {
 			wrong.add(
 				nameOf(route) + text(exact->lengthMeters) + " and on one mesh " + text(merged->lengthMeters) +
@@ -654,7 +694,6 @@ namespace prototype {
 		const RouteRequest& route, const FoundWay& exact, const FoundWay& merged, double bound, const Pinch& pinch, const Ground& ground
 	) {
 		constexpr double   kBeside = 1.0;
-		constexpr double   kRound = 3.0;
 		const auto		   spotsOf = [&](const std::vector<Place>& way) {
 			Ring spots;
 			for (const Place& place : way) {
@@ -664,16 +703,7 @@ namespace prototype {
 		};
 		const Ring exactSpots = spotsOf(exact.waypoints);
 		const Ring mergedSpots = spotsOf(merged.waypoints);
-		// All that is solid some way round both.
-		std::vector<Place> round;
-		for (const Ring* spots : {&exactSpots, &mergedSpots}) {
-			for (const glm::dvec2& spot : *spots) {
-				for (const glm::dvec2& off : {glm::dvec2(-kRound, -kRound), glm::dvec2(kRound, kRound)}) {
-					round.push_back(map.frame().toPlace(spot + off));
-				}
-			}
-		}
-		const std::vector<Ring> rings = ringsNear(round, ground);
+		const std::vector<Ring> rings = ringsRound(exact, merged, ground);
 		const auto				shortest = shortestApart(route, rings, exact.lengthMeters, ground);
 		const double			over = exact.lengthMeters - bound;
 
@@ -700,7 +730,7 @@ namespace prototype {
 		RouteRequest plain = route; // what a hopeless one is made to cost is nothing here
 		plain.isHopeless = false;
 		const auto exact = bestOn(on.exact, plain);
-		compareOne(route, exact, wanted, on);
+		compareOne(route, exact, wanted, on, ground);
 		if (!wanted) {
 			return false;
 		}
@@ -774,11 +804,14 @@ namespace prototype {
 		byGates.detail += tightList;
 		all.push_back(std::move(byGates));
 
-		const bool	isTooMany = comparedExcused > std::max<std::size_t>(2, static_cast<std::size_t>(kMostExcused * static_cast<double>(compared)));
+		const bool	isTooMany = std::max(comparedExcused, comparedDetailed) >
+							   std::max<std::size_t>(2, static_cast<std::size_t>(kMostExcused * static_cast<double>(compared)));
 		CheckResult best = wrong.result(
 			"the best ways, those over the edge of detailed ground too, touch nothing solid and are no shorter than on one mesh",
 			std::to_string(compared) + " walked and compared, " + std::to_string(comparedExcused) +
-				" where the one mesh has a shorter way than it gave" + (isTooMany ? ", TOO MANY" : "")
+				" where the one mesh has a shorter way than it gave, " + std::to_string(comparedDetailed) +
+				" that a mesh of detailed ground alone gives too" + (isTooMany ? ", TOO MANY" : "") + ", " + std::to_string(comparedApart) +
+				" where it goes wide of something solid by an end and none is shorter by the country alone"
 		);
 		best.isPassed = best.isPassed && compared > 0 && !isTooMany;
 		all.push_back(std::move(best));
