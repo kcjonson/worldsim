@@ -597,7 +597,8 @@ TEST(MemoryQueries, SourceReachMemoHoldsHowFarHisGroundReaches) {
 
 	memo.recordGround({.at = here, .tick = kAge, .extent = twoMeters});
 	const uint64_t version = memo.verdictChanges().version();
-	EXPECT_FALSE(refuse(10 * kAge)) << "held while nothing moves, however old";
+	EXPECT_FALSE(refuse(2 * kAge - 1));
+	EXPECT_TRUE(refuse(2 * kAge)) << "a door may have been locked on him since";
 	EXPECT_TRUE(memo.isPastHisGround(outside, 1.0));
 	EXPECT_FALSE(memo.isPastHisGround(outside, 3.1));
 	++now.connectivityEpoch;

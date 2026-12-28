@@ -1456,7 +1456,7 @@ namespace ecs {
 		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position) {
 			const world::WorldPoint target = *option.targetPosition;
 			// A verdict settles it before any route end is asked.
-			const bool takeable = !(decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target))) &&
+			const bool takeable = !(decision.haveMesh && knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKey(option.sourceKey, target))) &&
 								  (!decision.haveMesh ||
 								   routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target).has_value());
 			if (!takeable) {
@@ -1681,6 +1681,7 @@ namespace ecs {
 		memo->recordGround(
 			{.at = position,
 			 .tick = m_tick,
+			 .radius = radius,
 			 .extent = m_navSystem->extentWalkedFrom(position, radius, {&memory.knownSegments, &memory.knownOpenings}, entity)}
 		);
 	}
@@ -1725,7 +1726,7 @@ namespace ecs {
 			return true;
 		}
 		const auto* memo = world->getComponent<SourceReachMemo>(entity);
-		if (memo != nullptr && memo->hasVerdict(key)) {
+		if (memo != nullptr && knowsNoWayTo(*memo, m_navSystem, key)) {
 			return false;
 		}
 		const auto ask = [&] {
@@ -1777,7 +1778,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::knowsNoWay(const ChainDecision& decision, const ChainTarget& target) {
-		if (decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+		if (knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
 			return true;
 		}
 		return !routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target.position).has_value() &&

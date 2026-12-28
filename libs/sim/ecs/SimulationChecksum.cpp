@@ -234,7 +234,7 @@ namespace ecs {
 					   const std::optional<SourceReachMemo::Ground>& ground = memo.hisGround();
 					   hash.addAll(memo.refusalsInARow(), ground.has_value());
 					   if (ground.has_value()) {
-						   hash.addAll(ground->at, ground->tick, ground->extent.has_value());
+						   hash.addAll(ground->at, ground->tick, ground->radius, ground->extent.has_value());
 						   if (ground->extent.has_value()) {
 							   std::ranges::for_each(ground->extent->millimeters(), [&hash](std::int64_t reach) { hash.add(reach); });
 						   }

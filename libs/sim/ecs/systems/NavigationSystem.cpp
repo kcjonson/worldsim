@@ -2150,6 +2150,7 @@ namespace ecs {
 		geometry::globe::ReachFrom reach(
 			mesh.view(), from.place(), from.place(), radiusMm(agentRadiusMeters), beliefFrom(from, belief, mover).belief
 		);
+		constexpr std::size_t kMostExtentSteps = 2000;
 		return reach.extent(kMostExtentSteps);
 	}
 

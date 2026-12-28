@@ -1008,8 +1008,8 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 `quality` is the berry's.
 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
-with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
-a thing or a storage container past all the ground a creature found shut in can get to, a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
+he knows no way to, by a route verdict or by lying past all the ground he can get to ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
+a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
 packaged storage container as a source or destination, a target claims take against the creature
 ([Claims and the query](#claims-and-the-query)), and what somebody else owns: a loose or stored item always, and a placed
 thing (a bed) when the step names a `use` claim, so a behavior that is about somebody's bed without using it can still
@@ -2726,13 +2726,16 @@ wanders.
   routes in a row to such things (a point drawn for a walk is none) found no known way, the ground he can get to is walked
   over from his side, by a route's own rules: his width, the walls and doors he knows, the doors locked to him
   (`NavigationSystem::extentWalkedFrom`). When that comes to its end, how far the ground reaches from where he stood in each
-  of 16 directions is kept (`SourceReachMemo::recordGround`), and every query passes over a thing or a storage container
-  past it in any of them, as if it had a verdict. Past it means by more than the stand point beside it lies from it, his
-  own width, and an arm's length. Things nearer, work sites, and creatures are asked about one by one as ever. When it
-  hasn't come to its end in `kMostExtentSteps` steps he counts as free, and it is not walked over again for as long as a
-  verdict lasts at the least. The refusals only say when to look, never that he is shut in, and one that came without a
-  search, as for a mover held fast, doesn't count. The record goes when a verdict of its age would, or when a route takes him
-  past it.
+  of 16 directions is kept (`SourceReachMemo::recordGround`), and he knows no way to a thing or a storage container
+  past it in any of them, just as with a verdict on it: `knowsNoWayTo` is the one question for both, asked by the queries, by
+  the work he is offered and who could fetch for it, by the waits of the marks, and by the work rows' stalls. Past it means by
+  more than the stand point beside it lies from it, his own width, and an arm's length. A point he would stand at himself, a
+  builder spot or a drawn one, is held against it too. Things nearer, work sites, and creatures are asked about one by one as
+  ever. When the ground hasn't come to its end in 2000 steps, or runs to the edge of the mesh, he counts as free. It is not
+  walked over again for as long as a verdict lasts at the least; after that three refusals in a row have it done afresh, as a
+  door locked on him since tells nobody. The refusals only say when to look, never that he is shut in, and one that came
+  without a search, as for a mover held fast, doesn't count. The record goes when a verdict of its age would, or when a route
+  takes him past it.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 

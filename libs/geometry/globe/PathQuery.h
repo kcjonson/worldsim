@@ -67,7 +67,8 @@ namespace geometry::globe {
 		bool reachesTriangle(std::int32_t triangle);
 
 		// How far all the ground he can come to reaches from the start: every triangle he can enter, whole. None when it isn't
-		// known within `mostSteps` steps of the walk, or he can't stand at the start.
+		// known within `mostSteps` steps of the walk (a triangle is up to three, one for each edge it is entered by), when it runs
+		// to the edge of the mesh, past which more ground may come, or when he can't stand at the start.
 		std::optional<GroundExtent> extent(std::size_t mostSteps);
 
 	  private:

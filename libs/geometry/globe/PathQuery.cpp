@@ -195,8 +195,11 @@ namespace geometry::globe {
 		}
 		const Frame	 frame(impl->mesh.mesh->globe(), from);
 		GroundExtent extent;
-		const auto	 addTriangle = [&](std::int32_t triangle) {
-			for (const auto corner : impl->mesh.triangle(triangle).v) {
+		bool		 isAtEdge = false;
+		const auto	 addTriangle = [&](std::int32_t at) {
+			const nav::NavTriangle& triangle = impl->mesh.triangle(at);
+			isAtEdge = isAtEdge || std::ranges::any_of(triangle.neighbor, [](std::int32_t across) { return across < 0; });
+			for (const auto corner : triangle.v) {
 				extent.add(frame.toMeters(impl->mesh.vertex(corner)));
 			}
 		};
@@ -204,7 +207,7 @@ namespace geometry::globe {
 		for (const std::int64_t state : impl->his.states) {
 			addTriangle(static_cast<std::int32_t>(state / 3));
 		}
-		return extent;
+		return isAtEdge ? std::nullopt : std::optional(extent);
 	}
 
 	bool passesWithin(const Planet& planet, std::span<const Place> path, const std::vector<Place>& outline, double meters) {

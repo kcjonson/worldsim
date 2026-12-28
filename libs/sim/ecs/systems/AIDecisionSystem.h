@@ -882,8 +882,8 @@ private:
 	/// next choice. A need's nearest-of round that found no known way widens its next round.
 	void failRoute(EntityID entity, struct Task& task, const struct Memory& memory, struct MovementTarget& movementTarget, RouteFailure why);
 
-	/// A route's search found no known way for his task: the third in a row to something he was after has the ground he can
-	/// get to walked over from his side (SourceReachMemo::recordGround), so what lies past all of it is not asked about.
+	/// A route's search found no known way for his task: after enough of them his ground is walked over from his side
+	/// (SourceReachMemo::noteRefusal), so what lies past all of it is not asked about.
 	void noteRefusal(EntityID entity, const struct Task& task, world::WorldPoint position, const struct Memory& memory);
 
 	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need chain's by the query its

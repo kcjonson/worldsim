@@ -1210,21 +1210,13 @@ namespace queries {
 		}
 
 		/// A thing's or a storage container's verdict is under its place key, a creature's under its own, anything else's under
-		/// its point's.
-		[[nodiscard]] bool hasVerdict(const ecs::TargetIdentity& identity, world::WorldPoint target) const {
-			return haveMesh && request.reach != nullptr && request.reach->hasVerdict(ecs::verdictKeyOf(identity, target));
-		}
-
-		/// Whether a thing or a storage container is out of his reach wherever on his ground he stands: past all of it by more
-		/// than a stand point beside it lies from it, a step aside, and an arm's length.
-		[[nodiscard]] bool isPastHisGround(const QueryCandidate& candidate) const {
-			if (request.reach == nullptr || (candidate.kind() != CandidateKind::Thing && candidate.kind() != CandidateKind::StorageContainer)) {
+		/// its point's. With no identity it is a point he would stand at himself, so past his ground is no way to it either.
+		[[nodiscard]] bool knowsNoWay(const ecs::TargetIdentity& identity, world::WorldPoint target) const {
+			if (!haveMesh || request.reach == nullptr) {
 				return false;
 			}
-			const double beside = world::distanceMeters(candidate.position, candidate.goal);
-			return request.reach->isPastHisGround(
-				candidate.position, beside + 2.0 * request.agentRadius + ecs::ActionSystem::kActionReachMeters
-			);
+			return ecs::knowsNoWayTo(*request.reach, world.navigation, ecs::verdictKeyOf(identity, target)) ||
+				   (std::holds_alternative<std::monostate>(identity) && request.reach->isPastHisGround(target));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -1462,7 +1454,7 @@ namespace queries {
 			}
 			candidate.goal = candidate.position;
 			if (candidate.position != request.position) {
-				const PassOverReason reach = hasVerdict({}, candidate.position)			 ? PassOverReason::Verdict
+				const PassOverReason reach = knowsNoWay({}, candidate.position)			 ? PassOverReason::Verdict
 											 : !routeEnd(candidate.position).has_value() ? PassOverReason::Unreachable
 																						 : PassOverReason::None;
 				if (reach != PassOverReason::None) {
@@ -1473,20 +1465,20 @@ namespace queries {
 			return PassOverReason::None;
 		}
 
-		/// The pass-overs in order: a route verdict, a packaged storage container, not joined, past all his ground, regrowing (so
-		/// the regrowing source shown is the nearest the creature can reach), and the claims.
+		/// The pass-overs in order: no known way (ecs::knowsNoWayTo), a packaged storage container, not joined, regrowing (so the
+		/// regrowing source shown is the nearest the creature can reach), and the claims.
 		[[nodiscard]] PassOverReason passOver(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			if (candidate.kind() == CandidateKind::Spot) {
 				return passOverSpot(candidate, holder);
 			}
 			if (candidate.kind() == CandidateKind::Place) {
-				if (sourceOf(candidate).source != assets::CandidateSource::PlaceHere && hasVerdict({}, candidate.position)) {
+				if (sourceOf(candidate).source != assets::CandidateSource::PlaceHere && knowsNoWay({}, candidate.position)) {
 					return PassOverReason::Verdict;
 				}
 				candidate.goal = candidate.position;
 				return readClaims(candidate, holder);
 			}
-			if (hasVerdict(candidate.identity, candidate.position)) {
+			if (knowsNoWay(candidate.identity, candidate.position)) {
 				return PassOverReason::Verdict;
 			}
 			if (const KnownStorageContainer* container = storageContainerOf(candidate); container != nullptr && container->packaged) {
@@ -1497,9 +1489,6 @@ namespace queries {
 				return PassOverReason::Unreachable;
 			}
 			candidate.goal = *end;
-			if (haveMesh && isPastHisGround(candidate)) {
-				return PassOverReason::Verdict;
-			}
 			// A thing a region clears is removed whatever it would give, so one regrowing is no less in the way.
 			if (const ecs::PlaceKey* thing = candidate.thing();
 				thing != nullptr && !candidate.cleared && world.regrowth != nullptr && *world.regrowth) {
@@ -2377,7 +2366,7 @@ namespace queries {
 				}
 				return nearest;
 			};
-			const auto standsAt = [&](world::WorldPoint point) { return (!haveMesh || discFits(point)) && !hasVerdict({}, point); };
+			const auto standsAt = [&](world::WorldPoint point) { return (!haveMesh || discFits(point)) && !knowsNoWay({}, point); };
 			const auto pointAt = [&](std::size_t direction, float meters) {
 				const float angle = static_cast<float>(direction) * 2.0F * std::numbers::pi_v<float> / static_cast<float>(kBesideBedDirections);
 				return request.position + glm::vec2{std::cos(angle) * meters, std::sin(angle) * meters};

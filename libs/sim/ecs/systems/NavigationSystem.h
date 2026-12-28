@@ -390,11 +390,8 @@ class NavigationSystem : public ISystem {
 																  const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity,
 																  const std::function<bool(world::WorldPoint)>& mayGo = {}) const;
 
-	// The most steps extentWalkedFrom takes, as many as a route's search takes from its goal's side first.
-	static constexpr std::size_t kMostExtentSteps = 2000;
-
-	// How far all the ground reaches that `mover` can walk to from `from` under `belief`, worked out at once: ground past it
-	// he has no way to. None when there is more of it than kMostExtentSteps tell, or he can't stand there.
+	// How far all the ground reaches that `mover` can walk to from `from` under `belief`, worked out at once
+	// (geometry::globe::ReachFrom::extent, in 2000 steps at the most): ground past it he has no way to.
 	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
 	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
