@@ -2713,12 +2713,14 @@ wanders.
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
   leaves no verdict. Ground is labelled as if every wall were open, so only a route tells him he is shut in: once a
   wander's finds no known way, his next points are drawn short of the built walls he knows
-  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or he is past a wall from where
-  it failed. Each is an angle, then a distance up to where his disc would be against the first such wall that way
-  (`NavigationSystem::clearWalkMeters`; a door he doesn't know is wall, as it is to his routes), and an angle with less
-  than `minRadius` clear gives none; he draws until `count` points fit, 16 tries at the most (`kInsideWallsTries`). With
-  none that fits, as in a room too small for `minRadius`, he stands. A wall he doesn't know shortens nothing: he sets
-  off, meets or sees it, and his route goes round. A walk a chain ends with ends where the movement does, not within reach of its point.
+  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or a wall he knows is
+  between him and where it failed. Each is an angle, then a distance up to where his disc would be against the first
+  such wall that way (`NavigationSystem::clearWalkFrom`), and an angle with less than `minRadius` clear gives none; he draws until `count`
+  points fit, in 16 tries at the most (`kInsideWallsTries`), or `count` when that is more. A door he doesn't know is wall,
+  as it is to his routes; one he knows is read as people pass it, open unless locked, for an animal too, though its
+  routes pass no door. With none that fits, as in a room too small for `minRadius`, he stands. A wall he doesn't know
+  changes neither whether he is shut in nor how far he draws, only drops a point his disc would touch it at: he sets off,
+  meets or sees it, and his route goes round. A walk a chain ends with ends where the movement does, not within reach of its point.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 

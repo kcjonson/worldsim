@@ -79,7 +79,8 @@ namespace queries {
 		constexpr float		  kAwayFromBedStepMeters = 1.0F;
 		constexpr float		  kAwayFromBedMeters = 20.0F;
 
-		/// The most tries a `place="around"` row draws for a creature shut in, where a way may be too short for a point.
+		/// The most tries a `place="around"` row draws for a creature shut in, where a way may be too short for a point; its
+		/// `count` when that is more.
 		constexpr int kInsideWallsTries = 16;
 
 		/// The most candidates a weighted pick draws from.
@@ -2305,20 +2306,15 @@ namespace queries {
 			return fresh.points;
 		}
 
-		/// An angle, then a distance: with `insideWalls`, one short of the first wall that way he knows, and no point where
-		/// that is nearer than the row's least.
-		[[nodiscard]] std::optional<world::WorldPoint> drawPoint(const SourcePlan& source, bool insideWalls) const {
+		/// An angle, then a distance: with `clearMetersToward` (NavigationSystem::clearWalkFrom), one no farther than is clear that
+		/// way, and no point where that is nearer than the row's least.
+		[[nodiscard]] std::optional<world::WorldPoint>
+		drawPoint(const SourcePlan& source, const std::function<float(world::WorldPoint)>& clearMetersToward) const {
 			const float		angle = world.generator->nextFloat() * 2.0F * std::numbers::pi_v<float>;
 			const glm::vec2 heading{std::cos(angle), std::sin(angle)};
 			float			farthest = source.radius;
-			if (insideWalls) {
-				const float clear = world.navigation->clearWalkMeters(
-					request.position,
-					request.position + heading * source.radius,
-					request.agentRadius,
-					{.knownSegments = &memory.knownSegments, .knownOpenings = &memory.knownOpenings}
-				);
-				farthest = std::min(farthest, clear);
+			if (clearMetersToward) {
+				farthest = std::min(farthest, clearMetersToward(request.position + heading * source.radius));
 				if (farthest < source.minRadius) {
 					return std::nullopt;
 				}
@@ -2459,12 +2455,21 @@ namespace queries {
 			waitable = false;
 			std::vector<std::optional<world::WorldPoint>>& points = drawnPointsFor(source);
 			const bool insideWalls = request.drawsInsideWalls && haveMesh;
-			const int  tries = insideWalls ? kInsideWallsTries : source.count;
+			const int  tries = insideWalls ? std::max(kInsideWallsTries, source.count) : source.count;
 			int		   fitting = 0;
+			std::function<float(world::WorldPoint)> clearMetersToward;
 			for (int index = 0; index < tries && fitting < source.count; ++index) {
 				// A point the decision drew already for this ask is taken again, so the generator is not drawn for it.
 				if (static_cast<std::size_t>(index) == points.size()) {
-					points.push_back(drawPoint(source, insideWalls));
+					if (insideWalls && !clearMetersToward) {
+						clearMetersToward = world.navigation->clearWalkFrom(
+							request.position,
+							source.radius,
+							request.agentRadius,
+							{.knownSegments = &memory.knownSegments, .knownOpenings = &memory.knownOpenings}
+						);
+					}
+					points.push_back(drawPoint(source, clearMetersToward));
 				}
 				const std::optional<world::WorldPoint> point = points[static_cast<std::size_t>(index)];
 				if (!point.has_value() || !discFits(*point)) {

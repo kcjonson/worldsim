@@ -348,13 +348,16 @@ class NavigationSystem : public ISystem {
 	// thickness, round past a joined end, open across a built window and a built door that isn't locked.
 	[[nodiscard]] bool wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const;
 
-	// As wallBlocksReach, for walking the straight line: open across a built door that isn't locked, alone.
-	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const;
+	// As wallBlocksReach, for walking the straight line, by the walls `belief` knows alone. A door it doesn't know is wall, as to
+	// a route. One it knows is read as people pass it, open unless locked, whoever asks: for an animal too, though its routes
+	// pass no door.
+	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const geometry::nav::BeliefFilter& belief) const;
 
-	// How far a disc of `agentRadiusMeters` walks from `from` straight at `toward` before it is against the first built wall
-	// `belief` knows, the whole way when none is in it. A door it doesn't know is wall, as to a route; one locked is wall to all.
-	[[nodiscard]] float clearWalkMeters(world::WorldPoint from, world::WorldPoint toward, float agentRadiusMeters,
-										const geometry::nav::BeliefFilter& belief) const;
+	// Answers, for a point no more than `reachMeters` from `from`, how many metres a disc of `agentRadiusMeters` walks straight at
+	// it from `from` before it is against the first built wall in the way, the whole way when none is. Walls and doors are read
+	// as wallBlocksWalking reads them, and once, here: ask it at once, and keep it for no later tick.
+	[[nodiscard]] std::function<float(world::WorldPoint)> clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
+																		const geometry::nav::BeliefFilter& belief) const;
 
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
 	// (nav::globe::groundNear). The faces only the rings of `openUnder` cover read as the ground beneath them, as if those
