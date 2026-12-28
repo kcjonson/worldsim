@@ -8,6 +8,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/ItemCounts.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/StorageChanges.h>
@@ -16,9 +17,11 @@
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
+#include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
@@ -164,7 +167,7 @@ namespace {
 		EXPECT_EQ(game.orders().refusals(), std::vector<std::string>{});
 	}
 
-	// He comes to each place from the field's side of the edge and stops short of it.
+	// By a wall a walk ends beside its place and not on it, so here every walk off the field ends just inside the edge.
 	TEST(HeadlessGameTest, WhatIsCarriedOffAFieldLiesOffItForGood) {
 		const GameData										  data;
 		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
@@ -201,18 +204,38 @@ namespace {
 
 		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 		const ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
-		std::size_t				 marked = 0;
-		int						 markedAgain = 0;
-		for (int step = 0; step < 3000 && (marked == 0 || onTheField() > 0 || marks.regionMarkCount(owner) > 0); ++step) {
+		const auto				 endWalksAtTheEdge = [&] {
+			int ended = 0;
+			for (auto [colonist, task, location, walk] : entities.view<ecs::Task, ecs::Location, ecs::MovementTarget>()) {
+				if (task.state != ecs::TaskState::Moving || !task.chain.carriesOff || task.chain.takenQuantity == 0 || !ground.contains(location.point)) {
+					continue;
+				}
+				const world::WorldPoint edge = ground.nearestOutside(location.point, 0.0F);
+				const world::Frame		frame = world::Frame::at(edge);
+				const glm::vec2			inward = frame.meters(location.point);
+				if (const float depth = glm::length(inward); depth > 0.1F && depth < 1.0F) {
+					ecs::setPosition(entities, colonist, frame.point(inward * (0.1F / depth)));
+					task.state = ecs::TaskState::Arrived;
+					walk.active = false;
+					++ended;
+				}
+			}
+			return ended;
+		};
+		int						 ended = 0;
+		std::vector<ecs::MarkTarget> marked;
+		for (int step = 0, stepsClear = 0; step < 3000 && stepsClear < 120; ++step) {
 			game.step();
-			const std::size_t now = marks.regionMarkCount(owner);
-			markedAgain += marked > 0 && now > marked ? 1 : 0;
-			marked = marked == 0 || now > 0 ? now : marked;
+			ended += endWalksAtTheEdge();
+			for (const auto& [thing, mark] : marks.all()) {
+				if (std::ranges::find(mark.regions, owner) != mark.regions.end() && std::ranges::find(marked, thing) == marked.end()) {
+					marked.push_back(thing);
+				}
+			}
+			stepsClear = onTheField() == 0 && marks.regionMarkCount(owner) == 0 ? stepsClear + 1 : 0;
 		}
-		EXPECT_EQ(markedAgain, 0);
-		for (int step = 0; step < 120; ++step) {
-			game.step();
-		}
+		EXPECT_GE(ended, 8);
+		EXPECT_EQ(marked.size(), 8U) << "a thing set down on the field again has a mark of its own";
 		EXPECT_EQ(onTheField(), 0);
 		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
 	}

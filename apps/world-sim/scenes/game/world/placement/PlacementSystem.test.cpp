@@ -1378,7 +1378,7 @@ TEST_F(PlacementUnbuiltSiteTest, OnlyWhatIsLetGoOfOnAFieldLiesOnIt) {
 		for (const auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
 			const ecs::GroundBox covered = placement->groundCoveredBy(pile);
 			const glm::vec2		 center = metersFromLanding(location.point) + covered.center;
-			EXPECT_FALSE(meetsField(center, covered.half)) << stack.defName << " at (" << center.x << ", " << center.y << ")";
+			EXPECT_FALSE(meetsField(center, covered.half)) << "pile at (" << center.x << ", " << center.y << ")";
 		}
 	};
 	everyPileIsOff();
