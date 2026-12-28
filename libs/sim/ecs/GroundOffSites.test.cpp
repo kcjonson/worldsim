@@ -42,9 +42,14 @@ namespace ecs::test {
 		constexpr float kMargin = 0.5F;
 
 		std::optional<world::WorldPoint> plainNearest(
-			std::span<const FootprintBounds> sites, const construction::ConstructionWorld& topology, const world::WorldPoint& from,
+			std::span<const FootprintBounds> sitesWithHoles, const construction::ConstructionWorld& topology, const world::WorldPoint& from,
 			const NavigationSystem* navigation
 		) {
+			// Nothing is set down in a site's hole.
+			std::vector<FootprintBounds> sites;
+			for (const FootprintBounds& site : sitesWithHoles) {
+				sites.emplace_back(site.ring);
+			}
 			struct Spot {
 				world::WorldPoint at;
 				float			  meters = 0.0F;
@@ -208,6 +213,7 @@ namespace ecs::test {
 			void expectAsPlain(std::span<const FootprintBounds> sites, glm::ivec2 low, glm::ivec2 high, int count) const {
 				const GroundOffSites offSites(sites, topology, kMargin, true);
 				std::mt19937		 random(1922);
+				int					 foundCount = 0;
 				const auto			 within = [&random](int least, int most, int step) {
 					 return static_cast<std::int64_t>(least) * 1000 +
 							static_cast<std::int64_t>(random() % static_cast<std::uint32_t>((most - least) * 1000 / step + 1)) * step;
@@ -217,9 +223,11 @@ namespace ecs::test {
 					const std::int64_t		east = within(low.x, high.x, step);
 					const std::int64_t		south = within(low.y, high.y, step);
 					const world::WorldPoint from = construction::test::at(east, south);
-					ASSERT_EQ(offSites.nearest(from, navigation), plainNearest(sites, topology, from, navigation))
-						<< "from (" << east << ", " << south << ") mm";
+					const auto				spot = offSites.nearest(from, navigation);
+					ASSERT_EQ(spot, plainNearest(sites, topology, from, navigation)) << "from (" << east << ", " << south << ") mm";
+					foundCount += spot.has_value() ? 1 : 0;
 				}
+				EXPECT_GT(foundCount, 0) << "no place had an answer";
 			}
 
 			world::globe::test_support::MadeUpGround ground{world::WorldGrid::active().planet()};

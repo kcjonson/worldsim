@@ -2714,7 +2714,7 @@ namespace ecs::test {
 		EXPECT_TRUE(construction->leftOn(field).isKnown);
 	}
 
-	// Without it many small fields are read in one frame, or one taken away has the round skip those after it or stop.
+	// Without it the mark two crates share on two tiles is let go and made again each round, its goal with it.
 	TEST_F(FieldClearingTest, TwoCratesOnATileLineAreClearedInTurn) {
 		placeBareChunk({32.0F, 4.0F});
 		const glm::vec2 west{31.98F, 5.0F};
@@ -2756,6 +2756,7 @@ namespace ecs::test {
 		EXPECT_NE(fieldMark(field, lying, "Pebble"), nullptr);
 	}
 
+	// Without it many small fields are read in one frame, or one taken away has the round skip those after it or stop.
 	TEST_F(FieldClearingTest, ManyFieldsAreLookedOverOneByOneThoughOneGoes) {
 		std::vector<glm::vec2>	  trees;
 		std::vector<geometry::Ring> rings;
