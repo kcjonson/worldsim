@@ -493,11 +493,11 @@ namespace ecs::test {
 			void buildWorld() {
 				world = std::make_unique<World>();
 				world->registerSystem<TimeSystem>(testPlanetClock());
-				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
+				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 				world->registerSystem<MovementSystem>();
 				world->registerSystem<PhysicsSystem>();
-				actionSystem = &world->registerSystem<ActionSystem>(actionEntries, 42U);
-				world->registerSystem<ThoughtSystem>(thoughts->types, 42U);
+				actionSystem = &world->registerSystem<ActionSystem>(actionEntries);
+				world->registerSystem<ThoughtSystem>(thoughts->types);
 				ecs::testing::wireChains(*world, library, wired, regrowing);
 				actionSystem->setDropResourceCallback(countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
 				const glm::vec2 landed = world::offset(kLanding, at);
@@ -1468,7 +1468,7 @@ namespace ecs::test {
 		// A second world seeded alike, its runner wired to the same library.
 		World		  other;
 		other.registerSystem<TimeSystem>(testPlanetClock());
-		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries, 42U);
+		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries);
 		otherActions.setChains({.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get()});
 		const EntityID again = other.createEntity();
 		ecs::setPosition(other, again, fromLanding(0.0F, 0.0F));
@@ -1477,8 +1477,37 @@ namespace ecs::test {
 		other.addComponent<Inventory>(again, Inventory::createForColonist());
 		other.addComponent<Task>(again, Task{});
 		other.addComponent<Action>(again, Action{});
-		ASSERT_TRUE(otherActions.startChain(again, {.chain = library.findChain("test/wander"), .tier = 0}) == ChainRun::Running);
+		foundation::Pcg32 draws = other.drawsFor(again, DrawPurpose::Decision);
+		ASSERT_TRUE(otherActions.startChain(again, {.chain = library.findChain("test/wander"), .tier = 0}, draws) == ChainRun::Running);
 		EXPECT_EQ(world::offset(kLanding, other.getComponent<Task>(again)->targetPosition), first);
+	}
+
+	// What a running chain draws is its colonist's own: one who harvests before him changes nothing of what he gets.
+	TEST_F(ChainsTest, OneColonistsHarvestChangesNoOtherColonistsYield) {
+		assets::AssetDefinition bush;
+		bush.defName = "UnevenBush";
+		bush.capabilities.harvestable = assets::HarvestableCapability{.yieldDefName = "Berry", .amountMin = 1, .amountMax = 1000, .durability = 10.0F};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bush));
+		const auto yields = [this](bool firstHarvests) {
+			buildWorld();
+			const EntityID first = createColonist({0.0F, 10.0F});
+			const EntityID second = createColonist();
+			const auto	   sendTo = [this](EntityID colonist, glm::vec2 at) {
+				EXPECT_TRUE(startChainAt(colonist, "take_target", 0, remember(colonist, at, "UnevenBush", assets::CapabilityType::Harvestable)));
+			};
+			if (firstHarvests) {
+				sendTo(first, {3.0F, 10.0F});
+			}
+			sendTo(second, {4.0F, 0.0F});
+			EXPECT_FALSE(action(second).isActive()) << "test setup: the yield is drawn after the walk, by the running chain";
+			EXPECT_TRUE(runUntil([&] { return action(second).isActive(); }));
+			EXPECT_EQ(action(first).isActive(), firstHarvests) << "test setup: the first one drew before him";
+			return std::pair{firstHarvests ? action(first).takeSource().quantity : 0U, action(second).takeSource().quantity};
+		};
+		const auto [none, alone] = yields(false);
+		const auto [firsts, beside] = yields(true);
+		EXPECT_EQ(beside, alone);
+		EXPECT_NE(firsts, beside) << "each has his own";
 	}
 
 	TEST_F(ChainsTest, R15_AWalkingGoKeepsItsTargetWhenANearerOneAppears) {

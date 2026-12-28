@@ -64,7 +64,7 @@ namespace ecs::test {
 				ADD_FAILURE() << error;
 			}
 			time = &world.registerSystem<TimeSystem>(testPlanetClock());
-			thoughts = &world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+			thoughts = &world.registerSystem<ThoughtSystem>(rules.types);
 			colonist = spawnColonist("Ada");
 			thoughts->addEndedObserver([this](EntityID who, const Thought& thought) { ended.push_back({who, thought.id}); });
 		}
@@ -535,7 +535,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const auto	   feelingFor = [&](float civility, float sanity) {
 			const EntityID who = world.createEntity();
 			world.addComponent<Attributes>(who, testing::attributesAt(10.0F, {{&Attributes::civility, civility}, {&Attributes::sanity, sanity}}));
@@ -556,7 +556,7 @@ namespace ecs::test {
 )");
 		World					  tieWorld;
 		tieWorld.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& tieThoughts = tieWorld.registerSystem<ThoughtSystem>(tieRules.types, kSeed);
+		ThoughtSystem& tieThoughts = tieWorld.registerSystem<ThoughtSystem>(tieRules.types);
 		const EntityID tieColonist = tieWorld.createEntity();
 		tieWorld.addComponent<Attributes>(tieColonist, testing::attributesAt(10.0F, {{&Attributes::civility, 5.0F}, {&Attributes::sanity, 5.0F}}));
 		const ThoughtHandle tie = tieThoughts.create({.colonist = tieColonist, .eventType = tieRules.type("tie")});
@@ -576,7 +576,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID who = world.createEntity();
 		world.addComponent<Attributes>(who, testing::attributesAt(10.0F));
 
@@ -604,7 +604,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
 		TimeSystem&	   time = world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID steady = world.createEntity();
 		world.addComponent<Attributes>(steady, testing::attributesAt(10.0F));
 		const EntityID unknowable = world.createEntity();
@@ -651,7 +651,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World				 world;
 		TimeSystem&			 time = world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem&		 thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem&		 thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID		 who = world.createEntity();
 		const ThoughtSubject river = ThoughtSubject::aboutPlace(world::test::origin() + glm::dvec2(3.0, 4.0));
 
@@ -687,7 +687,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const auto	   lineFor = [&](Attributes attributes, std::string_view type) {
 			const EntityID who = world.createEntity();
 			world.addComponent<Attributes>(who, attributes);
@@ -710,15 +710,19 @@ namespace ecs::test {
     <line>I could eat a whole tree.</line>
   </thought>
 )";
-		const auto				   pickLines = [&](uint32_t seed) {
+		const auto				   pickLines = [&](uint32_t seed, bool anotherThinksFirst = false) {
 			testing::TestThoughtTypes rules(kQuips);
 			EXPECT_TRUE(rules.errors.empty());
-			World world;
+			World world(seed);
 			world.registerSystem<TimeSystem>(testPlanetClock());
-			ThoughtSystem&		  thoughts = world.registerSystem<ThoughtSystem>(rules.types, seed);
+			ThoughtSystem&		  thoughts = world.registerSystem<ThoughtSystem>(rules.types);
+			const EntityID		  another = world.createEntity();
 			const EntityID		  who = world.createEntity();
 			std::vector<uint16_t> lines;
 			for (int pick = 0; pick < 30; ++pick) {
+				if (anotherThinksFirst) {
+					thoughts.create({.colonist = another, .eventType = rules.type("idle")});
+				}
 				const ThoughtHandle handle = thoughts.create({.colonist = who, .eventType = rules.type("idle")});
 				lines.push_back(*findThought(*world.getComponent<Thoughts>(who), handle.thought)->line);
 			}
@@ -731,6 +735,7 @@ namespace ecs::test {
 		EXPECT_EQ(std::set<uint16_t>(lines.begin(), lines.end()).size(), 3U) << "every line gets used";
 		EXPECT_EQ(pickLines(kSeed), lines) << "the same seed picks the same lines";
 		EXPECT_NE(pickLines(kSeed + 1), lines);
+		EXPECT_EQ(pickLines(kSeed, true), lines) << "another colonist's thoughts change none of his lines";
 	}
 
 	// A label names its subject as a line does, and reads "someone" for a subject with no name, since a label always shows.
@@ -749,7 +754,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID ada = world.createEntity();
 		const EntityID idris = world.createEntity();
 		world.addComponent<Colonist>(idris, Colonist{.name = "Idris"});
@@ -792,7 +797,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID ada = world.createEntity();
 		const EntityID idris = world.createEntity();
 		world.addComponent<Colonist>(idris, Colonist{.name = "Idris"});
@@ -819,7 +824,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
 		TimeSystem&	   time = world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID who = world.createEntity();
 		const EntityID toilet = world.createEntity();
 		const EntityID kept = world.createEntity();
@@ -847,7 +852,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		std::vector<ThoughtId> ended;
 		thoughts.addEndedObserver([&](EntityID, const Thought& thought) { ended.push_back(thought.id); });
 		const EntityID who = world.createEntity();
@@ -876,7 +881,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World		   world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID who = world.createEntity();
 		world.addComponent<Attributes>(who, testing::attributesAt(10.0F));
 
@@ -1108,7 +1113,7 @@ namespace ecs::test {
 		ASSERT_TRUE(rules.errors.empty()) << rules.errors.front();
 		World world;
 		world.registerSystem<TimeSystem>(testPlanetClock());
-		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types, kSeed);
+		ThoughtSystem& thoughts = world.registerSystem<ThoughtSystem>(rules.types);
 		const EntityID ada = world.createEntity();
 		const EntityID longName = world.createEntity();
 		world.addComponent<Colonist>(longName, Colonist{.name = "Bartholomew Quince"});

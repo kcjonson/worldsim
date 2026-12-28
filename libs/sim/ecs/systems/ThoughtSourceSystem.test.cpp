@@ -92,16 +92,17 @@ namespace ecs::test {
 		class Harness {
 		  public:
 			explicit Harness(std::string_view types, uint32_t seed = kSeed)
-				: rules(types) {
+				: rules(types),
+				  world(seed) {
 				for (const std::string& error : rules.errors) {
 					ADD_FAILURE() << error;
 				}
 				time = &world.registerSystem<TimeSystem>(testPlanetClock());
-				thoughts = &world.registerSystem<ThoughtSystem>(rules.types, seed);
+				thoughts = &world.registerSystem<ThoughtSystem>(rules.types);
 				vision = &world.registerSystem<VisionSystem>();
 				vision->setUpdateInterval(1);
-				ActionSystem& actions = world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), seed);
-				world.registerSystem<ThoughtSourceSystem>(rules.types, seed).listenTo(actions, *vision);
+				ActionSystem& actions = world.registerSystem<ActionSystem>(ecs::testing::shippedActions());
+				world.registerSystem<ThoughtSourceSystem>(rules.types).listenTo(actions, *vision);
 				shippedChains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);

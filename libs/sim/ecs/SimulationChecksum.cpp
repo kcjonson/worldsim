@@ -53,7 +53,6 @@
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
 
-#include <random>
 #include <ranges>
 #include <utility>
 #include <variant>
@@ -179,16 +178,6 @@ namespace ecs {
 			return sum;
 		}
 
-		/// Its next draws, which stand for the generator: every one starts from a seed of the session's.
-		[[nodiscard]] uint64_t hashOf(std::mt19937 generator) {
-			constexpr int kDraws = 4;
-			StateHash	  hash;
-			for (int draw = 0; draw < kDraws; ++draw) {
-				hash.add(generator());
-			}
-			return hash.value();
-		}
-
 		[[nodiscard]] uint64_t clock(const World& world) {
 			StateHash hash;
 			if (const auto* time = world.tryGetSystem<TimeSystem>()) {
@@ -197,17 +186,9 @@ namespace ecs {
 			return hash.value();
 		}
 
-		[[nodiscard]] uint64_t generators(const World& world) {
+		[[nodiscard]] uint64_t draws(const World& world) {
 			StateHash hash;
-			if (const auto* decisions = world.tryGetSystem<AIDecisionSystem>()) {
-				decisions->visitGenerators([&hash](const std::mt19937& generator) { hash.add(hashOf(generator)); });
-			}
-			if (const auto* actions = world.tryGetSystem<ActionSystem>()) {
-				hash.add(hashOf(actions->generator()));
-			}
-			if (const auto* thoughts = world.tryGetSystem<ThoughtSystem>()) {
-				hash.add(hashOf(thoughts->generator()));
-			}
+			hash.addAll(world.sessionSeed(), world.updateNumber());
 			return hash.value();
 		}
 
@@ -363,7 +344,7 @@ namespace ecs {
 					   world,
 					   [](StateHash& hash, const Thoughts& thoughts) {
 						   addEach(hash, thoughts.record, [](StateHash& into, const Thought& thought) { add(into, thought); });
-						   hash.addAll(thoughts.heldIds, thoughts.nextId, thoughts.subjectNames, thoughts.causeNames);
+						   hash.addAll(thoughts.heldIds, thoughts.nextId, thoughts.revision, thoughts.subjectNames, thoughts.causeNames);
 						   addSet(hash, thoughts.lastLines, [](StateHash& into, const auto& line) { into.addAll(line.first, line.second); });
 					   }
 				   ) +
@@ -376,7 +357,7 @@ namespace ecs {
 								   hash.add(level);
 							   }
 						   }
-						   hash.addAll(sources.idleRollsAt, sources.idleRolls);
+						   hash.add(sources.idleRollsAt);
 						   addSet(hash, sources.firstsFired, [](StateHash& into, uint64_t fired) { into.add(fired); });
 					   }
 				   ) +
@@ -764,7 +745,7 @@ namespace ecs {
 	checksumOf(const World& world, const construction::ConstructionWorld* construction, const fields::FieldStore* fields) {
 		SimulationChecksum sum;
 		sum.of(ChecksumPart::Clock) = clock(world);
-		sum.of(ChecksumPart::Random) = generators(world);
+		sum.of(ChecksumPart::Random) = draws(world);
 		sum.of(ChecksumPart::Routes) = routes(world);
 		sum.of(ChecksumPart::Positions) = positions(world);
 		sum.of(ChecksumPart::Memories) = memories(world);

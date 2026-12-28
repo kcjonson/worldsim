@@ -122,7 +122,6 @@
 #include <memory>
 #include <numbers>
 #include <optional>
-#include <random>
 #include <set>
 #include <span>
 #include <string>
@@ -221,10 +220,9 @@ namespace ecs::test {
 			berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 			registry.registerTestDefinition(std::move(berryDef));
 
-			// Register system with deterministic RNG seed for reproducible tests
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
+			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry);
 		}
 
 		void TearDown() override {
@@ -386,9 +384,6 @@ namespace ecs::test {
 			);
 		}
 
-		/// A copy of the decision's seeded generator as it stands, to foresee what its queries will draw.
-		std::mt19937 decisionGenerator() { return world->getSystem<AIDecisionSystem>().m_rng; }
-
 		/// The AI update count verdicts age on, as failRoute stamps them.
 		std::uint64_t aiTick() { return world->getSystem<AIDecisionSystem>().m_tick; }
 
@@ -499,7 +494,7 @@ namespace ecs::test {
 		/// the ActionSystem that starts them is registered and the chains wired once.
 		void makeHuman(EntityID colonist) {
 			if (world->tryGetSystem<ActionSystem>() == nullptr) {
-				world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+				world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			}
 			if (shippedChains.evaluator == nullptr) {
 				wireShippedChains();
@@ -571,9 +566,6 @@ namespace ecs::test {
 		ecs::testing::WiredChains shippedChains;
 
 		std::unique_ptr<World> world;
-
-		// Fixed RNG seed for deterministic tests
-		static constexpr uint32_t kTestRngSeed = 42;
 
 		// Test defNameIds (arbitrary unique values for testing)
 		static constexpr uint32_t kBerryBushDefId = 1001;
@@ -878,10 +870,10 @@ namespace ecs::test {
 	// The session seed is the only source of the wander sequence: a replay with the same seed picks
 	// the same targets, arrival after arrival.
 	TEST_F(AIDecisionSystemTest, WanderSequenceFollowsSeed) {
-		auto wanderTargets = [this](uint32_t seed) {
-			world = std::make_unique<World>();
+		auto wanderTargets = [this](uint64_t seed) {
+			world = std::make_unique<World>(seed);
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
+			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			// The new world is wired afresh (makeHuman).
 			shippedChains = ecs::testing::WiredChains{};
 			auto colonist = createHuman({0.0F, 0.0F});
@@ -905,9 +897,44 @@ namespace ecs::test {
 			return targets;
 		};
 
-		const auto first = wanderTargets(kTestRngSeed);
-		EXPECT_EQ(wanderTargets(kTestRngSeed), first);
-		EXPECT_NE(wanderTargets(kTestRngSeed + 1), first);
+		const auto first = wanderTargets(42);
+		EXPECT_EQ(wanderTargets(42), first);
+		EXPECT_NE(wanderTargets(43), first);
+	}
+
+	// Each colonist's draws are his own: one who decides at every update, before the other in the same update, moves none of
+	// the other's targets.
+	TEST_F(AIDecisionSystemTest, AnExtraDecisionByOneColonistChangesNoOtherColonistsDraws) {
+		const auto secondsTargets = [this](bool firstDecidesAgain) {
+			world = std::make_unique<World>(42);
+			world->registerSystem<TimeSystem>(testPlanetClock());
+			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
+			shippedChains = ecs::testing::WiredChains{};
+			const EntityID first = createHuman({0.0F, 0.0F});
+			const EntityID second = createHuman({30.0F, 0.0F});
+			for (auto need : {"hunger", "thirst", "energy", "bladder"}) {
+				setNeedValue(first, need, 100.0F);
+				setNeedValue(second, need, 100.0F);
+			}
+			std::vector<glm::vec2> firsts;
+			std::vector<glm::vec2> seconds;
+			for (int update = 0; update < 8; ++update) {
+				world->update(0.016F);
+				EXPECT_TRUE(wandering(second));
+				firsts.push_back(world::offset(kLanding, getTask(first)->targetPosition));
+				seconds.push_back(world::offset(kLanding, getTask(second)->targetPosition));
+				getTask(second)->state = TaskState::Arrived;
+				if (firstDecidesAgain) {
+					getTask(first)->state = TaskState::Arrived;
+				}
+				world->update(0.016F);
+			}
+			return std::pair{firsts, seconds};
+		};
+		const auto [firstsOnce, once] = secondsTargets(false);
+		const auto [firstsAgain, again] = secondsTargets(true);
+		EXPECT_NE(firstsAgain, firstsOnce) << "test setup: the first one drew more";
+		EXPECT_EQ(again, once);
 	}
 
 	TEST_F(AIDecisionSystemTest, ReEvaluatesWhenCriticalNeedEmerges) {
@@ -1226,7 +1253,7 @@ namespace ecs::test {
 		auto& registry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
 		world->registerSystem<TimeSystem>(testPlanetClock());
-		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
+		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry);
 		// The new world is wired afresh (makeHuman).
 		shippedChains = ecs::testing::WiredChains{};
 
@@ -1607,7 +1634,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, TraceContainsAllNeedsPlusWander) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		auto colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Appearance>(colonist, Appearance{"Human"});
@@ -1652,7 +1679,7 @@ namespace ecs::test {
 
 	// Washing looks for Washable water only, and a colonist that knows none goes on with its day.
 	TEST_F(AIDecisionSystemTest, GrubbyColonistWithNoKnownWaterDoesNothingAboutIt) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		auto colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Appearance>(colonist, Appearance{"Human"});
@@ -1698,7 +1725,7 @@ namespace ecs::test {
 		ASSERT_EQ(loaded.library.chains.front().id, "a/wash_at_water") << "the washing chain is the library's first";
 		ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
-		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
+		world->registerSystem<ActionSystem>(actions.actions);
 		ecs::testing::WiredChains wired =
 			ecs::testing::WiredChains::of(loaded.library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
@@ -1760,7 +1787,7 @@ namespace ecs::test {
 		ASSERT_TRUE(levelErrors.empty()) << ::testing::PrintToString(levelErrors);
 		ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
-		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
+		world->registerSystem<ActionSystem>(actions.actions);
 		ecs::testing::WiredChains wired =
 			ecs::testing::WiredChains::of(loaded.library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
@@ -1809,7 +1836,7 @@ namespace ecs::test {
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 		ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
-		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
+		world->registerSystem<ActionSystem>(actions.actions);
 		ecs::testing::WiredChains wired =
 			ecs::testing::WiredChains::of(loaded.library, actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
@@ -1859,7 +1886,7 @@ namespace ecs::test {
 
 	/// `entries` loaded with kSyntheticOrders and kDawdleAction beside the shipped behaviors and actions, and wired into
 	/// the world with an ActionSystem of their actions.
-	std::unique_ptr<SyntheticOrders> wireSyntheticOrders(World& world, const ecs::testing::SyntheticEntries& entries, uint32_t rngSeed) {
+	std::unique_ptr<SyntheticOrders> wireSyntheticOrders(World& world, const ecs::testing::SyntheticEntries& entries) {
 		entries.write("orders/orders.xml", kSyntheticOrders);
 		entries.write("actions/dawdle.xml", kDawdleAction);
 		auto orders = std::make_unique<SyntheticOrders>();
@@ -1867,7 +1894,7 @@ namespace ecs::test {
 		EXPECT_TRUE(orders->loaded.errors.empty()) << ::testing::PrintToString(orders->loaded.errors);
 		orders->actions = resolveActionEntries(orders->loaded.library);
 		EXPECT_TRUE(orders->actions.errors.empty()) << ::testing::PrintToString(orders->actions.errors);
-		world.registerSystem<ActionSystem>(orders->actions.actions, rngSeed);
+		world.registerSystem<ActionSystem>(orders->actions.actions);
 		orders->wired = ecs::testing::WiredChains::of(orders->loaded.library, orders->actions.actions, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 		EXPECT_TRUE(orders->wired.errors.empty()) << ::testing::PrintToString(orders->wired.errors);
 		ecs::testing::wireChains(world, orders->loaded.library, orders->wired);
@@ -1881,7 +1908,7 @@ namespace ecs::test {
 			"dawdle-order",
 			ecs::testing::SyntheticEntryOptions{.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}}
 		);
-		const auto orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		const auto orders = wireSyntheticOrders(*world, entries);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
 		ChainTarget here;
@@ -1918,7 +1945,7 @@ namespace ecs::test {
 			"order-targets",
 			ecs::testing::SyntheticEntryOptions{.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}}
 		);
-		const auto orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		const auto orders = wireSyntheticOrders(*world, entries);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		auto&		   memory = *world->getComponent<Memory>(colonist);
 		const auto	   remembered = [&](glm::vec2 at, const char* definition) {
@@ -2175,7 +2202,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceClearedOnReEvaluation) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		auto colonist = createColonist({0.0F, 0.0F});
 		world->addComponent<Appearance>(colonist, Appearance{"Human"});
@@ -3523,8 +3550,8 @@ namespace ecs::test {
 			// This is critical - the bug only manifests when both systems run
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			shippedChains = ecs::testing::WiredChains::of(
 				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 			);
@@ -3584,7 +3611,6 @@ namespace ecs::test {
 		// The decision and the actions hold the shipped chains, so they go after the world.
 		ecs::testing::WiredChains shippedChains;
 		std::unique_ptr<World>	  world;
-		static constexpr uint32_t kTestRngSeed = 42;
 	};
 
 	/// This test demonstrates the bug: action should complete without being interrupted
@@ -5377,15 +5403,14 @@ namespace ecs::test {
 
 		// A route verdict on every point the next decision's wander will draw round `from`, where `colonist` stands.
 		void passOverTheNextDraw(EntityID colonist, glm::vec2 from) {
-			std::mt19937 foreseen = decisionGenerator();
-			const auto	 unitDraw = [&foreseen] { return static_cast<float>(foreseen() >> 8) * (1.0F / 16777216.0F); };
-			auto&		 memo = *world->getComponent<SourceReachMemo>(colonist);
+			foundation::Pcg32 foreseen = entityDraws(world->sessionSeed(), colonist, world->updateNumber() + 1, DrawPurpose::Decision);
+			auto&			  memo = *world->getComponent<SourceReachMemo>(colonist);
 			const SourceReachMemo::Key now{
 				.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion
 			};
 			for (int draw = 0; draw < 6; ++draw) {
-				const float angle = unitDraw() * 2.0F * std::numbers::pi_v<float>;
-				const float distance = 2.4F + unitDraw() * (8.0F - 2.4F);
+				const float angle = foreseen.nextFloat() * 2.0F * std::numbers::pi_v<float>;
+				const float distance = 2.4F + foreseen.nextFloat() * (8.0F - 2.4F);
 				memo.recordVerdict(placeKey(kLanding + from + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance}, 0), now, aiTick());
 			}
 		}
@@ -5850,7 +5875,7 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			wireShippedChains();
 		}
 
@@ -5864,6 +5889,17 @@ namespace ecs::test {
 			nav->finishPendingBuilds();
 			EXPECT_TRUE(nav->hasMesh()) << "navmesh never built";
 			return colonist;
+		}
+
+		/// How far off the nearest spot is that the relief query would draw for `colonist` at the next update: 16 within 20 m.
+		[[nodiscard]] float nearestReliefSpotNextUpdate(EntityID colonist) {
+			foundation::Pcg32 foreseen = entityDraws(world->sessionSeed(), colonist, world->updateNumber() + 1, DrawPurpose::Decision);
+			float			  nearest = 20.0F;
+			for (int spot = 0; spot < 16; ++spot) {
+				foreseen.nextFloat(); // its angle
+				nearest = std::min(nearest, foreseen.nextFloat() * 20.0F);
+			}
+			return nearest;
 		}
 
 		struct Stillness {
@@ -5951,6 +5987,10 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "human/sleep"));
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		world->update(kTick);
+		// He sleeps on until the need would draw a spot he can reach from where he lies.
+		for (int tick = 0; tick < 100 && nearestReliefSpotNextUpdate(colonist) > 0.35F; ++tick) {
+			world->update(kTick);
+		}
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		getNeeds(colonist)->get("digestion").value = 5.0F;
@@ -6258,7 +6298,7 @@ namespace ecs::test {
 			AIDecisionFirstMeshTest::SetUp();
 			std::filesystem::create_directories(entries.root() / "creatures");
 			std::filesystem::copy(ecs::testing::repoHuman(), entries.root() / "creatures" / "Human", std::filesystem::copy_options::recursive);
-			orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+			orders = wireSyntheticOrders(*world, entries);
 		}
 
 		[[nodiscard]] world::globe::GroundKeeper* land() const override { return pondLand(); }
@@ -8414,7 +8454,7 @@ namespace ecs::test {
 	// Real terrain: the shore points vision records along the rivers' waterlines. A thirsty colonist
 	// who has seen nothing yet sees the river, chooses a shore point, walks to the bank and drinks there.
 	TEST_F(AIDecisionRiverTest, ThirstyColonistDrinksAtAShorePointVisionRecorded) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		auto& vision = world->registerSystem<VisionSystem>();
 		vision.setGround(twoRiverLand());
 		vision.setUpdateInterval(1);
@@ -8488,7 +8528,7 @@ namespace ecs::test {
 		void SetUp() override {
 			AIDecisionRiverTest::SetUp();
 			world->getSystem<AIDecisionSystem>().setGround(twoRiverLand());
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			wireShippedChains();
 		}
 
@@ -8502,7 +8542,7 @@ namespace ecs::test {
 			std::size_t				   alternates = 0
 		) {
 			const Memory& memory = *world->getComponent<Memory>(knower);
-			std::mt19937  generator(seed);
+			foundation::Pcg32 generator(seed);
 			return shippedChains.evaluator->evaluate(
 				{.query = ecs::testing::shippedEntries().findQuery("human/place_to_relieve"),
 				 .creature = knower,
@@ -8636,7 +8676,9 @@ namespace ecs::test {
 		makeColonistBetweenRivers();
 		const glm::vec2 pile{-6.0F, 0.0F};
 		uint32_t		nearer = 0;
-		for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
+		// Three in five are nearer over many draws, which few seeds would not show.
+		constexpr uint32_t kManySeeds = 4 * kSeeds;
+		for (uint32_t seed = 1; seed <= kManySeeds; ++seed) {
 			const std::optional<queries::QueryCandidate> bare = spotFrom(kStart, seed);
 			const std::optional<queries::QueryCandidate> drawn = spotFrom(kStart, seed, {pile});
 			ASSERT_TRUE(bare.has_value() && drawn.has_value()) << seed;
@@ -8646,7 +8688,7 @@ namespace ecs::test {
 			EXPECT_NEAR(drawn->score, -drawn->distance + (10.0F * std::max(0.0F, 1.0F - (fromPile / 8.0F))), ecs::test::kPlaceRoundingMeters) << seed;
 			nearer += fromPile < barefromPile ? 1U : 0U;
 		}
-		EXPECT_GT(nearer, kSeeds / 2);
+		EXPECT_GT(nearer, kManySeeds / 2);
 	}
 
 	// The nearest pile is what counts, not how many: three piles on one point pull as one does, so every seed takes the
@@ -9115,7 +9157,7 @@ namespace ecs::test {
 		// tool puts it, the opening's centre on the wall's centreline, waiting on 3 Wood; the construction pass
 		// and actions running, and the shipped work entries offered. The site.
 		EntityID addOpeningSite(construction::SegmentId segment, glm::vec2 at, const char* type = "Door") {
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			wireShippedChains();
 			world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 			assets::AssetDefinition wood;
@@ -9460,7 +9502,7 @@ namespace ecs::test {
 	// from beside it, and it is taken down, with no route failing on the way. He starts on the side that is
 	// nearest anyway; it catches the wall's centre taken for clear ground and routed to as it is.
 	TEST_F(AIDecisionWallTest, AKnownBuiltWallIsDemolishedFromBesideIt) {
-		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 		const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
@@ -9512,7 +9554,7 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody builds this near a pole";
 		}
-		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 		constexpr std::int64_t					   kHalf = 1500;
@@ -9561,7 +9603,7 @@ namespace ecs::test {
 	// A built door's centre is in its doorway, ground he walks: ordered demolished, he is routed there, its
 	// own stand point, with no stand point beside the wall.
 	TEST_F(AIDecisionWallTest, ABuiltDoorOrderedDemolishedIsRoutedToItsDoorway) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		const auto [opening, site, colonist] = orderDoorDemolished();
 		nav->finishPendingBuilds();
@@ -9589,7 +9631,7 @@ namespace ecs::test {
 
 	// Locked while he takes it down from its doorway, he steps out of it at once and takes it down from beside it.
 	TEST_F(AIDecisionWallTest, ADoorLockedWhileItIsTakenDownIsFinishedFromBesideIt) {
-		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		wireShippedChains();
 		world->registerSystem<DoorSystem>().setConstructionWorld(&construction);
 		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
@@ -9942,7 +9984,7 @@ namespace ecs::test {
 		// And ActionSystem works them; a completed wall is built in the topology, as GameScene's callback does.
 		void runConstruction() {
 			runConstructionSystem();
-			auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			actions.setConstructionWorld(&construction);
 			actions.setStructureCompletedCallback([this](EntityID blueprint) {
 				construction.setSegmentState(world->getComponent<Structure>(blueprint)->graphId, construction::FoundationState::Built);
@@ -9952,7 +9994,7 @@ namespace ecs::test {
 		// A colony member with every need met, offered the shipped work entries, whose chains the ActionSystem runs.
 		EntityID idleColonist(glm::vec2 at) {
 			if (world->tryGetSystem<ActionSystem>() == nullptr) {
-				world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+				world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			}
 			if (shippedChains.evaluator == nullptr) {
 				wireShippedChains();
@@ -10705,7 +10747,7 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			world->getSystem<ActionSystem>().setTakeSourceCallback(
 				[this](const std::string& defName, world::WorldPoint at, ActionSystem::SourceTake take, float seconds) {
 				const glm::vec2 landed = world::offset(kLanding, at);
@@ -11262,7 +11304,7 @@ namespace ecs::test {
 			actionEntries = std::move(actions.actions);
 			chains = ecs::testing::WiredChains::of(library, actionEntries, &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary());
 			ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-			world->registerSystem<ActionSystem>(actionEntries, kTestRngSeed);
+			world->registerSystem<ActionSystem>(actionEntries);
 			ecs::testing::wireChains(*world, library, chains);
 		}
 
@@ -13153,7 +13195,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(StorageContainerListTest, SeesADepositAndAWithdrawal) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		auto&		   actions = world->getSystem<ActionSystem>();
 		const glm::vec2 at{0.0F, 0.0F};
 		const EntityID container = knownStorageContainer(at, 5);
@@ -13436,7 +13478,7 @@ namespace ecs::test {
 	// A need whose way there detours 60 m from it: water 20 m south behind a long wall the colonist
 	// knows, its only end 60 m east. The task survives the detour (one decision) and he drinks.
 	TEST_F(AIDecisionWallTest, NeedSurvivesADetourFarFromItsTarget) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		assets::AssetDefinition water;
 		water.defName = "Water";
 		water.label	  = "Water";
@@ -13581,7 +13623,7 @@ namespace ecs::test {
 	// off. Ground nobody has meshed connects nothing, so the far water is never chosen; he goes to the near
 	// water and drinks.
 	TEST_F(AIDecisionFirstMeshTest, WaterInGroundNothingLoadsIsNeverChosen) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		assets::AssetDefinition water;
 		water.defName = "Water";
 		water.label	  = "Water";
@@ -13614,7 +13656,7 @@ namespace ecs::test {
 	// he never stands waiting on it. His own disc meshes its ground as he goes about, and then he routes,
 	// walks and drinks.
 	TEST_F(AIDecisionArrivingGroundTest, WaterBeyondMeshedGroundIsNotAskedForUntilItsGroundLands) {
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		assets::AssetDefinition water;
 		water.defName = "Water";
 		water.label	  = "Water";
@@ -13650,7 +13692,7 @@ namespace ecs::test {
 	class AIDecisionTwoWatersTest : public AIDecisionArrivingGroundTest {
 	  protected:
 		int targetChangesWalkingToWater(bool groundLandsElsewhere) {
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			assets::AssetDefinition water;
 			water.defName = "Water";
 			water.label	  = "Water";
@@ -13709,7 +13751,7 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
-			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			assets::AssetDefinition stone;
 			stone.defName					= "Stone";
 			stone.label						= "Stone";
@@ -14586,7 +14628,7 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 			world = std::make_unique<World>();
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
+			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 			// The fresh world's systems are wired with the chains afresh, as the first Human made in it asks.
 			shippedChains = ecs::testing::WiredChains{};
 

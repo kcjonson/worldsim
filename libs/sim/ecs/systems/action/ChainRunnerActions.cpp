@@ -9,7 +9,6 @@
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
-#include "../../RandomDraw.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
 #include "../../World.h"
@@ -36,6 +35,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <limits>
 #include <variant>
 
@@ -406,7 +406,8 @@ namespace ecs {
 			}
 			uint32_t yield = harvestable.amountMin;
 			if (harvestable.amountMax > harvestable.amountMin) {
-				yield += static_cast<uint32_t>(drawIndex(m_rng, static_cast<std::size_t>(harvestable.amountMax - harvestable.amountMin) + 1U));
+				assert(actor.draws != nullptr && "a chain's step draws only in a turn that was given a generator");
+				yield += actor.draws->nextRange(harvestable.amountMax - harvestable.amountMin + 1U);
 			}
 			if (step.amount == assets::StepAmount::Meal || step.amount == assets::StepAmount::Full) {
 				makeRoomToEat(

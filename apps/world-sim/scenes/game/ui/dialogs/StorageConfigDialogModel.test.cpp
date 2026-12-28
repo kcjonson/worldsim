@@ -73,7 +73,7 @@ namespace world_sim {
 				containerDef.capabilities.storage = assets::StorageCapability{};
 				registry.registerTestDefinition(std::move(containerDef));
 
-				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), 7U);
+				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 				container = world.createEntity();
 				ecs::setPosition(world, container, ecs::test::pointFromLanding(glm::vec2{0.0F, 0.0F}));
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
@@ -825,7 +825,7 @@ namespace world_sim {
 				ecs::joinColony(world, entity);
 				return entity;
 			};
-			auto&				piles = world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U).loosePiles();
+			auto&				piles = world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions()).loosePiles();
 			const ecs::EntityID ana = named("Ana");
 			const ecs::EntityID bo = named("Bo");
 			(void)refresh();

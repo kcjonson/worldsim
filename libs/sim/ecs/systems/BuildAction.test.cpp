@@ -50,8 +50,6 @@ using ecs::test::kLanding;
 
 namespace ecs::test {
 
-	constexpr uint32_t kTestRngSeed = 42;
-
 	// =============================================================================
 	// constructionWorkRate (pure helper)
 	// =============================================================================
@@ -87,7 +85,7 @@ namespace ecs::test {
 		void SetUp() override {
 			world = std::make_unique<World>();
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			actionSystem = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			actionSystem = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		}
 
 		void TearDown() override { world.reset(); }

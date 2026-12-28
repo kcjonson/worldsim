@@ -611,7 +611,7 @@ namespace {
 		}
 		constexpr int kMostFrames = 6000;
 		for (int frame = 0; frame < kMostFrames && !std::ranges::all_of(loaded, [](const auto& each) { return each.has_value(); }); ++frame) {
-			ai.update(kTickSeconds);
+			world.updateOnly(ai, kTickSeconds);
 			for (std::size_t index = 0; index < haulers.size(); ++index) {
 				ecs::Task& task = *world.getComponent<ecs::Task>(haulers[index]);
 				if (!loaded[index].has_value() && task.state == ecs::TaskState::Moving) {
@@ -664,9 +664,9 @@ namespace {
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World				world;
-			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
+			world.registerSystem<ecs::ActionSystem>(chains->actions);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			// A craft or a build in want of wood outranks stocking, so nobody would be hauling.
 			if (!stock.hauling) {
@@ -766,7 +766,7 @@ namespace {
 					ecs::requestDecision(*world.getComponent<ecs::Task>(colonists[c]));
 				}
 				const Clock::time_point start = Clock::now();
-				ai.update(kTickSeconds);
+				world.updateOnly(ai, kTickSeconds);
 				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 				for (const ecs::EntityID e : colonists) {
 					if (world.getComponent<ecs::Task>(e)->timeSinceEvaluation > 1.0F) {

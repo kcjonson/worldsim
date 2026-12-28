@@ -77,7 +77,7 @@ namespace world_sim::adapters {
 		ecs::EntityID tearingDown(ecs::EntityID target, const char* name) {
 			if (world.tryGetSystem<ecs::ActionSystem>() == nullptr) {
 				world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions());
 				chains = ecs::testing::WiredChains::of(
 					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
 				);
@@ -145,7 +145,7 @@ namespace world_sim::adapters {
 	// The colonist card of one tearing a structure down reads "Deconstructing", its meter empty on the walk and, once at
 	// work, the share of the structure taken down.
 	TEST_F(GlobalTaskAdapterTest, ATeardownersCardReadsDeconstructingWithTheShareTakenDown) {
-		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		const ecs::EntityID target = structure(25.0F);
 		const ecs::EntityID worker = tearingDown(target, "Mara");
 		ColonistActivity	walking = getColonistActivity(world, worker);
@@ -163,7 +163,7 @@ namespace world_sim::adapters {
 	// One searching for a need's source runs an idle row on the need's rung: his card is the row's own, not the behavior's,
 	// which a need's chain with no row reads.
 	TEST_F(GlobalTaskAdapterTest, ASearchersCardIsItsIdleRowsOwn) {
-		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
 		const auto&					rows = library.behaviors[library.findBehavior("human/idling").index].idle;
 		const auto					search = std::ranges::find_if(rows, [](const assets::IdleRow& row) { return !row.searchesFor.empty(); });

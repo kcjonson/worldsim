@@ -116,8 +116,6 @@ using ecs::test::kLanding;
 namespace ecs::test {
 
 	namespace {
-		constexpr uint32_t kSeed = 42;
-
 		std::optional<Claim> claimOf(const Task& task, ClaimKind kind) {
 			for (const Claim& claim : task.claims) {
 				if (claim.kind() == kind) {
@@ -156,9 +154,9 @@ namespace ecs::test {
 			woodId = registry.getDefNameId("Wood");
 			stickId = registry.getDefNameId("Stick");
 
-			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kSeed);
+			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 			world->registerSystem<TimeSystem>(testPlanetClock());
-			actions = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kSeed);
+			actions = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 			placements = &world->registerSystem<BuildGoalSystem>();
 		}
 
@@ -5223,11 +5221,14 @@ namespace ecs::test {
 			system.ensureClaimIndex();
 			const auto& point = world.getComponent<Location>(colonist)->point;
 			DecisionTrace trace = *world.getComponent<DecisionTrace>(colonist);
-			const auto	  decide = [&](DecisionTrace& into) {
+			// Both decide on the same draws.
+			foundation::Pcg32 draws = world.drawsFor(colonist, DrawPurpose::Decision);
+			const auto		  decide = [&](DecisionTrace& into) {
+				   draws = world.drawsFor(colonist, DrawPurpose::Decision);
 				   return system.buildDecisionTrace(
 					   colonist, point, *world.getComponent<NeedsComponent>(colonist), *world.getComponent<Memory>(colonist),
 					   *world.getComponent<Task>(colonist), *world.getComponent<Inventory>(colonist),
-					   *world.getComponent<SourceReachMemo>(colonist), into
+					   *world.getComponent<SourceReachMemo>(colonist), draws, into
 				   );
 			};
 			Compared				compared;

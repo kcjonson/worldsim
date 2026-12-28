@@ -322,7 +322,7 @@ namespace world_sim {
 		ecs::testing::TestThoughtTypes types(R"(<thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>)");
 		ASSERT_TRUE(types.errors.empty()) << ::testing::PrintToString(types.errors);
 		world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-		world.registerSystem<ecs::ThoughtSystem>(types.types, 1U);
+		world.registerSystem<ecs::ThoughtSystem>(types.types);
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
 		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
@@ -364,7 +364,7 @@ namespace world_sim {
 	// episode not in bursts reads its label alone.
 	TEST_F(SelectionAdapterTest, TheTaskLineCountsTheBurstsLanded) {
 		// The card's text is asked of the decision, which has no library here and so names none.
-		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1U);
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bob"});
 		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 20.0F});

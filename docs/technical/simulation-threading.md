@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. The rest is not built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. Each entity's random numbers are its own too, by the number of the update until there are ticks. The rest is not built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -123,7 +123,10 @@ One pool replaces today's separate ones, and leaves room for the main thread and
 
 ### The same game on every machine
 
-- Random numbers come from the world's seed, the entity, the tick, and what they are for, never from a shared stream.
+- Random numbers come from the session's seed, the entity, the tick, and what they are for, never from a shared stream.
+  - `ecs::World` holds the seed and counts its updates, and `World::drawsFor(entity, purpose, index)` makes the generator (`EntityDraws.h`). It keeps nothing and writes nothing, so any thread may ask. Asked again with all the same it gives the same draws, so whoever may ask twice in one update gives an index.
+  - `DrawPurpose` names what draws: the decision, the decision made again where a need's walk ends, the chain he runs, the episode roll, an episode a dev tool asks for, a thought's line, and an idle thought. One decision, and one update of a running chain, draws everything from its one generator, a number after another.
+  - What a new colonist is like, herds, and plants have seeds of their own, from the entity or the place.
 - Nothing depends on how many threads there are, which finishes first, or the order in which a hash map or an array happens to hold things.
 - **Goal: any computer running the same build plays out the same.** That also needs our own sine and cosine, since Microsoft's library may choose a different method by processor. This comes last. The planned multiplayer has a server that decides everything, so it doesn't need it.
 
@@ -208,15 +211,15 @@ A running game answers the same, for whatever is on the screen, in Debug and Rel
 
 ### Checking a game against itself
 
-`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers, routes, positions, memories, people (skills, attributes, traits, and work done), needs (mood, thoughts, and episodes with them), tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game.
+`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers (the session's seed and the count of updates), routes, positions, memories, people (skills, attributes, traits, and work done), needs (mood, thoughts, and episodes with them), tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game.
 
 It leaves out, so a difference that begins there shows only in what comes of it:
 
 - which plants stand, what they still hold, and when they grow back, the outfits and conditions the player has made, and whether the dev tools let building go on for nothing
 - the counters for the next entity, goal, and claim ids
-- what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has come, which owned things wait to be hauled), but for the random generators, the marks, and the jobs held for colonists who are dressing
+- what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has come, which owned things wait to be hauled), but for the marks and the jobs held for colonists who are dressing
 - what is only drawn, shown, or read by the drawing tools
-- caches, indexes, and version numbers, and the nav mesh
+- caches, indexes, and version numbers, and the nav mesh, but for the revision of a colonist's thoughts, which their lines are drawn by
 
 `world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for (whose a garment or a tool is, for one) is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
 

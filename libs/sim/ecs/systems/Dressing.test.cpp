@@ -1114,7 +1114,7 @@ namespace ecs {
 			makeBed({5.0F, 0.0F});
 			setNeed(ada, "energy", 100.0F);
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(testing::repoHuman(), "mood.xml"));
-			world->registerSystem<ThoughtSystem>(testing::shippedThoughtTypes(), kSeed);
+			world->registerSystem<ThoughtSystem>(testing::shippedThoughtTypes());
 			world->addComponent<Mood>(ada, Mood{});
 			ASSERT_EQ(ai->startEpisode(ada, "human/oversleep", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
 			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/lie_in") && drops.empty(); }));

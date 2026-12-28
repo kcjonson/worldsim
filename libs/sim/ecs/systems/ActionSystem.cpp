@@ -46,6 +46,7 @@ namespace ecs {
 			const MoverTimer timer = world->moverTimer(entity);
 
 			if (task.chain.active()) {
+				foundation::Pcg32 draws = world->drawsFor(entity, DrawPurpose::Chain);
 				runChain(
 					scaledDt,
 					{.entity = entity,
@@ -54,7 +55,8 @@ namespace ecs {
 					 .action = action,
 					 .needs = needs,
 					 .memory = memory,
-					 .inventory = inventory}
+					 .inventory = inventory,
+					 .draws = &draws}
 				);
 				if (action.isActive() && action.heldTarget != kInvalidEntity) {
 					held.push_back({.holder = entity, .target = action.heldTarget});

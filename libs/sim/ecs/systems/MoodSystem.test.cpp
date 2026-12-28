@@ -118,7 +118,7 @@ namespace ecs::test {
 				ADD_FAILURE() << error;
 			}
 			time = &world.registerSystem<TimeSystem>(testPlanetClock());
-			thoughts = &world.registerSystem<ThoughtSystem>(thoughtTypes.types, 1U);
+			thoughts = &world.registerSystem<ThoughtSystem>(thoughtTypes.types);
 			world.registerSystem<MoodSystem>(config);
 			colonist = spawnColonist();
 			world.update(0.0F);

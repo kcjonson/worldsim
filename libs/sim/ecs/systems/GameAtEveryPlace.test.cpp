@@ -1,7 +1,8 @@
-// One scene of the whole game plays the same at every test place. Two colonists run the shipped behaviors through every sim system at once. One stands by a station that wants berries, sees a berry
-// tree he does not know of past a boulder, remembers it, claims the harvest the station wants, walks round the
-// boulder, and harvests it. The other carries Wood to a door site in a built wall he knows, and builds it from a
-// blueprint to complete.
+// One scene of the whole game plays the same at every test place. Two colonists run the shipped behaviors through every sim
+// system at once. One, sent by the player from a station that wants berries to where he sees a berry tree he does not know of
+// past a boulder, is let go, remembers the tree, claims the harvest the station wants, walks round the boulder, and harvests
+// it. The other carries Wood to a door site in a built wall he knows, and builds it from a blueprint to complete. Neither
+// takes an idle walk, which is drawn by north where he stands and so is no part of what must be the same.
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
@@ -59,6 +60,7 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/globe/MadeUpGround.h>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
@@ -79,16 +81,18 @@
 namespace ecs {
 	namespace {
 
-		constexpr std::uint32_t kSeed = 42;
-		constexpr float			kTick = 0.1F;
-		constexpr int			kTicks = 1500;
-		constexpr const char*	kTreeDefName = "Test_GameSceneBerryTree";
-		constexpr const char*	kBoulderDefName = "Test_GameSceneBoulder";
-		constexpr const char*	kRecipeDefName = "Recipe_GameSceneBerries";
+		constexpr float		  kTick = 0.1F;
+		constexpr int		  kTicks = 1500;
+		// He has walked to kSentTo and seen the tree by then, and the station's harvest is on offer.
+		constexpr int		  kHarvesterLetGoOn = 40;
+		constexpr const char* kTreeDefName = "Test_GameSceneBerryTree";
+		constexpr const char* kBoulderDefName = "Test_GameSceneBoulder";
+		constexpr const char* kRecipeDefName = "Recipe_GameSceneBerries";
 
 		// The scene, in metres from the boulder, whose box lies square to north where it stands: near a pole north a few metres
 		// off is another way.
 		constexpr glm::vec2 kHarvesterAt{-6.0F, 0.0F};
+		constexpr glm::vec2 kSentTo{-3.5F, 2.2F};
 		constexpr glm::vec2 kBoulder{0.0F, 0.0F};
 		constexpr float		kBoulderHalfExtent = 1.0F;
 		constexpr glm::vec2 kTree{6.0F, 0.0F};
@@ -106,7 +110,8 @@ namespace ecs {
 			int								 harvestedAt = -1; // the tick
 			int								 builtAt = -1;
 			bool							 treeSeen = false;
-			double							 closestToBoulder = 1.0e9;
+			bool							 harvesterHasBerries = false; // as the tree is harvested
+			double							 closestToBoulder = 1.0e9;	  // from his centre to its nearest side
 			std::vector<std::vector<Known>>	 remembered; // per colonist
 			std::vector<bool>				 seen;		 // over the ground about, a spot every two metres
 		};
@@ -179,11 +184,11 @@ namespace ecs {
 
 			World world;
 			world.registerSystem<TimeSystem>(testPlanetClock());
-			auto& decisions = world.registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kSeed);
+			auto& decisions = world.registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get());
 			auto& nav = world.registerSystem<NavigationSystem>();
 			auto& vision = world.registerSystem<VisionSystem>();
 			auto& visibility = world.registerSystem<PlayerVisibilitySystem>();
-			auto& actions = world.registerSystem<ActionSystem>(testing::shippedActions(), kSeed);
+			auto& actions = world.registerSystem<ActionSystem>(testing::shippedActions());
 			world.registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 			world.registerSystem<MovementSystem>();
 			world.registerSystem<PhysicsSystem>();
@@ -251,20 +256,29 @@ namespace ecs {
 				world.getComponent<Memory>(builder)->rememberSegment(static_cast<std::uint64_t>(id));
 			}
 			nav.finishPendingBuilds();
+			EXPECT_EQ(decisions.enterControl(harvester), AIDecisionSystem::OrderRefusal::None);
+			EXPECT_TRUE(decisions.issuePlayerMoveOrder(harvester, point(kSentTo)).has_value());
 
 			Played					 played;
 			const std::uint32_t		 treeId = registry.getDefNameId(kTreeDefName);
 			const auto&				 time = world.getSystem<TimeSystem>();
 			const glm::dvec2		 boulder = world::offsetExact(origin, point(kBoulder));
 			for (int tick = 0; tick < kTicks; ++tick) {
+				if (tick == kHarvesterLetGoOn) {
+					decisions.releaseControl(harvester);
+				}
 				world.update(kTick);
 				if (const auto* building = world.getComponent<StructureBlueprint>(site); building != nullptr && building->phase == StructureBlueprint::BuildPhase::Complete && played.builtAt < 0) {
 					played.builtAt = tick;
+					decisions.enterControl(builder);
 				}
 				const glm::dvec2 harvesterAt = world::offsetExact(origin, world.getComponent<Location>(harvester)->point);
-				played.closestToBoulder = std::min(played.closestToBoulder, glm::length(harvesterAt - boulder));
+				const glm::dvec2 pastTheSides = glm::max(glm::abs(harvesterAt - boulder) - static_cast<double>(kBoulderHalfExtent), glm::dvec2(0.0));
+				played.closestToBoulder = std::min(played.closestToBoulder, glm::length(pastTheSides));
 				if (played.harvestedAt < 0 && worldSourceRegrowingUntil(executor, treeId, point(kTree), time.simulationSeconds()).has_value()) {
 					played.harvestedAt = tick;
+					played.harvesterHasBerries = availableQuantity(*world.getComponent<Inventory>(harvester), "Berry") > 0;
+					decisions.enterControl(harvester);
 				}
 				if (played.harvestedAt >= 0 && played.builtAt >= 0) {
 					break;
@@ -366,20 +380,17 @@ namespace ecs {
 		const Played base = playScene(world::test::kTestPlaces.front());
 		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
 			SCOPED_TRACE(place.name);
-			// A hundred metres from a pole the harvester's north, which his idle walk's heading is drawn from, is 3 degrees off
-			// the boulder's: he sets out for the tree from a third of a metre away.
-			const bool northTurns = std::abs(place.latitude) > 89.9;
-			const int  ticksOff = northTurns ? 2 : 1;
-			const int  spotsOff = northTurns ? 8 : 4;
-			const Played there = &place == &world::test::kTestPlaces.front() ? base : playScene(place);
+			constexpr int kTicksOff = 1;
+			constexpr int kSpotsOff = 4;
+			const Played  there = &place == &world::test::kTestPlaces.front() ? base : playScene(place);
 			EXPECT_TRUE(there.treeSeen) << "the harvester never saw the tree";
 			EXPECT_GE(there.harvestedAt, 0) << "the tree was never harvested";
+			EXPECT_TRUE(there.harvesterHasBerries) << "somebody else harvested the tree";
 			EXPECT_GE(there.builtAt, 0) << "the door was never built";
-			// No nearer than his radius from the boulder's side: the nearest his centre comes to the boulder's.
-			EXPECT_GE(there.closestToBoulder, kBoulderHalfExtent + AgentRadius{}.radiusMeters) << "the harvester walked into the boulder";
+			EXPECT_GE(there.closestToBoulder, AgentRadius{}.radiusMeters) << "the harvester walked into the boulder";
 
-			EXPECT_NEAR(there.harvestedAt, base.harvestedAt, ticksOff);
-			EXPECT_NEAR(there.builtAt, base.builtAt, ticksOff);
+			EXPECT_NEAR(there.harvestedAt, base.harvestedAt, kTicksOff);
+			EXPECT_NEAR(there.builtAt, base.builtAt, kTicksOff);
 			ASSERT_EQ(there.remembered.size(), base.remembered.size());
 			for (std::size_t colonist = 0; colonist < base.remembered.size(); ++colonist) {
 				ASSERT_EQ(there.remembered[colonist].size(), base.remembered[colonist].size()) << "colonist " << colonist;
@@ -393,7 +404,7 @@ namespace ecs {
 				otherwise += there.seen[spot] != base.seen[spot] ? 1 : 0;
 			}
 			EXPECT_GT(std::ranges::count(base.seen, true), 500) << "nothing was seen";
-			EXPECT_LE(otherwise, spotsOff) << "spots seen here and not at the landing, or there and not here";
+			EXPECT_LE(otherwise, kSpotsOff) << "spots seen here and not at the landing, or there and not here";
 		}
 	}
 
