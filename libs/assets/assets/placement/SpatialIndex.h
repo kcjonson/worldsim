@@ -110,21 +110,20 @@ namespace assets {
 		/// Insert an entity into the index
 		void insert(const PlacedEntity& entity);
 
-		/// The entity with matching defName within 1 mm of `metersFromMiddle`, the match remove() takes;
-		/// null when there is none. Valid until the index changes.
+		/// The entity with matching defName within 1 mm of `metersFromMiddle`; null when there is none. Valid until the index changes.
 		[[nodiscard]] const PlacedEntity* find(glm::dvec2 metersFromMiddle, const std::string& defName) const;
-
-		/// Remove the entity find() gives; true if there was one.
-		bool remove(glm::dvec2 metersFromMiddle, const std::string& defName);
 
 		/// The entity of `defName` standing at exactly `offset`; null when there is none. Valid until the index changes.
 		[[nodiscard]] const PlacedEntity* at(ChunkOffset offset, const std::string& defName) const;
 
+		/// Remove the entity at() gives; true if there was one.
+		bool remove(ChunkOffset offset, const std::string& defName);
+
 		/// Draw the entity at() gives with template `templateId` (a marked or unmarked one of its def); true if there
-		/// was one. The version moves when the template does: what is kept against the index draws it.
+		/// was one. tallVersion() moves when a tall one's template does: what is kept against the index draws it.
 		bool setTemplateId(ChunkOffset offset, const std::string& defName, uint32_t templateId);
 
-		/// True if remove() with the same arguments would find an entity to remove
+		/// True if find() with the same arguments gives an entity
 		[[nodiscard]] bool contains(glm::dvec2 metersFromMiddle, const std::string& defName) const;
 
 		/// Clear all entities from the index
@@ -133,9 +132,10 @@ namespace assets {
 		/// Get total number of entities in the index
 		[[nodiscard]] size_t size() const { return m_entityCount; }
 
-		/// Changes with every insert, remove, clear and template change, and is never shared with another index,
-		/// so a caller holding pointers into this one, or drawing what it holds, can tell they may have moved.
-		[[nodiscard]] uint64_t version() const { return m_version.value; }
+		/// Changes when a tall entity (PlacedEntity::isTallOccluder) is inserted, removed or given another template, and
+		/// with every clear, and is never shared with another index: what tells a reader keeping copies of the tall ones
+		/// to read them again. A short entity leaves it still, though filing or removing one may move the tall ones in memory.
+		[[nodiscard]] uint64_t tallVersion() const { return m_tallVersion.value; }
 
 		/// Changes with every insert, remove and clear, never with a template, and is never shared with another index:
 		/// what tells a reader the set of entities changed, where a mark drawn or undrawn did not.
@@ -193,12 +193,15 @@ namespace assets {
 			}
 			~Version() = default;
 		};
-		Version m_version;
+		Version m_tallVersion;
 		Version m_membershipVersion;
 
-		void membershipChanged() {
-			m_version.value = nextVersion();
+		/// `tall`: whether a tall entity came or went.
+		void membershipChanged(bool tall) {
 			m_membershipVersion.value = nextVersion();
+			if (tall) {
+				m_tallVersion.value = nextVersion();
+			}
 		}
 
 		// By cellKey

@@ -115,7 +115,7 @@ namespace ecs {
 			hash.addAll(
 				source.itemDefName, source.quantity, source.sourcePosition, source.sourceDefName, source.destroySource, source.regrowthTime,
 				source.clears, source.setsAside, source.dropAt, source.leavesGoods, source.sourceStorageId, source.uniqueItem,
-				source.leavesMinimum, source.asEquipment, source.workPerSecond
+				source.leavesMinimum, source.boundFor, source.asEquipment, source.workPerSecond
 			);
 		}
 		void add(StateHash& hash, const WorkedBlueprint& work) { hash.addAll(work.targetEntityId, work.skillLevel); }
@@ -487,7 +487,7 @@ namespace ecs {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
 							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
-							   task.fetchedForMinimum, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
+							   task.boundFor, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
 							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
@@ -552,7 +552,7 @@ namespace ecs {
 					   }
 				   ) +
 				   sumOver<ResourceStack>(
-					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince); }
+					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince, pile.boundFor); }
 				   ) +
 				   sumOver<Packaged>(
 					   world,
@@ -580,7 +580,7 @@ namespace ecs {
 				const SuspendedWork& suspended = *task.suspended;
 				hash.addAll(
 					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
-					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom, suspended.fetchedForMinimum
+					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom, suspended.boundFor
 				);
 				add(hash, suspended.claims);
 			}

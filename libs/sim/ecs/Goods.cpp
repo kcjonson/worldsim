@@ -42,7 +42,8 @@ namespace ecs {
 	}
 
 	Goods::Goods(Goods&& other) noexcept
-		: name(std::move(other.name)),
+		: boundFor(other.boundFor),
+		  name(std::move(other.name)),
 		  units(std::exchange(other.units, 0U)),
 		  items(std::exchange(other.items, {})) {}
 
@@ -55,6 +56,7 @@ namespace ecs {
 			name = std::move(other.name);
 			units = std::exchange(other.units, 0U);
 			items = std::exchange(other.items, {});
+			boundFor = other.boundFor;
 		}
 		return *this;
 	}
@@ -72,7 +74,9 @@ namespace ecs {
 		const auto			  end = items.begin() + std::min<std::ptrdiff_t>(taken, std::ssize(items));
 		std::vector<EntityID> ids(items.begin(), end);
 		items.erase(items.begin(), end);
-		return Goods{name, taken, std::move(ids)};
+		Goods apart{name, taken, std::move(ids)};
+		apart.boundFor = boundFor;
+		return apart;
 	}
 
 	void Goods::join(Goods&& other) {
@@ -86,6 +90,7 @@ namespace ecs {
 		}
 		name = std::move(other.name);
 		units += std::exchange(other.units, 0U);
+		boundFor = other.boundFor != kInvalidEntity ? other.boundFor : boundFor;
 		items.insert(items.end(), other.items.begin(), other.items.end());
 		other.items.clear();
 	}

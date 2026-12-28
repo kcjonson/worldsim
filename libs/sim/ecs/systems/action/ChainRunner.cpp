@@ -1064,6 +1064,9 @@ namespace ecs {
 				case DoStart::Ended:
 					endChain(actor, "its work may not start");
 					return;
+				case DoStart::GoesElsewhere:
+					endChain(actor, "what it brought goes elsewhere");
+					return;
 				case DoStart::AlreadyHeld:
 					if (doStepDone(actor, *doStep, alreadyHeld, true)) {
 						nextStep(task);
@@ -1791,10 +1794,12 @@ namespace ecs {
 		}
 		const auto* decisions = decisionSystem();
 		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
-		if (goods && lifted.quantity > 0 && decisions != nullptr && decisions->pulls(task)) {
-			task.pulledFrom = progress.source.entity();
-		} else if (goods && lifted.quantity > 0 && goal.refills) {
-			task.fetchedForMinimum = true;
+		const bool	pulled = decisions != nullptr && decisions->pulls(task);
+		if (goods && lifted.quantity > 0 && (pulled || goal.refills)) {
+			task.boundFor = progress.destination.entity();
+			if (pulled) {
+				task.pulledFrom = progress.source.entity();
+			}
 		}
 		if (lifted.quantity == 0 && !leaves) {
 			// A take that lifted nothing ends the task at the source, unless it carries cargo on to deliver.
@@ -2229,7 +2234,7 @@ namespace ecs {
 			progress.goodsTaken = false;
 			progress.goodsClaimed = 0;
 			actor.task.pulledFrom = kInvalidEntity;
-			actor.task.fetchedForMinimum = false;
+			actor.task.boundFor = kInvalidEntity;
 		}
 		progress.takenItem = 0;
 		progress.takenUniqueItem = kInvalidEntity;

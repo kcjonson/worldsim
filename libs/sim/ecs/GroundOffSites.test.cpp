@@ -92,7 +92,7 @@ namespace ecs::test {
 						sites.push_back(FootprintBounds{each.ring});
 					}
 				}
-				const auto at = groundOffSites(kLanding + from, sites, topology, navigation, kMargin);
+				const auto at = groundOffSites(kLanding + from, sites, topology, navigation, kMargin, true);
 				return at.has_value() ? std::optional(world::offset(kLanding, *at)) : std::nullopt;
 			}
 

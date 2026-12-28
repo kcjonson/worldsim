@@ -8,13 +8,19 @@
 // mesh + per-instance data, and a tunable zoom LOD fades it out when blades shrink below a
 // few px on screen (the grass tile texture carries it from there).
 
+#include "assets/placement/DrawBound.h"
 #include "assets/placement/PlacementExecutor.h"
+#include "assets/placement/RemovalCursor.h"
 #include "assets/placement/RenderContext.h"
 #include <cedar/primitives/InstanceData.h>
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/RenderStats.h"
 
+#include <glm/vec2.hpp>
+
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +30,10 @@ namespace worldview {
 /// Draws groundcover (grass) for the visible chunks via GPU instancing, with the zoom LOD.
 class GroundcoverRenderer {
   public:
+	/// Draws what `placement` places, and follows its removals from now on. Call render() every frame, whatever shows:
+	/// `placement` keeps each removal until this has read it. It must outlive every render().
+	explicit GroundcoverRenderer(assets::PlacementExecutor& placement);
+
 	void render(const assets::RenderContext& ctx, RenderStats& stats);
 
 	/// Bytes the chunk's instance buckets hold on the CPU (world/chunk/ChunkMemory.h's rules); 0 while none are built.
@@ -34,18 +44,27 @@ class GroundcoverRenderer {
 	void forgetChunk(const world::ChunkCoordinate& coord) { m_groundcoverChunkCache.erase(coord); }
 
   private:
-	/// Per-chunk groundcover instances: defName -> per-variant instance buckets. Built lazily
+	/// One variant's tufts in a chunk, in one list drawn at once.
+	struct VariantTufts {
+		std::vector<cedar::InstanceData> instances;
+		/// Where the tufts to take out stand, in metres from the chunk's middle; empty between frames
+		std::vector<glm::vec2> taken;
+
+		/// Take out one tuft for each place in `taken`. The rest keep their order, so nothing else changes on screen.
+		void dropTaken();
+	};
+
+	/// Per-chunk groundcover instances: defName -> per-variant tufts. Built lazily
 	/// from the placement spatial index the first time a chunk is in view, kept while it is in the view's trail.
 	struct GroundcoverChunkCache {
-		std::unordered_map<std::string, std::vector<std::vector<cedar::InstanceData>>> byDef;
-		bool	 built = false;
+		std::unordered_map<std::string, std::vector<VariantTufts>> byDef;
 		/// Holds where every instance stands, in metres from the chunk's middle; none without any
 		std::optional<assets::VisibleBounds> bounds;
 		/// The chunk's turn, in radians, the instances stand upright at
 		double	 uprightAtTurn = 0.0;
-		/// The chunk's groundcover edit counts (PlacementExecutor::staticEdits) these buckets match
-		assets::PlacementExecutor::SubRegionCounts edits{};
 	};
+	assets::PlacementExecutor& executor;
+	assets::RemovalCursor	   removals;
 	std::unordered_map<world::ChunkCoordinate, GroundcoverChunkCache> m_groundcoverChunkCache;
 
 	/// Per-defName uploaded variant mesh handles, generated lazily from the asset
@@ -57,15 +76,14 @@ class GroundcoverRenderer {
 	const std::vector<cedar::InstancedMeshHandle>& ensureGroundcoverVariants(const std::string& defName);
 
 	/// Build one chunk's groundcover instance buckets from the spatial index.
-	void buildGroundcoverChunk(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache);
+	void buildGroundcoverChunk(const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache);
 
 	/// Turn the chunk's tufts back so they stand upright with the chunk turned by `turn`.
 	static void standUpright(GroundcoverChunkCache& cache, double turn);
 
-	/// Take out of a built chunk's buckets the tufts removed from the index since they were built
-	/// (ground bared for a foundation, the landing clearing), in the sub-regions whose removal
-	/// count moved. The tufts left keep their order, so nothing else changes on screen.
-	void dropRemovedGroundcover(const assets::PlacementExecutor& executor, const world::ChunkCoordinate& coord, GroundcoverChunkCache& cache);
+	/// Read the removals since the last frame and take those tufts out of the chunks built. A chunk not built is
+	/// built later from an index already without them.
+	void dropRemovedTufts();
 };
 
 }  // namespace worldview

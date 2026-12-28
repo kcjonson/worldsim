@@ -49,14 +49,14 @@ namespace ecs {
 		if (!mark.regions.empty()) {
 			region = &regions.at(mark.regions.front()).region;
 		}
-		const std::optional<uint64_t> parent = region != nullptr ? std::optional(region->rootGoalId) : std::nullopt;
+		const std::optional<uint64_t> parent = region != nullptr ? region->rootGoalId : std::nullopt;
 		const world::WorldPoint		  destination = mark.setDownAt.has_value() ? *mark.setDownAt
 													: region != nullptr		   ? region->footprint.interiorPoint()
 																			   : mark.position;
 		// The goal keeps its id across a change of owner, so work under way on it carries on.
 		if (const GoalTask* goal = goals.getGoal(mark.goalId); goal != nullptr && goal->marked.has_value() && goal->marked->kind == mark.kind) {
-			if (goal->parentGoalId != parent) {
-				goals.reparentGoal(mark.goalId, parent);
+			if (goal->parentGoalId != parent || goal->marked->region.has_value() != (region != nullptr)) {
+				goals.reparentGoal(mark.goalId, parent, region != nullptr ? std::optional(region->footprint) : std::nullopt);
 			}
 			const bool sameRegion = region != nullptr
 										? goal->marked->region.has_value() && goal->marked->region->sameOutline(region->footprint)
@@ -358,7 +358,8 @@ namespace ecs {
 			}
 		} else {
 			for (const auto& [owner, region] : regions) {
-				if (goals.getGoal(region.region.rootGoalId) != nullptr) {
+				// With no root, its marks' goals are this registry's alone to remove, as the player's are.
+				if (!region.region.rootGoalId.has_value() || goals.getGoal(*region.region.rootGoalId) != nullptr) {
 					continue;
 				}
 				for (const PlaceKey& thing : region.things) {

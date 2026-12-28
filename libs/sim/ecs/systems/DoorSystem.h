@@ -4,13 +4,15 @@
 //
 // An ordinary door is open while somebody needs it, and until holdOpenSeconds after: a body stands in the doorway, or a
 // walking mover's route goes through it and he has come up to it. An always-open one is open.
-// Any body in a locked door holds it while it is still open; once shut, nothing opens it.
+// Any body in a locked door holds it while it is still open; once shut, no body opens it.
+// While a pile or a crate reaches into a doorway, its door is an always-open one, whatever its setting.
 // An animal opens no door, and holds an open one only by standing in it. Only an always-open door lets one in.
 //
 // The state moves nothing else: not ConstructionWorld::version(), not the nav mesh, not a route.
 
 #include "../EntityID.h"
 #include "../ISystem.h"
+#include "../components/ResourceStack.h"
 #include "Doorway.h"
 
 #include <construction/ConstructionWorld.h>
@@ -19,6 +21,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -64,10 +67,23 @@ class DoorSystem : public ISystem {
 	/// The world whose doors open and close. Null: none. Does not take ownership.
 	void setConstructionWorld(const construction::ConstructionWorld* world);
 
+	/// The ground a pile or a crate covers as it is drawn, about its point. Unset: its point alone.
+	using ThingGround = std::function<GroundBox(EntityID thing)>;
+	void setThingGround(ThingGround ground) { thingGround = std::move(ground); }
+
 	/// None for an opening that is no built door, and for one built since the last update.
 	[[nodiscard]] std::optional<DoorState> stateOf(construction::OpeningId door) const;
 
 	[[nodiscard]] std::unordered_set<construction::OpeningId> openOnes() const;
+
+	/// The door whose doorway a pile or a crate reaches into, as of the last update. A crate in somebody's arms is still where
+	/// he lifted it.
+	[[nodiscard]] std::optional<construction::OpeningId> doorwayReachedBy(EntityID thing) const;
+
+	[[nodiscard]] bool isAnyDoorwayReached() const { return !reaching.empty(); }
+
+	/// The doors kept open by things in them, ascending.
+	[[nodiscard]] const std::vector<construction::OpeningId>& heldByThings() const { return doorsHeld; }
 
 	/// None as for stateOf. By the setting as last taken up, so one changed in a pause waits it out.
 	[[nodiscard]] std::optional<Passage> passageOf(construction::OpeningId door) const;
@@ -88,7 +104,7 @@ class DoorSystem : public ISystem {
 	struct Door {
 		construction::OpeningId	  id = construction::kInvalidOpening;
 		Doorway					  doorway;
-		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up, which waits out a pause
+		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up, which waits out a pause; AlwaysOpen while held by a thing
 		DoorState				  state;
 		bool					  isClearForAnimals = false;
 		std::uint64_t			  animalTick = 0; // when an animal was last in it
@@ -110,6 +126,8 @@ class DoorSystem : public ISystem {
 	/// Takes up the doors built, taken out, or moved since the last update.
 	void refreshDoors();
 	void takeUpSettings();
+	/// Finds which things reach into which doorways: looks up those that changed, and all of them once a doorway has.
+	void lookAtThings();
 	void need(Door& door);
 	void set(Door& door, bool isOpen);
 	void forgetChanges();
@@ -134,6 +152,28 @@ class DoorSystem : public ISystem {
 	std::uint64_t				stateChanges = 0;
 
 	std::vector<construction::OpeningId> lastChanged; // the last of stateChanges, one door each
+
+	struct Lying {
+		EntityID		  thing = kInvalidEntity;
+		world::WorldPoint at;
+		uint32_t		  quantity = 0; // a pile's
+		bool			  isCarried = false;
+
+		friend bool operator==(const Lying&, const Lying&) = default;
+	};
+	struct InDoorway {
+		EntityID				thing = kInvalidEntity;
+		construction::OpeningId door = construction::kInvalidOpening;
+		bool					isCarried = false;
+	};
+	ThingGround							 thingGround;
+	std::vector<Lying>					 piles; // every loose pile, as last looked at, in the order of their view
+	std::vector<Lying>					 crates;
+	std::vector<Lying>					 thingsNew; // lookAtThings' scratch
+	std::uint64_t						 doorsLookedAt = 0; // doorsRevision then
+	std::vector<InDoorway>				 reaching;
+	std::vector<construction::OpeningId> doorsHeld;
+	bool								 isHeldNew = false; // since the settings were last taken up
 
 	std::unordered_map<EntityID, Route> routes; // of those walking one
 
