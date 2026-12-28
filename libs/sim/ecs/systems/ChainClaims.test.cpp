@@ -5668,25 +5668,43 @@ namespace ecs::test {
 		EXPECT_EQ(stored(far, "Stick"), 7U);
 	}
 
-	// A Stone in hand for a box that takes Sticks too. Sticks lying by, or on a bush, are his to fetch while the box has a slot
-	// beside the one his Stone will fill. With one slot for the two he fetches none, though what he holds of both still goes
-	// in, one of them.
+	// Stones on him for a box that takes Sticks too. Sticks lying by, or on a bush, are his to fetch while the box has a slot
+	// beside those his Stones will fill, on his haul or with a need between. With none he fetches none, though what he holds of
+	// both still fills it.
 	TEST_F(HaulingScoreTest, HeFetchesNothingForASlotTheGoodsInHisHandWillFill) {
-		for (const bool cut : {false, true}) {
-			for (const uint32_t slots : {1U, 2U}) {
-				SCOPED_TRACE(::testing::Message() << slots << (cut ? " free, a bush" : " free, a pile"));
+		struct Case {
+			const char* name;
+			uint32_t	carries;
+			uint32_t	there;
+			uint32_t	slots;
+			bool		inNeed;
+			bool		fetches;
+		};
+		for (const Case& each :
+			 {Case{"a Stone for the one slot", 1, 0, 1, false, false}, Case{"a slot beside his Stone's", 1, 0, 2, false, true},
+			  Case{"a need took him off his Stone", 1, 0, 1, true, false}, Case{"his Stone goes on a stack there", 1, 5, 2, false, true},
+			  Case{"more than a stack for two slots", 45, 0, 2, false, false}, Case{"more than a stack for three", 45, 0, 3, false, true}}) {
+			for (const bool cut : {false, true}) {
+				SCOPED_TRACE(::testing::Message() << each.name << (cut ? ", a bush" : ", a pile"));
 				startOver();
 				registerHarvestable("FullStickBush", "Stick", 1, 1);
 				const EntityID box = ruledStorageContainer(
 					{0.0F, 0.0F},
 					{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial},
 					 StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 1}},
-					slots
+					each.slots
 				);
+				addItem(*world->getComponent<Inventory>(box), "Stone", each.there);
 				const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
 				remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
-				lay(hauler, {20.0F, 0.0F}, stoneId, 1);
-				ASSERT_TRUE(lift(hauler, "Stone"));
+				lay(hauler, {20.0F, 0.0F}, stoneId, each.carries);
+				ASSERT_TRUE(lift(hauler, "Stone", each.carries));
+				Need& digestion = world->getComponent<NeedsComponent>(hauler[0])->get("digestion");
+				if (each.inNeed) {
+					digestion.value = 5.0F;
+					decide(hauler[0]);
+					ASSERT_EQ(getTask(hauler[0])->load.size(), 1U);
+				}
 				if (cut) {
 					remember(hauler[0], {26.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
 				} else {
@@ -5699,11 +5717,12 @@ namespace ecs::test {
 						options,
 						[&](const EvaluatedOption& option) { return option.chainItem == stickId && option.status == OptionStatus::Available; }
 					),
-					slots == 2U
+					each.fetches
 				);
 
+				digestion.value = 100.0F;
 				addItem(*world->getComponent<Inventory>(hauler[0]), "Stick", 1);
-				ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Stick") == slots; }));
+				ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(box)->freeSlots() == 0U; }));
 			}
 		}
 	}
