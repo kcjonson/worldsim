@@ -299,13 +299,13 @@ namespace {
 
 	// kWarmup and then kDecisions updates, each timed; `prepare` runs before each, `decided` after it.
 	template <typename Prepare, typename Decided>
-	UpdateTimes timeUpdates(ecs::AIDecisionSystem& decisions, Prepare&& prepare, Decided&& decided) {
+	UpdateTimes timeUpdates(ecs::World& world, ecs::AIDecisionSystem& decisions, Prepare&& prepare, Decided&& decided) {
 		UpdateTimes times;
 		times.microseconds.reserve(kDecisions);
 		for (int index = 0; index < kWarmup + kDecisions && times.allDecided; ++index) {
 			prepare();
 			const Clock::time_point start = Clock::now();
-			decisions.update(kTickSeconds);
+			world.updateOnly(decisions, kTickSeconds);
 			const double elapsed = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 			times.allDecided = decided();
 			if (index >= kWarmup) {
@@ -363,7 +363,7 @@ namespace {
 				colonists.push_back(colonist);
 				homes.push_back(home);
 			}
-			decisions.update(kTickSeconds);
+			world.updateOnly(decisions, kTickSeconds);
 
 			// Each colonist's task instance and the chain it runs after the last update: kept is the same instance,
 			// fresh a new one running the same chain.
@@ -381,7 +381,7 @@ namespace {
 			std::vector<double> needVisits;
 			std::uint64_t		visitsBefore = 0;
 			const UpdateTimes	times = timeUpdates(
-				  decisions,
+				  world, decisions,
 				  [&] {
 					  for (std::size_t index = 0; index < colonists.size(); ++index) {
 						  ecs::setPosition(world, colonists[index], kLanding + homes[index]);
@@ -471,10 +471,10 @@ namespace {
 			for (int index = 0; index < colonistCount; ++index) {
 				colonists.push_back(addColonist(world, {static_cast<float>(index) * 2.0F, 0.0F}, memory));
 			}
-			decisions.update(kTickSeconds);
+			world.updateOnly(decisions, kTickSeconds);
 
 			const UpdateTimes times = timeUpdates(
-				decisions,
+				world, decisions,
 				[] {},
 				[&] {
 					return std::all_of(colonists.begin(), colonists.end(), [&](ecs::EntityID colonist) {
@@ -605,10 +605,10 @@ namespace {
 				world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 0.0F});
 				colonists.push_back(colonist);
 			}
-			decisions.update(kTickSeconds);
+			world.updateOnly(decisions, kTickSeconds);
 
 			const UpdateTimes times = timeUpdates(
-				decisions,
+				world, decisions,
 				[&] {
 					if (looking) {
 						time.skipTime(ecs::kSimulationSecondsPerGameHour);

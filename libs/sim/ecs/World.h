@@ -251,6 +251,13 @@ public:
         assert(holdRegistry.strayHolders(*this).empty() && "a chunk holder moved without setPosition, or its ChunkHolder was written without setChunkHolder");
     }
 
+    /// Counts an update and runs only `system` in it: how a benchmark steps the one system it times, whose draws are then
+    /// new ones each time, as in the game.
+    void updateOnly(ISystem& system, float deltaTime) {
+        ++updates;
+        system.update(deltaTime);
+    }
+
     [[nodiscard]] uint64_t sessionSeed() const { return seed; }
 
     /// The number of the update running, or of the last one between two; 0 before the first.

@@ -779,7 +779,7 @@ namespace {
 				ecs::setPosition(rig.world, e, kLanding + kColony);
 				ecs::requestDecision(*rig.world.getComponent<ecs::Task>(e));
 				const Clock::time_point start = Clock::now();
-				ai.update(kTickSeconds);
+				rig.world.updateOnly(ai, kTickSeconds);
 				decisionUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
 				rig.nav.update(kTickSeconds);
 				rig.nav.endTick();
