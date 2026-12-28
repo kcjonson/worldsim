@@ -424,7 +424,7 @@ colonist's carry and by the root's available need less C. Over-estimating only m
 colonist briefly see less available; under-estimating would bring back over-harvest. Units landed
 beyond the cap are carried uncommitted. A cut gives its whole yield: what the colonist can't carry
 drops beside the source as a loose pile, a one-hand yield like a fell's overflow, an ordinary new
-source with no claims. The cap reads the claim index the AI last built, and the leg never commits more
+source with no claims. The cap reads the claim index, and the leg never commits more
 than its own in-flight there: another colonist converting a cut in the same ActionSystem update read
 that figure, so the two together never pass the need. The need itself is read from the world at that
 moment.
@@ -1144,8 +1144,8 @@ the same food.
 target that leg's query finds. An episode draws its target at its roll, and the roll asks for a decision at once; the
 bump comes when that decision selects the episode and its chain claims the target. The bumper's claim is filed before
 anyone is bumped, so the target is never free in between. The bump is final: a bumper whose route later fails, or
-whose chain ends, gives nothing back. A bump in the chain runner, outside an AI update, reads the claim index as the
-AI last built it, rebuilt first when no colonist has decided since the update began.
+whose chain ends, gives nothing back. A bump in the chain runner, outside an AI update, reads the same claim index
+the update's decisions did, built then if nobody has read it since the update began.
 
 **What is taken.** From a use, every bumpable holder, unless a holder it may not bump still holds it (one who
 reached it after the pick, while a non-interruptable action held the episode off), and then nobody is bumped: the
@@ -1254,7 +1254,11 @@ The verdict lasts only while the connectivity epoch and his belief version it wa
 (how long a verdict survives an epoch move is being reworked; see
 [nav-mesh-variable-resolution.md](./nav-mesh-variable-resolution.md) entry 110). When the way opens (a
 wall removed, a door built or learned of) the epoch or his belief version moves, the verdict is
-forgotten, and he is offered the delivery again if the root still wants his goods. If another
+forgotten, and he is offered the delivery again if the root still wants his goods. Every mover's verdicts
+are brought up to date as each AI update begins, before anyone decides (`AIDecisionSystem::keepRouteVerdicts`),
+whether or not their owner decides in it, since other colonists' decisions and `MarkSystem` read them too;
+reading one looks it up and drops nothing. A decider's own are brought up to date once more as he decides,
+since a route's answer in the same update may have left one that doesn't hold. If another
 colonist delivered meanwhile, no carry-in to that root is offered and his goods are surplus there, so the
 root is never over-supplied. A suspended record is not affected by any of this: its goods are possessed
 and the record follows its own rules (Interruption, above).
@@ -1281,17 +1285,20 @@ whether its task has reached its target (`acting`).
 
 ### Rebuild per AI update
 
-The index is rebuilt from every colonist's task and suspended records the first time a colonist
-decides in an `AIDecisionSystem::update` (`ensureClaimIndex`); an update in which nobody decides
-rebuilds nothing. Within the update each selection appends its new claims, so a colonist deciding
+The index is built from every colonist's task and suspended records by whoever reads it first after an
+`AIDecisionSystem::update` begins (`ensureClaimIndex`): a colonist deciding, or, when nobody decides, the
+chain runner later in the frame through `claimIndex()`. So it is built at most once an update, and never
+in one where nobody reads it (`/api/state?what=decisions` counts the builds). The update forgets the old
+one before it trues up moved roots and spent goods, and reads none until that is done. A claim filed while
+it isn't built is skipped, since the build reads the task. Within the update each selection appends its new claims, so a colonist deciding
 later in the same update sees what an earlier one just took. Every rewrite inside the update goes
 through the index, so the subset rule needs no exception for a live instance: the switch path retires
 the abandoned task's instance (unless it just became the suspended record or handed its cargo on), a
 new record replaces that instance's entries with its smaller ones, an adopted record is appended under
 its own instance id after its old entries are retired (never counted twice), a kept meal re-sized at a
 decision is appended again, a discarded record or `enterControl` retires its instance, and the off-mesh
-recovery at the top of the update retires the task it clears. ActionSystem's rewrites and clears land
-between updates, so the next rebuild reads them. Any staleness only over-claims: another colonist may
+recovery at the top of the update retires the task it clears. ActionSystem files its rewrites and clears
+as it makes them (`appendClaims`), and the next build reads the tasks again. Any staleness only over-claims: another colonist may
 skip a free item for one update, and nothing is double-booked.
 
 Cost: dozens to low hundreds of colonists, each holding at most a handful of claims, is a few
@@ -1302,10 +1309,11 @@ surface this design removes.
 
 ### Readers and staleness
 
-The AI is the only reader that sees a current index, during its update. The one other reader is the
-chain runner in `ActionSystem`, which reads the index the AI last built: a take sizing its goods' claims to what
+The AI reads the index during its update. The chain runner in `ActionSystem` reads the same one after it,
+building it if nobody decided: a take sizing its goods' claims to what
 the root still needs (`doStepDone`), a `go` whose target others' claims took mid-walk (`goTargetTaken`), a storage
-container's units left for a take (`containerUnitsFor`), and the queries the runner asks. The task panel does not read the index: it
+container's units left for a take (`containerUnitsFor`), and the queries the runner asks. `ObtainableTools` reads it by claimed tool, for the decision, `MarkSystem`,
+and the work table's hovers; what runs before the AI's next update sees what the last one left. The task panel does not read the index: it
 names each row's worker from the colonists' current tasks. The goal systems do not read it either:
 they read only remaining need.
 
@@ -1574,7 +1582,7 @@ the goal-system suites. Check for an existing test of the same path before addin
 The tests for the crafter's hold are listed in
 [Interruptable Crafts](./interruptable-crafts.md#testing).
 
-The validator (`ClaimIndex::findViolation`) runs at the end of every AI update that built the index, in
+The validator (`ClaimIndex::findViolation`) runs at the end of every AI update in which the index was built, in
 development builds (`DEVELOPMENT_BUILD`), so every test that runs the AI runs it, and aborts on a
 violation. It asserts: a fresh rebuild is a subset of the appended index, and every surplus entry
 belongs to an instance id that no live task or suspended record holds (a task cleared this update);

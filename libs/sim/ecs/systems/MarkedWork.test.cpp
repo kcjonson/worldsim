@@ -9,6 +9,9 @@
 #include "ChainWiring.test.h"
 #include "FootprintRectangle.test.h"
 #include "MarkSystem.h"
+#include "NavigationSystem.h"
+#include "OpenLand.test.h"
+#include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "TimeSystem.h"
 
@@ -23,6 +26,7 @@
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
+#include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -42,16 +46,20 @@
 #include <ecs/TestPlanetClock.test.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/MemoryConfig.h>
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
 #include <world/chunk/ChunkCoordinate.h>
 
 #include "../ItemCounts.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
@@ -2066,6 +2074,92 @@ namespace ecs::test {
 		putBack(animal, {6.0F, 0.0F});
 		world->update(0.016F);
 		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None);
+	}
+
+	// A deer that walks off from where its verdict was found may be reached again, though the one it was found for decides
+	// nothing.
+	TEST_F(MarkedWorkTest, ADeerThatWalksOffLosesItsVerdictWhoeverDecides) {
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
+		world->addComponent<PlayerControlled>(colonist, PlayerControlled{});
+		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const AnimalKey animal = animalOf(deer);
+		world->getComponent<SourceReachMemo>(colonist)->recordCreatureVerdict(
+			deer, kLanding + glm::vec2(6.0F, 0.0F), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+		);
+		markDeer(deer);
+		world->update(0.016F);
+		ASSERT_EQ(marks->registry().find(animal)->wait, MarkWait::Unreachable);
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(12.0F, 0.0F));
+		sees(colonist, deer);
+		world->update(0.016F);
+		world->update(0.016F);
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None);
+	}
+
+	// On real ground, where a walk asks a route.
+	class HuntOnRealGroundTest : public MarkedWorkTest {
+	  protected:
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+			MarkedWorkTest::SetUp();
+			nav = &world->registerSystem<NavigationSystem>();
+			nav->setGround(ecs::testing::openLand());
+			nav->setPlacementData(&nothingPlaced.executor);
+			nav->setConstructionWorld(&walls);
+			world->getSystem<AIDecisionSystem>().setNavigationSystem(nav);
+			world->getSystem<AIDecisionSystem>().setConstructionWorld(&walls);
+			world->getSystem<ActionSystem>().setConstructionWorld(&walls);
+		}
+
+		void TearDown() override {
+			MarkedWorkTest::TearDown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+
+		/// Built walls, which `colonist` knows, 1.5 m each side of (6, 0).
+		void wallInTheSighting(EntityID colonist) {
+			const std::array<geometry::Vec2i64, 4> corners{{{7500, -1500}, {7500, 1500}, {4500, 1500}, {4500, -1500}}};
+			geometry::Vec2i64					   from = corners.back();
+			for (const geometry::Vec2i64 to : corners) {
+				const auto commit =
+					walls.commitSegment(construction::test::landingFrame(), from, to, "Wood", "Standard", construction::kInvalidFoundation, walls.version());
+				ASSERT_TRUE(commit.ok());
+				for (const auto segment : commit.createdSegments) {
+					walls.setSegmentState(segment, construction::FoundationState::Built);
+					world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(segment));
+				}
+				from = to;
+			}
+		}
+
+		construction::ConstructionWorld walls;
+		EmptyPlacement					nothingPlaced;
+		NavigationSystem*				nav = nullptr;
+	};
+
+	// He learns on the way that walls stand round where he last saw the deer, but it has gone from there: the update that finds
+	// no way there leaves the hunt on offer, and he keeps at it.
+	TEST_F(HuntOnRealGroundTest, NoWayToWhereADeerWasLeavesItsHuntOnOfferOnceItHasGone) {
+		const EntityID hunter = createColonist({0.0F, 0.0F}, {});
+		world->addComponent<AgentRadius>(hunter, AgentRadius{}); // the ground round him is meshed
+		const EntityID deer = spawnDeer({6.0F, 0.0F}, hunter);
+		markDeer(deer);
+		nav->finishPendingBuilds();
+		const auto walks = [&] { return hunting(hunter) && world->getComponent<Task>(hunter)->navState == NavState::Traveling; };
+		for (int update = 0; update < 1000 && !walks(); ++update) {
+			world->update(0.016F);
+		}
+		ASSERT_TRUE(walks()) << "precondition: he sets out";
+
+		ecs::setPosition(*world, deer, kLanding + glm::vec2(6.0F, 14.0F));
+		wallInTheSighting(hunter);
+		const auto& failed = world->getSystem<AIDecisionSystem>().decisionCounts().of(MoverKind::Colonist, DecisionCause::RouteFailed).made;
+		for (int update = 0; update < 1000 && failed == 0; ++update) {
+			world->update(0.016F);
+		}
+		ASSERT_EQ(failed, 1U) << "precondition: his route to the walled-in sighting failed";
+		EXPECT_TRUE(hunting(hunter));
 	}
 
 	// Only a placed thing draws its mark: marking a creature and taking the mark off queue no draw change.

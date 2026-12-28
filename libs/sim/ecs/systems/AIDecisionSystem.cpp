@@ -454,6 +454,7 @@ namespace ecs {
 		m_craftStations.clear();
 		builderStands.clear();
 		m_claimsBuilt = false;
+		std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 		cutWork = actionSystem != nullptr ? &actionSystem->cutWork() : nullptr;
@@ -480,6 +481,10 @@ namespace ecs {
 			setDownWhatIsNotHisToKeep(entity, task, inventory);
 			refreshLoad(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
+		}
+
+		for (auto [entity, sourceReach, memory] : world->view<SourceReachMemo, Memory>()) {
+			keepRouteVerdicts(sourceReach, memory);
 		}
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
@@ -731,33 +736,10 @@ namespace ecs {
 				// would refuse on the structure it acts on (a site ordered demolished), work whose root goal is gone, work
 				// that stops when withdrawn whose own goal is gone (a site's mark let go), and a task whose target a higher rung
 				// bumped it from: no work is left to hold it to.
-				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
-				// keeps it and no action, however uninterruptable, finishes it.
-				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
-				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
-									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
-				// Work whose entry stops when withdrawn ends at once with its goal or its root goal, an uninterruptable action
-				// included: the player took the job back, or the region let its mark go (colony-orders.md, Cancel).
-				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
-									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
-				// A load being carried off has left its mark behind: it goes on to where it is set down.
-				// So does a crate, whose mark stays while it is in his arms.
-				const bool carryingCrateOff = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
-											  library != nullptr && library->work[task.chain.work.index].goal == assets::WorkGoal::Marked &&
-											  inventory.carryingPackagedEntity == static_cast<uint64_t>(task.chain.target.entity());
-				const bool carryingOff = carryingCrateOff || (task.chain.carriesOff && task.chain.takenQuantity > 0);
-				const bool withdrawn = (rootGone || (goalGone && !carryingOff)) && task.chain.work.valid() && library != nullptr &&
-									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
+				const auto [leftColonyWork, switchedOffNow, withdrawn, carryingOff, mayHold] = workHold(entity, task, inventory);
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
-				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
-				// included, as when its mark is taken off.
-				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
-				const bool mayHold =
-					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && task.bumpedBy == kInvalidEntity && task.chain.active() &&
-					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsWhatIsNoLongerHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
 				const bool offered =
 					mayHold && std::ranges::any_of(chainOffers, [&task](const ChainOffer& offer) { return chainMatches(offer, task); });
 				const bool keepsUnselected =
@@ -1043,12 +1025,59 @@ namespace ecs {
 #endif
 	}
 
+	AIDecisionSystem::WorkHold AIDecisionSystem::workHold(EntityID colonist, const Task& task, const Inventory& inventory) const {
+		const ChainProgress& chain = task.chain;
+		const bool			 colonyWork = isColonyWork(task);
+		const auto			 gone = [colonyWork](uint64_t goalId) {
+			 return colonyWork && goalId != 0 && GoalTaskRegistry::Get().getGoal(goalId) == nullptr;
+		};
+		const bool rootGone = gone(chain.goal.rootGoalId);
+		const bool goalGone = gone(chain.goal.goalId);
+		const bool hasEntry = colonyWork && chain.work.valid() && library != nullptr && chain.work.index < library->work.size();
+		// A crate's mark stays while it is in his arms.
+		const bool carryingCrateOff = hasEntry && library->work[chain.work.index].goal == assets::WorkGoal::Marked &&
+									  inventory.carryingPackagedEntity == static_cast<uint64_t>(chain.target.entity());
+
+		WorkHold hold;
+		hold.leftColony = colonyWork && !isColonyMember(*world, colonist);
+		hold.switchedOff = runsSwitchedOffWork(colonist, task);
+		hold.carryingOff = carryingCrateOff || (chain.carriesOff && chain.takenQuantity > 0);
+		hold.withdrawn = (rootGone || (goalGone && !hold.carryingOff)) && hasEntry && library->work[chain.work.index].stopsWhenWithdrawn;
+		hold.mayKeep = !hold.leftColony && !hold.switchedOff && !rootGone && !hold.withdrawn && task.bumpedBy == kInvalidEntity &&
+					   chain.active() && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					   !runsWhatIsNoLongerHeld(colonist, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
+		return hold;
+	}
+
+	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {
+		if (m_navSystem != nullptr && m_navSystem->hasMesh()) {
+			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
+		}
+		// A creature that has walked out of the place there was no way to may be reached again.
+		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
+			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
+			return at != nullptr ? std::optional(at->point) : std::nullopt;
+		});
+		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
+			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
+			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
+				return false;
+			}
+			if (m_navSystem != nullptr) {
+				m_navSystem->cancelRoute(way.ticket);
+			}
+			return true;
+		});
+	}
+
 	void AIDecisionSystem::ensureClaimIndex() {
 		if (!m_claimsBuilt) {
+			counts.countClaimIndexBuild();
 			m_claims.rebuild(*world);
-			std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
 			for (const HeldJob& job : heldJobs) {
-				m_claims.append(job.colonist, job.claims);
+				if (world->isAlive(job.colonist)) {
+					m_claims.append(job.colonist, job.claims);
+				}
 			}
 			m_claimsBuilt = true;
 		}
@@ -1197,26 +1226,10 @@ namespace ecs {
 		// What he can get to, with no search in the decision. His component label, found once, against each
 		// target's (one locate a target) is the filter: a different label is no known way, never stored. A
 		// route's "no known way" is the truth for him (his width, the walls he believes in): a verdict on its
-		// target (SourceReachMemo), held as SourceReachMemo::keep says, and a target with one is not asked
-		// about again. With no mesh nothing is known unreachable.
-		if (haveMesh) {
-			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
-		}
-		// A creature that has walked out of the place there was no way to may be reached again.
-		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
-			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
-			return at != nullptr ? std::optional(at->point) : std::nullopt;
-		});
-		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
-			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
-			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
-				return false;
-			}
-			if (m_navSystem != nullptr) {
-				m_navSystem->cancelRoute(way.ticket);
-			}
-			return true;
-		});
+		// target (SourceReachMemo), held as SourceReachMemo::keep says (keepRouteVerdicts), and a target with one is
+		// not asked about again. With no mesh nothing is known unreachable.
+		// His own are kept up once more: a route's answer since the update began may have left one that no longer holds.
+		keepRouteVerdicts(sourceReach, memory);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in

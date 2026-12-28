@@ -366,7 +366,7 @@ namespace ecs::test {
 
 		/// One AI update, forcing `colonist` to decide now, after the placement goals are kept up as each frame keeps them.
 		void decide(EntityID colonist) {
-			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(colonist));
 			placements->update(0.016F);
 			ai->update(0.016F);
 		}
@@ -384,7 +384,7 @@ namespace ecs::test {
 		/// One AI update in which every colonist named decides, in view order.
 		void decideAll(std::initializer_list<EntityID> colonists) {
 			for (EntityID colonist : colonists) {
-				getTask(colonist)->timeSinceEvaluation = 1.0F;
+				requestDecision(*getTask(colonist));
 			}
 			placements->update(0.016F);
 			ai->update(0.016F);
@@ -1779,6 +1779,30 @@ namespace ecs::test {
 			EXPECT_FALSE(option.chain == carryIn) << "its berry was offered to " << option.chainGoalId;
 		}
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 1U);
+	}
+
+	TEST_F(ChainClaimsTest, TheIndexIsBuiltOnceAnUpdateAndOnlyWhenRead) {
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({2.0F, 0.0F});
+		const auto	   builds = [&] { return ai->decisionCounts().claimIndexBuilds(); };
+		decideAll({first, second});
+		(void)ai->claimIndex();
+		EXPECT_EQ(builds(), 1U) << "two deciders and a reader after them";
+
+		getTask(first)->timeSinceEvaluation = 0.0F;
+		getTask(second)->timeSinceEvaluation = 0.0F;
+		for (const EntityID colonist : {first, second}) {
+			ai->enterControl(colonist);
+		}
+		ai->update(0.016F);
+		EXPECT_EQ(builds(), 1U) << "nobody decided and nobody read it";
+		Task& task = *getTask(first);
+		task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		ASSERT_TRUE(task.claims.push(Claim::use(second)));
+		ai->appendClaims(first, task);
+		EXPECT_EQ(builds(), 1U) << "filing reads nothing";
+		EXPECT_TRUE(ai->claimIndex().useHolder(ClaimTarget::entity(second), {}).has_value());
+		EXPECT_EQ(builds(), 2U);
 	}
 
 	class ProvisionsTest : public ChainClaimsTest {
@@ -3490,7 +3514,7 @@ namespace ecs::test {
 		// before included.
 		bool keptHisHaul = true;
 		for (int frame = 0; frame < 6000 && stored(container, "Berry") == 38; ++frame) {
-			getTask(hauler)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(hauler));
 			world->update(0.016F);
 			keptHisHaul = keptHisHaul && taskCargo(*getTask(hauler)) == 2;
 			Task& task = *getTask(cutter);
