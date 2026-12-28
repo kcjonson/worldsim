@@ -58,11 +58,16 @@ namespace prototype {
 		// Whether a line goes over the narrowest place between two of those beside it, if that is narrower than `width`, within
 		// `width` of one of `granted` and not on the very spot of it.
 		bool goesThroughGap(
-			const SpotLine& line, const PlainVector3& left, const std::vector<SpotLine>& lines, std::span<const PlainVector3> granted, double width
+			const SpotLine& line, const PlainVector3& left, const std::vector<SpotLine>& lines, std::span<const PlainVector3> granted, double width,
+			std::int64_t& looked
 		) {
+			if (std::ranges::none_of(granted, [&](const PlainVector3& each) { return lengthOf(nearestOn(line, each) - each) < width; })) {
+				return false;
+			}
 			const PlainVector3 way = line.to - line.from;
 			for (std::size_t at = 0; at < lines.size(); ++at) {
 				for (std::size_t other = at + 1; other < lines.size(); ++other) {
+					++looked;
 					const SpotLine& one = lines[at];
 					const SpotLine& two = lines[other];
 					SpotLine		gap{one.from, nearestOn(two, one.from)};
@@ -155,8 +160,7 @@ namespace prototype {
 				if (lines.size() < 2) {
 					continue;
 				}
-				looked += static_cast<std::int64_t>(lines.size());
-				if (goesThroughGap(line, left, lines, args.granted, width)) {
+				if (goesThroughGap(line, left, lines, args.granted, width, looked)) {
 					return false;
 				}
 				const double steps = std::ceil(lengthOf(line.to - line.from) / kStepMillimeters);
