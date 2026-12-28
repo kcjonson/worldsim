@@ -112,6 +112,29 @@ namespace geometry::nav::search {
 			return !isNear && isPastSight(apex, a, b, target);
 		}
 
+		// Headings are along the ground, a unit long, in space whatever the spots are near.
+		using Heading = globe::PlainVector3;
+		struct Leg {
+			Spot	from;
+			Spot	to;
+			Heading ahead;
+			Heading aheadAtEnd;
+			Heading left; // the same all along
+		};
+		Leg legBetween(const Spot& a, double aLeft, const Spot& b, double bLeft) const;
+		struct Beside {
+			double along;
+			double beyond;
+			double left;
+		};
+		Beside beside(const Leg& leg, const Spot& spot) const;
+		struct Turn {
+			double left;
+			double on;
+		};
+		Turn turnBetween(const Spot& center, const Heading& heading, const Heading& other) const;
+		Spot turned(const Spot& center, const Spot& spot, double cosine, double sine) const;
+
 		// Or off it by no more than rounding.
 		static bool onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place);
 		static bool runsOn(const globe::Place& a, const globe::Place& b, const globe::Place& place);
@@ -154,6 +177,7 @@ namespace geometry::nav::search {
 		Angle				angleBetween(const Spot& a, const Spot& b) const;
 		globe::PlainVector3 inSpace(const Spot& spot) const { return {spot.x * perRadius, spot.y * perRadius, spot.z}; }
 		Spot				onCube(const Spot& direction) const;
+		Spot				fromSpace(const globe::PlainVector3& direction) const { return onCube({direction.x * radius, direction.y * radius, direction.z}); }
 
 		globe::Planet		planet;
 		glm::i64vec3		origin;

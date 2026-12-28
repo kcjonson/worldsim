@@ -40,6 +40,15 @@
 //                       the spot of [a, b] where the walk from -> spot -> target is shortest
 //   pastSight(apex, a, b, target)
 //                       too far apart for a bound through [a, b]; the straight distance is the bound
+//   Leg, legBetween(a, aLeft, b, bLeft)
+//                       the straight walk past a and b with each that far on its left (below zero on its right): from
+//                       beside a, to beside b, and its heading ahead at the one and aheadAtEnd at the other. Headings of
+//                       nothing where a and b are one spot
+//   beside(leg, spot)   where a spot is: how far along from the leg's start, beyond its end, and left of it
+//   turnBetween(center, heading, other)
+//                       how far one heading near `center` goes to the left of another, and on with it
+//   turned(center, spot, cosine, sine)
+//                       a spot near `center` turned round it to the left
 //   onLine(a, b, point), tieKey(corners, entry, apex)
 //   runsOn(a, b, point) whether the walk a -> b -> point goes straight on at b, which then says nothing
 //   kDoorCornersAreFree whether a door's outline can have a corner out in the open, clear of the walls
@@ -268,16 +277,9 @@ namespace geometry::nav::search {
 
 	// Edge e of triangle t as a portal, in the string-pull's terms: the edge runs
 	// v[e] -> v[e+1] with t's interior on its left, so walking out through it the
-	// tail is `left` and the head `right` under the funnel's sign convention. An end
-	// a disc must keep clear of is pulled in along the edge (see portalSpan), so the
-	// taut path keeps that clearance from the walls.
-	//
-	// CLEARANCE CAVEAT: this per-endpoint inset along the portal edge approximates
-	// the true radius-offset (Minkowski) shortest path. When a leg rounds an obstacle
-	// vertex at an oblique angle, the emitted polyline can under-clear that vertex by
-	// a few percent of the radius. The routing DECISION is sound (the width gates
-	// never route a disc through a gap narrower than its diameter); only the emitted
-	// geometry is approximate near oblique corners.
+	// tail is `left` and the head `right` under the funnel's sign convention (the
+	// walker's right and left). An end a disc must keep clear of is pulled in along the
+	// edge (see portalSpan). That is what the search scores by; CircleFunnel writes the walk out.
 	template <typename Spot> struct PortalSpan {
 		Spot left;
 		Spot right;
@@ -374,6 +376,15 @@ namespace geometry::nav::search {
 			}
 		}
 		bool has(std::int32_t triangle) const { return seen.find(triangle) != nullptr; }
+
+		// Every triangle round corner i of t: what the corner's star and walls answer depends on.
+		template <typename View>
+		void addFan(const View& mesh, std::int32_t t, int i) {
+			corridor::anyAroundVertex(mesh, t, mesh.triangle(t).v[i], [this](std::int32_t around) {
+				add(around);
+				return false;
+			});
+		}
 	};
 
 	// The corridor width against what one search's belief blocks: the stored widths'
@@ -743,12 +754,6 @@ namespace geometry::nav::search {
 		return f.length + best;
 	}
 
-	// The corridor's taut length to p once p is pulled in as its last portal.
-	template <typename Surface, typename Spot>
-	inline double lengthTo(const Surface& surface, const Funnel<Spot>& f, const Spot& p) {
-		return f.length + surface.distance(f.apex, p);
-	}
-
 	// What following corridors has cost a search: the portals its string-pulls read, a portal again
 	// each time a pull goes back over it, and the pairs of stretches it compared.
 	struct CorridorWork {
@@ -899,6 +904,354 @@ namespace geometry::nav::search {
 		}
 	}
 
+	// A corner that a walk goes round at a distance, or one of its ends.
+	template <typename Spot> struct Circle {
+		Spot		  center;
+		double		  radius = 0.0; // 0 where a disc needn't keep clear
+		double		  side = 0.0;	// 1 on the walk's left, -1 on its right, 0 for its ends
+		std::uint32_t vertex = 0;
+		std::size_t	  first = 0; // of the portals it is an end of
+		std::size_t	  last = 0;
+	};
+
+	// Writes out the walk of a chosen corridor as a disc takes it: a funnel whose portals end at circles of the disc's radius
+	// round the corners it must keep clear of, and whose legs touch them. The string-pull above, which the search scores by,
+	// pulls the portals in along themselves instead, and so passes a corner nearer than that when it crosses an edge aslant.
+	//
+	// Every radius is settled before the pull. The width gates leave room for the disc between a portal's ends, and round each,
+	// everywhere but in the start's and the goal's triangle, so only there can two circles, or a circle and a wall, be too near
+	// each other; they shrink to meet in the middle. A walk that passes each portal between its circles never leaves the ground
+	// that the search let the disc onto.
+	//
+	// It is linear in the corridor: a circle goes on a chain once, when its first portal comes, and comes off once at most, and
+	// all else that a circle does when it goes on is look at one more.
+	template <typename View> struct CircleFunnel {
+		using Surface = PathSurface<View>;
+		using Point = typename Surface::Point;
+		using Spot = typename Surface::Spot;
+
+		static constexpr std::size_t kStart = 0;
+		static constexpr std::size_t kGoal = 1;
+
+		// The circles the walk bends round on one side, from the apex on; those before `head` are off it.
+		struct Chain {
+			std::vector<std::size_t> at;
+			std::size_t				 head = 0;
+		};
+
+		const Surface&		surface;
+		const View&			mesh;
+		const SearchBelief& belief;
+		double				radius; // of the disc
+		StarMemo&			stars;
+		CornerAnswers&		corners;
+		Touched&			touched;
+
+		std::vector<Circle<Spot>>				circles = {};
+		std::vector<std::array<std::size_t, 2>> portals = {}; // their circles, left and right
+		std::array<Chain, 2>					chains = {};
+		std::size_t								apex = kStart;
+		std::vector<std::size_t>				walk = {}; // the circles before the apex, which nothing further on can change
+
+		// `states` are the search's, from the start's triangle to the goal's.
+		void write(const Point& start, const Point& goal, std::span<const std::int32_t> states, std::vector<Point>& out) {
+			out.assign(1, start);
+			if (start != goal) {
+				circles.push_back({surface.spot(start)});
+				circles.push_back({surface.spot(goal)});
+				if (states.size() > 1) {
+					readPortals(states);
+					pullPortals(states);
+				} else {
+					pullPastCorners(states.front() / 4);
+				}
+				push(kGoal);
+				walk.push_back(apex);
+				walk.insert(walk.end(), chains[0].at.begin() + static_cast<std::ptrdiff_t>(chains[0].head), chains[0].at.end());
+				writeArcs(out);
+			}
+			appendTaut<Surface>(out, goal);
+		}
+
+	  private:
+		using Leg = typename Surface::Leg;
+
+		// An arc's points are 26 degrees apart, the last two up to 26.6, so its chords come 2.7% of the radius nearer.
+		static constexpr double kArcCosine = 0.8987940462991670;
+		static constexpr double kArcSine = 0.4383711467890774;
+		static constexpr double kLongestChord = 0.46; // over the radius
+
+		// Where a circle would go: how many of its own chain's stay before it, how far down the other chain it moves the apex,
+		// and the circle it would then follow.
+		struct Hold {
+			std::size_t kept;
+			std::size_t passed;
+			std::size_t last;
+		};
+
+		static std::size_t chainOf(const Circle<Spot>& circle) { return circle.side < 0.0 ? 1 : 0; }
+
+		Spot spotOf(std::int32_t triangle, int i) const { return surface.spot(mesh.vertex(mesh.triangle(triangle).v[i])); }
+
+		std::size_t addCorner(std::int32_t triangle, int i, double side, std::size_t portal) {
+			Circle<Spot> circle{spotOf(triangle, i), 0.0, side, mesh.triangle(triangle).v[i], portal, portal};
+			if (radius > 0.0 && corners.at(mesh, stars, triangle, i, belief, [&] { touched.addFan(mesh, triangle, i); })) {
+				// Nothing touches a circle from inside it.
+				circle.radius = std::min(
+					{radius, surface.distance(circle.center, circles[kStart].center), surface.distance(circle.center, circles[kGoal].center)}
+				);
+			}
+			circles.push_back(circle);
+			return circles.size() - 1;
+		}
+
+		void readPortals(std::span<const std::int32_t> states) {
+			for (std::size_t portal = 0; portal + 1 < states.size(); ++portal) {
+				const std::int32_t		   triangle = states[portal + 1] / 4;
+				const int				   entry = states[portal + 1] % 4;
+				std::array<std::size_t, 2> ends{};
+				for (std::size_t side = 0; side < 2; ++side) {
+					const int corner = (entry + static_cast<int>(side)) % 3;
+					if (portal > 0 && circles[portals.back()[side]].vertex == mesh.triangle(triangle).v[corner]) {
+						ends[side] = portals.back()[side];
+						circles[ends[side]].last = portal;
+					} else {
+						ends[side] = addCorner(triangle, corner, side == 0 ? 1.0 : -1.0, portal);
+					}
+				}
+				Circle<Spot>& left = circles[ends[0]];
+				Circle<Spot>& right = circles[ends[1]];
+				if (left.radius > 0.0 && right.radius > 0.0) {
+					const double half = surface.distance(left.center, right.center) * 0.5;
+					left.radius = std::min(left.radius, half);
+					right.radius = std::min(right.radius, half);
+				}
+				portals.push_back(ends);
+			}
+			circles[kGoal].first = portals.size() - 1;
+			fitBeside(states.front() / 4, portals.front(), circles[kStart].center);
+			fitBeside(states.back() / 4, portals.back(), circles[kGoal].center);
+		}
+
+		// Shrinks a portal's circles for what faces them on the way between the portal and an end of the walk in `triangle`.
+		void fitBeside(std::int32_t triangle, const std::array<std::size_t, 2>& portal, const Spot& end) {
+			for (std::size_t side = 0; side < 2; ++side) {
+				Circle<Spot>&		circle = circles[portal[side]];
+				const Circle<Spot>& other = circles[portal[1 - side]];
+				const auto&			vertices = mesh.triangle(triangle).v;
+				const int			i = vertices[0] == circle.vertex ? 0 : (vertices[1] == circle.vertex ? 1 : 2);
+				const bool			isOtherLeft = vertices[(i + 2) % 3] == other.vertex;
+				fit(circle, triangle, i, isOtherLeft ? end : other.center, isOtherLeft ? other.center : end);
+			}
+		}
+
+		void fit(Circle<Spot>& circle, std::int32_t triangle, int i, const Spot& right, const Spot& left) {
+			if (circle.radius > 0.0) {
+				circle.radius = std::min(circle.radius, nearestPast(triangle, (i + 1) % 3, circle.center, right, left, radius * 2.0) * 0.5);
+			}
+		}
+
+		// How far the nearest wall is from `center` between the directions to `right` and `left`, past an edge of `triangle`,
+		// or `nearest` if that is less.
+		double nearestPast(std::int32_t triangle, int edge, const Spot& center, const Spot& right, const Spot& left, double nearest) {
+			const Spot	 from = spotOf(triangle, edge);
+			const Spot	 to = spotOf(triangle, (edge + 1) % 3);
+			const double fromRight = surface.lean(center, right, from);
+			const double toRight = surface.lean(center, right, to);
+			const double fromLeft = surface.lean(center, left, from);
+			const double toLeft = surface.lean(center, left, to);
+			if (toRight <= 0.0 || fromLeft >= 0.0) {
+				return nearest;
+			}
+			const Spot	 first = fromRight >= 0.0 ? from : from + (to - from) * (fromRight / (fromRight - toRight));
+			const Spot	 last = toLeft <= 0.0 ? to : from + (to - from) * (fromLeft / (fromLeft - toLeft));
+			const double away = surface.distance(center, surface.shortestCrossing(first, last, center, center));
+			if (away >= nearest) {
+				return nearest;
+			}
+			const std::int32_t across = mesh.triangle(triangle).neighbor[edge];
+			if (across < 0) {
+				return away;
+			}
+			touched.add(across);
+			if (!traversable(mesh, across, belief)) {
+				return away;
+			}
+			const int back = sharedEdgeIndex(mesh.triangle(across), triangle);
+			for (int other = 1; other < 3; ++other) {
+				nearest = nearestPast(across, (back + other) % 3, center, first, last, nearest);
+			}
+			return nearest;
+		}
+
+		void pullPortals(std::span<const std::int32_t> states) {
+			// The walk may pass the first triangle's far corner on either side.
+			const int leaving = sharedEdgeIndex(mesh.triangle(states.front() / 4), states[1] / 4);
+			for (std::size_t side = 0; side < 2; ++side) {
+				chains[side].at.push_back(addCorner(states.front() / 4, (leaving + 2) % 3, side == 0 ? 1.0 : -1.0, 0));
+				pushEnd(0, side);
+			}
+			for (std::size_t portal = 1; portal < portals.size(); ++portal) {
+				for (std::size_t side = 0; side < 2; ++side) {
+					if (portals[portal][side] != portals[portal - 1][side]) {
+						pushEnd(portal, side);
+					}
+				}
+			}
+			// The last triangle's is on whichever side of the way to the goal it is.
+			const Leg		  leg = legBetween(holdOf(kGoal).last, kGoal);
+			const std::size_t corner = addCorner(states.back() / 4, (states.back() % 4 + 2) % 3, 1.0, portals.size() - 1);
+			if (isInWayOf(leg, circles[corner])) {
+				push(corner);
+			}
+		}
+
+		void pushEnd(std::size_t portal, std::size_t side) {
+			Circle<Spot>&		circle = circles[portals[portal][side]];
+			const Circle<Spot>& other = circles[portals[portal][1 - side]];
+			const double		apart = surface.distance(other.center, circle.center);
+			// Open ground goes on past this end, and the disc needs it to pass the other: the gates have measured that it can.
+			if (apart < other.radius) {
+				circle.center = other.center + (circle.center - other.center) * (other.radius / apart);
+			}
+			push(portals[portal][side]);
+		}
+
+		// Both ends in one triangle.
+		void pullPastCorners(std::int32_t triangle) {
+			const Leg									leg = legBetween(kStart, kGoal);
+			std::vector<std::pair<double, std::size_t>> inWay;
+			for (int i = 0; i < 3; ++i) {
+				const std::size_t at = addCorner(triangle, i, 1.0, 0);
+				if (isInWayOf(leg, circles[at])) {
+					const bool	isLeft = circles[at].side > 0.0;
+					const Spot& right = circles[isLeft ? kStart : kGoal].center;
+					const Spot& left = circles[isLeft ? kGoal : kStart].center;
+					fit(circles[at], triangle, i, right, left);
+					inWay.emplace_back(surface.beside(leg, circles[at].center).along, at);
+				}
+			}
+			std::sort(inWay.begin(), inWay.end());
+			for (const auto& corner : inWay) {
+				push(corner.second);
+			}
+		}
+
+		// Whether a leg passes a circle too near its corner, whose side this settles.
+		bool isInWayOf(const Leg& leg, Circle<Spot>& circle) const {
+			const auto place = surface.beside(leg, circle.center);
+			circle.side = place.left < 0.0 ? -1.0 : 1.0;
+			return place.along > 0.0 && place.beyond < 0.0 && std::abs(place.left) < circle.radius;
+		}
+
+		Leg legBetween(std::size_t from, std::size_t to) const {
+			const Circle<Spot>& first = circles[from];
+			const Circle<Spot>& last = circles[to];
+			return surface.legBetween(first.center, first.side * first.radius, last.center, last.side * last.radius);
+		}
+
+		// Above zero when the leg from circle `at` to circle `to` goes to the left of `heading`. The way to the other's center
+		// is less than half a turn from `heading` in a corridor, and the leg less than a quarter from that.
+		double turnTo(const typename Surface::Heading& heading, std::size_t at, std::size_t to) const {
+			const Spot& center = circles[at].center;
+			const auto	turn = surface.turnBetween(center, heading, legBetween(at, to).ahead);
+			return turn.on > 0.0 ? turn.left : surface.turnBetween(center, heading, surface.legBetween(center, 0.0, circles[to].center, 0.0).ahead).left;
+		}
+
+		// Whether a circle lies inside another on its side, which keeps the walk clear of both.
+		bool covers(const Circle<Spot>& outer, const Circle<Spot>& inner) const {
+			return outer.side == inner.side && outer.radius > inner.radius &&
+				   surface.distance(outer.center, inner.center) < outer.radius - inner.radius;
+		}
+
+		bool bendsRound(std::size_t before, std::size_t at, std::size_t next) const {
+			if (covers(circles[at], circles[next])) {
+				return true;
+			}
+			return !covers(circles[next], circles[at]) && turnTo(legBetween(before, at).aheadAtEnd, at, next) * circles[at].side > 0.0;
+		}
+
+		Hold holdOf(std::size_t circle) const {
+			const std::size_t side = chainOf(circles[circle]);
+			const Chain&	  own = chains[side];
+			const Chain&	  other = chains[1 - side];
+			Hold			  hold{own.at.size(), other.head, apex};
+			while (hold.kept > own.head &&
+				   !bendsRound(hold.kept - 1 > own.head ? own.at[hold.kept - 2] : apex, own.at[hold.kept - 1], circle)) {
+				--hold.kept;
+			}
+			if (hold.kept > own.head) {
+				hold.last = own.at[hold.kept - 1];
+				return hold;
+			}
+			const double sign = side == 0 ? 1.0 : -1.0;
+			while (hold.passed < other.at.size() && turnTo(legBetween(hold.last, other.at[hold.passed]).ahead, hold.last, circle) * sign < 0.0) {
+				hold.last = other.at[hold.passed++];
+			}
+			return hold;
+		}
+
+		// The next circle of the corridor onto its side's chain.
+		void push(std::size_t circle) {
+			const Hold hold = holdOf(circle);
+			Chain&	   own = chains[chainOf(circles[circle])];
+			Chain&	   other = chains[1 - chainOf(circles[circle])];
+			own.at.resize(hold.kept);
+			for (; other.head < hold.passed; ++other.head) {
+				walk.push_back(std::exchange(apex, other.at[other.head]));
+			}
+			if (covers(circles[hold.last], circles[circle])) {
+				return;
+			}
+			if (!covers(circles[circle], circles[hold.last])) {
+				own.at.push_back(circle);
+				return;
+			}
+			apex = circle;
+			while (!walk.empty() && covers(circles[circle], circles[walk.back()])) {
+				walk.pop_back();
+			}
+		}
+
+		void writeArcs(std::vector<Point>& out) const {
+			for (std::size_t stop = 1; stop + 1 < walk.size(); ++stop) {
+				const Circle<Spot>& circle = circles[walk[stop]];
+				if (circle.radius <= 0.0) {
+					appendTaut<Surface>(out, surface.rounded(circle.center));
+					continue;
+				}
+				Spot		 spot = legBetween(walk[stop - 1], walk[stop]).to;
+				const Spot	 leaving = legBetween(walk[stop], walk[stop + 1]).from;
+				const double across = circle.side * surface.lean(circle.center, spot, leaving);
+				bool		 isLong = across <= 0.0 && goesBehind(stop, spot);
+				const bool	 isArc = across > 0.0 || isLong;
+				appendTaut<Surface>(out, surface.rounded(spot));
+				while (isArc && (isLong || surface.distance(spot, leaving) > kLongestChord * circle.radius)) {
+					spot = surface.turned(circle.center, spot, kArcCosine, circle.side * kArcSine);
+					isLong = isLong && circle.side * surface.lean(circle.center, spot, leaving) <= 0.0;
+					appendTaut<Surface>(out, surface.rounded(spot));
+				}
+				appendTaut<Surface>(out, surface.rounded(leaving));
+			}
+		}
+
+		// Half a turn or more round a circle, or none but for rounding? Every portal that the leg to `arriving` crosses ends on
+		// the far side of that leg's line, and in half a turn one ends on the near side.
+		bool goesBehind(std::size_t stop, const Spot& arriving) const {
+			const Circle<Spot>& circle = circles[walk[stop]];
+			const auto			headingTo = [&](const Spot& spot) {
+				 return surface.legBetween(circle.center, 0.0, spot, 0.0).ahead;
+			};
+			const auto heading = headingTo(arriving);
+			for (std::size_t portal = circles[walk[stop - 1]].last; portal < portals.size() && portal <= circles[walk[stop + 1]].first; ++portal) {
+				if (surface.turnBetween(circle.center, heading, headingTo(circles[portals[portal][1 - chainOf(circle)]].center)).on < 0.0) {
+					return true;
+				}
+			}
+			return false;
+		}
+	};
+
 	// Mixes a coordinate into a geometric tie key.
 	inline std::uint64_t mixKey(std::uint64_t key, std::uint64_t value) {
 		key ^= value + 0x9E3779B97F4A7C15ULL + (key << 6) + (key >> 2);
@@ -1009,9 +1362,17 @@ namespace geometry::nav::search {
 		// work is sliced.
 		SearchProgress step(const View& mesh, StarMemo& stars, BeliefClearance& clearance, std::int64_t budget, std::int64_t expansionCap);
 
-		// The answer's walk (Found): its points into `out`, and its length.
-		double answer(std::vector<Point>& out) {
-			return walkCorridor(goalLabel, labels[static_cast<std::size_t>(goalLabel)].goal, out);
+		// The answer's walk (Found): its points into `out`, and the length it was chosen by.
+		double answer(const View& mesh, StarMemo& stars, std::vector<Point>& out) {
+			const std::int32_t goal = answerGoal();
+			const double	   length = lengthTo(goalLabel, goal);
+			std::vector<std::int32_t> states;
+			for (std::int32_t at = goalLabel; at >= 0; at = labels[static_cast<std::size_t>(at)].cameFrom) {
+				states.push_back(labels[static_cast<std::size_t>(at)].state);
+			}
+			std::reverse(states.begin(), states.end());
+			CircleFunnel<View>{surface, mesh, belief, radius, stars, corners, touched}.write(ends.start, ends.goals[static_cast<std::size_t>(goal)], states, out);
+			return length;
 		}
 		std::int32_t answerGoal() const { return labels[static_cast<std::size_t>(goalLabel)].goal; }
 
@@ -1049,44 +1410,10 @@ namespace geometry::nav::search {
 		// corridor in the triangle every goal is in.
 		bool expandsNothing(const Label<Spot>& label, std::int32_t tri) const { return label.exact || (goalsShareTriangle && holdsGoal(tri)); }
 
-		// Every triangle round corner i of t: what the corner's star and walls answer depends on.
-		void touchFan(const View& mesh, std::int32_t t, int i) {
-			const std::uint32_t v = mesh.triangle(t).v[i];
-			std::int32_t cur = t;
-			int			 li	 = i;
-			bool		 boundary = false;
-			for (;;) {
-				touched.add(cur);
-				const std::int32_t nb = mesh.triangle(cur).neighbor[(li + 2) % 3];
-				if (nb < 0) {
-					boundary = true;
-					break;
-				}
-				if (nb == t) {
-					break;
-				}
-				const NavTriangle& next = mesh.triangle(nb);
-				li						= next.v[0] == v ? 0 : (next.v[1] == v ? 1 : 2);
-				cur						= nb;
-			}
-			cur = t;
-			li	= i;
-			while (boundary) {
-				const std::int32_t nb = mesh.triangle(cur).neighbor[li];
-				if (nb < 0 || nb == t) {
-					break;
-				}
-				touched.add(nb);
-				const NavTriangle& next = mesh.triangle(nb);
-				li						= next.v[0] == v ? 0 : (next.v[1] == v ? 1 : 2);
-				cur						= nb;
-			}
-		}
-
 		void   replaySince(std::int32_t from, std::int32_t li, const Portal<Spot>& step);
 		void   advance(std::int32_t li, Funnel<Spot>& funnel, const Portal<Spot>& step);
 		void   findStretches(const Funnel<Spot>& funnel, std::int32_t li, const Portal<Spot>& entry);
-		double walkCorridor(std::int32_t li, std::int32_t goal, std::vector<Point>& points);
+		double lengthTo(std::int32_t li, std::int32_t goal);
 
 		Surface				 surface;
 		Ends<Point>			 ends;
@@ -1108,14 +1435,13 @@ namespace geometry::nav::search {
 		std::vector<Portal<Spot>>							   replay;
 		StretchPages<Spot>												 kept;	 // the stretches of the labels that have been compared
 		std::vector<Stretch<Spot>>										 found;	 // by findStretches
-		std::vector<Point>									   points; // a candidate corridor's string-pull
 	};
 
 	// The portals of label li's corridor after the one of label `from`, and then `step`, into `replay`.
 	template <typename View>
 	void Sweep<View>::replaySince(std::int32_t from, std::int32_t li, const Portal<Spot>& step) {
 		replay.clear();
-		for (std::int32_t at = li; at > 0 && at != from; at = labels[static_cast<std::size_t>(at)].cameFrom) {
+		for (std::int32_t at = li; at != from && labels[static_cast<std::size_t>(at)].cameFrom >= 0; at = labels[static_cast<std::size_t>(at)].cameFrom) {
 			replay.push_back(labels[static_cast<std::size_t>(at)].entry);
 		}
 		std::reverse(replay.begin(), replay.end());
@@ -1187,26 +1513,14 @@ namespace geometry::nav::search {
 		}
 	}
 
-	// The string-pull of label li's corridor to goal `goal`, every portal from the start:
-	// its points into `points`, and its length.
+	// The taut length of label li's corridor to goal `goal`, every portal from the start.
 	template <typename View>
-	double Sweep<View>::walkCorridor(std::int32_t li, std::int32_t goal, std::vector<Point>& out) {
+	double Sweep<View>::lengthTo(std::int32_t li, std::int32_t goal) {
 		const Spot goalSpot = goalSpots[static_cast<std::size_t>(goal)];
-		replay.clear();
-		for (std::int32_t at = li; at >= 0; at = labels[static_cast<std::size_t>(at)].cameFrom) {
-			const Label<Spot>& label = labels[static_cast<std::size_t>(at)];
-			if (label.cameFrom >= 0) {
-				replay.push_back(label.entry);
-			}
-		}
-		std::reverse(replay.begin(), replay.end());
-		replay.push_back({goalSpot, goalSpot, -1});
-		out.assign(1, ends.start);
+		replaySince(0, li, {goalSpot, goalSpot, -1});
 		Funnel<Spot> taut = funnelAt(startSpot, -1);
-		corridorWork.portals +=
-			pull(surface, taut, replay, [&](const Funnel<Spot>& bent) { appendTaut<Surface>(out, surface.rounded(bent.apex)); });
-		appendTaut<Surface>(out, ends.goals[static_cast<std::size_t>(goal)]);
-		return lengthTo(surface, taut, goalSpot);
+		corridorWork.portals += pull(surface, taut, replay, [](const Funnel<Spot>&) {});
+		return taut.length + surface.distance(taut.apex, goalSpot);
 	}
 
 	template <typename View>
@@ -1243,7 +1557,7 @@ namespace geometry::nav::search {
 				double		 length = 0.0;
 				for (std::size_t k = 0; k < ends.goalTris.size(); ++k) {
 					if (ends.goalTris[k] == ti) {
-						const double walk = walkCorridor(li, static_cast<std::int32_t>(k), points);
+						const double walk = lengthTo(li, static_cast<std::int32_t>(k));
 						if (pick < 0 || walk < length) {
 							pick   = static_cast<std::int32_t>(k);
 							length = walk;
@@ -1285,7 +1599,7 @@ namespace geometry::nav::search {
 			const NavTriangle& tri	  = mesh.triangle(ti);
 			const Funnel<Spot> funnel = labels[static_cast<std::size_t>(li)].funnel;
 			auto			   cornerAt = [&](int i) {
-				return corners.at(mesh, stars, ti, i, belief, [&] { touchFan(mesh, ti, i); });
+				return corners.at(mesh, stars, ti, i, belief, [&] { touched.addFan(mesh, ti, i); });
 			};
 			for (int e = 0; e < 3; ++e) {
 				if (e == entry) {
@@ -1511,6 +1825,13 @@ namespace geometry::nav {
 				answer.reachable = true;
 				answer.points	 = {args.start, to};
 				answer.cost		 = surface->distance(surface->spot(args.start), surface->spot(to));
+				if (args.start != to) {
+					const std::array<std::int32_t, 1> states{startTri * 4 + 3};
+					search::CornerAnswers			  corners;
+					search::CircleFunnel<View>{*surface, mesh, belief, static_cast<double>(args.agentRadiusMm), stars, corners, touched}.write(
+						args.start, to, states, answer.points
+					);
+				}
 				return;
 			}
 			if (liveGoals.size() == 1 && args.goalSidePhase > 0) {
@@ -1534,12 +1855,12 @@ namespace geometry::nav {
 			result.stretchesCompared = corridorWork.stretches;
 		}
 
-		void finish(Sweep& sweep, SearchProgress how, bool fromGoal) {
+		void finish(const View& mesh, Sweep& sweep, SearchProgress how, bool fromGoal) {
 			answer.nodesExpanded = phaseExpanded + sweep.nodesExpanded;
 			answer.peakOpenSet	 = std::max(phasePeak, sweep.peakOpenSet);
 			progress			 = how;
 			if (how == SearchProgress::Found) {
-				answer.cost		 = sweep.answer(answer.points);
+				answer.cost		 = sweep.answer(mesh, stars, answer.points);
 				answer.reachable = true;
 				if (fromGoal) {
 					std::reverse(answer.points.begin(), answer.points.end());
@@ -1578,7 +1899,7 @@ namespace geometry::nav {
 				const std::int64_t	 before = done();
 				const SearchProgress how	= phase->step(mesh, stars, clearance, left, args.goalSidePhase);
 				if (how != SearchProgress::Running) {
-					finish(*phase, how, true);
+					finish(mesh, *phase, how, true);
 					bill(grant);
 					count(answer);
 					return progress;
@@ -1595,7 +1916,7 @@ namespace geometry::nav {
 			}
 			const SearchProgress how = forward->step(mesh, stars, clearance, left, std::numeric_limits<std::int64_t>::max());
 			if (how != SearchProgress::Running) {
-				finish(*forward, how, false);
+				finish(mesh, *forward, how, false);
 			}
 			bill(grant);
 			if (progress != SearchProgress::Running) {

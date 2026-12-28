@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <numbers>
@@ -26,6 +27,25 @@
 using namespace geometry;
 using namespace geometry::globe;
 using namespace geometry::globe::testing;
+
+namespace {
+
+	struct CountingView : NavView {};
+
+} // namespace
+
+// The ground as it is, counting the legs asked for: what writing a walk out does for each circle it looks at.
+template <>
+struct geometry::nav::search::PathSurface<CountingView> : PathSurface<NavView> {
+	using PathSurface<NavView>::PathSurface;
+
+	static inline std::int64_t asked = 0;
+
+	Leg legBetween(const Spot& a, double aLeft, const Spot& b, double bLeft) const {
+		++asked;
+		return PathSurface<NavView>::legBetween(a, aLeft, b, bLeft);
+	}
+};
 
 namespace {
 
@@ -404,6 +424,7 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 	int						  found = 0;
 	int						  refused = 0;
 	int						  longer = 0;
+	int						  otherSide = 0;
 	for (const Spot& spot :
 		 {Spot{0.0, 10.0}, Spot{60.0, 40.0}, Spot{80.0, -100.0}, Spot{89.99999, 20.0}, Spot{90.0, 0.0}, Spot{35.264389682754654, 45.0}}) {
 		for (const Layout& layout : laidOut) {
@@ -473,7 +494,14 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 							continue;
 						}
 						ASSERT_NEAR(walk.cost, flat.cost, 4.0) << radius;
-						ASSERT_NEAR(lengthOf(planet, walk), flatLength, 4.0) << radius;
+						// Each of its points is rounded to a place, and a bend is up to eight of them.
+						const double off = std::abs(lengthOf(planet, walk) - flatLength);
+						if (belief.knownSegments != nullptr && off > 4.0) {
+							++otherSide; // of a corner of a wall it doesn't know, which it may pass on either
+							EXPECT_LT(off, 25.0) << radius;
+							continue;
+						}
+						ASSERT_LE(off, 4.0 + 0.2 * static_cast<double>(walk.points.size())) << radius;
 					}
 				}
 			}
@@ -483,6 +511,7 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 	EXPECT_GT(found, 10'000);
 	EXPECT_GT(refused, 1'000);
 	EXPECT_LT(longer, found / 500);
+	EXPECT_LT(otherSide, found / 500);
 }
 
 // Both by one ReachFrom, asked about each place in turn. Three fins hang from a ceiling to within half a metre of a wall: the
@@ -576,6 +605,53 @@ TEST(GlobePathQuery, OverAPole) {
 			}
 		}
 	}
+}
+
+// As on flat ground, wherever on the planet, and when the way there is so long that the search does its sums in space.
+TEST(GlobePathQuery, WalksKeepTheRadiusFromCorners) {
+	std::mt19937 random(11);
+	bool		 areBoxes = false;
+	int			 found = 0;
+	for (const Planet& planet : planets()) {
+		for (const Spot& spot : {Spot{0.0, 10.0}, Spot{90.0, 0.0}, Spot{35.264389682754654, 45.0}}) {
+			SCOPED_TRACE(spot.latitude);
+			areBoxes = !areBoxes;
+			const nav::testing::Scatter ground = nav::testing::scatter(random, 30, areBoxes);
+			const Frame					frame(planet, placeAtLatitudeLongitude(planet, spot.latitude, spot.longitude));
+			// A road to the west from the middle of the square's side.
+			const Vec2i64		farEnd{-static_cast<std::int64_t>(planet.radiusMillimeters() / 500), 10'000};
+			std::vector<Meters> square{{0, 0}, {20, 0}, {20, 20}, {0, 20}, {0, 11}};
+			square.push_back(Meters(farEnd.x, farEnd.y + 1000) / 1000.0);
+			square.push_back(Meters(farEnd.x, farEnd.y - 1000) / 1000.0);
+			square.emplace_back(0, 9);
+			std::vector<NavOutline> outlines{outline(frame, square, false, 1)};
+			for (const std::vector<Vec2i64>& ring : ground.rings) {
+				std::vector<Meters> corners;
+				for (const Vec2i64& corner : ring) {
+					corners.push_back(Meters(corner.x, corner.y) / 1000.0);
+				}
+				outlines.push_back(outline(frame, corners, true, static_cast<std::int64_t>(outlines.size()) + 1));
+			}
+			const globe::PatchableMesh mesh = meshOf(planet, std::move(outlines));
+			for (int route = 0; route < 12; ++route) {
+				const Vec2i64	 start = route < 4 ? farEnd + Vec2i64{1000, 0} : ground.clearSpot(random);
+				const PathResult path = pathThrough(mesh.view(), frame.toPlace(start), frame.toPlace(ground.clearSpot(random)), 300);
+				if (!path.reachable) {
+					continue;
+				}
+				++found;
+				std::vector<Vec2i64> walk;
+				for (const Place& place : path.points) {
+					const Meters where = frame.toMeters(place) * 1000.0;
+					walk.push_back({std::llround(where.x), std::llround(where.y)});
+				}
+				EXPECT_LE(ground.mostShort(walk, 300.0), 11.0) << route;
+				EXPECT_LE(lengthOf(planet, path), 1.07 * path.cost) << route;
+				EXPECT_EQ(pathThrough(mesh.view(), path.points.front(), path.points.back(), 300).points, path.points) << route;
+			}
+		}
+	}
+	EXPECT_GT(found, 80);
 }
 
 // A road round the planet along a parallel, cut in one place, so that the only way is the long one, more than half way
@@ -779,7 +855,104 @@ TEST(GlobePathQuery, DoorsOnAnEdgeOfTheCube) {
 	}
 }
 
-// This way turns straight round at a corner in the open. The path has to say where, or it is shorter than its cost.
+// The same to the bit whichever compiler built it.
+TEST(GlobePathQuery, WalksAreWrittenTheSameEverywhere) {
+	const Planet			   planet(kEarthRadiusMillimeters);
+	const Frame				   frame(planet, placeToward(planet, glm::dvec3{3.0, -2.0, 1.0}));
+	const globe::PatchableMesh mesh = meshOf(
+		planet, {outline(frame, {{-10, -10}, {10, -10}, {10, 10}, {-10, 10}}, false, 1), outline(frame, {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}, true, 2)}
+	);
+	const PathResult walk = pathThrough(mesh.view(), frame.toPlace(Meters{-2, 0.5}), frame.toPlace(Meters{1.517, 0.503}), 300);
+	const std::vector<Place> expected{
+		{6371000000, -4247336331, 2123666481},
+		{6371000000, -4247335134, 2123665361},
+		{6371000000, -4247334957, 2123665249},
+		{6371000000, -4247334832, 2123665215},
+		{6371000000, -4247331834, 2123664754},
+		{6371000000, -4247331637, 2123664763},
+		{6371000000, -4247331480, 2123664848},
+		{6371000000, -4247331415, 2123664936},
+		{6371000000, -4247331059, 2123665666},
+	};
+	EXPECT_EQ(walk.points, expected);
+}
+
+// Writing a walk out takes work in line with its corridor's length: down a channel that bends to and fro, where each corner
+// ends a chain, and down one that bends one way, where the inner corners stay on theirs to the end.
+TEST(GlobePathQuery, WritingAWalkIsLinear) {
+	const Planet planet(kEarthRadiusMillimeters);
+	const Frame	 frame(planet, placeAtLatitudeLongitude(planet, 20.0, 30.0));
+	using Surface = nav::search::PathSurface<CountingView>;
+	const auto legsPerTriangle = [&](const std::vector<Meters>& one, const std::vector<Meters>& other) {
+		std::vector<Meters> ring = one;
+		ring.insert(ring.end(), other.rbegin(), other.rend());
+		const globe::PatchableMesh mesh = meshOf(planet, {outline(frame, ring, false, 1)});
+		const CountingView		   view{mesh.view()};
+		const auto				   middle = [&](std::size_t from) {
+			return frame.toPlace((one[from] + one[from + 1] + other[from] + other[from + 1]) * 0.25);
+		};
+		const Place				  start = middle(0);
+		const Place				  goal = middle(one.size() - 2);
+		const Surface			  surface(view, start);
+		const nav::SearchBelief	  belief;
+		const std::int32_t		  last = surface.locate(view, goal);
+		std::vector<std::int32_t> states{surface.locate(view, start) * 4 + 3};
+		std::vector<std::size_t>  cameFrom{0};
+		std::size_t				  at = 0;
+		// The channel is one way through, so each triangle is come to once.
+		for (; at < states.size() && states[at] / 4 != last; ++at) {
+			for (int edge = 0; edge < 3; ++edge) {
+				const std::int32_t next = view.triangle(states[at] / 4).neighbor[edge];
+				if (edge != states[at] % 4 && next >= 0 && nav::search::traversable(view, next, belief)) {
+					states.push_back(next * 4 + nav::search::sharedEdgeIndex(view.triangle(next), states[at] / 4));
+					cameFrom.push_back(at);
+				}
+			}
+		}
+		std::vector<std::int32_t> corridor;
+		for (; at != 0; at = cameFrom[at]) {
+			corridor.push_back(states.at(at));
+		}
+		corridor.push_back(states[0]);
+		std::ranges::reverse(corridor);
+		EXPECT_GT(corridor.size(), 2 * one.size() - 10);
+		nav::search::StarMemo	   stars;
+		nav::search::CornerAnswers corners;
+		nav::search::Touched	   touched;
+		std::vector<Place>		   walk;
+		Surface::asked = 0;
+		nav::search::CircleFunnel<CountingView>{surface, view, belief, 300.0, stars, corners, touched}.write(start, goal, corridor, walk);
+		EXPECT_GT(walk.size(), one.size() / 2);
+		return static_cast<double>(Surface::asked) / static_cast<double>(corridor.size());
+	};
+	const auto toAndFro = [&](int bends) {
+		std::vector<Meters> one;
+		std::vector<Meters> other;
+		for (int at = 0; at <= bends; ++at) {
+			one.push_back({3.0 * at, at % 2 == 0 ? 0.0 : 8.0});
+			other.push_back(one.back() + Meters{0.0, 5.0});
+		}
+		return legsPerTriangle(one, other);
+	};
+	const auto oneWay = [&](int bends) {
+		std::vector<Meters> one;
+		std::vector<Meters> other;
+		for (int at = 0; at <= bends; ++at) {
+			const double angle = 3.0 * at / bends;
+			const double inner = 1.0 * bends;
+			one.push_back(Meters{std::sin(angle), std::cos(angle)} * inner);
+			other.push_back(Meters{std::sin(angle), std::cos(angle)} * (inner + 5.0));
+		}
+		return legsPerTriangle(one, other);
+	};
+	for (const auto& legs : {std::function<double(int)>(toAndFro), std::function<double(int)>(oneWay)}) {
+		const double many = legs(1200);
+		EXPECT_LT(many, 1.2 * legs(120));
+		EXPECT_LT(many, 40.0);
+	}
+}
+
+// This way turns straight round at a corner in the open. The path has to say where.
 TEST(GlobePathQuery, StraightBack) {
 	const Planet			   planet(kEarthRadiusMillimeters);
 	const Frame				   frame(planet, placeToward(planet, glm::dvec3{1.0, -1.0, 0.0}));
@@ -797,7 +970,10 @@ TEST(GlobePathQuery, StraightBack) {
 	const PathResult path =
 		pathThrough(mesh.view(), frame.toPlace(Meters{1.5, -4.9}), frame.toPlace(Meters{0.5, -1.0}), 450, {&known, &none});
 	ASSERT_TRUE(path.reachable);
-	EXPECT_NEAR(lengthOf(planet, path), path.cost, 5.0);
+	EXPECT_LE(lengthOf(planet, path), path.cost + 5.0);
+	// It goes round the first obstacle's tip nearer than its radius, as it ends that near.
+	EXPECT_GE(lengthOf(planet, path), path.cost - 135.0);
+	EXPECT_TRUE(std::ranges::any_of(path.points, [&](const Place& place) { return glm::distance(frame.toMeters(place), Meters{0.632, -0.852}) < 0.01; }));
 }
 
 // Corridors that come together and bend at different corners: which is shorter turns on what lies beyond, so the search has
