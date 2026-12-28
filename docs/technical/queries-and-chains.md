@@ -1163,10 +1163,12 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 - With goods in hand for a storage container, food and tools aside, a source joins the load only while the walking it adds
   is within `SupplyReading::mostAddedSeconds` (`queries::joinsLoad`), which comes from
   `PriorityConfig::calculateMostAddedMeters`: 100 m, and down to 23 m once his load covers all the container is short of. The
-  query ranks a source past that after all those within it, as a prefer row would, so a far one that costs less a unit hides
-  no near one, and with none near enough it is still the pick. `rankGatheringLegs` puts a cut and a pile in the same order
-  and adds from neither past the limit. The source he is on his way to may add the in-progress margin more, so a way round
-  something doesn't turn him back.
+  query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
+  none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
+  `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
+  from the sources within it alone (`returnTripPerUnit`). The source he is on his way to may add 100 m and the in-progress
+  margin whatever the container is short of by then (`keptMarginSeconds`), so neither goods others take on nor a way round
+  something turns him back.
 - The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2: harvested goods count a fifth less than their
   time, so they win a close call and nothing more.
 

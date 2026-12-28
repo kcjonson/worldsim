@@ -558,12 +558,6 @@ namespace queries {
 						evaluator.ranked.push_back(chosen[index]);
 					}
 				}
-				// Sources that add too much to join the load are still sources, once every one that joins is passed over.
-				if (limitsAdded() && &chosen == &evaluator.upperClass) {
-					for (std::size_t index = 0; index < evaluator.lowerClass.size() && evaluator.ranked.size() < kept; ++index) {
-						evaluator.ranked.push_back(evaluator.lowerClass[index]);
-					}
-				}
 			}
 			result.ranked = evaluator.ranked;
 			// A goal's builder spots read reserved only while others hold every one of them: with one free that does not
@@ -1692,20 +1686,20 @@ namespace queries {
 			if (definitelyBelow) {
 				return haveUpper ? kInfinity : thresholdOf(evaluator.lowerClass);
 			}
-			// More than one is asked for: what fills the list now may yet be ranked below nearer ones, and a horizon must never grow.
-			if (!haveUpper && (itemPreferRows || (limitsAdded() && capacity > 1))) {
+			if (itemPreferRows && !haveUpper) {
 				return -kInfinity;
 			}
-			return thresholdOf(!haveUpper && limitsAdded() ? evaluator.lowerClass : evaluator.upperClass);
+			return thresholdOf(evaluator.upperClass);
 		}
 
 		/// A source may add only so much to walking in the goods in hand (SupplyReading::mostAddedSeconds).
 		[[nodiscard]] bool limitsAdded() const { return request.supply.has_value() && request.supply->mostAddedSeconds < kInfinity; }
 
-		/// How far out a source within that limit may lie: past the straight way in, each metre out is at least one back.
-		[[nodiscard]] float reachOfAdded() const {
+		/// How long the walk to a source within that limit may be, the first `wayMeters` of it to a way point: past the straight
+		/// way in, each metre beyond the way point is at least one back.
+		[[nodiscard]] float reachOfAdded(float wayMeters) const {
 			const float straightIn = request.goal != nullptr ? ecs::metersApart(request.position, request.goal->destinationPosition) : 0.0F;
-			return straightIn + (0.5F * request.supply->mostAddedSeconds / request.supply->secondsPerMeter);
+			return wayMeters + straightIn + (0.5F * request.supply->mostAddedSeconds / request.supply->secondsPerMeter);
 		}
 
 		/// How far from the creature an item whose best score apart from distance is `bound`, falling by `meterWeight` a
@@ -1723,16 +1717,20 @@ namespace queries {
 			return std::min(byScore, distanceAbove);
 		}
 
-		/// The same against what is found so far. Until a source within the limit on added walk is, one farther off that scores
-		/// better must not end the search for it.
-		[[nodiscard]] float horizonFor(float bound, float meterWeight, bool fallbackPhase, bool definitelyBelow) const {
-			const float byScore = horizon(bound, meterWeight, thresholdFor(fallbackPhase, definitelyBelow));
-			const bool	seeksAdded = !fallbackPhase && !definitelyBelow && limitsAdded() && evaluator.upperClass.empty();
-			return seeksAdded ? std::max(byScore, std::min(reachOfAdded(), distanceAbove)) : byScore;
+		/// The same against what is found so far. With a limit on added walk, one farther off that scores better must not end the
+		/// search for a source within it, and once one is found nothing past its reach matters.
+		[[nodiscard]] float horizonFor(float bound, float meterWeight, float wayMeters, bool fallbackPhase, bool definitelyBelow) const {
+			if (fallbackPhase || definitelyBelow || !limitsAdded()) {
+				return horizon(bound, meterWeight, thresholdFor(fallbackPhase, definitelyBelow));
+			}
+			const float reach = std::min(reachOfAdded(wayMeters), distanceAbove);
+			return evaluator.upperClass.empty() ? std::max(horizon(bound, meterWeight, thresholdOf(evaluator.lowerClass)), reach)
+												: std::min(horizon(bound, meterWeight, thresholdOf(evaluator.upperClass)), reach);
 		}
 
 		[[nodiscard]] float seedHorizon(const Seed& seed, bool fallbackPhase) const {
-			return horizonFor(seed.bound, seed.meterWeight, fallbackPhase, !fallbackPhase && seed.terms->preferredBelow);
+			const float wayMeters = seed.through != nullptr ? seed.through->meters : 0.0F;
+			return horizonFor(seed.bound, seed.meterWeight, wayMeters, fallbackPhase, !fallbackPhase && seed.terms->preferredBelow);
 		}
 
 		/// Whether `candidate` is a source past the request's reach. Which of them is depends on where he stands, so a wait is
@@ -2055,6 +2053,7 @@ namespace queries {
 			steps.clear();
 			float maxBound = -kInfinity;
 			float loosestMeterWeight = -kInfinity;
+			float longestWayMeters = 0.0F;
 			for (uint32_t index = 0; index < seeds.size(); ++index) {
 				Seed&							   seed = seeds[index];
 				const ecs::RememberedOfDefinition* remembered = memory.rememberedOfDefinition(seed.definition);
@@ -2079,6 +2078,7 @@ namespace queries {
 				considerPartCut(seed, fallbackPhase);
 				maxBound = std::max(maxBound, seed.bound);
 				loosestMeterWeight = std::max(loosestMeterWeight, seed.meterWeight);
+				longestWayMeters = std::max(longestWayMeters, seed.through != nullptr ? seed.through->meters : 0.0F);
 				seed.walk = walkOf(memo, seed.definition, *remembered, seed.through != nullptr ? seed.through->position : request.position);
 				seed.next = 0;
 				if (const std::optional<SeedStep> step = nextStepOf(index)) {
@@ -2089,7 +2089,8 @@ namespace queries {
 
 			while (!steps.empty()) {
 				const float everyHorizon = std::max(
-					horizonFor(maxBound, loosestMeterWeight, fallbackPhase, false), horizonFor(maxBound, loosestMeterWeight, fallbackPhase, true)
+					horizonFor(maxBound, loosestMeterWeight, longestWayMeters, fallbackPhase, false),
+					horizonFor(maxBound, loosestMeterWeight, longestWayMeters, fallbackPhase, true)
 				);
 				const float nearest = std::sqrt(steps.front().distanceSquared);
 				if (nearest > everyHorizon + kHorizonSlackMeters) {

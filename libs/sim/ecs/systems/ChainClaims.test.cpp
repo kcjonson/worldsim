@@ -5796,6 +5796,46 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") == 22U; }));
 	}
 
+	// A cut of twenty 60 m past him costs less a stick to come back for than the one at 20 m, but adds too much to be set
+	// against it: he adds the one.
+	TEST_F(HaulingScoreTest, AFarCutHidesNoNearPileThatJoinsTheLoad) {
+		registerHarvestable("BigStickBush", "Stick", 20, 20);
+		boxFor({0.0F, 0.0F}, "Stick", 0, 25);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		const EntityID				  onlooker = createColonist({0.0F, 5.0F});
+		world->addComponent<PlayerControlled>(onlooker, PlayerControlled{});
+		remember(onlooker, {80.0F, 0.0F}, "BigStickBush", assets::CapabilityType::Harvestable);
+		letEverybodyDecide();
+		ASSERT_FALSE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest).empty());
+		lay(hauler, {20.0F, 0.0F}, stickId, 5);
+		ASSERT_TRUE(lift(hauler, "Stick", 5));
+		remember(hauler[0], {80.0F, 0.0F}, "BigStickBush", assets::CapabilityType::Harvestable);
+		lay(hauler, {40.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stick"));
+		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(40.0F, 0.0F));
+	}
+
+	// Another takes on the rest of the minimum once he is on his way to one more: his load is then all the box waits for, but
+	// that counts from his next choice.
+	TEST_F(HaulingScoreTest, WhatAnotherTakesOnDoesNotTurnHimFromASourceHeSetOutFor) {
+		boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		const std::array<EntityID, 1> other{createColonist({-20.0F, 0.0F})};
+		lay(hauler, {20.0F, 0.0F}, stickId, 5);
+		ASSERT_TRUE(lift(hauler, "Stick", 5));
+		lay(hauler, {60.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stick"));
+		ecs::setPosition(*world, hauler[0], fromLanding(30.0F, 0.0F));
+		lay(other, {-25.0F, 0.0F}, stickId, 5);
+		letEverybodyDecide();
+		ASSERT_EQ(getTask(other[0])->chain.source.position, fromLanding(-25.0F, 0.0F));
+		letEverybodyDecide();
+		EXPECT_TRUE(goesForAnother(hauler[0], "Stick"));
+		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(60.0F, 0.0F));
+	}
+
 	// He sets out for twenty stones that add 96 m, and a way round something takes him 4 m back, where they add 104 m. He goes
 	// on for them, a lone stone nearer by or none.
 	TEST_F(HaulingScoreTest, AWayRoundDoesNotTurnHimFromASourceHeSetOutFor) {

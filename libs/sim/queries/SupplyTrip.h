@@ -40,9 +40,10 @@ namespace queries {
 		/// He already carries goods for the same destination, so a source costs what it adds to walking them in.
 		bool carriesSome = false;
 		/// With goods in hand, the most game seconds of walking a source may add to walking them in and still be one he adds
-		/// from (joinsLoad); one past that ranks after all that do.
+		/// from (joinsLoad); one past that is ranked only when none does.
 		float mostAddedSeconds = std::numeric_limits<float>::infinity();
-		/// How much more than that the source he is already on his way to may add.
+		/// How much more than that the source he is already on his way to may add: goods others take on for the destination
+		/// after he set out must not turn him back.
 		float keptMarginSeconds = 0.0F;
 	};
 

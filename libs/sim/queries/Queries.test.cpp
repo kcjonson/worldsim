@@ -913,7 +913,7 @@ namespace queries::test {
 	// a pool and without, quick and slow to cut, piles of one to six units, piles nobody has counted, and storage containers
 	// with a few units above their minimum), the pick and the runners-up are what costing every known source gives. So are they
 	// with two of the plants walked to by way of a tool. With a limit on what a source may add to the walk in, those within it
-	// come first, and the rest after them.
+	// are ranked alone, and the rest only where there are none.
 	TEST_F(QueriesTest, TheCheapestTripIsFoundAsABruteForceScanFindsIt) {
 		behaviorQuery = false;
 		load(
@@ -1115,7 +1115,9 @@ namespace queries::test {
 								(fetchesTool ? ", by way of a tool" : "") + (limited ? ", within a limit" : "") +
 								(withinMeters < kUnbounded ? ", within 45 m" : "")
 							);
-							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(costs.size(), asked.alternates + 1));
+							const auto joining =
+								static_cast<std::size_t>(std::ranges::count_if(costs, [](const Cost& cost) { return !cost.pastLimit; }));
+							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(joining > 0 ? joining : costs.size(), asked.alternates + 1));
 							// To the source and back once a load, to the tool, and to the goal
 							const float rounding = ecs::test::kPlaceRoundingMeters * kSecondsPerMeter * (mostLoads + 2.0F);
 							const auto	slack = [&](float cost) { return 0.05F + (std::abs(cost) * 1.0e-4F) + rounding; };
@@ -1827,6 +1829,46 @@ namespace queries::test {
 		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({50.0F, 0.5F}, bush)) << "50.5 m by way of the axe";
 		remember({0.0F, -50.25F}, berry, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run(asked)).item, berry);
+	}
+
+	// With one source near enough to join the load, the runners-up are looked for no farther out than another could join from:
+	// of three hundred piles past that none is visited.
+	TEST_F(QueriesTest, RunnersUpToASourceThatJoinsTheLoadAreLookedForWithinItsLimit) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		remember({5.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		for (int index = 0; index < 300; ++index) {
+			remember({40.0F + static_cast<float>(index % 20) * 3.0F, static_cast<float>(index / 20) * 3.0F}, berry, assets::CapabilityType::Carryable);
+		}
+		const QueryGoal goal{.goalId = 1, .destination = 70, .destinationPosition = kLanding + glm::vec2{20.0F, 0.0F}, .item = berry};
+		QueryRequest	asked = request("pile");
+		asked.goal = &goal;
+		asked.withinMeters = 120.0F;
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .takeSeconds = 30.0F, .carriesSome = true, .mostAddedSeconds = 20.0F * 30.0F};
+		EXPECT_EQ(run(asked).visits, 1U);
+		asked.alternates = 1;
+		const QueryResult both = run(asked);
+		EXPECT_EQ(both.ranked.size(), 1U);
+		EXPECT_EQ(both.visits, 1U);
+	}
+
+	// By way of a tool a source that joins the load may lie farther along his walk than one he goes to straight: the bush adds
+	// 30 m, 27 m of them on the way there, and the pile he comes to first, far quicker to take, adds 44 m.
+	TEST_F(QueriesTest, ASourceByWayOfAToolJoinsTheLoadPastANearerOneThatDoesNot) {
+		behaviorQuery = false;
+		load("", R"(<query id="any"><from yields="goal"/><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
+		remember({22.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		const WayPoint	axe{.position = kLanding + glm::vec2{15.0F, 0.0F}, .meters = 15.0F};
+		const auto		throughAxe = [&](uint32_t definition) { return GateAnswer(true, definition == bush ? &axe : nullptr); };
+		const QueryGoal goal{.goalId = 1, .destination = 70, .destinationPosition = kLanding, .item = berry};
+		QueryRequest	asked = request("any");
+		asked.goal = &goal;
+		asked.gate = DefinitionGate::of(throughAxe);
+		asked.supply = SupplyReading{
+			.secondsPerMeter = 30.0F, .takeSeconds = 30.0F, .cutRate = 0.0001F, .carriesSome = true, .mostAddedSeconds = 40.0F * 30.0F
+		};
+		EXPECT_EQ(std::get<ecs::PlaceKey>(pickOf(run(asked)).identity), keyOf({3.0F, 0.0F}, bush));
 	}
 
 	// The target the creature heads for is asked first: taken alone while it survives, in one visit, however many are

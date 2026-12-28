@@ -3141,12 +3141,13 @@ namespace ecs {
 				// keeps does.
 				const bool	headingThere = chainMatches(offer, task) && !task.chain.goodsTaken;
 				const float nearer = headingThere ? margin : 0.0F;
+				const float mayAdd = headingThere ? offer.supply->keptMarginSeconds : 0.0F;
 				supplyLegs.push_back({
 					.root = root,
 					.item = item,
 					.trip = *offer.trip,
 					.secondsPerUnit = tripCostPerUnit(*offer.trip, nearer),
-					.joins = joinsLoad(*offer.trip, nearer),
+					.joins = joinsLoad(*offer.trip, mayAdd),
 					.cuts = offer.gatheringLeg == GatheringLeg::Cut,
 					.option = at,
 				});
@@ -3614,7 +3615,6 @@ namespace ecs {
 			ChainOffer emptyHanded = offer;
 			emptyHanded.cutRoom.carry = std::numeric_limits<uint32_t>::max();
 			emptyHanded.supply->wanted = *offer.returnWanted;
-			emptyHanded.supply->mostAddedSeconds = std::numeric_limits<float>::infinity();
 			const queries::QueryResult picked = askChainQuery(
 				decision, emptyHanded, option, library->work[offer.work.index].source->handle, workChains[offer.work.index].claimsOnSource, 0,
 				std::nullopt, std::nullopt, std::nullopt
@@ -3624,7 +3624,7 @@ namespace ecs {
 			}
 			break;
 		}
-		// He would pick then as he picks now (rankGatheringLegs).
+		// Weighed against each other as the sources to add from are (rankGatheringLegs).
 		const float most = mostWanted(returnTrips, root, item);
 		float		leastWeighed = std::numeric_limits<float>::infinity();
 		float		seconds = std::numeric_limits<float>::infinity();
@@ -3678,7 +3678,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source) {
-		if (!offer.returnWanted.has_value() || !source.trip.has_value()) {
+		if (!offer.returnWanted.has_value() || !source.trip.has_value() || !joinsLoad(*source.trip)) {
 			return;
 		}
 		returnTrips.push_back({
@@ -3917,8 +3917,12 @@ namespace ecs {
 			// Food and tools he adds by the cost of the trip alone.
 			if (gathering && toContainer && carryRoom > 0 && !carriedAsOwn(m_registry.getDefinitionById(item))) {
 				const float covered = offer.shortage == 0 ? offer.missingShare : 0.0F;
-				offer.supply->mostAddedSeconds = assets::PriorityConfig::Get().calculateMostAddedMeters(covered) * decision.secondsPerMeter;
-				offer.supply->keptMarginSeconds = keepMarginMeters() * decision.secondsPerMeter;
+				const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+				const float					  mostMeters = tuning.calculateMostAddedMeters(covered);
+				// On his way he is in no more of a hurry than one whose load leaves the container short.
+				const float onHisWayMeters = tuning.calculateMostAddedMeters(0.0F) + keepMarginMeters();
+				offer.supply->mostAddedSeconds = mostMeters * decision.secondsPerMeter;
+				offer.supply->keptMarginSeconds = (onHisWayMeters - mostMeters) * decision.secondsPerMeter;
 			}
 			if (gathering) {
 				// Once his goods are down his hands hold as much as they now have room for and these goods besides.
@@ -4233,7 +4237,7 @@ namespace ecs {
 			return true;
 		}
 		const float margin = keepMarginMeters() * decision.secondsPerMeter;
-		if (joinsLoad(*kept.trip, margin) && !joinsLoad(*other.trip)) {
+		if (joinsLoad(*kept.trip, offer.supply->keptMarginSeconds) && !joinsLoad(*other.trip)) {
 			return false;
 		}
 		const auto	cost = [&](const queries::QueryCandidate& source, float nearer) {

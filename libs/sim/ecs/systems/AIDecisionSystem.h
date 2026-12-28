@@ -1817,13 +1817,14 @@ private:
 	void rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace) const;
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
-	/// the source he would then pick, of those this decision has seen, the ones his hands are too full for now included.
+	/// the cheapest source this decision has seen, the ones his hands are too full for now included. One that adds too much to
+	/// his walk in to join the load (joinsLoad) is not counted, or a far one would keep him from adding what lies near.
 	[[nodiscard]] float returnTripPerUnit(
 		const ChainDecision& decision, uint64_t root, uint32_t item, std::size_t firstOffer, const struct DecisionTrace& trace
 	);
 
 	/// Count `source`, which `offer`'s source query ranked, among those he could come back for; nothing while he does not
-	/// gather for the offer's root.
+	/// gather for the offer's root, or for a source that adds too much to join his load.
 	void noteReturnTrip(const ChainDecision& decision, const ChainOffer& offer, const queries::QueryCandidate& source);
 
 	/// What the player's priority for `row`, the row of `offer`, is worth in score points. Fetching the goods he is already on

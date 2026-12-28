@@ -47,7 +47,7 @@ The weights are in `priority-tuning.xml`.
 
 What he can carry is as in [Equipment](./equipment.md): both arms hold one stack of one bulky thing, like Wood, and the pack holds a stack of anything smaller in each slot, up to the weight he can bear. So arms never mix, and a pack may.
 
-- With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
+- With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it, or for whatever else lies near enough to add. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
 - However cheap it would be to fetch now, he adds only what is worth the walk it adds to his way in. The walk costs what distance costs in the score, and saving a later trip is worth 425, so he goes about 100 m out of his way: for a stone up to 50 m straight past him. Cuts go by the same rule. Food and tools don't.
 - Once he holds all that a container is short of, what others are bringing counted, it waits for him alone, and the walk costs up to three times as much, by the share of its minimum that is missing without his load:
 
@@ -58,6 +58,7 @@ What he can carry is as in [Equipment](./equipment.md): both arms hold one stack
 | The last tenth | 1.2 times | 76 m |
 | Only part of what is missing, or the container isn't short | as it is | 100 m |
 
+- That is settled as he sets out for a source. What others take on for the container after that counts from his next choice, and doesn't turn him back.
 - When the best source is too far, he adds a nearer one that isn't, if there is one. The far one he goes for once the load is in, when it is still the best thing to do.
 - What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
 - When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. A load for storage that a need, a sleep, or the player took him off is brought in the same way, before other work of its kind; so is one whose container stops taking it, to another that does. Goods left over from a craft or a building site were never for storage, so they wait their turn by score. What he cut or picked up to fill a container's minimum goes to that container while it is short and takes it, or he would cut for it again and again. What is left past the minimum goes by score ([Two requests](#two-requests)). Other goods he gathered go to whichever container scores best for them, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever. Once the container those were for takes them no more, or he can't get to it, they go to any other, and back where they came from only when nothing else takes them.
