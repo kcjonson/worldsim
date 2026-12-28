@@ -65,6 +65,7 @@
 #include <construction/CourtyardFloor.test.h>
 #include <ecs/EntityPosition.h>
 #include <queries/QueryEvaluator.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -2054,17 +2055,17 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != failedAt; }, 1.0F));
 		ASSERT_TRUE(doomed(colonist).has_value());
 		EXPECT_EQ(doomed(colonist)->status, OptionStatus::NoSource) << "refused on the pond it failed on";
-		int ticks = 0;
+		int updates = 0;
 		const bool offeredAgain = runUntil(
 			[&] {
-				++ticks;
+				++updates;
 				const std::optional<EvaluatedOption> option = doomed(colonist);
 				return option.has_value() && option->status == OptionStatus::Selected && near(option->targetPosition, {3.0F, 0.0F});
 			},
 			40.0F
 		);
 		EXPECT_TRUE(offeredAgain) << "the refusal expires";
-		EXPECT_GE(ticks, 290) << "after about kChainRefusalTicks AI updates";
+		EXPECT_GE(updates, static_cast<int>(ticks::updatesFor(4.8))) << "after about kChainRefusalTicks AI updates";
 
 		// Another chain's option for the same pond does not pass it over: the refusal is the doomed chain's alone.
 		setNeed(colonist, "recreation", 100.0F);
