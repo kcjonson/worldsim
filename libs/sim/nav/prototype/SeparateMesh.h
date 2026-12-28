@@ -165,7 +165,10 @@ namespace prototype {
 		std::array<Side, 2>						  sides;
 		std::optional<SliceRecord>				  slice;
 		bool									  isSliceOnBoth = false;
-		std::array<std::atomic<bool>, 2>		  isRead{}; // by the turn under way, so that a patch that didn't wait for it is found out
+		// By the turn under way, and by a patch, so that whichever of them didn't wait for the other is found out. Each sets its own and
+		// then looks at the other's.
+		std::array<std::atomic<bool>, 2>		  isRead{};
+		std::array<std::atomic<bool>, 2>		  isChanged{};
 		bool									  isAnimalsTurn = false; // the route worker's: who goes on where the last turn stopped
 		std::vector<geometry::globe::PatchReport> reports;				 // the colonists' routes haven't been told of
 		GroundChanges							  changes;				 // nor the animals' of these

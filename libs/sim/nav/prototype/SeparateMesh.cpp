@@ -180,7 +180,8 @@ namespace prototype {
 	}
 
 	void SeparateMesh::make(Layer layer, Patch& change) {
-		if (isRead[layer].load()) {
+		isChanged[layer] = true;
+		if (isRead[layer]) {
 			throw std::logic_error("a mesh is changed while a turn of the search reads it");
 		}
 		const WorkTimer			timer(change.record.time);
@@ -196,6 +197,7 @@ namespace prototype {
 		change.record.widthsSeconds = secondsSince(patched);
 		change.record.linesCut = change.patched.linesCut;
 		change.record.trianglesChanged = static_cast<std::int64_t>(change.patched.changes.size());
+		isChanged[layer] = false;
 	}
 
 	// Nothing on the route worker reads this mesh now: the patch waited for what did, and nothing that does begins before this.
@@ -333,6 +335,9 @@ namespace prototype {
 		isSliceOnBoth = hasAnimals;
 		isRead[kDetailed] = true;
 		isRead[kSparse] = hasAnimals;
+		if (isChanged[kDetailed] || (hasAnimals && isChanged[kSparse])) {
+			throw std::logic_error("a turn of the search begins to read a mesh that is being changed");
+		}
 		routeWorker.start([this, on = ground(), colonists = colonistTickets.size(), hasAnimals] {
 			{
 				const WorkTimer timer(slice->time);

@@ -27,7 +27,7 @@ namespace prototype {
 		constexpr double kSameMeters = 0.03;
 		constexpr double kSameTightMeters = 0.05;
 		constexpr double kSameByWallsMeters = 0.1;
-		constexpr double kSameByLegsMeters = 0.1; // 3.3 cm is seen, over 242 m of shore
+		constexpr double kSameByLegsMeters = 0.1; // of a way walked again on one mesh, all of it: 3.3 cm is seen, over 242 m of shore
 		constexpr double kMostExcused = 0.01;
 		constexpr double kSameOnDetailedMeters = 0.001; // the same search over the same ground
 
@@ -235,6 +235,8 @@ namespace prototype {
 			const auto walked = walkedOn(onMerged, route, answer.waypoints, country);
 			if ((best && *has >= best->lengthMeters - same) || (walked && *walked < *has + kSameByLegsMeters && *walked < *wanted)) {
 				++excused;
+				excusedList += "; " + nameOf(route) + text(has) + " and on one mesh " + text(wanted) + ", its best " +
+							   text(best ? std::optional(best->lengthMeters) : std::nullopt) + ", and the same way walked there " + text(walked);
 			} else {
 				shorter.add(
 					nameOf(route) + text(has) + " and on one mesh " + text(wanted) + ", and the same way walked there " + text(walked)
@@ -735,7 +737,7 @@ namespace prototype {
 		};
 		const auto noteApart = [&] {
 			++comparedApart;
-			apartList += "; by an end: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " +
+			comparedList += "; by an end: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " +
 						 text(merged ? std::optional(merged->lengthMeters) : std::nullopt) + ", an end at " + std::to_string(clear) +
 						 " m from something solid";
 		};
@@ -754,11 +756,15 @@ namespace prototype {
 		const auto walked = walkedOn(on.merged, route, exact->waypoints, ground.country);
 		if (walked && *walked < exact->lengthMeters + kSameByLegsMeters && *walked < merged->lengthMeters) {
 			++comparedExcused;
+			comparedList += "; search bug: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " + text(merged->lengthMeters) +
+							", the same way walked there " + text(walked);
 			return;
 		}
 		const auto onDetailed = bestOn(on.detailed, route);
 		if (onDetailed && std::abs(onDetailed->lengthMeters - exact->lengthMeters) < kSameOnDetailedMeters) {
 			++comparedDetailed;
+			comparedList += "; as on detailed ground alone: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " +
+							text(merged->lengthMeters) + ", on detailed ground alone " + text(onDetailed->lengthMeters);
 			return;
 		}
 		if (clear < kLeastClearMeters && merged->lengthMeters - exact->lengthMeters <= kMostRoundEndMeters && isShortestApart()) {
@@ -815,6 +821,10 @@ namespace prototype {
 		if (!wanted) {
 			return false;
 		}
+		if (!exact) {
+			detours.add(nameOf(route) + "no way, and on one mesh " + text(wanted->lengthMeters));
+			return true;
+		}
 		if (isOverInactive(wanted->waypoints, ground)) {
 			++overInactive;
 			return false;
@@ -827,18 +837,16 @@ namespace prototype {
 		}
 		const double same = kSameByGatesMeters + kMostForBend * static_cast<double>(wanted->waypoints.size() - 1) +
 							stepOffMeters(route.start, ground) + stepOffMeters(route.goals.front(), ground);
-		if (exact && exact->lengthMeters > *most + same) {
+		if (exact->lengthMeters > *most + same) {
 			if (const auto pinch = pinchOn(route, wanted->waypoints, ground)) {
 				judgeTight(route, *exact, *wanted, *most, *pinch, ground);
 				return true;
 			}
 		}
-		if (exact) {
-			mostOver = std::max(mostOver, exact->lengthMeters - *most);
-		}
-		if (!exact || exact->lengthMeters > *most + same) {
+		mostOver = std::max(mostOver, exact->lengthMeters - *most);
+		if (exact->lengthMeters > *most + same) {
 			detours.add(
-				nameOf(route) + text(exact ? std::optional(exact->lengthMeters) : std::nullopt) + ", by the check's gates " + text(most) +
+				nameOf(route) + text(exact->lengthMeters) + ", by the check's gates " + text(most) +
 				", and on one mesh " + text(wanted->lengthMeters)
 			);
 		}
@@ -862,7 +870,7 @@ namespace prototype {
 		if (excused > 0) {
 			const bool isTooMany = excused > std::max<std::size_t>(2, static_cast<std::size_t>(kMostExcused * static_cast<double>(routed)));
 			notShorter.detail +=
-				"; search bug, the one mesh has a shorter way than it gave: " + std::to_string(excused) + (isTooMany ? ", TOO MANY" : "");
+				"; search bug, the one mesh has a shorter way than it gave: " + std::to_string(excused) + (isTooMany ? ", TOO MANY" : "") + excusedList;
 			notShorter.isPassed = notShorter.isPassed && !isTooMany;
 		}
 		all.push_back(std::move(notShorter));
@@ -895,7 +903,7 @@ namespace prototype {
 				" where it goes wide of something solid by an end, or has no way from there, and none is shorter by the country alone" +
 				(isTooMany ? ", TOO MANY of one of these" : "")
 		);
-		best.detail += apartList;
+		best.detail += comparedList;
 		best.isPassed = best.isPassed && compared > 0 && !isTooMany;
 		all.push_back(std::move(best));
 		return all;

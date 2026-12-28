@@ -70,7 +70,8 @@ namespace prototype {
 			Country								  country;
 		};
 		// All but 4, on the ground as it now is, for the last of the requests added since the last time, and for short ways over the
-		// edge of detailed ground: few animals go over it. And that the best ways touch nothing solid.
+		// edge of detailed ground: few animals go over it. And that the best ways touch nothing solid, and that there is one wherever
+		// `merged` has one, whether or not it can be held to a bound.
 		void judge(Tick tick, const Meshes& on, const Ground& ground);
 
 		std::vector<CheckResult> results() const;
@@ -159,6 +160,7 @@ namespace prototype {
 		std::size_t asked = 0;
 		std::size_t routed = 0;
 		std::size_t excused = 0;
+		std::string excusedList; // each of them
 		double		ratios = 0.0;
 		double		mostRatio = 0.0;
 		Faults		missing;
@@ -176,8 +178,8 @@ namespace prototype {
 		std::size_t compared = 0; // with `merged`'s, of those that judge asks for
 		std::size_t comparedExcused = 0;
 		std::size_t comparedApart = 0;
-		std::string apartList; // each of them
 		std::size_t comparedDetailed = 0;
+		std::string comparedList; // each of these three
 		Faults		wrong;
 	};
 
