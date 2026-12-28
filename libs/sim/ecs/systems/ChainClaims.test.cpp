@@ -6365,6 +6365,31 @@ namespace ecs::test {
 		}
 	}
 
+	// What he has too little room for may be cheap to come back for though he never thought of taking it now: beside the
+	// container, it keeps him from adding a pile that comes to more a unit than a trip out for it.
+	TEST_F(HaulingScoreTest, ThePileBesideTheContainerIsWhatHeWouldComeBackFor) {
+		for (const bool besideContainer : {false, true}) {
+			SCOPED_TRACE(besideContainer ? "eight beside the container" : "eight beside him alone");
+			startOver();
+			registerItem("Ore", 1, 2.5F);
+			const uint32_t oreId = assets::AssetRegistry::Get().getDefNameId("Ore");
+			boxFor({0.0F, 0.0F}, "Ore", 0);
+			const std::array<EntityID, 1> hauler{createColonist({40.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 25.0F;
+			lay(hauler, {40.0F, 0.0F}, oreId, 8);
+			ASSERT_TRUE(lift(hauler, "Ore", 8));
+			lay(hauler, {41.0F, 0.0F}, oreId, 8);
+			if (besideContainer) {
+				lay(hauler, {-4.0F, 0.0F}, oreId, 8);
+			}
+			lay(hauler, {20.0F, 11.0F}, oreId, 2);
+			letEverybodyDecide();
+			EXPECT_EQ(goesForAnother(hauler[0], "Ore"), !besideContainer);
+			EXPECT_EQ(bringsIn(hauler[0]), besideContainer);
+		}
+	}
+
 	// Between two puts, or before the first, whichever of his goods goes in first, his armful waits in his arms for its own turn.
 	TEST_F(HaulingScoreTest, AnArmfulForStorageStaysInHisArmsWhileHePutsHisOtherGoodsIn) {
 		enum class After : uint8_t { Split, Refused, Drafted, Destroyed };

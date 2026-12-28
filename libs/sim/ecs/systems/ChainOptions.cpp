@@ -3544,6 +3544,7 @@ namespace ecs {
 				asked.supply->mostAddedSeconds = std::numeric_limits<float>::infinity();
 			}
 			asked.topUpCarry.reset();
+			asked.returnWanted.reset();
 			const queries::QueryResult picked = askChainQuery(
 				decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, others.size() + kSourcesPassedOver,
 				std::nullopt, std::nullopt, std::nullopt
@@ -3726,6 +3727,9 @@ namespace ecs {
 			);
 			if (picked.target() != nullptr) {
 				noteReturnTrip(decision, emptyHanded, *picked.target());
+			}
+			if (picked.cheapestBack.has_value()) {
+				noteReturnTrip(decision, emptyHanded, *picked.cheapestBack);
 			}
 			break;
 		}
@@ -4928,8 +4932,18 @@ namespace ecs {
 			 return !fits || chainRefused(decision.entity, offer, chainTargetOf(candidate));
 		};
 		const bool asksSource = work != nullptr && work->source.has_value() && work->source->handle == query;
+		const auto comingBack = [&](const queries::QueryCandidate& candidate) {
+			if (!joinsLoad(*candidate.trip)) {
+				return std::numeric_limits<float>::infinity();
+			}
+			const queries::SupplyTrip back = queries::returnTrip(*tripFor(decision, offer, candidate), static_cast<float>(*offer.returnWanted));
+			return weighedCostPerUnit(back, tripCostPerUnit(back), back.wanted);
+		};
 		if (asksSource && (offer.topUpCarry.has_value() || !chainRefusals.empty())) {
 			request.refusal = queries::CandidateRefusal::of(refuses);
+			if (offer.supply.has_value() && offer.returnWanted.has_value()) {
+				request.comingBack = queries::CandidateCost::of(comingBack);
+			}
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {
@@ -5022,9 +5036,9 @@ namespace ecs {
 				offer.heldAhead = picked.reserved;
 				offer.heldAheadBy = picked.reservedBy;
 			}
-			// What he can't take now may be what he comes back for.
-			if (picked.refused.has_value()) {
-				noteReturnTrip(decision, offer, *picked.refused);
+			// What he can't take now may be what he comes back for, and so may one no better to take now than the pick.
+			if (picked.cheapestBack.has_value()) {
+				noteReturnTrip(decision, offer, *picked.cheapestBack);
 			}
 			if (picked.target() == nullptr && picked.refused.has_value()) {
 				option.targetDefNameId = picked.refused->defNameId;

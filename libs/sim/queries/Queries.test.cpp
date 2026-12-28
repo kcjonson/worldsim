@@ -1310,6 +1310,186 @@ namespace queries::test {
 		}
 	}
 
+	// Which pile he gets, which he was refused or finds held ahead of it, and which is cheapest to come back for are what the
+	// costs written out here say, whoever's a pile is and however it is claimed.
+	TEST_F(QueriesTest, PilesHeldOwnedAndRefusedRankAsTheirCostsWrittenOutSay) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="Berry"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		constexpr float			kSecondsPerMeter = 30.0F;
+		constexpr float			kTakeSeconds = 30.0F;
+		constexpr float			kLean = 0.2F;
+		constexpr ecs::EntityID kSomebodyElse = 900000;
+		constexpr float			kSlack = 1.0F;
+		const uint32_t			uncounted = assets::AssetRegistry::Get().getDefinitionById(berry)->capabilities.carryable->quantity;
+		std::mt19937			generator(983);
+		const auto				below = [&generator](uint32_t end) { return static_cast<uint32_t>(generator() % end); };
+		const auto				point = [&] { return glm::vec2{static_cast<float>(below(1200)), static_cast<float>(below(1200))} / 10.0F - 60.0F; };
+		enum class Whose : uint8_t { Anybodys, His, SomebodyElses, ClaimedItself };
+		struct Pile {
+			world::WorldPoint at;
+			uint32_t		  units = 0; // 0 for one gone since he saw it
+			uint32_t		  claimed = 0;
+			Whose			  whose = Whose::Anybodys;
+		};
+		struct Costed {
+			ecs::TargetIdentity identity;
+			bool				pastLimit = false;
+			float				seconds = 0.0F;
+			[[nodiscard]] bool	ahead(const Costed& other) const { return std::tie(pastLimit, seconds) < std::tie(other.pastLimit, other.seconds); }
+			[[nodiscard]] bool	near(const Costed& other) const { return pastLimit == other.pastLimit && std::abs(seconds - other.seconds) < kSlack; }
+		};
+		uint32_t cases = 0;
+		uint32_t refusals = 0;
+		uint32_t reservedAhead = 0;
+		uint32_t backForAnother = 0;
+		for (uint32_t layout = 0; layout < 200; ++layout) {
+			memory = ecs::Memory{};
+			ecs::World			pileWorld;
+			ecs::LoosePileIndex piles;
+			ecs::World			holdersWorld;
+			world.world = &pileWorld;
+			world.piles = &piles;
+			std::vector<Pile> laid;
+			const auto		  hold = [&](const ecs::Claim& claim) {
+				   ecs::Task& task = holdersWorld.addComponent<ecs::Task>(holdersWorld.createEntity());
+				   task.chain.depth = 1;
+				   task.instanceId = ++instances;
+				   task.claimSeq = instances;
+				   task.priorityTier = ecs::rungNamed("committed_work");
+				   ASSERT_TRUE(task.claims.push(claim));
+			};
+			for (uint32_t index = 0; index < 50; ++index) {
+				const glm::vec2 at = point();
+				remember(at, berry, assets::CapabilityType::Carryable);
+				Pile pile{.at = kLanding + at, .units = index % 8 == 0 ? 0 : 1 + below(12)};
+				if (index % 5 == 1 && pile.units > 0) {
+					pile.whose = static_cast<Whose>(1 + below(3));
+					pile.units = 1;
+				} else if (index % 3 == 0) {
+					pile.claimed = 1 + below(12);
+					hold(ecs::Claim::sourceQuantity(keyOf(at, berry), berry, pile.claimed));
+				}
+				if (pile.units > 0) {
+					const ecs::EntityID entity = pileWorld.createEntity();
+					auto&				stack = pileWorld.addComponent<ecs::ResourceStack>(entity, ecs::ResourceStack{.quantity = pile.units});
+					if (pile.whose != Whose::Anybodys) {
+						const ecs::EntityID item = pileWorld.createEntity();
+						stack.uniqueItem = item;
+						if (pile.whose == Whose::ClaimedItself) {
+							hold(ecs::Claim::use(item));
+						} else {
+							ecs::setOwner(pileWorld, item, pile.whose == Whose::His ? request("pile").creature : kSomebodyElse);
+						}
+					}
+					piles.add(entity, berry, pile.at);
+				}
+				laid.push_back(pile);
+			}
+			claims.rebuild(holdersWorld);
+			world.claims = &claims;
+			evaluator->beginDecision();
+			for (int query = 0; query < 8; ++query) {
+				SCOPED_TRACE("layout " + std::to_string(layout) + ", query " + std::to_string(query));
+				const QueryGoal goal{.goalId = 1, .destination = 70, .destinationPosition = kLanding + point(), .item = berry};
+				const uint32_t	asks = 1 + below(12);
+				const uint32_t	wanted = 1 + below(12);
+				const uint32_t	carries = 1 + below(6);
+				const auto		later = static_cast<float>(1 + below(20));
+				const float		mostAdded = below(2) == 0 ? 20.0F * kSecondsPerMeter : kUnbounded;
+				QueryRequest	asked = request("pile");
+				asked.goal = &goal;
+				asked.claims = {.kinds = kSourceClaim | kUseClaim, .wanted = asks};
+				asked.supply = SupplyReading{
+					.secondsPerMeter = kSecondsPerMeter,
+					.wanted = wanted,
+					.takeSeconds = kTakeSeconds,
+					.harvestedLean = kLean,
+					.carriesSome = true,
+					.mostAddedSeconds = mostAdded,
+				};
+				const auto tooMuch = [carries](const QueryCandidate& candidate) { return candidate.claimQuantity > carries; };
+				const auto comingBack = [later](const QueryCandidate& candidate) {
+					return joinsLoad(*candidate.trip) ? tripCostPerUnit(returnTrip(*candidate.trip, later)) : kUnbounded;
+				};
+				asked.refusal = CandidateRefusal::of(tooMuch);
+				asked.comingBack = CandidateCost::of(comingBack);
+
+				std::optional<Costed> free;
+				std::optional<Costed> refused;
+				std::optional<Costed> held;
+				std::optional<Costed> back;
+				bool				  close = false; // two that rank within the rounding of a place
+				const auto			  keep = [&close](std::optional<Costed>& best, const Costed& each) {
+					   close = close || (best.has_value() && best->near(each));
+					   best = !best.has_value() || each.ahead(*best) ? each : best;
+				};
+				const float straightIn = ecs::metersApart(asked.position, goal.destinationPosition) * kSecondsPerMeter;
+				for (const Pile& pile : laid) {
+					if (pile.whose == Whose::SomebodyElses) {
+						continue;
+					}
+					const float out = ecs::metersApart(asked.position, pile.at) * kSecondsPerMeter;
+					const float in = ecs::metersApart(pile.at, goal.destinationPosition) * kSecondsPerMeter;
+					// One nobody can count is there to look at until somebody claims it.
+					const uint32_t lying = pile.units > 0 ? pile.units : std::min(asks, uncounted);
+					const uint32_t left = pile.units == 0 && pile.claimed > 0 ? 0 : lying - std::min(lying, pile.claimed);
+					const bool	   taken = left == 0 || pile.whose == Whose::ClaimedItself;
+					const auto	   gives = static_cast<float>(std::min(asks, taken ? lying : left));
+					const float	   added = out + in - straightIn;
+					close = close || std::abs(added - mostAdded) < kSlack;
+					Costed each{.identity = ecs::placeKey(pile.at, berry), .pastLimit = added > mostAdded};
+					const auto most = static_cast<float>(wanted);
+					each.seconds = ((out + kTakeSeconds) * most / std::min(most, gives) + in - straightIn) * (1.0F - kLean);
+					if (taken) {
+						keep(held, each);
+						continue;
+					}
+					keep(gives > static_cast<float>(carries) ? refused : free, each);
+					if (!each.pastLimit) {
+						each.seconds = ((in + kTakeSeconds) * later / std::min(later, gives) + in) * (1.0F - kLean) / later;
+						back = !back.has_value() || each.seconds < back->seconds ? each : back;
+					}
+				}
+				close = close || (free && refused && free->near(*refused)) || (held && free && held->near(*free)) ||
+						(held && refused && held->near(*refused));
+				if (close) {
+					continue;
+				}
+				++cases;
+				if (refused && free && free->pastLimit && !refused->pastLimit) {
+					free.reset();
+				}
+				if (refused && free && free->ahead(*refused)) {
+					refused.reset();
+				}
+				const std::optional<Costed>& best = free ? free : refused;
+				if (held && best && best->ahead(*held)) {
+					held.reset();
+				}
+				const auto identityOf = [](const auto& each) { return each.has_value() ? std::optional(each->identity) : std::nullopt; };
+				const QueryResult result = run(asked);
+				ASSERT_EQ(result.target() != nullptr, free.has_value());
+				if (free.has_value()) {
+					ASSERT_EQ(result.target()->identity, free->identity);
+					EXPECT_NEAR(-result.target()->score, free->seconds, kSlack);
+				}
+				ASSERT_EQ(identityOf(result.refused), identityOf(refused));
+				ASSERT_EQ(identityOf(result.reserved), identityOf(held));
+				ASSERT_EQ(result.cheapestBack.has_value(), refused.has_value() && !refused->pastLimit);
+				if (result.cheapestBack.has_value()) {
+					ASSERT_NEAR(comingBack(*result.cheapestBack), back->seconds, 0.1F);
+					backForAnother += result.cheapestBack->identity != refused->identity && (!free || result.cheapestBack->identity != free->identity);
+				}
+				refusals += refused.has_value();
+				reservedAhead += held.has_value();
+			}
+		}
+		EXPECT_GT(cases, 1000U);
+		EXPECT_GT(refusals, cases / 10);
+		EXPECT_GT(reservedAhead, cases / 10);
+		EXPECT_GT(backForAnother, cases / 20);
+	}
+
 	// A pile laid larger since the last decision is priced by what lies there now, however little it held before.
 	TEST_F(QueriesTest, APileThatGrewIsFoundAtTheNextDecision) {
 		behaviorQuery = false;

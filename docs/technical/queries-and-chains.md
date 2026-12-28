@@ -1168,7 +1168,9 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
   none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
   `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
-  from the sources within it alone (`returnTripPerUnit`). The source he is on his way to may add 100 m and the in-progress
+  from the sources within it alone (`returnTripPerUnit`): the picks, and where a pick was refused or did not fit his arms,
+  the cheapest to come back for of them all (`QueryResult::cheapestBack`), which the search looks for among those it passed
+  by too. The source he is on his way to may add 100 m and the in-progress
   margin whatever the container is short of by then (`keptMarginSeconds`), so neither goods others take on nor a way round
   something turns him back.
 - The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2: harvested goods count a fifth less than their

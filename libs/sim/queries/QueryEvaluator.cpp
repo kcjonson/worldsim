@@ -569,11 +569,11 @@ namespace queries {
 				}
 			}
 			result.ranked = evaluator.ranked;
-			// A goal's builder spots read reserved only while others hold every one of them: with one free that does not
-			// serve him, there is no source.
 			if (bestRefused.has_value() && (chosen.empty() || ranksAhead(*bestRefused, chosen.front()))) {
 				result.refused = bestRefused;
 			}
+			// A goal's builder spots read reserved only while others hold every one of them: with one free that does not
+			// serve him, there is no source.
 			const QueryCandidate* const best = !chosen.empty() ? &chosen.front() : result.refused.has_value() ? &*result.refused : nullptr;
 			if (bestClaimed.has_value() && (best == nullptr ? !spotFreeButPassedOver : ranksAhead(*bestClaimed, *best))) {
 				result.reserved = bestClaimed;
@@ -593,6 +593,11 @@ namespace queries {
 				record->waitingOnReason = result.waitingOnReason;
 				record->reserved = result.reserved;
 				record->reservedBy = result.reservedBy;
+			}
+			if (result.refused.has_value() && request.comingBack.asked()) {
+				findCheapestBack(result.refused->fallback, result.refused->preferClass);
+				result.cheapestBack = cheapestBack[result.refused->preferClass];
+				result.visits = visits;
 			}
 			return result;
 		}
@@ -1589,7 +1594,8 @@ namespace queries {
 				notePassedOver(candidate, reason, holder);
 				return false;
 			}
-			if (request.refusal.refuses(candidate)) {
+			noteComingBack(candidate);
+			if (request.refusal.asked() && request.refusal(candidate)) {
 				noteRefused(candidate);
 				return false;
 			}
@@ -1603,6 +1609,17 @@ namespace queries {
 			waitable = false;
 			if (!bestRefused.has_value() || ranksAhead(candidate, *bestRefused)) {
 				bestRefused = candidate;
+			}
+		}
+
+		void noteComingBack(const QueryCandidate& candidate) {
+			if (!request.comingBack.asked()) {
+				return;
+			}
+			const float cost = request.comingBack(candidate);
+			if (cost < cheapestBackCost[candidate.preferClass]) {
+				cheapestBackCost[candidate.preferClass] = cost;
+				cheapestBack[candidate.preferClass] = candidate;
 			}
 		}
 
@@ -2117,6 +2134,7 @@ namespace queries {
 				longestWayMeters = std::max(longestWayMeters, seed.through != nullptr ? seed.through->meters : 0.0F);
 				seed.walk = walkOf(memo, seed.definition, *remembered, seed.through != nullptr ? seed.through->position : request.position);
 				seed.next = 0;
+				seed.walked = true;
 				if (const std::optional<SeedStep> step = nextStepOf(index)) {
 					steps.push_back(*step);
 				}
@@ -2155,6 +2173,53 @@ namespace queries {
 					steps.push_back(*next);
 					std::ranges::push_heap(steps, seedStepLater);
 				}
+			}
+		}
+
+		/// The search passes by what can't be the pick, and one of those may lie beside the destination and be the cheapest to
+		/// come back for. Every remembered source within reach is costed as if all of it were his, and those that could cost
+		/// less than the cheapest found are considered, the likeliest first, until none left could.
+		void findCheapestBack(bool fallbackPhase, uint8_t preferClass) {
+			std::vector<SourceToComeBackFor>& sources = evaluator.toComeBackFor;
+			sources.clear();
+			for (uint32_t index = 0; index < evaluator.seeds.size(); ++index) {
+				Seed& seed = evaluator.seeds[index];
+				if (!seed.walked || (preferClass == 0 && !fallbackPhase && seed.terms->preferredBelow)) {
+					continue;
+				}
+				const float reach = std::min(reachOfAdded(seed.through != nullptr ? seed.through->meters : 0.0F), request.withinMeters);
+				seed.next = 0;
+				while (const std::optional<SeedStep> step = nextStepOf(index)) {
+					if (std::sqrt(step->distanceSquared) > reach + kHorizonSlackMeters) {
+						break;
+					}
+					DefinitionWalk& walk = evaluator.memo.walks[seed.walk];
+					if (!step->ordered) {
+						openNearestCell(walk);
+						continue;
+					}
+					ThingStep&						 thing = walk.ordered[seed.next++];
+					const ecs::KnownWorldEntity&	 known = *memory.getWorldEntity(thing.key);
+					const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask);
+					if (!row.has_value() || isAskedFirst(thing.key)) {
+						continue;
+					}
+					QueryCandidate candidate = thingCandidate(known, thing.key, *row, fallbackPhase);
+					walkThrough(candidate, seed.through);
+					candidate.claimQuantity = thing.pile ? mostUnitsOf(thing) : 1;
+					candidate.trip = tripTo(candidate);
+					candidate.trip->favoredSeconds = tripWeight < 0.0F ? seed.apartFromTrip / -tripWeight : 0.0F;
+					if (const float atLeast = request.comingBack(candidate); atLeast < cheapestBackCost[preferClass]) {
+						sources.push_back({.atLeast = atLeast, .seed = index, .key = thing.key});
+					}
+				}
+			}
+			std::ranges::sort(sources, {}, &SourceToComeBackFor::atLeast);
+			for (const SourceToComeBackFor& source : sources) {
+				if (source.atLeast >= cheapestBackCost[preferClass]) {
+					break;
+				}
+				considerRemembered(*memory.getWorldEntity(source.key), source.key, evaluator.seeds[source.seed], fallbackPhase);
 			}
 		}
 
@@ -2878,6 +2943,9 @@ namespace queries {
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		std::optional<QueryCandidate> bestRefused;
+		/// By prefer class.
+		std::array<std::optional<QueryCandidate>, 2> cheapestBack;
+		std::array<float, 2>						 cheapestBackCost{kInfinity, kInfinity};
 		std::optional<QueryCandidate> bestClaimed;
 		ecs::EntityID				  bestClaimedHolder = ecs::kInvalidEntity;
 	};

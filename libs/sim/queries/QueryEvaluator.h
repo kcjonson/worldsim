@@ -224,32 +224,39 @@ namespace queries {
 		GateAnswer (*ask)(const void*, uint32_t) = nullptr;
 	};
 
-	/// Whether the asker refuses a candidate nothing else passes over: asked of each once its claims are read and it is
-	/// scored. It refers to a callable the caller keeps alive for the evaluation, as DefinitionGate does. An empty one refuses
-	/// nothing.
-	class CandidateRefusal {
+	/// What the asker alone can say of a candidate. It refers to a callable the caller keeps alive for the evaluation, as
+	/// DefinitionGate does.
+	template <typename Answer>
+	class CandidateQuestion {
 	  public:
-		CandidateRefusal() = default;
+		CandidateQuestion() = default;
 
 		template <typename Callable>
-		[[nodiscard]] static CandidateRefusal of(const Callable& callable) {
-			CandidateRefusal refusal;
-			refusal.context = &callable;
-			refusal.ask = [](const void* context, const QueryCandidate& candidate) {
+		[[nodiscard]] static CandidateQuestion of(const Callable& callable) {
+			CandidateQuestion question;
+			question.context = &callable;
+			question.ask = [](const void* context, const QueryCandidate& candidate) -> Answer {
 				return (*static_cast<const Callable*>(context))(candidate);
 			};
-			return refusal;
+			return question;
 		}
 
 		template <typename Callable>
-		static CandidateRefusal of(const Callable&&) = delete;
+		static CandidateQuestion of(const Callable&&) = delete;
 
-		[[nodiscard]] bool refuses(const QueryCandidate& candidate) const { return ask != nullptr && ask(context, candidate); }
+		[[nodiscard]] bool	 asked() const { return ask != nullptr; }
+		[[nodiscard]] Answer operator()(const QueryCandidate& candidate) const { return ask(context, candidate); }
 
 	  private:
 		const void* context = nullptr;
-		bool (*ask)(const void*, const QueryCandidate&) = nullptr;
+		Answer (*ask)(const void*, const QueryCandidate&) = nullptr;
 	};
+
+	/// Whether the asker refuses a candidate nothing else passes over: asked of each once its claims are read and it is scored.
+	using CandidateRefusal = CandidateQuestion<bool>;
+	/// What a candidate costs the asker, infinity for one that is no good to him. It is asked of the trip alone, and never
+	/// costs more for a source that holds more.
+	using CandidateCost = CandidateQuestion<float>;
 
 	/// What one evaluation is for: the creature, where it stands, what it remembers, and the step's claims.
 	struct QueryRequest {
@@ -296,6 +303,8 @@ namespace queries {
 		/// What the asker refuses gives way to the next it does not refuse, of the prefer class of the best it refused or a
 		/// better one: with none there, there is no pick (QueryResult::refused).
 		CandidateRefusal refusal{};
+		/// With `refusal` and `supply`: what coming back for a source later costs (QueryResult::cheapestBack).
+		CandidateCost comingBack{};
 		/// The room and the way points `gate` goes by, so that a wait recorded with one is never replayed for another; 0 for
 		/// none.
 		uint64_t gateStamp = 0;
@@ -442,7 +451,8 @@ namespace queries {
 		/// Every candidate was removed by an exclusion or a definition gate.
 		AllExcluded,
 		/// Every candidate that survived the exclusions was passed over (a route verdict, regrowing, not
-		/// joined, a packaged storage container, nothing left, taken by a claim, somebody else's): the spec's wait.
+		/// joined, a packaged storage container, nothing left, taken by a claim, somebody else's), which is the spec's wait, or
+		/// refused by the asker (QueryRequest::refusal), which is never kept as one.
 		AllPassedOver,
 		/// An `exclude` or `prefer` row reads a fact nothing answers, so its line would decide on a value the
 		/// sim does not have; nothing was walked. A row's condition does not change this.
@@ -460,6 +470,9 @@ namespace queries {
 		ecs::EntityID				  reservedBy = ecs::kInvalidEntity;
 		/// The best candidate the request refused, when it ranks ahead of the pick or there is none.
 		std::optional<QueryCandidate> refused;
+		/// With `refused`: of every source of its prefer class he could take from, refused or not and however poor a pick, the
+		/// one that costs least by QueryRequest::comingBack.
+		std::optional<QueryCandidate> cheapestBack;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
 		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
 		/// joined, somebody else's), and that reason.
@@ -673,6 +686,14 @@ namespace queries {
 			/// Its definition's walk in the candidate memo, and how far along that walk's ordered things this evaluation is.
 			uint32_t	walk = 0;
 			std::size_t next = 0;
+			bool		walked = false;
+		};
+
+		/// A remembered source, by the least coming back for it could cost.
+		struct SourceToComeBackFor {
+			float		  atLeast = 0.0F;
+			uint32_t	  seed = 0;
+			ecs::PlaceKey key;
 		};
 
 		/// An occupied cell of a definition, or the next circle round the walk's origin to look for them in (`circleMeters`
@@ -771,6 +792,7 @@ namespace queries {
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;
 		std::vector<SeedStep>		seedSteps;
+		std::vector<SourceToComeBackFor> toComeBackFor;
 		CandidateMemo				memo;
 		std::vector<DrawnPoints>	drawn; // the first `drawnUsed` are this decision's
 		std::size_t					drawnUsed = 0;
