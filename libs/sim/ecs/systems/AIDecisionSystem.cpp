@@ -765,37 +765,27 @@ namespace ecs {
 				const bool bumped = task.bumpedBy != kInvalidEntity;
 				bool	   shouldSwitch = (!isSameTask && !keepsUnselected) || leftColonyWork || bumped;
 
-				// Two-hand-carry-must-finish-deposit invariant. A two-hand armful (e.g. Wood) rides in
-				// BOTH hands and can't be stowed to belt/backpack, so ANY switch whose first action needs
-				// the hands makes the chain-interruption below DROP the whole load on the ground. Protect
-				// the in-flight delivery against any same-or-lower-priority challenger that would otherwise
-				// drop it -- whether to fetch MORE of the very item it's already carrying (a withdraw/drop
-				// loop that never provisions the destination) or to wander off idle with the load still in
-				// hand. Hold the delivery so it completes; the colonist
-				// re-evaluates with empty hands once the load is deposited. The armful is what is guarded,
-				// whatever leg of a work chain carries it under its cargo claims: a delivery, or a cut between
-				// two others of a gathering.
+				// The armful guard. An armful fills both hands, so most work he could turn to would have him set it down. While
+				// something still wants it, carried by his chain or on record in his load, it is brought in first:
 				//
-				// Two escapes/limits keep this from ever pinning a colonist on a stuck haul:
-				//   - It never fires when the delivery itself has no believed route to its destination
-				//     (navState CantFindWayTo) -- holding an undeliverable load would strand it.
-				//   - A strictly-higher-tier challenger (critical need, committed work) still preempts;
-				//     dropping for an emergency is acceptable. Only same-or-lower-priority challengers
-				//     (the opportunistic pull, an idle wander) are blocked.
-				const bool currentHaulUnreachable = (task.navState == NavState::CantFindWayTo);
+				//   He would turn to                                  | His leg goes on     | It has ended
+				//   the next leg of the armful's own trip             | turns, and keeps it | turns, and keeps it
+				//   a critical need, an order, work on a rung above   | turns               | turns
+				//   a cut of the same item, whatever its rung         | stays               | carries it in
+				//   an urgent or ordinary need, any other work, idle  | stays               | carries it in
+				//
+				// A leg has ended when he has none, when he was bumped off it, or when the player switched its work off, but for one
+				// that brings goods in already. So he is never sent to carry in what he is carrying in. One whose route failed is not
+				// held to: that would strand the armful. That an urgent need waits is interruptable-crafts.md, decision 12.
 				const uint32_t chainGoods = chainItem(task);
 				const uint32_t armful = holdsArmful(inventory) ? m_registry.getDefNameId(inventory.leftHand->defName) : 0U;
 				// A haul (a fetch or a carry-in that brings the goods, not a cut) guards the armful before its take as after.
 				const bool hauls = task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 								   task.chain.work.index < workChains.size() && workChains[task.chain.work.index].bringsGoods &&
 								   !workChains[task.chain.work.index].cutsSource;
-				// Another kind of his load may be what he is bringing in, or, between two legs, nothing yet. A need is all that is
-				// weighed against the armful then: other work already ranks after bringing it in (weighTopUps).
 				const bool onHisLoad = armful != 0 && task.recordOf(armful) != nullptr;
-				const bool betweenLegs = onHisLoad && !task.chain.active() && selected != nullptr &&
-										 (selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed);
 				const bool carryingTwoHandLoad = armful != 0 && ((armful == chainGoods && (hauls || taskCargo(task) > 0)) ||
-																 (onHisLoad && task.chain.active() && task.chain.goal.stocks) || betweenLegs);
+																 (onHisLoad && (!task.chain.active() || task.chain.goal.stocks)));
 				// A root that no longer wants the goods (no carry-in of them to it is offered) is no delivery
 				// to protect: the armful is let go like any other the colonist carries.
 				const auto stillWantedCarryIn = [&](const EvaluatedOption& option) {
@@ -813,28 +803,18 @@ namespace ecs {
 				const ChainOffer* next = selected != nullptr ? &chainOffers[selected->chainOffer] : nullptr;
 				const bool		  addsToHisLoad = onHisLoad && next != nullptr && next->goal.item != armful &&
 										 loadGoesTo(*next) != kInvalidEntity && goesTo(*task.recordOf(armful), loadGoesTo(*next));
-				if (shouldSwitch && !leftColonyWork && !handedCargo && !ridesAlong && !addsToHisLoad && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+				const bool keepsArmful = handedCargo || ridesAlong || addsToHisLoad || bringsItIn;
+				const bool outranksArmful = selected != nullptr && selected->tier < task.rankedTier(m_rungs.idle) && selected->tier != m_rungs.urgentNeed &&
+											selected->tier != m_rungs.ordinaryNeed && !cutsYield(*selected, armful);
+				if (shouldSwitch && !leftColonyWork && !keepsArmful && !outranksArmful && task.navState != NavState::CantFindWayTo && carryingTwoHandLoad && selected != nullptr &&
 					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
-					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
-					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
-					const bool sameYieldHarvest = cutsYield(*selected, armful);
-					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
-					// before taking on any task that does not outrank it -- an idle wander included. Two
-					// ways this fires: (a) the storage-priority pull, where mid-carry the pull's source query
-					// offers a fresh withdraw from the SOURCE storage container (it still has stock) with a high
-					// score (the colonist is standing on it), a switch that would drop the un-stowable armful to
-					// withdraw again, then drop again, in a loop; (b) the source is drained to its min so no pull
-					// is offered and the top option is a wander, so the colonist would walk off carrying the load.
-					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
-					// for an emergency is acceptable. Of the needs only a critical one is an emergency: an urgent or ordinary
-					// one waits while he delivers (interruptable-crafts.md, decision 12).
-					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle) ||
-															   selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed;
-					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && (bumped || betweenLegs || switchedOffNow)) {
-						// The armful is kept as the guard keeps it, with no leg to hold him to, or one that ends all the same,
-						// bumped or switched off: he carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
-						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
-						// pick as any interruption.
+					const bool legGoesOn = task.chain.active() && !bumped && (!switchedOffNow || onWorkDelivery(task));
+					if (legGoesOn) {
+						shouldSwitch = false;
+						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
+					} else {
+						// The carry-in is one the selection could have taken, each still-wanted one in priority order checked as the
+						// selection checks a row; with none, he takes his pick as any interruption.
 						std::size_t at = 0;
 						while (at < trace->options.size()) {
 							if (trace->options[at].status != OptionStatus::Available || !stillWantedCarryIn(trace->options[at])) {
@@ -862,9 +842,6 @@ namespace ecs {
 							handedCargo = nextGatheringLeg(*selected, task);
 							break;
 						}
-					} else if (sameYieldHarvest || sameOrLowerPriorityChallenger) {
-						shouldSwitch = false;
-						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
 					}
 				}
 
