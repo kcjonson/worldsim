@@ -1,16 +1,20 @@
 // Where a mover is drawn between two updates of the simulation, and where it must not be: on the way of a jump.
 
+#include "DrawnFrame.test.h"
 #include "DrawnMovers.h"
 
 #include <assets/AssetRegistry.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PlaceRounding.test.h>
+#include <ecs/SetDown.h>
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/Transform.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
@@ -135,8 +139,8 @@ TEST_F(DrawnMoversTest, AJumpIsNotBlended) {
 	EXPECT_FALSE(movers.at(world.createEntity(), movers.latest()).has_value()) << "no mover";
 }
 
-// The picture runs 50 ms of real time behind, which at 10x is ten ticks. A pause adds no time, and shows what was moved
-// in it.
+// The picture runs 50 ms of real time behind, which at 10x is ten ticks. A pause adds no time and changes nothing for
+// one who stands still in it, and one moved by hand in it is at his new place at every time shown.
 TEST_F(DrawnMoversTest, KeepsTenTicksAndHoldsStillInAPause) {
 	const ecs::EntityID walker = add(kLanding);
 	world.getComponent<ecs::Velocity>(walker)->value = {2.0F, 0.0F};
@@ -150,6 +154,8 @@ TEST_F(DrawnMoversTest, KeepsTenTicksAndHoldsStillInAPause) {
 	}
 
 	const double paused = movers.latest();
+	movers.record(world, 0.0);
+	EXPECT_LT(world::distanceMeters(drawnBefore(walker, kTickSeconds * 10), placeAt(29)), kPlaceRoundingMeters) << "his records are kept";
 	const world::WorldPoint moved = kLanding + glm::vec2{20.0F, 0.0F};
 	ecs::setPosition(world, walker, moved);
 	movers.record(world, 0.0);
@@ -157,7 +163,67 @@ TEST_F(DrawnMoversTest, KeepsTenTicksAndHoldsStillInAPause) {
 	EXPECT_EQ(movers.latest(), paused);
 	movers.showAt(movers.latest());
 	EXPECT_EQ(movers.shown(walker)->drawnAt(), moved);
-	EXPECT_LT(world::distanceMeters(drawnBefore(walker, 0.01), placeAt(38)), kPlaceRoundingMeters) << "still a jump at the second look";
+	EXPECT_EQ(drawnBefore(walker, 0.01), moved);
+	EXPECT_EQ(drawnBefore(walker, kTickSeconds * 10), moved);
+}
+
+// Put elsewhere by an update of play, he is still not drawn on the way there once a pause has looked again.
+TEST_F(DrawnMoversTest, AJumpBeforeAPauseIsStillAJumpInIt) {
+	const ecs::EntityID jumper = add(kLanding);
+	movers.record(world, 1.0);
+	const world::WorldPoint away = kLanding + glm::vec2{3.0F, 0.0F};
+	ecs::setPosition(world, jumper, away);
+	movers.record(world, 1.0);
+	movers.record(world, 0.0);
+	EXPECT_EQ(drawnBefore(jumper, 0.01), kLanding);
+	EXPECT_EQ(drawnBefore(jumper, 0.0), away);
+}
+
+// Carried is what the picture shows in somebody's arms, at whatever time it shows: through a lift, a crate set down as
+// another takes it, and long after.
+TEST_F(DrawnMoversTest, AThingIsCarriedWhileAMoverIsShownWithIt) {
+	const ecs::EntityID crate = world.createEntity();
+	ecs::setPosition(world, crate, kLanding);
+	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{"Test_Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	const ecs::EntityID first = worldview::test::addCarrier(world, kLanding);
+	const ecs::EntityID second = worldview::test::addCarrier(world, kLanding);
+	const auto			setDown = [&](ecs::EntityID carrier) {
+		ecs::setDownPackage(world, *world.getComponent<ecs::Inventory>(carrier), kLanding, {});
+	};
+	const auto carriedAt = [&](double seconds) {
+		movers.showAt(seconds);
+		return movers.carries(crate);
+	};
+
+	movers.record(world, 1.0); // 1
+	worldview::test::lift(world, first, crate);
+	movers.record(world, 1.0); // 2
+	setDown(first);
+	worldview::test::lift(world, second, crate);
+	movers.record(world, 1.0); // 3
+	setDown(second);
+	movers.record(world, 1.0); // 4
+	EXPECT_FALSE(carriedAt(1.0));
+	EXPECT_FALSE(carriedAt(1.9)) << "lifted in the simulation, not yet in the picture";
+	EXPECT_TRUE(carriedAt(2.0));
+	EXPECT_TRUE(carriedAt(2.9)) << "changing hands";
+	EXPECT_TRUE(carriedAt(3.0));
+	EXPECT_TRUE(carriedAt(3.9)) << "set down in the simulation, not yet in the picture";
+	EXPECT_FALSE(carriedAt(4.0));
+	EXPECT_FALSE(movers.carries(first)) << "nobody carries him";
+
+	EXPECT_TRUE(carriedAt(3.5));
+	for (int update = 0; update < 20; ++update) {
+		movers.record(world, 1.0);
+	}
+	EXPECT_FALSE(movers.carries(crate)) << "the records that had it are gone";
+	worldview::test::lift(world, first, crate);
+	movers.record(world, 1.0);
+	EXPECT_TRUE(carriedAt(movers.latest()));
+	world.destroyEntity(first);
+	movers.record(world, 1.0);
+	EXPECT_FALSE(movers.carries(crate)) << "its carrier is gone";
 }
 
 // The records' poses view the registry's definitions, so none from before a clear is answered with after the next record.

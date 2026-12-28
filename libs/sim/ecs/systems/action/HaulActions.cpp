@@ -199,8 +199,8 @@ namespace ecs {
 			return false;
 		}
 
-		// Mark the entity as being carried (hides from world rendering); fetched again, since clearing the hands
-		// may have put goods into the world.
+		// Mark the entity as being carried, so nobody else lifts it or takes it to lie there; fetched again, since clearing
+		// the hands may have put goods into the world.
 		world->getComponent<Packaged>(packagedEntity)->beingCarried = true;
 		inventory.carryingPackagedEntity = lifted.packagedEntityId;
 

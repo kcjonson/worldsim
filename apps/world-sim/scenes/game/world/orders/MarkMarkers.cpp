@@ -12,6 +12,7 @@
 #include <theme/Tokens.h>
 
 #include <cedar/primitives/Primitives.h>
+#include <world/rendering/DrawnMovers.h>
 #include <world/rendering/ViewFrame.h>
 #include <glm/geometric.hpp>
 #include <sitka/icons/IconService.h>
@@ -91,12 +92,12 @@ namespace world_sim {
 			return "mark-badge-" + key.text() + "-" + std::to_string(key.defNameId);
 		}
 
-		// Whether `crate` still lies, packaged, where it was marked. Its mark stays while it is carried, and until its site
-		// next looks once it is set down elsewhere, installed, or gone.
-		[[nodiscard]] bool crateLiesAt(const ecs::World& world, ecs::EntityID crate, const ecs::PlaceKey& marked) {
-			const auto* packaged = world.getComponent<ecs::Packaged>(crate);
+		// Whether `crate` is still drawn lying, packaged, where it was marked. Its mark stays while it is carried, and until
+		// its site next looks once it is set down elsewhere, installed, or gone.
+		[[nodiscard]] bool
+		crateLiesAt(const ecs::World& world, const worldview::DrawnMovers& movers, ecs::EntityID crate, const ecs::PlaceKey& marked) {
 			const auto* location = world.getComponent<ecs::Location>(crate);
-			return packaged != nullptr && !packaged->beingCarried && location != nullptr &&
+			return world.hasComponent<ecs::Packaged>(crate) && !movers.carries(crate) && location != nullptr &&
 				   ecs::placeKey(location->point, marked.defNameId) == marked;
 		}
 	} // namespace
@@ -300,7 +301,7 @@ namespace world_sim {
 				continue;
 			}
 			const ecs::PlaceKey& place = std::get<ecs::PlaceKey>(target);
-			if (mark.crate != ecs::kInvalidEntity && !crateLiesAt(args.world, mark.crate, place)) {
+			if (mark.crate != ecs::kInvalidEntity && !crateLiesAt(args.world, args.movers, mark.crate, place)) {
 				continue;
 			}
 			// A kept top is a map lookup; a mark's thing is looked for only once each time the placed chunks change.
