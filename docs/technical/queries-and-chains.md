@@ -1160,9 +1160,11 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
 - Walks are straight lines, at his speed, in game seconds: 30 a metre at 2 m a second.
 - With goods in hand for the same goal, the walk he makes anyway is taken off, so a source on the way costs next to
   nothing.
-- With goods in hand for a storage container, food and tools aside, a source joins the load only while the walking it adds
+- With goods in hand for a storage container, a source of any item for that container joins the load only while the walking it adds
   is within `SupplyReading::mostAddedSeconds` (`queries::joinsLoad`), which comes from
-  `PriorityConfig::calculateMostAddedMeters`: 100 m, and down to 23 m once his load covers all the container is short of. The
+  `PriorityConfig::calculateMostAddedMeters`: 100 m, and down to 23 m once his load covers all the container is short of, of
+  each kind in it and of the item asked for (`coveredShare`, the largest share of them). The limit doesn't hold for food
+  and tools added to a load of nothing else. The
   query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
   none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
   `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
@@ -1528,9 +1530,10 @@ State survives in two places only, and both belong to the world or the goods rat
   carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
   the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
   and in-flight for the goods held ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
-  Another need task or an order keeps the record; the carry-in to the record's root, item, and destination, or a
-  further cut for that root and item, adopts it, taking its instance id and claims; any other selection
-  discards it; and while an `asleep` action runs, the record counts for no one else. Resuming is that
+  The records of the rest of its load stay beside it. Another need task or an order keeps them; the carry-in to a record's
+  root, item, and destination, or a further cut or pile for that root and item, adopts it, taking its instance id and claims,
+  and keeps the others for that destination; any other selection
+  discards them; and while an `asleep` action runs, the record counts for no one else. Resuming is that
   adoption, a new task under the old identity, not a replay of the old chain from its step.
 
 Need chains, idle chains, and player orders keep nothing: the next decision chooses afresh. A low-mood
@@ -1761,7 +1764,9 @@ per goal, item, and work entry to every colony member.
 - `<text root="...">` rows give `label` and `noRoom` for goals whose root is a build site (`build`), a crafting
   station (`craft`), or a storage container (`storage`), one row a kind; what a row leaves out reads as the entry's,
   and the statuses that fall back to `label` or `noRoom` read the row's. A root of none of these kinds reads the
-  entry's own texts. Work for any root (`goal="root"`) serves these three kinds of root alone.
+  entry's own texts. The storage row of the `source="carried"` entry may also give `twoKinds` and `moreKinds`, which any
+  task bringing a load of several kinds into storage reads in place of its own text (`ecs::taskReason`): `{item}` is the
+  kind he puts in first, `{other}` the other of two, and `{count}` how many more there are. Work for any root (`goal="root"`) serves these three kinds of root alone.
 - `delivering` is what the task reads from the take that lifts the goal's goods on, with the same placeholders, and
   `deliveringCard` the card's text from then on; left out, the task keeps the text it was started with and the card
   reads `card`.
@@ -1808,7 +1813,8 @@ The gathering and the pull, with their texts:
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Delivering {item} to build site"/>
     <text root="craft" label="Delivering {item} to crafting station"/>
-    <text root="storage" label="Stocking {item} into storage"/>
+    <text root="storage" label="Stocking {item} into storage"
+          twoKinds="Hauling {item} and {other} to storage" moreKinds="Hauling {item} and {count} more to storage"/>
     <chain id="carry_in"/>
   </work>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
@@ -1982,9 +1988,9 @@ An action entry's `hands="free"` is what `needsHands` was. The hands rules run w
 selected, where the creature stands, keyed on the first `do` the selected chain will perform, counting the fetch chain of a `have` that is not met: a one-hand
 item to the belt, else the pack; a two-hand armful, or one-hand goods with no room, into a storage container within
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
-delivers what the creature holds and needs no free hands. Any option on a strictly higher rung
+delivers what the creature holds and needs no free hands. Any option on a strictly higher rung, of the needs only a critical one,
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
-the same item. A creature about to idle with a two-hand armful no root wants puts it down first, and so
+the same item. A leg of the same load's trip for another kind takes the armful along. A creature about to idle with a two-hand armful no root wants puts it down first, and so
 does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
 sets each tree's wood down at the stump and hauls it once no mark is left. An armful no task
 of his is carrying also goes down when he sets out to search for a need's source, and before a critical need
@@ -2020,8 +2026,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   ([Reserved rows](./task-claims.md#reserved-rows-and-option-dedup)).
 - A delivery the decision keeps or selects is chosen, and nothing on its rung turns it back until the
   deposit ([Batching](./task-claims.md#batching)).
-- Entries with `gathers="true"` (the cut, the pile pickup, and the carry-in toward one root and item)
-  form a gathering: the creature fills its trip before walking, the source whose trip costs least comes first
+- Entries with `gathers="true"` (the cut, the pile pickup, and the carry-in toward one root and item, or toward one
+  storage container whatever the item: [A load of several kinds](#a-load-of-several-kinds)) form a gathering: the creature fills its trip before walking, the source whose trip costs least comes first
   ([What a source costs](#what-a-source-costs)),
   a top-up cut is taken only when its yield fits, a top-up pile only when all it gives him fits (one
   that does not is passed over for the next, in its query's rank order, that does), and the cargo
@@ -2251,8 +2257,8 @@ only those that may pull them (`mayPull`), and never the one they came from. The
 comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores, pulled goods
 to one that may pull them while any takes them. Food and
 tools of his own can't be told from what he would keep, so by the same comparison their load is cut to the shortage as it is
-offered. Work begun keeps the size it set out with. With that in hand he may add to it from a loose pile for all the room there
-is, as to any load, but out of a storage container of a higher priority only what is still short beside what he carries.
+offered. Work begun keeps the size it set out with. To a gathered load he may add from a loose pile for all the room there
+is, as to any load; to a pulled one he adds nothing.
 
 A pile remembers the storage container its goods were cut or fetched for (`ResourceStack::boundFor`, from `Goods::boundFor`),
 and a haul from it to that one, while it is short of more than the load the hauler has in hand for it, scores `boundGoodsBonus`,
@@ -2263,11 +2269,40 @@ beating it by more, and the same counts for it against a cut for the same goods.
 is only the cheapest. Of goods for two that land in one
 pile the last named wins. The id of one since gone matches nothing.
 
+#### A load of several kinds
+
+A load for storage may hold several items, all for one storage container. A chain works on one item. The other items are
+records in `Task::load`, one an item, each with its own instance id, Inbound, and In-flight, the same records a need
+leaves ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs)).
+
+- `readGathered` reads the load's root and items once a decision, none once he has chosen to deliver and none for pulled
+  goods, and `addsToLoad` says whether an offer is for that root. Such an offer is priced as a detour on his way in, for an
+  item he has as for one he hasn't.
+- Another item's source joins (rank 1) when it is worth adding, by the added walk and against coming back for it with the
+  whole load down (`returnTripPerUnit`), and he can carry all it gives him. One that doesn't is offered at rank 0,
+  so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding.
+- What he fetches is held to the room left beside the slots his other carried goods will fill
+  (`StorageContainerRoomCache::slotsForOtherCargo`). A carry-in and a put aren't, or two kinds and one last slot would each
+  wait for the other.
+- When a leg for another item is selected, the chain's goods become a record (`goodsRideAlong`, `suspendGoods`), and an
+  armful stays in his arms. Going back to an item he has adopts its record.
+- After a pickup for storage he decides again while he has a free slot and can bear more weight, or has room for more of the
+  same item.
+- Choosing a carry-in chooses the delivery for every record (`Task::chooseDelivery`). Each put ends its chain, the next
+  decision picks the next item's carry-in, and nothing on its rung comes between.
+- With several items gathered, a carry-in to another storage container than the load's ranks last while the load's own takes
+  the item.
+- At each put `mostToPutIn` splits that item between this storage container and one that is short, as for a load of one
+  kind. For goods from a record, `SuspendedWork::boundFor` says they were gathered for the minimum.
+
+Loads for a craft or a build site stay one item.
+
 #### A trip that ends for other work
 
 The gathering rank puts the source a hauler adds to his goods from ahead of everything on its rung, so toward storage that
-source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). It is weighed without its rank, by what
-goes first and then by score, 150 of it for being more of the same, against every other option on the rung that he could do,
+source has to earn it (`AIDecisionSystem::weighTopUps`, once every option is scored). The best of those sources, of whatever
+item, is weighed without its rank, by what
+goes first and then by score, 150 of it for an item he already has some of, against every other option on the rung that he could do,
 the carry-ins aside. While he holds goods he could bring in, a stocking option is as far as the walk it adds to that: its
 whole trip and the way on from its container to the one his load goes to, less the straight walk to that one (`LoadWalk`). While the source wins he takes it. When another wins, or no source is worth adding from (each adds too much to the walk in, or costs less to come back for), the source ranks last and the carry-ins of those goods take
 its place (`kGatheringRankBringsIn`): he brings in what he holds, and his next decision takes the other. An armful he gathers
@@ -2281,7 +2316,7 @@ or a site has no rank and competes by score.
 A gathering for a craft or a build site is left alone: it goes on while its next source is worth adding from.
 
 The other work has to be some he could do (`workOnceDelivered`): offered to him, so with a source he knows, a way there and on
-to where it goes, and his row for it on. One his goods leave him no room for counts if there is room without them. It is shown
+to where it goes, and his row for it on. One his load leaves him no room for counts if there is room without it, all kinds of it. It is shown
 as no room with no source asked, and its source and the way there are looked for only while his trip could end for it, or he is
 bringing his goods in to go for it (`roomIfHisTripEnds`), and only once it could be what he does. The most it could score is
 its score with all that goes by the source at its best: the trip no longer than the straight way to its container, the longest
