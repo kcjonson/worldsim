@@ -25,7 +25,7 @@ namespace ecs {
 			return;
 		}
 		ensureClaimIndex();
-		const ClaimExclusion self = ClaimExclusion::of(task);
+		const ClaimExclusion self{.colonist = bumper};
 		for (const Claim& claim : task.claims) {
 			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != claimed) {
 				continue;

@@ -208,7 +208,7 @@ One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks
 A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
 
 - `/api/state?what=cost`: each system's time since the last reset (and, last, `CollectEntities`: recording the movers and making the frame's records, which is no system), and each colonist's and animal's share while movers are timed, with a pass of sight by part.
-- `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated.
+- `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated. `claimIndexBuilds` counts the times the claim index was built, at most once an update.
 - `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover and the parts of sight. Timing them costs something itself, so read the systems' own times with `movers=0`.
 
 ### Checking a game against itself

@@ -231,7 +231,7 @@ namespace world_sim {
 						if (const std::string* behavior = adapters::servedBehaviorLabel(world, colonistId, *task)) {
 							bioData.currentTask = *behavior;
 						} else {
-							bioData.currentTask = task->reason.empty() ? std::string("Going to target") : task->reason;
+							bioData.currentTask = task->reason.empty() ? std::string("Going to target") : adapters::taskText(world, colonistId, *task);
 						}
 						break;
 					}
@@ -244,7 +244,7 @@ namespace world_sim {
 				} else if (order != nullptr) {
 					bioData.currentTask = *order;
 				} else {
-					bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : task->reason;
+					bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : adapters::taskText(world, colonistId, *task);
 				}
 			}
 		} else {

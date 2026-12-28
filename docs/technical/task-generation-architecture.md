@@ -198,8 +198,8 @@ status and detail. The list is display only and has no sort options.
 |-----------|----------------|-----------|
 | Goal existence and source resolution | Goal-system poll | Frame counts: storage and crafting every 60 frames, place goals and construction every 30 (1 s and 0.5 s at 60 fps, half that at 120); a craft's end refreshes its own station's the frame after |
 | Colonist Selection Priority | Task selection | On an event, else every 0.5 s of real time (`kReEvalInterval`); see [When a colonist decides](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides) |
-| UI Display Priority | `GlobalTaskListModel::refresh` | Every 0.2 s of real time; the resources panel every 0.5 s, the selected colonist's task list on each of its decisions |
-| Claim index | Derived from tasks | Rebuilt at the first colonist decision of each AI update ([Task Claims](./task-claims.md)) |
+| UI Display Priority | `GlobalTaskListModel::refresh` | Every 0.2 s of real time; the resources panel every 0.5 s, the selected colonist's task list on each of its decisions, its current action's line every frame |
+| Claim index | Derived from tasks | Built when first read after each AI update begins, at most once an update ([Task Claims](./task-claims.md)) |
 
 ---
 
@@ -256,7 +256,7 @@ Compare to old discovery-driven model:
 | Operation | Frequency | Cost |
 |-----------|-----------|------|
 | Goal-system poll | Every 30 or 60 frames, per goal system | O(goals x matching sources, via capability index) |
-| Claim index rebuild | Per AI update with evaluations | O(colonists x claims per task) |
+| Claim index rebuild | Per AI update after which somebody reads it | O(colonists x claims per task) |
 | Per-colonist scoring | Each decision: every frame while the colonist acts, is idle, or walks a wander; else on an event or every 0.5 s | O(T_goals), about 200, not about 100,000 |
 | UI aggregation | Every 0.2 s of real time | O(T_goals) sort, small at about 200 tasks |
 

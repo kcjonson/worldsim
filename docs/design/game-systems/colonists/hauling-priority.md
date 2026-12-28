@@ -1,6 +1,6 @@
 # Hauling priority
 
-**Status:** The score is built (WOR-1862). Loads of several kinds of goods are not.
+**Status:** Built (WOR-1862), loads of several kinds of goods for storage included.
 **Created:** 2026-12-27
 
 What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
@@ -60,18 +60,24 @@ What he can carry is as in [Equipment](./equipment.md): both arms hold one stack
 
 - That is settled as he sets out for a source. What others take on for the container after that counts from his next choice, and doesn't turn him back.
 - When the best source is too far, he adds a nearer one that isn't, if there is one. The far one he goes for once the load is in, when it is still the best thing to do.
-- What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
+- A kind he has none of joins by the same rules as more of what he has, without the 150. The limit is for the whole load: he is in a hurry once it covers what the container is short of, of every kind in it and the one he would add. Only a load that is all food and tools takes more food and tools past the limit.
+- A pile joins only if he can lift as much of it now as he could with his load down, and the container must have a slot left beside what he already has for it. A pile that doesn't join is weighed as his next job.
+- What joins a load goes to the same container as the rest of it, even a kind that would score better in another. Goods for several containers on one round can come later.
+- At the container he puts in one kind after another, at one visit. Each is shared out between it and any container where it would score better, by [Two requests](#two-requests).
+- An armful can go with small goods in the pack, as one load. He keeps both when the player takes him over, and between two puts. Of his needs only a critical one interrupts an armful, and he puts it down when that needs his hands. The pack goods stay on him.
 - When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. A load for storage that a need, a sleep, or the player took him off is brought in the same way, before other work of its kind; so is one whose container stops taking it, to another that does. Goods left over from a craft or a building site were never for storage, so they wait their turn by score. What he cut or picked up to fill a container's minimum goes to that container while it is short and takes it, or he would cut for it again and again. What is left past the minimum goes by score ([Two requests](#two-requests)). Other goods he gathered go to whichever container scores best for them, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever. Once the container those were for takes them no more, or he can't get to it, they go to any other, and back where they came from only when nothing else takes them.
 
 That covers a container that falls short while he is out, so no separate rule covers it.
 
-Until loads can be mixed, every haul carries one kind of thing, pack or not. Goods of another kind that score best count as going elsewhere: he brings in what he holds first, then goes for them. The inventory already allows a mix; the hauling job, which follows one kind of goods to one place, is what has to change.
+Loads for a building site or a workbench are one kind. So are goods taken out of another container, which nothing joins, and somebody's own things go one a trip.
+
+His task names what he brings in: "Stocking Small Stone and Shirt into storage", or "Stocking Small Stone and 2 more into storage". While he fetches, it names what he is fetching.
 
 ## Two requests
 
 A container short of its minimum asks for exactly what is missing, less what is on its way, and that request has the below-minimum worth. For whatever else it has room for it asks at its plain level. One load may serve both, or a second container.
 
-He sets out with a full load all the same. At the container he puts down what it is short of. The rest is weighed there against every other request for it, a fill or plain storing: leaving it here is worth this container's level with no walk, and bringing it to another is worth what that haul scores from where he stands. Where another scores better he takes there what it has room for, or, where only its fill scores better, what it is short of. Everything else stays, between equals too. Goods taken out of storage go on only to a container that names them or is short of them, as for any pull, and never back where they came from.
+He sets out with a full load all the same. At the container he puts down what it is short of. The rest, or the whole load where it is short of nothing, is weighed there against every other request for it, a fill or plain storing: leaving it here is worth this container's level with no walk, and bringing it to another is worth what that haul scores from where he stands. Where another scores better he takes there what it has room for, or, where only its fill scores better, what it is short of. Everything else stays, between equals too. Goods taken out of storage go on only to a container that names them or is short of them, as for any pull, and never back where they came from.
 
 Twelve sticks cut for a Low container short of 2, and another 60 m off:
 
@@ -87,7 +93,7 @@ Food and tools can't be shared out that way, since what he keeps would pass for 
 
 All for containers at Medium, unless the row says otherwise.
 
-A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container. Where he "adds the coat", until loads can be mixed he brings the stones in and then takes the coat.
+A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container, unless the row says otherwise.
 
 | Choice | Scores | He |
 |---|---|---|

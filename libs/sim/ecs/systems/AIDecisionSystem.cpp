@@ -216,7 +216,8 @@ namespace ecs {
 				}
 				option.belowMinimumBonus = stockingChain->goal.refills ? priorityConfig.calculateBelowMinimumBonus(stockingChain->missingShare) : 0.0F;
 				option.boundGoodsBonus = stockingChain->liftsBoundGoods ? priorityConfig.getBoundGoodsBonus() : int16_t{0};
-				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn
+				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn &&
+												claimedCargo(currentTask, stockingChain->goal.rootGoalId, stockingChain->goal.item) > 0
 											? priorityConfig.getSameGoodsBonus()
 											: int16_t{0};
 				option.waitingBonus = priorityConfig.calculateWaitingBonus(stockingChain->waitedHours);
@@ -322,7 +323,8 @@ namespace ecs {
 	}
 
 	uint32_t StorageContainerRoomCache::roomNetOfInbound(
-		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item,
+		uint32_t slotsKept
 	) {
 		const auto room = get(world, registry, container, item);
 		if (!room.has_value()) {
@@ -330,13 +332,38 @@ namespace ecs {
 		}
 		const auto stackRoom = [&](uint32_t id) { return get(world, registry, container, id)->stack; };
 		const InboundStackRoom own = room->stack;
-		const uint64_t		   stack = own.stackSize == 0 ? UINT32_MAX : own.stackSize;
 		const uint64_t		   inbound = claims.inboundItems(container, item, self);
-		const uint64_t		   ownSlots = inbound > own.partialRoom ? (inbound - own.partialRoom + stack - 1) / stack : 0;
-		const uint64_t		   ownRoom = own.partialRoom + ownSlots * stack - inbound;
-		const uint32_t		   promised = claims.inboundSlots(container, self, stackRoom);
+		const uint64_t		   ownRoom = own.partialRoom + own.slotsFor(inbound) * own.unitsPerSlot() - inbound;
+		const uint64_t		   promised = uint64_t{claims.inboundSlots(container, self, stackRoom)} + slotsKept;
 		const uint64_t		   free = room->freeSlots > promised ? room->freeSlots - promised : 0U;
-		return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * stack, UINT32_MAX));
+		return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * own.unitsPerSlot(), UINT32_MAX));
+	}
+
+	uint32_t StorageContainerRoomCache::slotsForOtherCargo(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint64_t rootGoalId,
+		uint32_t item, const Task& his
+	) {
+		uint64_t			  slots = 0;
+		std::vector<uint32_t> counted;
+		const auto			  count = [&](const auto& held) {
+			   for (const Claim& claim : held) {
+				   const uint32_t other = claim.itemDefNameId();
+				   if (claim.kind() != ClaimKind::InFlight || claim.target().goalId() != rootGoalId || other == item ||
+					   std::ranges::find(counted, other) != counted.end()) {
+					   continue;
+				   }
+				   counted.push_back(other);
+				   if (const auto room = get(world, registry, container, other); room.has_value()) {
+					   const uint64_t othersBring = claims.inboundItems(container, other, self);
+					   slots += room->stack.slotsFor(othersBring + claimedCargo(his, rootGoalId, other)) - room->stack.slotsFor(othersBring);
+				   }
+			   }
+		};
+		count(his.claims);
+		for (const SuspendedWork& record : his.load) {
+			count(record.claims);
+		}
+		return static_cast<uint32_t>(std::min<uint64_t>(slots, UINT32_MAX));
 	}
 
 	std::optional<StoragePriority> StorageContainerRoomCache::priority(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item) {
@@ -427,6 +454,7 @@ namespace ecs {
 		m_craftStations.clear();
 		builderStands.clear();
 		m_claimsBuilt = false;
+		std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 		cutWork = actionSystem != nullptr ? &actionSystem->cutWork() : nullptr;
@@ -445,14 +473,18 @@ namespace ecs {
 
 		// Work on a goal moved under another root follows it first, claims and all.
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
-		// goal that is gone or wants no more of them; true it up before this update's index is built from
-		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
+		// goal that is gone or wants no more of them; true each up before this update's index is built from
+		// it. Only colonists interrupted by a need hold any. Then cargo whose claims ended since the last
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
 			followMovedRoots(task);
 			setDownWhatIsNotHisToKeep(entity, task, inventory);
-			refreshSuspended(*world, m_needs, m_registry, inventory, task);
+			refreshLoad(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
+		}
+
+		for (auto [entity, sourceReach, memory] : world->view<SourceReachMemo, Memory>()) {
+			keepRouteVerdicts(sourceReach, memory);
 		}
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
@@ -704,33 +736,10 @@ namespace ecs {
 				// would refuse on the structure it acts on (a site ordered demolished), work whose root goal is gone, work
 				// that stops when withdrawn whose own goal is gone (a site's mark let go), and a task whose target a higher rung
 				// bumped it from: no work is left to hold it to.
-				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
-				// keeps it and no action, however uninterruptable, finishes it.
-				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
-				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
-									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
-				// Work whose entry stops when withdrawn ends at once with its goal or its root goal, an uninterruptable action
-				// included: the player took the job back, or the region let its mark go (colony-orders.md, Cancel).
-				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
-									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
-				// A load being carried off has left its mark behind: it goes on to where it is set down.
-				// So does a crate, whose mark stays while it is in his arms.
-				const bool carryingCrateOff = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
-											  library != nullptr && library->work[task.chain.work.index].goal == assets::WorkGoal::Marked &&
-											  inventory.carryingPackagedEntity == static_cast<uint64_t>(task.chain.target.entity());
-				const bool carryingOff = carryingCrateOff || (task.chain.carriesOff && task.chain.takenQuantity > 0);
-				const bool withdrawn = (rootGone || (goalGone && !carryingOff)) && task.chain.work.valid() && library != nullptr &&
-									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
+				const auto [leftColonyWork, switchedOffNow, withdrawn, carryingOff, mayHold] = workHold(entity, task, inventory);
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
-				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
-				// included, as when its mark is taken off.
-				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
-				const bool mayHold =
-					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && task.bumpedBy == kInvalidEntity && task.chain.active() &&
-					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsWhatIsNoLongerHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
 				const bool offered =
 					mayHold && std::ranges::any_of(chainOffers, [&task](const ChainOffer& offer) { return chainMatches(offer, task); });
 				const bool keepsUnselected =
@@ -746,64 +755,60 @@ namespace ecs {
 				const bool bumped = task.bumpedBy != kInvalidEntity;
 				bool	   shouldSwitch = (!isSameTask && !keepsUnselected) || leftColonyWork || bumped;
 
-				// Two-hand-carry-must-finish-deposit invariant. A two-hand armful (e.g. Wood) rides in
-				// BOTH hands and can't be stowed to belt/backpack, so ANY switch whose first action needs
-				// the hands makes the chain-interruption below DROP the whole load on the ground. Protect
-				// the in-flight delivery against any same-or-lower-priority challenger that would otherwise
-				// drop it -- whether to fetch MORE of the very item it's already carrying (a withdraw/drop
-				// loop that never provisions the destination) or to wander off idle with the load still in
-				// hand. Hold the delivery so it completes; the colonist
-				// re-evaluates with empty hands once the load is deposited. The armful is what is guarded,
-				// whatever leg of a work chain carries it under its cargo claims: a delivery, or a cut between
-				// two others of a gathering.
+				// The armful guard. An armful fills both hands, so most work he could turn to would have him set it down. While
+				// something still wants it, carried by his chain or on record in his load, it is brought in first:
 				//
-				// Two escapes/limits keep this from ever pinning a colonist on a stuck haul:
-				//   - It never fires when the delivery itself has no believed route to its destination
-				//     (navState CantFindWayTo) -- holding an undeliverable load would strand it.
-				//   - A strictly-higher-tier challenger (critical need, committed work) still preempts;
-				//     dropping for an emergency is acceptable. Only same-or-lower-priority challengers
-				//     (the opportunistic pull, an idle wander) are blocked.
-				const bool currentHaulUnreachable = (task.navState == NavState::CantFindWayTo);
+				//   He would turn to                                  | His leg goes on     | It has ended
+				//   the next leg of the armful's own trip             | turns, and keeps it | turns, and keeps it
+				//   a critical need, an order, work on a rung above   | turns               | turns
+				//   a cut of the same item, whatever its rung         | stays               | carries it in
+				//   an urgent or ordinary need, any other work, idle  | stays               | carries it in
+				//
+				// A leg has ended when he has none, when he was bumped off it, or when the player switched its work off, but for one
+				// that brings goods in already. So he is never sent to carry in what he is carrying in. One whose route failed is not
+				// held to: that would strand the armful. That an urgent need waits is interruptable-crafts.md, decision 12.
 				const uint32_t chainGoods = chainItem(task);
+				const uint32_t armful = holdsArmful(inventory) ? m_registry.getDefNameId(inventory.leftHand->defName) : 0U;
 				// A haul (a fetch or a carry-in that brings the goods, not a cut) guards the armful before its take as after.
 				const bool hauls = task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 								   task.chain.work.index < workChains.size() && workChains[task.chain.work.index].bringsGoods &&
 								   !workChains[task.chain.work.index].cutsSource;
-				const bool carryingTwoHandLoad = chainGoods != 0 && (hauls || taskCargo(task) > 0) && ecs::itemIsTwoHand(m_registry, chainGoods) &&
-												 inventory.isHolding(m_registry.getDefName(chainGoods));
+				const bool onHisLoad = armful != 0 && task.recordOf(armful) != nullptr;
+				const bool carryingTwoHandLoad = armful != 0 && ((armful == chainGoods && (hauls || taskCargo(task) > 0)) ||
+																 (onHisLoad && (!task.chain.active() || task.chain.goal.stocks)));
 				// A root that no longer wants the goods (no carry-in of them to it is offered) is no delivery
 				// to protect: the armful is let go like any other the colonist carries.
 				const auto stillWantedCarryIn = [&](const EvaluatedOption& option) {
-					return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
+					return carriesIn(option, armful) && claimedCargo(task, carryInRoot(option), armful) > 0;
 				};
 				// The next leg of the same gathering: a further cut toward the root the colonist carries
 				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
 				// nothing is stowed or dropped and they are never uncommitted between two cuts.
 				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
 				// The armful he brings in to another storage container, adding no more to it, stays in his arms.
-				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn && carriesIn(*selected, chainGoods);
-				if (shouldSwitch && !leftColonyWork && !handedCargo && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
-					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
-					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
-					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
-					const bool sameYieldHarvest = cutsYield(*selected, chainGoods);
-					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
-					// before taking on any task that does not outrank it -- an idle wander included. Two
-					// ways this fires: (a) the storage-priority pull, where mid-carry the pull's source query
-					// offers a fresh withdraw from the SOURCE storage container (it still has stock) with a high
-					// score (the colonist is standing on it), a switch that would drop the un-stowable armful to
-					// withdraw again, then drop again, in a loop; (b) the source is drained to its min so no pull
-					// is offered and the top option is a wander, so the colonist would walk off carrying the load.
-					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
-					// for an emergency is acceptable. Of the needs only a critical one is an emergency: an urgent or ordinary
-					// one waits while he delivers (interruptable-crafts.md, decision 12).
-					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle) ||
-															   selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed;
-					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped) {
-						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
-						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
-						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
-						// pick as any interruption.
+				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn &&
+										(carriesIn(*selected, chainGoods) || carriesIn(*selected, armful));
+				const bool ridesAlong = shouldSwitch && selected != nullptr && goodsRideAlong(*selected, task);
+				// So does one on record on his way to add to the load, before he has taken any of it.
+				const ChainOffer* next = selected != nullptr ? &chainOffers[selected->chainOffer] : nullptr;
+				const bool		  addsToHisLoad = onHisLoad && next != nullptr && next->goal.item != armful &&
+										 loadGoesTo(*next) != kInvalidEntity && goesTo(*task.recordOf(armful), loadGoesTo(*next));
+				const bool keepsArmful = handedCargo || ridesAlong || addsToHisLoad || bringsItIn;
+				const bool mayHoldArmful = shouldSwitch && !leftColonyWork && !keepsArmful && task.navState != NavState::CantFindWayTo &&
+										   carryingTwoHandLoad && selected != nullptr;
+				const auto wanted = mayHoldArmful ? std::ranges::find_if(trace->options, stillWantedCarryIn) : trace->options.end();
+				// With no leg under way the armful ranks as its carry-in does.
+				const uint8_t armfulTier = task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
+				const bool outranksArmful = selected != nullptr && selected->tier < armfulTier && selected->tier != m_rungs.urgentNeed &&
+											selected->tier != m_rungs.ordinaryNeed && !cutsYield(*selected, armful);
+				if (wanted != trace->options.end() && !outranksArmful) {
+					const bool legGoesOn = task.chain.active() && !bumped && (!switchedOffNow || onWorkDelivery(task));
+					if (legGoesOn) {
+						shouldSwitch = false;
+						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
+					} else {
+						// The carry-in is one the selection could have taken, each still-wanted one in priority order checked as the
+						// selection checks a row; with none, he takes his pick as any interruption.
 						std::size_t at = 0;
 						while (at < trace->options.size()) {
 							if (trace->options[at].status != OptionStatus::Available || !stillWantedCarryIn(trace->options[at])) {
@@ -831,9 +836,6 @@ namespace ecs {
 							handedCargo = nextGatheringLeg(*selected, task);
 							break;
 						}
-					} else if (sameYieldHarvest || sameOrLowerPriorityChallenger) {
-						shouldSwitch = false;
-						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
 					}
 				}
 
@@ -848,7 +850,9 @@ namespace ecs {
 				if (isSameTask) {
 					task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
-					task.deliveryChosen = task.deliveryChosen || onWorkDelivery(task);
+					if (onWorkDelivery(task)) {
+						task.chooseDelivery();
+					}
 					// Update the (tier, score) key even when staying on the same task (the score can
 					// change, e.g. a placement promotes to committed_work when the colonist starts carrying).
 					task.priorityTier = newTier;
@@ -934,7 +938,9 @@ namespace ecs {
 					// Handle chain interruption if the abandoned task carries goods and the new task needs hands
 					// A thing hauled by its id is no cargo to stow: it is set down below.
 					const bool haulsThing = task.chain.carriesOff && task.chain.takenUniqueItem != kInvalidEntity;
-					if (!handedCargo && !haulsThing && taskCargo(task) > 0 && selected != nullptr) {
+					if (ridesAlong) {
+						suspendGoods(entity, task, inventory);
+					} else if (!handedCargo && !haulsThing && taskCargo(task) > 0 && selected != nullptr) {
 						handleChainInterruption(entity, task, inventory, location.point, *selected);
 					}
 					if (selected != nullptr) {
@@ -945,7 +951,7 @@ namespace ecs {
 					// The abandoned task's claims leave the index now, unless it just became the
 					// suspended record or hands its cargo on, so a colonist deciding later this update
 					// sees them free.
-					if (!handedCargo && (!task.suspended || task.suspended->instanceId != task.instanceId)) {
+					if (!handedCargo && !task.hasRecordOfInstance(task.instanceId)) {
 						m_claims.retire(task.instanceId);
 					}
 
@@ -967,18 +973,16 @@ namespace ecs {
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
 						if (!handedCargo) {
-							putDownArmfulFor(entity, *selected, task, inventory, location.point);
+							putDownArmfulFor(entity, *selected, task, inventory, location.point, *trace);
 						}
 						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo, draws);
 					} else {
 						holdWithNoOption(task, movementTarget, waitsToSearch ? decision.waitsToSearch : "Waiting for the area to settle");
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
 						task.priority = newScore;
-						// The hold takes no goods on: the suspended record goes, its cargo abandoned. Its claims are indexed
-						// under its own instance id, so they leave through the index. Between two walks of a search it stays.
-						if (task.suspended && !waitsToSearch) {
-							m_claims.retire(task.suspended->instanceId);
-							task.abandonSuspended();
+						// The hold takes no goods on: his load goes, its cargo abandoned. Between two walks of a search it stays.
+						if (!waitsToSearch) {
+							abandonLoad(task);
 						}
 						acceptClaims(entity, task);
 					}
@@ -1021,12 +1025,59 @@ namespace ecs {
 #endif
 	}
 
+	AIDecisionSystem::WorkHold AIDecisionSystem::workHold(EntityID colonist, const Task& task, const Inventory& inventory) const {
+		const ChainProgress& chain = task.chain;
+		const bool			 colonyWork = isColonyWork(task);
+		const auto			 gone = [colonyWork](uint64_t goalId) {
+			 return colonyWork && goalId != 0 && GoalTaskRegistry::Get().getGoal(goalId) == nullptr;
+		};
+		const bool rootGone = gone(chain.goal.rootGoalId);
+		const bool goalGone = gone(chain.goal.goalId);
+		const bool hasEntry = colonyWork && chain.work.valid() && library != nullptr && chain.work.index < library->work.size();
+		// A crate's mark stays while it is in his arms.
+		const bool carryingCrateOff = hasEntry && library->work[chain.work.index].goal == assets::WorkGoal::Marked &&
+									  inventory.carryingPackagedEntity == static_cast<uint64_t>(chain.target.entity());
+
+		WorkHold hold;
+		hold.leftColony = colonyWork && !isColonyMember(*world, colonist);
+		hold.switchedOff = runsSwitchedOffWork(colonist, task);
+		hold.carryingOff = carryingCrateOff || (chain.carriesOff && chain.takenQuantity > 0);
+		hold.withdrawn = (rootGone || (goalGone && !hold.carryingOff)) && hasEntry && library->work[chain.work.index].stopsWhenWithdrawn;
+		hold.mayKeep = !hold.leftColony && !hold.switchedOff && !rootGone && !hold.withdrawn && task.bumpedBy == kInvalidEntity &&
+					   chain.active() && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					   !runsWhatIsNoLongerHeld(colonist, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
+		return hold;
+	}
+
+	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {
+		if (m_navSystem != nullptr && m_navSystem->hasMesh()) {
+			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
+		}
+		// A creature that has walked out of the place there was no way to may be reached again.
+		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
+			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
+			return at != nullptr ? std::optional(at->point) : std::nullopt;
+		});
+		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
+			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
+			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
+				return false;
+			}
+			if (m_navSystem != nullptr) {
+				m_navSystem->cancelRoute(way.ticket);
+			}
+			return true;
+		});
+	}
+
 	void AIDecisionSystem::ensureClaimIndex() {
 		if (!m_claimsBuilt) {
+			counts.countClaimIndexBuild();
 			m_claims.rebuild(*world);
-			std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
 			for (const HeldJob& job : heldJobs) {
-				m_claims.append(job.colonist, job.claims);
+				if (world->isAlive(job.colonist)) {
+					m_claims.append(job.colonist, job.claims);
+				}
 			}
 			m_claimsBuilt = true;
 		}
@@ -1175,26 +1226,10 @@ namespace ecs {
 		// What he can get to, with no search in the decision. His component label, found once, against each
 		// target's (one locate a target) is the filter: a different label is no known way, never stored. A
 		// route's "no known way" is the truth for him (his width, the walls he believes in): a verdict on its
-		// target (SourceReachMemo), held as SourceReachMemo::keep says, and a target with one is not asked
-		// about again. With no mesh nothing is known unreachable.
-		if (haveMesh) {
-			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
-		}
-		// A creature that has walked out of the place there was no way to may be reached again.
-		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
-			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
-			return at != nullptr ? std::optional(at->point) : std::nullopt;
-		});
-		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
-			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
-			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
-				return false;
-			}
-			if (m_navSystem != nullptr) {
-				m_navSystem->cancelRoute(way.ticket);
-			}
-			return true;
-		});
+		// target (SourceReachMemo), held as SourceReachMemo::keep says (keepRouteVerdicts), and a target with one is
+		// not asked about again. With no mesh nothing is known unreachable.
+		// His own are kept up once more: a route's answer since the update began may have left one that no longer holds.
+		keepRouteVerdicts(sourceReach, memory);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
@@ -1209,6 +1244,7 @@ namespace ecs {
 		chainOffers.clear();
 		othersNext.reset();
 		loadWalk.reset();
+		gathered = {};
 		awaitingRoom.clear();
 		knownPiles.clear();
 		requestsRead.clear();
@@ -1652,7 +1688,7 @@ namespace ecs {
 			return false;
 		}
 		ensureClaimIndex();
-		const ClaimExclusion self	= ClaimExclusion::of(task);
+		const ClaimExclusion self{.colonist = entity};
 		const uint8_t		 tier	= task.rankedTier(m_rungs.idle);
 		const NeedMask		 served = task.chain.needs;
 		// Only food is read by holder: anything else any other holder takes.
@@ -1786,6 +1822,10 @@ namespace ecs {
 		return option.chainOffer < chainOffers.size() && chainOffers[option.chainOffer].carriesIn && chainOffers[option.chainOffer].goal.item == item;
 	}
 
+	bool AIDecisionSystem::bringsToStorage(const EvaluatedOption& option, uint32_t item) const {
+		return option.status == OptionStatus::Available && carriesIn(option, item) && loadGoesTo(chainOffers[option.chainOffer]) != kInvalidEntity;
+	}
+
 	uint64_t AIDecisionSystem::carryInRoot(const EvaluatedOption& option) const {
 		return option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].goal.rootGoalId : 0U;
 	}
@@ -1820,6 +1860,36 @@ namespace ecs {
 				));
 	}
 
+	void AIDecisionSystem::abandonLoad(Task& task, EntityID keptFor, uint32_t item) {
+		for (std::size_t at = 0; at < task.load.size();) {
+			const SuspendedWork& record = task.load[at];
+			if (keptFor != kInvalidEntity && record.itemDefNameId != item && goesTo(record, keptFor)) {
+				++at;
+				continue;
+			}
+			m_claims.retire(record.instanceId);
+			task.abandonRecord(record.itemDefNameId);
+		}
+	}
+
+	void AIDecisionSystem::suspendGoods(EntityID entity, Task& task, const Inventory& inventory) {
+		if (auto record = suspendableWork(task, sharedQuantity(*world, inventory, m_registry.getDefName(chainItem(task))))) {
+			task.load.push_back(std::move(*record));
+			m_claims.suspend(entity, task);
+		}
+	}
+
+	EntityID AIDecisionSystem::loadGoesTo(const ChainOffer& offer) {
+		return offer.goal.stocks && offer.gatheringLeg.has_value() ? offer.destination.entity() : kInvalidEntity;
+	}
+
+	bool AIDecisionSystem::goodsRideAlong(const EvaluatedOption& selected, const Task& task) const {
+		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		const EntityID	  into = loadGoesTo(offer);
+		return into != kInvalidEntity && task.chain.goal.stocks && taskCargo(task) > 0 && offer.goal.item != chainItem(task) &&
+			   deliveryDestination(task) == static_cast<uint64_t>(into);
+	}
+
 	void AIDecisionSystem::handleChainInterruption(
 		EntityID		entity,
 		Task&			task,
@@ -1839,18 +1909,12 @@ namespace ecs {
 			if (!keeps) {
 				return;
 			}
-			auto record = suspendableWork(task, sharedQuantity(*world, inventory, item));
-			if (!record) {
-				return;
+			// What the interrupted task was keeping (an order's chain carrying goods of its own) ends here, its cargo
+			// abandoned: only the goods of the work last put down are kept, with the rest of their load.
+			if (sharedQuantity(*world, inventory, item) > 0) {
+				abandonLoad(task, task.chain.goal.stocks ? task.chain.destination.entity() : kInvalidEntity, itemId);
 			}
-			// A record the interrupted task was keeping (an order's chain carrying goods of its own) ends here: one
-			// record is kept, so its cargo is abandoned, not overwritten.
-			if (task.suspended) {
-				m_claims.retire(task.suspended->instanceId);
-				task.abandonSuspended();
-			}
-			task.suspended = std::move(record);
-			m_claims.suspend(entity, task);
+			suspendGoods(entity, task, inventory);
 		};
 
 		// A carry-in delivers what the colonist holds, so it needs no free hands: the goods ride along to it.
@@ -2208,7 +2272,8 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::putDownArmfulFor(
-		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position
+		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position,
+		const DecisionTrace& trace
 	) {
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
 		if (!holdsArmful(inventory)) {
@@ -2220,9 +2285,9 @@ namespace ecs {
 			if (!onDropResource || !needsFreeHands(entity, selected)) {
 				return;
 			}
-			if (task.suspended && task.suspended->itemDefNameId == item) {
-				m_claims.retire(task.suspended->instanceId);
-				task.discardSuspended();
+			if (const SuspendedWork* record = task.recordOf(item)) {
+				m_claims.retire(record->instanceId);
+				task.discardRecord(item);
 			}
 			Goods armful = inventory.putDown(std::string(inventory.leftHand->defName));
 			armful.boundFor = boundFor;
@@ -2236,9 +2301,11 @@ namespace ecs {
 		if (offer.kind != ChainEntryKind::Work && !offer.searches()) {
 			return;
 		}
-		// Goods fetched or cut toward a goal are carried in with what he holds of them.
-		const bool moved = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
-		if (!moved) {
+		// Goods fetched or cut toward a goal are carried in with what he holds of them. An armful for storage that something still
+		// takes goes along while he brings other goods in, whichever goes first and wherever each goes.
+		const bool moves = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
+		const bool goesAlong = loadGoesTo(offer) != kInvalidEntity && boundForStorage(task, item).has_value() && isCarriedIn(trace, item);
+		if (!moves && !goesAlong) {
 			carryAbandonedOn(task, item, putDownArmful(inventory, position, boundFor));
 		}
 	}
@@ -2292,14 +2359,11 @@ namespace ecs {
 		// Direct control wins over an order, as over any task: the player drives him now.
 		dropOrder(entity, "the player took direct control");
 		letGoOfHeldJob(entity);
-		// Abandon the current task and its suspended record. Their claims go with them, so the work
+		// Abandon the current task and his load. Their claims go with them, so the work
 		// returns to the pool at once; the cargo they carried is settled like any abandoned cargo.
 		if (auto* task = world->getComponent<Task>(entity)) {
 			m_claims.retire(task->instanceId);
-			if (task->suspended) {
-				m_claims.retire(task->suspended->instanceId);
-			}
-			task->abandonSuspended();
+			abandonLoad(*task);
 			dropRoute(*task);
 			task->clear();
 			task->timeSinceEvaluation = 0.0F;
