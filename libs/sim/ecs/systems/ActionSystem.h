@@ -288,6 +288,9 @@ public:
 		chainNeedSlots.wire(chainWiring.library != nullptr ? chainWiring.library->needIds : std::vector<std::string>{});
 	}
 
+	/// The library the running chains come from; null while unwired.
+	[[nodiscard]] const assets::EntryLibrary* entries() const { return chainWiring.library; }
+
 	/// Start `start.chain` on `entity` at `start.step`: its action in progress is cleared, its task becomes the chain
 	/// (a new claim identity), the claims of every step whose target is already known are taken, and the steps run up
 	/// to the first that waits (a `go` walking, a `do` acting). Running then; Finished, with the task ended, when its

@@ -8,6 +8,7 @@
 #include "Needs.h"
 #include "Task.h"
 
+#include <assets/Entries.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
@@ -317,5 +318,9 @@ namespace ecs {
 	/// label, and `{}` the source for an entry with a source query, else the thing the goal works on (a packaged thing by
 	/// its label, a craft's station's current job by its recipe's label), or "item" when there is none.
 	[[nodiscard]] std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names);
+
+	/// What `task` is, as the player reads it: its reason, but bringing a load of several kinds of goods into storage, the
+	/// kinds, by the carry-in's `twoKinds` and `moreKinds`. While he fetches, the reason names what he is fetching.
+	[[nodiscard]] std::string taskReason(const assets::EntryLibrary& library, const Task& task);
 
 } // namespace ecs

@@ -612,11 +612,19 @@ namespace assets {
 	/// item the goal wants. Any other `{...}` in a work or idle text is a load error.
 	inline constexpr std::array<std::string_view, 3> kWorkTextPlaceholders = {"{}", "{source}", "{item}"};
 
+	/// The placeholders the texts of a load of several kinds may name: the kind he is putting in first, the other of two, and
+	/// how many more there are.
+	inline constexpr std::array<std::string_view, 3> kLoadTextPlaceholders = {"{item}", "{other}", "{count}"};
+
 	/// A `<text root>` row: the option's text for goals whose root is of its kind. Each one left out reads as the entry's.
 	struct WorkRootText {
 		WorkRoot	root = WorkRoot::Build;
 		std::string label;
 		std::string noRoom;
+		/// What a task bringing a load of two kinds of goods into storage reads, whichever work gathered them, and one of
+		/// more; left out, the task reads as for the one kind. Only on the storage row of the work that carries goods in.
+		std::string twoKinds;
+		std::string moreKinds;
 	};
 
 	/// A kind of mark put on a thing (assets/config/orders/marks.xml): the capability it takes and how its
