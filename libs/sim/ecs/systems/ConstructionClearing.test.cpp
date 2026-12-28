@@ -2410,20 +2410,27 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return ecs::testing::isRunning(library, *world->getComponent<Task>(colonist), "cut_and_leave"); }, 200, colonist));
 	}
 
-	// Without it goods bound for storage are first dragged off the field, or goods nothing takes lie there for good.
+	// Without it goods bound for storage, a pile's or a stone the world laid there, are first dragged off the field, or goods
+	// nothing takes lie there for good.
 	TEST_F(FieldClearingTest, GoodsStorageTakesAreLeftToHaulingAndCounted) {
-		placeBareChunk({4.0F, 4.0F});
+		auto& registry = assets::AssetRegistry::Get();
+		auto  pebble = *registry.getDefinition("Pebble");
+		pebble.category = assets::ItemCategory::RawMaterial;
+		registry.registerTestDefinition(std::move(pebble));
+		const glm::vec2 stone{14.0F, 5.0F};
+		placeAroundTheSite({placed("Pebble", stone)});
 		const EntityID	field = drawField();
 		const glm::vec2 lying{18.0F, 5.0F};
-		auto&			registry = assets::AssetRegistry::Get();
 		auto			wood = *registry.getDefinition("Wood");
 		wood.capabilities.carryable = assets::CarryableCapability{1};
 		registry.registerTestDefinition(std::move(wood));
 		pileAt(lying, "Wood", 5);
 		const auto isMarked = [&] {
 			poll();
-			EXPECT_EQ(construction->leftOn(field).loose, 1U) << "it lies there either way";
-			return fieldMark(field, lying, "Wood") != nullptr;
+			EXPECT_EQ(construction->leftOn(field).loose, 2U) << "they lie there either way";
+			const bool isPileMarked = fieldMark(field, lying, "Wood") != nullptr;
+			EXPECT_EQ(fieldMark(field, stone, "Pebble") != nullptr, isPileMarked) << "the stone as the pile";
+			return isPileMarked;
 		};
 		EXPECT_TRUE(isMarked()) << "no storage";
 		const EntityID container = storageAt({30.0F, 5.0F});

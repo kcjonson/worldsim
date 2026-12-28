@@ -127,7 +127,7 @@ namespace ecs {
 			MarkedFor			  purpose = MarkedFor::BuildSite;
 			std::vector<OnRegion> standing;
 			std::vector<OnRegion> loose;
-			uint32_t			  leftLying = 0; // piles on a field that somebody else sees to
+			uint32_t			  leftLying = 0; // loose things on a field that somebody else sees to
 			bool				  isPlaced = false; // every chunk under it
 		};
 		/// What the set-down spots depend on. The nav mesh's epoch counts for a thing with no spot alone.
@@ -156,6 +156,8 @@ namespace ecs {
 		void findPile(World& world, Region& region, const Lying& pile);
 		/// Whether ordinary hauling takes `stack`, lying on a field, to storage, or a sleeper takes it up again.
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
+		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing.
+		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at);
 		/// Any but one to be installed there or where it lies. One in somebody's arms is still where he lifted it, until he
 		/// sets it down or carries it to its placement: work begun before then would have him set it down off that ground,
 		/// metres away.

@@ -233,6 +233,10 @@ namespace ecs {
 		if (!mayTake(world, kInvalidEntity, stack.uniqueItem)) {
 			return !storageFor(world, stack.uniqueItem, kInvalidEntity, at, kWorkDistanceLimitMeters).empty();
 		}
+		return isTakenToStorage(world, defNameId, at);
+	}
+
+	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at) {
 		auto taking = storageByKind.find(defNameId);
 		if (taking == storageByKind.end()) {
 			taking = storageByKind.emplace(defNameId, storageTaking(world, defNameId)).first;
@@ -296,6 +300,10 @@ namespace ecs {
 			const bool stands = assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable);
 			if ((stands || (canBeCarriedOff(world, defNameId) && !isWanted(defNameId))) &&
 				(isField ? region.outline.contains(at) : region.outline.overlappedBy(assetRegistry, at, placed))) {
+				if (isField && !stands && isTakenToStorage(world, defNameId, at)) {
+					++region.leftLying;
+					return;
+				}
 				(stands ? region.standing : region.loose).push_back({.defNameId = defNameId, .position = at});
 			}
 		};
