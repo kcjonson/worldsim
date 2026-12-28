@@ -163,6 +163,16 @@ template <uint8_t Capacity>
 	return towardRoot && inbound > toTake ? inbound - toTake : 0U;
 }
 
+/// Where goods on a colonist were bound.
+struct GoodsBound {
+	/// For storage: brought in before a better haul.
+	bool stocks = false;
+	/// The storage container they were taken out of; none for goods gathered.
+	EntityID pulledFrom = kInvalidEntity;
+	/// The storage container they were pulled for, or gathered for the minimum of; none for others, which go wherever scores best.
+	EntityID boundFor = kInvalidEntity;
+};
+
 /// One interrupted work task, kept across a need so its claims on the goods still held stay its own.
 /// A record only ever holds that item's Inbound and InFlight.
 struct SuspendedWork {
@@ -182,16 +192,9 @@ struct SuspendedWork {
 	bool	 stocks = false;
 	EntityID pulledFrom = kInvalidEntity;
 	EntityID boundFor = kInvalidEntity;
-};
 
-/// Where goods on a colonist were bound.
-struct GoodsBound {
-	/// For storage: brought in before a better haul.
-	bool stocks = false;
-	/// The storage container they were taken out of; none for goods gathered.
-	EntityID pulledFrom = kInvalidEntity;
-	/// The storage container they were pulled for, or gathered for the minimum of; none for others, which go wherever scores best.
-	EntityID boundFor = kInvalidEntity;
+	[[nodiscard]] GoodsBound bound() const { return {.stocks = stocks, .pulledFrom = pulledFrom, .boundFor = boundFor}; }
+	[[nodiscard]] uint32_t	 cargo() const { return cargoOnClaims(claims, rootGoalId, itemDefNameId); }
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
@@ -342,7 +345,7 @@ struct Task {
 	ChainProgress chain;
 
 	/// The chain has an `asleep` action still to do, or one runs: true from the choice to sleep until they wake, the walk to a
-	/// bed and the laying by of gear included, so the suspended record holds nothing for its goods (ClaimIndex).
+	/// bed and the laying by of gear included, so the suspended records hold nothing for their goods (ClaimIndex).
 	bool boundForSleep = false;
 
 	/// Who took this task's target by bumping it (task-claims.md, Bumping): its claims on the target are gone, and his
@@ -393,10 +396,11 @@ struct Task {
 	/// Acceptance order, for deterministic tie-breaks between claims.
 	uint64_t claimSeq = 0;
 	ClaimList claims;
-	/// Survives clear(): the switch path clears the task after handleChainInterruption builds it.
-	std::optional<SuspendedWork> suspended;
+	/// The goods he holds of work put down: one record an item at most, in the order added. Survives clear(): the switch
+	/// path clears the task after handleChainInterruption adds the record of it.
+	std::vector<SuspendedWork> load;
 	/// The cargo whose claims ended with nothing delivering it, one entry an item: what clear() found on the
-	/// task's claims, abandonSuspended() on the record's, and the chain runner on an ended chain's. Survives
+	/// task's claims, abandonRecord() on a record's, and the chain runner on an ended chain's. Survives
 	/// clear(). The AI settles it at the start of its next update: a tool is set down, so it never passes for
 	/// the colonist's equipment, and food stays his as provisions. A material stays noted until a carry-in takes
 	/// it on or a decision finds nothing that takes it (task-claims.md, Cargo whose delivery ends).
@@ -423,30 +427,47 @@ struct Task {
 		return chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
-	/// He has suspended work whose record counts for its goods: not while he sleeps or searches, when another may bring them.
-	[[nodiscard]] bool suspendedHoldsGoods() const { return suspended.has_value() && !boundForSleep && !suspended->letGo; }
-
-	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
-	void discardSuspended() { suspended.reset(); }
-
-	/// The record's delivery has ended with its goods still held: the record goes and its cargo is abandoned.
-	void abandonSuspended() {
-		if (suspended) {
-			const uint32_t item = suspended->itemDefNameId;
-			abandon(item, cargoOnClaims(suspended->claims, suspended->rootGoalId, item), suspendedBound());
-		}
-		suspended.reset();
+	/// The record of the item in his load; nullptr for none.
+	[[nodiscard]] const SuspendedWork* recordOf(uint32_t itemDefNameId) const {
+		const auto found = std::ranges::find(load, itemDefNameId, &SuspendedWork::itemDefNameId);
+		return found != load.end() ? &*found : nullptr;
 	}
 
-	/// Where the goods of the running chain, or of the record, are bound.
+	/// The work of that instance is a record in his load.
+	[[nodiscard]] bool hasRecordOfInstance(uint64_t instance) const {
+		return std::ranges::find(load, instance, &SuspendedWork::instanceId) != load.end();
+	}
+
+	/// The record counts for its goods: not while he sleeps or searches, when another may bring them.
+	[[nodiscard]] bool holdsGoodsOf(const SuspendedWork& record) const { return !boundForSleep && !record.letGo; }
+
+	/// The item's record goes with nothing left to settle: the goods are gone.
+	void discardRecord(uint32_t itemDefNameId) {
+		std::erase_if(load, [itemDefNameId](const SuspendedWork& record) { return record.itemDefNameId == itemDefNameId; });
+	}
+
+	/// The delivery of the item's record has ended with its goods still held: the record goes and its cargo is abandoned.
+	void abandonRecord(uint32_t itemDefNameId) {
+		if (const SuspendedWork* record = recordOf(itemDefNameId)) {
+			abandon(itemDefNameId, record->cargo(), record->bound());
+			discardRecord(itemDefNameId);
+		}
+	}
+
+	/// The same for every record.
+	void abandonLoad() {
+		for (const SuspendedWork& record : load) {
+			abandon(record.itemDefNameId, record.cargo(), record.bound());
+		}
+		load.clear();
+	}
+
+	/// Where the goods of the running chain are bound.
 	[[nodiscard]] GoodsBound chainBound(uint32_t itemDefNameId) const {
 		if (chain.goal.item != itemDefNameId) {
 			return {};
 		}
 		return {.stocks = chain.goal.stocks, .pulledFrom = pulledFrom, .boundFor = boundFor};
-	}
-	[[nodiscard]] GoodsBound suspendedBound() const {
-		return {.stocks = suspended->stocks, .pulledFrom = suspended->pulledFrom, .boundFor = suspended->boundFor};
 	}
 
 	/// Note `quantity` of the item as abandoned, beside what is already noted.
@@ -482,7 +503,7 @@ struct Task {
 			abandonedThingOwner = chain.goal.owner;
 			return;
 		}
-		if (suspended && suspended->instanceId == instanceId) {
+		if (hasRecordOfInstance(instanceId)) {
 			return;
 		}
 		for (const Claim& claim : claims) {

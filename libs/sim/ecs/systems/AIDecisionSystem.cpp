@@ -437,13 +437,13 @@ namespace ecs {
 
 		// Work on a goal moved under another root follows it first, claims and all.
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
-		// goal that is gone or wants no more of them; true it up before this update's index is built from
-		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
+		// goal that is gone or wants no more of them; true each up before this update's index is built from
+		// it. Only colonists interrupted by a need hold any. Then cargo whose claims ended since the last
 		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
 			followMovedRoots(task);
 			setDownWhatIsNotHisToKeep(entity, task, inventory);
-			refreshSuspended(*world, m_needs, m_registry, inventory, task);
+			refreshLoad(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
 
@@ -937,7 +937,7 @@ namespace ecs {
 					// The abandoned task's claims leave the index now, unless it just became the
 					// suspended record or hands its cargo on, so a colonist deciding later this update
 					// sees them free.
-					if (!handedCargo && (!task.suspended || task.suspended->instanceId != task.instanceId)) {
+					if (!handedCargo && !task.hasRecordOfInstance(task.instanceId)) {
 						m_claims.retire(task.instanceId);
 					}
 
@@ -966,11 +966,9 @@ namespace ecs {
 						holdWithNoOption(task, movementTarget, waitsToSearch ? decision.waitsToSearch : "Waiting for the area to settle");
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
 						task.priority = newScore;
-						// The hold takes no goods on: the suspended record goes, its cargo abandoned. Its claims are indexed
-						// under its own instance id, so they leave through the index. Between two walks of a search it stays.
-						if (task.suspended && !waitsToSearch) {
-							m_claims.retire(task.suspended->instanceId);
-							task.abandonSuspended();
+						// The hold takes no goods on: his load goes, its cargo abandoned. Between two walks of a search it stays.
+						if (!waitsToSearch) {
+							abandonLoad(task);
 						}
 						acceptClaims(entity, task);
 					}
@@ -1644,7 +1642,7 @@ namespace ecs {
 			return false;
 		}
 		ensureClaimIndex();
-		const ClaimExclusion self	= ClaimExclusion::of(task);
+		const ClaimExclusion self{.colonist = entity};
 		const uint8_t		 tier	= task.rankedTier(m_rungs.idle);
 		const NeedMask		 served = task.chain.needs;
 		// Only food is read by holder: anything else any other holder takes.
@@ -1812,6 +1810,13 @@ namespace ecs {
 				));
 	}
 
+	void AIDecisionSystem::abandonLoad(Task& task) {
+		for (const SuspendedWork& record : task.load) {
+			m_claims.retire(record.instanceId);
+		}
+		task.abandonLoad();
+	}
+
 	void AIDecisionSystem::handleChainInterruption(
 		EntityID		entity,
 		Task&			task,
@@ -1835,13 +1840,10 @@ namespace ecs {
 			if (!record) {
 				return;
 			}
-			// A record the interrupted task was keeping (an order's chain carrying goods of its own) ends here: one
-			// record is kept, so its cargo is abandoned, not overwritten.
-			if (task.suspended) {
-				m_claims.retire(task.suspended->instanceId);
-				task.abandonSuspended();
-			}
-			task.suspended = std::move(record);
+			// What the interrupted task was keeping (an order's chain carrying goods of its own) ends here, its cargo
+			// abandoned: only the goods of the work last put down are kept.
+			abandonLoad(task);
+			task.load.push_back(std::move(*record));
 			m_claims.suspend(entity, task);
 		};
 
@@ -2212,9 +2214,9 @@ namespace ecs {
 			if (!onDropResource || !needsFreeHands(entity, selected)) {
 				return;
 			}
-			if (task.suspended && task.suspended->itemDefNameId == item) {
-				m_claims.retire(task.suspended->instanceId);
-				task.discardSuspended();
+			if (const SuspendedWork* record = task.recordOf(item)) {
+				m_claims.retire(record->instanceId);
+				task.discardRecord(item);
 			}
 			Goods armful = inventory.putDown(std::string(inventory.leftHand->defName));
 			armful.boundFor = boundFor;
@@ -2284,14 +2286,11 @@ namespace ecs {
 		// Direct control wins over an order, as over any task: the player drives him now.
 		dropOrder(entity, "the player took direct control");
 		letGoOfHeldJob(entity);
-		// Abandon the current task and its suspended record. Their claims go with them, so the work
+		// Abandon the current task and his load. Their claims go with them, so the work
 		// returns to the pool at once; the cargo they carried is settled like any abandoned cargo.
 		if (auto* task = world->getComponent<Task>(entity)) {
 			m_claims.retire(task->instanceId);
-			if (task->suspended) {
-				m_claims.retire(task->suspended->instanceId);
-			}
-			task->abandonSuspended();
+			abandonLoad(*task);
 			dropRoute(*task);
 			task->clear();
 			task->timeSinceEvaluation = 0.0F;

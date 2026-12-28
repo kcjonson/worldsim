@@ -288,12 +288,12 @@ namespace ecs {
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		keepLeftTool(actor, start);
-		// Bound for sleep from the choice on, the walk to a bed and the laying by of gear included, so the record holds
+		// Bound for sleep from the choice on, the walk to a bed and the laying by of gear included, so his records hold
 		// nothing from the decision.
 		task->boundForSleep = sleepsAhead(*task);
 		// Of the idle rows' chains only a search is started with work suspended: any other abandons it (keepsSuspendedWork).
-		if (task->suspended) {
-			task->suspended->letGo = start.idleRow != nullptr;
+		for (SuspendedWork& record : task->load) {
+			record.letGo = start.idleRow != nullptr;
 		}
 
 		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
@@ -1247,7 +1247,7 @@ namespace ecs {
 			.bumps = assets::PriorityConfig::Get().bumps(tier),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
 			.mealShortfall = fill ? std::optional(mealShortfall(actor.needs, chainNeedSlots.slotOf(actor.needs, fill->need), fill->upTo)) : std::nullopt,
-			.self = ClaimExclusion::of(actor.task),
+			.self = {.colonist = actor.entity},
 		};
 	}
 
@@ -1549,7 +1549,7 @@ namespace ecs {
 		static const ClaimIndex	  kNoClaims;
 		StorageContainerRoomCache rooms;
 		OpenStorage				  open(
-			  *world, assets::AssetRegistry::Get(), rooms, decisions != nullptr ? decisions->claimIndex() : kNoClaims, ClaimExclusion::of(actor.task)
+			  *world, assets::AssetRegistry::Get(), rooms, decisions != nullptr ? decisions->claimIndex() : kNoClaims, {.colonist = actor.entity}
 		  );
 		const std::vector<OpenStorage::Way> ways =
 			open.waysFor(item, kInvalidEntity, storageFor(*world, item, kInvalidEntity, actor.position, kWorkDistanceLimitMeters));
@@ -1886,7 +1886,7 @@ namespace ecs {
 		static const ClaimIndex kNoClaims;
 		const auto				wants = [&](NeedBasis basis) {
 			 return goals.needLeft(
-				 *world, decisions != nullptr ? decisions->claimIndex() : kNoClaims, goal.rootGoalId, lifted.item, basis, ClaimExclusion::of(task)
+				 *world, decisions != nullptr ? decisions->claimIndex() : kNoClaims, goal.rootGoalId, lifted.item, basis, {.colonist = actor.entity}
 			 );
 		};
 		const uint32_t	   need = wants(harvestBasis(*root));
@@ -1912,7 +1912,7 @@ namespace ecs {
 					*world,
 					assets::AssetRegistry::Get(),
 					decisions != nullptr ? decisions->claimIndex() : kNoClaims,
-					ClaimExclusion::of(task),
+					{.colonist = actor.entity},
 					root->destinationEntity,
 					lifted.item
 				);

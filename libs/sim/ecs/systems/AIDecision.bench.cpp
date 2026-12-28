@@ -213,7 +213,7 @@ namespace {
 					record.itemDefNameId = kStone;
 					(void)record.claims.push(ecs::Claim::inbound(kDestBase + record.rootGoalId, kStone, 4));
 					(void)record.claims.push(ecs::Claim::inFlight(record.rootGoalId, kStone, 4));
-					task.suspended = record;
+					task.load = {record};
 				}
 			}
 

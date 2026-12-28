@@ -102,7 +102,7 @@ from it is claimed with a source quantity claim.
 **Task** means the `Task` component (`libs/sim/ecs/components/Task.h`): one per colonist, the
 current activity. A `GoalTask` in `GoalTaskRegistry` is not a task in this sense. Goals never own
 claims; they are what in-flight claims count toward. Claims are owned by the colonist's `Task`
-and by its suspended work record (see interruption below), each under its own task instance id.
+and by the suspended work records in its load (see interruption below), each under its own task instance id.
 Planned: a crafting job's crafter would hold its station's slot without a task (see
 [Craft binding](#craft-binding-planned)).
 
@@ -197,7 +197,7 @@ struct SuspendedWork {          // one interrupted work task, kept across a need
 uint64_t instanceId;            // assigned at acceptance, never reused
 uint64_t claimSeq;              // acceptance order, for deterministic tie-breaks
 ClaimList claims;               // BasicClaimList<4>; a chain holds at most three
-std::optional<SuspendedWork> suspended;
+std::vector<SuspendedWork> load;  // a record an item at most, in the order added
 ```
 
 `BasicClaimList` is a fixed-capacity array with a count. Overfilling one is a programming error and
@@ -327,7 +327,7 @@ goods depends on what they are:
 
 Every such end notes the units the claims carried on the task (`Task::abandoned`, one entry an item,
 which survives `Task::clear()`): `Task::clear()` notes what the task's own claims carry
-(`Task::abandonCargo`), `Task::abandonSuspended()` what the record's do, and the chain runner calls
+(`Task::abandonCargo`), `Task::abandonRecord()` what a record's do, and the chain runner calls
 `Task::abandonCargo` before it drops a chain's claims. A chain's claims on its goods are sized from
 its plan until a take rewrites them, so of those only what it holds is noted: what it was handed, what
 its takes lifted, and for a carry-in chain (`ChainGoal::carried`) the amount it planned, which it
@@ -491,7 +491,7 @@ cargo's instance, so its end retires the cargo's claims from the index (`ActionS
 and the goods stay carried for the next carry-in. A need that interrupts the
 gathering, or a chain's pull, keeps the goods as a suspended record (below), which the next cut or the carry-in adopts. Cargo passes only
 from a gathering chain to a gathering chain's leg (`nextGatheringLeg`), and a suspended record is adopted only by a
-gathering leg toward its root, item, and destination (`adoptsSuspended`).
+gathering leg toward its root, item, and destination (`recordToAdopt`).
 
 ### Fetch from stock (`haul_from_pile`, `haul_from_container`)
 
@@ -850,8 +850,8 @@ one harvest.
 ## Availability
 
 Every count is in items, except a storage container's slots. Self-exclusion applies to all of it: when a colonist
-evaluates, claims whose instance id is its own current task or its suspended record are left out
-(`ClaimExclusion`), so the work it is doing does not read as taken. Without it, every re-evaluation
+evaluates, every claim it holds is left out (`ClaimExclusion`, by the holder's colonist): its current task's,
+its suspended records', and those of a job held for it while it dresses, so the work it is doing does not read as taken. Without it, every re-evaluation
 would see its own target as claimed and its own in-flight eating the remaining need, the option it is
 executing would vanish, `isSameTask` would fail, and the switch path would clear the task.
 
@@ -982,14 +982,14 @@ created only when the interrupting selection is a need task:
   record.
 - If the colonist keeps the goods (stowed, or the need does not use hands), the interrupted work
   becomes the suspended record: its instance id, claim sequence, root goal, item, and claims
-  rewritten to Inbound and In-flight for the goods held (nothing on sources not yet reached). A colonist
-  keeps one record: one the interrupted task was itself keeping is abandoned, its cargo settled as
-  cargo whose delivery ended.
+  rewritten to Inbound and In-flight for the goods held (nothing on sources not yet reached). Records are a
+  list, `Task::load`, with one an item at most, but an interruption leaves only its own: those the interrupted
+  task was itself keeping are abandoned, their cargo settled as cargo whose delivery ended.
 - If it puts the goods away or drops them, no record is kept. A dropped pile is an ordinary new source
   with no claims; anyone can haul it, the original colonist included. No ownership.
 
 Before each AI update's index is built, a record is trued up to the goods and to its root
-(`refreshSuspended`): capped at what the colonist still holds of its item, and discarded when none is
+(`refreshLoad`): capped at what the colonist still holds of its item, and discarded when none is
 left (eaten, used, dropped), so a colonist seeing to a need never holds a goal's in-flight with goods
 it no longer has. A record whose root goal is gone, or whose root wants no more of the item (its
 remaining need read from the world, whatever is on its way), is abandoned: its claims go, so it nets
@@ -1029,11 +1029,11 @@ keeps no record; its claims end with the task, and carried goods are uncommitted
 picks carry-in from possession. A tool among them is set down, food is kept as provisions, and a material
 nothing takes is set down at his next decision.
 
-`Task::clear()` leaves the suspended record alone: the switch path in `AIDecisionSystem::update` calls
-`handleChainInterruption` and then `task.clear()`, and the record must survive that. Ending it is a
-separate, explicit operation, called by the selection rules above (in `AIDecisionSystem::acceptClaims`),
-by `refreshSuspended`, and by `enterControl`: `Task::abandonSuspended` when its delivery has ended with
-the goods held, `Task::discardSuspended` when a task adopted it or the goods are gone. A destroyed
+`Task::clear()` leaves the suspended records alone: the switch path in `AIDecisionSystem::update` calls
+`handleChainInterruption` and then `task.clear()`, and the records must survive that. Ending one is a
+separate, explicit operation, called by the selection rules above (in `AIDecisionSystem::startChainOption`),
+by `refreshLoad`, and by `enterControl`: `Task::abandonRecord`, or `Task::abandonLoad` for all of them, when its delivery has
+ended with the goods held or a task adopted it, `Task::discardRecord` when the goods are gone. A destroyed
 colonist takes its Task with it.
 
 Two existing behaviors to keep in mind. Pickup, withdraw, and deposit actions are not
@@ -1045,7 +1045,7 @@ included, so another may take it up; the work done stays on the job, the bluepri
 ### Death and direct player control
 
 Direct player control returns half-done work to the pool at once: `enterControl` clears the task and
-Action, retires both instance ids from the index, and abandons the suspended record. Carried goods stay
+Action, retires the task's and its records' instance ids from the index, and abandons the records. Carried goods stay
 with the colonist, food the task or record carried for a root as provisions; a tool they carried for a
 root is set down, and materials wait for his first decision after the player lets him go ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). Death will do the same through entity destruction (no claims survive the task);
 spawning the dead colonist's carried goods as piles is planned. A player's order that targets a claimed
@@ -1244,7 +1244,7 @@ open-addressed table from a claim key to the head of a chain of the entries unde
 (destination, item), grouped per destination so the slot query walks one group per item. A second
 chain links each instance's entries, so retiring an instance touches exactly its entries.
 
-Queries, each excluding a colonist's own instance ids: units claimed from a source, the top-ranked
+Queries, each excluding a colonist's own claims: units claimed from a source, the top-ranked
 holder of a source, units claimed from a source by holders a filter admits with the top of them
 (eaters at least as urgent), inbound units at a destination, slots inbound goods will take at a storage container,
 in-flight toward a root, the top holder of a Use target (all holders, or those a filter admits), the
@@ -1255,7 +1255,7 @@ whether its task has reached its target (`acting`).
 
 ### Rebuild per AI update
 
-The index is rebuilt from every colonist's task and suspended record the first time a colonist
+The index is rebuilt from every colonist's task and suspended records the first time a colonist
 decides in an `AIDecisionSystem::update` (`ensureClaimIndex`); an update in which nobody decides
 rebuilds nothing. Within the update each selection appends its new claims, so a colonist deciding
 later in the same update sees what an earlier one just took. Every rewrite inside the update goes

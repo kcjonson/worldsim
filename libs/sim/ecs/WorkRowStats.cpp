@@ -847,8 +847,10 @@ namespace ecs {
 						worked.insert(task.chain.goal.goalId);
 					}
 					note(task.claims, task.chain.row);
-					if (task.suspendedHoldsGoods()) {
-						note(task.suspended->claims, task.suspended->row);
+					for (const SuspendedWork& record : task.load) {
+						if (task.holdsGoodsOf(record)) {
+							note(record.claims, record.row);
+						}
 					}
 				}
 			}

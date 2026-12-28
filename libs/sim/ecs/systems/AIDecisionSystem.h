@@ -471,7 +471,7 @@ public:
 	/// Enter direct player control: suspend this colonist's autonomous task selection. While the
 	/// PlayerControlled tag is present, update() skips task (re)selection, so the colonist stands
 	/// and waits until the player issues a move order. Abandons the current task and its suspended
-	/// record, whose claims go with them, so the work returns to the pool at once; any carried items
+	/// records, whose claims go with them, so the work returns to the pool at once; any carried items
 	/// ride along uncommitted. Vision is a separate system and keeps running. Refused (InEpisode, nothing changed) while
 	/// he is in an episode.
 	OrderRefusal enterControl(EntityID entity);
@@ -935,7 +935,8 @@ private:
 	/// a one-hand item is stowed to the belt (not a tool the task carries for a root), then the backpack, else dropped; a two-hand armful is
 	/// dropped when the selected task's first action needs free hands (a carry-in of what it holds does
 	/// not). When the new task is a need and the colonist keeps the goods, the task becomes its
-	/// suspended record (task-claims.md, interruption by the colonist's own needs).
+	/// suspended record (task-claims.md, interruption by the colonist's own needs), and the goods of work put down before it
+	/// are abandoned.
 	void handleChainInterruption(
 		EntityID entity,
 		Task& task,
@@ -943,9 +944,12 @@ private:
 		world::WorldPoint position,
 		const EvaluatedOption& selected);
 
-	/// The hold with no option takes its instance id, holding no claims; its suspended record is discarded. The result is
+	/// The hold with no option takes its instance id, holding no claims. The result is
 	/// appended to the index so colonists deciding later this update see it.
 	void acceptClaims(EntityID entity, Task& task);
+
+	/// Every record in `task`'s load goes, its cargo abandoned (Task::abandonLoad) and its claims out of the index.
+	void abandonLoad(Task& task);
 
 	/// Rebuild the claim index the first time a colonist decides in this update.
 	void ensureClaimIndex();
@@ -1618,8 +1622,7 @@ private:
 	/// What each storage container of `roots` he may carry `item` to asks for, its level read from `needs`, or from the world
 	/// with none.
 	[[nodiscard]] std::vector<StorageRequest> storageRequests(
-		EntityID colonist, uint32_t item, ClaimExclusion self, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms,
-		RemainingNeedCache* needs
+		EntityID colonist, uint32_t item, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms, RemainingNeedCache* needs
 	) const;
 	/// The same for the storage containers near him, once a decision for each item.
 	[[nodiscard]] const std::vector<StorageRequest>& requestsNow(const ChainDecision& decision, uint32_t item);
@@ -1738,7 +1741,7 @@ private:
 	[[nodiscard]] bool knowsNoWay(const ChainDecision& decision, const ChainTarget& target);
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
-	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
+	/// records kept for a need or abandoned, the task filed with the claim index, and its route asked. A chain that does
 	/// not start, or finished at once, leaves no task, and the next decision waits for the interval; one that does not
 	/// start is refused on its first target (chainRefusals). A gathering leg runs on with `handedCargo`, the cargo the task
 	/// before it hands on (nextGatheringLeg), or takes on a chain's suspended record of the same goods (a cut or the

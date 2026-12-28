@@ -147,9 +147,6 @@ namespace ecs {
 
 	void ActionSystem::layGearBy(const Actor& actor) {
 		const Task* task = world->getComponent<Task>(actor.entity);
-		const std::string* cargo = task != nullptr && task->suspended.has_value()
-									   ? &assets::AssetRegistry::Get().getDefName(task->suspended->itemDefNameId)
-									   : nullptr;
 		// The pack, outermost, is laid by last and so goes back on first.
 		for (const EntityID item : wornItems(actor.inventory)) {
 			const UniqueItem& thing = *world->getComponent<UniqueItem>(item);
@@ -164,8 +161,9 @@ namespace ecs {
 				// A pack that is nobody's is anybody's to take, so what he has in it stays on him.
 				if (pack && ownerOf(*world, item) == actor.entity) {
 					std::vector<ItemStack>& items = actor.inventory.items;
-					const auto				stays = std::stable_partition(items.begin(), items.end(), [cargo](const ItemStack& stack) {
-						 return cargo != nullptr && stack.uniqueItem == kInvalidEntity && stack.defName == *cargo;
+					const auto				stays = std::stable_partition(items.begin(), items.end(), [task](const ItemStack& stack) {
+						 return task != nullptr && stack.uniqueItem == kInvalidEntity &&
+								task->recordOf(assets::AssetRegistry::Get().getDefNameId(stack.defName)) != nullptr;
 					 });
 					if (stays != items.end()) {
 						LaidByPack laidBy{.colonist = actor.entity};

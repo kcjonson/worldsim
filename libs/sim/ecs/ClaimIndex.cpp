@@ -81,7 +81,7 @@ namespace ecs {
 		clearAll();
 		for (auto [colonist, task] : world.view<Task>()) {
 			addCurrent(colonist, task);
-			addSuspended(colonist, task);
+			addLoad(colonist, task);
 		}
 	}
 
@@ -91,10 +91,10 @@ namespace ecs {
 	}
 
 	void ClaimIndex::suspend(EntityID colonist, const Task& task) {
-		if (task.suspended) {
-			retire(task.suspended->instanceId);
-			addSuspended(colonist, task);
+		for (const SuspendedWork& record : task.load) {
+			retire(record.instanceId);
 		}
+		addLoad(colonist, task);
 	}
 
 	void ClaimIndex::retire(uint64_t instanceId) {
@@ -146,23 +146,25 @@ namespace ecs {
 		}
 	}
 
-	void ClaimIndex::addSuspended(EntityID colonist, const Task& task) {
-		// Sleep is long, and so may a search for food or water be: meanwhile the record keeps the goods but
-		// holds nothing, so another colonist may bring what the record would have.
-		if (!task.suspendedHoldsGoods()) {
-			return;
-		}
-		// A record has no tier of its own; it ranks with the task holding it, and possessed goods are
-		// never bumped anyway.
-		const ClaimHolder holder{
-			.colonist = colonist,
-			.instanceId = task.suspended->instanceId,
-			.claimSeq = task.suspended->claimSeq,
-			.tier = tierOf(task),
-			.suspended = true,
-		};
-		for (const Claim& claim : task.suspended->claims) {
-			add(claim, holder);
+	void ClaimIndex::addLoad(EntityID colonist, const Task& task) {
+		for (const SuspendedWork& record : task.load) {
+			// Sleep is long, and so may a search for food or water be: meanwhile the record keeps the goods but
+			// holds nothing, so another colonist may bring what the record would have.
+			if (!task.holdsGoodsOf(record)) {
+				continue;
+			}
+			// A record has no tier of its own; it ranks with the task holding it, and possessed goods are
+			// never bumped anyway.
+			const ClaimHolder holder{
+				.colonist = colonist,
+				.instanceId = record.instanceId,
+				.claimSeq = record.claimSeq,
+				.tier = tierOf(task),
+				.suspended = true,
+			};
+			for (const Claim& claim : record.claims) {
+				add(claim, holder);
+			}
 		}
 	}
 
@@ -281,7 +283,7 @@ namespace ecs {
 		}
 		uint64_t total = 0;
 		for (uint32_t index = groups[group].firstEntry; index != kNone; index = entries[index].next) {
-			if (!entries[index].retired && !exclude.excludes(entries[index].holder.instanceId)) {
+			if (!entries[index].retired && !exclude.excludes(entries[index].holder.colonist)) {
 				total += entries[index].claim.quantity();
 			}
 		}
@@ -363,8 +365,11 @@ namespace ecs {
 			if (task.instanceId != 0) {
 				live.push_back(task.instanceId);
 			}
-			if (task.suspended) {
-				live.push_back(task.suspended->instanceId);
+			for (const SuspendedWork& record : task.load) {
+				live.push_back(record.instanceId);
+				if (task.recordOf(record.itemDefNameId) != &record) {
+					return "two records of item " + std::to_string(record.itemDefNameId) + " on colonist " + std::to_string(colonist);
+				}
 			}
 			const auto unpairedInbound = [](const auto& claims) {
 				return std::any_of(claims.begin(), claims.end(), [&](const Claim& inbound) {
@@ -373,7 +378,7 @@ namespace ecs {
 						   });
 				});
 			};
-			if (unpairedInbound(task.claims) || (task.suspended && unpairedInbound(task.suspended->claims))) {
+			if (unpairedInbound(task.claims) || std::ranges::any_of(task.load, unpairedInbound, &SuspendedWork::claims)) {
 				return "Inbound without a matching InFlight on colonist " + std::to_string(colonist);
 			}
 		}

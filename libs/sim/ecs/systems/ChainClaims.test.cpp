@@ -1316,20 +1316,20 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(task.suspended.has_value()) << "the record survives the switch's task.clear()";
-		EXPECT_EQ(task.suspended->instanceId, haulInstance);
-		EXPECT_EQ(task.suspended->rootGoalId, site.umbrella);
-		EXPECT_EQ(task.suspended->claims.size(), 2);
+		ASSERT_EQ(task.load.size(), 1U) << "the record survives the switch's task.clear()";
+		EXPECT_EQ(task.load[0].instanceId, haulInstance);
+		EXPECT_EQ(task.load[0].rootGoalId, site.umbrella);
+		EXPECT_EQ(task.load[0].claims.size(), 2);
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {}), 2U);
 		EXPECT_EQ(ai->claimIndex().inboundItems(site.blueprint, stoneId, {}), 2U);
-		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, ClaimExclusion::of(task)), 0U);
+		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {.colonist = colonist}), 0U);
 
 		// Another need keeps it.
 		task.clear();
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 1U);
 
 		// Fed, the colonist carries the goods in again under the same instance, counted once.
 		removeItem(inventory, "Berry", 1);
@@ -1337,14 +1337,15 @@ namespace ecs::test {
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "carry_in"));
-		EXPECT_FALSE(task.suspended.has_value());
+		EXPECT_TRUE(task.load.empty());
 		EXPECT_EQ(task.instanceId, haulInstance);
 		EXPECT_EQ(claimOf(task, ClaimKind::InFlight)->quantity(), 2U);
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {}), 2U) << "adopted, not appended twice";
 		EXPECT_EQ(ai->claimIndex().inboundItems(site.blueprint, stoneId, {}), 2U);
 	}
 
-	// A record claims only what the colonist still holds, and goes when its root goal does.
+	// A record claims only what the colonist still holds, and goes when its root goal does. Another beside it is untouched, and
+	// is carried in after the need.
 	TEST_F(ChainClaimsTest, ASuspendedRecordFollowsTheGoodsAndItsRoot) {
 		const glm::vec2 sitePos{0.0F, 6.0F};
 		const Site		site = constructionSite(sitePos, "Stone", 10);
@@ -1356,20 +1357,37 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		Task& task = *getTask(colonist);
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 1U);
 		ASSERT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {}), 4U);
+
+		const Site	   other = constructionSite({0.0F, -6.0F}, "Stick", 10);
+		const uint64_t sticks = GoalTaskRegistry::Get().allocateClaimSeq();
+		addItem(inventory, "Stick", 2);
+		task.load.push_back({.instanceId = sticks, .claimSeq = sticks, .rootGoalId = other.umbrella, .itemDefNameId = stickId});
+		ASSERT_TRUE(task.load[1].claims.push(Claim::inbound(static_cast<uint64_t>(other.blueprint), stickId, 2)));
+		ASSERT_TRUE(task.load[1].claims.push(Claim::inFlight(other.umbrella, stickId, 2)));
 
 		// Three of the stones are used while the colonist sees to its need.
 		removeItem(inventory, "Stone", 3);
 		decide(colonist);
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 2U);
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {}), 1U) << "others see only the stone still held";
 		EXPECT_EQ(ai->claimIndex().inboundItems(site.blueprint, stoneId, {}), 1U);
+		EXPECT_EQ(ai->claimIndex().inFlight(other.umbrella, stickId, {}), 2U);
 
 		GoalTaskRegistry::Get().removeGoal(site.umbrella);
 		decide(colonist);
-		EXPECT_FALSE(task.suspended.has_value()) << "a record toward a goal that is gone is dropped";
-		EXPECT_EQ(indexedClaimsOf(colonist), task.claims.size());
+		ASSERT_EQ(task.load.size(), 1U) << "a record toward a goal that is gone is dropped";
+		EXPECT_EQ(task.load[0].itemDefNameId, stickId);
+		EXPECT_EQ(indexedClaimsOf(colonist), task.claims.size() + task.load[0].claims.size());
+
+		removeItem(inventory, "Berry", 1);
+		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 100.0F;
+		task.clear();
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		EXPECT_EQ(task.instanceId, sticks);
+		EXPECT_TRUE(task.load.empty());
 	}
 
 	// A carry-in adopts a record only when it delivers where the record was delivering.
@@ -1380,8 +1398,10 @@ namespace ecs::test {
 		ASSERT_TRUE(record.claims.push(Claim::inbound(static_cast<uint64_t>(site.blueprint), stoneId, 2)));
 		ASSERT_TRUE(record.claims.push(Claim::inFlight(site.umbrella, stoneId, 2)));
 
-		EXPECT_FALSE(adoptsSuspended(record, carryIn, site.blueprint + 1));
-		EXPECT_TRUE(adoptsSuspended(record, carryIn, site.blueprint));
+		Task task;
+		task.load = {record};
+		EXPECT_EQ(recordToAdopt(task, carryIn, site.blueprint + 1), nullptr);
+		EXPECT_EQ(recordToAdopt(task, carryIn, site.blueprint), &task.load[0]);
 	}
 
 	TEST_F(ChainClaimsTest, AnySelectionButANeedOrTheCarryInDiscardsTheRecord) {
@@ -1395,7 +1415,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		Task& task = *getTask(colonist);
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 1U);
 
 		// The site no longer wants the goods: the next pick is Wander, and the record goes.
 		GoalTaskRegistry::Get().updateGoal(site.umbrella, [](GoalTask& goal) { goal.acceptedDefNameIds.clear(); });
@@ -1404,7 +1424,7 @@ namespace ecs::test {
 		task.clear();
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/stroll"));
-		EXPECT_FALSE(task.suspended.has_value());
+		EXPECT_TRUE(task.load.empty());
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {}), 0U) << "gone from the index in the same update";
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 	}
@@ -1428,7 +1448,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_EQ(drops, 1);
-		EXPECT_FALSE(task.suspended.has_value());
+		EXPECT_TRUE(task.load.empty());
 		EXPECT_TRUE(task.claims.empty());
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, woodId, {}), 0U);
 	}
@@ -1743,11 +1763,11 @@ namespace ecs::test {
 		addItem(*world->getComponent<Inventory>(controlled), "Berry", 1);
 		world->getComponent<NeedsComponent>(controlled)->get("hunger").value = 5.0F;
 		decide(controlled);
-		ASSERT_TRUE(getTask(controlled)->suspended.has_value());
+		ASSERT_EQ(getTask(controlled)->load.size(), 1U);
 
 		ai->enterControl(controlled);
 		EXPECT_FALSE(getTask(controlled)->isActive());
-		EXPECT_FALSE(getTask(controlled)->suspended.has_value());
+		EXPECT_TRUE(getTask(controlled)->load.empty());
 		EXPECT_EQ(indexedClaimsOf(controlled), 0U);
 
 		world->destroyEntity(destroyed);
@@ -1881,7 +1901,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 1U);
 		EXPECT_EQ(ai->claimIndex().inFlight(stock.umbrella, berryId, {}), 3U) << "the berries stay the storage container's while it sees to the need (sleep would release them)";
 
 		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 100.0F;
@@ -2139,8 +2159,8 @@ namespace ecs::test {
 			decide(colonist);
 			ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 			const Task& task = *getTask(colonist);
-			ASSERT_TRUE(task.suspended.has_value());
-			ASSERT_EQ(cargoOnClaims(task.suspended->claims, axeGoal, axeId), carried);
+			ASSERT_EQ(task.load.size(), 1U);
+			ASSERT_EQ(cargoOnClaims(task.load[0].claims, axeGoal, axeId), carried);
 		}
 
 		/// The axes he carries anywhere: belt, hands, and pack.
@@ -2265,7 +2285,7 @@ namespace ecs::test {
 
 		world->getComponent<StorageConfiguration>(container)->clear();
 		decide(colonist);
-		EXPECT_FALSE(getTask(colonist)->suspended.has_value());
+		EXPECT_TRUE(getTask(colonist)->load.empty());
 		EXPECT_EQ(ai->claimIndex().inFlight(axeGoal, axeId, {}), 0U);
 		ASSERT_EQ(drops.size(), 1U);
 		EXPECT_EQ(drops[0].item, "Axe");
@@ -2423,8 +2443,8 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_FALSE(inventory.isHolding("Axe"));
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
-		ASSERT_TRUE(task.suspended.has_value());
-		EXPECT_EQ(cargoOnClaims(task.suspended->claims, axeGoal, axeId), 1U);
+		ASSERT_EQ(task.load.size(), 1U);
+		EXPECT_EQ(cargoOnClaims(task.load[0].claims, axeGoal, axeId), 1U);
 		EXPECT_TRUE(drops.empty());
 	}
 
@@ -2471,7 +2491,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(carriesForTheContainer(hammerId, 1));
 
 		ai->enterControl(colonist);
-		EXPECT_FALSE(getTask(colonist)->suspended.has_value());
+		EXPECT_TRUE(getTask(colonist)->load.empty());
 		ASSERT_EQ(getTask(colonist)->abandoned.size(), 2U);
 		ai->update(0.016F);
 		EXPECT_EQ(dropped("Axe"), 1U);
@@ -2511,11 +2531,11 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("bladder").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 1U);
 
 		GoalTaskRegistry::Get().updateGoal(site.umbrella, [](GoalTask& goal) { goal.acceptedDefNameIds.clear(); });
 		decide(colonist);
-		EXPECT_FALSE(task.suspended.has_value());
+		EXPECT_TRUE(task.load.empty());
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, woodId, {}), 0U);
 		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Wood"), 0U);
 		EXPECT_EQ(dropped("Wood"), 4U);
@@ -2561,7 +2581,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_EQ(dropped("Axe"), 1U);
-		EXPECT_FALSE(task.suspended.has_value()) << "a drop keeps no record";
+		EXPECT_TRUE(task.load.empty()) << "a drop keeps no record";
 		decide(colonist);
 		EXPECT_EQ(dropped("Axe"), 1U) << "his own axe does not follow it";
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
@@ -2672,8 +2692,8 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "human/fetch_food"));
 		EXPECT_FALSE(inventory.isHolding("Axe")) << "his hands are free to take the meal";
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U) << "the axe he lifted is in his pack";
-		ASSERT_TRUE(task.suspended.has_value());
-		EXPECT_EQ(cargoOnClaims(task.suspended->claims, axeGoal, axeId), 1U);
+		ASSERT_EQ(task.load.size(), 1U);
+		EXPECT_EQ(cargoOnClaims(task.load[0].claims, axeGoal, axeId), 1U);
 		act(colonist, berryPos);
 		for (int unit = 0; unit < 4 && hunger.value < hunger.seekThreshold; ++unit) {
 			decide(colonist);
@@ -2708,13 +2728,13 @@ namespace ecs::test {
 		task.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 		task.claimSeq = task.instanceId;
 		world->getComponent<Action>(colonist)->clear();
-		const uint64_t axeRecord = task.suspended->instanceId;
+		const uint64_t axeRecord = task.load[0].instanceId;
 
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
-		ASSERT_TRUE(task.suspended.has_value());
-		EXPECT_EQ(task.suspended->itemDefNameId, hammerId);
-		EXPECT_NE(task.suspended->instanceId, axeRecord);
+		ASSERT_EQ(task.load.size(), 1U);
+		EXPECT_EQ(task.load[0].itemDefNameId, hammerId);
+		EXPECT_NE(task.load[0].instanceId, axeRecord);
 		decide(colonist);
 		EXPECT_EQ(dropped("Axe"), 1U) << "the axe the replaced record carried";
 		EXPECT_EQ(dropped("Hammer"), 0U);
@@ -2731,11 +2751,11 @@ namespace ecs::test {
 		task.instanceId = 5;
 		ASSERT_TRUE(task.claims.push(Claim::inbound(9, stoneId, 2)));
 		ASSERT_TRUE(task.claims.push(Claim::inFlight(7, stoneId, 2)));
-		task.suspended = SuspendedWork{.instanceId = 3, .claimSeq = 3, .rootGoalId = 8, .itemDefNameId = stickId};
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(9, stickId, 4)));
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(8, stickId, 4)));
+		task.load = {SuspendedWork{.instanceId = 3, .claimSeq = 3, .rootGoalId = 8, .itemDefNameId = stickId}};
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inbound(9, stickId, 4)));
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inFlight(8, stickId, 4)));
 
-		task.abandonSuspended();
+		task.abandonLoad();
 		task.clear();
 		ASSERT_EQ(task.abandoned.size(), 2U);
 		EXPECT_EQ(task.abandoned[0].itemDefNameId, stickId);
@@ -3695,7 +3715,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 1U);
 
 		uint64_t deliveredBy = 0;
 		ASSERT_TRUE(runUntil([&] {
@@ -4842,7 +4862,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		ASSERT_EQ(getTask(colonist)->load.size(), 1U);
 		ASSERT_TRUE(runUntil([&] { return crafted(station); }));
 		EXPECT_EQ(stored(container, "Stone"), 2U);
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
@@ -5429,7 +5449,7 @@ namespace ecs::test {
 					needs.get("digestion").value = 5.0F;
 					decide(hauler[0]);
 					ASSERT_NE(getTask(hauler[0])->chain.needs, 0U);
-					ASSERT_TRUE(getTask(hauler[0])->suspended.has_value());
+					ASSERT_EQ(getTask(hauler[0])->load.size(), 1U);
 					break;
 				case Takes::Sleep:
 					needs.get("energy").value = 5.0F;
@@ -5573,7 +5593,7 @@ namespace ecs::test {
 					needs.get("digestion").value = 5.0F;
 					decide(cutter);
 					ASSERT_NE(getTask(cutter)->chain.needs, 0U);
-					ASSERT_TRUE(getTask(cutter)->suspended.has_value());
+					ASSERT_EQ(getTask(cutter)->load.size(), 1U);
 				}
 				if (round == 0 && takenOffBy == TakenOffBy::Player) {
 					ai->enterControl(cutter);
@@ -6519,10 +6539,10 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
+		ASSERT_EQ(getTask(colonist)->load.size(), 1U);
 		pollStations();
 		EXPECT_EQ(stored(station, "ReedCloth"), 2U);
-		getTask(colonist)->suspended.reset();
+		getTask(colonist)->load.clear();
 		pollStations();
 		EXPECT_EQ(stored(station, "ReedCloth"), 0U) << "nobody is bringing the rest";
 	}
@@ -7563,9 +7583,9 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(task.suspended.has_value());
-		EXPECT_EQ(task.suspended->instanceId, gathering);
-		EXPECT_EQ(cargoOnClaims(task.suspended->claims, site.umbrella, fibreId), 3U) << "the cut's goods, not its uncut yield";
+		ASSERT_EQ(task.load.size(), 1U);
+		EXPECT_EQ(task.load[0].instanceId, gathering);
+		EXPECT_EQ(cargoOnClaims(task.load[0].claims, site.umbrella, fibreId), 3U) << "the cut's goods, not its uncut yield";
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, fibreId, {}), 3U);
 
 		removeItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
@@ -7574,7 +7594,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(cutting(colonist));
 		EXPECT_EQ(task.instanceId, gathering) << "the next cut adopts the record";
-		EXPECT_FALSE(task.suspended.has_value());
+		EXPECT_TRUE(task.load.empty());
 		EXPECT_EQ(claimOf(task, ClaimKind::Inbound)->quantity(), 3U);
 
 		ai->enterControl(colonist);
@@ -7678,7 +7698,7 @@ namespace ecs::test {
 		rememberReeds(other, {next});
 		decide(other);
 		ASSERT_EQ(getTask(colonist)->instanceId, gathering);
-		const ClaimExclusion notOther = ClaimExclusion::of(*getTask(other));
+		const ClaimExclusion notOther{.colonist = other};
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, fibreId, notOther), 3U) << "what he carries, not the uncut yield";
 		EXPECT_EQ(ai->claimIndex().inboundItems(site.blueprint, fibreId, notOther), 3U);
 		ASSERT_TRUE(cutting(other));
@@ -7890,8 +7910,8 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get("hunger").value = 5.0F;
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
-		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
-		ASSERT_EQ(getTask(colonist)->suspended->instanceId, gathering);
+		ASSERT_EQ(getTask(colonist)->load.size(), 1U);
+		ASSERT_EQ(getTask(colonist)->load[0].instanceId, gathering);
 
 		// A slow plant, so the clear lasts long enough to be seen. It yields the gathered item, as the cut
 		// did, so only the clear rule keeps it from taking the goods on.
@@ -7995,7 +8015,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 5.0F;
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "human/sleep"));
-		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
+		ASSERT_EQ(getTask(sleeper)->load.size(), 1U);
 
 		const EntityID other = createColonist({3.5F, 0.0F});
 		remember(other, pilePos, "Stone", assets::CapabilityType::Carryable);
@@ -8010,7 +8030,7 @@ namespace ecs::test {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
 			return false;
 		}, 200);
-		EXPECT_FALSE(getTask(sleeper)->suspended.has_value()) << "the record is dropped";
+		EXPECT_TRUE(getTask(sleeper)->load.empty()) << "the record is dropped";
 		EXPECT_NE(getTask(sleeper)->instanceId, carryIn);
 		EXPECT_EQ(mostStored, 3U) << "the other delivered the need, and nobody past it";
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 2U) << "fetched once";
@@ -9687,7 +9707,7 @@ namespace ecs::test {
 			SuspendedWork  record{.instanceId = instance, .claimSeq = instance, .rootGoalId = root, .itemDefNameId = axeId};
 			ASSERT_TRUE(record.claims.push(Claim::inbound(static_cast<uint64_t>(station), axeId, 1)));
 			ASSERT_TRUE(record.claims.push(Claim::inFlight(root, axeId, 1)));
-			getTask(colonist)->suspended = record;
+			getTask(colonist)->load = {record};
 		}
 
 		ItemStack ownAxe(EntityID colonist) {
@@ -9810,8 +9830,8 @@ namespace ecs::test {
 		EXPECT_TRUE(pack(colonist).isHolding("Axe"));
 		EXPECT_FALSE(pack(colonist).belt[0].has_value());
 		const Task& task = *getTask(colonist);
-		ASSERT_TRUE(task.suspended.has_value());
-		EXPECT_EQ(cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, task.suspended->itemDefNameId), 1U);
+		ASSERT_EQ(task.load.size(), 1U);
+		EXPECT_EQ(cargoOnClaims(task.load[0].claims, task.load[0].rootGoalId, task.load[0].itemDefNameId), 1U);
 	}
 
 	// Both hands hold tools and the only tool in the pack is the one a suspended record carries: with no hand free it is set
@@ -9842,7 +9862,7 @@ namespace ecs::test {
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; })) << "he eats";
 		EXPECT_FALSE(holdsAxe(colonist));
 		EXPECT_EQ(setDown, std::vector<std::string>{"Axe"});
-		EXPECT_FALSE(getTask(colonist)->suspended.has_value()) << "the station wants one again";
+		EXPECT_TRUE(getTask(colonist)->load.empty()) << "the station wants one again";
 	}
 
 	// The same with an axe of his own behind the one his record carries: his own stays, and the goods are set down.
@@ -10117,8 +10137,8 @@ namespace ecs::test {
 			world->getComponent<NeedsComponent>(sleeper)->get("energy").value = 5.0F;
 			decide(sleeper);
 			ASSERT_TRUE(running(sleeper, "human/sleep"));
-			ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
-			ASSERT_EQ(getTask(sleeper)->suspended->instanceId, carryIn);
+			ASSERT_EQ(getTask(sleeper)->load.size(), 1U);
+			ASSERT_EQ(getTask(sleeper)->load[0].instanceId, carryIn);
 		}
 
 		/// The sleep ends as ActionSystem ends it, and the colonist decides awake.
@@ -10148,7 +10168,7 @@ namespace ecs::test {
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_EQ(getTask(sleeper)->state, TaskState::Moving) << "walking to the bed";
-		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
+		ASSERT_EQ(getTask(sleeper)->load.size(), 1U);
 		EXPECT_EQ(indexedClaimsOf(sleeper), 1U) << "bound for sleep, he holds his bed and his record holds nothing";
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
 
@@ -10176,7 +10196,7 @@ namespace ecs::test {
 		uint32_t setDown = 0;
 		ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { setDown += quantity; }));
 		wake();
-		EXPECT_FALSE(getTask(sleeper)->suspended.has_value());
+		EXPECT_TRUE(getTask(sleeper)->load.empty());
 		EXPECT_NE(getTask(sleeper)->instanceId, carryIn);
 		decide(sleeper);
 		EXPECT_EQ(world->getComponent<Inventory>(sleeper)->getQuantity("Stone"), 0U);
@@ -10251,12 +10271,12 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(carrier)->get("energy").value = 5.0F;
 		decide(carrier);
 		ASSERT_TRUE(running(carrier, "human/sleep"));
-		ASSERT_TRUE(getTask(carrier)->suspended.has_value());
+		ASSERT_EQ(getTask(carrier)->load.size(), 1U);
 		act(carrier, {0.0F, 0.0F});
 		ASSERT_TRUE(world->getComponent<Action>(carrier)->asleep());
 		EXPECT_EQ(dropped, 4U);
 		EXPECT_EQ(inventory.getQuantity("Wood"), 0U);
-		EXPECT_FALSE(getTask(carrier)->suspended.has_value()) << "nothing is left of his delivery to go on with";
+		EXPECT_TRUE(getTask(carrier)->load.empty()) << "nothing is left of his delivery to go on with";
 	}
 
 	// Critically thirsty with no water he knows, he sets down what fills both his arms as he sets out to look: an armful
@@ -10279,7 +10299,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(carrier, "common/wander"));
 		EXPECT_EQ(dropped, 4U);
 		EXPECT_EQ(inventory.getQuantity("Wood"), 0U);
-		EXPECT_FALSE(getTask(carrier)->suspended.has_value()) << "nothing is left of his delivery to go on with";
+		EXPECT_TRUE(getTask(carrier)->load.empty()) << "nothing is left of his delivery to go on with";
 
 		ASSERT_EQ(ecs::liftArmful(inventory, assets::AssetRegistry::Get(), "Wood", 4), 4U);
 		getTask(carrier)->clear();
@@ -10337,7 +10357,7 @@ namespace ecs::test {
 		act(sleeper, {0.0F, 0.0F});
 		ASSERT_TRUE(world->getComponent<Action>(sleeper)->asleep());
 		EXPECT_EQ(world->getComponent<Inventory>(sleeper)->getQuantity("Stone"), 3U);
-		EXPECT_TRUE(getTask(sleeper)->suspended.has_value());
+		EXPECT_EQ(getTask(sleeper)->load.size(), 1U);
 	}
 
 	// A need other than sleep keeps the record holding, as before.
@@ -10348,7 +10368,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(sleeper)->get("hunger").value = 5.0F;
 		decide(sleeper);
 		ASSERT_TRUE(running(sleeper, "human/eat_a_meal"));
-		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
+		ASSERT_EQ(getTask(sleeper)->load.size(), 1U);
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 3U);
 	}
 
@@ -11093,9 +11113,9 @@ namespace ecs::test {
 		task.chain.goal.item = woodId;
 		ASSERT_TRUE(task.claims.push(Claim::inbound(9, woodId, 2)));
 		ASSERT_TRUE(task.claims.push(Claim::inFlight(markGoal, woodId, 2)));
-		task.suspended = SuspendedWork{.instanceId = 3, .claimSeq = 3, .rootGoalId = markGoal, .goalId = markGoal, .itemDefNameId = woodId};
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(9, woodId, 1)));
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(markGoal, woodId, 1)));
+		task.load = {SuspendedWork{.instanceId = 3, .claimSeq = 3, .rootGoalId = markGoal, .goalId = markGoal, .itemDefNameId = woodId}};
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inbound(9, woodId, 1)));
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inFlight(markGoal, woodId, 1)));
 		ASSERT_EQ(claimedCargo(task, markGoal, woodId), 3U);
 
 		const MarkRegion site{.owner = 77, .rootGoalId = umbrella, .footprint = rectangleFootprint({0.0F, 0.0F}, {5.0F, 5.0F})};
@@ -11104,7 +11124,7 @@ namespace ecs::test {
 		followMovedRoots(task);
 		EXPECT_EQ(task.chain.goal.goalId, markGoal) << "the same goal";
 		EXPECT_EQ(task.chain.goal.rootGoalId, umbrella);
-		EXPECT_EQ(task.suspended->rootGoalId, umbrella);
+		EXPECT_EQ(task.load[0].rootGoalId, umbrella);
 		EXPECT_EQ(claimedCargo(task, umbrella, woodId), 3U) << "the cargo is the work's under its new root";
 		EXPECT_EQ(claimedCargo(task, markGoal, woodId), 0U) << "no phantom in flight toward the old root";
 		EXPECT_EQ(taskCargo(task), 2U);
@@ -11112,7 +11132,7 @@ namespace ecs::test {
 		marks.keepRegion(site, {}, 2.0);
 		followMovedRoots(task);
 		EXPECT_EQ(task.chain.goal.rootGoalId, markGoal);
-		EXPECT_EQ(task.suspended->rootGoalId, markGoal);
+		EXPECT_EQ(task.load[0].rootGoalId, markGoal);
 		EXPECT_EQ(claimedCargo(task, markGoal, woodId), 3U);
 		EXPECT_EQ(claimedCargo(task, umbrella, woodId), 0U);
 		marks.clear();

@@ -555,14 +555,13 @@ namespace ecs {
 		void addClaims(StateHash& hash, const Task& task) {
 			hash.addAll(task.instanceId, task.claimSeq);
 			add(hash, task.claims);
-			hash.add(task.suspended.has_value());
-			if (task.suspended.has_value()) {
-				const SuspendedWork& suspended = *task.suspended;
+			hash.add(task.load.size());
+			for (const SuspendedWork& record : task.load) {
 				hash.addAll(
-					suspended.instanceId, suspended.claimSeq, suspended.rootGoalId, suspended.goalId, suspended.itemDefNameId,
-					suspended.row.index, suspended.letGo, suspended.stocks, suspended.pulledFrom, suspended.boundFor
+					record.instanceId, record.claimSeq, record.rootGoalId, record.goalId, record.itemDefNameId, record.row.index, record.letGo,
+					record.stocks, record.pulledFrom, record.boundFor
 				);
-				add(hash, suspended.claims);
+				add(hash, record.claims);
 			}
 		}
 

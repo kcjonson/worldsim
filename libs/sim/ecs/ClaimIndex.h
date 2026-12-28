@@ -28,18 +28,12 @@ namespace ecs {
 	class World;
 
 
-	/// The instance ids a query leaves out: a colonist's own current task and its suspended record,
-	/// so the work it is doing does not read as taken. 0 excludes nothing.
+	/// Whose claims a query leaves out: a colonist's own, on his task, on the records in his load, and on the job held for him
+	/// while he dresses, so the work he is doing does not read as taken. kInvalidEntity leaves out nobody's.
 	struct ClaimExclusion {
-		uint64_t current = 0;
-		uint64_t suspended = 0;
+		EntityID colonist = kInvalidEntity;
 
-		[[nodiscard]] static ClaimExclusion of(const Task& task) {
-			return {.current = task.instanceId, .suspended = task.suspended ? task.suspended->instanceId : 0};
-		}
-		[[nodiscard]] bool excludes(uint64_t instanceId) const {
-			return instanceId != 0 && (instanceId == current || instanceId == suspended);
-		}
+		[[nodiscard]] bool excludes(EntityID holder) const { return holder != kInvalidEntity && holder == colonist; }
 	};
 
 	struct ClaimHolder {
@@ -80,15 +74,15 @@ namespace ecs {
 
 		/// Add `task`'s current claims, for a selection made after the last rebuild, or again when its
 		/// route fails (then only its carried goods) or a failed route succeeds. Its suspended
-		/// record is not appended: a record's claims were indexed when they were the current task's,
+		/// records are not appended: a record's claims were indexed when they were the current task's,
 		/// and suspend() rewrites them. An instance already in the index is retired first, so an
 		/// adopted record's instance is never counted twice.
 		void append(EntityID colonist, const Task& task);
 
-		/// The current task of `colonist` has just become its suspended record, with smaller or equal
-		/// claims under the same instance id: replace that instance's entries with the record's. Also
-		/// re-files a kept record when the task holding it changes, since a sleeping colonist's record
-		/// holds nothing.
+		/// The current task of `colonist` has just become a suspended record, with smaller or equal
+		/// claims under the same instance id: replace that instance's entries with the record's. Every
+		/// record is filed again, so this also follows a change of the task holding them, since a sleeping
+		/// colonist's records hold nothing.
 		void suspend(EntityID colonist, const Task& task);
 
 		/// Drop every entry of `instanceId` (a discarded record, or a task released outside an AI
@@ -217,8 +211,9 @@ namespace ecs {
 #ifdef DEVELOPMENT_BUILD
 		/// The subset rule: a fresh rebuild from `world` (into `scratch`) is a subset of this index,
 		/// and every surplus entry belongs to an instance id no live task or suspended record holds.
-		/// Also no claims on an inactive task, none without an instance id, and every Inbound paired
-		/// with an InFlight of the same item on the same holder. Returns the first violation.
+		/// Also no claims on an inactive task, none without an instance id, no two records of one item on a
+		/// colonist, and every Inbound paired with an InFlight of the same item on the same holder. Returns
+		/// the first violation.
 		[[nodiscard]] std::optional<std::string> findViolation(World& world, ClaimIndex& scratch) const;
 #endif
 
@@ -262,7 +257,7 @@ namespace ecs {
 		[[nodiscard]] static uint64_t fingerprintOf(const Entry& entry);
 		void						  add(const Claim& claim, const ClaimHolder& holder);
 		void						  addCurrent(EntityID colonist, const Task& task);
-		void						  addSuspended(EntityID colonist, const Task& task);
+		void						  addLoad(EntityID colonist, const Task& task);
 		[[nodiscard]] static Key	  keyFor(const Claim& claim);
 		void clearAll();
 
@@ -275,7 +270,7 @@ namespace ecs {
 		template <typename Fn>
 		void forEachUnder(const Key& key, ClaimExclusion exclude, Fn&& fn) const {
 			for (uint32_t index = find(key); index != kNone; index = entries[index].next) {
-				if (!entries[index].retired && !exclude.excludes(entries[index].holder.instanceId)) {
+				if (!entries[index].retired && !exclude.excludes(entries[index].holder.colonist)) {
 					fn(entries[index]);
 				}
 			}
@@ -284,7 +279,7 @@ namespace ecs {
 		template <typename Fn>
 		void forEachItemOf(const Key& key, ClaimExclusion exclude, Fn&& fn) const {
 			for (uint32_t index = find(key); index != kNone; index = entries[index].nextOfAny) {
-				if (!entries[index].retired && !exclude.excludes(entries[index].holder.instanceId)) {
+				if (!entries[index].retired && !exclude.excludes(entries[index].holder.colonist)) {
 					fn(entries[index]);
 				}
 			}
@@ -339,7 +334,7 @@ namespace ecs {
 			 group = groups[group].nextGroup) {
 			uint64_t quantity = 0;
 			for (uint32_t index = groups[group].firstEntry; index != kNone; index = entries[index].next) {
-				if (!entries[index].retired && !exclude.excludes(entries[index].holder.instanceId)) {
+				if (!entries[index].retired && !exclude.excludes(entries[index].holder.colonist)) {
 					quantity += entries[index].claim.quantity();
 				}
 			}

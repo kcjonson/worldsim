@@ -1459,7 +1459,7 @@ namespace ecs {
 			return {.givenUp = "it is gone"};
 		}
 		const bool onAnother = where.has_value() && where->holder != decision.entity && world->hasComponent<Colonist>(where->holder);
-		const std::optional<ClaimHolder> claimant = m_claims.useHolder(ClaimTarget::entity(step.item), ClaimExclusion::of(decision.currentTask));
+		const std::optional<ClaimHolder> claimant = m_claims.useHolder(ClaimTarget::entity(step.item), {.colonist = decision.entity});
 		const EntityID					 mover = onAnother ? where->holder : claimant.has_value() ? claimant->colonist : kInvalidEntity;
 		const bool						 isMoving = isMovingThing(*world, mover, step.item);
 		if (!mayTake(*world, decision.entity, step.item) || (onAnother && !isMoving)) {
@@ -1711,7 +1711,7 @@ namespace ecs {
 		const bool between = at == ChainEntryKind::None || at == ChainEntryKind::Idle || at == ChainEntryKind::Change || task.boundForSleep;
 		// Goods still on their way somewhere, or a crate, are seen to first, but by somebody with their pack on.
 		// Goods whose claims ended count as such while bringing them in is what he would do next, and not once he is changing.
-		const bool holdsGoods = task.suspended.has_value() || !task.abandoned.empty();
+		const bool holdsGoods = !task.load.empty() || !task.abandoned.empty();
 		const std::optional<EvaluatedOption> next = holdsGoods && at != ChainEntryKind::Change ? bestOption(decision, trace) : std::nullopt;
 		const bool midJob = isMidJob(decision, next.has_value() && next->chainOffer < chainOffers.size() && chainOffers[next->chainOffer].carriesIn);
 		// What they put on for the night goes on ahead of the sleep it is for, whatever job that sleep takes them off.
@@ -2066,9 +2066,9 @@ namespace ecs {
 	}
 
 	std::vector<AIDecisionSystem::StorageRequest> AIDecisionSystem::storageRequests(
-		EntityID colonist, uint32_t item, ClaimExclusion self, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms,
-		RemainingNeedCache* needs
+		EntityID colonist, uint32_t item, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms, RemainingNeedCache* needs
 	) const {
+		const ClaimExclusion		  self{.colonist = colonist};
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		const auto*					  reach = world->getComponent<SourceReachMemo>(colonist);
 		const auto*					  priorities = world->getComponent<WorkPriorities>(colonist);
@@ -2116,7 +2116,7 @@ namespace ecs {
 		}
 		requestsRead.push_back(
 			{.item = item,
-			 .requests = storageRequests(decision.entity, item, ClaimExclusion::of(decision.currentTask), roots, m_storageContainerRooms, &m_needs)}
+			 .requests = storageRequests(decision.entity, item, roots, m_storageContainerRooms, &m_needs)}
 		);
 		return requestsRead.back().requests;
 	}
@@ -2149,7 +2149,7 @@ namespace ecs {
 		std::erase_if(roots, [&](const GoalTask* root) { return metersApart(at->point, root->destinationPosition) > kWorkDistanceLimitMeters; });
 		// Read afresh, as others may have put down since the decision.
 		StorageContainerRoomCache		  rooms;
-		const std::vector<StorageRequest> requests = storageRequests(colonist, goal.item, ClaimExclusion::of(task), roots, rooms, nullptr);
+		const std::vector<StorageRequest> requests = storageRequests(colonist, goal.item, roots, rooms, nullptr);
 		const auto						  here = std::ranges::find(requests, goal.rootGoalId, &StorageRequest::root);
 		if (here == requests.end()) {
 			return std::nullopt;
@@ -2189,8 +2189,8 @@ namespace ecs {
 			return cargoOnClaims(task.claims, root, item);
 		}
 		// A cut takes on a chain's suspended record of the same goods.
-		if (cuts && task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity())) {
-			return cargoOnClaims(task.suspended->claims, root, item);
+		if (const SuspendedWork* record = cuts ? recordToAdopt(task, offer.goal, offer.destination.entity()) : nullptr) {
+			return record->cargo();
 		}
 		return 0;
 	}
@@ -2461,7 +2461,7 @@ namespace ecs {
 				 return root != nullptr && root->destinationEntity == destination;
 			 };
 			 return task != nullptr && ((task->chain.active() && isForIt(task->chain.goal.rootGoalId)) ||
-										(task->suspended.has_value() && isForIt(task->suspended->rootGoalId)));
+										std::ranges::any_of(task->load, isForIt, &SuspendedWork::rootGoalId));
 		};
 		const auto standsBeside = [&](geometry::nav::ComponentLabel label, float radius) {
 			const auto asked = std::ranges::find_if(grounds, [&](const Ground& ground) { return ground.label == label && ground.radius == radius; });
@@ -2523,7 +2523,7 @@ namespace ecs {
 	}
 
 	AIDecisionSystem::StoredUnits AIDecisionSystem::countStored(const ChainDecision& decision, uint32_t item) {
-		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion self{.colonist = decision.entity};
 		const ItemsClaimed	 byId{.index = &m_claims, .self = self};
 		StoredUnits			 stored;
 		uint64_t			 stamp = 0;
@@ -2570,7 +2570,7 @@ namespace ecs {
 		++cutShortfallsCounted;
 #endif
 		CutShortfall		 shortfall{.item = item};
-		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion self{.colonist = decision.entity};
 		shortfall.coming = comingFromCutsLeft(decision, item);
 		findFetchers(decision, item);
 		StoredUnits stored = countStored(decision, item);
@@ -2625,7 +2625,7 @@ namespace ecs {
 			return lying;
 		}
 		findFetchers(decision, item);
-		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion self{.colonist = decision.entity};
 		countedPiles.clear();
 		for (auto [colonist, memory, member] : colonyMemories(*world)) {
 			for (const PlaceKey& key : memory.worldEntitiesOfDef(item)) {
@@ -2694,7 +2694,7 @@ namespace ecs {
 		if (!ofCategory) {
 			return its.stocking;
 		}
-		const ClaimExclusion self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion self{.colonist = decision.entity};
 		// By place, as counting another moves them.
 		const auto supplyOf = [&](uint32_t each) {
 			const auto counted = std::ranges::find_if(about.supplies, [&](const GoodsAbout::Supply& supply) {
@@ -2783,7 +2783,7 @@ namespace ecs {
 		const bool				 offered = goal.status == GoalStatus::Available ||
 								 ((resolved.bringsGoods || resolved.crafts) && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
 		// Work that goes first is none of his while he has goods to deliver, in hand or put aside for a need.
-		if (!offered || (work.goesFirst && (taskCargo(decision.currentTask) > 0 || decision.currentTask.suspended.has_value()))) {
+		if (!offered || (work.goesFirst && (taskCargo(decision.currentTask) > 0 || !decision.currentTask.load.empty()))) {
 			return;
 		}
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
@@ -2855,7 +2855,7 @@ namespace ecs {
 		}
 		const assets::WorkEntry& work = library->work[workIndex];
 		const WorkChains&		 resolved = workChains[workIndex];
-		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion	 self{.colonist = decision.entity};
 		const ChainGoal&		 running = decision.currentTask.chain.goal;
 		OpenStorage				 open(*world, m_registry, m_storageContainerRooms, m_claims, self, &running);
 		struct Haul {
@@ -3134,7 +3134,7 @@ namespace ecs {
 					GatheringLeg::CarryIn,
 					{.deliveryChosen = pulledForIt || (deliveringTo(task, root, item) &&
 													   (deliveryDestination(task) == static_cast<uint64_t>(into) ||
-														(task.suspended && adoptsSuspended(*task.suspended, offer.goal, into))))}
+														recordToAdopt(task, offer.goal, into) != nullptr))}
 				);
 			} else if (option.status == OptionStatus::Available && offer.trip.has_value()) {
 				// The leg he is on holds unless another beats it by more than the in-progress margin, as the cut his query
@@ -3198,7 +3198,7 @@ namespace ecs {
 			std::size_t			 option = 0;
 		};
 		std::vector<CategoryLeg> categoryLegs;
-		const ClaimExclusion	 self = ClaimExclusion::of(task);
+		const ClaimExclusion	 self{.colonist = decision.entity};
 		for (std::size_t at = 0; at < trace.options.size(); ++at) {
 			const EvaluatedOption& option = trace.options[at];
 			if (option.status != OptionStatus::Available || option.chainOffer >= chainOffers.size() || option.chainOffer < firstOffer ||
@@ -3415,7 +3415,7 @@ namespace ecs {
 			const uint32_t	   brought = claimedCargo(decision.currentTask, root->id, goal.item);
 			const StorageLevel level = storageLevelOf(*world, m_registry, root->destinationEntity, goal.item);
 			Moving			   arriving = arrivingAt(
-				m_claims, m_registry, level, root->id, goal.item, ClaimExclusion::of(decision.currentTask), &decision.currentTask
+				m_claims, m_registry, level, root->id, goal.item, {.colonist = decision.entity}, &decision.currentTask
 			);
 			arriving.ofItem += brought;
 			arriving.ofCategory += brought;
@@ -3513,8 +3513,8 @@ namespace ecs {
 			}
 		};
 		readClaims(task.claims);
-		if (task.suspended.has_value()) {
-			readClaims(task.suspended->claims);
+		for (const SuspendedWork& record : task.load) {
+			readClaims(record.claims);
 		}
 		return room;
 	}
@@ -3693,7 +3693,7 @@ namespace ecs {
 	) {
 		const assets::WorkEntry& work = library->work[workIndex];
 		const NeedBasis			 basis = goal.type == GoalType::Harvest ? harvestBasis(root) : NeedBasis::Stock;
-		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion	 self{.colonist = decision.entity};
 		// What he set out to fetch or cut of these goods for this root, and has yet to take. Others' claims lower what is wanted;
 		// they never lower what the work he is on is for, nor what his choices are priced for, below that, or colonists filling
 		// one shortage would go on taking up what each other let go of.
@@ -4123,7 +4123,7 @@ namespace ecs {
 			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
 			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
-				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, ClaimExclusion::of(decision.currentTask)) < pile->quantity &&
+				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, {.colonist = decision.entity}) < pile->quantity &&
 				!decision.sourceReach.hasVerdict(verdictKeyOf(TargetIdentity{key}, remembered->position))) {
 				piles.bound.push_back({.container = pile->boundFor, .key = key, .meters = metersApart(decision.position, remembered->position)});
 			}
@@ -4434,7 +4434,7 @@ namespace ecs {
 		request.reach = &decision.sourceReach;
 		request.claims = {
 			.kinds = std::get<assets::DoStep>(steps[1].step).claims,
-			.self = ClaimExclusion::of(decision.currentTask),
+			.self = {.colonist = decision.entity},
 		};
 		askForTool(request, look.toolType, whose, search, kWorkDistanceLimitMeters);
 		// The one he is on his way to is kept while it is there to take.
@@ -4574,7 +4574,7 @@ namespace ecs {
 			return false;
 		}
 		const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
-		if (known == nullptr || m_claims.useHolder(ClaimTarget::worldKey(key), ClaimExclusion::of(decision.currentTask)).has_value() ||
+		if (known == nullptr || m_claims.useHolder(ClaimTarget::worldKey(key), {.colonist = decision.entity}).has_value() ||
 			(!clears && onSourceRegrowth && decisionRegrowth(key.defNameId, known->position, decision.now).has_value())) {
 			cant.insert(key);
 			return false;
@@ -4731,7 +4731,7 @@ namespace ecs {
 			.bumps = assets::PriorityConfig::Get().bumps(option.tier),
 			.wanted = std::max(offer.goal.quantity, 1U),
 			.mealShortfall = mealShortfall,
-			.self = ClaimExclusion::of(decision.currentTask),
+			.self = {.colonist = decision.entity},
 		};
 		request.alternates = alternates;
 		const GoalTask*	   goal = offer.goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(offer.goal.goalId) : nullptr;
@@ -5065,7 +5065,7 @@ namespace ecs {
 			named.entity() != kInvalidEntity && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(named.entity());
 		if (offer.kind == ChainEntryKind::Work && takesUse && named.resolved() && !carried) {
 			const ClaimTarget held = named.thing() != nullptr ? ClaimTarget::worldKey(*named.thing()) : ClaimTarget::entity(named.entity());
-			if (const auto holder = m_claims.useHolder(held, ClaimExclusion::of(decision.currentTask))) {
+			if (const auto holder = m_claims.useHolder(held, {.colonist = decision.entity})) {
 				option.status = OptionStatus::Reserved;
 				option.reservedBy = holder->colonist;
 				option.targetPosition = first.position;
@@ -5077,7 +5077,7 @@ namespace ecs {
 		// So is the destination whose one slot a step of its chain holds (a station), while another holds that slot.
 		const EntityID slotted = offer.destination.entity();
 		if (offer.kind == ChainEntryKind::Work && workChains[offer.work.index].holdsDestinationSlot && slotted != kInvalidEntity) {
-			if (const auto holder = m_claims.slotHolder(ClaimTarget::entity(slotted), kAnySlot, ClaimExclusion::of(decision.currentTask))) {
+			if (const auto holder = m_claims.slotHolder(ClaimTarget::entity(slotted), kAnySlot, {.colonist = decision.entity})) {
 				option.status = OptionStatus::Reserved;
 				option.reservedBy = holder->colonist;
 				option.stationInUse = true;
@@ -5219,9 +5219,7 @@ namespace ecs {
 				*task = arrived;
 				chainRefusals.resize(refusals);
 				m_claims.append(entity, *task);
-				if (task->suspended) {
-					m_claims.suspend(entity, *task);
-				}
+				m_claims.suspend(entity, *task);
 				return Arrival::GoesOn;
 			}
 			return Arrival::Replaced;
@@ -5249,14 +5247,13 @@ namespace ecs {
 		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below.
 		std::optional<SuspendedWork> cargo = handedCargo;
 		const bool adoptingLeg = offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::CarryIn;
-		if (!cargo && adoptingLeg && task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity())) {
-			cargo = task.suspended;
-			task.abandonSuspended();
+		if (const SuspendedWork* record = !cargo && adoptingLeg ? recordToAdopt(task, offer.goal, offer.destination.entity()) : nullptr) {
+			cargo = *record;
+			task.abandonRecord(offer.goal.item);
 		}
-		// A need or an order keeps the suspended record; any other selection abandons it.
-		if (task.suspended && !keepsSuspendedWork(offer)) {
-			m_claims.retire(task.suspended->instanceId);
-			task.abandonSuspended();
+		// A need or an order keeps the suspended records; any other selection abandons them.
+		if (!keepsSuspendedWork(offer)) {
+			abandonLoad(task);
 		}
 		// A cut or a pickup carries the handed goods along beside what it takes; a carry-in's plan is the goods themselves. A
 		// cut handed nothing keeps the goods it held when offered (offerWork).
@@ -5326,9 +5323,7 @@ namespace ecs {
 		if (run == ChainRun::Running && isBound) {
 			task.boundFor = offer.destination.entity();
 		}
-		if (task.suspended) {
-			m_claims.suspend(entity, task);
-		}
+		m_claims.suspend(entity, task);
 		// Neither a failed start nor one that finished at once leaves a task, and the decision it leaves waits for the
 		// interval, so neither repeats every frame.
 		if (run != ChainRun::Running) {

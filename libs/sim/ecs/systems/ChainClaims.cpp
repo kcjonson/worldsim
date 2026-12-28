@@ -22,24 +22,10 @@
 
 namespace ecs {
 
-	namespace {
-
-		/// The record's goods go to `root` and `destination` as `item`.
-		[[nodiscard]] bool recordGoesTo(const SuspendedWork& record, uint64_t root, uint32_t item, uint64_t destination) {
-			if (record.rootGoalId != root || record.itemDefNameId != item) {
-				return false;
-			}
-			return std::any_of(record.claims.begin(), record.claims.end(), [&](const Claim& claim) {
-				return claim.kind() == ClaimKind::Inbound && claim.target().entityId() == destination;
-			});
-		}
-
-	} // namespace
-
 	uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
 		uint32_t cargo = cargoOnClaims(task.claims, rootGoalId, itemDefNameId);
-		if (task.suspended && task.suspended->rootGoalId == rootGoalId && task.suspended->itemDefNameId == itemDefNameId) {
-			cargo += cargoOnClaims(task.suspended->claims, rootGoalId, itemDefNameId);
+		if (const SuspendedWork* record = task.recordOf(itemDefNameId); record != nullptr && record->rootGoalId == rootGoalId) {
+			cargo += record->cargo();
 		}
 		return cargo;
 	}
@@ -113,9 +99,8 @@ namespace ecs {
 				task.chain.goal.rootGoalId = root;
 			}
 		}
-		if (task.suspended && task.suspended->goalId != 0) {
-			SuspendedWork& record = *task.suspended;
-			const uint64_t root = liveRoot(record.goalId);
+		for (SuspendedWork& record : task.load) {
+			const uint64_t root = record.goalId != 0 ? liveRoot(record.goalId) : 0U;
 			if (root != 0 && root != record.rootGoalId) {
 				retarget(record.claims, record.rootGoalId, root);
 				record.rootGoalId = root;
@@ -166,24 +151,24 @@ namespace ecs {
 		return record;
 	}
 
-	void refreshSuspended(World& world, RemainingNeedCache& needs, const assets::AssetRegistry& registry, const Inventory& inventory, Task& task) {
-		if (!task.suspended) {
-			return;
-		}
-		SuspendedWork& record = *task.suspended;
-		const uint32_t held = sharedQuantity(world, inventory, registry.getDefName(record.itemDefNameId));
-		if (held == 0) {
-			task.discardSuspended();
-			return;
-		}
-		// The need read is the root's own, whatever is on its way: the record's goods are part of what would meet it.
-		if (GoalTaskRegistry::Get().getGoal(record.rootGoalId) == nullptr ||
-			needs.get(world, record.rootGoalId, record.itemDefNameId, NeedBasis::Stock) == 0) {
-			task.abandonSuspended();
-			return;
-		}
-		for (Claim& claim : record.claims) {
-			claim.setQuantity(std::min(claim.quantity(), held));
+	void refreshLoad(World& world, RemainingNeedCache& needs, const assets::AssetRegistry& registry, const Inventory& inventory, Task& task) {
+		for (std::size_t at = 0; at < task.load.size();) {
+			SuspendedWork& record = task.load[at];
+			const uint32_t item = record.itemDefNameId;
+			const uint32_t held = sharedQuantity(world, inventory, registry.getDefName(item));
+			if (held == 0) {
+				task.discardRecord(item);
+				continue;
+			}
+			// The need read is the root's own, whatever is on its way: the record's goods are part of what would meet it.
+			if (GoalTaskRegistry::Get().getGoal(record.rootGoalId) == nullptr || needs.get(world, record.rootGoalId, item, NeedBasis::Stock) == 0) {
+				task.abandonRecord(item);
+				continue;
+			}
+			for (Claim& claim : record.claims) {
+				claim.setQuantity(std::min(claim.quantity(), held));
+			}
+			++at;
 		}
 	}
 
@@ -205,14 +190,14 @@ namespace ecs {
 		const auto	   cargoLost = [left, wasLifted](uint32_t cargo) {
 			return std::min(cargo, std::max(cargo - std::min(cargo, left), wasLifted ? 1U : 0U));
 		};
-		if (task.suspended && task.suspended->itemDefNameId == itemDefNameId) {
-			const uint32_t cargo = cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemDefNameId);
+		if (const auto record = std::ranges::find(task.load, itemDefNameId, &SuspendedWork::itemDefNameId); record != task.load.end()) {
+			const uint32_t cargo = record->cargo();
 			const uint32_t lost = cargoLost(cargo);
-			for (Claim& claim : task.suspended->claims) {
+			for (Claim& claim : record->claims) {
 				claim.setQuantity(claim.quantity() - std::min(claim.quantity(), lost));
 			}
 			if (cargo == lost) {
-				task.discardSuspended();
+				task.load.erase(record);
 			}
 		}
 		if (chainItem(task) != itemDefNameId) {
@@ -300,8 +285,8 @@ namespace ecs {
 				cargo += cargoOnClaims(task.claims, claim.target().goalId(), itemDefNameId);
 			}
 		}
-		if (task.suspended && task.suspended->itemDefNameId == itemDefNameId) {
-			cargo += cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemDefNameId);
+		if (const SuspendedWork* record = task.recordOf(itemDefNameId)) {
+			cargo += record->cargo();
 		}
 		return cargo;
 	}
@@ -330,8 +315,15 @@ namespace ecs {
 		return definition != nullptr && definition->category == assets::ItemCategory::Tool;
 	}
 
-	bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination) {
-		return recordGoesTo(record, goal.rootGoalId, goal.item, static_cast<uint64_t>(destination));
+	const SuspendedWork* recordToAdopt(const Task& task, const ChainGoal& goal, EntityID destination) {
+		const SuspendedWork* record = task.recordOf(goal.item);
+		if (record == nullptr || record->rootGoalId != goal.rootGoalId) {
+			return nullptr;
+		}
+		const bool goesThere = std::ranges::any_of(record->claims, [&](const Claim& claim) {
+			return claim.kind() == ClaimKind::Inbound && claim.target().entityId() == static_cast<uint64_t>(destination);
+		});
+		return goesThere ? record : nullptr;
 	}
 
 	std::optional<ChainTarget> targetOfItem(const World& world, const assets::AssetRegistry& registry, EntityID colonist, EntityID item) {

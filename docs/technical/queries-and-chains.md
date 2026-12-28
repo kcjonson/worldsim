@@ -90,8 +90,8 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `marked`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a site's clear is a region's `marked` goal, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, true from the choice of a chain with an `asleep` action until that action ends, the steps before it included; `SuspendedWork::letGo` says the same of a search for food or water |
-| `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
+| `ClaimIndex::addLoad`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, true from the choice of a chain with an `asleep` action until that action ends, the steps before it included; `SuspendedWork::letGo` says the same of a search for food or water |
+| `chainItem`, `claimedCargo`, `recordToAdopt`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
 | `actsOnArrival` | `TaskType` | the chain: a `go` followed by a `do` acts on arrival; a chain that ends on a `go` does not |
@@ -1333,7 +1333,7 @@ A query run for a step that names a claim passes over every candidate whose clai
 creature, the way it passes over a route verdict, with no row of its own: a use target another task
 holds, a pile or storage container with nothing left once others' source claims are taken out, a station slot or
 builder spot another holds, a storage container with no room for the item once others' inbound is counted. The
-creature's own task and suspended record are left out of what it reads (`ClaimExclusion`), so its own
+creature's own claims, its task's and its suspended records', are left out of what it reads (`ClaimExclusion`), so its own
 claim never reads as taken (colony work requirement 3).
 
 For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-chains-claims)

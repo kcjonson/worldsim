@@ -201,6 +201,13 @@ namespace ecs {
 				 [](Task& task) { task.chain.liesDown = !task.chain.liesDown; },
 				 [](Task& task) { task.chain.goal.expectedYield += 1; }}
 			);
+			edits.operator()<Task>(
+				ChecksumPart::Goals,
+				{[](Task& task) { task.load.push_back({.itemDefNameId = 7}); },
+				 [](Task& task) { task.load.push_back({.itemDefNameId = 8}); },
+				 [](Task& task) { std::swap(task.load[0], task.load[1]); },
+				 [](Task& task) { task.load[1].letGo = true; }}
+			);
 			edits.operator()<Action>(
 				ChecksumPart::Tasks,
 				{[](Action& action) { action.restored += 1.0F; },

@@ -91,21 +91,29 @@ namespace ecs::test {
 		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(kTreeNumber), {}).has_value());
 	}
 
-	TEST(ClaimIndexTest, QueriesLeaveOutTheExcludedInstance) {
-		World world;
-		addColonist(world, {.instanceId = 1, .claims = {Claim::sourceQuantity(kPile, kWood, 5), Claim::use(kTree)}});
-		addColonist(world, {.instanceId = 2, .claims = {Claim::sourceQuantity(kPile, kWood, 3)}});
+	TEST(ClaimIndexTest, QueriesLeaveOutTheExcludedColonist) {
+		World		   world;
+		const EntityID first = addColonist(world, {.instanceId = 1, .claims = {Claim::sourceQuantity(kPile, kWood, 5), Claim::use(kTree)}});
+		const EntityID second = addColonist(world, {.instanceId = 2, .claims = {Claim::sourceQuantity(kPile, kWood, 3)}});
 
 		ClaimIndex index;
 		index.rebuild(world);
 
-		const ClaimExclusion self{.current = 1};
+		const ClaimExclusion self{.colonist = first};
 		EXPECT_EQ(index.sourceClaimed(kPileTarget, kWood, self), 3U);
 		EXPECT_FALSE(index.useHolder(kTreeTarget, self).has_value());
-		EXPECT_EQ(index.useHolder(kTreeTarget, {.current = 2})->instanceId, 1U);
+		EXPECT_EQ(index.useHolder(kTreeTarget, {.colonist = second})->instanceId, 1U);
 		EXPECT_EQ(index.sourceHolder(kPileTarget, kWood, self)->instanceId, 2U);
 		EXPECT_EQ(index.sourceHolder(kPileTarget, kWood, {})->instanceId, 1U) << "lower instance id ranks first on a tie";
 		EXPECT_FALSE(index.sourceHolder(kPileTarget, kStone, {}).has_value());
+
+		// A job held for a colonist while he dresses is filed under an instance of its own, and is his all the same.
+		Task held;
+		held.instanceId = 3;
+		ASSERT_TRUE(held.claims.push(Claim::sourceQuantity(kPile, kWood, 2)));
+		index.append(first, held);
+		EXPECT_EQ(index.sourceClaimed(kPileTarget, kWood, self), 3U);
+		EXPECT_EQ(index.sourceClaimed(kPileTarget, kWood, {.colonist = second}), 7U);
 	}
 
 	// A filtered holder query passes over holders the filter rejects, however they rank.
@@ -120,7 +128,7 @@ namespace ecs::test {
 		const auto eats = [](const ClaimHolder& holder) { return holder.needs != 0; };
 		EXPECT_EQ(index.useHolder(kTreeTarget, {})->colonist, worker) << "the worker ranks first";
 		EXPECT_EQ(index.useHolderWhere(kTreeTarget, {}, eats)->colonist, eater);
-		EXPECT_FALSE(index.useHolderWhere(kTreeTarget, {.current = 2}, eats).has_value());
+		EXPECT_FALSE(index.useHolderWhere(kTreeTarget, {.colonist = eater}, eats).has_value());
 	}
 
 	TEST(ClaimIndexTest, ClearedTaskContributesNothing) {
@@ -158,20 +166,23 @@ namespace ecs::test {
 
 		task.chain.needs = 0;
 		task.claims.clear();
-		task.suspended = SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood};
-		ASSERT_TRUE(task.suspended->claims.push(claim));
+		task.load = {SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood}};
+		ASSERT_TRUE(task.load[0].claims.push(claim));
 		EXPECT_NE(fingerprintOf(world), working) << "the same claim, held by a record";
 	}
 
-	TEST(ClaimIndexTest, SuspendedRecordSurvivesClearAndCountsForOthersOnly) {
+	TEST(ClaimIndexTest, SuspendedRecordsSurviveClearAndCountForOthersOnly) {
 		World		   world;
 		const EntityID colonist = addColonist(world, {.instanceId = 5, .claimSeq = 5, .claims = {Claim::inbound(kStorageContainer, kWood, 6), Claim::inFlight(kRoot, kWood, 6)}});
 		Task&		   task = *world.getComponent<Task>(colonist);
-		task.suspended = SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood};
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(kStorageContainer, kWood, 6)));
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(kRoot, kWood, 6)));
+		task.load = {SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood}};
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inbound(kStorageContainer, kWood, 6)));
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inFlight(kRoot, kWood, 6)));
+		task.load.push_back({.instanceId = 6, .claimSeq = 6, .rootGoalId = kRoot, .itemDefNameId = kStone});
+		ASSERT_TRUE(task.load[1].claims.push(Claim::inbound(kStorageContainer, kStone, 2)));
+		ASSERT_TRUE(task.load[1].claims.push(Claim::inFlight(kRoot, kStone, 2)));
 		task.clear();
-		ASSERT_TRUE(task.suspended.has_value());
+		ASSERT_EQ(task.load.size(), 2U);
 		task.chain.depth = 1;
 		task.chain.needs = slotBit(0);
 		task.instanceId = 9;
@@ -182,17 +193,21 @@ namespace ecs::test {
 
 		EXPECT_EQ(index.inboundItems(kStorageContainer, kWood, {}), 6U);
 		EXPECT_EQ(index.inFlight(kRoot, kWood, {}), 6U);
-		EXPECT_EQ(index.inFlight(kRoot, kWood, ClaimExclusion::of(task)), 0U);
+		EXPECT_EQ(index.inFlight(kRoot, kWood, {.colonist = colonist}), 0U);
+		EXPECT_EQ(index.inFlight(kRoot, kStone, {}), 2U);
+		EXPECT_EQ(index.inFlight(kRoot, kStone, {.colonist = colonist}), 0U);
 
-		task.discardSuspended();
+		task.discardRecord(kWood);
 		index.rebuild(world);
 		EXPECT_EQ(index.inFlight(kRoot, kWood, {}), 0U);
+		EXPECT_EQ(index.inFlight(kRoot, kStone, {}), 2U) << "the other record stays";
 	}
 
 	TEST(ClaimIndexTest, InboundSlotsCountEachItemsOverflowSeparately) {
 		World world;
 		addColonist(world, {.instanceId = 1, .claims = {Claim::inbound(kStorageContainer, kWood, 20), Claim::inFlight(kRoot, kWood, 20)}});
-		addColonist(world, {.instanceId = 2, .claims = {Claim::inbound(kStorageContainer, kWood, 10), Claim::inFlight(kRoot, kWood, 10)}});
+		const EntityID hauler =
+			addColonist(world, {.instanceId = 2, .claims = {Claim::inbound(kStorageContainer, kWood, 10), Claim::inFlight(kRoot, kWood, 10)}});
 		addColonist(world, {.instanceId = 3, .claims = {Claim::inbound(kStorageContainer, kStone, 3), Claim::inFlight(kRoot, kStone, 3)}});
 		addColonist(world, {.instanceId = 4, .claims = {Claim::inbound(kStorageContainer, kBerry, 4), Claim::inFlight(kRoot, kBerry, 4)}});
 
@@ -213,8 +228,8 @@ namespace ecs::test {
 		};
 		EXPECT_EQ(index.inboundSlots(kStorageContainer, {}, room), 3U);
 		// Without the 10-wood haul: 15 overflow, one stack.
-		EXPECT_EQ(index.inboundSlots(kStorageContainer, {.current = 2}, room), 2U);
-		EXPECT_EQ(index.inboundItems(kStorageContainer, kWood, {.current = 2}), 20U);
+		EXPECT_EQ(index.inboundSlots(kStorageContainer, {.colonist = hauler}, room), 2U);
+		EXPECT_EQ(index.inboundItems(kStorageContainer, kWood, {.colonist = hauler}), 20U);
 	}
 
 	TEST(ClaimIndexTest, HolderIsTheHighestRankedClaimant) {
@@ -264,7 +279,7 @@ namespace ecs::test {
 	// two numbered slots (builder positions) are held independently.
 	TEST(ClaimIndexTest, UnnumberedSlotSeesNumberedSlotsOnTheTarget) {
 		World world;
-		addColonist(world, {.instanceId = 1, .claims = {Claim::slot(kStation, 2)}});
+		const EntityID builder = addColonist(world, {.instanceId = 1, .claims = {Claim::slot(kStation, 2)}});
 
 		ClaimIndex index;
 		index.rebuild(world);
@@ -275,7 +290,7 @@ namespace ecs::test {
 
 		addColonist(world, {.instanceId = 2, .claims = {Claim::slot(kStation)}});
 		index.rebuild(world);
-		EXPECT_EQ(index.slotHolder(kStationTarget, 3, {.current = 1})->instanceId, 2U);
+		EXPECT_EQ(index.slotHolder(kStationTarget, 3, {.colonist = builder})->instanceId, 2U);
 	}
 
 	TEST(ClaimIndexTest, AppendReplacesAnInstanceAlreadyIndexed) {
@@ -301,9 +316,9 @@ namespace ecs::test {
 		index.rebuild(world);
 
 		Task& task = *world.getComponent<Task>(colonist);
-		task.suspended = SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood};
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(kStorageContainer, kWood, 4)));
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(kRoot, kWood, 4)));
+		task.load = {SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood}};
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inbound(kStorageContainer, kWood, 4)));
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inFlight(kRoot, kWood, 4)));
 		index.suspend(colonist, task);
 		task.clear();
 
@@ -322,9 +337,9 @@ namespace ecs::test {
 		index.rebuild(world);
 
 		Task& task = *world.getComponent<Task>(colonist);
-		task.suspended = SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood};
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inbound(kStorageContainer, kWood, 4)));
-		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(kRoot, kWood, 4)));
+		task.load = {SuspendedWork{.instanceId = 5, .claimSeq = 5, .rootGoalId = kRoot, .itemDefNameId = kWood}};
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inbound(kStorageContainer, kWood, 4)));
+		ASSERT_TRUE(task.load[0].claims.push(Claim::inFlight(kRoot, kWood, 4)));
 		index.suspend(colonist, task);
 		task.clear();
 
@@ -358,6 +373,31 @@ namespace ecs::test {
 		ASSERT_TRUE(world.getComponent<Task>(colonist)->claims.push(Claim::inFlight(kRoot, kWood, 4)));
 
 		EXPECT_NE(index.findViolation(world, scratch), std::nullopt);
+	}
+
+	TEST(ClaimIndexValidatorTest, RejectsARecordLeftOutOfTheIndexAndTwoOfOneItem) {
+		World		   world;
+		const EntityID colonist = addColonist(world, {.instanceId = 1});
+		Task&		   task = *world.getComponent<Task>(colonist);
+		const auto	   addRecord = [&task](uint64_t instance, uint32_t item) {
+			SuspendedWork record{.instanceId = instance, .claimSeq = instance, .rootGoalId = kRoot, .itemDefNameId = item};
+			ASSERT_TRUE(record.claims.push(Claim::inbound(kStorageContainer, item, 2)));
+			ASSERT_TRUE(record.claims.push(Claim::inFlight(kRoot, item, 2)));
+			task.load.push_back(record);
+		};
+		ClaimIndex index;
+		ClaimIndex scratch;
+		addRecord(2, kWood);
+		index.rebuild(world);
+
+		addRecord(3, kStone);
+		EXPECT_NE(index.findViolation(world, scratch), std::nullopt) << "the second record isn't filed";
+		index.suspend(colonist, task);
+		EXPECT_EQ(index.findViolation(world, scratch), std::nullopt);
+
+		addRecord(4, kWood);
+		index.suspend(colonist, task);
+		EXPECT_NE(index.findViolation(world, scratch), std::nullopt) << "two records of one item";
 	}
 #endif
 

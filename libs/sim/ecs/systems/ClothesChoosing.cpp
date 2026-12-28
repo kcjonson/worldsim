@@ -211,7 +211,7 @@ namespace ecs {
 	bool AIDecisionSystem::isMidJob(const ChainDecision& decision, bool carriesInNext) {
 		const Task& task = decision.currentTask;
 		return taskCargo(task) > 0 || decision.inventory.carryingPackagedEntity.has_value() ||
-			   (carriesInNext && (task.suspended.has_value() || !task.abandoned.empty()));
+			   (carriesInNext && (!task.load.empty() || !task.abandoned.empty()));
 	}
 
 	bool AIDecisionSystem::isPutDownForWork(const Task& task, const ChainOffer& next) {
@@ -239,7 +239,7 @@ namespace ecs {
 	float AIDecisionSystem::workNear(const ChainDecision& decision, const WorkNear& near) {
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const float				within = creatureOf(decision.entity)->changeClothes->row->stretchWithin;
-		const ClaimExclusion	self = ClaimExclusion::of(decision.currentTask);
+		const ClaimExclusion	self = {.colonist = decision.entity};
 		float					seconds = 0.0F;
 		std::set<PlaceKey>		counted; // a tree one goal is to be cut for is no use to another
 		const auto				counts = [&](RowHandle under) {

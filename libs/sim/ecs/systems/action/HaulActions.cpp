@@ -344,9 +344,7 @@ namespace ecs {
 		Goods			  goods = inventory.putDown(armful);
 		goods.boundFor = containerBoundFor(actor.task, registry.getDefNameId(armful));
 		ecs::storeOrDrop(*world, std::move(goods), actor.position, m_onDropResource);
-		if (actor.task.suspended && actor.task.suspended->itemDefNameId == registry.getDefNameId(armful)) {
-			actor.task.discardSuspended();
-		}
+		actor.task.discardRecord(registry.getDefNameId(armful));
 	}
 
 	void ActionSystem::clearHandsForTwoHandedPickup(EntityID colonist, Inventory& inventory, world::WorldPoint dropPosition) {

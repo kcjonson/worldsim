@@ -2679,8 +2679,7 @@ namespace queries {
 
 		/// The colony's claims, and whose this creature's reading leaves out.
 		[[nodiscard]] uint64_t claimsNow() const {
-			const ecs::ClaimExclusion& self = request.claims.self;
-			return combined(combined(world.claims != nullptr ? world.claims->fingerprint() : 0, self.current), self.suspended);
+			return combined(world.claims != nullptr ? world.claims->fingerprint() : 0, request.claims.self.colonist);
 		}
 
 		/// What the walk read that can change: the creature's memory, its verdicts, the storage containers, the request, the
