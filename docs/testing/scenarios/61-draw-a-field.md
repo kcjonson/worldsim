@@ -1,7 +1,7 @@
 # Scenario 61: Draw a field
 
 **Status:** ready  
-**Last verified:** never played; the points are scenario 26's ground
+**Last verified:** 2026-12-27, all steps, by injected input and dev verbs
 
 A field is drawn in Rectangle or Freeform, its rows turned while it is drawn or after, and it is named, selected, and removed. Nobody clears it yet. Specs: [farming.md](../../design/game-systems/world/farming.md), [fields-architecture.md](../../technical/fields-architecture.md).
 
