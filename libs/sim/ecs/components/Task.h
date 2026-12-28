@@ -254,6 +254,19 @@ class SourceChoices {
 /// at most 255 rungs). A task reads it as the idle rung (Task::rankedTier); an option is never compared with it.
 inline constexpr uint8_t kUnrankedTier = std::numeric_limits<uint8_t>::max();
 
+/// What takes a colonist's work from him whatever else he could do, a bit of WorkLosses each (AIDecisionSystem::workLosses).
+enum class WorkLoss : uint8_t {
+	LeftColony		   = 1U << 0U,
+	SwitchedOff		   = 1U << 1U, // the player forbade him the row it falls under
+	GoalGone		   = 1U << 2U, // a mark taken off, among others
+	RootGone		   = 1U << 3U,
+	Bumped			   = 1U << 4U,
+	NoLongerHeld	   = 1U << 5U, // its order was replaced or dropped, its episode is over, or its clothes step was taken back
+	NowhereToStand	   = 1U << 6U,
+	PlacementWithdrawn = 1U << 7U,
+};
+using WorkLosses = uint8_t;
+
 /// Task state machine
 enum class TaskState : uint8_t {
 	Pending, // Task assigned, not yet started movement
@@ -358,6 +371,10 @@ struct Task {
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
 
+	/// Seconds of play since he last decided: ten a second at 10x. While he acts or strolls he looks for better work
+	/// by it (AIDecisionSystem::kLookPlaySeconds). Survives clear(), like the timer.
+	float playSinceDecision = 0.0F;
+
 	/// What the last requestDecision was for.
 	DecisionCause decisionAskedFor = DecisionCause::Timer;
 
@@ -367,6 +384,13 @@ struct Task {
 	NeedMask criticalNeedsAtDecision = 0;
 	/// The same for needs urgent, critical ones included, when the colonist last decided.
 	NeedMask urgentNeedsAtDecision = 0;
+
+	/// What had come to take this task from him when he last decided, less what has passed since. The decision may have
+	/// refused to stop him for it, so each loss asks for one decision, not one every update.
+	WorkLosses lossesAtDecision = 0;
+
+	/// workPrioritiesRevision when what the player forbids him was last compared with what he decided by. Survives clear().
+	std::uint64_t workTableSeen = 0;
 
 	/// A failed route (NavState::CantFindWayTo) has had its prompt decision, and no route has been found
 	/// since: a further failure, the next pick's included, waits for the re-decide interval. Survives
@@ -544,6 +568,7 @@ struct Task {
 		chain = ChainProgress{};
 		boundForSleep = false;
 		bumpedBy = kInvalidEntity;
+		lossesAtDecision = 0;
 		priorityTier = kUnrankedTier;
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic

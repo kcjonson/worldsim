@@ -580,15 +580,17 @@ latest evaluation. This epic adds:
   prose reason. Scripts match codes; the UI shows prose.
 - The cause of each evaluation, one per trigger in `AIDecisionSystem::shouldReEvaluate`: `no-task`
   (no active task: never had one, or the last one ended or was cleared), `arrived` (task reached its
-  target; it holds for the whole action, so an acting colonist decides every tick), `cant-find-way`
+  target and no action has begun), `action-started` (the first decision of each action), `look` (0.5 s
+  of play since the last decision, `AIDecisionSystem::kLookPlaySeconds`, while he acts or walks a wander:
+  the `human/stroll` or `common/wander` chain, a search for food or water included), `work-lost` (something
+  newly takes from him what he acts at or strolls for, `AIDecisionSystem::workLosses`; checked every tick,
+  asked once), `work-table-changed` (the player forbade or allowed him a row meanwhile), `cant-find-way`
   (nav stopped the colonist; once, and a pick that fails again waits for the timer, `Task::routeFailureDecided`),
-  `timer` (the 0.5 s re-evaluation interval, `AIDecisionSystem::kReEvalInterval`, in real seconds; also
-  how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
+  `timer` (the 0.5 s re-evaluation interval, `AIDecisionSystem::kReEvalInterval`, in real seconds; also how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
   `critical-need` (a need that became critical since the last decision, `Task::criticalNeedsAtDecision`,
-  while the colonist isn't serving a critical need; one that stays critical waits for the timer), and
-  `wander` (a moving wander, the `human/stroll` or `common/wander` chain, a search for food or water included, with an active
-  movement target re-evaluates every tick; one with movement off waits for the timer). Crossing a need's seek threshold is not a trigger; a non-critical need is
-  noticed at the next timer evaluation. Later triggers (`bumped`, once claims bumping is built; a player order) add
+  while the colonist isn't serving a critical need; one that stays critical waits for the timer). A
+  wander with movement off waits for the timer. Crossing a need's seek threshold is not a trigger; a non-critical need is
+  noticed at the next look or timer evaluation. Later triggers (`bumped`, once claims bumping is built; a player order) add
   causes as they add branches.
 
 The task claims work added the `Reserved` status with its holder ([player-facing

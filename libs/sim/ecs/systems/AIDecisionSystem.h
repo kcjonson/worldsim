@@ -743,19 +743,27 @@ public:
 private:
 	/// Check if entity should re-evaluate its current task
 	/// @param entity Whose task it is
-	/// @param task Current task
+	/// @param task Current task; what it holds against asking twice is let go of here as it passes
 	/// @param needs Current needs component
-	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
-	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
-	///        periodic throttle
-	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
+	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point): a wander
+	///        (walksToADrawnPlace) awaiting its route decides at the interval, as any walk does
+	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included, and as an
+	///        action of its own starts and ends
 	/// @return Why he decides now, or nothing when he doesn't
 	[[nodiscard]] std::optional<DecisionCause>
-	shouldReEvaluate(EntityID entity, const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+
+	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
+	/// may do, or it is time to look for better work. Asked every update, so the first two are lookups.
+	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
+
+	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
+	/// has been written.
+	[[nodiscard]] bool workTableChangedFor(EntityID entity, struct Task& task) const;
 
 	/// The cause to decide on when a need has turned critical or urgent since the last decision and he serves none so pressing.
 	[[nodiscard]] std::optional<DecisionCause>
-	newlyPressingNeed(EntityID entity, const struct Task& task, const struct NeedsComponent& needs) const;
+	newlyPressingNeed(EntityID entity, struct Task& task, const struct NeedsComponent& needs) const;
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
@@ -1518,9 +1526,15 @@ private:
 		bool mayKeep = false;
 	};
 
-	/// `task`'s hold on `colonist` as things stand now. It reads the task and what it names and lists none of his options,
-	/// so it can be asked without deciding: lookups by id, but for a change of clothes' few steps (runsWhatIsNoLongerHeld)
-	/// and a build's own spots and outline (workRefused), which come last.
+	/// What has come to take `task` from `colonist`, as things stand now. Asked of everybody who acts, every update, so it is
+	/// lookups by id, but for a change of clothes' few steps (runsWhatIsNoLongerHeld). Work its blueprint refuses is not here:
+	/// the runner stops that itself (ActionSystem::advanceWork).
+	[[nodiscard]] WorkLosses workLosses(EntityID colonist, const Task& task, const struct Inventory& inventory) const;
+
+	/// He carries a load off, or a marked crate in his arms.
+	[[nodiscard]] bool isCarryingOff(const Task& task, const struct Inventory& inventory) const;
+
+	/// `task`'s hold on `colonist` as things stand now: its losses, and whether its work's blueprint refuses it.
 	[[nodiscard]] WorkHold workHold(EntityID colonist, const Task& task, const struct Inventory& inventory) const;
 
 	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
@@ -2226,6 +2240,12 @@ private:
 
 	/// How often to re-evaluate tasks (seconds)
 	static constexpr float kReEvalInterval = 0.5F;
+
+	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
+	static constexpr float kLookPlaySeconds = 0.5F;
+
+	/// workPrioritiesRevision as this update began
+	std::uint64_t workTableRevision = 0;
 
 	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
 	static constexpr float kWildReEvalInterval = 4.0F;
