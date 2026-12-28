@@ -108,8 +108,10 @@ namespace fields {
 			const std::filesystem::path	   file = folder.path() / "fields.xml";
 			std::ofstream(
 				file
-			) << "<Fields><mostPoints>1000</mostPoints><leastAreaSquareMeters>0</leastAreaSquareMeters><rows>1</rows></Fields>";
-			EXPECT_EQ(loadFieldConfig(file).errors.size(), 4U) << "no point distance, no row spacing, no area, and an element nothing reads";
+			) << "<Fields><mostPoints>1000</mostPoints><leastAreaSquareMeters>0</leastAreaSquareMeters><stripWidthMeters>0.05</stripWidthMeters>"
+				 "<rows>1</rows></Fields>";
+			EXPECT_EQ(loadFieldConfig(file).errors.size(), 6U)
+				<< "no point distance, no row spacing, no strip length, no area, a strip of 5 cm, and an element nothing reads";
 		}
 
 	} // namespace

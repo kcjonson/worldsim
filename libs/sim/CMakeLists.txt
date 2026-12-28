@@ -140,6 +140,7 @@ add_library(sim
     fields/FieldGround.cpp
     fields/FieldStore.cpp
     fields/RowAxes.cpp
+    fields/StripCutter.cpp
     fields/WorkedGround.cpp
     nav/ClosedDoors.cpp
     nav/NavInputBuilder.cpp
