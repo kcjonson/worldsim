@@ -709,6 +709,9 @@ namespace assets {
 		/// The id interned for `defName`, interning it (no definition, no capabilities) when it has none.
 		uint32_t internName(const std::string& defName);
 
+		/// What PlacedEntity::defNameId holds.
+		static constexpr uint32_t kMostDefNames = std::numeric_limits<uint16_t>::max();
+
 		// Path to shared scripts folder (for @shared/ prefix resolution)
 		std::filesystem::path m_sharedScriptsPath;
 		std::optional<std::vector<std::string>> m_markKinds;

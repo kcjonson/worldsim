@@ -3751,6 +3751,10 @@ namespace assets {
 			m_capabilityMasks.push_back(0);
 		}
 		const auto id = static_cast<uint32_t>(m_idToDefName.size());
+		if (id == kMostDefNames + 1) { // said once, not for each name after it
+			LOG_ERROR(Engine, "More than %u names: '%s' can't be numbered", kMostDefNames, defName.c_str());
+			m_validationReport.add(Severity::Error, defName, "defName", "More names than can be numbered", std::to_string(kMostDefNames));
+		}
 		m_defNameToId[defName] = id;
 		m_idToDefName.push_back(defName);
 		m_idToDefinition.push_back(nullptr);

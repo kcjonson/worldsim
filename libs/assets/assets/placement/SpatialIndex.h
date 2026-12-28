@@ -29,6 +29,7 @@
 #include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -83,6 +84,10 @@ namespace assets {
 		// these.
 		bool isTallOccluder = false;
 
+		// AssetRegistry's number for defName, given by the index that files it, so that a reader of many looks up no names.
+		// 0 outside an index, and for a name the registry doesn't know. Sixteen bits and here, it takes no room of its own.
+		uint16_t defNameId = 0;
+
 		// The template this instance draws (AssetRegistry::templateId of defName and traits),
 		// resolved once where the entity is made so the renderers key meshes and instanced runs
 		// by an integer. 0 = nothing to draw.
@@ -98,6 +103,7 @@ namespace assets {
 		/// Where it stands, `chunk` being the one whose index holds it: the one way to a placed entity's point.
 		[[nodiscard]] world::WorldPoint point(world::ChunkCoordinate chunk) const;
 	};
+	static_assert(sizeof(PlacedEntity) == sizeof(std::string) + 56, "there is one for every plant, so a member that grows it is a choice");
 
 	/// The cells a chunk's placed entities are filed in.
 	inline constexpr world::CellSize kPlacedCellSize = *world::CellSize::fromMillimeters(4'000);
@@ -174,6 +180,9 @@ namespace assets {
 
 		/// Whether an entity of `defName` lies within `radius` metres of `center`, edge included.
 		[[nodiscard]] bool hasNearby(glm::dvec2 center, float radius, const std::string& defName) const;
+
+		/// Whether an entity that near is one `isIt` holds for.
+		[[nodiscard]] bool hasNearby(glm::dvec2 center, float radius, const std::function<bool(const PlacedEntity&)>& isIt) const;
 
 		/// The entities in the box with low corner `low` and `size` metres east and south, edges included, in the
 		/// same order.

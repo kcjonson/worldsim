@@ -8,6 +8,7 @@ add_library(sim
     ecs/systems/MoodSystem.cpp
     ecs/systems/PostureSystem.cpp
     ecs/systems/VisionSystem.cpp
+    ecs/systems/LookList.cpp
     ecs/systems/AIDecisionSystem.cpp
     ecs/systems/ChainOptions.cpp
     ecs/systems/ClothesChoosing.cpp
