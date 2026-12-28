@@ -242,8 +242,8 @@ class VisionSystem : public ISystem {
 	void rememberArea(EntityID observer, world::WorldPoint center, float radiusMeters);
 
   private:
-	/// Ensure synthetic terrain definitions are registered (called once on first update)
-	void ensureTerrainDefinitionsRegistered();
+	/// The shore's id and capabilities, read from the registry once.
+	void findShoreDefinition();
 
 	struct VisibilityCache;
 
@@ -323,10 +323,9 @@ class VisionSystem : public ISystem {
 	assets::PlacementExecutor*							  m_placementExecutor = nullptr;
 	const world::globe::GroundKeeper*					  ground = nullptr;
 
-	// Cached defNameId for shore points (registered on first update)
+	// AssetRegistry::shoreDefNameId
 	uint32_t m_shoreDefNameId = 0;
 	uint16_t m_shoreCapabilityMask = 0;
-	bool	 m_terrainDefsRegistered = false;
 
 	/// The observer learns `defNameId`; when it is new, it and the recipe it unlocks join m_learnedScratch.
 	void learn(EntityID observer, Knowledge& knowledge, uint32_t defNameId);

@@ -54,10 +54,6 @@
 namespace ecs {
 
 	namespace {
-		// Synthetic definition name for shore points, the land beside water where
-		// colonists stand to drink
-		constexpr const char* kShoreDefName = "Terrain_Shore";
-
 		// The longest sight forest depth is taken for: its reach, sight plus the longest lead, stays
 		// under the bound its integers hold to (sight-softening.md 4.4). A colonist's is 30 m; a longer
 		// sight takes no forest depth and its polygon path no forest clip.
@@ -239,22 +235,12 @@ namespace ecs {
 		  wallSight(world::WorldGrid::active().planet(), occluders),
 		  placedSight(world::WorldGrid::active().planet(), occluders) {}
 
-	void VisionSystem::ensureTerrainDefinitionsRegistered() {
-		if (m_terrainDefsRegistered) {
-			return;
+	void VisionSystem::findShoreDefinition() {
+		if (m_shoreDefNameId == 0) {
+			auto& registry = assets::AssetRegistry::Get();
+			m_shoreDefNameId = registry.shoreDefNameId();
+			m_shoreCapabilityMask = registry.getCapabilityMask(m_shoreDefNameId);
 		}
-
-		auto& registry = assets::AssetRegistry::Get();
-
-		// Colonists drink and wash AT the shore
-		m_shoreCapabilityMask = static_cast<uint16_t>(
-			(1U << static_cast<size_t>(assets::CapabilityType::Drinkable)) | (1U << static_cast<size_t>(assets::CapabilityType::Washable))
-		);
-
-		// Register synthetic shore definition
-		m_shoreDefNameId = registry.registerSyntheticDefinition(kShoreDefName, m_shoreCapabilityMask);
-
-		m_terrainDefsRegistered = true;
 	}
 
 	void VisionSystem::setSightTunables(const vision::SightTunables& next) {
@@ -507,8 +493,7 @@ namespace ecs {
 			wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
 			refreshWalls();
 			refreshDoors();
-			// Register terrain definitions on first update
-			ensureTerrainDefinitionsRegistered();
+			findShoreDefinition();
 			clock.charge(SightPart::Walls);
 
 			const std::vector<WaitingLook> stillWaiting = std::exchange(waitingLooks, {});
@@ -823,7 +808,7 @@ namespace ecs {
 		if (memory == nullptr) {
 			return;
 		}
-		ensureTerrainDefinitionsRegistered();
+		findShoreDefinition();
 		m_sightingTime.reset();
 		gatherSeeables();
 		SightClock uncounted(nullptr);

@@ -514,6 +514,11 @@ namespace assets {
 		/// name keeps its own capabilities.
 		uint32_t registerSyntheticDefinition(const std::string& defName, uint16_t capabilityMask);
 
+		/// The id of "Terrain_Shore", the land beside water one drinks and washes from. Loading the definitions registers it,
+		/// before there is anything to place: placement's workers look names up with no lock, so none may be added while they
+		/// run. This adds it only where none were loaded, as in a test.
+		uint32_t shoreDefNameId();
+
 		/// Get the total number of capability types (Edible..Huntable)
 		static constexpr size_t kCapabilityTypeCount = 12;
 

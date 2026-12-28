@@ -3713,6 +3713,7 @@ namespace assets {
 		for (const auto& [defName, def] : definitions) {
 			indexHarvestYield(def, m_defNameToId[defName]);
 		}
+		shoreDefNameId();
 
 		LOG_DEBUG(Engine, "Built defName index: %zu definitions", definitions.size());
 	}
@@ -3847,6 +3848,19 @@ namespace assets {
 		LOG_DEBUG(Engine, "Registered synthetic definition '%s' with ID %u, capabilities 0x%04X", defName.c_str(), newId, capabilityMask);
 
 		return newId;
+	}
+
+	uint32_t AssetRegistry::shoreDefNameId() {
+		static const std::string kShoreDefName = "Terrain_Shore";
+		if (const uint32_t id = getDefNameId(kShoreDefName); id != 0) {
+			return id;
+		}
+		return registerSyntheticDefinition(
+			kShoreDefName,
+			static_cast<uint16_t>(
+				(1U << static_cast<unsigned>(CapabilityType::Drinkable)) | (1U << static_cast<unsigned>(CapabilityType::Washable))
+			)
+		);
 	}
 
 	// ============================================================================
