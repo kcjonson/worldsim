@@ -85,55 +85,46 @@ void DynamicEntityRenderSystem::collect(ecs::World& world, const DrawnMovers& mo
         const world::WorldPoint place = mover.has_value() ? mover->place : location.point;
         const std::optional<ecs::CardinalDirection> facing = mover.has_value() ? mover->facing : facingOf(world, entity);
         const StandingView seen = view.at(place);
+        auto* packaged = world.getComponent<ecs::Packaged>(entity);
+        // A thing not drawn this frame, far off or in a colonist's arms, still asks for the layout it is drawn by next: a
+        // pending install's at its target's turn, an installed parts item's at its own (rotatable-placed-items 10).
+        const auto keepLayout = [&] {
+            if (packaged != nullptr) {
+                if (packaged->targetPosition.has_value()) {
+                    (void)assetRegistry.stripLayout(
+                        assetRegistry.templateId(appearance.defName, {}),
+                        view.at(*packaged->targetPosition).itemTurnOf(packaged->targetRotation.value_or(rot.radians))
+                    );
+                }
+                return;
+            }
+            const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(facing, seen)), appearance.traits);
+            if (const assets::AssetDefinition* def = assetRegistry.templateRecord(templateId).def; def != nullptr && def->parts != nullptr) {
+                (void)assetRegistry.stripLayout(templateId, seen.itemTurnOf(rot.radians));
+            }
+        };
         if (!mover.has_value()) {
             const glm::vec2 at = seen.position();
             if (at.x < nearLow.x || at.y < nearLow.y || at.x > nearHigh.x || at.y > nearHigh.y) {
-                // A pending install, and an installed parts item, keep their layouts asked for wherever they lie, as
-                // below, so one coming into view draws on its first frame.
-                if (const auto* packaged = world.getComponent<ecs::Packaged>(entity)) {
-                    if (packaged->targetPosition.has_value()) {
-                        (void)assetRegistry.stripLayout(
-                            assetRegistry.templateId(appearance.defName, {}),
-                            view.at(*packaged->targetPosition).itemTurnOf(packaged->targetRotation.value_or(rot.radians))
-                        );
-                    }
-                } else {
-                    const uint32_t templateId = assetRegistry.templateId(appearance.defName + std::string(facingSide(facing, seen)), appearance.traits);
-                    if (const assets::AssetDefinition* def = assetRegistry.templateRecord(templateId).def; def != nullptr && def->parts != nullptr) {
-                        (void)assetRegistry.stripLayout(templateId, seen.itemTurnOf(rot.radians));
-                    }
-                }
+                keepLayout();
                 continue;
             }
         }
         if (!ecs::moverShows(world, entity, place, visibility)) {
             continue;
         }
+        // One a colonist carries, as the picture has him, is drawn by its carrier, in his arms (FigureDrawing,
+        // skeleton-figures 4.11), so it is never both here and there, nor neither: not while the simulation has lifted it
+        // and the picture not yet, nor once it is set down or installed and he is still shown with it.
+        if (movers.carries(entity)) {
+            keepLayout();
+            continue;
+        }
         // What a mover is doing may put it somewhere and turn it (a bed).
         const glm::vec2 position = mover.has_value() ? view.meters(mover->drawnAt()) : seen.position();
 
-        // Check if entity is packaged
-        auto* packaged = world.getComponent<ecs::Packaged>(entity);
-
         if (packaged != nullptr) {
-            const bool pending = packaged->targetPosition.has_value();
-            // One a colonist carries is drawn by its carrier, in his arms (FigureDrawing, skeleton-figures 4.11): the
-            // sim lifts it and gives it to him in one step, so it is never both here and there, nor neither.
-            if (packaged->beingCarried && !pending) {
-                continue;
-            }
-            const uint32_t packagedTemplate = assetRegistry.templateId(appearance.defName, {});
-            // A pending install asks for the layout at its target's turn, carried or not, so the item's reference view
-            // stays resident until a colonist installs it there and it draws on its first frame (rotatable-placed-items 10).
-            if (pending) {
-                (void)assetRegistry.stripLayout(
-                    packagedTemplate, view.at(*packaged->targetPosition).itemTurnOf(packaged->targetRotation.value_or(rot.radians))
-                );
-            }
-            if (packaged->beingCarried) {
-                continue;
-            }
-
+            keepLayout();
             // Packaged furniture on the ground: the item on its crate, as the strips of their layouts, which the
             // packaged hit-test and outline read too.
             worldview::cratedRecords(

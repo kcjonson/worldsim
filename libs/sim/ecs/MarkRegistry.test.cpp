@@ -31,10 +31,10 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 		}
 
-		static uint64_t buildRoot() {
+		static uint64_t buildRoot(GoalType type = GoalType::Build) {
 			GoalTask root;
 			root.destinationPosition = kLanding;
-			root.type = GoalType::Build;
+			root.type = type;
 			root.owner = GoalOwner::ConstructionGoalSystem;
 			return GoalTaskRegistry::Get().createGoal(std::move(root));
 		}
@@ -270,22 +270,28 @@ namespace ecs::test {
 		EXPECT_TRUE(registry.empty());
 	}
 
-	// The player's mark taken on by a site, then left by it, is filed by what it is for all along, and is gone when it goes.
+	// The player's mark taken on by a site or a field, then left by it, is filed by what it is for all along, and is gone when it goes.
 	TEST_F(MarkRegistryTest, AMarkIsFiledByWhatItIsForAsItsOwnersChange) {
 		const auto filed = [&] {
 			std::vector<MarkedFor> purposes;
 			GoalTaskRegistry::Get().forEachMarkedPlaceGroup(kChop, [&](MarkedPlaceGroup group, const GoalTask&) { purposes.push_back(group.purpose); });
 			return purposes;
 		};
-		for (const bool rooted : {true, false}) {
-			MarkRegion site = region(kLowSite, buildRoot());
-			if (!rooted) {
-				site.rootGoalId.reset();
-			}
+		struct Taken {
+			std::optional<GoalType> root;
+			MarkedFor				purpose;
+		};
+		for (const Taken& taken :
+			 {Taken{GoalType::Build, MarkedFor::BuildSite},
+			  Taken{GoalType::Deconstruct, MarkedFor::FloorRemoval},
+			  Taken{GoalType::Field, MarkedFor::Field},
+			  Taken{std::nullopt, MarkedFor::Doorway}}) {
+			MarkRegion site = region(kLowSite, 0);
+			site.rootGoalId = taken.root.has_value() ? std::optional(buildRoot(*taken.root)) : std::nullopt;
 			(void)registry.mark(kChop, kBush, kLanding + glm::vec2{1.0F, 1.0F}, 0.0);
 			EXPECT_EQ(filed(), std::vector{MarkedFor::Player});
 			registry.keepRegion(site, bushesAt({{1.0F, 1.0F}}), 0.0);
-			EXPECT_EQ(filed(), std::vector{rooted ? MarkedFor::BuildSite : MarkedFor::Doorway});
+			EXPECT_EQ(filed(), std::vector{taken.purpose});
 			registry.dropRegion(kLowSite);
 			EXPECT_EQ(filed(), std::vector{MarkedFor::Player});
 			registry.unmarkAll();

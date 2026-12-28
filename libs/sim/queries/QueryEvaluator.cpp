@@ -492,6 +492,9 @@ namespace queries {
 			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
 			applyConditions();
 			weighRows();
+			if (tripWeight != 0.0F && request.supply->carriesSome && request.goal != nullptr) {
+				straightInSeconds = ecs::metersApart(request.position, request.goal->destinationPosition) * request.supply->secondsPerMeter;
+			}
 			capacity = std::max<std::size_t>(request.alternates + 1, entry.pick == assets::QueryPick::Weighted ? kWeightedPool : 1);
 			itemPreferRows = std::ranges::any_of(rows, [](const FactRowPlan& row) {
 				return row.kind == assets::FactRowKind::Prefer && kFactSpecs[row.fact].scope == FactScope::Item;
@@ -529,7 +532,7 @@ namespace queries {
 																: std::nullopt;
 			if (!keptAlone) {
 				walkPhase(false);
-				if (evaluator.upperClass.empty() && evaluator.lowerClass.empty()) {
+				if (evaluator.upperClass.empty() && evaluator.lowerClass.empty() && !bestRefused.has_value()) {
 					walkPhase(true);
 				}
 			}
@@ -537,6 +540,11 @@ namespace queries {
 			if (keptBelow.has_value() && evaluator.upperClass.empty()) {
 				evaluator.lowerClass.assign(1, *keptBelow);
 				keptAlone = true;
+			}
+
+			// What the asker refused of the upper class keeps the lower from being taken.
+			if (bestRefused.has_value() && bestRefused->preferClass == 0) {
+				evaluator.lowerClass.clear();
 			}
 
 			const std::vector<QueryCandidate>& chosen = !evaluator.upperClass.empty()	? evaluator.upperClass
@@ -561,9 +569,13 @@ namespace queries {
 				}
 			}
 			result.ranked = evaluator.ranked;
+			if (bestRefused.has_value() && (chosen.empty() || ranksAhead(*bestRefused, chosen.front()))) {
+				result.refused = bestRefused;
+			}
 			// A goal's builder spots read reserved only while others hold every one of them: with one free that does not
 			// serve him, there is no source.
-			if (bestClaimed.has_value() && (chosen.empty() ? !spotFreeButPassedOver : ranksAhead(*bestClaimed, chosen.front()))) {
+			const QueryCandidate* const best = !chosen.empty() ? &chosen.front() : result.refused.has_value() ? &*result.refused : nullptr;
+			if (bestClaimed.has_value() && (best == nullptr ? !spotFreeButPassedOver : ranksAhead(*bestClaimed, *best))) {
 				result.reserved = bestClaimed;
 				result.reservedBy = bestClaimedHolder;
 			}
@@ -581,6 +593,11 @@ namespace queries {
 				record->waitingOnReason = result.waitingOnReason;
 				record->reserved = result.reserved;
 				record->reservedBy = result.reservedBy;
+			}
+			if (result.refused.has_value() && request.comingBack.asked()) {
+				findCheapestBack(result.refused->fallback, result.refused->preferClass);
+				result.cheapestBack = cheapestBack[result.refused->preferClass];
+				result.visits = visits;
 			}
 			return result;
 		}
@@ -910,8 +927,9 @@ namespace queries {
 				.mostAddedSeconds = supply.mostAddedSeconds,
 			};
 			// With nothing left of it for him it is only shown, at what it would cost were the holder not there.
-			if (harvested && candidate.claimQuantity > 0) {
-				trip.source.holds = static_cast<float>(candidate.claimQuantity);
+			if (harvested) {
+				const uint32_t gives = candidate.claimQuantity > 0 ? candidate.claimQuantity : std::min(candidate.wanted, candidate.unclaimedById);
+				trip.source.holds = static_cast<float>(std::max(gives, 1U));
 			}
 			if (!harvested && world.cutWork != nullptr && candidate.thing() != nullptr) {
 				trip.source.secondsDone = world.cutWork->doneOn(*candidate.thing()) / supply.cutRate;
@@ -1295,6 +1313,7 @@ namespace queries {
 				}
 				// Claiming more of an uncounted thing than one pickup lifts would tell the others more is on its way than is.
 				const uint32_t				  wanted = live.has_value() ? candidate.wanted : uncountedUnits(candidate.defNameId, candidate.wanted);
+				candidate.unclaimedById = live.value_or(wanted);
 				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, wanted);
 				candidate.left = availability.left;
 				candidate.held = availability.held ? 1.0F : 0.0F;
@@ -1575,8 +1594,35 @@ namespace queries {
 				notePassedOver(candidate, reason, holder);
 				return false;
 			}
+			noteComingBack(candidate);
+			if (request.refusal.asked() && request.refusal(candidate)) {
+				noteRefused(candidate);
+				return false;
+			}
 			keepIn(candidate.fallback ? evaluator.fallbackClass : below ? evaluator.lowerClass : evaluator.upperClass, candidate);
 			return true;
+		}
+
+		/// No stamp covers what the asker goes by.
+		void noteRefused(const QueryCandidate& candidate) {
+			passedOverAny = true;
+			waitable = false;
+			if (!bestRefused.has_value() || ranksAhead(candidate, *bestRefused)) {
+				bestRefused = candidate;
+			}
+		}
+
+		void noteComingBack(const QueryCandidate& candidate) {
+			if (!request.comingBack.asked()) {
+				return;
+			}
+			const std::array<float, 2> costs = request.comingBack(candidate);
+			for (std::size_t measure = 0; measure < costs.size(); ++measure) {
+				if (float& least = cheapestBackCost[candidate.preferClass][measure]; costs[measure] < least) {
+					least = costs[measure];
+					cheapestBack[candidate.preferClass][measure] = candidate;
+				}
+			}
 		}
 
 		void notePassedOver(const QueryCandidate& candidate, PassOverReason reason, const std::optional<ecs::ClaimHolder>& holder) {
@@ -1960,10 +2006,14 @@ namespace queries {
 				return;
 			}
 			for (const ecs::PlaceKey& key : remembered.cells[step.cell].keys) {
-				const world::WorldPoint& position = memory.getWorldEntity(key)->position;
-				const float				 meters = ecs::metersApart(walk.origin, position);
+				const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
+				const float					 meters = ecs::metersApart(walk.origin, known.position);
 				walk.opened.push_back(
-					{.distanceSquared = meters * meters, .key = key, .offset = world::offset(walk.origin, position), .defNameId = walk.definition}
+					{.distanceSquared = meters * meters,
+					 .key = key,
+					 .offset = world::offset(walk.origin, known.position),
+					 .defNameId = walk.definition,
+					 .pile = (known.capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) != 0}
 				);
 				std::ranges::push_heap(walk.opened, thingFarther);
 			}
@@ -2076,6 +2126,7 @@ namespace queries {
 				seed.through = gate.through;
 				seed.bound = seed.terms->score + boundOf(seed.definition);
 				seed.meterWeight = distanceWeight;
+				seed.apartFromTrip = seed.bound;
 				if (tripWeight != 0.0F) {
 					addTripBound(seed);
 				}
@@ -2085,6 +2136,7 @@ namespace queries {
 				longestWayMeters = std::max(longestWayMeters, seed.through != nullptr ? seed.through->meters : 0.0F);
 				seed.walk = walkOf(memo, seed.definition, *remembered, seed.through != nullptr ? seed.through->position : request.position);
 				seed.next = 0;
+				seed.walked = true;
 				if (const std::optional<SeedStep> step = nextStepOf(index)) {
 					steps.push_back(*step);
 				}
@@ -2112,8 +2164,8 @@ namespace queries {
 					continue;
 				}
 				if (step.ordered) {
-					++seed.next;
-					if (!isAskedFirst(step.key)) {
+					ThingStep& thing = memo.walks[seed.walk].ordered[seed.next++];
+					if (!isAskedFirst(step.key) && !holdsTooLittle(thing, seed, nearest, fallbackPhase)) {
 						considerRemembered(*memory.getWorldEntity(step.key), step.key, seed, fallbackPhase);
 					}
 				} else {
@@ -2122,6 +2174,56 @@ namespace queries {
 				if (const std::optional<SeedStep> next = nextStepOf(step.seed)) {
 					steps.push_back(*next);
 					std::ranges::push_heap(steps, seedStepLater);
+				}
+			}
+		}
+
+		/// The search passes by what can't be the pick, and one of those may lie beside the destination and be the cheapest to
+		/// come back for. Every remembered source within reach is costed as if all of it were his, and those that could cost
+		/// less than the cheapest found are considered, the likeliest first, until none left could; so for each measure.
+		void findCheapestBack(bool fallbackPhase, uint8_t preferClass) {
+			std::vector<SourceToComeBackFor>& sources = evaluator.toComeBackFor;
+			const std::array<float, 2>&		  cheapest = cheapestBackCost[preferClass];
+			sources.clear();
+			for (uint32_t index = 0; index < evaluator.seeds.size(); ++index) {
+				Seed& seed = evaluator.seeds[index];
+				if (!seed.walked || (preferClass == 0 && !fallbackPhase && seed.terms->preferredBelow)) {
+					continue;
+				}
+				const float reach = std::min(reachOfAdded(seed.through != nullptr ? seed.through->meters : 0.0F), request.withinMeters);
+				seed.next = 0;
+				while (const std::optional<SeedStep> step = nextStepOf(index)) {
+					if (std::sqrt(step->distanceSquared) > reach + kHorizonSlackMeters) {
+						break;
+					}
+					DefinitionWalk& walk = evaluator.memo.walks[seed.walk];
+					if (!step->ordered) {
+						openNearestCell(walk);
+						continue;
+					}
+					ThingStep&						 thing = walk.ordered[seed.next++];
+					const ecs::KnownWorldEntity&	 known = *memory.getWorldEntity(thing.key);
+					const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask);
+					if (!row.has_value() || isAskedFirst(thing.key)) {
+						continue;
+					}
+					QueryCandidate candidate = thingCandidate(known, thing.key, *row, fallbackPhase);
+					walkThrough(candidate, seed.through);
+					candidate.claimQuantity = thing.pile ? mostUnitsOf(thing) : 1;
+					candidate.trip = tripTo(candidate);
+					candidate.trip->favoredSeconds = tripWeight < 0.0F ? seed.apartFromTrip / -tripWeight : 0.0F;
+					if (const std::array<float, 2> atLeast = request.comingBack(candidate); atLeast[0] < cheapest[0] || atLeast[1] < cheapest[1]) {
+						sources.push_back({.atLeast = atLeast, .seed = index, .key = thing.key});
+					}
+				}
+			}
+			for (std::size_t measure = 0; measure < cheapest.size(); ++measure) {
+				std::ranges::sort(sources, {}, [measure](const SourceToComeBackFor& source) { return source.atLeast[measure]; });
+				for (const SourceToComeBackFor& source : sources) {
+					if (source.atLeast[measure] >= cheapest[measure]) {
+						break;
+					}
+					considerRemembered(*memory.getWorldEntity(source.key), source.key, evaluator.seeds[source.seed], fallbackPhase);
 				}
 			}
 		}
@@ -2427,45 +2529,80 @@ namespace queries {
 			return itemBound + (marked ? markedBound : 0.0F) + (ownedBound != 0.0F && canHaveOwner(definition) ? ownedBound : 0.0F);
 		}
 
-		/// The best `trip_seconds` could score a thing of the seed's definition, as its bound and what a metre adds to it. A
-		/// cut's yield and time are its definition's, but for a part-cut thing (considerPartCut); a pile's units are not known
-		/// until it is read, so it may hold all that is wanted. The walk in may be nothing. A definition remembered both ways
-		/// takes the looser of each. A metre of the walk to its way point is charged once, not for each source that fills the trip, so the bound makes up the rest.
+		struct TripBound {
+			float bound = -kInfinity;
+			float meterWeight = -kInfinity;
+		};
+
+		/// The best `trip_seconds` could score a source like `source`, `wayMeters` of the walk to it by way of a tool, as a
+		/// bound and what a metre adds to it. The walk in may be nothing. A metre of the walk to its way point is charged once,
+		/// not for each source that fills the trip, so the bound makes up the rest.
+		[[nodiscard]] TripBound tripBoundOf(const SupplySource& source, float wayMeters) const {
+			const SupplyReading& supply = *request.supply;
+			const auto			 wanted = static_cast<float>(std::max(supply.wanted, 1U));
+			const float			 leastAtSource = tripCostSeconds(
+				{.source = source,
+				 .walkToToolSeconds = wayMeters * supply.secondsPerMeter,
+				 .straightInSeconds = straightInSeconds,
+				 .wanted = wanted,
+				 .harvestedLean = supply.harvestedLean}
+			);
+			const float meterWeight =
+				tripWeight * supply.secondsPerMeter * sourcesToFill(source, wanted) * leanedShare(source, supply.harvestedLean);
+			return {.bound = (tripWeight * leastAtSource) - (meterWeight * wayMeters), .meterWeight = meterWeight};
+		}
+
+		/// The most units a pile at `thing` could give, whoever asks: what lies there now, or the few a pile gone since he saw
+		/// it is taken to hold. Read once a decision.
+		[[nodiscard]] uint32_t mostUnitsOf(ThingStep& thing) const {
+			if (!thing.mostUnits.has_value()) {
+				const uint32_t lying = world.piles != nullptr && world.world != nullptr
+										   ? world.piles->mostAt(*world.world, thing.defNameId, memory.getWorldEntity(thing.key)->position)
+										   : 0U;
+				thing.mostUnits = lying > 0 ? lying : uncountedUnits(thing.defNameId, std::numeric_limits<uint32_t>::max());
+			}
+			return *thing.mostUnits;
+		}
+
+		/// Whether `thing`, `meters` of walk away, is a pile with so little in it that its own trip can't beat what is found
+		/// so far, whatever its claims leave him: passed by before anything else is asked of it.
+		[[nodiscard]] bool holdsTooLittle(ThingStep& thing, const Seed& seed, float meters, bool fallbackPhase) const {
+			if (!thing.pile || tripWeight >= 0.0F || request.supply->wanted <= 1) {
+				return false;
+			}
+			const float		wayMeters = seed.through != nullptr ? seed.through->meters : 0.0F;
+			const TripBound own = tripBoundOf(
+				{.holds = static_cast<float>(mostUnitsOf(thing)), .takeSeconds = request.supply->takeSeconds}, wayMeters
+			);
+			const float horizonOfOwn = horizonFor(
+				seed.apartFromTrip + own.bound, distanceWeight + own.meterWeight, wayMeters, fallbackPhase, !fallbackPhase && seed.terms->preferredBelow
+			);
+			return meters > horizonOfOwn + kHorizonSlackMeters;
+		}
+
+		/// The best `trip_seconds` could score a thing of the seed's definition. A cut's yield and time are its definition's, but
+		/// for a part-cut thing (considerPartCut); a pile may hold all that is wanted. A definition remembered both ways takes the
+		/// looser of each.
 		void addTripBound(Seed& seed) const {
 			if (tripWeight > 0.0F) {
 				seed.bound = kInfinity;
 				return;
 			}
-			const SupplyReading& supply = *request.supply;
-			const auto			 wanted = static_cast<float>(std::max(supply.wanted, 1U));
-			const float			 straightIn =
-				 supply.carriesSome && request.goal != nullptr
-							 ? ecs::metersApart(request.position, request.goal->destinationPosition) * supply.secondsPerMeter
-							 : 0.0F;
 			const float wayMeters = seed.through != nullptr ? seed.through->meters : 0.0F;
-			float		bound = -kInfinity;
-			float		meterWeight = -kInfinity;
-			const auto take = [&](const SupplySource& source) {
-				const float leastAtSource = tripCostSeconds(
-					{.source = source,
-					 .walkToToolSeconds = wayMeters * supply.secondsPerMeter,
-					 .straightInSeconds = straightIn,
-					 .wanted = wanted,
-					 .harvestedLean = supply.harvestedLean}
-				);
-				const float aMeter = supply.secondsPerMeter * sourcesToFill(source, wanted) * leanedShare(source, supply.harvestedLean);
-				bound = std::max(bound, tripWeight * leastAtSource);
-				meterWeight = std::max(meterWeight, tripWeight * aMeter);
+			TripBound	loosest;
+			const auto	take = [&](const SupplySource& source) {
+				 const TripBound each = tripBoundOf(source, wayMeters);
+				 loosest = {.bound = std::max(loosest.bound, each.bound), .meterWeight = std::max(loosest.meterWeight, each.meterWeight)};
 			};
 			const bool cut = evaluator.registry.harvestYieldId(seed.definition) != 0;
 			if (cut) {
 				take(cutSource(seed.definition));
 			}
 			if (!cut || evaluator.registry.hasCapability(seed.definition, assets::CapabilityType::Carryable)) {
-				take({.takeSeconds = supply.takeSeconds});
+				take({.takeSeconds = request.supply->takeSeconds});
 			}
-			seed.bound += bound - (meterWeight * wayMeters);
-			seed.meterWeight += meterWeight;
+			seed.bound += loosest.bound;
+			seed.meterWeight += loosest.meterWeight;
 		}
 
 		/// `key` costs less than its definition's bound allows, being part-cut, so it is asked before the walk and not again.
@@ -2771,6 +2908,8 @@ namespace queries {
 		float						  distanceWeight = 0.0F;
 		/// The weight of `trip_seconds`, with a supply to cost it by.
 		float						  tripWeight = 0.0F;
+		/// The walk straight in with what he already carries, for a query costing trips.
+		float						  straightInSeconds = 0.0F;
 		float						  itemBound = 0.0F;
 		float						  markedBound = 0.0F;
 		float						  ownedBound = 0.0F;
@@ -2808,6 +2947,10 @@ namespace queries {
 		const KnownStorageContainer*  consideredStorage = nullptr;
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
+		std::optional<QueryCandidate> bestRefused;
+		/// By prefer class, then by measure.
+		std::array<std::array<std::optional<QueryCandidate>, 2>, 2> cheapestBack;
+		std::array<std::array<float, 2>, 2>							cheapestBackCost{{{kInfinity, kInfinity}, {kInfinity, kInfinity}}};
 		std::optional<QueryCandidate> bestClaimed;
 		ecs::EntityID				  bestClaimedHolder = ecs::kInvalidEntity;
 	};

@@ -26,8 +26,8 @@ namespace world_sim {
 		// and his task on two lines. The roster never takes this room, so selecting and deselecting move nothing in it.
 		constexpr float kColonistPanelHeight = 380.0F;
 		constexpr float kRosterLeastHeight = 100.0F; // two cards, whatever is open under them
-		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
-		constexpr float kToastBottom = 130.0F;
+		// The zoom column owns the bottom right corner: the lists down the right end above it, and toasts stack up from there.
+		constexpr float kAboveZoom = 130.0F;
 
 		sitka::Layout absolute(sitka::Inset inset) {
 			return {.position = sitka::Position::Absolute, .inset = inset};
@@ -77,7 +77,7 @@ namespace world_sim {
 		});
 
 		// The bottom middle, top down: the key guide and the construction strip while a drawing tool is
-		// active, then the gameplay bar.
+		// active, then the gameplay bar, off centre where the canvas is too narrow for a panel in the bottom left beside it.
 		sitka::Ref<sitka::Component> dock = root.addChild<sitka::Component>({
 			.id = "bottom_dock",
 			.layout =
@@ -175,8 +175,9 @@ namespace world_sim {
 			.onSelected = args.onSelected,
 		});
 
-		// The right: the minimap, the resources and the global task list, restacking as they grow.
-		sitka::Ref<sitka::Component> right = root.addChild<sitka::Component>({
+		// The right, down to over the zoom column: the minimap, the resources and the global task list, restacking as they
+		// grow. The task list is the one that gives way.
+		rightStack = root.addChild<sitka::Component>({
 			.id = "right_stack",
 			.layout = stack(
 				{.top = kRightStackTop, .right = theme.get(tokens::spacing::space3)},
@@ -184,16 +185,16 @@ namespace world_sim {
 				theme.get(tokens::spacing::space2)
 			),
 		});
-		minimapPanel = right.addChild<RegionMinimapPanel>({.id = "region_minimap"});
-		resourcesPanel = right.addChild<ResourcesPanel>({.id = "resources_panel"});
-		globalTaskList = right.addChild<GlobalTaskListView>({.id = "global_task_list"});
+		minimapPanel = rightStack.addChild<RegionMinimapPanel>({.id = "region_minimap", .layout = {.flexShrink = 0.0F}});
+		resourcesPanel = rightStack.addChild<ResourcesPanel>({.id = "resources_panel", .layout = {.flexShrink = 0.0F}});
+		globalTaskList = rightStack.addChild<GlobalTaskListView>({.id = "global_task_list"});
 
 		toastStack = sitka::ToastStack::open(
 			*root.get(),
 			{.id = "toast_stack",
 			 .anchor = sitka::ToastAnchor::BottomRight,
 			 .spacing = 8.0F,
-			 .inset = {16.0F, 20.0F, kToastBottom, 16.0F},
+			 .inset = {16.0F, 20.0F, kAboveZoom, 16.0F},
 			 .maxToasts = 5,
 			 .toastWidth = 300.0F}
 		);
@@ -254,11 +255,19 @@ namespace world_sim {
 	}
 
 	void GameUI::fitViewport(cedar::Vec2 viewport) {
+		// Centred in the dock, a margin moves the bar by half of it.
+		constexpr float kPanelEnd = kEdge + EntityInfoView::kWidth;
+		const float		centredStart = (viewport.x - gameplayBar.get()->getSize().x) * 0.5F;
+		const float		move = centredStart < kPanelEnd ? kPanelEnd + kEdge - centredStart : 0.0F;
+		if (gameplayBar.get()->getMargin().left != move * 2.0F) {
+			gameplayBar.get()->setMargin({0.0F, 0.0F, 0.0F, move * 2.0F});
+		}
 		if (viewport == fittedViewport) {
 			return;
 		}
 		fittedViewport = viewport;
 		bottomLeft.get()->setMaxSize({sitka::kAuto, viewport.y - TopBar::kHeight - kEdge - kRosterLeastHeight - kEdge});
+		rightStack.get()->setMaxSize({sitka::kAuto, viewport.y - kRightStackTop - kAboveZoom});
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {

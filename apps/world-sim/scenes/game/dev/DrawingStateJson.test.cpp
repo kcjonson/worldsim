@@ -249,6 +249,11 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 			.active = true, .mode = mode, .use = world_sim::AreaUse::Field, .pointCount = points, .valid = valid, .message = message
 		};
 	};
+	const auto clearingField = [&field](bool valid, const char* message) {
+		DrawingStatus status = field(assets::DrawingMode::Rectangle, 1, valid, message);
+		status.clears = "3 trees, 2 rocks";
+		return status;
+	};
 	const auto wall = [](int points, bool valid, const char* message) {
 		return DrawingStatus{.active = true, .wall = true, .pointCount = points, .valid = valid, .message = message};
 	};
@@ -277,6 +282,8 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		 field(assets::DrawingMode::Freeform, 2, false, "overlaps Field 1"),
 		 "overlaps Field 1",
 		 StatusHintTone::Crit},
+		{"field, with things on it", clearingField(true, ""), "Clears 3 trees, 2 rocks", StatusHintTone::Warn},
+		{"field, with things on it and refused", clearingField(false, "overlaps Field 1"), "overlaps Field 1", StatusHintTone::Crit},
 		{"modify, no point", modify(0, false, true, ""), "Start on the foundation's edge", StatusHintTone::Ok},
 		{"modify, first point off the edge",
 		 modify(0, false, false, "start on the foundation's edge"),

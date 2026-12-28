@@ -53,6 +53,8 @@ namespace fields {
 		[[nodiscard]] FieldId	   nextId() const { return next; }
 		/// Moves with every change, and only then.
 		[[nodiscard]] std::uint64_t		 version() const { return changes; }
+		/// Moves only when a field comes or goes, so what is worked out from the outlines outlives a new name or new rows.
+		[[nodiscard]] std::uint64_t		 outlinesVersion() const { return outlineChanges; }
 		[[nodiscard]] const FieldConfig& config() const { return rules; }
 
 		/// Why no field has the outline `ring`, millimetres in one frame, in the player's words; empty when one may.
@@ -79,6 +81,7 @@ namespace fields {
 		std::vector<Field> records;
 		FieldId			   next = 1;
 		std::uint64_t	   changes = 0;
+		std::uint64_t	   outlineChanges = 0;
 	};
 
 } // namespace fields

@@ -206,7 +206,7 @@ namespace ecs {
 				   ) +
 				   // Which nav generation a route was found over counts every patch, and patches land when the worker is done.
 				   sumOver<NavPath>(world, [](StateHash& hash, const NavPath& path) {
-					   hash.addAll(path.valid, path.current, path.waypoints);
+					   hash.addAll(path.valid, path.current, path.toCorner, path.waypoints);
 				   }) +
 				   sumOver<Task>(world, [](StateHash& hash, const Task& task) {
 					   hash.addAll(
@@ -587,7 +587,7 @@ namespace ecs {
 			if (goal.marked.has_value()) {
 				const MarkedThing& marked = *goal.marked;
 				add(hash, marked.key);
-				hash.addAll(marked.kind.index, marked.ofRemoval, marked.region);
+				hash.addAll(marked.kind.index, marked.purpose, marked.region);
 			}
 			addEach(hash, goal.wallStands, [](StateHash& into, const construction::WallStand& stand) {
 				into.addAll(stand.midpoint, stand.outward, stand.halfThicknessMeters, stand.halfLengthMeters, stand.shutRegion != nullptr);
@@ -604,7 +604,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked}) {
+				  GoalType::Marked, GoalType::Field}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);

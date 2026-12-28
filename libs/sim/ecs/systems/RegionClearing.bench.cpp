@@ -8,10 +8,21 @@
 // - 1: a tree on a site is felled.
 // - 2: nothing, with one of the piles in a built door's doorway, which has the door asked about every pile and crate.
 // The run fails if a site holds no mark, or with the doorway if its pile has none.
+//
+// BM_FieldClearing: one field in thick growth, driven alone, its poll in parts. range(0) its square metres, range(1) the
+// loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
+// it, and 20 storage containers that take none of it. It tells how many of each stand or lie on the field, and fails
+// unless every one but the grass holds a mark. Each part's best and middle round, in microseconds:
+// - read: its ground looked over, the walk over every pile included.
+// - match: its marks matched to what that found, with nothing changed.
+// - spots: ground to set each loose thing down on found again, over what match costs.
+// - first: every mark made and every spot found, as when the region is new.
 
 #include "ConstructionSystem.h"
 #include "DoorSystem.h"
 #include "MarkSystem.h"
+#include "NavigationSystem.h"
+#include "RegionClearing.h"
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
@@ -21,7 +32,11 @@
 #include "../ShippedConfig.test.h"
 #include "../TestPlanetClock.test.h"
 #include "../World.h"
+#include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/Inventory.h"
+#include "../components/Memory.h"
+#include "../components/StorageConfiguration.h"
 #include "../components/Packaged.h"
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
@@ -39,7 +54,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <map>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -50,6 +68,7 @@ namespace {
 	using ecs::test::kLanding;
 
 	constexpr const char* kTree = "BenchClearing_Tree";
+	constexpr const char* kBush = "BenchClearing_Bush";
 	constexpr const char* kGrass = "BenchClearing_Grass";
 	constexpr const char* kStone = "BenchClearing_Stone";
 	constexpr const char* kShelf = "BenchClearing_Shelf";
@@ -77,7 +96,11 @@ namespace {
 		tree.capabilities.harvestable->destructive = true;
 		tree.capabilities.harvestable->orderKind = "chop";
 		tree.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+		assets::AssetDefinition bush = tree;
+		bush.defName = kBush;
+		bush.capabilities.harvestable->orderKind = "harvest";
 		registry.registerTestDefinition(std::move(tree));
+		registry.registerTestDefinition(std::move(bush));
 		assets::AssetDefinition grass;
 		grass.defName = kGrass;
 		grass.role = assets::AssetRole::Groundcover;
@@ -91,6 +114,54 @@ namespace {
 		assets::AssetDefinition shelf;
 		shelf.defName = kShelf;
 		registry.registerTestDefinition(std::move(shelf));
+	}
+
+	struct Standing {
+		const char* defName;
+		glm::vec2	position;
+	};
+
+	/// Place the chunks within `reach` metres of `middle`, with `things` on them.
+	void placeGround(
+		world::globe::test_support::MadeUpGround& land, assets::PlacementExecutor& executor, glm::vec2 middle, float reach,
+		std::span<const Standing> things
+	) {
+		std::vector<assets::AsyncChunkPlacementResult> results;
+		std::vector<world::ChunkCoordinate>			   around;
+		world::WorldGrid::active().chunksNear(kLanding + middle, reach, around);
+		for (const world::ChunkCoordinate& chunk : around) {
+			results.emplace_back().coord = chunk;
+		}
+		for (const Standing& each : things) {
+			const world::WorldPoint at = kLanding + each.position;
+			const auto				result = std::ranges::find(results, at.chunk(), &assets::AsyncChunkPlacementResult::coord);
+			if (result != results.end()) {
+				result->spatialIndex.insert({.defName = each.defName, .offset = assets::ChunkOffset::of(at)});
+			}
+		}
+		world::globe::GroundKeeper& ground = land.keeper();
+		land.stand((kLanding + middle).place(), reach * 2.0F);
+		for (std::size_t index = 0; index < around.size(); ++index) {
+			executor.storeChunkResult(std::move(results[index]));
+			ground.markPlaced(around[index], ground.version(around[index]));
+		}
+	}
+
+	/// `defName` every `apart` metres from `low` to `high`, `shift` off the corner.
+	void standInRows(std::vector<Standing>& things, const char* defName, glm::vec2 low, glm::vec2 high, float apart, float shift) {
+		for (float y = low.y + shift; y < high.y; y += apart) {
+			for (float x = low.x + shift; x < high.x; x += apart) {
+				things.push_back({defName, {x, y}});
+			}
+		}
+	}
+
+	EntityID addPile(World& world, glm::vec2 at) {
+		const EntityID pile = world.createEntity();
+		setPosition(world, pile, kLanding + at);
+		world.addComponent<Appearance>(pile, Appearance{kStone});
+		makeLoosePile(world, pile, assets::AssetRegistry::Get().getDefNameId(kStone), kLanding + at, 5);
+		return pile;
 	}
 
 	class Colony {
@@ -118,7 +189,7 @@ namespace {
 			addDoor();
 			for (int index = 0; index < piles; ++index) {
 				const bool isInDoorway = index == piles / 2 && before == Before::PileInADoorway;
-				addPile(isInDoorway ? kDoorAt : elsewhere(index));
+				addPile(world, isInDoorway ? kDoorAt : elsewhere(index));
 			}
 			for (int index = 0; index < kCrates; ++index) {
 				const EntityID crate = world.createEntity();
@@ -172,36 +243,10 @@ namespace {
 		}
 
 		void placeForest() {
-			const glm::vec2 middle{28.0F, 10.0F};
-			std::vector<assets::AsyncChunkPlacementResult> results;
-			std::vector<world::ChunkCoordinate>			   around;
-			world::WorldGrid::active().chunksNear(kLanding + middle, kPlacedMeters, around);
-			for (const world::ChunkCoordinate& chunk : around) {
-				results.emplace_back().coord = chunk;
-			}
-			const auto stand = [&results](const char* defName, glm::vec2 position) {
-				const world::WorldPoint at = kLanding + position;
-				const auto				result = std::ranges::find(results, at.chunk(), &assets::AsyncChunkPlacementResult::coord);
-				if (result != results.end()) {
-					result->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(at)});
-				}
-			};
-			for (float y = -4.0F; y < 26.0F; y += kTreesApartMeters) {
-				for (float x = -4.0F; x < 62.0F; x += kTreesApartMeters) {
-					stand(kTree, {x + 1.0F, y + 1.0F});
-				}
-			}
-			for (float y = -4.0F; y < 26.0F; y += 1.0F) {
-				for (float x = -4.0F; x < 62.0F; x += 1.0F) {
-					stand(kGrass, {x + 0.4F, y + 0.4F});
-				}
-			}
-			world::globe::GroundKeeper& ground = land.keeper();
-			land.stand((kLanding + middle).place(), kPlacedMeters * 2.0F);
-			for (std::size_t index = 0; index < around.size(); ++index) {
-				executor.storeChunkResult(std::move(results[index]));
-				ground.markPlaced(around[index], ground.version(around[index]));
-			}
+			std::vector<Standing> things;
+			standInRows(things, kTree, {-4.0F, -4.0F}, {61.0F, 26.0F}, kTreesApartMeters, 1.0F);
+			standInRows(things, kGrass, {-4.0F, -4.0F}, {62.0F, 26.0F}, 1.0F, 0.4F);
+			placeGround(land, executor, {28.0F, 10.0F}, kPlacedMeters, things);
 		}
 
 		void addSite(glm::vec2 at) {
@@ -242,13 +287,6 @@ namespace {
 			world.addComponent<StructureBlueprint>(door, StructureBlueprint{.phase = StructureBlueprint::BuildPhase::Complete});
 		}
 
-		void addPile(glm::vec2 at) {
-			const EntityID pile = world.createEntity();
-			setPosition(world, pile, kLanding + at);
-			world.addComponent<Appearance>(pile, Appearance{kStone});
-			makeLoosePile(world, pile, assets::AssetRegistry::Get().getDefNameId(kStone), kLanding + at, 5);
-		}
-
 		world::globe::test_support::MadeUpGround land{world::WorldGrid::active().planet()};
 		construction::ConstructionWorld			 topology;
 		assets::PlacementExecutor				 executor{assets::AssetRegistry::Get()};
@@ -287,7 +325,179 @@ namespace {
 		}
 	}
 
+	/// A field, and nothing else to clear.
+	class LoneField {
+	  public:
+		LoneField(float squareMeters, int piles)
+			: size(std::sqrt(squareMeters * 2.0F), std::sqrt(squareMeters / 2.0F)) {
+			GoalTaskRegistry::Get().clear();
+			registerDefinitions();
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			marks = &world.registerSystem<MarkSystem>();
+			marks->setPlacementData(&executor);
+			marks->setEntries(&ecs::testing::shippedEntries());
+
+			std::vector<Standing> things;
+			constexpr glm::vec2	  kRound{4.0F, 4.0F};
+			standInRows(things, kGrass, -kRound, size + kRound, 0.7F, 0.3F);
+			standInRows(things, kTree, -kRound, size + kRound, kTreesApartMeters, 1.0F);
+			standInRows(things, kBush, -kRound, size + kRound, 3.0F, 1.6F);
+			standInRows(things, kStone, -kRound, size + kRound, 4.0F, 2.0F);
+			for (const Standing& each : things) {
+				const bool isOn = each.position.x >= 0.0F && each.position.x <= size.x && each.position.y >= 0.0F && each.position.y <= size.y;
+				onField[each.defName] += isOn ? 1U : 0U;
+			}
+			onField["piles"] = static_cast<std::size_t>((piles + 9) / 10);
+			const float reach = glm::length(size) + 20.0F;
+			placeGround(land, executor, size / 2.0F, reach, things);
+
+			NavigationSystem& navigation = world.registerSystem<NavigationSystem>();
+			navigation.setGround(&land.keeper());
+			navigation.setPlacementData(&executor);
+			navigation.setConstructionWorld(&topology);
+			const EntityID mover = world.createEntity();
+			setPosition(world, mover, kLanding + size / 2.0F);
+			world.addComponent<AgentRadius>(mover, AgentRadius{});
+			Memory memory;
+			memory.sightRadius = reach;
+			world.addComponent<Memory>(mover, std::move(memory));
+			navigation.finishPendingBuilds();
+
+			for (int index = 0; index < piles; ++index) {
+				// Those on the field spread evenly over it, no two at one place.
+				const auto part = [index](float step) { return std::fmod(static_cast<float>(index / 10) * step + 0.5F, 1.0F); };
+				addPile(
+					world, index % 10 == 0 ? glm::vec2(part(0.7548777F), part(0.5698403F)) * size
+										   : glm::vec2(static_cast<float>(index % 100), -30.0F - static_cast<float>(index / 100))
+				);
+			}
+			const auto far = topology.commitFoundation(
+				construction::test::landingFrame(), {{-60'000, 0}, {-50'000, 0}, {-50'000, 10'000}, {-60'000, 10'000}}, "Wood"
+			);
+			elsewhere = far.id;
+			owner = world.createEntity();
+			setPosition(world, owner, kLanding + size / 2.0F);
+			GoalTask goal;
+			goal.type = GoalType::Field;
+			goal.owner = GoalOwner::ConstructionGoalSystem;
+			goal.destinationEntity = owner;
+			goal.status = GoalStatus::Blocked;
+			root = GoalTaskRegistry::Get().createGoal(std::move(goal));
+			clearing.setConstructionWorld(&topology);
+			clearing.setPlacementData(&executor, &land.keeper());
+			outline = {kLanding, kLanding + glm::vec2(size.x, 0.0F), kLanding + size, kLanding + glm::vec2(0.0F, size.y)};
+			for (int index = 0; index < 20; ++index) {
+				const EntityID container = world.createEntity();
+				setPosition(world, container, kLanding + glm::vec2(static_cast<float>(index), -20.0F));
+				world.addComponent<Inventory>(container);
+				world.addComponent<StorageConfiguration>(container, StorageConfiguration::createEmpty());
+			}
+		}
+
+		~LoneField() {
+			GoalTaskRegistry::Get().clear();
+			assets::AssetRegistry::Get().clearDefinitions();
+		}
+		LoneField(const LoneField&) = delete;
+		LoneField& operator=(const LoneField&) = delete;
+
+		struct Poll {
+			double readUs = 0.0;
+			double markUs = 0.0;
+		};
+		Poll poll() {
+			using Clock = std::chrono::steady_clock;
+			clearing.beginPass(world);
+			const auto start = Clock::now();
+			clearing.followField(world, owner, outline);
+			const auto read = Clock::now();
+			clearing.mark(world, owner, root);
+			const auto marked = Clock::now();
+			clearing.endPass();
+			return {
+				.readUs = std::chrono::duration<double, std::micro>(read - start).count(),
+				.markUs = std::chrono::duration<double, std::micro>(marked - read).count(),
+			};
+		}
+		void drop() { clearing.drop(world, owner); }
+		/// Something about the structures changes, far off.
+		void changeStructures() {
+			isBuilt = !isBuilt;
+			topology.setState(elsewhere, isBuilt ? construction::FoundationState::Built : construction::FoundationState::Blueprint);
+		}
+
+		[[nodiscard]] std::size_t	marked() const { return marks->registry().regionMarkCount(owner); }
+		/// How many of each kind stand or lie on the field, its loose piles as "piles".
+		[[nodiscard]] const std::map<std::string, std::size_t>& things() const { return onField; }
+		[[nodiscard]] std::uint64_t searches() const { return clearing.setDownSearches(); }
+
+	  private:
+		world::globe::test_support::MadeUpGround land{world::WorldGrid::active().planet()};
+		construction::ConstructionWorld			 topology;
+		assets::PlacementExecutor				 executor{assets::AssetRegistry::Get()};
+		World									 world;
+		RegionClearing							 clearing;
+		MarkSystem*								 marks = nullptr;
+		glm::vec2								 size;
+		world::PointRing						 outline;
+		std::map<std::string, std::size_t>		 onField;
+		EntityID								 owner = kInvalidEntity;
+		uint64_t								 root = 0;
+		construction::FoundationId				 elsewhere = construction::kInvalidFoundation;
+		bool									 isBuilt = false;
+	};
+
+	void BM_FieldClearing(benchmark::State& state) {
+		constexpr int kRounds = 15;
+		for (auto iteration : state) {
+			LoneField			field(static_cast<float>(state.range(0)), static_cast<int>(state.range(1)));
+			std::vector<double> read;
+			std::vector<double> match;
+			std::vector<double> spots;
+			std::vector<double> first;
+			std::uint64_t		searches = 0;
+			for (int round = 0; round < kRounds; ++round) {
+				field.drop();
+				first.push_back(field.poll().markUs);
+				const LoneField::Poll still = field.poll();
+				read.push_back(still.readUs);
+				match.push_back(still.markUs);
+				field.changeStructures();
+				searches = field.searches();
+				spots.push_back(field.poll().markUs);
+				searches = field.searches() - searches;
+			}
+			std::size_t cleared = 0;
+			for (const auto& [name, count] : field.things()) {
+				state.counters[name] = static_cast<double>(count);
+				cleared += name != kGrass ? count : 0;
+			}
+			if (field.marked() != cleared || searches == 0) {
+				state.SkipWithError("not all that is on the field was marked, or no spot looked for");
+				break;
+			}
+			const auto told = [&state](const std::string& part, std::vector<double>& rounds, double less = 0.0) {
+				std::ranges::sort(rounds);
+				state.counters[part + "BestUs"] = rounds.front() - less;
+				state.counters[part + "MidUs"] = rounds[rounds.size() / 2] - less;
+			};
+			told("read", read);
+			told("match", match);
+			told("spots", spots, match[match.size() / 2]);
+			told("first", first);
+			state.counters["marks"] = static_cast<double>(field.marked());
+			state.counters["searches"] = static_cast<double>(searches);
+			benchmark::DoNotOptimize(iteration);
+		}
+	}
+
 } // namespace
+
+BENCHMARK(BM_FieldClearing)
+	->ArgsProduct({{600, 5000}, {0, 3000}})
+	->ArgNames({"squareMeters", "piles"})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);
 
 BENCHMARK(BM_ClearingPoll)
 	->ArgsProduct({{1, 10}, {0, 200, 2000}, {0, 1}})

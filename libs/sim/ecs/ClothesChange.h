@@ -41,6 +41,9 @@ namespace ecs {
 	/// Whether any of `colonist`'s steps names `item`. Their work and everybody else's leaves it to them.
 	[[nodiscard]] bool isInClothesSteps(const World& world, EntityID colonist, EntityID item);
 
+	/// Whether somebody laid `item` by to sleep and is to put it on again.
+	[[nodiscard]] bool isLaidBy(const World& world, EntityID item);
+
 	/// Files that `item`, laid by to sleep, goes back on `colonist` before anything else, for `putOnFor` as before.
 	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor);
 
