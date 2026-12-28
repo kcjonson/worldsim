@@ -155,8 +155,12 @@ namespace world_sim {
 			if (reason.empty()) {
 				if (const std::string material = foundationMaterialRefusal("Wood"); !material.empty()) {
 					reason = "foundation: " + material;
-				} else if (const construction::ValidationResult ring = validator.validateRing(frame.millimeters(pointsOf(frame, building.footprint)), "Wood"); !ring.ok()) {
-					reason = "foundation: " + construction::validationReason(ring.code);
+				} else {
+					const geometry::Ring				 footprint = frame.millimeters(pointsOf(frame, building.footprint));
+					const construction::ValidationResult ring = validator.validateRing(footprint, "Wood");
+					const std::string					 why =
+						ring.ok() ? drawing.foundations().overlapRefusal(frame, footprint) : construction::validationReason(ring.code);
+					reason = why.empty() ? std::string() : "foundation: " + why;
 				}
 			}
 			if (!reason.empty()) {
@@ -181,7 +185,7 @@ namespace world_sim {
 				return stop(building, "the foundation was rejected (status " + std::to_string(static_cast<int>(foundation.status)) + ")");
 			}
 			result.foundations.push_back(foundation.id);
-			const ecs::EntityID entity = drawing.spawnBlueprintEntity(foundation.id);
+			const ecs::EntityID entity = drawing.foundations().spawnBlueprintEntity(foundation.id);
 			if (entity == ecs::kInvalidEntity) {
 				return stop(building, "its foundation has no blueprint entity");
 			}

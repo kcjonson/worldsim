@@ -73,6 +73,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
     <StoragePriority><weight>300</weight></StoragePriority>
     <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>
     <Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>
+    <AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>
     <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus>
     <HarvestedLean><share>0.2</share></HarvestedLean>
     <WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority>
@@ -169,7 +170,8 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
 namespace {
 	/// What makes up a haul's score, at the shipped values.
 	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>"
-								 "<Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>";
+								 "<Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
+								 "<AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>";
 
 	/// Every bonus an <arbitration> file must give, at the shipped values.
 	const std::string kBonuses = "<Bonuses><DistanceFactor><factor>300</factor><scale>60</scale></DistanceFactor>"
@@ -231,6 +233,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.calculateSeekShift(config.workValueAt(9)), -32.0F);
 	EXPECT_EQ(config.getSameGoodsBonus(), 150);
 	EXPECT_EQ(config.getBoundGoodsBonus(), 1500);
+	EXPECT_NEAR(config.calculateMostAddedMeters(0.0F), 100.2F, 0.1F);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
 	const DecisionRungs& rungs = config.decisionRungs();
 	EXPECT_LT(rungs.criticalNeed, rungs.lowMood);
@@ -422,6 +425,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<factor>+300</factor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
 		"<SameGoods><bonus> 150 </bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
+		"<AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
@@ -441,6 +445,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<factor>+300</factor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
 		"<SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>-1</maxBonus></Waiting>"
+		"<AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
 		"<WorkPriority><pointsPerStep>60</pointsPerStep><valuePerStep>100</valuePerStep><onLevel>5</onLevel><seekPerStep>8</seekPerStep></WorkPriority></Bonuses></arbitration>",
 		".xml"
@@ -737,6 +742,27 @@ TEST_F(WorkConfigTest, PriorityConfig_AHaulGainsByWhatIsMissingAndByHowLongItHas
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(2.5), 25.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(20.0), 200.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(1.0e9), 200.0F);
+}
+
+TEST_F(WorkConfigTest, PriorityConfig_AHaulerGoesLessFarForMoreTheMoreOfAMinimumHisLoadCovers) {
+	const auto loadWith = [this](const std::string& hurry) {
+		std::string		  xml = priorityTuningWith("<scale>60</scale>");
+		const std::string shipped = "<hurry>2</hurry>";
+		xml.replace(xml.find(shipped), shipped.size(), "<hurry>" + hurry + "</hurry>");
+		return loadTemp(PriorityConfig::Get(), writeTempFile(xml, ".xml"));
+	};
+	const PriorityConfig& config = PriorityConfig::Get();
+	ASSERT_TRUE(loadWith("2"));
+	EXPECT_NEAR(config.calculateMostAddedMeters(0.1F), 76.0F, 0.1F);
+	EXPECT_NEAR(config.calculateMostAddedMeters(1.0F), 23.2F, 0.1F);
+	for (const float share : {0.0F, 0.1F, 0.5F, 1.0F}) {
+		EXPECT_NEAR(config.calculateDistanceFactor(config.calculateMostAddedMeters(share)) * (1.0F + (2.0F * share)), -425.0F, 0.01F) << share;
+	}
+	ASSERT_TRUE(loadWith("0"));
+	EXPECT_EQ(config.calculateMostAddedMeters(1.0F), config.calculateMostAddedMeters(0.0F));
+	EXPECT_FALSE(loadWith("-1"));
+	ASSERT_EQ(config.problems().size(), 1U);
+	EXPECT_NE(config.problems()[0].find("<AddedWalk> hurry must be 0 or more, got \"-1\""), std::string::npos) << config.problems()[0];
 }
 
 TEST_F(WorkConfigTest, LoadWorkConfig_ErrorsNameFilesRelativeToTheConfigRoot) {

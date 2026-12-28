@@ -10,6 +10,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 #include <ecs/LandingPoints.test.h>
+#include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -173,6 +174,18 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 	ecsWorld.update(0.1F);
 	EXPECT_TRUE(contains(world_sim::doorsJson(world, doors), "\"setting\":\"always-open\",\"state\":\"open\"}"));
 	assets::ConstructionRegistry::Get().clear();
+}
+
+TEST_F(ConstructionStateJsonTest, AFieldSaysItsNameItsRowsAndItsCorners) {
+	fields::FieldStore		  store(fields::test::kRules);
+	EXPECT_EQ(world_sim::fieldsJson(store), "[]");
+	ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}, 30'500).refusal, "");
+	ASSERT_EQ(store.rename(1, "The \"big\" one"), "");
+	EXPECT_EQ(
+		world_sim::fieldsJson(store),
+		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"corners\":" +
+			world_sim::cornersJson(store.get(1)->outline) + "}]"
+	);
 }
 
 TEST_F(ConstructionStateJsonTest, NoOpeningsIsAnEmptyList) {

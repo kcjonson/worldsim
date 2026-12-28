@@ -17,7 +17,6 @@
 #include "../WorldSource.h"
 #include "TimeSystem.h"
 #include "NavigationSystem.h"
-#include "FootprintRectangle.test.h"
 #include "../components/Action.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
@@ -4241,13 +4240,12 @@ class ClearHarvestTest : public ::testing::Test {
 		umbrella.status = GoalStatus::Blocked;
 		umbrellaGoalId = goals.createGoal(std::move(umbrella));
 
-			// Shaped as MarkRegistry places a region's mark: the region's footprint, a destination inside it.
-			const FootprintBounds footprint = rectangleFootprint(bushPos - glm::vec2{2.0F, 2.0F}, bushPos + glm::vec2{2.0F, 2.0F});
-			GoalTask			  mark;
+			// Shaped as MarkRegistry places a region's mark: the site as its region, a destination on it.
+			GoalTask mark;
 			mark.type = GoalType::Marked;
 			mark.owner = GoalOwner::MarkRegistry;
-			mark.destinationPosition = kLanding + (world::offset(kLanding, footprint.interiorPoint()));
-			mark.marked = MarkedThing{.key = std::get<PlaceKey>(bushTarget(sourceDefName).identity), .region = footprint};
+			mark.destinationPosition = kLanding + bushPos;
+			mark.marked = MarkedThing{.key = std::get<PlaceKey>(bushTarget(sourceDefName).identity), .region = site};
 			mark.parentGoalId = umbrellaGoalId;
 			mark.status = GoalStatus::Available;
 			clearGoalId = goals.createGoal(std::move(mark));

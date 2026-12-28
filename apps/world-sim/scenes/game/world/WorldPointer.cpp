@@ -55,7 +55,7 @@ namespace world_sim {
 		if (!drawingTool) {
 			return std::nullopt;
 		}
-		return *drawingTool == ToolKind::FoundationRectangle ? ToolPointer::Gesture : ToolPointer::Clicks;
+		return *drawingTool == ToolKind::Rectangle ? ToolPointer::Gesture : ToolPointer::Clicks;
 	}
 
 	PointerAction toolPointerAction(

@@ -20,6 +20,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/FieldArea.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
@@ -105,10 +106,13 @@ namespace {
 
 } // namespace
 
-TEST_F(DevWorldRefusalTest, KillRefusesAConstructionRecordsEntity) {
+TEST_F(DevWorldRefusalTest, KillRefusesTheEntityOfAConstructionRecordOrAField) {
 	const ecs::EntityID foundation = world.createEntity();
 	world.addComponent<ecs::Structure>(foundation, ecs::Structure{ecs::StructureKind::Foundation, 1});
 	EXPECT_NE(world_sim::killRefusal(world, foundation).find("is a foundation"), std::string::npos);
+	const ecs::EntityID field = world.createEntity();
+	world.addComponent<ecs::FieldArea>(field, ecs::FieldArea{.fieldId = 1});
+	EXPECT_NE(world_sim::killRefusal(world, field).find("is a field"), std::string::npos);
 
 	const ecs::EntityID thing = stand(world, kRock, 1.0, 1.0);
 	EXPECT_EQ(world_sim::killRefusal(world, thing), "");

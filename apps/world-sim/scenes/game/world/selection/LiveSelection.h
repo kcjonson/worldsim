@@ -9,6 +9,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/World.h>
 #include <ecs/systems/RoomDetectionSystem.h>
+#include <fields/FieldStore.h>
 
 #include <span>
 
@@ -19,6 +20,7 @@ namespace world_sim {
 		const ecs::World&									  entities;
 		const assets::PlacementExecutor&					  placement;
 		const construction::ConstructionWorld&				  construction;
+		const fields::FieldStore&							  fields;
 		std::span<const ecs::RoomDetectionSystem::RoomRecord> rooms;
 	};
 

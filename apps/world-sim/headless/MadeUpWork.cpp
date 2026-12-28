@@ -102,7 +102,7 @@ namespace world_sim {
 					}
 					const world::Frame frame = built.frameAt(corners.front());
 					const auto		   floor = built.commitFoundation(frame, frame.millimeters(corners), kFloorMaterial);
-					return floor.ok() && game.plans().spawnBlueprintEntity(floor.id) != ecs::kInvalidEntity;
+					return floor.ok() && game.plans().foundations().spawnBlueprintEntity(floor.id) != ecs::kInvalidEntity;
 				});
 			}
 

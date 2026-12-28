@@ -37,6 +37,7 @@ namespace assets {
 
 namespace construction {
 	class ConstructionWorld;
+	class DrawnAreas;
 }
 
 namespace ecs {
@@ -92,6 +93,9 @@ class PlacementSystem {
 		wallRingsVersion = UINT64_MAX;
 		roomsVersion = UINT64_MAX;
 	}
+
+	/// Every area drawn, of which nothing new is set up on a field. Null = no fields.
+	void setDrawnAreas(const construction::DrawnAreas* areas) { drawnAreas = areas; }
 
 	// --- New Item Flow ---
 
@@ -157,7 +161,11 @@ class PlacementSystem {
 	[[nodiscard]] PlacementState state() const { return placementMode.state(); }
 	[[nodiscard]] bool ghostValid() const { return placementMode.isValidPlacement(); }
 	/// Why the ghost can't go where it stands (rotatable-placed-items 14.2); nothing while it can.
-	[[nodiscard]] std::optional<construction::PlacementRefusal> ghostRefusal() const { return refusal; }
+	[[nodiscard]] std::optional<construction::PlacementRefusal> ghostRefusal() const {
+		return refusal ? std::optional(refusal->reason) : std::nullopt;
+	}
+	/// The same in the player's words; empty while it can.
+	[[nodiscard]] std::string ghostRefusalLabel() const { return refusal ? refusal->label() : std::string(); }
 	[[nodiscard]] const std::string& selectedDefName() const { return placementMode.selectedDefName(); }
 	[[nodiscard]] world::WorldPoint ghostPosition() const { return placementMode.ghostPosition(); }
 	[[nodiscard]] uint32_t ghostTurnQuanta() const { return placementMode.ghostTurnQuanta(); }
@@ -191,20 +199,25 @@ class PlacementSystem {
 	/// Why `defName` can't be set up at `point` turned `turnQuanta` (rotatable-placed-items 14.2), the checks in order:
 	/// its body against other items' bodies, installed and pending, then against the walls (construction::bodyRefusal);
 	/// its height indoors (construction::indoorHeightRefusal: an item taller than a wall stands in no room, walls-with-height
-	/// 12); the part of a floor being removed (construction::bodyMeetsRemoval); its ground (footprintBuildableNow); its
+	/// 12); the part of a floor being removed (construction::bodyMeetsRemoval); a field its body would stand on
+	/// (construction::fieldUnder); its ground (footprintBuildableNow); its
 	/// footprint seen, when player visibility is on and `rules` is Player; its clearance (construction::clearanceRefusal);
 	/// room to use it, and room left for the items beside it (useRefusal). `ignore` (the crate being moved) is left out.
 	/// Nothing when it can. The ghost's and the dev spawn's.
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
 	refusalAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
-	/// A refusal, and for BlocksAnotherItem the item it would block.
+	/// A refusal, with what is in the way where the player is shown it.
 	struct Refusal {
 		construction::PlacementRefusal reason = construction::PlacementRefusal::OverlapsItem;
-		ecs::EntityID				   blocks = ecs::kInvalidEntity;
+		ecs::EntityID				   blocks = ecs::kInvalidEntity; // BlocksAnotherItem's
+		std::string					   field;						 // OnField's, by name
+
+		/// The short label the ghost shows: placementRefusalLabel, with a field by its name.
+		[[nodiscard]] std::string label() const;
 	};
 
-	/// refusalAt with the item a BlocksAnotherItem refusal names.
+	/// refusalAt with what is in the way.
 	[[nodiscard]] std::optional<Refusal>
 	refusedAt(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
@@ -285,6 +298,7 @@ class PlacementSystem {
 	std::function<std::vector<ecs::FootprintBounds>()> sitesBeingCleared{};
 	std::function<std::vector<ecs::FootprintBounds>()> partsBeingCleared{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
+	const construction::DrawnAreas*		   drawnAreas = nullptr;
 
 	PlacementMode placementMode;
 	GhostRenderer ghostRenderer;
@@ -313,6 +327,7 @@ class PlacementSystem {
 		bool		  pressed = false;
 		float		  zoom = 0.0F;				   // the flush slide's edge catch is screen pixels
 		std::uint64_t constructionVersion = 0; // walls and foundations
+		std::uint64_t areasVersion = 0;		   // fields
 		std::uint64_t navigationGeneration = 0; // ground, water, and placed obstacles in the mesh
 		std::uint64_t seenEpoch = 0;			// ground the player has seen
 		bool		  revealed = false;
@@ -321,10 +336,8 @@ class PlacementSystem {
 		bool operator==(const PointerState&) const = default;
 	};
 	std::optional<PointerState> lastMove;
-	/// Why the ghost can't go where it was last settled.
-	std::optional<construction::PlacementRefusal> refusal;
-	/// The item the ghost would leave with nowhere to stand, when that is its refusal; its use areas are drawn refused.
-	ecs::EntityID blockedItem = ecs::kInvalidEntity;
+	/// Why the ghost can't go where it was last settled. The use areas of an item it would block are drawn refused.
+	std::optional<Refusal> refusal;
 
 	/// The pointer state now, with the world's revisions.
 	[[nodiscard]] PointerState pointerState(world::WorldPoint pointer, bool freeform) const;

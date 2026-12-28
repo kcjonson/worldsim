@@ -1,10 +1,11 @@
 #pragma once
 
-// ConstructionConfigStrip - the strip docked above the GameplayBar while a structure tool is active
-// (building-construction D11), hidden otherwise. For the foundation tools, the tool picker (Rectangle,
+// ConstructionConfigStrip - the strip docked above the GameplayBar while a structure tool or the field tool is
+// active (building-construction D11), hidden otherwise. For the area tools, the tool picker (Rectangle,
 // Freeform); then material cards (click to pick), one row of thickness cards (in wall mode the active
 // material's presets, in door and window mode the openings' own, a preset thicker than the wall under
 // the pointer disabled), the tool's readouts, and a validity line in a status color.
+// A field is made of nothing, so it has no material cards; its readouts end with its row direction.
 // Modify shows its Add and Subtract toggle and no material cards (the foundation's material is
 // locked), leads with "Modify foundation (wood)", and reads the area of the outline the commit would
 // leave with its change. 60% of its parent's width and kHeight tall unless its size says otherwise;
@@ -33,7 +34,7 @@ namespace world_sim {
 
 		struct Args {
 			UI_COMMON_ARGS
-			std::function<void(assets::FoundationTool)> onFoundationToolSelected; // a tool picker card
+			std::function<void(assets::DrawingMode)>	onDrawingModeSelected; // a tool picker card
 			std::function<void(const std::string&)>		onMaterialSelected;
 			std::function<void(const std::string&)>		onThicknessSelected;		// wall mode
 			std::function<void(const std::string&)>		onOpeningThicknessSelected; // door and window mode
@@ -66,7 +67,7 @@ namespace world_sim {
 		// A thickness card was pressed: the wall tool's pick, or the door and window tools'.
 		void pickThickness(const std::string& name);
 
-		std::function<void(assets::FoundationTool)> onFoundationToolSelected;
+		std::function<void(assets::DrawingMode)>	onDrawingModeSelected;
 		std::function<void(const std::string&)>		onMaterialSelected;
 		std::function<void(const std::string&)>		onThicknessSelected;
 		std::function<void(const std::string&)>		onOpeningThicknessSelected;

@@ -73,6 +73,21 @@ namespace world_sim {
 		return out.str();
 	}
 
+	std::string fieldsJson(const fields::FieldStore& store) {
+		std::ostringstream out;
+		out << "[";
+		bool first = true;
+		for (const fields::Field& field : store.all()) {
+			out << (first ? "" : ",") << "{\"id\":" << field.id << ",\"name\":\"" << jsonEscape(field.name)
+				<< "\",\"entity\":" << static_cast<unsigned long long>(field.entity)
+				<< ",\"rowDegrees\":" << jsonNumber(field.rowMillidegrees / fields::kMillidegreesPerDegree)
+				<< ",\"corners\":" << cornersJson(field.outline) << "}";
+			first = false;
+		}
+		out << "]";
+		return out.str();
+	}
+
 	std::string openingsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment) {
 		std::ostringstream out;
 		out << "[";

@@ -10,7 +10,8 @@
 // - Priority 2.0: World entities (placed assets)
 // - Priority 2.3: Openings (above the wall they sit on, below entities/furniture)
 // - Priority 2.5: Wall segments (above foundations, below entities/furniture)
-// - Priority 3.0: Foundations (lowest; below everything that can stand on them)
+// - Priority 3.0: Foundations (below everything that can stand on them)
+// - Priority 3.1: Fields (lowest; one touches a foundation only along an edge, which is the foundation's)
 //
 // Also renders selection indicators in world-space.
 
@@ -18,6 +19,7 @@
 
 #include <assets/placement/SpatialIndex.h>
 #include <ecs/World.h>
+#include <fields/FieldStore.h>
 #include <cedar/math/Types.h>
 #include <polygon/Polygon.h> // geometry::Ring
 #include <world/camera/WorldCamera.h>
@@ -73,6 +75,7 @@ class SelectionSystem {
 		world::WorldCamera*				 camera;
 		assets::PlacementExecutor*		 placementExecutor;
 		construction::ConstructionWorld* constructionWorld;
+		const fields::FieldStore*		 fields = nullptr;
 		/// Where colonists and animals are drawn, which is where they are clicked and outlined.
 		const worldview::DrawnMovers* movers;
 		/// What draws the entities, whose figures are clicked and outlined as it last drew them; none draws no figure.
@@ -154,6 +157,7 @@ class SelectionSystem {
 	world::WorldCamera*				 camera = nullptr;
 	assets::PlacementExecutor*		 placementExecutor = nullptr;
 	construction::ConstructionWorld* constructionWorld = nullptr;
+	const fields::FieldStore*		 fieldStore = nullptr;
 	const worldview::DrawnMovers*		  movers = nullptr;
 	worldview::DynamicEntityRenderSystem* renderSystem = nullptr;
 	Callbacks							  callbacks;

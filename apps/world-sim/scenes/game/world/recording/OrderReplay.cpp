@@ -24,6 +24,8 @@
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <fields/FieldEntity.h>
+#include <fields/FieldStore.h>
 #include <world/coordinates/Frame.h>
 
 #include <algorithm>
@@ -56,7 +58,7 @@ namespace world_sim {
 
 			std::string give() {
 				using Verb = std::string (Giving::*)();
-				static constexpr std::array<std::pair<std::string_view, Verb>, 19> kVerbs = {{
+				static constexpr std::array<std::pair<std::string_view, Verb>, 23> kVerbs = {{
 					{"speed", &Giving::speed},
 					{"mark", &Giving::mark},
 					{"unmark", &Giving::unmark},
@@ -76,6 +78,10 @@ namespace world_sim {
 					{"opening", &Giving::opening},
 					{"door", &Giving::door},
 					{"demolish", &Giving::demolish},
+					{"field", &Giving::field},
+					{"field_rows", &Giving::fieldRows},
+					{"field_name", &Giving::fieldName},
+					{"field_remove", &Giving::fieldRemove},
 				}};
 				const auto verb = std::ranges::find(kVerbs, std::string_view(line.verb), [](const auto& known) { return known.first; });
 				return verb != kVerbs.end() ? (this->*verb->second)() : "there is no way to give it";
@@ -132,6 +138,15 @@ namespace world_sim {
 				return world::distanceMeters(one, other) < kSameCornerMeters;
 			}
 
+			[[nodiscard]] static bool hasSide(const world::PointRing& ring, const std::pair<world::WorldPoint, world::WorldPoint>& side) {
+				for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+					if (same(ring[corner], side.first) && same(ring[(corner + 1) % ring.size()], side.second)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
 			/// By two corners in a row, which no neighbour has in the same order: it goes round the other way.
 			[[nodiscard]] std::optional<construction::FoundationId> floor(std::string_view value) {
 				const auto corners = twoPoints(value);
@@ -139,11 +154,20 @@ namespace world_sim {
 					return std::nullopt;
 				}
 				for (const construction::Foundation& floor : to.drawing.world().foundations()) {
-					for (std::size_t corner = 0; corner < floor.ring.size(); ++corner) {
-						if (same(floor.ring[corner], corners->first) &&
-							same(floor.ring[(corner + 1) % floor.ring.size()], corners->second)) {
-							return floor.id;
-						}
+					if (hasSide(floor.ring, *corners)) {
+						return floor.id;
+					}
+				}
+				return std::nullopt;
+			}
+			[[nodiscard]] std::optional<fields::FieldId> fieldNamed(std::string_view value) {
+				const auto corners = twoPoints(value);
+				if (!corners) {
+					return std::nullopt;
+				}
+				for (const fields::Field& field : to.simulation.fields().all()) {
+					if (hasSide(field.outline, *corners)) {
+						return field.id;
 					}
 				}
 				return std::nullopt;
@@ -429,11 +453,15 @@ namespace world_sim {
 				}
 				construction::ConstructionWorld& built = to.drawing.world();
 				const world::Frame				 frame = built.frameAt(ring.front());
-				const construction::CommitResult result = built.commitFoundation(frame, frame.millimeters(ring), text("material"));
+				const geometry::Ring			 outline = frame.millimeters(ring);
+				if (std::string overlap = to.drawing.foundations().overlapRefusal(frame, outline); !overlap.empty()) {
+					return overlap;
+				}
+				const construction::CommitResult result = built.commitFoundation(frame, outline, text("material"));
 				if (!result.ok()) {
 					return "the ground is taken, or its shape is refused";
 				}
-				to.drawing.spawnBlueprintEntity(result.id);
+				to.drawing.foundations().spawnBlueprintEntity(result.id);
 				return {};
 			}
 			std::string wall() {
@@ -495,6 +523,36 @@ namespace world_sim {
 					to.simulation.removeLater(order.cancelledRemovalOrder);
 				}
 				return order.given ? std::string() : "it isn't there";
+			}
+
+			std::string field() {
+				const auto origin = readPoint(line.value("origin"));
+				const auto ring = readRing(line.value("ring"));
+				const auto rows = readNumber(line.value("rows"));
+				if (!origin || !ring || !rows) {
+					return kUnreadable;
+				}
+				return fields::makeField(
+						   world,
+						   to.simulation.fields(),
+						   to.simulation.drawnAreas(),
+						   world::Frame::at(*origin),
+						   *ring,
+						   static_cast<std::int32_t>(*rows)
+				).refusal;
+			}
+			std::string fieldRows() {
+				const auto rows = readNumber(line.value("rows"));
+				if (!rows) {
+					return kUnreadable;
+				}
+				return to.simulation.fields().setRows(fieldNamed(line.value("field")).value_or(fields::kInvalidField), static_cast<std::int32_t>(*rows));
+			}
+			std::string fieldName() {
+				return to.simulation.fields().rename(fieldNamed(line.value("field")).value_or(fields::kInvalidField), text("name"));
+			}
+			std::string fieldRemove() {
+				return fields::removeField(world, to.simulation.fields(), fieldNamed(line.value("field")).value_or(fields::kInvalidField));
 			}
 
 			const RecordedLine&		 line;

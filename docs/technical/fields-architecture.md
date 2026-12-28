@@ -1,6 +1,6 @@
 # Fields: drawing and clearing
 
-**Status:** settled, not built.
+**Status:** settled. Items 1 to 4 of the [build order](#build-order) are written; the rest are not.
 **Created:** 2026-12-27
 
 The player draws a field, and colonists clear it. This is the first of four steps toward the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). Step 2 gives each spot of ground a state that is remembered (cleared, tilled, sown) and cuts work into strips, step 3 adds air temperature, and step 4 the crop. They appear here only where they attach ([What the next steps attach to](#what-the-next-steps-attach-to)).
@@ -20,7 +20,7 @@ Paint for fields is its own item directly after this step, and Modify for fields
 | Drawing | `DrawingSystem` (`apps/world-sim/scenes/game/world/construction/`) owns the `ConstructionWorld`, the tool states, the gestures, and every tool's commit. `ToolKind` names the foundation in three of its five values |
 | Snapping | `SnapEngine` (`libs/sim/construction/`) takes a `ConstructionWorld` in its constructor. The polygon tools read foundations out of it; the wall and opening tools read walls too |
 | Shape rules | `ConstructionValidator` mixes rules any polygon has (points, crossing itself, least area) with a foundation's own (Modify's chain, corner angles, clearances, materials, structure reach) |
-| Clearing | `ConstructionSystem` scans each foundation's whole footprint every 30 updates (`scanSite`), marks what it finds (`markSite`), and waits until nothing stands on it. A part of a floor being taken up is scanned for piles and crates only (`scanPart`) |
+| Clearing | `RegionClearing` reads each foundation's whole footprint every 30 updates, marks what it finds, and says whether anything is left on it. A part of a floor being taken up, and the doorway of a built door, are read for piles and crates only |
 | Marks | `MarkRegistry::keepRegion` takes any region: an owner entity, a root goal, an outline, and the things on it |
 | Zones menu | Three disabled placeholders in `ui/views/GameplayBar.cpp` |
 | Ground | Only a nav, terrain, and seen-ground check. A chunk's ground is worked out from the planet and the seed, and nothing about it can be changed |
@@ -36,7 +36,7 @@ namespace fields {
         std::string      name;               // "Field 2" until the player renames it
         world::Frame     frame;              // at its first corner
         geometry::Ring   ring;               // whole millimetres in `frame`, counter-clockwise
-        world::PointRing outline;            // the same corners as places
+        world::PointRing outline;            // the same corners as places, to within a millimetre
         std::int32_t     rowMillidegrees;    // clockwise from the frame's east, 0 up to 180,000
         ecs::EntityID    entity;
     };
@@ -48,7 +48,7 @@ namespace fields {
 - `outline` is worked out from `ring` once, by one function. Everything that compares a field with something outside its own frame reads the places.
 - A field is **not** a structure piece. `ConstructionWorld` joins structures that touch and moves one into the other's frame, and its version makes nav, sight, rooms, and walls work themselves out again. A field blocks nothing and none of those should hear of it.
 
-`fields::FieldStore` (`libs/sim/fields/`) holds the records in id order, the number the next field takes, and a `version()` that moves with every change. It is plain data with no pointers. `GameSimulation` owns it; the drawing tool, the clearing, the panel, the recorder, and the checksum are given it. Its writes are `add`, `setRows`, `rename`, and `remove`, each checking the rules that concern fields alone, so no caller can store a bad ring.
+`fields::FieldStore` (`libs/sim/fields/`) holds the records in id order, the number the next field takes, and a `version()` that moves with every change. It is plain data with no pointers. `GameSimulation` owns it; the drawing tool, the clearing, the panel, the recorder, and the checksum are given it. Its writes are `add`, `setRows`, `rename`, and `remove`, each checking the rules that concern fields alone, so no caller can store a bad ring, and `setEntity`, which only the function that makes the entity calls.
 
 Names count up and are never given out twice in a game: removing Field 2 doesn't make the next one Field 2.
 
@@ -72,9 +72,9 @@ struct DrawnArea {                 // libs/sim/construction/DrawnAreas.h
 };
 ```
 
-`DrawnAreas` is built from the `ConstructionWorld` and the `FieldStore`, and built again only when either version moves. `conflictWith(frame, ring, ignoring)` moves each area in reach into the drawing's frame and tests it with `sharesGround` (`libs/sim/construction/StructureFrame.h`), which already treats an overlap within the touch tolerance as only touching. That tolerance is needed here for the reason foundations need it: two outlines snapped flush in different frames can cross by a millimetre when rounded. A shared edge or a shared corner is allowed.
+`DrawnAreas` is built from the `ConstructionWorld` and the `FieldStore`, and built again only when either version moves. `conflictWith(frame, region, ignoring)` moves each area in reach into the drawing's frame, leaving out the kind `ignoring` names, and tests it with `sharesGround` (`libs/sim/construction/StructureFrame.h`), which already treats an overlap within the touch tolerance as only touching. That tolerance is needed here for the reason foundations need it: two outlines snapped flush in different frames can cross by a millimetre when rounded. A shared edge or a shared corner is allowed.
 
-The tool, the dev verbs, and the replay all ask this before a commit. Stockpiles, dumping zones, and paths join the list when they exist. Walls need no entry: they stand only on foundations.
+`overlapRefusal` is the same answer in the player's words, and `areasNear` lists the areas round a place. The tool, the dev verbs, and the replay all ask before a commit. A foundation asks with foundations ignored, since `ConstructionValidator` judges those with the ones they would join. Stockpiles, dumping zones, and paths join the list when they exist. Walls need no entry: they stand only on foundations.
 
 **Installed things** (furniture, stations, storage containers) follow what a foundation does today: nothing refuses a new foundation drawn over one, and it stays where it stands. A field drawn over one is accepted too. The thing stays, `clearAt` reads the ground under it as taken, and it isn't listed as left to clear, since nobody can clear it yet. The owner's decision, recorded in [Farming](../design/game-systems/world/farming.md#addendum-decisions), is that placed items are uninstalled and moved out like anything else, and that joins the driver with WOR-1231 (uninstall a placed item back into its packaged form).
 
@@ -88,34 +88,45 @@ The other way round, nothing new is installed on a field: `PlacementSystem::refu
 
 ```cpp
 class AreaTarget {
+    virtual AreaUse            use() const = 0;                   // whose drawing mode setting this is
     // what is on the ground already
-    virtual world::Frame               frameAt(world::WorldPoint first) const = 0;
-    virtual const SnapShapes&          snapShapes() const = 0;
-    virtual std::uint64_t              version() const = 0;       // part of the snap memo's key
+    virtual world::Frame       frameAt(const world::WorldPoint& first) const = 0;
+    virtual SnapShapes         snapShapes(const world::Frame&, double reachMeters) const = 0;
+    virtual std::uint64_t      version() const = 0;               // part of the snap memo's key
     // what a shape must be
-    virtual geometry::Ring             fitted(const world::Frame&, geometry::Ring) const = 0;
-    virtual ShapeVerdict               judge(const world::Frame&, const geometry::Ring&) const = 0;
-    virtual ShapeVerdict               judgePoint(const world::Frame&, const geometry::Ring&, geometry::Vec2i64) const = 0;
+    virtual geometry::Ring     fitted(const world::Frame&, geometry::Ring) const = 0;
+    virtual RectangleShape     fittedRectangle(const world::Frame&, const RectangleShape&, bool turns) const = 0;
+    virtual std::int64_t       leastPointDistanceMm() const = 0;
+    virtual float              sideClearanceMeters() const = 0;
+    virtual ValidationResult   judgePoint(const world::Frame&, const geometry::Ring& placed, geometry::Vec2i64) const = 0;
+    virtual std::string        choiceRefusal() const = 0;
+    virtual std::string        shapeRefusal(const world::Frame&, const geometry::Ring&) const = 0;
+    virtual std::string        groundRefusal(const world::PointRing&) const = 0;
+    virtual AreaNotice         refusedNotice(const std::string& reason) const = 0;
     // what a click does
-    virtual CommitOutcome              commit(const world::Frame&, const geometry::Ring&) = 0;
+    virtual AreaCommit         commit(const world::Frame&, const geometry::Ring&) = 0;
     // its Modify; null for a use that has none yet
-    virtual AreaModify*                modify() = 0;
+    virtual AreaModify*        modify() = 0;
+    // which way its rows run over the shape being drawn; null for a use without rows
+    virtual AreaRows*          rows() = 0;
     // the strip
-    virtual void                       describe(const ShapeInProgress&, DrawingStatus&) const = 0;
+    virtual void               describe(DrawingStatus&) const = 0;
 };
 ```
 
-`AreaModify` holds what only Modify asks: the target's outline, the verdict on an attached chain, and its commit. `FoundationTarget` has one and `FieldTarget` gives null, so the shared code never offers it for a field.
+A finished shape is judged in three parts, asked in this order, because they are kept for different times. The choice (a foundation's material) costs nothing. The shape is the expensive one, and its answer is kept in the snap memo until the points or `version()` change. The ground reads player visibility and the navigation mesh, which no version covers, so it is asked on every move, and with places on the planet since both read those.
+
+`DrawingSystem` keeps the last `snapShapes()` and asks again when the target, its `version()`, the frame, or the reach changes. Before the first point, away from every structure, each pointer place is a new frame, so it asks only for the shapes in reach of the snaps, guides, and common lengths (`firstPointSnapReachMeters`); after it, or in a structure's frame, for all the frame reaches. `version()` moves with everything the shapes, the fits, `judgePoint`, and `shapeRefusal` read. `leastPointDistanceMm` and `sideClearanceMeters` are what closing on an edge and near the first point need of the use's own limits.
+
+`AreaModify` holds what only Modify asks: whether the target is still there, its outline, the verdicts on the change, on each point, and on the finished chain, the commit, and the strip's readouts. `FoundationTarget` is its own `AreaModify`, and `FieldTarget` gives null, so the shared code never offers it for a field. It speaks of a chain's result as `construction::FoundationModifyResult`, since foundations are its only user.
 
 `FoundationTarget` and `FieldTarget` are the two. The interface is as wide as these two need and no wider; dumping zones and paths should fit it, but nothing is added for them now.
 
-`ToolKind` becomes `Rectangle, Freeform, Modify, Wall, Opening`, and an `AreaUse { Foundation, Field }` beside it says which target is on. Walls and openings aren't areas and keep their code as it is, still reading the `ConstructionWorld`.
+`ToolKind` becomes `Rectangle, Freeform, Modify, Wall, Opening`, and `AreaTarget::use()`, an `AreaUse { Foundation, Field }`, says what the target on is for. A tool is started on a target (`pickAreaTool(target, mode)`), which the memo's key holds. Walls and openings aren't areas and keep their code as it is, still reading the `ConstructionWorld`.
 
-**What moves out of `DrawingSystem`** into `FoundationTarget`: the material and its refusal, `closingShape`'s fitting onto neighbours, `commitShape`'s commit and blueprint entity, `placementRefusal`'s area half, `modifyRefusal`, `applyValidatedModify`, `commitModify`, what a cut takes with it, and the foundation half of `status()`. The words in toasts and reasons come from the target ("Overlaps Field 2"), so the shared code names neither use.
+**What moved out of `DrawingSystem`** into `FoundationTarget`: the material and its refusal, the fitting onto neighbours, the commit and the blueprint entity, the ground check of an area, everything Modify asks and does, what a cut takes with it, and the foundation half of `status()`. The words in toasts and reasons come from the target ("Overlaps Field 2"), but for the titles over a point or a shape refused, which name no use. What a foundation's size needs in materials and work, and where its entity stands, is in `FoundationSizing`, which removals and merges read too.
 
 **What stays with construction in `DrawingSystem`**: the wall and opening tools, removal orders, demolition, merging, and drawing committed construction.
-
-The foundation path is moved, never copied. The same change deletes `FoundationRectangle`, `FoundationModify`, `pickFoundationTool`, and `followFoundationToolSetting`.
 
 ### Snapping
 
@@ -135,7 +146,7 @@ struct SnapShapes {
 };
 ```
 
-A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version or the frame changes.
+A shape holds its own copy of its numbers, so a list outlives a change to the store it was read from. `DrawingSystem` keeps the list until the store's version, the frame, or the reach it asks for changes.
 
 The list keeps the order the code walks now, foundations as `ConstructionWorld::foundations()` gives them, with fields after. Equal hits and equal guides are settled by walk order, so another order would snap differently.
 
@@ -154,26 +165,30 @@ The specs give foundations and fields the same snap geometry, each other include
 - least area
 - a point too near a pole
 
-Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, 1 m between the row lines when there is no crop. `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
+Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
 
-A field takes no corner angle or clearance rule. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
+A field takes no corner angle or clearance rule, but no corner of it may come within 4 mm (`kFoundationTouchToleranceMm`) of an edge it isn't an end of: that reads as crossing itself. Rounded again in another frame, an outline nearer to itself could touch, and one that touches itself is found to overlap nothing. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
 
 ### Ground a field may have
 
-One function, `fields::judgeGround`, answers for the tool, the dev verb, and a replay. It makes a foundation's checks through the same calls, for the whole outline:
+One function, `fields::judgeGround`, answers for the tool, the dev verb, and a replay. It makes a foundation's checks through the same calls, for the whole outline, in this order:
 
+- `ringNearPole`, within 50 km. A foundation asks this of its corners alone. A field's edges can be kilometres long and pass tens of metres nearer than their ends, so each is asked at its nearest point.
 - `PlayerVisibilitySystem::covers`: all of it explored ("the area is unexplored").
 - `NavigationSystem`'s check of ground that can be built on once cleared: no water, a stream shallow enough to wade included. It reads plants, rocks, and installed things as the ground under them.
-- `tooCloseToPole`, within 50 km.
-- `DrawnAreas::conflictWith`.
+- `DrawnAreas::overlapRefusal`.
 
-**Explored ground nobody has been near.** The nav mesh grows only round movers and the landing, and a player can have seen ground beyond it. `isAreaBuildableOnceCleared` answers no there and can't say why, so it would read "not on buildable ground" over a good meadow. A field is still refused there, since nothing can say where its water is, but with a reason of its own: "no colonist has been near enough". For that the nav check answers buildable, unbuildable, or not meshed, in place of yes or no, and foundations get the same truer reason. The field can be drawn once somebody walks closer.
+The second and third are `construction::groundRefusal` (`libs/sim/construction/BuildableGround.h`), which foundations ask too.
+
+**Explored ground nobody has been near.** The nav mesh grows only round movers and the landing, and a player can have seen ground beyond it. A field is refused there, since nothing can say where its water is, but with a reason of its own: "no colonist has been near enough". For that the nav check, `areaOnceCleared`, answers buildable, unbuildable, or not meshed, and foundations get the same truer reason. The field can be drawn once somebody walks closer.
 
 ### Row direction
 
 When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. A shape with no straight edge can't be drawn in Rectangle or Freeform, so the long-axis rule arrives with Paint.
 
-Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. The panel's Row direction puts a handle on the field; dragging it uses the same steps, and the release writes `setRows`.
+Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. `FieldTarget` is its own `AreaRows`, which holds the turn until the shape is placed or dropped.
+
+A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandle`) on it: a line along its rows to a round grip, the same size on the screen at any zoom. It stands on the field's middle, or, where that is out of view, on the field's ground nearest the middle of the view, and a drag keeps it where it stood at the press. Dragging the grip round its foot takes multiples of 15 degrees, or any angle with Alt, as an item turned by a drag does; the lines follow, and the release writes `setRows`. Esc or a right click drops the drag. The handle goes when Turn rows is pressed again or something else is selected.
 
 ### On the ground
 
@@ -186,30 +201,27 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 ### Menu, strip, panel, and picking
 
 - **Zones menu.** The Growing placeholder becomes Field, enabled. Stockpile and Dumping stay disabled.
-- **Mode.** `DrawingSettings::foundationTool` becomes one mode for each use (`assets::DrawingMode`), Rectangle by default. A preset sets both.
-- **Strip.** The shared mode picker, area, and message, then the row direction and `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only.
+- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both.
+- **Strip.** The shared mode picker, area, and message, then the row direction, and with item 6 `Clears 3 trees, 12 berry bushes, 2 rocks`. The material and cost controls show for a foundation only, by `DrawingStatus::use`.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
-- **Panel.** Name (editable), area, State, Row direction, and Remove field, which asks for a second click. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
+- **Panel.** The name as its title, area, State, Row direction, Turn rows, Rename, and Remove field, which asks for a second click: its button reads Confirm removal until it is pressed or something else is selected. Rename opens a small dialog, since the HUD takes no keyboard focus and a name typed in the panel would set off the hotkeys. State comes with item 6: it is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 3 trees, 12 berry bushes, 2 rocks`. With nothing left it says `Clear`. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
 
 ## Clearing
 
 ### One driver
 
-`RegionClearing` (`libs/sim/ecs/systems/RegionClearing.h`) takes over what `scanSite`, `scanPart`, `scanPiles`, `scanCrates`, `markSite`, and `dropSiteMarks` do inside `ConstructionSystem`. Those are deleted. A user hands it a region:
+`RegionClearing` (`libs/sim/ecs/systems/RegionClearing.h`) is a class `ConstructionSystem` owns and runs at its own poll. A region goes by the entity it belongs to, and has an outline and a purpose, `MarkedFor`:
 
 ```cpp
-struct ClearRegion {
-    EntityID        owner;
-    uint64_t        rootGoalId;
-    FootprintBounds outline;
-    Clears          clears;  // Everything, or LooseOnly: piles and crates
-    Reach           reach;   // which standing things are cleared. Body: also one reaching over the edge
-    LooseGoods      loose;   // which loose goods on it are to be carried off
-};
+Left follow(World&, EntityID owner, const FootprintBounds& outline, MarkedFor purpose); // reads its ground
+void mark(World&, EntityID owner, std::optional<uint64_t> rootGoalId);                  // marks what that found
+void drop(World&, EntityID owner);                                                     // lets go of its marks
 ```
 
-It has three users. The parameters are the ones in [Area clearing](../design/game-systems/world/area-clearing.md#parameters):
+The purpose settles what is cleared, so there are no settings beside it. Item 6 adds `MarkedFor::Field`.
+
+It has four users. The fourth, the doorway of a built door, clears loose goods only, has no root goal, and takes what `DoorSystem` says reaches into it, going by the ground a thing is drawn on and not by its position. What goes for the other three is in [Area clearing](../design/game-systems/world/area-clearing.md#parameters):
 
 | Parameter | Foundation | Part of a floor taken up | Field |
 |---|---|---|---|
@@ -219,9 +231,11 @@ It has three users. The parameters are the ones in [Area clearing](../design/gam
 | Groundcover | Bared by `ConstructionSystem::bareSites` as building starts | Not asked | Left. The driver never touches it |
 | Loose goods | All but what the blueprint still needs | All | All but what a storage container would take |
 
-A pile or a crate is in a region by its position, for every user. `scanCrates`' two exceptions stay: a crate in somebody's arms, whose `Location` is still where it was lifted, isn't a candidate, and one bound for a spot inside the region is left alone.
+A pile or a crate is in a region by its position, for every user but a doorway. A crate bound for a spot inside the region is left alone. One in somebody's arms, whose `Location` is still where it was lifted, counts only while its carrier is taking it off for this very mark, so the region waits until it is down.
 
-**What it holds.** For each region the driver keeps every candidate: each placed thing, installed thing, pile, and crate on the region or with a body over its edge, groundcover left out. What is to be cleared is worked out from that list, and is always a part of it: the things its settings take, that can be harvested or carried.
+**What it holds.** For sites, parts of floors, and doorways it reads the ground in full at each poll, and keeps only what that found. A list kept from poll to poll has one large risk, a change missed that never heals, and ground this small doesn't pay for it. All the reads of one poll share a walk over the piles and crates.
+
+A field does pay for it. From item 6 on, for each region the driver keeps every candidate: each placed thing, installed thing, pile, and crate on the region or with a body over its edge, groundcover left out. What is to be cleared is worked out from that list, and is always a part of it: the things its settings take, that can be harvested or carried.
 
 **Loose goods are judged on every pass**, over the kept list. A stone starts to be in the way when the blueprint has enough stone, and a pile when the last container with room fills or is packed up, and neither changes anything on the ground.
 
@@ -231,14 +245,14 @@ A pile or a crate is in a region by its position, for every user. `scanCrates`' 
 
 A foundation needs two, and they gate different things today:
 
-- **Nothing standing**: no harvestable thing left, and every chunk under it placed (`SiteScan::clear`). Until then the site is Clearing and no materials come.
+- **Nothing standing**: no harvestable thing left, and every chunk under it placed (`Left::nothingStanding`). Until then the site is Clearing and no materials come.
 - **Nothing loose**: no goods left to carry off. Materials go on arriving meanwhile, and only the start of building waits.
 
 The driver gives both, and `decideConstructionPhase` reads them as it does now. A part of a floor asks only the second.
 
 ### Release by position, with no grid
 
-Nothing is stored about which ground is clear. The driver holds what is there, so it answers from that:
+Built with the strips, which are the first to ask ([Ground state and strips, item 4](./ground-state-and-strips.md#4-strips-as-something-to-choose)). Nothing is stored about which ground is clear. The driver holds what is there, so it answers from that:
 
 ```cpp
 bool clearAt(EntityID owner, const geometry::RegionRings& spot, const world::Frame&) const;
@@ -259,22 +273,22 @@ A tree standing outside is never felled by the field, and nothing gets tilled un
 
 ### Rescans that follow changes
 
-Today each site reads every pile, every crate, every spawned plant, and every placed thing in its box twice a second. For a hut that's cheap. A field stays for the whole game and can cover hectares, so the driver reads again only what changed:
+Built at the start of item 6. Until then each poll reads every pile, every crate, every spawned plant, and every placed thing in a site's box, which for a hut is cheap. A field stays for the whole game and can cover hectares, so for it the driver reads again only what changed:
 
 - **Placed flora and rocks.** For each chunk under a region it keeps the index's `membershipVersion()`. A chunk whose version stands still isn't read.
 - **One thing removed.** `PlacementExecutor::readRemovals` gives each removal with the version before and after. When the version before is the one held, the driver takes that one thing off its list and reads nothing. This is the common case, a tree felled.
 - **Spawned plants.** `SpawnedHarvestables::version()`.
 - **Installed things.** The placed item index's revision.
-- **Piles and crates.** One walk over them for all regions together, on every pass.
+- **Piles and crates.** One walk over them for all regions together, on every pass, and a look-up only for those that changed, as `DoorSystem::lookAtThings` does. They are judged in the order the walk gives, piles before crates, or goals get other ids.
 - **Ground placed or unloaded.** A chunk not yet placed is unknown, never clear, and is read once it is placed.
 
-**Who runs it.** `RegionClearing` is a system of its own at priority 53, after nav and before the marks (54), so a mark it places has its waiting reason worked out in the same update. It runs the pass, the shared walk included, every 30 updates, and nobody else does. `ConstructionSystem` (58) keeps its own 30, started together, so it reads answers from the pass just before it.
+**Who runs it.** `ConstructionSystem` (58), at its poll every 30 updates: a site's ground is read, its root goal made, and its marks put under that. A system of its own would need two counters kept in step, and a new site's root goal is made only after its ground is judged. If item 6 wants one for fields, it makes it from this class.
 
-Some moments can't wait for that. `refresh(owner)` brings one region up to date at once: `startSuppliedSites` calls it when a site's last material arrives, `followReshapedFoundation` after a reshape, and a region just handed over gets it by itself. (`openHostedSites` opens walls and openings only, which have no ground to scan.)
+Some moments can't wait for the poll, and there the ground is read afresh: `startSuppliedSites` when a site's last material arrives, and `followReshapedFoundation` after a reshape. (`openHostedSites` opens walls and openings only, which have no ground to read.)
 
 ### Marks and set-down spots
 
-`keepRegion` is called when any of these moved: what is to be cleared, the root, the outline, or a set-down spot.
+`keepRegion` is called at every poll. With thousands of marks that costs, so item 6 calls it only when one of these moved: what is to be cleared, the root, the outline, a set-down spot, or `MarkRegistry::version()`, since another region's crate or a finished harvest can take a mark away.
 
 A spot is found by `groundOffSites` as now, off one list of ground kept clear: every unbuilt foundation, every floor being taken up, and every field. All of a region's spots are found again when the structures' version, the fields' version, or the closed doors' revision (`closedDoorsRevision`) moves. A thing for which no spot was found is tried again when the nav mesh's epoch moves too. These are today's triggers with fields added. `PlacementSystem` reads the same list, so goods dropped by a passer-by land off a field, and goods cut on a field may lie on it, as they may on a site being cleared.
 
@@ -303,12 +317,12 @@ What is new is a root. `GoalType::Field` and `GoalOwner::FieldSystem` make the f
 Three places take care:
 
 - `AIDecisionSystem::mayCarry` allows an item if carrying is allowed under any root kind. A field's root takes no goods, so it is left out of that loop, or switching storage hauling off would stop working. `rootNeed` answers nothing for it until [Crops](./crops.md), when it answers for the crop's seed. Nothing is delivered to a field even then.
-- `MarkedPlaceGroup` sorts marks by whether they belong to a region. A field's marks and a site's of the same plant fall under different rows with different priorities, so the group needs the root's kind.
+- `MarkedPlaceGroup` sorts marks by what they clear for (`MarkedFor`). A field's marks have a parent that isn't a Deconstruct goal, so `markedFor` would file them as `BuildSite`, though they fall under other rows with other priorities. Item 6 adds `MarkedFor::Field`.
 - Region marks rank by the distance to one point inside the region. That suits a hut. In a field hundreds of metres across it would send a colonist past near trees, so a field's marks rank by the thing's own place, as the player's do.
 
-Field marks earn no mark bonus, as no region's do. A colonist only cuts what they remember seeing. A field is drawn on explored ground, so somebody usually does; where nobody living does, the mark waits as unseen and its badge says so.
+Field marks earn no mark bonus, as a site's and a floor removal's don't (`markBonusOf`); of the regions only a doorway's earn one. A colonist only cuts what they remember seeing. A field is drawn on explored ground, so somebody usually does; where nobody living does, the mark waits as unseen and its badge says so.
 
-**Outlines on goals.** Each region mark's goal carries a copy of the whole outline (`MarkedThing::region`). Every reader but the checksum and one comparison asks only whether there is one. A thousand marks in a field of 1,000 points would hold a million points and hash them all. The goal keeps the owner's entity instead, and the checksum hashes each region once.
+**The region on a goal.** Each region mark's goal names the region's owner entity (`MarkedThing::region`), and its readers ask only whether there is one. With a copy of the outline instead, a thousand marks in a field of 1,000 points would hold a million points and hash them all. The checksum loses nothing: outlines are hashed already, with the foundations, removals, walls, and openings they belong to.
 
 ## Recorder, checksum, and later a save
 
@@ -316,11 +330,13 @@ Field marks earn no mark bonus, as no region's do. A colonist only cuts what the
 
 | Line | Carries |
 |---|---|
-| `field` | ring, row direction |
+| `field` | the frame's origin, ring in millimetres there, row direction |
 | `field_rows` | field, direction |
 | `field_name` | field, name |
 | `field_remove` | field |
 | `field_crop`, with [Crops](./crops.md) | field, crop |
+
+A place goes back to its millimetres only to within one, so the `field` line carries the ring itself. The other lines name the field by two corners in a row, as a floor is named.
 
 A replay goes through the same function as the tool, `judgeGround` included, and a refused line says why.
 
@@ -385,8 +401,8 @@ Each item merges alone and leaves the game working. The first four stay out of `
 
 **Pure refactor.** `AreaTarget` and `FoundationTarget`; `ToolKind` loses the foundation's names; the drawing mode is kept for each use.
 
-- **Files:** in `world/construction/`, new `AreaTarget.h` (with `AreaModify`) and `FoundationTarget.h/.cpp`; `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `KeyGuideVisibility`, and their tests. `world/WorldPointer`, `GameScene.cpp`, `ui/GameUI`, `ui/views/ConstructionConfigStrip`, `ui/views/DrawingKeyGuide`, `dev/DrawingStateJson`, `dev/DevCommandHandler`, `scenes/SceneLayout.test.cpp`, `scenes/settings/SettingsScene.cpp`, `UserSettings`. `libs/assets/assets/ConstructionRegistry`, `assets/config/construction/snapping.xml`, `libs/sim/construction/SnapLengths.test.cpp`. `apps/world-sim/CMakeLists.txt`. Docs that name the old tools and setting: `docs/technical/building-construction-architecture.md`, `docs/testing/README.md`, and scenarios 03 and 20.
-- **Tests:** the existing drawing tests, unchanged in intent. Scenarios 03, 20, and 30.
+- **Files:** in `world/construction/`, new `AreaTarget.h/.cpp` (with `AreaModify`), `FoundationTarget.h/.cpp`, and `FoundationSizing.h/.cpp`; `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `KeyGuideVisibility`, and their tests. `world/WorldPointer`, `GameScene.cpp`, `ui/GameUI`, `ui/views/ConstructionConfigStrip`, `ui/views/DrawingKeyGuide`, `dev/DrawingStateJson`, `dev/DevCommandHandler`, `dev/TestBase.cpp`, `world/recording/OrderReplay.cpp`, `headless/MadeUpWork.cpp`, `scenes/SceneLayout.test.cpp`, `scenes/settings/SettingsScene.cpp`, `UserSettings`. `libs/assets/assets/ConstructionRegistry`, `assets/config/construction/snapping.xml`, `libs/sim/construction/SnapLengths.test.cpp`. `apps/world-sim/CMakeLists.txt`. Docs that name the old tools and setting: `docs/technical/building-construction-architecture.md`, `docs/testing/README.md`, and scenarios 03 and 20.
+- **Tests:** the existing drawing tests, unchanged in intent, and `AreaTarget.test.cpp`, the shared gestures over a target that is no foundation. Scenarios 03, 20, and 30.
 - **Benchmark:** none; it runs only while drawing.
 - **Depends on:** 1.
 
@@ -394,8 +410,8 @@ Each item merges alone and leaves the game working. The first four stay out of `
 
 The store, the entity and its hold, the ground rules, `DrawnAreas` with overlap refused both ways, installing refused on a field, the recorder, the checksum, and a dev verb that makes a field. Nothing for the player yet.
 
-- **Files:** new `libs/sim/fields/FieldStore.h/.cpp`, `FieldEntity.h/.cpp`, `FieldGround.h/.cpp` (`judgeGround`), and `FieldConfig.h/.cpp`; new `libs/sim/construction/DrawnAreas.h/.cpp`, `libs/sim/ecs/components/FieldArea.h`, `assets/config/fields/fields.xml`. `libs/world/world/chunk/HoldKind.h`, `libs/sim/ecs/ChunkHolding.h/.cpp`, `libs/sim/ecs/SimulationChecksum.h/.cpp`, `libs/sim/ecs/systems/NavigationSystem.h/.cpp`, `libs/sim/construction/ItemClearance.h/.cpp`, `libs/sim/CMakeLists.txt`. In `apps/world-sim/scenes/game/`: `world/GameSimulation`, `world/construction/FoundationTarget`, `world/placement/PlacementSystem`, `world/recording/PlayerState`, `OrderRecorder`, `OrderReplay`, and `RecordedGame`, `dev/DevCommandHandler`, `dev/DevWorldRefusal`, `dev/GroundRefusal`, `dev/ConstructionStateJson`, and `dev/ChunkMemoryJson.cpp`, whose list of names is sized by `kHoldKindCount`.
-- **Tests:** ring and name rules; overlap by edge, corner, and area, in both directions, across frames and beside a pole's limit; water and unmeshed ground told apart; a field accepted over an installed item, and an item refused on a field; an install ordered before the field still going ahead; a ring that comes back to the same millimetres through its places; record, replay, and checksum for every line; chunks held and given back.
+- **Files:** new `libs/sim/fields/FieldStore.h/.cpp`, `FieldEntity.h/.cpp`, `FieldGround.h/.cpp` (`judgeGround`), and `FieldConfig.h/.cpp`; new `libs/sim/construction/DrawnAreas.h/.cpp`, `libs/sim/ecs/components/FieldArea.h`, `assets/config/fields/fields.xml`. `libs/world/world/chunk/HoldKind.h`, `libs/sim/ecs/ChunkHolding.h/.cpp`, `libs/sim/ecs/SimulationChecksum.h/.cpp`, `libs/sim/ecs/systems/NavigationSystem.h/.cpp`, `libs/sim/construction/ItemClearance.h/.cpp`, `libs/sim/CMakeLists.txt`. In `apps/world-sim/scenes/game/`: `world/GameSimulation`, `world/construction/FoundationTarget`, `world/placement/PlacementSystem`, `world/recording/PlayerState`, `OrderRecorder`, `OrderReplay`, and `RecordedGame`, `dev/DevCommandHandler`, `dev/DevWorldRefusal`, `dev/GroundRefusal`, `dev/ConstructionStateJson`, and `dev/ChunkMemoryJson.cpp`, whose list of names is sized by `kHoldKindCount`. `libs/sim/construction/BuildableGround.h/.cpp` and `OutlineRules.h/.cpp`. The config's way in: `scenes/loading/GameConfig` and `GameLoadingScene.cpp`, `GameWorldState.h`, `GameScene.cpp`, `headless/HeadlessGame`. `dev/TestBase.cpp`, which commits foundations.
+- **Tests:** ring and name rules; overlap by edge, corner, and area, in both directions, across frames and beside a pole's limit; water and unmeshed ground told apart; a field accepted over an installed item, and an item refused on a field; an install ordered before the field still going ahead; a recorded ring that comes back to the same millimetres; record, replay, and checksum for every line; chunks held and given back.
 - **Benchmark:** none.
 - **Depends on:** 2.
 
@@ -403,23 +419,25 @@ The store, the entity and its hold, the ground rules, `DrawnAreas` with overlap 
 
 Rectangle and Freeform; row direction; the Zones entry, strip, key guide, picking, panel, and look. A field can be drawn, named, turned, and removed. Nobody clears it yet.
 
-- **Files:** new `world/construction/FieldTarget.h/.cpp`, `FieldGeometryCache.h/.cpp`, and `RowDirection.h/.cpp`. `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `GameScene.cpp`, `ui/GameUI`, `ui/views/GameplayBar`, `ConstructionConfigStrip`, `DrawingKeyGuide`, and `EntityInfoView`, `ui/models/EntityInfoModel`, `ui/adapters/SelectionAdapter`, `world/selection/SelectionTypes.h`, `SelectionSystem`, and `LiveSelection`, `dev/DrawingStateJson`, `UserSettings`, `scenes/settings/SettingsScene.cpp`, `scenes/SceneLayout.test.cpp`, `assets/config/construction/rendering.xml`, `apps/world-sim/CMakeLists.txt`.
+- **Files:** new `world/construction/FieldTarget.h/.cpp`, `FieldGeometryCache.h/.cpp`, `FieldRowHandle.h/.cpp`, and `RowDirection.h/.cpp`, and `ui/dialogs/RenameFieldDialog.h/.cpp`. `AreaTarget.h`, `FoundationTarget`, `DrawingSystem`, `DrawingFeedback`, `DrawingStatusHint`, `GameScene.cpp`, `ui/GameUI`, `ui/views/GameplayBar`, `ConstructionConfigStrip`, `DrawingKeyGuide`, and `EntityInfoView`, `ui/models/EntityInfoModel`, `ui/adapters/SelectionAdapter`, `world/selection/SelectionTypes.h`, `SelectionSystem`, and `LiveSelection`, `dev/DrawingStateJson`, `UserSettings`, `scenes/settings/SettingsScene.cpp`, `scenes/SceneLayout.test.cpp`, `assets/config/construction/rendering.xml` and `snapping.xml` with `ConstructionRegistry` and `ConfigValidator`, `assets/config/fields/fields.xml` with `FieldConfig`, `libs/sim/construction/SnapShapes`, `libs/sim/ecs/systems/NavigationSystem` for a point nobody has been near, `apps/world-sim/CMakeLists.txt`.
 - **Tests:** each refusal and its words; row direction by longest edge and by keys; no Modify offered; drawing flush to a turned foundation. A new scenario, "Draw a field".
 - **Benchmark:** a perf capture with a field of several hectares in view, when the machine is idle.
 - **Depends on:** 3.
 
 ### 5. One clearing driver
 
-**Refactor**, with foundations and floor removals its only users. `RegionClearing`, with `clearAt` and `candidatesOf`, replaces the scan and marking code in `ConstructionSystem`; rescans follow changes; mark goals stop carrying outlines. Players see the same clearing. Marks are placed earlier in an update than now, and goals hash differently, so the checksum's values change.
+**Refactor**, with foundations, floor removals, and doorways its only users. `RegionClearing` replaces the scan and marking code in `ConstructionSystem`, with every checksum as it was; then mark goals stop carrying outlines, which changes how goals hash. Players see the same clearing.
 
-- **Files:** new `libs/sim/ecs/systems/RegionClearing.h/.cpp` and its bench. `libs/sim/ecs/systems/ConstructionSystem.h/.cpp`, `libs/sim/ecs/MarkRegistry.h/.cpp`, `GoalTaskRegistry.h/.cpp`, `SimulationChecksum.cpp`, `WorkRowStats.cpp`, `systems/ChainOptions.cpp`, `systems/action/ChainRunnerActions.cpp`, `libs/sim/CMakeLists.txt`, `world/GameSimulation`, and the tests that build a `MarkedThing`.
-- **Tests:** the existing `ConstructionClearing`, `MarkedWork`, and `MarkRegistry` tests keep their intent. New: after each kind of change, the list equals a fresh full scan; `clearAt` against bodies on, over, and past an edge; `candidatesOf` agreeing with `clearAt`, and its version moving with every change to either list and with nothing else; materials arriving while loose goods lie on a site; a stone marked once the blueprint needs no more; spots found again after a door locks; a floor removal that leaves plants alone.
-- **Benchmark:** `RegionClearing.bench.cpp`, old scan against new at hut size.
+Rescans that follow changes were planned here and moved to the start of item 6, and `clearAt` and `candidatesOf` to the strips: nothing before them needs either.
+
+- **Files:** new `libs/sim/ecs/systems/RegionClearing.h/.cpp` and its bench. `libs/sim/ecs/systems/ConstructionSystem.h/.cpp`, `libs/sim/ecs/MarkRegistry.h/.cpp`, `GoalTaskRegistry.h/.cpp`, `SimulationChecksum.cpp`, `libs/sim/CMakeLists.txt`, and the tests that build a `MarkedThing`.
+- **Tests:** the existing `ConstructionClearing`, `MarkedWork`, and `MarkRegistry` tests keep their intent, and each step's checksum equals the old code's. Covered: materials arriving while loose goods lie on a site; a stone marked once the blueprint needs no more; spots found again after a door locks; a floor removal that leaves plants alone.
+- **Benchmark:** `RegionClearing.bench.cpp`, the old scan against the new for 1 and 10 sites with up to 2,000 piles.
 - **Depends on:** the hauling work (WOR-1862, hauling priority) being in main. Not on 1 to 4.
 
 ### 6. Colonists clear fields
 
-`FieldSystem`, the field root, the work texts, ranking by each thing's place, set-down spots off fields, the counts in the strip, and what is left in the panel.
+First [rescans that follow changes](#rescans-that-follow-changes), with a test that after each kind of change the list equals a fresh full read. Then `FieldSystem`, the field root, the work texts, ranking by each thing's place, set-down spots off fields, the counts in the strip, and what is left in the panel.
 
 - **Files:** new `libs/sim/ecs/systems/FieldSystem.h/.cpp`. `libs/sim/ecs/WhereItGoes.h/.cpp` for storage asked by definition, `RegionClearing`, `ConstructionSystem.cpp` for the shared list of ground kept clear, `GoalTaskRegistry`, `MarkRegistry`, `GoalWorkRow.cpp`, `WorkRowStats.cpp`, `WorkRowNeeds.cpp`, `SimulationChecksum.cpp` for the new goal type, `systems/ChainOptions.cpp`, `systems/AIDecision.bench.cpp`, `libs/sim/CMakeLists.txt`. `libs/assets/assets/Entries.h`, `EntryLoading.h`, `EntrySharedReading.cpp`. `assets/config/work/orders.xml`. `world/GameSimulation`, `world/construction/FieldTarget`, `ui/views/ConstructionConfigStrip`, `ui/adapters/SelectionAdapter`, `ui/adapters/GlobalTaskAdapter`, `docs/technical/colony-orders.md`.
 - **Tests:** each kind of thing lands in its row, and switching a row off stops only that; ordinary goods storage takes are hauled and the rest carried off, and each turns into the other as a container fills or empties; one plant returning makes one mark; removing a field releases its marks; two colonists never take one tree; nothing is dropped on a field from outside; the whole order replays to the same checksum. A scenario, "Clear a field".

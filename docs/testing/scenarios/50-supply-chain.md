@@ -58,3 +58,7 @@ Two boxes short of one load, in a fresh launch, paused, with Bob alone at -20,-2
 Goods cut for a far box, in a fresh launch, paused: Ann at -28,-30 with Hauling off, a `def=StorageBox` at 40,-28, one `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0` at -30,-30, and `/api/dev/storage?at=40,-28&item=Stick&min=1`.
 
 26. Run until her stick lies by the bush, and pause. Bob at -28,-29.5 with Gathering off, a `def=StorageBox` at -30,-27, and `/api/dev/storage?at=-30,-27&item=Stick&min=1&priority=Critical`. Run: Bob walks the stick to the far box, past the critical one beside him. His task queue shows "cut for it".
+
+A box waiting for one load, in a fresh launch, paused, with Bob alone at -20,-50 and no box: with `/api/dev/give?where=loose&n=1` a `Stick` at -20,-65. Run a second so that he sees it, and pause. Teleport him to -20,-25, then a `def=StorageBox` at -20,-28, 10 `Stick` at -22,-25 (`n=10`), and `/api/dev/storage?at=-20,-28&item=Stick&min=10`.
+
+27. Run. Bob takes the 10 sticks and puts them in the box straight away. The far stick he fetches after that, once nothing better is left.

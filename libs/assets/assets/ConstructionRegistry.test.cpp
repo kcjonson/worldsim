@@ -574,7 +574,8 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_TRUE(shipped.angleReadout);
 	EXPECT_TRUE(shipped.roundLengths);
 	EXPECT_TRUE(shipped.showKeyGuide);
-	EXPECT_EQ(shipped.foundationTool, FoundationTool::Rectangle);
+	EXPECT_EQ(shipped.foundationMode, DrawingMode::Rectangle);
+	EXPECT_EQ(shipped.fieldMode, DrawingMode::Rectangle);
 }
 
 // Every key set away from its shipped value, so one read into another's field can't pass.
@@ -626,7 +627,8 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <angleReadout>true</angleReadout>
     <roundLengths>false</roundLengths>
     <showKeyGuide>false</showKeyGuide>
-    <foundationTool>freeform</foundationTool>
+    <foundationMode>freeform</foundationMode>
+    <fieldMode>freeform</fieldMode>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
 	ASSERT_TRUE(validates({.snapping = writeTempFile(xml, ".xml")})) << "a non-default set that fails validation proves nothing";
@@ -683,7 +685,8 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_TRUE(d.angleReadout);
 	EXPECT_FALSE(d.roundLengths);
 	EXPECT_FALSE(d.showKeyGuide);
-	EXPECT_EQ(d.foundationTool, FoundationTool::Freeform);
+	EXPECT_EQ(d.foundationMode, DrawingMode::Freeform);
+	EXPECT_EQ(d.fieldMode, DrawingMode::Freeform);
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
@@ -771,8 +774,8 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 		Problems{"snapping.xml: <ConstructionSnapping> priorityRule must be one of sourceFirst, closest, got \"nearest\""}
 	);
 	EXPECT_EQ(
-		snappingProblems("<foundationTool>wall</foundationTool>", "DrawingSettingsDefaults"),
-		Problems{"snapping.xml: <DrawingSettingsDefaults> foundationTool must be one of rectangle, freeform, got \"wall\""}
+		snappingProblems("<foundationMode>wall</foundationMode>", "DrawingSettingsDefaults"),
+		Problems{"snapping.xml: <DrawingSettingsDefaults> foundationMode must be one of rectangle, freeform, got \"wall\""}
 	);
 	EXPECT_EQ(
 		snappingProblems("<lengthIncrementBands><band incrementMeters=\"0.1\"/></lengthIncrementBands>"),
@@ -865,7 +868,7 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 	const RenderingLoad partial = registry.loadRendering(
 		writeTempFile("<ConstructionRendering><RoomShade><fillAlpha>0.3</fillAlpha></RoomShade></ConstructionRendering>", ".xml")
 	);
-	EXPECT_EQ(partial.problems.size(), 7U) << "six blocks, and the shade's colour";
+	EXPECT_EQ(partial.problems.size(), 8U) << "seven blocks, and the shade's colour";
 	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <grain>");
 	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <boardWidthMeters>");
 }
@@ -988,6 +991,8 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<outlineWidthBuilt>0</outlineWidthBuilt>", "Opening outlineWidthBuilt", "Opening");
 	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Opening fillAlpha", "Opening");
 	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
+	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Field fillAlpha", "Field");
+	expectLookRejected("<rowLineMinGapPx>0</rowLineMinGapPx>", "rowLineMinGapPx", "Field");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
 	expectLookRejected("<jambWidth>0.5</jambWidth>", "Opening jambWidth", "Opening");
 	expectLookRejected("<jambDarken>2</jambDarken>", "Opening jambDarken", "Opening");

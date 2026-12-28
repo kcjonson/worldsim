@@ -19,6 +19,7 @@
 #include <assets/RecipeRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/World.h>
+#include <fields/FieldStore.h>
 
 #include <theme/Avatar.h>
 #include <theme/Panel.h>
@@ -30,6 +31,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,6 +69,9 @@ namespace world_sim {
 			std::function<void()>				   onDemolishOpening;
 			std::function<void(construction::OpeningId door, construction::DoorSetting setting)> onDoorSetting;
 			std::function<void()>				   onCancelRemoval;
+			std::function<void(fields::FieldId field)> onTurnFieldRows; // puts the handle that turns its rows on it, or takes it off
+			std::function<void(fields::FieldId field, const std::string& name)> onRenameField; // asks for another name than the one it has
+			std::function<void(fields::FieldId field)> onRemoveField;						   // on the button's second press
 			MarkOrderCallbacks					   markOrders;
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onOwnerChosen; // gives an item to a colonist, or shares it
 			std::function<void(ecs::EntityID item, ecs::EntityID colonist)> onWearerChosen; // tells a colonist to wear a garment, or nobody
@@ -84,7 +89,9 @@ namespace world_sim {
 			const assets::RecipeRegistry&		   recipeRegistry,
 			const Selection&					   selection,
 			const construction::ConstructionWorld* constructionWorld = nullptr,
-			const ecs::RoomDetectionSystem*		   roomDetection = nullptr
+			const ecs::RoomDetectionSystem*		   roomDetection = nullptr,
+			const fields::FieldStore*			   fieldStore = nullptr,
+			const std::optional<FieldRowTurn>& fieldRowTurn = std::nullopt
 		);
 
 		[[nodiscard]] const char* typeName() const override { return "EntityInfoView"; }

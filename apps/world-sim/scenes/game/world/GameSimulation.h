@@ -12,6 +12,7 @@
 #include <assets/Entries.h>
 #include <assets/MoodConfig.h>
 #include <conditions/RowConditions.h>
+#include <construction/DrawnAreas.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
@@ -22,6 +23,8 @@
 #include <ecs/World.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <fields/FieldConfig.h>
+#include <fields/FieldStore.h>
 #include <outfits/ClothingConditions.h>
 #include <outfits/OutfitWeights.h>
 #include <queries/QueryEvaluator.h>
@@ -34,6 +37,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -63,6 +67,7 @@ namespace world_sim {
 		const conditions::RowConditions&   rowConditions;
 		const outfits::ClothingConditions& clothingConditions;
 		const outfits::OutfitWeights&	   outfitWeights;
+		const fields::FieldConfig&		   fields;
 		const ecs::NeedLevels&			   needLevels;
 	};
 
@@ -99,6 +104,11 @@ namespace world_sim {
 
 		[[nodiscard]] ecs::World&		entities() { return ecsWorld; }
 		[[nodiscard]] const ecs::World& entities() const { return ecsWorld; }
+
+		[[nodiscard]] fields::FieldStore&		fields() { return fieldStore; }
+		[[nodiscard]] const fields::FieldStore& fields() const { return fieldStore; }
+		/// Once connected: the foundations drawn, and the fields.
+		[[nodiscard]] const construction::DrawnAreas& drawnAreas() const { return *areas; }
 
 		/// Clears the ground by `drop` and brings the crew down on it, `party`'s members or one colonist for none. The
 		/// middle of the clearing.
@@ -142,6 +152,9 @@ namespace world_sim {
 
 		DrawingSystem*	 drawing = nullptr;
 		PlacementSystem* placing = nullptr;
+
+		fields::FieldStore						fieldStore;
+		std::optional<construction::DrawnAreas> areas; // reads the drawing system's foundations
 
 		// Queued so nothing is destroyed or made while a view of the pools is being walked; drainDeferredEdits lands both.
 		std::vector<ecs::EntityID> pendingRemovals;

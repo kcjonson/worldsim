@@ -6,6 +6,7 @@
 
 #include "GameStartConfig.h"
 #include <construction/ConstructionPoints.test.h>
+#include <construction/DrawnAreas.h>
 #include "NewGameSetup.h"
 #include "SceneTesting.test.h"
 #include "UserSettings.h"
@@ -67,6 +68,8 @@
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 #include <nlohmann/json.hpp>
 #include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
@@ -164,6 +167,7 @@ namespace world_sim::testing {
 			[[nodiscard]] ecs::World&			  ecsWorld() { return world; }
 			[[nodiscard]] ecs::ThoughtEventTypeId thoughtType(std::string_view name) const { return thoughtTypes.type(name); }
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
+			[[nodiscard]] fields::FieldStore&	  fields() { return fieldStore; }
 			// One more in the colony, who hasn't decided anything.
 			ecs::EntityID addColonist(const std::string& name) {
 				const ecs::EntityID colonist = world.createEntity();
@@ -187,11 +191,13 @@ namespace world_sim::testing {
 				drawingSystem->handleMouseMove(screen.x, screen.y, kToolViewportWidth, kToolViewportHeight, false);
 			}
 			// What the strip's tool picker asked for, in order.
-			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
+			[[nodiscard]] const std::vector<assets::DrawingMode>& modePicks() const { return pickedModes; }
 			// What the gameplay bar's menus, the selection panel's demolish buttons and a double click on a colonist's card called, in order.
 			std::vector<std::string> calls;
 			// What the panel shows; the colonist when unset.
 			std::optional<Selection> selection;
+			/// The rows a field's handle is turning.
+			std::optional<FieldRowTurn> fieldRowTurn;
 
 			void onEnter(app::App& /*app*/) override {
 				theme::apply(ui());
@@ -210,13 +216,21 @@ namespace world_sim::testing {
 							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
 							drawingSystem->world().setDoorSetting(door, setting);
 						},
+					.onTurnFieldRows = [this](fields::FieldId field) { calls.push_back("turn rows " + std::to_string(field)); },
+					.onFieldRenamed =
+						[this](fields::FieldId field, const std::string& name) { EXPECT_EQ(fieldStore.rename(field, name), ""); },
+					.onRemoveField =
+						[this](fields::FieldId field) {
+							selection.reset();
+							EXPECT_EQ(fieldStore.remove(field), "");
+						},
 					.onOwnerChosen = [this](ecs::EntityID item, ecs::EntityID colonist) { ecs::setOwner(world, item, colonist); },
 					.onWearerChosen =
 						[this](ecs::EntityID item, ecs::EntityID colonist) { chooseWearer(world, assets::AssetRegistry::Get(), item, colonist); },
-					.onFoundationToolSelected =
-						[this](assets::FoundationTool tool) {
-							pickedFoundationTools.push_back(tool);
-							drawingSystem->pickFoundationTool(tool);
+					.onDrawingModeSelected =
+						[this](assets::DrawingMode mode) {
+							pickedModes.push_back(mode);
+							drawingSystem->pickMode(mode);
 						},
 					.onOpeningThicknessSelected = [this](const std::string& name) { drawingSystem->setActiveOpeningThickness(name); },
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
@@ -237,7 +251,11 @@ namespace world_sim::testing {
 				camera.setCenter(ecs::test::kLanding);
 				drawingSystem =
 					std::make_unique<DrawingSystem>(DrawingSystem::Args{.world = &world, .camera = &camera, .navigation = nullptr});
-				gameUI->showCatalogue(assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->activeMaterial());
+				areas.emplace(drawingSystem->world(), fieldStore);
+				drawingSystem->setFields(fieldStore, *areas);
+				gameUI->showCatalogue(
+					assets::RecipeRegistry::Get(), assets::ConstructionRegistry::Get(), drawingSystem->foundations().material()
+				);
 				gameUI->showOrders(
 					{{.id = "chop", .label = "Chop"},
 					 {.id = "harvest", .label = "Harvest"},
@@ -272,7 +290,7 @@ namespace world_sim::testing {
 			void update(const app::FrameContext& frame) override {
 				worldview::test::showNow(world, movers, frame.dt);
 				gameUI->setConstructionStatus(drawingSystem->status());
-				gameUI->setKeyGuide(drawingSystem->activeTool(), false, drawingSettings, drawingSystem->keyGuideCollapsed());
+				gameUI->setKeyGuide(drawingSystem->activeTool(), drawingSystem->areaUse(), false, drawingSettings, drawingSystem->keyGuideCollapsed());
 				gameUI->update(
 					static_cast<float>(frame.dt),
 					camera,
@@ -282,7 +300,10 @@ namespace world_sim::testing {
 					assets::AssetRegistry::Get(),
 					assets::RecipeRegistry::Get(),
 					selection.value_or(ColonistSelection{.entityId = spawned.colonist}),
-					&drawingSystem->world()
+					&drawingSystem->world(),
+					nullptr,
+					&fieldStore,
+					fieldRowTurn
 				);
 			}
 
@@ -409,9 +430,11 @@ namespace world_sim::testing {
 			Entities						 spawned;
 			worldview::WallLook				 wallLook = worldview::WallLook::ShortWalls;
 			std::unique_ptr<GameUI>			 gameUI;
+			fields::FieldStore				 fieldStore{fields::test::kRules};
+			std::optional<construction::DrawnAreas> areas;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
-			std::vector<assets::FoundationTool> pickedFoundationTools;
+			std::vector<assets::DrawingMode> pickedModes;
 		};
 
 		constexpr const char* kFailureScene = "load_failure";
@@ -812,8 +835,14 @@ namespace world_sim::testing {
 
 		std::vector<DrawingToolOn> everyDrawingTool() {
 			return {
-				{"Rectangle", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateRectangleTool(); }},
-				{"Freeform", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateFoundationTool(); }},
+				{"Rectangle",
+				 [](DrawingSystem& drawing, construction::FoundationId) {
+					 drawing.activateAreaTool(drawing.foundations(), assets::DrawingMode::Rectangle);
+				 }},
+				{"Freeform",
+				 [](DrawingSystem& drawing, construction::FoundationId) {
+					 drawing.activateAreaTool(drawing.foundations(), assets::DrawingMode::Freeform);
+				 }},
 				{"Wall", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateWallTool(); }},
 				{"Door", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateOpeningTool("Door"); }},
 				{"Modify", [](DrawingSystem& drawing, construction::FoundationId floor) { drawing.activateModifyTool(floor); }},
@@ -877,12 +906,12 @@ namespace world_sim::testing {
 		EXPECT_TRUE(switchedOn("drawing_angle_steps_toggle"));
 		EXPECT_TRUE(switchedOn("drawing_angle_readout_toggle"));
 		EXPECT_TRUE(switchedOn("drawing_round_lengths_toggle"));
-		EXPECT_EQ(UserSettings::Get().drawing.foundationTool, assets::FoundationTool::Freeform);
+		EXPECT_EQ(UserSettings::Get().drawing.foundationMode, assets::DrawingMode::Freeform);
 		press("drawing_preset_basic");
 		EXPECT_FALSE(switchedOn("drawing_angle_steps_toggle"));
 		EXPECT_FALSE(switchedOn("drawing_angle_readout_toggle"));
 		EXPECT_TRUE(switchedOn("drawing_round_lengths_toggle"));
-		EXPECT_EQ(UserSettings::Get().drawing.foundationTool, assets::FoundationTool::Rectangle);
+		EXPECT_EQ(UserSettings::Get().drawing.foundationMode, assets::DrawingMode::Rectangle);
 	}
 
 	// The settings file sits in a folder that can't be made while a file has its name.
@@ -1141,7 +1170,13 @@ namespace world_sim::testing {
 		EXPECT_TRUE(allEnabled(itemsOf("build_dropdown")));
 		EXPECT_FALSE(itemsOf("production_dropdown").empty());
 		EXPECT_TRUE(allEnabled(itemsOf("production_dropdown")));
-		EXPECT_TRUE(noneEnabled(itemsOf("zones_dropdown")));
+		std::vector<std::string> zonesOffered;
+		for (const sitka::MenuItem& item : itemsOf("zones_dropdown")) {
+			if (item.enabled) {
+				zonesOffered.push_back(item.id);
+			}
+		}
+		EXPECT_EQ(zonesOffered, std::vector<std::string>{"zones_menu_field"});
 		EXPECT_TRUE(shown("rooms_toggle")->isEnabledInTree());
 		EXPECT_TRUE(shown("wall_view_toggle")->isEnabledInTree());
 	}
@@ -1161,16 +1196,13 @@ namespace world_sim::testing {
 			  Entry{"build_dropdown", "build_menu_wall", "build wall"},
 			  Entry{"build_dropdown", "build_menu_door", "build door"},
 			  Entry{"build_dropdown", "build_menu_window", "build window"},
+			  Entry{"zones_dropdown", "zones_menu_field", "build field"},
 			  Entry{"production_dropdown", "production_menu_CraftingArea", "place CraftingArea"},
 			  Entry{"production_dropdown", "production_menu_SleepingSpot", "place SleepingSpot"}}) {
 			scene.calls.clear();
 			press(entry.dropdown);
 			press(entry.id);
 			EXPECT_EQ(scene.calls, std::vector<std::string>{entry.call}) << entry.id;
-		}
-		press("zones_dropdown");
-		for (const char* id : {"zones_menu_stockpile", "zones_menu_growing", "zones_menu_dumping"}) {
-			EXPECT_NE(shown(id), nullptr) << id;
 		}
 	}
 
@@ -1466,7 +1498,7 @@ namespace world_sim::testing {
 
 	// The foundation tools' strip carries the tool picker beside the material cards. A material listed only under
 	// <Wall> has no floor, so only the wall tool offers it.
-	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachFoundationToolOn) {
+	TEST_F(SceneLayout, TheHudHoldsTogetherWithEachDrawingModeOn) {
 		const ShippedConstructionWith config("</Wall>", R"(<Material name="Material One">
 			<costRatePerSquareMeter>2.0</costRatePerSquareMeter><workRatePerSquareMeter>540.0</workRatePerSquareMeter><hp>40.0</hp>
 			<flammability>0.8</flammability><beauty>1.0</beauty><speedModifier>1.0</speedModifier>
@@ -1476,7 +1508,9 @@ namespace world_sim::testing {
 		</Material>)");
 		ASSERT_TRUE(config.loaded);
 		ASSERT_NE(assets::ConstructionRegistry::Get().getWallMaterial("Material One"), nullptr);
-		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateRectangleTool(); });
+		HudScene& scene = openHud([](HudScene& opened) {
+			opened.drawing().activateAreaTool(opened.drawing().foundations(), assets::DrawingMode::Rectangle);
+		});
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
 		ASSERT_NE(shown("config_strip_tool_Rectangle"), nullptr);
@@ -1484,7 +1518,7 @@ namespace world_sim::testing {
 		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
-		scene.drawing().activateFoundationTool();
+		scene.drawing().activateAreaTool(scene.drawing().foundations(), assets::DrawingMode::Freeform);
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
 		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
@@ -1493,14 +1527,16 @@ namespace world_sim::testing {
 		scene.drawing().activateWallTool();
 		frame();
 		EXPECT_NE(shown("config_strip_card_Material One"), nullptr);
-		scene.drawing().activateRectangleTool();
+		scene.drawing().activateAreaTool(scene.drawing().foundations(), assets::DrawingMode::Rectangle);
 		frame();
 		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 	}
 
 	// A card fires the pick with its tool, and the picked card follows the tool on.
 	TEST_F(SceneLayout, ThePickerPicksItsToolAndMarksTheOneOn) {
-		HudScene&  scene = openHud([](HudScene& opened) { opened.drawing().activateRectangleTool(); });
+		HudScene&  scene = openHud([](HudScene& opened) {
+			 opened.drawing().activateAreaTool(opened.drawing().foundations(), assets::DrawingMode::Rectangle);
+		 });
 		const auto borderOf = [this](std::string_view id) {
 			const sitka::Component* card = shown(id);
 			return card != nullptr ? card->getStyle().borderWidth.value_or(0.0F) : 0.0F;
@@ -1508,13 +1544,115 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_GT(borderOf("config_strip_tool_Rectangle"), borderOf("config_strip_tool_Freeform"));
 		press("config_strip_tool_Freeform");
-		EXPECT_EQ(scene.foundationToolPicks(), std::vector<assets::FoundationTool>{assets::FoundationTool::Freeform});
-		EXPECT_EQ(scene.drawing().status().foundationTool, assets::FoundationTool::Freeform);
+		EXPECT_EQ(scene.modePicks(), std::vector<assets::DrawingMode>{assets::DrawingMode::Freeform});
+		EXPECT_EQ(scene.drawing().status().mode, assets::DrawingMode::Freeform);
 		frame();
 		EXPECT_GT(borderOf("config_strip_tool_Freeform"), borderOf("config_strip_tool_Rectangle"));
 		press("config_strip_tool_Rectangle");
-		EXPECT_EQ(scene.foundationToolPicks().back(), assets::FoundationTool::Rectangle);
+		EXPECT_EQ(scene.modePicks().back(), assets::DrawingMode::Rectangle);
 		EXPECT_TRUE(scene.drawing().isRectangleTool());
+	}
+
+	// A field's strip has the tool picker and its row direction, but no material: a field is made of nothing. The picker
+	// goes on drawing a field.
+	TEST_F(SceneLayout, AFieldsStripShowsItsRowsAndNoMaterials) {
+		HudScene& scene = openHud([](HudScene& opened) {
+			opened.drawing().activateAreaTool(opened.drawing().fields(), assets::DrawingMode::Rectangle);
+		});
+		const auto rowsRead = [this] {
+			const auto* line = static_cast<const sitka::Text*>(shown("config_strip_readout_bottom"));
+			return line != nullptr ? line->getText() : std::string{"(none)"};
+		};
+		frame();
+		ASSERT_NE(shown("config_strip_tools"), nullptr);
+		EXPECT_EQ(shown("config_strip_materials"), nullptr);
+		EXPECT_EQ(rowsRead(), "Rows: -");
+		EXPECT_EQ(lintEverywhere(), "");
+		press("config_strip_tool_Freeform");
+		frame();
+		EXPECT_EQ(scene.drawing().areaUse(), AreaUse::Field);
+		EXPECT_EQ(shown("config_strip_materials"), nullptr);
+		EXPECT_EQ(rowsRead(), "Points: 0  Rows: -");
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({}), "");
+	}
+
+	TEST_F(SceneLayout, AFieldsPanelRenamesItAndRemovesItOnASecondPress) {
+		HudScene&						scene = openHud();
+		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
+		const fields::FieldStore::Added added = scene.fields().add(construction::test::landingFrame(), outline, 45'000);
+		ASSERT_EQ(added.refusal, "");
+		const auto nameShown = [this] { return shownWords("entity_info_name"); };
+		const auto removeLabel = [this] {
+			const auto* button = static_cast<const sitka::Button*>(shown("entity_action_remove_field"));
+			return button != nullptr ? button->getLabel() : std::string{"(none)"};
+		};
+		scene.selection = FieldSelection{added.id};
+		frame();
+		frame();
+		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1"});
+		const std::vector<std::string> rows = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(rows, "Area: 80.0 m\xC2\xB2"), rows.end());
+		EXPECT_NE(std::ranges::find(rows, "Row direction: 45\xC2\xB0"), rows.end());
+		EXPECT_EQ(lintEverywhere(), "");
+
+		press("entity_action_turn_rows");
+		EXPECT_EQ(scene.calls, std::vector<std::string>{"turn rows 1"});
+		scene.fieldRowTurn = FieldRowTurn{.field = added.id, .rowMillidegrees = 60'000};
+		frame();
+		const std::vector<std::string> turned = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(turned, "Row direction: 60\xC2\xB0"), turned.end()) << "the rows as they turn, before they are set";
+		scene.fieldRowTurn = FieldRowTurn{.field = added.id + 1, .rowMillidegrees = 60'000};
+		frame();
+		const std::vector<std::string> otherTurned = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(otherTurned, "Row direction: 45\xC2\xB0"), otherTurned.end()) << "another field's rows turn";
+		scene.fieldRowTurn = FieldRowTurn{.field = added.id, .rowMillidegrees = 60'000};
+		frame();
+		scene.fieldRowTurn.reset();
+		frame();
+		const std::vector<std::string> letGo = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(letGo, "Row direction: 45\xC2\xB0"), letGo.end()) << "the turn was let go unset";
+
+		press("entity_action_rename_field");
+		frame();
+		ASSERT_NE(shown("rename_field_name"), nullptr);
+		EXPECT_EQ(lintEverywhere(), "");
+		for (const char letter : std::string(" east")) {
+			platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = static_cast<char32_t>(letter)});
+		}
+		frame();
+		press("rename_field_accept");
+		frame();
+		frame();
+		EXPECT_EQ(shown("rename_field_name"), nullptr);
+		EXPECT_EQ(scene.fields().get(added.id)->name, "Field 1 east");
+		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1 east"});
+
+		press("entity_action_rename_field");
+		frame();
+		ASSERT_NE(shown("rename_field_name"), nullptr);
+		platform->push({.type = sitka::InputEvent::Type::Char, .codepoint = U'!'});
+		platform->push({.type = sitka::InputEvent::Type::KeyDown, .key = sitka::Key::Enter});
+		platform->push({.type = sitka::InputEvent::Type::KeyUp, .key = sitka::Key::Enter});
+		frame();
+		frame();
+		EXPECT_EQ(shown("rename_field_name"), nullptr) << "Enter renames too";
+		EXPECT_EQ(nameShown(), std::vector<std::string>{"Field 1 east!"});
+
+		press("entity_action_remove_field");
+		frame();
+		EXPECT_NE(scene.fields().get(added.id), nullptr);
+		EXPECT_EQ(removeLabel(), "Confirm removal");
+		scene.selection.reset();
+		frame();
+		scene.selection = FieldSelection{added.id};
+		frame();
+		EXPECT_EQ(removeLabel(), "Remove field") << "selected again, it asks again";
+		press("entity_action_remove_field");
+		frame();
+		press("entity_action_remove_field");
+		frame();
+		EXPECT_EQ(scene.fields().get(added.id), nullptr);
 	}
 
 	// Modify draws in Freeform whatever the foundation tool setting, so the strip shows no tool picker,
@@ -1525,7 +1663,7 @@ namespace world_sim::testing {
 			scene.drawing().world(), construction::test::pointsAtMeters(std::vector<cedar::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}), "Wood"
 		);
 		ASSERT_TRUE(floor.ok());
-		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Rectangle;
+		UserSettings::Get().drawing.foundationMode = assets::DrawingMode::Rectangle;
 		for (const bool subtract : {false, true}) {
 			scene.drawing().activateModifyTool(floor.id);
 			scene.drawing().setSubtractToggle(subtract);
@@ -4206,7 +4344,8 @@ namespace world_sim::testing {
 		ASSERT_NE(shown("entity_info_back"), nullptr);
 		ASSERT_TRUE(world.getComponent<ecs::Inventory>(scene.entities().colonist)->addItem(stored.takeFromSlot(1, 1)).empty());
 		scene.selection = liveSelection(
-			*scene.selection, {.entities = world, .placement = placement, .construction = scene.drawing().world(), .rooms = {}}
+			*scene.selection,
+			{.entities = world, .placement = placement, .construction = scene.drawing().world(), .fields = scene.fields(), .rooms = {}}
 		);
 		frame();
 		EXPECT_EQ(shown("entity_info_back"), nullptr) << "it has left the container";
@@ -4450,26 +4589,28 @@ namespace world_sim::testing {
 			ASSERT_NE(foot, nullptr) << when;
 			EXPECT_EQ(childrenOf(*foot).size(), content.foot.size()) << when;
 		};
-		expectBuiltFrom(keyGuideContent(ToolKind::Wall, scene.drawingSettings), "the wall tool");
-		EXPECT_FALSE(keyGuideContent(ToolKind::Wall, scene.drawingSettings).legendRows.empty());
+		expectBuiltFrom(keyGuideContent(ToolKind::Wall, AreaUse::Foundation, scene.drawingSettings), "the wall tool");
+		EXPECT_FALSE(keyGuideContent(ToolKind::Wall, AreaUse::Foundation, scene.drawingSettings).legendRows.empty());
 
-		scene.drawing().activateFoundationTool();
+		scene.drawing().activateAreaTool(scene.drawing().foundations(), assets::DrawingMode::Freeform);
 		frame();
-		expectBuiltFrom(keyGuideContent(ToolKind::Foundation, scene.drawingSettings), "the Freeform tool");
+		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, scene.drawingSettings), "the Freeform tool");
 
 		scene.drawingSettings = everyHelperOn();
 		frame();
-		expectBuiltFrom(keyGuideContent(ToolKind::Foundation, scene.drawingSettings), "every helper on");
+		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, scene.drawingSettings), "every helper on");
 
 		scene.drawingSettings = {.showKeyGuide = true};
 		frame();
-		expectBuiltFrom(keyGuideContent(ToolKind::Foundation, scene.drawingSettings), "every helper off");
+		expectBuiltFrom(keyGuideContent(ToolKind::Freeform, AreaUse::Foundation, scene.drawingSettings), "every helper off");
 		EXPECT_EQ(shown("key_guide_legend"), nullptr);
 	}
 
 	// Collapsed under one tool it stays collapsed under the next, and a click on the chip opens it.
 	TEST_F(SceneLayout, TheKeyGuideStaysCollapsedAcrossToolsAndItsChipOpensIt) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateRectangleTool(); });
+		HudScene& scene = openHud([](HudScene& opened) {
+			opened.drawing().activateAreaTool(opened.drawing().foundations(), assets::DrawingMode::Rectangle);
+		});
 		scene.drawing().toggleKeyGuide();
 		frame();
 		ASSERT_NE(shown("key_guide_chip"), nullptr);
@@ -4511,7 +4652,9 @@ namespace world_sim::testing {
 		if (construction::tooCloseToPole(ecs::test::kLanding)) {
 			GTEST_SKIP() << "nobody builds this near a pole";
 		}
-		HudScene& scene = openHud([](HudScene& opened) { opened.drawing().activateFoundationTool(); });
+		HudScene& scene = openHud([](HudScene& opened) {
+			opened.drawing().activateAreaTool(opened.drawing().foundations(), assets::DrawingMode::Freeform);
+		});
 		frame();
 		const sitka::Component* panel = shown("key_guide_panel");
 		ASSERT_NE(panel, nullptr);

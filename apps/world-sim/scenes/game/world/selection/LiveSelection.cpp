@@ -114,6 +114,8 @@ namespace world_sim {
 					return keptIf(world.construction.get(thing.id) != nullptr);
 				} else if constexpr (std::is_same_v<Kind, FloorRemovalSelection>) {
 					return keptIf(world.construction.getRemoval(thing.id) != nullptr);
+				} else if constexpr (std::is_same_v<Kind, FieldSelection>) {
+					return keptIf(world.fields.get(thing.id) != nullptr);
 				} else if constexpr (std::is_same_v<Kind, RoomSelection>) {
 					return keptIf(std::ranges::find(world.rooms, thing.roomId, &ecs::RoomDetectionSystem::RoomRecord::roomId) != world.rooms.end());
 				} else {

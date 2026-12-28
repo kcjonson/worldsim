@@ -44,8 +44,9 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.angleReadout = !start.angleReadout,
 		.roundLengths = !start.roundLengths,
 		.showKeyGuide = !start.showKeyGuide,
-		.foundationTool = start.foundationTool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform
-																					: assets::FoundationTool::Rectangle,
+		.foundationMode =
+			start.foundationMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
+		.fieldMode = start.fieldMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
 	};
 	const world_sim::LandingSettings storedLanding{.showSuggestedSites = true};
 	settings.drawing = stored;
@@ -68,7 +69,7 @@ TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 
 	app::Settings file;
 	file.set("drawing.angleSteps", "yes");
-	file.set("drawing.foundationTool", "Wall");
+	file.set("drawing.foundationMode", "Wall");
 	file.set("landing.showSuggestedSites", "yes");
 	settings.landing.showSuggestedSites = true;
 
@@ -85,12 +86,12 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 	struct Case {
 		DrawingPreset		   preset;
 		bool				   helpers;
-		assets::FoundationTool tool;
+		assets::DrawingMode	   tool;
 	};
 	const Case cases[] = {
-		{DrawingPreset::Basic, false, assets::FoundationTool::Rectangle},
-		{DrawingPreset::Freeform, false, assets::FoundationTool::Freeform},
-		{DrawingPreset::FreeformWithHelpers, true, assets::FoundationTool::Freeform},
+		{DrawingPreset::Basic, false, assets::DrawingMode::Rectangle},
+		{DrawingPreset::Freeform, false, assets::DrawingMode::Freeform},
+		{DrawingPreset::FreeformWithHelpers, true, assets::DrawingMode::Freeform},
 	};
 	for (const Case& test : cases) {
 		for (const bool keyGuide : {false, true}) {
@@ -106,8 +107,8 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.angleReadout = startHelpers,
 				.roundLengths = false,
 				.showKeyGuide = keyGuide,
-				.foundationTool =
-					test.tool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform : assets::FoundationTool::Rectangle,
+				.foundationMode =
+					test.tool == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
 			};
 			const DrawingSettings expected{
 				.angleSteps = test.helpers,
@@ -120,7 +121,8 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.angleReadout = test.helpers,
 				.roundLengths = true,
 				.showKeyGuide = keyGuide,
-				.foundationTool = test.tool,
+				.foundationMode = test.tool,
+				.fieldMode = test.tool,
 			};
 			EXPECT_EQ(world_sim::withPreset(start, test.preset), expected) << static_cast<int>(test.preset) << " key guide " << keyGuide;
 		}

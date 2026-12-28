@@ -21,6 +21,9 @@
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <fields/FieldEntity.h>
+#include <polygon/Polygon.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/globe/GroundTestWorld.h>
@@ -174,7 +177,11 @@ namespace {
 		{
 			HeadlessGame  game(args({.start = start, .orders = {}}));
 			const OrderRecorder::Args recorded{
-				.start = start, .world = game.entities(), .construction = game.plans().world(), .entries = data.rules().entries
+				.start = start,
+				.world = game.entities(),
+				.construction = game.plans().world(),
+				.fields = game.running().fields(),
+				.entries = data.rules().entries
 			};
 			const std::unique_ptr<OrderRecorder> recorder = recordings.next(recorded);
 			ASSERT_NE(recorder, nullptr);
@@ -209,8 +216,34 @@ namespace {
 			ecs::EntityID					 station = ecs::kInvalidEntity;
 			ecs::EntityID					 ownBed = ecs::kInvalidEntity;
 			ecs::EntityID					 sharedBed = ecs::kInvalidEntity;
+			fields::FieldStore&				 drawnFields = game.running().fields();
+			// A frame of its own, and corners off every metre: each must come back to the very millimetre.
+			const auto draw = [&](glm::vec2 from) {
+				for (int index = 0; index < 60; ++index) {
+					const world::Frame	 frame = world::Frame::at(game.home() + from + glm::vec2(0.0F, static_cast<float>(index)));
+					const geometry::Ring ring{{0, 0}, {3333, 17}, {3401, 2999}, {-7, 3101}};
+					const std::string	 refusal =
+						fields::makeField(entities, drawnFields, game.running().drawnAreas(), frame, ring, 30'500).refusal;
+					if (refusal.empty()) {
+						return true;
+					}
+				}
+				return false;
+			};
 			for (int step = 0; step < kSteps; ++step) {
-				if (step == 10 || step == 11) {
+				if (step == 45) {
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_TRUE(draw({-20.0F, -30.0F})); });
+				} else if (step == 46) {
+					shows(ecs::ChecksumPart::Fields, [&] {
+						EXPECT_TRUE(draw({20.0F, -30.0F}));
+						EXPECT_EQ(drawnFields.rename(2, "By the creek = 50%"), "");
+					});
+				} else if (step == 47) {
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.setRows(1, 90'000), ""); });
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.rename(1, "North"), ""); });
+				} else if (step == 48) {
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(fields::removeField(entities, drawnFields, 2), ""); });
+				} else if (step == 10 || step == 11) {
 					ASSERT_EQ(giveWork(game, {.colonists = 2}), "");
 				} else if (step == 12) {
 					station = put("CraftingArea");
@@ -328,7 +361,8 @@ namespace {
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
 				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
-				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4}
+				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4},
+				 {"field", 2}, {"field_rows", 1}, {"field_name", 2}, {"field_remove", 1}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}

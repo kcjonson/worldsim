@@ -34,25 +34,32 @@ namespace world_sim {
 		}
 
 		// The key rows in the drawing-system spec's Key guide and building-construction's, each tool's in its order.
-		std::vector<KeyGuideKeyRow> keyRowsOf(ToolKind tool) {
+		std::vector<KeyGuideKeyRow> keyRowsOf(ToolKind tool, AreaUse use) {
 			const KeyGuidePart either = words("/");
+			// Before the row for Alt, which these two tools list last.
+			const auto withRowKeys = [&](std::vector<KeyGuideKeyRow> rows) {
+				if (use == AreaUse::Field) {
+					rows.insert(rows.end() - 1, KeyGuideKeyRow{{key("Q"), either, key("E")}, "Turn the rows"});
+				}
+				return rows;
+			};
 			switch (tool) {
-				case ToolKind::FoundationRectangle:
-					return {
+				case ToolKind::Rectangle:
+					return withRowKeys({
 						{{key("Click")}, "Place two opposite corners (or drag)"},
 						{{key("Backspace"), either, key("Esc"), either, key("Right-click")}, "Drop the first corner"},
 						{{key("Esc"), words("again")}, "Leave the tool"},
 						{{key("Alt")}, "Hold to place the raw cursor (no snapping)"},
-					};
-				case ToolKind::Foundation:
-					return {
+					});
+				case ToolKind::Freeform:
+					return withRowKeys({
 						{{key("Click")}, "Place a point"},
 						{{key("Click"), words("point 1")}, "Close the shape"},
 						{{key("Backspace")}, "Undo a point"},
 						{{key("Esc"), either, key("Right-click")}, "Cancel the shape"},
 						{{key("Esc"), words("again")}, "Leave the tool"},
 						{{key("Alt")}, "Hold to turn snapping off"},
-					};
+					});
 				case ToolKind::Wall:
 					return {
 						{{key("Click")}, "Place a point"},
@@ -70,7 +77,7 @@ namespace world_sim {
 						{{key("Click"), words("a wall")}, "Place it"},
 						{{key("Esc"), either, key("Right-click")}, "Leave the tool"},
 					};
-				case ToolKind::FoundationModify:
+				case ToolKind::Modify:
 					return {
 						{{key("Click"), words("the edge, points outside, the edge again")}, "Add"},
 						{{key("Ctrl")}, "Hold to subtract (points inside)"},
@@ -86,11 +93,11 @@ namespace world_sim {
 		// The tools that draw the helpers' marks: those that run the snap engine's guides.
 		bool drawsHelpers(ToolKind tool) {
 			switch (tool) {
-				case ToolKind::Foundation:
+				case ToolKind::Freeform:
 				case ToolKind::Wall:
-				case ToolKind::FoundationModify:
+				case ToolKind::Modify:
 					return true;
-				case ToolKind::FoundationRectangle:
+				case ToolKind::Rectangle:
 				case ToolKind::Opening:
 					return false;
 			}
@@ -213,9 +220,9 @@ namespace world_sim {
 
 	} // namespace
 
-	KeyGuideContent keyGuideContent(ToolKind tool, const DrawingSettings& settings) {
+	KeyGuideContent keyGuideContent(ToolKind tool, AreaUse use, const DrawingSettings& settings) {
 		return {
-			.keyRows = keyRowsOf(tool),
+			.keyRows = keyRowsOf(tool, use),
 			.legendRows = legendRowsOf(tool, settings),
 			.foot = footLine(),
 		};
@@ -285,8 +292,8 @@ namespace world_sim {
 									   }});
 	}
 
-	void DrawingKeyGuide::show(std::optional<ToolKind> tool, bool placing, const DrawingSettings& settings, bool collapsed) {
-		const Shown now{.tool = tool, .placing = placing, .settings = settings, .collapsed = collapsed};
+	void DrawingKeyGuide::show(std::optional<ToolKind> tool, AreaUse use, bool placing, const DrawingSettings& settings, bool collapsed) {
+		const Shown now{.tool = tool, .use = use, .placing = placing, .settings = settings, .collapsed = collapsed};
 		if (shown == now) {
 			return;
 		}
@@ -314,7 +321,7 @@ namespace world_sim {
 		}
 
 		const sitka::Theme&	  theme = getContext()->getTheme();
-		const KeyGuideContent content = shown->tool ? keyGuideContent(*shown->tool, shown->settings) : placingKeyGuideContent();
+		const KeyGuideContent content = shown->tool ? keyGuideContent(*shown->tool, shown->use, shown->settings) : placingKeyGuideContent();
 		const float			  gap = theme.get(tokens::spacing::space1);
 		const sitka::Layout	  grid{
 				 .display = sitka::Display::Grid,
