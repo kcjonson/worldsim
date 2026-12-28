@@ -3406,8 +3406,8 @@ The roll and its weights, the episode, relief, and affinity:
   walk order, its route, and his movement dropped), the scene is told through the decision's
   control-taken callback and lets go of him with the refusal's toast under his name, and the episode
   proceeds.
-- The roll, its target draws, and its pick draw from a generator of their own, seeded from the sim's seed,
-  never from the decision's.
+- The roll, its target draws, and its pick draw from the colonist's own numbers for the roll
+  (`DrawPurpose::EpisodeRoll`), never from the decision's.
 - A behavior's weight is `base x ramp(mood) x affinity`, times each `<weight when>` multiplier whose
   condition is true, times each `per` multiplier raised to its term's value; 0 when a `<requires>` is false
   or Unknown. One with a `<target>` draws it first, and takes no part when none is drawn. One behavior is

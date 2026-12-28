@@ -1242,7 +1242,7 @@ namespace assets::entry_loading {
 					" neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"
 				);
 			}
-			// Counting random points would advance the sim's generator and count a different set each time.
+			// Counting random points would use up the creature's draws and count a different set each time.
 			const auto around = std::ranges::find(query.from, CandidateSource::PlaceAround, &FromRow::source);
 			if (!ranked[index] && around != query.from.end()) {
 				fail(

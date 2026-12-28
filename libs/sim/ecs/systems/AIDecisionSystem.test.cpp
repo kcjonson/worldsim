@@ -218,7 +218,6 @@ namespace ecs::test {
 			berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 			registry.registerTestDefinition(std::move(berryDef));
 
-			// Register system with deterministic RNG seed for reproducible tests
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
 			world->registerSystem<TimeSystem>(testPlanetClock());
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry);

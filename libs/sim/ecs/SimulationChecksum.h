@@ -12,7 +12,8 @@
 //   come, which owned things wait to be hauled), but for the marks and the jobs held for colonists who are
 //   dressing
 // - what is only drawn, shown, or read by the drawing tools
-// - caches, indexes, and version numbers, and the nav mesh
+// - caches, indexes, and version numbers, and the nav mesh, but for the revision of a colonist's thoughts, which their
+//   lines are drawn by
 
 #include <array>
 #include <cstddef>

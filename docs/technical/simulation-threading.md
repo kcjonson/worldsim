@@ -219,7 +219,7 @@ It leaves out, so a difference that begins there shows only in what comes of it:
 - the counters for the next entity, goal, and claim ids
 - what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has come, which owned things wait to be hauled), but for the marks and the jobs held for colonists who are dressing
 - what is only drawn, shown, or read by the drawing tools
-- caches, indexes, and version numbers, and the nav mesh
+- caches, indexes, and version numbers, and the nav mesh, but for the revision of a colonist's thoughts, which their lines are drawn by
 
 `world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for (whose a garment or a tool is, for one) is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
 
