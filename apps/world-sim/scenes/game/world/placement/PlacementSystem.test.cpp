@@ -44,6 +44,7 @@
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ChainWiring.test.h>
+#include <ecs/ClothesChange.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -1226,6 +1227,34 @@ namespace {
 			return piles;
 		}
 
+		void takeUpEveryPile() {
+			std::vector<ecs::EntityID> piles;
+			for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
+				piles.push_back(pile);
+			}
+			std::ranges::for_each(piles, [this](ecs::EntityID pile) { seen.world.destroyEntity(pile); });
+		}
+
+		// Whether a box meets the first field.
+		bool meetsField(glm::vec2 center, glm::vec2 half) const {
+			const std::vector<glm::vec2> box{center - half, {center.x + half.x, center.y - half.y}, center + half, {center.x - half.x, center.y + half.y}};
+			return construction::ringMeetsRegion(box, metersFromLanding(fields.front().ring), {});
+		}
+
+		void expectEveryPileOffTheField() {
+			for (const auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
+				const ecs::GroundBox covered = placement->groundCoveredBy(pile);
+				const glm::vec2		 center = metersFromLanding(location.point) + covered.center;
+				EXPECT_FALSE(meetsField(center, covered.half)) << "pile at (" << center.x << ", " << center.y << ")";
+			}
+		}
+
+		void expectACrateSetDownOffTheField(glm::vec2 at) {
+			const glm::vec2 center = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(at))));
+			EXPECT_FALSE(meetsField(center, {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}))
+				<< "crate at (" << center.x << ", " << center.y << ")";
+		}
+
 		glm::vec2 hovered{0.0F, 0.0F};
 
 		world_sim::testing::SeenWorld				seen;
@@ -1358,37 +1387,16 @@ TEST_F(PlacementUnbuiltSiteTest, OnlyWhatIsLetGoOfOnAFieldLiesOnIt) {
 	};
 	EXPECT_LE(glm::distance(dropped(onIt, ecs::DropOrder::WideFirst), onIt), 0.001F);
 	EXPECT_LE(glm::distance(dropped(asleep, ecs::DropOrder::CloseFirst), asleep), 0.001F);
-	const std::vector<glm::vec2> field = metersFromLanding(fields.front().ring);
-	const auto					 meetsField = [&field](glm::vec2 center, glm::vec2 half) {
-		  const std::vector<glm::vec2> box{center - half, {center.x + half.x, center.y - half.y}, center + half, {center.x - half.x, center.y + half.y}};
-		  return construction::ringMeetsRegion(box, field, {});
-	};
-	const auto takeUpEveryPile = [this] {
-		std::vector<ecs::EntityID> piles;
-		for (const auto [pile, stack] : seen.world.view<ecs::ResourceStack>()) {
-			piles.push_back(pile);
-		}
-		std::ranges::for_each(piles, [this](ecs::EntityID pile) { seen.world.destroyEntity(pile); });
-	};
 	takeUpEveryPile();
 	// Eight full piles, more than there is room for around him on his own side.
 	placement->dropPiles(ecs::GoodsForTest::of("Wood", 320), pointFromLanding(beside), pointFromLanding(beside), ecs::DropOrder::WideFirst);
 	EXPECT_EQ(lying().size(), 8U);
-	const auto everyPileIsOff = [&] {
-		for (const auto [pile, location, stack] : seen.world.view<ecs::Location, ecs::ResourceStack>()) {
-			const ecs::GroundBox covered = placement->groundCoveredBy(pile);
-			const glm::vec2		 center = metersFromLanding(location.point) + covered.center;
-			EXPECT_FALSE(meetsField(center, covered.half)) << "pile at (" << center.x << ", " << center.y << ")";
-		}
-	};
-	everyPileIsOff();
+	expectEveryPileOffTheField();
 
 	const glm::vec2 crateOnIt{4.0F, 11.0F};
 	EXPECT_LE(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(crateOnIt))), crateOnIt), 0.001F);
 	takeUpEveryPile();
-	const glm::vec2 crateOffIt = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(beside))));
-	EXPECT_FALSE(meetsField(crateOffIt, {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}))
-		<< "crate at (" << crateOffIt.x << ", " << crateOffIt.y << ")";
+	expectACrateSetDownOffTheField(beside);
 
 	// He stops short of where he is taking a thing, so one carried off is let go of here too.
 	const glm::vec2 byTheEdge{2.1F, 8.0F};
@@ -1397,13 +1405,60 @@ TEST_F(PlacementUnbuiltSiteTest, OnlyWhatIsLetGoOfOnAFieldLiesOnIt) {
 		placement->dropPiles(ecs::GoodsForTest::of(defName, 4), pointFromLanding(byTheEdge), pointFromLanding(byTheEdge), ecs::DropOrder::CloseFirst);
 		ASSERT_EQ(lying().size(), 1U);
 		EXPECT_LE(glm::distance(lying().front().first, byTheEdge), 1.5F);
-		everyPileIsOff();
+		expectEveryPileOffTheField();
 	}
 	takeUpEveryPile();
-	const glm::vec2 crateByTheEdge = worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(byTheEdge))));
-	EXPECT_FALSE(meetsField(crateByTheEdge, {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}))
-		<< "crate at (" << crateByTheEdge.x << ", " << crateByTheEdge.y << ")";
+	expectACrateSetDownOffTheField(byTheEdge);
 	EXPECT_LE(glm::distance(dropped(byTheEdge, ecs::DropOrder::WideFirst), byTheEdge), 0.001F) << "a cut leaves its goods at the stump";
+}
+
+TEST_F(PlacementUnbuiltSiteTest, NothingCarriedOffASlantedFieldLiesOnItsEdge) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(
+		(test_support::repoRoot() / "assets" / "world" / "misc" / "Wood" / "Wood.xml").string(), assets::AssetChecks::Game
+	));
+	constructionSites.clear();
+	// 6 m by 5 m about (6, 10), turned 30 degrees.
+	const geometry::Ring ring{{4652, 6335}, {9848, 9335}, {7348, 13665}, {2152, 10665}};
+	fields.emplace_back(construction::test::points(ring));
+	constexpr int kPointsAnEdge = 12;
+	for (std::size_t index = 0; index < ring.size(); ++index) {
+		const geometry::Vec2i64& corner = ring[index];
+		const geometry::Vec2i64& next = ring[(index + 1) % ring.size()];
+		const glm::vec2			 start = glm::vec2{static_cast<float>(corner.x), static_cast<float>(corner.y)} / 1000.0F;
+		const glm::vec2			 edge = glm::vec2{static_cast<float>(next.x), static_cast<float>(next.y)} / 1000.0F - start;
+		const glm::vec2			 inward = glm::normalize(glm::vec2{-edge.y, edge.x});
+		for (int each = 1; each <= kPointsAnEdge; ++each) {
+			const glm::vec2 at = start + edge * (static_cast<float>(each) / static_cast<float>(kPointsAnEdge + 1)) + inward * 0.1F;
+			SCOPED_TRACE(testing::Message() << "let go of at (" << at.x << ", " << at.y << ")");
+			ASSERT_TRUE(fields.front().contains(pointFromLanding(at)));
+			placement->dropPiles(ecs::GoodsForTest::of("Wood", 4), pointFromLanding(at), pointFromLanding(at), ecs::DropOrder::CloseFirst);
+			ASSERT_EQ(lying().size(), 1U);
+			expectEveryPileOffTheField();
+			takeUpEveryPile();
+			expectACrateSetDownOffTheField(at);
+		}
+	}
+}
+
+// The clearing leaves it alone, so it needn't leave the field, nor go past another beside it.
+TEST_F(PlacementUnbuiltSiteTest, GearLaidByAtAFieldsEdgeStaysBesideItsSleeper) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	for (const char* folder : {"creatures/Human", "garments"}) {
+		ASSERT_GT(
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world" / folder).string(), assets::AssetChecks::Game), 0U
+		);
+	}
+	std::swap(fields, constructionSites);
+	fields.emplace_back(construction::test::points(geometry::Ring{{-6000, 6000}, {2000, 6000}, {2000, 14000}, {-6000, 14000}}));
+	const ecs::EntityID sleeper = seen.world.createEntity();
+	const glm::vec2		byTheEdge{2.1F, 8.0F};
+	ecs::Goods			pack = ecs::makeGoods(seen.world, "Backpack", 1);
+	ASSERT_EQ(pack.uniqueItems().size(), 1U);
+	ecs::fileLaidByStep(seen.world, sleeper, pack.uniqueItems().front(), {});
+	placement->dropPiles(std::move(pack), pointFromLanding(byTheEdge), pointFromLanding(byTheEdge), ecs::DropOrder::CloseFirst);
+	ASSERT_EQ(lying().size(), 1U);
+	EXPECT_LE(glm::distance(lying().front().first, byTheEdge), 0.001F);
 }
 
 // Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie
