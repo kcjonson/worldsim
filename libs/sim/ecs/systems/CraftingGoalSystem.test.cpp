@@ -42,6 +42,9 @@ using ecs::test::kLanding;
 
 namespace ecs::test {
 
+// The updates from one pass over the stations to the next.
+constexpr std::uint32_t kPass = CraftingGoalSystem::updateFrameInterval;
+
 class CraftingGoalSystemTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -79,10 +82,8 @@ class CraftingGoalSystemTest : public ::testing::Test {
 		return entity;
 	}
 
-	/// Run N system updates (accounting for throttling)
-	/// CraftingGoalSystem updates every 60 frames, so 600 updates = 10 actual cycles
-	void runUpdates(int count) {
-		for (int i = 0; i < count; ++i) {
+	void runUpdates(std::uint32_t count) {
+		for (std::uint32_t i = 0; i < count; ++i) {
 			world->update(0.016F);
 		}
 	}
@@ -99,8 +100,7 @@ TEST_F(CraftingGoalSystemTest, GoalCountStaysStable_BugRepro) {
 	auto station = createCraftingStation({10.0F, 20.0F}, "TestRecipe", 1);
 
 	// Run enough updates to trigger multiple system cycles
-	// System runs every 60 frames, so 600 updates = 10 cycles
-	runUpdates(600);
+	runUpdates(10 * kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -109,16 +109,16 @@ TEST_F(CraftingGoalSystemTest, GoalCountStaysStable_BugRepro) {
 	size_t totalGoals = registry.goalCount();
 
 	// Log for debugging
-	printf("[BugRepro] After 600 updates: Craft goals=%zu, Total goals=%zu\n",
+	printf("[BugRepro] After 10 passes: Craft goals=%zu, Total goals=%zu\n",
 	       craftGoals, totalGoals);
 
 	// Run more updates
-	runUpdates(600);
+	runUpdates(10 * kPass);
 
 	size_t craftGoalsAfter = registry.goalCount(GoalType::Craft);
 	size_t totalGoalsAfter = registry.goalCount();
 
-	printf("[BugRepro] After 1200 updates: Craft goals=%zu, Total goals=%zu\n",
+	printf("[BugRepro] After 20 passes: Craft goals=%zu, Total goals=%zu\n",
 	       craftGoalsAfter, totalGoalsAfter);
 
 	// KEY ASSERTION: Goal count should be stable
@@ -130,7 +130,7 @@ TEST_F(CraftingGoalSystemTest, GoalPersistsAcrossUpdates) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 1);
 
 	// First cycle - goal should be created
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	const auto* goal1 = registry.getGoalByDestination(station);
@@ -141,7 +141,7 @@ TEST_F(CraftingGoalSystemTest, GoalPersistsAcrossUpdates) {
 	printf("[Persist] Goal created with ID %llu\n", static_cast<unsigned long long>(originalId));
 
 	// Run more cycles
-	runUpdates(120);
+	runUpdates(2 * kPass);
 
 	const auto* goal2 = registry.getGoalByDestination(station);
 	ASSERT_NE(goal2, nullptr) << "Goal should persist across updates";
@@ -159,7 +159,7 @@ TEST_F(CraftingGoalSystemTest, ACraftsEndRefreshesItsOwnStationAlone) {
 	auto&		   registry = GoalTaskRegistry::Get();
 	const EntityID crafted = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 2);
 	const EntityID other = createCraftingStation({5.0F, 0.0F}, "TestRecipe", 1);
-	runUpdates(30);
+	runUpdates(kPass / 2);
 	ASSERT_EQ(registry.goalCount(), 0U);
 	auto& system = world->getSystem<CraftingGoalSystem>();
 	system.craftEnded(crafted);
@@ -170,16 +170,16 @@ TEST_F(CraftingGoalSystemTest, ACraftsEndRefreshesItsOwnStationAlone) {
 	system.craftEnded(crafted);
 	runUpdates(1);
 	EXPECT_EQ(registry.getGoalByDestination(crafted), nullptr) << "that was the last of its orders";
-	runUpdates(27);
+	runUpdates(kPass - kPass / 2 - 3);
 	EXPECT_EQ(registry.getGoalByDestination(other), nullptr);
 	runUpdates(1);
-	EXPECT_NE(registry.getGoalByDestination(other), nullptr) << "the sixtieth frame";
+	EXPECT_NE(registry.getGoalByDestination(other), nullptr) << "the update of the pass";
 }
 
 TEST_F(CraftingGoalSystemTest, NoGoalWhenNoJob) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "", 0);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	const auto* goal = registry.getGoalByDestination(station);
@@ -191,7 +191,7 @@ TEST_F(CraftingGoalSystemTest, NoGoalWhenNoJob) {
 TEST_F(CraftingGoalSystemTest, GoalRemovedWhenJobCompleted) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 1);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
@@ -202,7 +202,7 @@ TEST_F(CraftingGoalSystemTest, GoalRemovedWhenJobCompleted) {
 	queue->jobs.clear();
 
 	// Run update - goal should be removed
-	runUpdates(60);
+	runUpdates(kPass);
 
 	const auto* goal = registry.getGoalByDestination(station);
 	EXPECT_EQ(goal, nullptr) << "Goal should be removed when job is complete";
@@ -210,18 +210,18 @@ TEST_F(CraftingGoalSystemTest, GoalRemovedWhenJobCompleted) {
 
 TEST_F(CraftingGoalSystemTest, AStationInItsCrateHasNoCraftGoalAndKeepsItsOrder) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 1);
-	runUpdates(60);
+	runUpdates(kPass);
 	auto& registry = GoalTaskRegistry::Get();
 	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
 
 	world->addComponent<Packaged>(station, Packaged{});
-	runUpdates(60);
+	runUpdates(kPass);
 	EXPECT_EQ(registry.getGoalByDestination(station), nullptr) << "a crated station is no craft goal's destination";
 	EXPECT_EQ(registry.goalCount(), 0U);
 	EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.size(), 1U) << "its order waits in the crate";
 
 	world->removeComponent<Packaged>(station);
-	runUpdates(60);
+	runUpdates(kPass);
 	EXPECT_NE(registry.getGoalByDestination(station), nullptr) << "installed again, it is worked again";
 }
 
@@ -286,8 +286,8 @@ class MultiSystemGoalTest : public ::testing::Test {
 		return entity;
 	}
 
-	void runUpdates(int count) {
-		for (int i = 0; i < count; ++i) {
+	void runUpdates(std::uint32_t count) {
+		for (std::uint32_t i = 0; i < count; ++i) {
 			world->update(0.016F);
 		}
 	}
@@ -323,7 +323,7 @@ TEST_F(MultiSystemGoalTest, RecipeWithInputsCreatesChildGoals) {
 	// Create station with the recipe that has inputs
 	auto station = createCraftingStation({0.0F, 0.0F}, "RecipeWithInputs");
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -331,7 +331,7 @@ TEST_F(MultiSystemGoalTest, RecipeWithInputsCreatesChildGoals) {
 	size_t harvestGoals = registry.goalCount(GoalType::Harvest);
 	size_t haulGoals = registry.goalCount(GoalType::Haul);
 
-	printf("[InputsTest] After 60 updates: Craft=%zu, Harvest=%zu, Haul=%zu\n",
+	printf("[InputsTest] After a pass: Craft=%zu, Harvest=%zu, Haul=%zu\n",
 	       craftGoals, harvestGoals, haulGoals);
 
 	// Should have craft goal
@@ -341,12 +341,12 @@ TEST_F(MultiSystemGoalTest, RecipeWithInputsCreatesChildGoals) {
 	EXPECT_GE(haulGoals, 1U) << "Should have haul goal for input";
 
 	// Run more updates - goal counts should be stable
-	runUpdates(600);
+	runUpdates(10 * kPass);
 
 	size_t craftGoalsAfter = registry.goalCount(GoalType::Craft);
 	size_t haulGoalsAfter = registry.goalCount(GoalType::Haul);
 
-	printf("[InputsTest] After 660 updates: Craft=%zu, Haul=%zu\n",
+	printf("[InputsTest] After 11 passes: Craft=%zu, Haul=%zu\n",
 	       craftGoalsAfter, haulGoalsAfter);
 
 	EXPECT_EQ(craftGoalsAfter, craftGoals) << "Craft goal count changed - regeneration bug!";
@@ -370,7 +370,7 @@ TEST_F(MultiSystemGoalTest, PrestagedStoreMaterialsCreateNoChildGoalsAndUnblockC
 	auto& store = world->addComponent<Inventory>(station, Inventory::createForStorage());
 	addItem(store, "Stick", 2);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	EXPECT_EQ(registry.goalCount(GoalType::Craft), 1U) << "one craft goal for the station";
@@ -423,7 +423,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 	for (int unit = 0; unit < 3; ++unit) {
 		// Stage materials for this unit (a colonist hauling them in -> store holds 2 Sticks).
 		addItem(store, "Stick", 2);
-		runUpdates(60);
+		runUpdates(kPass);
 
 		const auto* craft = registry.getGoalByDestination(station);
 		ASSERT_NE(craft, nullptr) << "Craft goal must persist across all units (unit " << unit << ")";
@@ -439,7 +439,7 @@ TEST_F(MultiSystemGoalTest, MultiUnitCraftReprovisionsBetweenUnitsAndCompletesAl
 		// Goal system sees the drained store: the need returns, the craft re-blocks, and a Haul
 		// reopens provisioning for the next unit -- unless
 		// this was the last unit, in which case the job is gone and the whole hierarchy is reaped.
-		runUpdates(60);
+		runUpdates(kPass);
 		if (unit < 2) {
 			const auto* next = registry.getGoalByDestination(station);
 			ASSERT_NE(next, nullptr) << "Craft goal still present for remaining units";
@@ -497,7 +497,7 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
 	auto& registry = GoalTaskRegistry::Get();
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	EXPECT_EQ(registry.goalCount(GoalType::Craft), 1U) << "one craft goal for the station";
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 1U) << "harvestable input gets a Harvest goal";
@@ -553,7 +553,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 	createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
 	auto& registry = GoalTaskRegistry::Get();
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	EXPECT_EQ(registry.goalCount(GoalType::Craft), 1U) << "one craft goal for the working station";
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 1U)
@@ -593,7 +593,7 @@ TEST_F(MultiSystemGoalTest, UnknownSourceInputBecomesNoSource) {
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
 	auto& registry = GoalTaskRegistry::Get();
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	// Nobody knows a tree or stock, so the input waits as one NoSource Haul.
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "no harvestable known -> no Harvest goal";
@@ -641,7 +641,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 	auto  station = createCraftingStation({0.0F, 0.0F}, "WoodRecipe");
 	auto& registry = GoalTaskRegistry::Get();
 
-	runUpdates(60);
+	runUpdates(kPass);
 	ASSERT_EQ(registry.goalCount(GoalType::Haul), 1U) << "starts as a NoSource Haul need";
 	ASSERT_EQ(registry.goalCount(GoalType::Harvest), 0U);
 
@@ -652,7 +652,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity(fromLanding(2.0F, 2.0F), treeId, assetReg.getCapabilityMask(treeId));
 
-	runUpdates(60); // re-resolution pass
+	runUpdates(kPass); // re-resolution pass
 
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 1U) << "NoSource need re-resolved to a Harvest";
 	EXPECT_EQ(registry.goalCount(GoalType::Haul), 0U) << "the NoSource Haul was swapped out";
@@ -664,7 +664,7 @@ TEST_F(MultiSystemGoalTest, BothSystemsRunWithoutInterference) {
 	auto storage = createStorage({10.0F, 0.0F});
 
 	// Run enough updates for both systems to cycle multiple times
-	runUpdates(600);
+	runUpdates(10 * kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -674,16 +674,16 @@ TEST_F(MultiSystemGoalTest, BothSystemsRunWithoutInterference) {
 	// Check Haul goals (from StorageGoalSystem)
 	size_t haulGoals = registry.goalCount(GoalType::Haul);
 
-	printf("[MultiSystem] After 600 updates: Craft=%zu, Haul=%zu, Total=%zu\n",
+	printf("[MultiSystem] After 10 passes: Craft=%zu, Haul=%zu, Total=%zu\n",
 	       craftGoals, haulGoals, registry.goalCount());
 
 	// Run more updates
-	runUpdates(600);
+	runUpdates(10 * kPass);
 
 	size_t craftGoalsAfter = registry.goalCount(GoalType::Craft);
 	size_t haulGoalsAfter = registry.goalCount(GoalType::Haul);
 
-	printf("[MultiSystem] After 1200 updates: Craft=%zu, Haul=%zu, Total=%zu\n",
+	printf("[MultiSystem] After 20 passes: Craft=%zu, Haul=%zu, Total=%zu\n",
 	       craftGoalsAfter, haulGoalsAfter, registry.goalCount());
 
 	// Goal counts should be stable
@@ -727,7 +727,7 @@ TEST_F(MultiSystemGoalTest, RecipeSwapRebuildsChildHierarchy) {
 	auto  station = createCraftingStation({0.0F, 0.0F}, "RecipeA");
 	auto& registry = GoalTaskRegistry::Get();
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	const auto* craftA = registry.getGoalByDestination(station);
 	ASSERT_NE(craftA, nullptr);
@@ -749,7 +749,7 @@ TEST_F(MultiSystemGoalTest, RecipeSwapRebuildsChildHierarchy) {
 	queue->jobs.clear();
 	queue->addJob("RecipeB", 1);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	const auto* craftB = registry.getGoalByDestination(station);
 	ASSERT_NE(craftB, nullptr);
@@ -783,7 +783,7 @@ TEST_F(MultiSystemGoalTest, GoalOwnershipIsSetCorrectly) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "OwnershipTestRecipe");
 	auto storage = createStorage({10.0F, 0.0F});
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -874,7 +874,7 @@ TEST_F(MultiSystemGoalTest, SpecificItemMinAmountDrivesHarvestWhenSourceKnown) {
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 	auto storage = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto&		registry = GoalTaskRegistry::Get();
 	const auto* umbrella = registry.getGoalByDestination(storage);
@@ -903,7 +903,7 @@ TEST_F(MultiSystemGoalTest, MinAmountDoesNotDriveHarvestWithoutKnownSource) {
 	// No colonist memory of any tree.
 	auto storage = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U)
@@ -959,7 +959,7 @@ TEST_F(MultiSystemGoalTest, ACategorysMinimumDrivesACutForEachYield) {
 	    .maxAmount = 0});
 
 	const auto cuts = [&] {
-		runUpdates(60);
+		runUpdates(kPass);
 		std::set<std::string> yields;
 		std::size_t			  goals = 0;
 		for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest)) {
@@ -1002,7 +1002,7 @@ TEST_F(MultiSystemGoalTest, ACategoryShortOfItsMinimumAsksForWhatOtherStorageHol
 	auto&		   rules = *world->getComponent<StorageConfiguration>(taker);
 	rules.takeCategory(assets::ItemCategory::RawMaterial);
 	const auto asked = [&] {
-		runUpdates(60);
+		runUpdates(kPass);
 		return std::ranges::count(GoalTaskRegistry::Get().getGoalByDestination(taker)->acceptedDefNameIds, wood);
 	};
 	EXPECT_EQ(asked(), 0) << "no minimum";
@@ -1020,7 +1020,7 @@ TEST_F(MultiSystemGoalTest, MetMinimumEmitsNoHarvest) {
 	// Pre-stock the storage container to its minimum.
 	addItem(*world->getComponent<Inventory>(storage), "Wood", 10);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "minimum already met -> no chopping";
@@ -1034,7 +1034,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMin
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 	auto storage = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	ASSERT_EQ(registry.goalCount(GoalType::Harvest), 1U) << "shortfall drives a stocking Harvest";
@@ -1042,13 +1042,13 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMin
 	// The storage container fills to its minimum by other means (a hauled-in delivery, simulated directly).
 	addItem(*world->getComponent<Inventory>(storage), "Wood", 10);
 
-	runUpdates(60); // reconcile pass sees the met minimum
+	runUpdates(kPass); // reconcile pass sees the met minimum
 
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U)
 	    << "stocking Harvest retired once the storage container holds >= minAmount";
 
 	// Stays retired across further ticks (no re-emit).
-	runUpdates(120);
+	runUpdates(2 * kPass);
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
 }
 
@@ -1067,7 +1067,7 @@ TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	config.setRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 	world->addComponent<StorageConfiguration>(container, std::move(config));
 
-	runUpdates(60);
+	runUpdates(kPass);
 	const GoalTask* umbrella = registry.getGoalByDestination(container);
 	ASSERT_NE(umbrella, nullptr);
 	const uint64_t umbrellaId = umbrella->id;
@@ -1075,14 +1075,14 @@ TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	auto& inventory = *world->getComponent<Inventory>(container);
 	addItem(inventory, "Stick", inventory.addableCount("Stick"));
 	ASSERT_EQ(inventory.addableCount("Stick"), 0U);
-	runUpdates(60);
+	runUpdates(kPass);
 	ASSERT_NE(registry.getGoalByDestination(container), nullptr) << "full, it keeps its umbrella";
 	EXPECT_EQ(registry.getGoalByDestination(container)->id, umbrellaId);
 	EXPECT_EQ(registry.remainingNeed(*world, umbrellaId, assets::AssetRegistry::Get().getDefNameId("Stick"), NeedBasis::Stock), 0U)
 		<< "and wants nothing";
 
 	removeItem(inventory, "Stick", 5);
-	runUpdates(60);
+	runUpdates(kPass);
 	ASSERT_NE(registry.getGoalByDestination(container), nullptr);
 	EXPECT_EQ(registry.getGoalByDestination(container)->id, umbrellaId) << "the same root once room returns";
 }
@@ -1100,7 +1100,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	auto& registry = GoalTaskRegistry::Get();
 	ASSERT_EQ(registry.goalCount(GoalType::Harvest), 1U) << "a known source drives a stocking Harvest";
@@ -1108,12 +1108,12 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	// The only colony source for Wood disappears (tree felled / forgotten).
 	world->getComponent<Memory>(colonist)->clear();
 
-	runUpdates(60); // reconcile pass sees the vanished source
+	runUpdates(kPass); // reconcile pass sees the vanished source
 
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U)
 	    << "stocking Harvest retired when its source is no longer known";
 
-	runUpdates(120);
+	runUpdates(2 * kPass);
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "retired Harvest is not re-emitted";
 }
 
@@ -1155,7 +1155,7 @@ TEST_F(MultiSystemGoalTest, ACutNobodyCouldHaveTheToolForStaysOpen) {
 	createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
 	createCraftingStation({9.0F, 0.0F}, "WoodRecipe");
 	const auto expectBothCutsWaitOn = [&](const std::string& tool, const char* why) {
-		runUpdates(60);
+		runUpdates(kPass);
 		EXPECT_EQ(collectColonyHarvest(*world, assetReg).missingToolFor(assetReg.getDefNameId("Wood")), tool) << why;
 		const auto cuts = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest);
 		EXPECT_EQ(cuts.size(), 2U) << "the storage container's and the station's: " << why;
@@ -1264,7 +1264,7 @@ TEST_F(CraftingGoalSystemTest, JobRemovedReapsChildGoals) {
 	auto  station = createCraftingStation({0.0F, 0.0F}, "ReapRecipe", 1);
 	auto& registry = GoalTaskRegistry::Get();
 
-	runUpdates(60);
+	runUpdates(kPass);
 	ASSERT_GE(registry.goalCount(), 2U) << "Craft + child Haul should exist";
 
 	// Remove the job; the system should reap the whole hierarchy
@@ -1272,7 +1272,7 @@ TEST_F(CraftingGoalSystemTest, JobRemovedReapsChildGoals) {
 	ASSERT_NE(queue, nullptr);
 	queue->jobs.clear();
 
-	runUpdates(60);
+	runUpdates(kPass);
 
 	EXPECT_EQ(registry.goalCount(), 0U) << "All goals reaped when job removed";
 

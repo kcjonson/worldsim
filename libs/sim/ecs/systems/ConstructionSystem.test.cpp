@@ -496,9 +496,9 @@ namespace {
 			return nullptr;
 		}
 
-		/// Run one ConstructionSystem cycle (it throttles to every 30 frames).
+		/// Runs the updates from one pass of ConstructionSystem to the next.
 		void refresh() {
-			for (int i = 0; i < 30; ++i) {
+			for (std::uint32_t i = 0; i < ConstructionSystem::kUpdateFrameInterval; ++i) {
 				world->update(0.016F);
 			}
 		}
@@ -937,7 +937,7 @@ namespace {
 		}
 
 		void refresh() {
-			for (int i = 0; i < 30; ++i) {
+			for (std::uint32_t i = 0; i < ConstructionSystem::kUpdateFrameInterval; ++i) {
 				world->update(0.016F);
 			}
 		}
@@ -1362,7 +1362,7 @@ TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
 	blueprint.phase = StructureBlueprint::BuildPhase::Complete;
 	blueprint.demolishing = true;
 	world.addComponent<StructureBlueprint>(order, blueprint);
-	for (int frame = 0; frame < 30; ++frame) {
+	for (std::uint32_t frame = 0; frame < ConstructionSystem::kUpdateFrameInterval; ++frame) {
 		world.update(0.016F);
 	}
 	ASSERT_EQ(completed.size(), 1U);
