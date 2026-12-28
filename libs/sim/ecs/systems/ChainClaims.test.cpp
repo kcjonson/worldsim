@@ -8383,6 +8383,101 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
 
+	// The site is cancelled one update before his put on it ends, by a click between two updates or by the pass over the sites
+	// in the update the put ends in. Its entity goes at the end of that update, as the game's deferred removals go, and every
+	// stone and stick is still somewhere.
+	TEST_F(SiteFromStorageTest, GoodsPutDownAsTheirSiteIsCancelledAreNotLost) {
+		constexpr float kUpdate = 0.016F;
+		auto&			sites = world->getSystem<ConstructionSystem>();
+		std::vector<std::pair<Goods, world::WorldPoint>> landings;
+		std::vector<EntityID>							 removals;
+		const auto land = [&landings](Goods goods, world::WorldPoint at, world::WorldPoint) { landings.emplace_back(std::move(goods), at); };
+		ai->setDropResourceCallback(land);
+		actions->setDropResourceCallback(land);
+		sites.setDropResourceCallback(land);
+		sites.setStructureDeconstructedCallback([&removals](EntityID entity) { removals.push_back(entity); });
+		std::uint32_t updates = 0;
+		const auto	  update = [&] {
+			world->update(kUpdate);
+			++updates;
+			for (const EntityID entity : std::exchange(removals, {})) {
+				world->destroyEntity(entity);
+			}
+			for (auto& [goods, at] : std::exchange(landings, {})) {
+				const std::string defName = goods.defName();
+				const EntityID	  pile = world->createEntity();
+				world->addComponent<Appearance>(pile, Appearance{defName});
+				makeLoosePile(*world, pile, at, std::move(goods));
+			}
+		};
+		// Lying loose, in an inventory, or on a site's manifest.
+		const auto everywhere = [&](const char* item) {
+			uint32_t total = 0;
+			for (auto [entity, inventory] : world->view<Inventory>()) {
+				total += availableQuantity(inventory, item);
+			}
+			for (auto [entity, pile, appearance] : world->view<ResourceStack, Appearance>()) {
+				total += appearance.defName == item ? pile.quantity : 0U;
+			}
+			for (auto [entity, blueprint] : world->view<StructureBlueprint>()) {
+				total += delivered(entity, item);
+			}
+			return total;
+		};
+
+		for (const bool byThePass : {false, true}) {
+			SCOPED_TRACE(byThePass ? "cancelled by the pass over the sites" : "cancelled between two updates");
+			const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 3);
+			auto&		   manifest = *world->getComponent<StructureBlueprint>(site);
+			manifest.required.emplace_back("Stick", 2);
+			ASSERT_EQ(manifest.recordDelivery("Stick", 2), 2U);
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
+			const Action&  action = *world->getComponent<Action>(colonist);
+			const auto	   putting = [&] { return action.isActive() && std::holds_alternative<PutReceiver>(action.rowTarget); };
+			for (int frame = 0; frame < 6000 && !putting(); ++frame) {
+				update();
+				arriveEveryone();
+			}
+			ASSERT_TRUE(putting());
+			const float lastUpdate = action.duration - (kUpdate * kClockRate);
+			while (putting() && action.elapsed < lastUpdate) {
+				update();
+			}
+			ASSERT_TRUE(putting());
+			ASSERT_EQ(delivered(site, "Stone"), 0U);
+			ASSERT_EQ(everywhere("Stone"), 5U);
+			ASSERT_EQ(everywhere("Stick"), 2U);
+
+			if (byThePass) {
+				// The order only marks the site until the pass, so the put is kept short of its end until the pass is next.
+				Action&		held = *world->getComponent<Action>(colonist);
+				const float elapsed = held.elapsed;
+				while ((updates + 1) % ConstructionSystem::kUpdateFrameInterval != 0) {
+					held.elapsed = 0.0F;
+					update();
+				}
+				held.elapsed = elapsed;
+				world->getComponent<StructureBlueprint>(site)->demolishing = true;
+			} else {
+				sites.cancelBlueprint(site);
+			}
+			update();
+			ASSERT_FALSE(putting()) << "the put ended in the update the site went in";
+			EXPECT_FALSE(world->isAlive(site));
+			EXPECT_EQ(everywhere("Stone"), 5U) << "in his hands " << carried(colonist, "Stone") << ", stored " << stored(container, "Stone");
+			EXPECT_EQ(everywhere("Stick"), 2U);
+
+			std::vector<EntityID> things{colonist, container};
+			for (auto [entity, pile] : world->view<ResourceStack>()) {
+				things.push_back(entity);
+			}
+			for (const EntityID thing : things) {
+				world->destroyEntity(thing);
+			}
+		}
+	}
+
 	/// A colonist between two cuts of a gathering for `site`: its task is the next cut, toward a tree it
 	/// has not reached, and it holds an armful of three wood under that cut's cargo claims.
 	class ArmfulBetweenCutsTest : public ChainClaimsTest {
