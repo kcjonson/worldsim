@@ -873,7 +873,9 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
   item first fills its own partial stacks, the rest needs ceil(rest / stackSize) slots. Different
   items share the storage container's free slots, so three hauls of three items cannot all count on the same last
   slot. The tail of a slot promised to X counts as room for more X; only other items lose it
-  (`StorageContainerRoomCache::roomNetOfInbound`).
+  (`StorageContainerRoomCache::roomNetOfInbound`). A colonist's own inbound is left out, but a pile or a cut he would
+  fetch also leaves the slots that goods of other items he carries there will take (`slotsForOtherCargo`). A carry-in or
+  a put leaves none: with two items on him and one slot, each would make way for the other and neither go in.
 - A harvest toward a storage root is offered only while the storage container has room for at least one unit of the
   yield net of others' inbound, though it holds no inbound until its cut lands.
 

@@ -314,7 +314,8 @@ namespace ecs {
 	}
 
 	uint32_t StorageContainerRoomCache::roomNetOfInbound(
-		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item,
+		uint32_t slotsKept
 	) {
 		const auto room = get(world, registry, container, item);
 		if (!room.has_value()) {
@@ -322,13 +323,38 @@ namespace ecs {
 		}
 		const auto stackRoom = [&](uint32_t id) { return get(world, registry, container, id)->stack; };
 		const InboundStackRoom own = room->stack;
-		const uint64_t		   stack = own.stackSize == 0 ? UINT32_MAX : own.stackSize;
 		const uint64_t		   inbound = claims.inboundItems(container, item, self);
-		const uint64_t		   ownSlots = inbound > own.partialRoom ? (inbound - own.partialRoom + stack - 1) / stack : 0;
-		const uint64_t		   ownRoom = own.partialRoom + ownSlots * stack - inbound;
-		const uint32_t		   promised = claims.inboundSlots(container, self, stackRoom);
+		const uint64_t		   ownRoom = own.partialRoom + own.slotsFor(inbound) * own.unitsPerSlot() - inbound;
+		const uint64_t		   promised = uint64_t{claims.inboundSlots(container, self, stackRoom)} + slotsKept;
 		const uint64_t		   free = room->freeSlots > promised ? room->freeSlots - promised : 0U;
-		return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * stack, UINT32_MAX));
+		return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * own.unitsPerSlot(), UINT32_MAX));
+	}
+
+	uint32_t StorageContainerRoomCache::slotsForOtherCargo(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint64_t rootGoalId,
+		uint32_t item, const Task& his
+	) {
+		uint64_t			  slots = 0;
+		std::vector<uint32_t> counted;
+		const auto			  count = [&](const auto& held) {
+			   for (const Claim& claim : held) {
+				   const uint32_t other = claim.itemDefNameId();
+				   if (claim.kind() != ClaimKind::InFlight || claim.target().goalId() != rootGoalId || other == item ||
+					   std::ranges::find(counted, other) != counted.end()) {
+					   continue;
+				   }
+				   counted.push_back(other);
+				   if (const auto room = get(world, registry, container, other); room.has_value()) {
+					   const uint64_t othersBring = claims.inboundItems(container, other, self);
+					   slots += room->stack.slotsFor(othersBring + claimedCargo(his, rootGoalId, other)) - room->stack.slotsFor(othersBring);
+				   }
+			   }
+		};
+		count(his.claims);
+		for (const SuspendedWork& record : his.load) {
+			count(record.claims);
+		}
+		return static_cast<uint32_t>(std::min<uint64_t>(slots, UINT32_MAX));
 	}
 
 	std::optional<StoragePriority> StorageContainerRoomCache::priority(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item) {

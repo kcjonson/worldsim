@@ -63,6 +63,12 @@ namespace ecs {
 	struct InboundStackRoom {
 		uint32_t partialRoom = 0;
 		uint32_t stackSize = 0;
+
+		[[nodiscard]] uint64_t unitsPerSlot() const { return stackSize == 0 ? UINT32_MAX : stackSize; }
+		/// Whole slots `quantity` takes once the partial stacks are full.
+		[[nodiscard]] uint64_t slotsFor(uint64_t quantity) const {
+			return quantity > partialRoom ? (quantity - partialRoom + unitsPerSlot() - 1) / unitsPerSlot() : 0;
+		}
 	};
 
 	class ClaimIndex {
@@ -338,13 +344,7 @@ namespace ecs {
 					quantity += entries[index].claim.quantity();
 				}
 			}
-			const InboundStackRoom room = stackRoom(groups[group].itemDefNameId);
-			if (quantity <= room.partialRoom) {
-				continue;
-			}
-			const uint64_t rest = quantity - room.partialRoom;
-			const uint64_t stack = room.stackSize == 0 ? UINT32_MAX : room.stackSize;
-			slots += (rest + stack - 1) / stack;
+			slots += stackRoom(groups[group].itemDefNameId).slotsFor(quantity);
 		}
 		return slots > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(slots);
 	}

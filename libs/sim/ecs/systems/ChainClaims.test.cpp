@@ -5661,6 +5661,46 @@ namespace ecs::test {
 		EXPECT_EQ(stored(far, "Stick"), 7U);
 	}
 
+	// A Stone in hand for a box that takes Sticks too. Sticks lying by, or on a bush, are his to fetch while the box has a slot
+	// beside the one his Stone will fill. With one slot for the two he fetches none, though what he holds of both still goes
+	// in, one of them.
+	TEST_F(HaulingScoreTest, HeFetchesNothingForASlotTheGoodsInHisHandWillFill) {
+		for (const bool cut : {false, true}) {
+			for (const uint32_t slots : {1U, 2U}) {
+				SCOPED_TRACE(::testing::Message() << slots << (cut ? " free, a bush" : " free, a pile"));
+				startOver();
+				registerHarvestable("FullStickBush", "Stick", 1, 1);
+				const EntityID box = ruledStorageContainer(
+					{0.0F, 0.0F},
+					{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial},
+					 StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 1}},
+					slots
+				);
+				const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+				remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+				lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+				ASSERT_TRUE(lift(hauler, "Stone"));
+				if (cut) {
+					remember(hauler[0], {26.0F, 0.0F}, "FullStickBush", assets::CapabilityType::Harvestable);
+				} else {
+					lay(hauler, {26.0F, 0.0F}, stickId, 1);
+				}
+				letEverybodyDecide();
+				const auto& options = world->getComponent<DecisionTrace>(hauler[0])->options;
+				EXPECT_EQ(
+					std::ranges::any_of(
+						options,
+						[&](const EvaluatedOption& option) { return option.chainItem == stickId && option.status == OptionStatus::Available; }
+					),
+					slots == 2U
+				);
+
+				addItem(*world->getComponent<Inventory>(hauler[0]), "Stick", 1);
+				ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Stick") == slots; }));
+			}
+		}
+	}
+
 	// Three Sticks are on their way to a box that takes ten and is five short. Of the twelve another cuts for the two missing,
 	// seven go in.
 	TEST_F(HaulingScoreTest, ALoadLeavesRoomUnderTheMaximumForWhatOthersBring) {

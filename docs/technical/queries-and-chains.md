@@ -1649,7 +1649,7 @@ The loader refuses, besides the rules above:
   container: what it has left for the creature once others' claims on it are counted, whichever claims the step names. A
   cut plans its expected yield: the harvestable's most per cut, capped at that amount. Any other take is a pickup, capped
   too at what the creature can lift and, toward a storage root, at the storage container's room net of others' inbound
-  (`for_goal`'s destination bound), and a pickup for a storage container with no such room is not offered, before any
+  (`for_goal`'s destination bound) and, for a loose pile or a cut, of the slots his goods of other items will take there, and a pickup for a storage container with no such room is not offered, before any
   source is asked; the take asks for the planned amount and claims it. A cut toward a storage root reads that room less
   the goods the creature carries toward the root: it is not offered when none is left, and each source is cut only when
   that room takes the smaller of what the storage container's rules still ask and the source's most per cut, so a cut

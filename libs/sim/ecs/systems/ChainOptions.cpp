@@ -3801,7 +3801,9 @@ namespace ecs {
 		}
 		// A storage container's room net of others' inbound, asked only toward a storage root and only while it wants some.
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
-		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
+		const auto	   containerRoom = [&](uint32_t slotsKept = 0) {
+			return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item, slotsKept);
+		};
 		uint32_t	   room = std::numeric_limits<uint32_t>::max();
 		// Filling a storage container to its minimum is worth more than filling it further. Work begun for that keeps its worth
 		// though others fill the storage container meanwhile.
@@ -3867,8 +3869,15 @@ namespace ecs {
 			offer.goal.carried = true;
 		} else if (toContainer) {
 			// Nothing is fetched or cut for a storage container with no room left, before any source is asked. A gathering's
-			// cut counts what he carries toward it as already there: its yield lands beside those goods.
-			room = cuts ? netOfOwnCargo(containerRoom(), cargo) : containerRoom();
+			// cut counts what he carries toward it as already there: its yield lands beside those goods. A cut or a pile leaves
+			// the slots his goods of other items will fill there. Goods he brings in leave none, or of two items on him for one
+			// slot each would make way for the other.
+			const uint32_t slotsKept =
+				cuts || picksUp ? m_storageContainerRooms.slotsForOtherCargo(
+									  *world, m_registry, m_claims, self, root.destinationEntity, root.id, item, decision.currentTask
+								  )
+								: 0U;
+			room = cuts ? netOfOwnCargo(containerRoom(slotsKept), cargo) : containerRoom(slotsKept);
 			if (room == 0) {
 				return;
 			}

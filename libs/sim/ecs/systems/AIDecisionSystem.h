@@ -129,10 +129,19 @@ class StorageContainerRoomCache {
 
 	/// Units of `item` the storage container can still take, net of every inbound claim `self` does not exclude: the room in
 	/// its own stacks (existing ones, and the stacks its inbound already opens) plus the free slots no inbound item has
-	/// been promised, in stacks of the item. Three hauls of three items can't all count on one last slot. 0 with no
-	/// Inventory.
-	[[nodiscard]] uint32_t
-	roomNetOfInbound(World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item);
+	/// been promised and none of `slotsKept`, in stacks of the item. Three hauls of three items can't all count on one last
+	/// slot. 0 with no Inventory.
+	[[nodiscard]] uint32_t roomNetOfInbound(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item,
+		uint32_t slotsKept = 0
+	);
+
+	/// Slots of the storage container `rootGoalId` stocks that the goods of items other than `item` which `his`, the task of
+	/// the colonist `self` leaves out, carries there will take, beside what others are bringing.
+	[[nodiscard]] uint32_t slotsForOtherCargo(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint64_t rootGoalId,
+		uint32_t item, const Task& his
+	);
 
 	/// The storage container's StoragePriority for `item` (StorageConfiguration::getPriorityFor), or nullopt when the storage container
 	/// has no StorageConfiguration or the item no definition.
