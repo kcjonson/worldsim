@@ -148,7 +148,7 @@ namespace ecs {
 
 		/// The most any of `trips` toward `root` for `item` is for: what a mark or a priority is spread over as they are ranked.
 		template <typename Trip>
-		[[nodiscard]] float mostWanted(const std::vector<Trip>& trips, uint64_t root, uint32_t item) {
+		[[nodiscard]] float mostWanted(std::span<const Trip> trips, uint64_t root, uint32_t item) {
 			float most = 1.0F;
 			for (const Trip& each : trips) {
 				if (each.root == root && each.item == item) {
@@ -3157,8 +3157,11 @@ namespace ecs {
 		const auto			 covers = [&](uint32_t kind) {
 			  const StorageLevel level = m_needs.of(*world, root.id, kind).storage.value_or(StorageLevel{});
 			  const uint32_t	 left = level.shortage(arrivingAt(m_claims, m_registry, level, root.id, kind, self, &decision.currentTask));
+			  if (netOfOwnCargo(left, carriedToward(*world, decision.currentTask, decision.inventory, m_registry, root.id, kind)) > 0) {
+				  return false;
+			  }
 			  share = std::max(share, level.missingShare(arrivingAt(m_claims, m_registry, level, root.id, kind, self)));
-			  return netOfOwnCargo(left, carriedToward(*world, decision.currentTask, decision.inventory, m_registry, root.id, kind)) == 0;
+			  return true;
 		};
 		return covers(item) && std::ranges::all_of(gathered.kinds, covers) ? share : 0.0F;
 	}
@@ -3229,16 +3232,19 @@ namespace ecs {
 				}
 			}
 		}
-		for (SupplyLeg& leg : supplyLegs) {
-			leg.weighedPerUnit = weighedCostPerUnit(leg.trip, leg.secondsPerUnit, mostWanted(supplyLegs, leg.root, leg.item));
-		}
-		// The cheapest for each root and item first, with goods in hand after those that add no more than they may to the walk
-		// in; of two that cost the same, goods already harvested, then the one offered first.
-		std::ranges::sort(supplyLegs, {}, [](const SupplyLeg& leg) {
-			return std::tuple(leg.root, leg.item, !leg.joins, leg.weighedPerUnit, leg.cuts, leg.option);
-		});
+		const auto rootAndItem = [](const SupplyLeg& leg) { return std::pair(leg.root, leg.item); };
+		std::ranges::sort(supplyLegs, {}, rootAndItem);
 		for (std::size_t first = 0; first < supplyLegs.size();) {
-			const SupplyLeg& cheapest = supplyLegs[first];
+			const auto		 rest = std::span(supplyLegs).subspan(first);
+			const auto		 legs = std::span(rest.begin(), std::ranges::upper_bound(rest, rootAndItem(rest.front()), {}, rootAndItem));
+			const float		 most = mostWanted<SupplyLeg>(legs, legs.front().root, legs.front().item);
+			for (SupplyLeg& leg : legs) {
+				leg.weighedPerUnit = weighedCostPerUnit(leg.trip, leg.secondsPerUnit, most);
+			}
+			// The cheapest first, with goods in hand after those that add no more than they may to the walk in; of two that cost
+			// the same, goods already harvested, then the one offered first.
+			std::ranges::sort(legs, {}, [](const SupplyLeg& leg) { return std::tuple(!leg.joins, leg.weighedPerUnit, leg.cuts, leg.option); });
+			const SupplyLeg& cheapest = legs.front();
 			const bool		 hasSome = gathersFor(task, cheapest.root, cheapest.item);
 			const bool		 gathering = hasSome || addsToLoad(chainOffers[trace.options[cheapest.option].chainOffer]);
 			// With goods in hand he adds more only from a source that adds little enough to his walk in, and costs no more now than
@@ -3247,21 +3253,20 @@ namespace ecs {
 				!gathering ||
 				(cheapest.joins &&
 				 queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
-			std::size_t at = first;
-			for (; at < supplyLegs.size() && supplyLegs[at].root == cheapest.root && supplyLegs[at].item == cheapest.item; ++at) {
+			for (std::size_t at = 0; at < legs.size(); ++at) {
 				// Another kind he had better come back for is still work to weigh against what he could add.
-				const bool		 taken = at == first && (worthIt || !hasSome);
-				EvaluatedOption& option = trace.options[supplyLegs[at].option];
+				const bool		 taken = at == 0 && (worthIt || !hasSome);
+				EvaluatedOption& option = trace.options[legs[at].option];
 				// Setting out, a cut whose row he puts before every cheaper source's is weighed against them by score, as any two
 				// kinds of work are.
-				const auto cheaperLegs = std::span(supplyLegs).subspan(first, at - first);
-				const bool putFirst = !hasSome && supplyLegs[at].cuts && std::ranges::all_of(cheaperLegs, [&](const SupplyLeg& cheaper) {
+				const auto cheaperLegs = legs.first(at);
+				const bool putFirst = !hasSome && legs[at].cuts && std::ranges::all_of(cheaperLegs, [&](const SupplyLeg& cheaper) {
 					return option.workPriorityBonus > trace.options[cheaper.option].workPriorityBonus;
 				});
 				option.gatheringRank =
-					gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = at == first && worthIt && gathering, .dearer = !taken && !putFirst});
+					gatheringRank(*chainOffers[option.chainOffer].gatheringLeg, {.topsUp = at == 0 && worthIt && gathering, .dearer = !taken && !putFirst});
 			}
-			first = at;
+			first += legs.size();
 		}
 
 		// A category short of its minimum is filled by any of its items: by one short of its own minimum before the rest, and
@@ -3286,10 +3291,12 @@ namespace ecs {
 			}
 			const ChainOffer& offer = chainOffers[option.chainOffer];
 			const ChainGoal&  goal = offer.goal;
-			const bool		  onIt = chainMatches(offer, task);
-			const bool		  hasSome = gathersFor(task, goal.rootGoalId, goal.item);
-			if (!goal.refills || goal.carried || goal.uniqueItem != kInvalidEntity || (onIt && task.chain.goodsTaken) ||
-				(option.gatheringRank == kGatheringRankDearerSource && !hasSome)) {
+			if (!goal.refills || goal.carried || goal.uniqueItem != kInvalidEntity) {
+				continue;
+			}
+			const bool onIt = chainMatches(offer, task);
+			const bool hasSome = gathersFor(task, goal.rootGoalId, goal.item);
+			if ((onIt && task.chain.goodsTaken) || (option.gatheringRank == kGatheringRankDearerSource && !hasSome)) {
 				continue;
 			}
 			const auto level = m_needs.of(*world, goal.rootGoalId, goal.item).storage;
@@ -3364,6 +3371,7 @@ namespace ecs {
 			return bringsToStorage(option, item) &&
 				   (option.gatheringRank == kGatheringRankChosenDelivery || gathersFor(task, chainOffers[option.chainOffer].goal.rootGoalId, item));
 		};
+		std::vector<uint32_t> goodsDelivered; // of what is on him, what deliversOn has been found for
 		for (const EvaluatedOption& delivery : options) {
 			// One he has chosen to walk is walked to its end (kGatheringRankChosenDelivery).
 			if (delivery.status != OptionStatus::Available || delivery.chainOffer >= chainOffers.size() || delivery.gatheringRank != 0) {
@@ -3374,23 +3382,29 @@ namespace ecs {
 			if (!goal.stocks || offer.gatheringLeg != GatheringLeg::CarryIn) {
 				continue;
 			}
+			const std::optional<GoodsBound> bound = boundForStorage(task, goal.item);
+			const bool						gathering = gathersFor(task, goal.rootGoalId, goal.item);
 			// A load for storage whose claims ended, or whose storage container takes no more, goes in as well, or a better haul
 			// would have him put it down.
-			const std::optional<GoodsBound> bound = boundForStorage(task, goal.item);
-			const bool						leftOnHim =
-				bound.has_value() && std::ranges::none_of(options, [&](const EvaluatedOption& option) { return deliversOn(option, goal.item); });
-			const bool gathering = gathersFor(task, goal.rootGoalId, goal.item);
-			if (!leftOnHim && !gathering) {
-				continue;
+			if (!gathering) {
+				if (!bound.has_value() || std::ranges::find(goodsDelivered, goal.item) != goodsDelivered.end()) {
+					continue;
+				}
+				if (std::ranges::any_of(options, [&](const EvaluatedOption& option) { return deliversOn(option, goal.item); })) {
+					goodsDelivered.push_back(goal.item);
+					continue;
+				}
 			}
 			const auto topsUp = [&](const EvaluatedOption& option) {
 				return option.gatheringRank == kGatheringRankTopUp && option.tier == delivery.tier && option.chainOffer < chainOffers.size() &&
 					   !chainOffers[option.chainOffer].carriesIn && chainOffers[option.chainOffer].goal.rootGoalId == goal.rootGoalId;
 			};
 			const EvaluatedOption* topUp = nullptr;
-			for (const EvaluatedOption& option : options) {
-				if (gathering && topsUp(option) && (topUp == nullptr || EvaluatedOption::higherPriority(option, *topUp))) {
-					topUp = &option;
+			if (gathering) {
+				for (const EvaluatedOption& option : options) {
+					if (topsUp(option) && (topUp == nullptr || EvaluatedOption::higherPriority(option, *topUp))) {
+						topUp = &option;
+					}
 				}
 			}
 			if (topUp != nullptr) {
@@ -3400,9 +3414,13 @@ namespace ecs {
 					return option;
 				};
 				const EvaluatedOption added = asAnyOther(*topUp);
-				const auto			  wins = [&](const EvaluatedOption& other) {
+				const auto			  outscores = [&](const EvaluatedOption& other) {
+					   return other.gatheringRank > 0 ? EvaluatedOption::higherPriority(asAnyOther(other), added)
+													  : EvaluatedOption::higherPriority(other, added);
+				};
+				const auto wins = [&](const EvaluatedOption& other) {
 					   return &other != topUp && other.tier == added.tier && other.chainOffer < chainOffers.size() &&
-							  !chainOffers[other.chainOffer].carriesIn && EvaluatedOption::higherPriority(asAnyOther(other), added) &&
+							  !chainOffers[other.chainOffer].carriesIn && outscores(other) &&
 							  workOnceDelivered(decision, other, goal.item).has_value();
 				};
 				bool otherWins = std::ranges::any_of(options, wins);
@@ -3715,7 +3733,7 @@ namespace ecs {
 			break;
 		}
 		// Weighed against each other as the sources to add from are (rankGatheringLegs).
-		const float most = mostWanted(returnTrips, root, item);
+		const float most = mostWanted<ReturnTrip>(returnTrips, root, item);
 		float		leastWeighed = std::numeric_limits<float>::infinity();
 		float		seconds = std::numeric_limits<float>::infinity();
 		for (const ReturnTrip& back : returnTrips) {
