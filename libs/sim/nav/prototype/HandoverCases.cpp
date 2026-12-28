@@ -1,5 +1,6 @@
 #include "HandoverCases.h"
 
+#include "AnimalWays.h"
 #include "JoinedSearch.h"
 #include "KindMesh.h"
 #include "KindSearch.h"
@@ -437,6 +438,30 @@ namespace prototype {
 			results.push_back(std::move(through));
 		}
 
+		// The way begins 25 cm from a trunk, and 3 m on is a gap between a tree and a pond, which neither mesh has the width of. The
+		// check of made-up ways that one mesh hasn't got has to know of it too, as it lets off one that begins so near a trunk.
+		//
+		// Undo in JoinedSearch::isUsable: `&& hasRoom(...)`.
+		CheckResult gapByPond(const char* name, double meters) {
+			const double	 half = meters / 2.0;
+			const glm::dvec2 start(-3.0, 0.0);
+			const glm::dvec2 goal(3.0, 0.0);
+			const Corners	 pond = box({-0.2, -31.0}, {0.2, -half});
+			const Corners	 tree = box({-0.2, half}, {0.2, 31.0});
+			const Corners	 trunk = box({-3.65, -0.2}, {-3.25, 0.2});
+			Field			 field;
+			field.put(kSparse, {field.ground(box({-20.0, -30.0}, {20.0, 30.0})), field.water(pond)});
+			field.put(kDetailed, {field.tree(tree), field.tree(trunk)});
+			CheckResult result = likeOnOne(name, field, start, goal, 0.0);
+			const bool	isWide = meters >= 2.0 * kMoverRadiusMillimeters / 1000.0;
+			const bool	hasRoom = hasRoomByWater({start, goal}, {tree, trunk}, [&](const glm::dvec2& spot) {
+				 return spot.x >= pond[0].x && spot.x <= pond[2].x && spot.y >= pond[0].y && spot.y <= pond[2].y;
+			 });
+			result.isPassed = result.isPassed && field.metersOnOne(start, goal).has_value() == isWide && hasRoom == isWide;
+			result.detail += hasRoom ? ", and room by the check" : ", and no room by the check";
+			return result;
+		}
+
 	} // namespace
 
 	std::vector<CheckResult> checkHandover() {
@@ -449,7 +474,9 @@ namespace prototype {
 			pondByMiddle(),
 			roundThicket(),
 			alongWall("a way to a goal close by one end of a wall keeps off the other end", {40.0, -0.2}, {1.0, -0.05}, {20.0, 0.0}),
-			alongWall("a goal close by the middle of a wall can be got to", {-20.0, -0.4}, {10.0, -0.05}, {0.0, 0.0})
+			alongWall("a goal close by the middle of a wall can be got to", {-20.0, -0.4}, {10.0, -0.05}, {0.0, 0.0}),
+			gapByPond("no way goes through a gap of 45 cm between a tree and a pond", 0.45),
+			gapByPond("a way goes through one of 65 cm", 0.65)
 		};
 		addNecks(results);
 		return results;
