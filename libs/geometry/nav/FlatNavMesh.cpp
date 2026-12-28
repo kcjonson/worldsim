@@ -316,6 +316,33 @@ namespace geometry::nav::search {
 			return search::shortestCrossing(a, b, from, target);
 		}
 		static constexpr bool pastSight(const Vec2d&, const Vec2d&, const Vec2d&, const Vec2d&) { return false; }
+		struct Leg {
+			Vec2d from;
+			Vec2d to;
+			Vec2d left; // a unit's length
+		};
+		static Leg legBetween(const Vec2d& a, double aLeft, const Vec2d& b, double bLeft) {
+			const Vec2d	 gap = b - a;
+			const double squared = gap.x * gap.x + gap.y * gap.y;
+			const double drift = bLeft - aLeft;
+			const double straight = std::sqrt(std::max(0.0, squared - drift * drift));
+			const Vec2d	 left = (Vec2d{-gap.y, gap.x} * straight + gap * drift) * (1.0 / squared);
+			return {a - left * aLeft, b - left * bLeft, left};
+		}
+		struct Beside {
+			double along;
+			double beyond;
+			double left;
+		};
+		static Beside beside(const Leg& leg, const Vec2d& spot) {
+			const Vec2d first = spot - leg.from;
+			const Vec2d last = spot - leg.to;
+			return {first.x * leg.left.y - first.y * leg.left.x, last.x * leg.left.y - last.y * leg.left.x, first.x * leg.left.x + first.y * leg.left.y};
+		}
+		static Vec2d turned(const Vec2d& center, const Vec2d& spot, double cosine, double sine) {
+			const Vec2d arm = spot - center;
+			return center + Vec2d{arm.x * cosine - arm.y * sine, arm.x * sine + arm.y * cosine};
+		}
 		static bool			  onLine(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return orientation(a, b, p) == Orientation::Collinear; }
 		// True of a walk that turns straight back at b as well: it loses b, though its cost counts the way there.
 		static bool			  runsOn(const Vec2i64& a, const Vec2i64& b, const Vec2i64& p) { return onLine(a, b, p); }

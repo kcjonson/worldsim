@@ -22,6 +22,10 @@ namespace geometry::nav::search {
 			return {numbers.x, numbers.y, numbers.z};
 		}
 
+		PlainVector3 unit(const PlainVector3& direction) {
+			return direction * (1.0 / lengthOf(direction));
+		}
+
 	} // namespace
 
 	Surface::PathSurface(const globe::NavView& mesh, const globe::Place& start)
@@ -179,6 +183,41 @@ namespace geometry::nav::search {
 		}
 		const double scale = radius / aside;
 		return {direction.x * scale, direction.y * scale, direction.z * scale};
+	}
+
+	// Its plane holds the planet's centre, so `left` is what has these dot products with the two directions. It is put together
+	// from three square to one another at the first: the ends are too near each other for a difference of theirs to be one.
+	Surface::Leg Surface::legBetween(const Spot& a, double aLeft, const Spot& b, double bLeft) const {
+		const PlainVector3 first = unit(inSpace(a));
+		const PlainVector3 last = unit(inSpace(b));
+		const PlainVector3 gap = last - first;
+		const PlainVector3 across = cross(first, gap);
+		const double	   sine = std::sqrt(dot(across, across));
+		const double	   firstLeft = aLeft * perRadius;
+		const double	   lastLeft = bLeft * perRadius;
+		const double	   bow = dot(gap, gap) * 0.5; // one less the cosine between them
+		const double	   aheadLeft = (lastLeft - firstLeft + firstLeft * bow) / sine;
+		const double	   acrossLeft = std::sqrt(std::max(0.0, 1.0 - firstLeft * firstLeft - aheadLeft * aheadLeft));
+		const PlainVector3 left =
+			unit(first * firstLeft + cross(across, first) * (aheadLeft / sine) + across * (acrossLeft / sine));
+		const PlainVector3 from = unit(first - left * firstLeft);
+		const PlainVector3 to = unit(last - left * lastLeft);
+		return {fromSpace(from), fromSpace(to), left, cross(left, from), cross(left, to), from + to};
+	}
+
+	Surface::Beside Surface::beside(const Leg& leg, const Spot& spot) const {
+		const PlainVector3 there = unit(inSpace(spot));
+		const double	   left = dot(leg.left, there) * radius;
+		if (dot(leg.middle, there) <= 0.0) { // on the far side of the planet, where the leg's line comes round again
+			return {-std::numeric_limits<double>::infinity(), 0.0, left};
+		}
+		return {dot(leg.ahead, there) * radius, dot(leg.aheadAtEnd, there) * radius, left};
+	}
+
+	Surface::Spot Surface::turned(const Spot& center, const Spot& spot, double cosine, double sine) const {
+		const PlainVector3 axis = unit(inSpace(center));
+		const PlainVector3 arm = unit(inSpace(spot)) - axis;
+		return fromSpace(axis + arm * cosine + cross(axis, arm) * sine);
 	}
 
 	bool Surface::onLine(const globe::Place& a, const globe::Place& b, const globe::Place& place) {

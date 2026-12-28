@@ -1,11 +1,15 @@
 #pragma once
 
 #include "../core/Vec2i64.h"
+#include "../predicates/Predicates.h"
 #include "FlatNavMesh.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
+#include <numbers>
 #include <random>
 #include <unordered_set>
 #include <utility>
@@ -317,6 +321,122 @@ namespace geometry::nav::testing {
 		in.polygons.push_back(blocked({{-1800, -1025}, {-1000, -1025}, {-1000, 1025}, {-1800, 1025}}, 4));
 		in.polygons.push_back(blocked({{1000, -1025}, {1800, -1025}, {1800, 1025}, {1000, 1025}}, 5));
 		return in;
+	}
+
+	// Obstacles scattered over a 20 m square, no two nearer than 50 mm: boxes, or octagons the size of a tree's foot.
+	struct Scatter {
+		std::vector<std::vector<Vec2i64>> rings;
+
+		static constexpr std::int64_t kWide = 20'000;
+
+		static std::vector<Vec2i64> square() { return {{0, 0}, {kWide, 0}, {kWide, kWide}, {0, kWide}}; }
+
+		NavMeshInput input() const {
+			NavMeshInput in;
+			in.polygons.push_back(border(square()));
+			for (const std::vector<Vec2i64>& ring : rings) {
+				in.polygons.push_back(blocked(ring, static_cast<std::int64_t>(in.polygons.size()) + 1));
+			}
+			return in;
+		}
+
+		double distanceTo(const Vec2i64& spot, std::size_t ring) const {
+			double nearest = std::numeric_limits<double>::infinity();
+			for (std::size_t i = 0; i < rings[ring].size(); ++i) {
+				nearest = std::min(nearest, distanceToSegment(spot, rings[ring][i], rings[ring][(i + 1) % rings[ring].size()]));
+			}
+			return nearest;
+		}
+
+		// How far a corner is from the nearest of the other obstacles and the square's edge.
+		double gapAt(std::size_t ring, const Vec2i64& corner) const {
+			double gap = static_cast<double>(std::min({corner.x, corner.y, kWide - corner.x, kWide - corner.y}));
+			for (std::size_t other = 0; other < rings.size(); ++other) {
+				gap = other == ring ? gap : std::min(gap, distanceTo(corner, other));
+			}
+			return gap;
+		}
+
+		// How much nearer than `radius` the legs of a walk come to a corner, at the most. Not counting the corners of gaps
+		// narrower than two radii.
+		double mostShort(const std::vector<Vec2i64>& walk, double radius) const {
+			double most = 0.0;
+			for (std::size_t ring = 0; ring < rings.size(); ++ring) {
+				for (const Vec2i64& corner : rings[ring]) {
+					double nearest = radius;
+					for (std::size_t leg = 0; leg + 1 < walk.size(); ++leg) {
+						nearest = std::min(nearest, distanceToSegment(corner, walk[leg], walk[leg + 1]));
+					}
+					if (radius - nearest > most && gapAt(ring, corner) >= 2.0 * radius) {
+						most = radius - nearest;
+					}
+				}
+			}
+			return most;
+		}
+
+		bool isCrossedBy(const std::vector<Vec2i64>& walk) const {
+			for (std::size_t leg = 0; leg + 1 < walk.size(); ++leg) {
+				for (const std::vector<Vec2i64>& ring : rings) {
+					for (std::size_t i = 0; i < ring.size(); ++i) {
+						const SegmentRelation meets = intersectSegments(walk[leg], walk[leg + 1], ring[i], ring[(i + 1) % ring.size()]).relation;
+						if (meets != SegmentRelation::Disjoint) {
+							return true;
+						}
+					}
+				}
+			}
+			return std::ranges::any_of(walk, [](const Vec2i64& spot) { return spot.x <= 0 || spot.y <= 0 || spot.x >= kWide || spot.y >= kWide; });
+		}
+
+		// At least a colonist's radius from everything.
+		Vec2i64 clearSpot(std::mt19937& random) const {
+			for (;;) {
+				const Vec2i64 spot{between(random, 400, kWide - 400), between(random, 400, kWide - 400)};
+				bool		  isClear = true;
+				for (std::size_t ring = 0; ring < rings.size() && isClear; ++ring) {
+					isClear = distanceTo(spot, ring) >= 300.0 && !contains(rings[ring], spot);
+				}
+				if (isClear) {
+					return spot;
+				}
+			}
+		}
+
+		static bool contains(const std::vector<Vec2i64>& ring, const Vec2i64& spot) {
+			for (std::size_t i = 0; i < ring.size(); ++i) {
+				if (orientation(ring[i], ring[(i + 1) % ring.size()], spot) == Orientation::Clockwise) {
+					return false;
+				}
+			}
+			return true;
+		}
+	};
+
+	inline Scatter scatter(std::mt19937& random, std::size_t most, bool areBoxes) {
+		Scatter									  out;
+		std::vector<std::pair<Vec2i64, std::int64_t>> discs;
+		for (int attempt = 0; attempt < 400 && out.rings.size() < most; ++attempt) {
+			const Vec2i64	   at{between(random, 1500, 18500), between(random, 1500, 18500)};
+			const std::int64_t size = areBoxes ? between(random, 300, 1500) : between(random, 120, 350);
+			const bool		   isFree = std::ranges::none_of(discs, [&](const auto& other) {
+				const std::int64_t apart = size + other.second + 50;
+				return dot(at - other.first, at - other.first) <= Int128::product(apart, apart);
+			});
+			if (!isFree) {
+				continue;
+			}
+			discs.emplace_back(at, size);
+			const int			 sides = areBoxes ? 4 : 8;
+			const double		 turn = static_cast<double>(between(random, 0, 6283)) / 1000.0;
+			std::vector<Vec2i64> ring;
+			for (int side = 0; side < sides; ++side) {
+				const double angle = turn + 2.0 * std::numbers::pi * side / sides;
+				ring.push_back(at + Vec2i64{std::llround(static_cast<double>(size) * std::cos(angle)), std::llround(static_cast<double>(size) * std::sin(angle))});
+			}
+			out.rings.push_back(std::move(ring));
+		}
+		return out;
 	}
 
 } // namespace geometry::nav::testing
