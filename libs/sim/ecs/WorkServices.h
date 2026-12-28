@@ -73,6 +73,9 @@ namespace ecs {
 	/// chain's, his record's, or noted as abandoned. None for goods that were for a craft or a build site.
 	[[nodiscard]] std::optional<GoodsBound> boundForStorage(const Task& task, uint32_t item);
 
+	/// The storage container those are bound for (GoodsBound::boundFor), if any.
+	[[nodiscard]] EntityID containerBoundFor(const Task& task, uint32_t item);
+
 	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
 	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
 	[[nodiscard]] bool onWorkDelivery(const Task& task);

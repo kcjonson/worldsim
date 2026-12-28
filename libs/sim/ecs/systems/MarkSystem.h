@@ -116,11 +116,11 @@ namespace ecs {
 
 		/// The colonists into `colony`, by entity, each keeping the change logs the waits read.
 		void gatherColony();
-		/// The row of the work table marks alike fall under, by their kind, their thing, and whether a region owns them.
+		/// The row of the work table marks alike fall under, by their kind, their thing, and what they are for.
 		struct MarkRow {
 			assets::EntryHandle<assets::MarkEntry> kind;
 			uint32_t							   defNameId = 0;
-			bool								   region = false;
+			MarkedFor							   purpose = MarkedFor::Player;
 			assets::EntryHandle<assets::WorkRow>   row;
 			/// Which of `colony` the player lets do its work.
 			std::vector<bool> may;

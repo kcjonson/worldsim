@@ -54,6 +54,7 @@ A keep-clear area is a persistent area, unlike a clear order, which is a tempora
 | Field | By the field's state. Cleared ground: groundcover spreading in stays (it was left), while any other plant spreading in or an item set down gets a clear order for that one thing. Tilled ground before sowing: any wild plant on it, groundcover included, is a weed ([Farming](./farming.md#weeds)); sowing prepares the seedbed and turns those weeds under as part of the sowing pass, so no clear order is issued for them, and an item set down gets a clear order. Sown ground: a spreading plant is a weed handled by tending, and an item set down gets a clear order for that item. Work that needs the ground waits on a colonist the player controls and steps any other mover out; movers walk between rows on Sown ground |
 | Dumping zone | Dumped items are its contents. A plant that blocks dumping gets a clear order for that plant. Groundcover is left. Movers walk through |
 | Path | A plant or item on it gets a clear order for that thing. Movers walk through |
+| Doorway of a built door, for as long as the door stands | A pile or a crate set down in it gets a clear order for that one thing, ahead of other clearing and building work ([Doors](./doors.md)). Movers walk through |
 | Standalone keep-clear area | Any item or plant gets a clear order for that thing |
 
 A field is one keep-clear area for its whole life; tilled and sown are states of its ground, and the rules follow the state.

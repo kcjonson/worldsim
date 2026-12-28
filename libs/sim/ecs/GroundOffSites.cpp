@@ -17,7 +17,8 @@ namespace ecs {
 		std::span<const FootprintBounds>	   sites,
 		const construction::ConstructionWorld& constructionWorld,
 		const NavigationSystem*				   navigation,
-		float								   margin
+		float								   margin,
+		bool								   offFloors
 	) {
 		std::vector<FootprintBounds> outlines;
 		for (const FootprintBounds& site : sites) {
@@ -27,7 +28,7 @@ namespace ecs {
 		}
 		std::vector<FootprintBounds> floors;
 		for (const construction::Foundation& foundation : constructionWorld.foundations()) {
-			if (foundation.state == construction::FoundationState::Built) {
+			if (offFloors && foundation.state == construction::FoundationState::Built) {
 				if (FootprintBounds floor{foundation.ring, foundation.holes}; floor.frame.reaches(from)) {
 					floors.push_back(std::move(floor));
 				}
@@ -75,7 +76,7 @@ namespace ecs {
 		const auto	offAll = [&](const std::vector<FootprintBounds>& grounds, const world::WorldPoint& at) {
 			 return std::ranges::all_of(grounds, [&](const FootprintBounds& ground) { return ground.nearestOutside(at, clear) == at; });
 		};
-		const auto nearest = [&](bool offFloors, bool sameSideOfWalls) {
+		const auto nearest = [&](const std::vector<FootprintBounds>& floorsToAvoid, bool sameSideOfWalls) {
 			std::optional<Candidate> best;
 			for (const Candidate& candidate : candidates) {
 				if (best.has_value() && candidate.meters >= best->meters) {
@@ -85,7 +86,7 @@ namespace ecs {
 				if (navigation != nullptr && !navigation->isValidPosition(*at)) {
 					at = navigation->nearestPathablePoint(*at);
 				}
-				if (!at.has_value() || !offAll(outlines, *at) || (offFloors && !offAll(floors, *at))) {
+				if (!at.has_value() || !offAll(outlines, *at) || !offAll(floorsToAvoid, *at)) {
 					continue;
 				}
 				if (navigation != nullptr && ((label != geometry::nav::kNoComponent && navigation->componentAt(*at) != label) ||
@@ -98,11 +99,11 @@ namespace ecs {
 			}
 			return best.has_value() ? std::optional(best->at) : std::nullopt;
 		};
-		std::optional<world::WorldPoint> found = nearest(true, true);
+		std::optional<world::WorldPoint> found = nearest(floors, true);
 		if (!found.has_value()) {
-			found = nearest(true, false);
+			found = nearest(floors, false);
 		}
-		return found.has_value() ? found : nearest(false, false);
+		return found.has_value() || floors.empty() ? found : nearest({}, false);
 	}
 
 } // namespace ecs

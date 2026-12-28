@@ -76,7 +76,7 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 ## 5. Nav, collision, and reach
 
-A lock is a rule for the search, not a change to the mesh. The nav system keeps a sorted, shared, unchanging list of locked opening ids (`nav::ClosedDoors`), made again when `doorSettingVersion()` or `version()` moves, between two slices of the route worker and never in a pause, and every search is handed the list as it stood when it was asked for. `traversable` refuses a face whose opening is on it, for the truth and for a belief alike. A wall the mover hasn't seen stays open to them, so they can still set off for a wall they don't know of and learn of it there. Nothing in nav reads whether a door is open or closed.
+A lock is a rule for the search, not a change to the mesh. The nav system keeps a sorted, shared, unchanging list of locked opening ids (`nav::ClosedDoors`), made again when `doorSettingVersion()` or `version()` moves or a thing starts or stops holding a door open (section 5.1), between two slices of the route worker and never in a pause, and every search is handed the list as it stood when it was asked for. `traversable` refuses a face whose opening is on it, for the truth and for a belief alike. A wall the mover hasn't seen stays open to them, so they can still set off for a wall they don't know of and learn of it there. Nothing in nav reads whether a door is open or closed.
 
 - When the list changes, every search under way and every answer not yet taken is dropped, and whoever asked finds the ticket dead and asks again from where they stand. A search can't be put right by starting it again: its goals were picked by the old list, and its start is old too.
 - Locking stops whoever has the door still ahead on their route, by the list from section 3. They stand until they have another route, since walking on would take them into the doorway. Everybody else's route stays current. It moves `generation()`, as taking a door out does.
@@ -90,6 +90,10 @@ A lock is a rule for the search, not a change to the mesh. The nav system keeps 
 - `reachSpans` takes the pathable openings that aren't locked, and of the others the transparent ones. A door's `transparentToSight` is not read for it.
 - The locked or unlocked doorway goes out with the boxes of the landed patches (`takeLandedPatchBoxes`), so what stands by it is looked at again.
 - `WallSides` doesn't join the ground across a locked door.
+
+### 5.1 Doorways kept clear
+
+What lies in a built door's doorway is carried off by the code that clears building sites ([Region marks](./colony-orders.md#region-marks-clearing-through-marks)). Until it's gone the door's setting is taken as always open, whatever it is, by `DoorSystem` and, through `heldByThings`, by `nav::ClosedDoors`, so sight, bodies, routes, reach, stand points, and animals all follow from section 5's rules. A thing holds a door while the ground it is drawn on, which `PlacementSystem::groundCoveredBy` gives, overlaps the doorway. Each update compares every pile and crate with what it was and looks up only those that came, moved, changed in size, or were lifted or set down against the doorways, and all of them when a doorway changes (`DoorSystem::lookAtThings`). `WallSides` goes by the setting alone: a wall is not finished round somebody because a pile holds a locked door open for now. Ground drops and crates set down keep off doorways as they do off sites (`ecs::builtDoorways`), wherever there is other ground.
 
 ## 6. Drawing
 

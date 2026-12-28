@@ -1,7 +1,7 @@
 # Scenario 50: The supply chain
 
 **Status:** ready  
-**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. Step 24 (WOR-1862) is unverified, and steps 5 and 22 were changed for WOR-1862 and not run since.  
+**Last verified:** 2026-12-25, on the round planet, all steps (1 to 21): 1 to 15 in one world, 16 to 19 in another, and 20 and 21 in a third. 2026-12-27 (RelWithDebInfo), step 22. 2026-12-27 (Debug), steps 1 to 10, 16, and 23. 2026-12-27 (RelWithDebInfo), steps 22 to 26.  
 
 Three colonists feed each other without a click: Ann fells trees, Bob stocks the box, and Cid makes chairs, then builds, out of it. See [Work priorities](../../design/game-systems/colonists/work-priorities.md).
 
@@ -50,3 +50,11 @@ One total between two gatherers, in a fresh launch, paused, with nobody holding 
 Other work before a far stone, in a fresh launch, paused, with Bob alone at -20,-50 and no box: with `/api/dev/give?where=loose&n=1` a `SmallStone` at -20,-65. Run a second so that he sees it (he sees about 40 m), and pause. Teleport him to -20,-25, then a `def=StorageBox` at -20,-28, a `SmallStone` at -21,-25, and a `Stick` at -14,-25.
 
 24. Run. Bob takes the near stone, brings it to the box, then fetches the stick, and goes for the far stone last, after any stones that lay nearer already, to the east. His task queue (select him, Tasks) shows each haul's distance, level, and waiting.
+
+Two boxes short of one load, in a fresh launch, paused, with Bob alone at -20,-25: a `def=StorageBox` at -20,-28 and another at 10,-28, and with `/api/dev/give?where=loose&n=12` a `Stick` pile at -22,-25. Then `/api/dev/storage?at=-20,-28&item=Stick&min=2` and `/api/dev/storage?at=10,-28&item=Stick&min=10`.
+
+25. Run. Bob takes all 12, puts 2 in the near box and 10 in the far one. Again in a fresh launch with `item=Stick&priority=Critical` for the far box and no minimum: the same. With neither, all 12 go in the near box.
+
+Goods cut for a far box, in a fresh launch, paused: Ann at -28,-30 with Hauling off, a `def=StorageBox` at 40,-28, one `Flora_WoodyBush` with `/api/dev/spawn?n=1&scatter=0` at -30,-30, and `/api/dev/storage?at=40,-28&item=Stick&min=1`.
+
+26. Run until her stick lies by the bush, and pause. Bob at -28,-29.5 with Gathering off, a `def=StorageBox` at -30,-27, and `/api/dev/storage?at=-30,-27&item=Stick&min=1&priority=Critical`. Run: Bob walks the stick to the far box, past the critical one beside him. His task queue shows "cut for it".

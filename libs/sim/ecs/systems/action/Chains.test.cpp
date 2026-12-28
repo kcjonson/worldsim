@@ -5763,73 +5763,95 @@ namespace ecs::test {
 		EXPECT_FALSE(offeredOf(first, "pull_up", bench.goal).has_value()) << "offered a pull nothing is short for";
 	}
 
-	// What a refilling load brings past the minimum belongs to a higher storage container that takes it, by name or by its
-	// category's rule, so while there is one the load is the shortage alone. One with nowhere to stand takes nothing, nor does
-	// a full one: beside those it is a full load.
-	TEST_F(ChainPullTest, ARefillingLoadIsTheShortageAloneWhileAHigherStorageContainerTakesTheRest) {
+	// A refilling load is a full one. The storage container takes its shortage of it, and the rest goes on to a higher one that
+	// takes it, by name or by its category's rule, without going in first. Where there is none (it has nowhere to stand, or is
+	// full) all of it goes in.
+	TEST_F(ChainPullTest, ARefillingLoadGivesTheShortageAndTheRestGoesOnToAHigherStorageContainer) {
 		const EntityID	  colonist = createTester();
 		const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
-		const StorageRoot medium = ruledRoot(colonist, {8.0F, 0.0F}, "Stick", 4, StoragePriority::Medium, 0, 20);
-		pileAt(colonist, {-2.0F, 0.0F}, "Stick", 12, 12);
-		world->update(kTick);
-		ASSERT_TRUE(running(colonist, "haul_from_pile"));
-		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
-		EXPECT_EQ(task(colonist).chain.goal.quantity, 3U) << "what is past the minimum would be hauled out again";
-
-		const auto loadBeside = [&](std::string_view higher) {
-			task(colonist).clear();
+		const StorageRoot medium = ruledRoot(colonist, {8.0F, 0.0F}, "Stick", 0, StoragePriority::Medium, 0, 20);
+		const auto held = [&](const StorageRoot& root) { return world->getComponent<Inventory>(root.container)->getQuantity("Stick"); };
+		// The most the low one ever holds, and what each holds once the whole load is down.
+		struct Shared {
+			uint32_t mostInLow = 0;
+			uint32_t low = 0;
+			uint32_t medium = 0;
+			bool	 operator==(const Shared&) const = default;
+		};
+		const auto share = [&](std::string_view higher, uint32_t inMedium) {
+			SCOPED_TRACE(higher);
+			for (const StorageRoot& root : {low, medium}) {
+				removeItem(*world->getComponent<Inventory>(root.container), "Stick", held(root));
+			}
+			addItem(*world->getComponent<Inventory>(medium.container), "Stick", inMedium);
+			ecs::setPosition(*world, colonist, kLanding);
+			pileAt(colonist, {-2.0F, 0.0F}, "Stick", 12, 12);
 			storageChanged(*world);
 			decideAtOnce(colonist);
 			world->update(kTick);
-			EXPECT_EQ(task(colonist).chain.goal.goalId, low.goal) << higher;
-			return task(colonist).chain.goal.quantity;
+			EXPECT_TRUE(running(colonist, "haul_from_pile"));
+			EXPECT_EQ(task(colonist).chain.goal.goalId, low.goal);
+			EXPECT_EQ(task(colonist).chain.goal.quantity, 12U);
+			Shared shared;
+			EXPECT_TRUE(runUntil([&] {
+				shared.mostInLow = std::max(shared.mostInLow, held(low));
+				return held(low) + held(medium) == inMedium + 12U;
+			}));
+			run(3.0F);
+			shared.low = held(low);
+			shared.medium = held(medium);
+			return shared;
 		};
+		EXPECT_EQ(share("room for the rest", 4), (Shared{.mostInLow = 3, .low = 3, .medium = 13}));
+		EXPECT_EQ(share("full", 20), (Shared{.mostInLow = 12, .low = 12, .medium = 20}));
 		GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		goals.updateGoal(medium.goal, [](GoalTask& goal) { goal.status = GoalStatus::NowhereToStand; });
-		EXPECT_EQ(loadBeside("nowhere to stand"), 12U) << "nobody can stand at the higher one";
-		goals.updateGoal(medium.goal, [](GoalTask& goal) { goal.status = GoalStatus::Available; });
-		addItem(*world->getComponent<Inventory>(medium.container), "Stick", 16);
-		EXPECT_EQ(loadBeside("full"), 12U) << "the higher one is full";
-		removeItem(*world->getComponent<Inventory>(medium.container), "Stick", 16);
-		EXPECT_EQ(loadBeside("room again"), 3U);
-		world->getComponent<StorageConfiguration>(medium.container)->rules[0].defName = "*";
+		EXPECT_EQ(share("nowhere to stand", 4), (Shared{.mostInLow = 12, .low = 12, .medium = 4}));
 		goals.updateGoal(medium.goal, [](GoalTask& goal) {
+			goal.status = GoalStatus::Available;
 			goal.acceptedDefNameIds.clear();
 			goal.acceptedCategories = {assets::ItemCategory::None};
 		});
-		EXPECT_EQ(loadBeside("a category rule"), 3U) << "the higher one takes loose goods by its category's rule";
+		world->getComponent<StorageConfiguration>(medium.container)->rules[0].defName = "*";
+		EXPECT_EQ(share("a category rule", 4), (Shared{.mostInLow = 3, .low = 3, .medium = 13}));
 	}
 
-	// Others meet the shortage as he walks: he goes on for the three he set out for, beside a storage container that takes the
-	// rest. With the three in hand he is offered no more of the pile, short though the storage container is without them.
-	TEST_F(ChainPullTest, ARefillKeepsItsSizeOnTheWayAndIsNotAddedToOnceTaken) {
-		const EntityID	  colonist = createTester();
-		const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
-		ruledRoot(colonist, {8.0F, 0.0F}, "Stick", 0, StoragePriority::Medium, 0, 20);
-		pileAt(colonist, {-6.0F, 0.0F}, "Stick", 12, 12);
-		world->update(kTick);
-		ASSERT_TRUE(running(colonist, "haul_from_pile"));
-		ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
-		const uint64_t instance = task(colonist).instanceId;
-		Inventory&	   store = *world->getComponent<Inventory>(low.container);
-		addItem(store, "Stick", 3);
-		storageChanged(*world);
-		decideAtOnce(colonist);
-		world->update(kTick);
-		EXPECT_EQ(task(colonist).instanceId, instance) << "turned round";
-		EXPECT_EQ(task(colonist).chain.goal.quantity, 3U);
+	// Others meet the shortage as he walks: he goes on for the load he set out for, and takes it all to the higher storage
+	// container. Where the shortage is back before he puts it down, it takes the three and the higher one the rest.
+	TEST_F(ChainPullTest, ALoadIsSharedOutByWhatIsShortWhenItIsPutDown) {
+		for (const bool shortAgain : {false, true}) {
+			SCOPED_TRACE(shortAgain);
+			TearDown();
+			SetUp();
+			const EntityID	  colonist = createTester();
+			const StorageRoot low = ruledRoot(colonist, {4.0F, 0.0F}, "Stick", 0, StoragePriority::Low, 3);
+			const StorageRoot high = ruledRoot(colonist, {8.0F, 0.0F}, "Stick", 0, StoragePriority::Medium, 0, 20);
+			pileAt(colonist, {-6.0F, 0.0F}, "Stick", 12, 12);
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "haul_from_pile"));
+			ASSERT_EQ(task(colonist).chain.goal.goalId, low.goal);
+			const uint64_t instance = task(colonist).instanceId;
+			const auto held = [&](const StorageRoot& root) { return world->getComponent<Inventory>(root.container)->getQuantity("Stick"); };
+			Inventory& store = *world->getComponent<Inventory>(low.container);
+			addItem(store, "Stick", 3);
+			storageChanged(*world);
+			decideAtOnce(colonist);
+			world->update(kTick);
+			EXPECT_EQ(task(colonist).instanceId, instance) << "turned round";
+			EXPECT_EQ(task(colonist).chain.goal.quantity, 12U);
 
-		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
-		ASSERT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 3U);
-		decideAtOnce(colonist);
-		world->update(kTick);
-		EXPECT_EQ(task(colonist).chain.goal.goalId, low.goal) << "turned to the higher one with the load in hand";
-		removeItem(store, "Stick", 3);
-		storageChanged(*world);
-		decideAtOnce(colonist);
-		world->update(kTick);
-		EXPECT_TRUE(optionsOf(colonist, "stock_pile", low.goal).empty());
-		ASSERT_TRUE(runUntil([&] { return store.getQuantity("Stick") == 3U; }));
+			ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+			ASSERT_EQ(ecs::availableQuantity(inventory(colonist), "Stick"), 12U);
+			if (shortAgain) {
+				removeItem(store, "Stick", 3);
+				storageChanged(*world);
+			}
+			decideAtOnce(colonist);
+			ASSERT_TRUE(runUntil([&] { return held(low) + held(high) == (shortAgain ? 12U : 15U); }));
+			run(3.0F);
+			EXPECT_EQ(held(low), 3U);
+			EXPECT_EQ(held(high), shortAgain ? 9U : 12U);
+		}
 	}
 
 	// Nothing is pulled between storage containers of the same priority, or from one of higher priority.

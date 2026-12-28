@@ -41,6 +41,9 @@ struct ResourceStack {
 	/// When its first goods were put down, dropped, or cut, on the simulation clock; none where no clock runs. What joins
 	/// them later has waited as long.
 	std::optional<double> waitingSince;
+	/// The storage container whose minimum its goods were cut or fetched for (GoodsBound::boundFor), the last laid here
+	/// where they differ; none for others. One since gone matches no container, as an EntityID is never used again.
+	EntityID boundFor = kInvalidEntity;
 };
 
 // Ground-drop spacing. Tuning is deferred; these are the only knobs.

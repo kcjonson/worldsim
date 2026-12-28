@@ -177,17 +177,17 @@ namespace ecs {
 		std::vector<construction::WallStand> wallStands;
 	};
 
-	/// Whether work on `goal` earns the mark bonus: a player's mark, not a region's.
-	[[nodiscard]] inline bool earnsMarkBonus(const GoalTask& goal) {
-		return goal.type == GoalType::Marked && goal.marked.has_value() && !goal.marked->region.has_value();
-	}
+	/// What a mark clears its thing for.
+	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway };
+	[[nodiscard]] MarkedFor markedFor(const GoalTask& goal);
 
-	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, a region's apart from
-	/// the player's, and a removed floor part's from a build site's.
+	/// What a mark adds to its work's score: for the player, or for a doorway to be kept clear. A site's ranks as its build.
+	[[nodiscard]] int16_t markBonusOf(const GoalTask& goal);
+
+	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, for one purpose.
 	struct MarkedPlaceGroup {
-		uint32_t defNameId = 0;
-		bool	 regions = false;
-		bool	 removals = false;
+		uint32_t  defNameId = 0;
+		MarkedFor purpose = MarkedFor::Player;
 
 		/// The group of a Marked goal; none for one on a creature.
 		[[nodiscard]] static std::optional<MarkedPlaceGroup> of(const GoalTask& goal);
@@ -232,8 +232,9 @@ namespace ecs {
 		/// @param updater Function to modify the goal
 		void updateGoal(uint64_t goalId, const std::function<void(GoalTask&)>& updater);
 
-		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on.
-		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent);
+		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on. A mark's takes
+		/// `region` with it (none for the player's alone): the two say what the mark is for, which files it.
+		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<FootprintBounds> region);
 
 		/// Remove a goal (e.g., storage destroyed). Never a mark's: that goes with its mark, through removeMarkGoal.
 		void removeGoal(uint64_t goalId);
@@ -392,10 +393,11 @@ namespace ecs {
 
 		// Index: destination entity → goalId
 		std::unordered_map<EntityID, uint64_t> destinationToGoal;
-		// Top-level goals on an entity; a goal on a place (a mark's) is told apart by its own data. Only Marked goals are
-		// made top-level with no destination entity (GoalTaskRegistry.test.cpp pins it).
+		// Top-level goals on an entity. A mark's is told apart by its own data, one on a crate too, so the crate's placement
+		// goal stands beside it. Only Marked goals are made top-level with no destination entity (GoalTaskRegistry.test.cpp
+		// pins it).
 		[[nodiscard]] static bool indexedByDestination(const GoalTask& goal) {
-			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity;
+			return !goal.parentGoalId.has_value() && goal.destinationEntity != kInvalidEntity && goal.type != GoalType::Marked;
 		}
 
 		// Index: GoalType → set of goalIds
@@ -460,6 +462,7 @@ namespace ecs {
 			bool				  withLoose = false; ///< what lies loose counts
 			std::vector<uint32_t> asked;			 ///< by each storage root near him, in their order
 			uint32_t			  met = 0;			 ///< of all that together, what the goods come to
+			uint32_t			  ownAsked = 0;		 ///< what those roots together lack of the item's own minimums
 			/// Of the same, what the goods of its category's other items come to, for the roots that would have either.
 			std::optional<uint32_t> metByOthers;
 		};

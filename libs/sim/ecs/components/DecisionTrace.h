@@ -135,9 +135,11 @@ namespace ecs {
 		int16_t storagePriorityBias = 0;
 
 		// Stocking work only (hauling-priority.md): what filling a storage container short of its minimum is worth
-		// (ChainGoal::refills), more the more of it is missing; what the source he tops his load up from gains, for being more
+		// (ChainGoal::refills), more the more of it is missing; what the pile he lifts gains for having been cut for that
+		// minimum (ResourceStack::boundFor); what the source he tops his load up from gains, for being more
 		// of the same; and what the pile it lifts gains for the time it has lain there.
 		float	belowMinimumBonus = 0.0F;
+		int16_t boundGoodsBonus = 0;
 		int16_t sameGoodsBonus = 0;
 		float	waitingBonus = 0.0F;
 
@@ -186,7 +188,8 @@ namespace ecs {
 		/// tier only (tier is compared first), so it never needs to encode categorical priority.
 		[[nodiscard]] float computeScore() const {
 			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(hysteresisBonus) + static_cast<float>(storagePriorityBias) +
-				   belowMinimumBonus + static_cast<float>(sameGoodsBonus) + waitingBonus + static_cast<float>(markBonus) + workPriorityBonus;
+				   belowMinimumBonus + static_cast<float>(boundGoodsBonus) + static_cast<float>(sameGoodsBonus) + waitingBonus +
+				   static_cast<float>(markBonus) + workPriorityBonus;
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
