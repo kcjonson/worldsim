@@ -8,6 +8,7 @@
 #include "StripKey.h"
 
 #include <core/BoxTree.h>
+#include <core/Vec2i64.h>
 #include <polygon/Region.h>
 
 #include <cstdint>
@@ -37,11 +38,19 @@ namespace fields {
 		/// field as it lies now. The same for a strip whatever others were cut.
 		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key) const;
 
+		/// The part of `piece`, one of open(key), worked by going along the row from `from`, one of its ends, to `to`. It is
+		/// cut on the field's own edge as open() is, so what is open afterwards begins at the stop. A stop within
+		/// kLeastWorkedMm of an end or a corner moves to it, and work over less than that gives nothing.
+		[[nodiscard]] std::vector<geometry::RegionPolygon>
+		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
+
 	  private:
 		struct BoxedRing {
 			geometry::Ring	  ring;
 			geometry::TreeBox box;
 		};
+
+		[[nodiscard]] std::vector<geometry::RegionPolygon> openIn(const geometry::Vec2i64& low, const geometry::Vec2i64& high) const;
 
 		ecs::EntityID		   field;
 		RowAxes				   rows;
@@ -49,10 +58,5 @@ namespace fields {
 		std::vector<BoxedRing> outline;
 		std::vector<BoxedRing> worked;
 	};
-
-	/// The part of a strip's open ground worked by going along the row from `from` to `to`, either way. A stop within
-	/// kLeastWorkedMm of an end or a corner moves to it, and work over less than that gives nothing.
-	[[nodiscard]] std::vector<geometry::RegionPolygon>
-	groundBetween(const std::vector<geometry::RegionPolygon>& open, std::int64_t from, std::int64_t to);
 
 } // namespace fields

@@ -57,6 +57,19 @@ namespace fields {
 				   glm::length(frame.metersExact(origin)) <= 2.0 * geometry::globe::kStructureReachMeters + kSpareMeters;
 		}
 
+		std::vector<Ring> ringsOf(const geometry::RegionRings& ground) {
+			return {ground.begin(), ground.end()};
+		}
+
+		// But for the rounding along their edges.
+		bool isWithin(const RegionPolygon& part, const RegionPolygon& piece) {
+			double shared = 0.0;
+			for (const RegionPolygon& each : geometry::regionOfFills(geometry::snapRounded({ringsOf(part), ringsOf(piece)}), {})) {
+				shared += geometry::regionAreaSquareMeters(each);
+			}
+			return shared > 0.5 * geometry::regionAreaSquareMeters(part);
+		}
+
 		IndexRange rangeOver(std::int64_t low, std::int64_t high, std::int64_t length) {
 			return {
 				.first = static_cast<std::int32_t>(geometry::floorDiv(low, length)),
@@ -130,53 +143,56 @@ namespace fields {
 		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
 			return {};
 		}
-		const Vec2i64	low{key.segment * size.lengthMm, key.band * size.widthMm};
-		const Rectangle strip{.low = low, .high = low + Vec2i64{size.lengthMm, size.widthMm}};
-		const auto		stripBox = boxOf(strip.ring());
+		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
+		return openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+	}
+
+	std::vector<RegionPolygon> StripCutter::openIn(const Vec2i64& low, const Vec2i64& high) const {
+		const Rectangle area{.low = low, .high = high};
+		const auto		areaBox = boxOf(area.ring());
 		const auto		near = [&](const std::vector<BoxedRing>& rings) {
 			 std::vector<Ring> found;
 			 for (const BoxedRing& boxed : rings) {
-				 if (boxed.box.meets(stripBox)) {
-					 found.push_back(withoutFarCorners(boxed.ring, strip));
+				 if (boxed.box.meets(areaBox)) {
+					 found.push_back(withoutFarCorners(boxed.ring, area));
 				 }
 			 }
 			 return found;
 		};
-		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({near(outline), {strip.ring()}, near(worked)});
+		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({near(outline), {area.ring()}, near(worked)});
 		std::vector<RegionPolygon>			 ground = geometry::regionOfFills({snapped[0], snapped[1]}, {snapped[2]});
 		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}
 
-	std::vector<RegionPolygon> groundBetween(const std::vector<RegionPolygon>& open, std::int64_t from, std::int64_t to) {
-		if (std::abs(to - from) < kLeastWorkedMm) {
-			return {};
-		}
-		std::vector<Ring> rings;
-		std::int64_t	  stop = to;
-		std::int64_t	  nearest = kLeastWorkedMm + 1;
-		std::int64_t	  low = std::numeric_limits<std::int64_t>::max();
-		std::int64_t	  high = std::numeric_limits<std::int64_t>::min();
-		for (const RegionPolygon& polygon : open) {
-			for (const Ring& ring : geometry::RegionRings(polygon)) {
-				rings.push_back(ring);
-				for (const Vec2i64& corner : ring) {
-					const std::int64_t gap = std::abs(corner.x - to);
-					if (gap < nearest || (gap == nearest && corner.x < stop)) {
-						nearest = gap;
-						stop = corner.x;
-					}
-					low = std::min(low, corner.y);
-					high = std::max(high, corner.y);
+	std::vector<RegionPolygon>
+	StripCutter::openBetween(const StripKey& key, const RegionPolygon& piece, std::int64_t from, std::int64_t to) const {
+		std::int64_t stop = to;
+		std::int64_t nearest = kLeastWorkedMm + 1;
+		for (const Ring& ring : geometry::RegionRings(piece)) {
+			for (const Vec2i64& corner : ring) {
+				const std::int64_t gap = std::abs(corner.x - to);
+				if (gap < nearest || (gap == nearest && corner.x < stop)) {
+					nearest = gap;
+					stop = corner.x;
 				}
 			}
 		}
-		if (rings.empty() || std::abs(stop - from) < kLeastWorkedMm) {
+		if (std::abs(stop - from) < kLeastWorkedMm) {
 			return {};
 		}
-		const Rectangle						 between{.low = {std::min(from, stop), low}, .high = {std::max(from, stop), high}};
-		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({std::move(rings), {between.ring()}});
-		return geometry::regionOfFills(snapped, {});
+		// An end of the piece is a rounded corner, so there the cut goes on to the strip's end, as open()'s did.
+		const geometry::TreeBox	   box = boxOf(piece.outer);
+		const std::int64_t		   low = std::min(from, stop);
+		const std::int64_t		   high = std::max(from, stop);
+		const std::int64_t		   start = key.segment * size.lengthMm;
+		const std::int64_t		   near = key.band * size.widthMm;
+		std::vector<RegionPolygon> ground = openIn(
+			{static_cast<double>(low) <= box.lowX ? start : low, near},
+			{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
+		);
+		std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+		return ground;
 	}
 
 } // namespace fields

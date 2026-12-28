@@ -235,36 +235,61 @@ namespace fields {
 
 		TEST_F(StripCutterTest, WorkGoesOnFromWhereItStopped) {
 			// Its long sides aren't along the rows, so most stops fall on slanted edges.
-			const Field		   field = fieldOf({{0, 0}, {30'000, 1700}, {29'000, 4200}, {500, 3900}}, 0);
+			for (const Ring& ring : {Ring{{0, 0}, {30'000, 1700}, {29'000, 4200}, {500, 3900}}, Ring{{0, 0}, {20'000, 7279}, {17'000, 15'500}, {-3000, 8200}}}) {
+				const Field		   field = fieldOf(ring, 0);
+				const WorkedGround nothing;
+				const StripCutter  cutter(field, nothing, kSize);
+				int				   stops = 0;
+				for (const StripKey& key : keysOf(field, cutter)) {
+					SCOPED_TRACE("band " + std::to_string(key.band) + ", segment " + std::to_string(key.segment));
+					const Ground open = cutter.open(key);
+					if (open.empty()) {
+						continue;
+					}
+					ASSERT_EQ(open.size(), 1U);
+					const auto [low, high] = alongRow(open);
+					for (const bool forward : {true, false}) {
+						const std::int64_t from = forward ? low : high;
+						const std::int64_t end = forward ? high : low;
+						for (std::int64_t stop = low + 337; stop < high; stop += 1103) {
+							const Ground done = cutter.openBetween(key, open.front(), from, stop);
+							WorkedGround worked;
+							worked.join(axesOf(field), done);
+							const Ground rest = StripCutter(field, worked, kSize).open(key);
+							EXPECT_LE(areaOf(done) + areaOf(rest), areaOf(open) + roundingOf(open));
+							EXPECT_TRUE(allTooSmall(geometry::regionOfFills({ringsOf(open)}, {ringsOf(done), ringsOf(rest)})));
+							if (!rest.empty() && !done.empty()) {
+								const auto [doneLow, doneHigh] = alongRow(done);
+								const auto [restLow, restHigh] = alongRow(rest);
+								EXPECT_NEAR(static_cast<double>(forward ? doneHigh : doneLow), static_cast<double>(stop), 20.0);
+								EXPECT_EQ(forward ? restLow : restHigh, forward ? doneHigh : doneLow) << "back over worked ground";
+								EXPECT_EQ(cornersAt(done, stop), cornersAt(rest, stop));
+								++stops;
+							}
+						}
+						EXPECT_TRUE(cutter.openBetween(key, open.front(), from, forward ? from + 19 : from - 19).empty());
+						EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), from, forward ? end - 15 : end + 15)), areaOf(open), 1e-9)
+							<< "crumbs left behind";
+					}
+				}
+				EXPECT_GT(stops, 100);
+			}
+		}
+
+		TEST_F(StripCutterTest, WorkOnOnePieceLeavesTheOneBesideIt) {
+			// A slot along the rows, so that a strip has two pieces side by side.
+			const Field field = fieldOf({{0, 0}, {15'000, 0}, {15'000, 1000}, {0, 1000}, {0, 600}, {12'000, 600}, {12'000, 400}, {0, 400}}, 0);
 			const WorkedGround nothing;
 			const StripCutter  cutter(field, nothing, kSize);
-			int				   stops = 0;
-			for (const StripKey& key : keysOf(field, cutter)) {
-				const Ground open = cutter.open(key);
-				if (open.empty()) {
-					continue;
-				}
-				const auto [low, high] = alongRow(open);
-				for (const bool forward : {true, false}) {
-					const std::int64_t from = forward ? low : high;
-					const std::int64_t end = forward ? high : low;
-					for (std::int64_t stop = low + 337; stop < high; stop += 1103) {
-						const Ground done = groundBetween(open, from, stop);
-						WorkedGround worked;
-						worked.join(axesOf(field), done);
-						const Ground rest = StripCutter(field, worked, kSize).open(key);
-						EXPECT_LE(areaOf(done) + areaOf(rest), areaOf(open) + roundingOf(open));
-						EXPECT_TRUE(allTooSmall(geometry::regionOfFills({ringsOf(open)}, {ringsOf(done), ringsOf(rest)})));
-						if (!rest.empty() && !done.empty()) {
-							EXPECT_EQ(cornersAt(done, stop), cornersAt(rest, stop));
-							++stops;
-						}
-					}
-					EXPECT_TRUE(groundBetween(open, from, forward ? from + 19 : from - 19).empty());
-					EXPECT_NEAR(areaOf(groundBetween(open, from, forward ? end - 15 : end + 15)), areaOf(open), 1e-9) << "crumbs left behind";
-				}
+			const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
+			const Ground	   open = cutter.open(key);
+			ASSERT_EQ(open.size(), 2U);
+			for (const RegionPolygon& piece : open) {
+				const Ground done = cutter.openBetween(key, piece, 0, 5000);
+				ASSERT_EQ(done.size(), 1U);
+				EXPECT_NEAR(areaOf(done), 2.0, 1e-9);
+				EXPECT_TRUE(geometry::regionOfFills({ringsOf(done)}, {ringsOf({piece})}).empty());
 			}
-			EXPECT_GT(stops, 100);
 		}
 
 		TEST_F(StripCutterTest, AFieldWorkedInAnyOrderEndsAsOneOutline) {
@@ -276,7 +301,8 @@ namespace fields {
 				std::vector<StripKey> left = keysOf(field, StripCutter(field, worked, kSize));
 				while (!left.empty()) {
 					std::swap(left[random() % left.size()], left.back());
-					const Ground open = StripCutter(field, worked, kSize).open(left.back());
+					const StripCutter cutter(field, worked, kSize);
+					const Ground	  open = cutter.open(left.back());
 					if (open.empty()) {
 						left.pop_back();
 						continue;
@@ -285,8 +311,8 @@ namespace fields {
 					const std::int64_t length = 500 + static_cast<std::int64_t>(random() % 9500);
 					worked.join(
 						axesOf(field),
-						random() % 2 == 0 ? groundBetween({open.front()}, low, std::min(low + length, high))
-										  : groundBetween({open.front()}, high, std::max(high - length, low))
+						random() % 2 == 0 ? cutter.openBetween(left.back(), open.front(), low, std::min(low + length, high))
+										  : cutter.openBetween(left.back(), open.front(), high, std::max(high - length, low))
 					);
 				}
 				ASSERT_EQ(worked.patches().size(), 1U);
@@ -308,12 +334,13 @@ namespace fields {
 				field.rowMillidegrees = static_cast<std::int32_t>(random() % 6) * 29'217;
 				const StripCutter			cutter(field, worked, kSize);
 				const std::vector<StripKey> keys = keysOf(field, cutter);
-				const Ground				open = cutter.open(keys[random() % keys.size()]);
-				if (open.empty()) {
-					continue;
+				const StripKey				key = keys[random() % keys.size()];
+				for (const RegionPolygon& piece : cutter.open(key)) {
+					const auto [low, high] = alongRow({piece});
+					worked.join(
+						axesOf(field), cutter.openBetween(key, piece, low, low + (high - low) * static_cast<std::int64_t>(1 + random() % 4) / 4)
+					);
 				}
-				const auto [low, high] = alongRow(open);
-				worked.join(axesOf(field), groundBetween(open, low, low + (high - low) * static_cast<std::int64_t>(1 + random() % 4) / 4));
 
 				double area = 0.0;
 				for (const GroundPatch& patch : worked.patches()) {

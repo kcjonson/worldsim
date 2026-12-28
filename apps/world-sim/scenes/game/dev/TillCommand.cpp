@@ -29,15 +29,20 @@ namespace world_sim {
 			for (std::int32_t band = bands.first; band < bands.end; ++band) {
 				const fields::IndexRange segments = cutter.segments(band);
 				for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
-					for (const geometry::RegionPolygon& piece :
-						 cutter.open({.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment})) {
+					const fields::StripKey key{.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment};
+					for (const geometry::RegionPolygon& piece : cutter.open(key)) {
 						const double area = areaOf({piece});
 						const double left = squareMeters - done;
 						if (area > left) {
 							const geometry::TreeBox box = fields::boxOf(piece.outer);
-							const auto				part = fields::groundBetween(
-								 {piece}, std::llround(box.lowX), std::llround(box.lowX + (box.highX - box.lowX) * left / area)
-							 );
+							const std::int64_t		from = std::llround(box.lowX);
+							std::int64_t			stop = from;
+							std::int64_t			beyond = std::llround(box.highX);
+							while (beyond - stop > 1) {
+								const std::int64_t middle = (stop + beyond) / 2;
+								(areaOf(cutter.openBetween(key, piece, from, middle)) <= left ? stop : beyond) = middle;
+							}
+							const auto part = cutter.openBetween(key, piece, from, stop);
 							worked.join(fields::axesOf(field), part);
 							return done + areaOf(part);
 						}
