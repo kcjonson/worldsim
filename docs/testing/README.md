@@ -378,6 +378,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 59 | Outfits screen | [scenarios/59-outfits-screen.md](./scenarios/59-outfits-screen.md) |
 | 60 | Doors | [scenarios/60-doors.md](./scenarios/60-doors.md) |
 | 61 | Draw a field | [scenarios/61-draw-a-field.md](./scenarios/61-draw-a-field.md) |
+| 62 | Clear a field | [scenarios/62-clear-a-field.md](./scenarios/62-clear-a-field.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
