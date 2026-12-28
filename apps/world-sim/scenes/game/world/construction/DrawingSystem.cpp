@@ -1235,7 +1235,8 @@ namespace world_sim {
 		}
 		const char*			 title = activeTool_ == ToolKind::Rectangle ? "Cannot place" : "Cannot close";
 		const geometry::Ring ring = ec::nearestMillimeters(closingShape());
-		std::string			 refusal = area_->handPlacedRefusal(ring);
+		// A shape that ends on an area's edge has that area's own corners, and each placed point was judged as it came.
+		std::string refusal = closesOnEdge() ? std::string{} : area_->handPlacedRefusal(ring);
 		if (refusal.empty()) {
 			refusal = area_->shapeRefusal(frame_, ring);
 		}

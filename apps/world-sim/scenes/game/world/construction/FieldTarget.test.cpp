@@ -404,6 +404,22 @@ TEST_F(FieldTargetTest, AFieldIsDrawnFlushToATurnedFoundation) {
 	EXPECT_EQ(shared, 2);
 }
 
+// Its corners along a painted neighbour are the neighbour's, which are nearer each other than placed points may be.
+TEST_F(FieldTargetTest, AFieldIsFinishedAlongAPaintedOnesRoundEdge) {
+	pickPaint(geometry::BrushShape::Circle, 4.0F);
+	press({0.0F, 0.0F});
+	place({{0.0F, 0.0F}});
+	ASSERT_EQ(store.all().size(), 1U) << lastToast().second;
+
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Freeform);
+	click({2.0F, 0.0F});
+	place({{6.0F, 0.0F}, {6.0F, 4.0F}, {0.0F, 4.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast().second;
+	click({0.0F, 2.0F});
+	ASSERT_EQ(store.all().size(), 2U) << lastToast().second;
+	EXPECT_NEAR(geometry::signedAreaSquareMeters(store.all().back().ring), 24.0 - 3.12, 0.1) << "less a quarter of the round one";
+}
+
 // The ground pass works out a field again only when that field changed.
 TEST_F(FieldTargetTest, OnlyAChangedFieldIsWorkedOutAgain) {
 	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
