@@ -195,8 +195,10 @@ namespace ecs {
 
 	  private:
 		struct RegionMarks {
-			MarkRegion								  region;
-			std::map<std::size_t, std::set<PlaceKey>> thingsByPart;
+			MarkRegion region;
+			/// The places its things lie at, each with the crate there, the one marked if it is among them. A place on the
+			/// line between two parts may be in both.
+			std::map<std::size_t, std::map<PlaceKey, EntityID>> thingsByPart;
 		};
 
 		/// The player marks `target`, as mark() and markCreature() say.
