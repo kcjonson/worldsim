@@ -6,7 +6,7 @@
 // BM_ClearingPoll: range(0) sites, range(1) piles, range(2) what happens before each timed poll:
 // - 0: nothing.
 // - 1: a tree on a site is felled.
-// - 2: nothing, with one of the piles in a built door's doorway, which has every pile looked at once more.
+// - 2: nothing, with one of the piles in a built door's doorway, which has the door asked about every pile and crate.
 // The run fails if a site holds no mark, or with the doorway if its pile has none.
 
 #include "ConstructionSystem.h"

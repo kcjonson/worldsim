@@ -106,6 +106,7 @@ namespace ecs {
 	void RegionClearing::endPass() {
 		spotsFoundAt = passBeganAt;
 		isPassing = false;
+		hasLooked = false;
 	}
 
 	RegionClearing::Left RegionClearing::follow(World& world, EntityID owner, const FootprintBounds& outline, MarkedFor purpose) {
