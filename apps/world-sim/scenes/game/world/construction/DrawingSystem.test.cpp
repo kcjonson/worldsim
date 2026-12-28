@@ -2155,7 +2155,7 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 
 	// Built, it never scans again: it holds only the chunks under its plain outline.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
-	for (int frame = 0; frame < 30; ++frame) {
+	for (std::uint32_t frame = 0; frame < ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
 		seen.world.update(0.016F);
 	}
 	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(site)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
@@ -2191,9 +2191,9 @@ TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuil
 	EXPECT_TRUE(loader.isHeldBy(east, world::HoldKind::Site));
 	const ecs::Footprint laid = holder->footprint;
 
-	// Free build completes every blueprint on the system's next pass, one in every 30 frames.
+	// Free build completes every blueprint on the system's next pass.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
-	for (int frame = 0; frame < 30; ++frame) {
+	for (std::uint32_t frame = 0; frame < ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
 		seen.world.update(0.016F);
 	}
 	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(wall)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
@@ -4134,8 +4134,8 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 	EXPECT_EQ(site.phase, ecs::StructureBlueprint::BuildPhase::AwaitingMaterials);
 
 	auto& constructionSystem = seen.world.getSystem<ecs::ConstructionSystem>();
-	// It passes every 30 frames: two passes.
-	for (int frame = 0; frame < 60; ++frame) {
+	// Two passes.
+	for (std::uint32_t frame = 0; frame < 2 * ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
 		constructionSystem.update(0.016F);
 	}
 	EXPECT_EQ(site.phase, ecs::StructureBlueprint::BuildPhase::UnderConstruction);
@@ -4151,8 +4151,8 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	site.delivered = site.required;
 	site.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
 	auto& constructionSystem = seen.world.getSystem<ecs::ConstructionSystem>();
-	// It passes every 30 frames: two passes.
-	for (int frame = 0; frame < 60; ++frame) {
+	// Two passes.
+	for (std::uint32_t frame = 0; frame < 2 * ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
 		constructionSystem.update(0.016F);
 	}
 	const ecs::EntityID siteEntity = drawing->world().get(target)->entity;

@@ -75,6 +75,7 @@
 #include "RegionClearing.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <ticks/Tick.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -136,6 +137,9 @@ namespace ecs {
 	/// ConstructionSystem - foundation lifecycle goal source (see file header).
 	class ConstructionSystem : public ISystem {
 	  public:
+		/// The updates from one pass over the sites to the next.
+		static constexpr std::uint32_t kUpdateFrameInterval = ticks::updatesFor(0.5);
+
 		ConstructionSystem() = default;
 
 		void update(float deltaTime) override;
@@ -441,8 +445,7 @@ namespace ecs {
 		std::vector<EntityID> suppliedSites;
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
-		int					 m_frameCounter = 0;
-		static constexpr int kUpdateFrameInterval = 30; // ~0.5s at 60fps
+		std::uint32_t m_frameCounter = 0;
 	};
 
 	/// The footprint of every foundation that is not built yet (a blueprint being cleared, awaiting
