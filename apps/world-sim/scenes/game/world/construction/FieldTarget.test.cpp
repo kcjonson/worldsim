@@ -25,6 +25,7 @@
 #include <world/globe/MadeUpGround.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
@@ -383,12 +384,19 @@ TEST(KeptLookTest, AHeldOutlineIsNotLookedOverOnEveryMove) {
 		++looks;
 		return ecs::FieldLeft{};
 	};
-	world_sim::KeptLook kept;
-	(void)kept.over(outlineTo(4.0F), /*held=*/true, look);
-	(void)kept.over(outlineTo(5.0F), /*held=*/true, look);
-	EXPECT_EQ(looks, 1);
-	(void)kept.over(outlineTo(5.0F), /*held=*/false, look);
-	EXPECT_EQ(looks, 2) << "an outline not held is looked over as soon as it changes";
+	const std::chrono::steady_clock::time_point start{};
+	world_sim::KeptLook							kept;
+	const auto									looksAfter = [&](float side, bool held, int milliseconds) {
+		 (void)kept.over(outlineTo(side), held, start + std::chrono::milliseconds{milliseconds}, look);
+		 return looks;
+	};
+	EXPECT_EQ(looksAfter(4.0F, true, 0), 1);
+	EXPECT_EQ(looksAfter(5.0F, true, 0), 1);
+	EXPECT_EQ(looksAfter(6.0F, true, 249), 1);
+	EXPECT_EQ(looksAfter(6.0F, true, 250), 2) << "the brush has stopped, and this is where";
+	EXPECT_EQ(looksAfter(6.0F, true, 1249), 2);
+	EXPECT_EQ(looksAfter(6.0F, true, 1250), 3) << "what lies there changes too";
+	EXPECT_EQ(looksAfter(7.0F, false, 1250), 4) << "an outline not held is looked over as soon as it changes";
 }
 
 // Along the longest edge until the player turns them, then as turned, for that shape alone.

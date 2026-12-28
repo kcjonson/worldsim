@@ -134,7 +134,7 @@ namespace world_sim {
 			return;
 		}
 		const world::PointRing outline = frame.ring(shape.ring);
-		const ecs::FieldLeft&  left = lookedOver.over(outline, shape.held, [&] {
+		const ecs::FieldLeft&  left = lookedOver.over(outline, shape.held, std::chrono::steady_clock::now(), [&] {
 			 const bool isRefused = !shape.refused && (!handPlacedRefusal(shape.ring).empty() || !shapeRefusal(frame, shape.ring).empty() ||
 													   !groundRefusal(outline).empty());
 			 return isRefused ? ecs::FieldLeft{} : construction->wouldClear(outline);

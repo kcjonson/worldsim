@@ -23,10 +23,11 @@ namespace world_sim {
 		return text;
 	}
 
-	const ecs::FieldLeft& KeptLook::over(const world::PointRing& outline, bool held, const std::function<ecs::FieldLeft()>& look) {
+	const ecs::FieldLeft& KeptLook::over(
+		const world::PointRing& outline, bool held, std::chrono::steady_clock::time_point now, const std::function<ecs::FieldLeft()>& look
+	) {
 		constexpr std::chrono::milliseconds kSameAgainAfter{1000};
 		constexpr std::chrono::milliseconds kHeldAgainAfter{250};
-		const auto							now = std::chrono::steady_clock::now();
 		const bool							isSame = last && last->outline == outline;
 		const std::chrono::milliseconds		wait = isSame ? kSameAgainAfter : held ? kHeldAgainAfter : std::chrono::milliseconds{0};
 		if (!last || now - last->at >= wait) {
