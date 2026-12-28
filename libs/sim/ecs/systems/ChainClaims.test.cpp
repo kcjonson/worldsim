@@ -8383,6 +8383,191 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
 
+	enum class SiteTaken : std::uint8_t { InThePass, BetweenUpdates, WithItsWall, WithWorkDone };
+	struct SiteTakenAway {
+		const char* name;
+		SiteTaken	how;
+		uint32_t	sticksLeft; // of the 2 the site held
+		uint32_t	woodLeft;	// of the 4 in a door's wall
+	};
+	std::ostream& operator<<(std::ostream& out, const SiteTakenAway& taken) { return out << taken.name; }
+
+	class SiteTakenAwayTest : public SiteFromStorageTest, public ::testing::WithParamInterface<SiteTakenAway> {
+	  protected:
+		static constexpr float kUpdate = 0.016F;
+
+		void SetUp() override {
+			SiteFromStorageTest::SetUp();
+			sites = &world->getSystem<ConstructionSystem>();
+			const auto land = [this](Goods goods, world::WorldPoint at, world::WorldPoint) { landings.emplace_back(std::move(goods), at); };
+			ai->setDropResourceCallback(land);
+			actions->setDropResourceCallback(land);
+			sites->setDropResourceCallback(land);
+			// As the game's: half of what a torn-down structure is made of, its record at once, and its entity with the
+			// deferred removals.
+			const auto takenDown = [this](EntityID entity) {
+				const world::WorldPoint at = placeOf(*world, entity);
+				for (const auto& [defName, quantity] : world->getComponent<StructureBlueprint>(entity)->salvage(50.0F)) {
+					landings.emplace_back(makeGoods(*world, defName, quantity), at);
+				}
+				if (const Structure& structure = *world->getComponent<Structure>(entity); structure.kind == StructureKind::Opening) {
+					topology.removeOpening(structure.graphId);
+				} else if (structure.kind == StructureKind::Wall) {
+					topology.removeSegment(structure.graphId);
+				}
+				removals.push_back(entity);
+			};
+			sites->setStructureDeconstructedCallback(takenDown);
+			actions->setStructureDeconstructedCallback(takenDown);
+		}
+
+		/// One update, and the game's deferred edits at its end: removals, then drops.
+		void update() {
+			world->update(kUpdate);
+			++updates;
+			for (const EntityID entity : std::exchange(removals, {})) {
+				world->destroyEntity(entity);
+			}
+			for (auto& [goods, at] : std::exchange(landings, {})) {
+				const std::string defName = goods.defName();
+				const EntityID	  pile = world->createEntity();
+				world->addComponent<Appearance>(pile, Appearance{defName});
+				makeLoosePile(*world, pile, at, std::move(goods));
+			}
+		}
+
+		/// Lying loose, in an inventory, or on a site's manifest.
+		[[nodiscard]] uint32_t everywhere(const char* item) {
+			uint32_t total = 0;
+			for (auto [entity, inventory] : world->view<Inventory>()) {
+				total += availableQuantity(inventory, item);
+			}
+			for (auto [entity, pile, appearance] : world->view<ResourceStack, Appearance>()) {
+				total += appearance.defName == item ? pile.quantity : 0U;
+			}
+			for (auto [entity, blueprint] : world->view<StructureBlueprint>()) {
+				total += delivered(entity, item);
+			}
+			return total;
+		}
+
+		/// A built wall of 4 Wood.
+		EntityID builtWall() {
+			const auto segment = topology.commitSegment(
+				construction::test::landingFrame(), {-2000, 6000}, {2000, 6000}, "Wood", "Standard", construction::kInvalidFoundation, topology.version()
+			);
+			EXPECT_TRUE(segment.ok());
+			topology.setSegmentState(segment.id, construction::FoundationState::Built);
+			const EntityID wall = world->createEntity();
+			ecs::setPosition(*world, wall, fromLanding(0.0F, 6.0F));
+			world->addComponent<Structure>(wall, Structure{StructureKind::Wall, segment.id});
+			StructureBlueprint built;
+			built.phase = StructureBlueprint::BuildPhase::Complete;
+			built.required = built.delivered = {{"Wood", 4}};
+			built.workTotal = built.workDone = 1.0F;
+			world->addComponent<StructureBlueprint>(wall, std::move(built));
+			topology.setSegmentEntity(segment.id, wall);
+			sites->setConstructionWorld(&topology);
+			return wall;
+		}
+
+		void makeDoorIn(EntityID wall, EntityID site) {
+			const construction::OpeningId door =
+				topology.addOpening(world->getComponent<Structure>(wall)->graphId, 0.5F, "Door", "Wood", "Regular");
+			*world->getComponent<Structure>(site) = Structure{StructureKind::Opening, door};
+			topology.setOpeningEntity(door, site);
+		}
+
+		construction::ConstructionWorld					 topology;
+		ConstructionSystem*								 sites = nullptr;
+		std::vector<std::pair<Goods, world::WorldPoint>> landings;
+		std::vector<EntityID>							 removals;
+		std::uint32_t									 updates = 0;
+	};
+
+	// The site is taken from him in the update his put on it ends in, or just before that update. It takes none of his stones,
+	// he tries no second put on it, and all of them go back to storage. What was built gives back half of what is in it.
+	TEST_P(SiteTakenAwayTest, WhatHeBroughtGoesBackToStorageWhole) {
+		const SiteTaken how = GetParam().how;
+		const EntityID	wall = how == SiteTaken::WithItsWall ? builtWall() : kInvalidEntity;
+		const EntityID	site = foundationWanting({0.0F, 6.0F}, "Stone", 3);
+		const EntityID	ordered = wall != kInvalidEntity ? wall : site;
+		if (wall != kInvalidEntity) {
+			makeDoorIn(wall, site);
+		}
+		auto&			manifest = *world->getComponent<StructureBlueprint>(site);
+		manifest.required.emplace_back("Stick", 2);
+		ASSERT_EQ(manifest.recordDelivery("Stick", 2), 2U);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
+		const uint32_t wood = everywhere("Wood");
+
+		Action&	   action = *world->getComponent<Action>(colonist);
+		const auto putting = [&] {
+			return action.isActive() && std::holds_alternative<PutReceiver>(action.rowTarget) &&
+				   std::get<PutReceiver>(action.rowTarget).receiverEntityId == static_cast<uint64_t>(site);
+		};
+		for (int frame = 0; frame < 6000 && !putting(); ++frame) {
+			update();
+			arriveEveryone();
+		}
+		ASSERT_TRUE(putting());
+		while (putting() && action.elapsed < action.duration - (kUpdate * kClockRate)) {
+			update();
+		}
+		ASSERT_TRUE(putting());
+		ASSERT_EQ(carried(colonist, "Stone"), 3U);
+		ASSERT_EQ(everywhere("Stone"), 5U);
+		ASSERT_EQ(everywhere("Stick"), 2U);
+
+		if (how == SiteTaken::BetweenUpdates) {
+			sites->cancelBlueprint(site);
+		} else {
+			// An order only marks what it takes until the pass, so the put is kept short of its end until the pass is next.
+			const float elapsed = action.elapsed;
+			while ((updates + 1) % ConstructionSystem::kUpdateFrameInterval != 0) {
+				action.elapsed = 0.0F;
+				update();
+			}
+			action.elapsed = elapsed;
+			StructureBlueprint& down = *world->getComponent<StructureBlueprint>(ordered);
+			down.workDone = how == SiteTaken::WithWorkDone ? 1.0F : down.workDone;
+			down.demolishing = true;
+		}
+		update();
+		ASSERT_FALSE(putting()) << "the put ended in the update the site was taken in";
+		EXPECT_EQ(everywhere("Stone"), 5U);
+		EXPECT_EQ(everywhere("Stick"), 2U);
+		EXPECT_EQ(everywhere("Wood"), wood);
+
+		bool putAgain = false;
+		for (int frame = 0; frame < 6000 && (stored(container, "Stone") < 5 || world->isAlive(site) || world->isAlive(ordered)); ++frame) {
+			arriveEveryone();
+			update();
+			putAgain = putAgain || putting();
+		}
+		EXPECT_FALSE(putAgain);
+		EXPECT_FALSE(world->isAlive(site));
+		EXPECT_FALSE(world->isAlive(ordered));
+		EXPECT_EQ(carried(colonist, "Stone"), 0U);
+		EXPECT_EQ(stored(container, "Stone"), 5U);
+		EXPECT_EQ(everywhere("Stone"), 5U);
+		EXPECT_EQ(everywhere("Stick"), GetParam().sticksLeft);
+		EXPECT_EQ(everywhere("Wood"), GetParam().woodLeft);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		EachWay,
+		SiteTakenAwayTest,
+		::testing::Values(
+			SiteTakenAway{"cancelled_in_the_update_it_ends_in", SiteTaken::InThePass, 2, 0},
+			SiteTakenAway{"cancelled_between_updates", SiteTaken::BetweenUpdates, 2, 0},
+			SiteTakenAway{"a_door_with_its_wall", SiteTaken::WithItsWall, 2, 2},
+			SiteTakenAway{"ordered_down_with_work_done", SiteTaken::WithWorkDone, 1, 0}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
 	/// A colonist between two cuts of a gathering for `site`: its task is the next cut, toward a tree it
 	/// has not reached, and it holds an armful of three wood under that cut's cargo claims.
 	class ArmfulBetweenCutsTest : public ChainClaimsTest {
