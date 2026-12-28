@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -86,6 +87,14 @@ namespace ecs {
 		uint32_t  defNameId = 0;				 // what kind of mover: the asset def it appears as ("Human")
 		world::WorldPoint lastKnownPosition;	 // where it was at the last sighting
 		double	  lastSeenAt = 0.0;				 // TimeSystem::simulationSeconds of the last sighting
+	};
+
+	/// What a thing is to him when he knows all he can and something has to go: the lowest goes first, and of those alike the
+	/// one seen longest ago.
+	enum class Keeping : uint8_t {
+		None,
+		InSight,
+		Always, // KeptPlaces
 	};
 
 	/// Memory component - stores a colonist's knowledge of the world.
@@ -169,7 +178,7 @@ namespace ecs {
 		// second colonist) and move-assigns them on swap-remove — so a component
 		// must survive being copied or moved wholesale. The previous std::list +
 		// map-of-list-iterators scheme did not: a copy's iterators still pointed
-		// into the SOURCE component's list nodes, and the first touchLRU after a
+		// into the SOURCE component's list nodes, and the first touch after a
 		// pool reallocation erased a freed node (heap corruption, crashed the game
 		// whenever a second colonist spawned). Indices stay meaningful in a copy;
 		// no pointers, nothing to dangle.
@@ -264,8 +273,15 @@ namespace ecs {
 		/// @param capabilityMask Bitmask of capabilities from AssetRegistry::getCapabilityMask()
 		/// @return true if this was a NEW discovery; false if already known (just touched LRU), or refused for no
 		/// capabilities
-
 		bool rememberWorldEntity(world::WorldPoint position, uint32_t defNameId, uint16_t capabilityMask) {
+			return rememberWorldEntity(position, defNameId, capabilityMask, [](const PlaceKey&, const KnownWorldEntity&) {
+				return Keeping::None;
+			});
+		}
+
+		/// The same, with `keepingOf(key, known)` for what goes when he knows all he can. Nobody asks it before.
+		template <typename KeepingOf>
+		bool rememberWorldEntity(world::WorldPoint position, uint32_t defNameId, uint16_t capabilityMask, KeepingOf&& keepingOf) {
 			// Skip entities with no capabilities - they're purely decorative (grass, etc.)
 			// and have no gameplay relevance for colonist decision-making
 			if (capabilityMask == 0) {
@@ -274,10 +290,7 @@ namespace ecs {
 
 			const PlaceKey key = placeKey(position, defNameId);
 
-			// Check if already known - if so, just update LRU position
-			auto it = knownWorldEntities.find(key);
-			if (it != knownWorldEntities.end()) {
-				touchLRU(key);
+			if (touch(key)) {
 				return false; // Already known
 			}
 
@@ -285,7 +298,7 @@ namespace ecs {
 
 			// Evict oldest entries if at capacity
 			while (knownWorldEntities.size() >= kMaxWorldEntities && lru.head != kLruNull) {
-				evictOldest();
+				evictOldest(keepingOf);
 			}
 
 			// Add to primary storage
@@ -381,6 +394,22 @@ namespace ecs {
 				known->second = place;
 				worldEntityChanges.record(place);
 			}
+		}
+
+		/// Seen again: whatever he saw before it is now forgotten sooner. False when he doesn't know it.
+		bool touch(const PlaceKey& key) {
+			const auto found = lru.map.find(key);
+			if (found == lru.map.end()) {
+				return false;
+			}
+			if (found->second != lru.tail) {
+				const uint32_t idx = found->second;
+				lruUnlink(idx);
+				lru.nodes[idx].prev = lru.tail;
+				lru.nodes[lru.tail].next = idx;
+				lru.tail = idx;
+			}
+			return true;
 		}
 
 		/// Forget a world entity (e.g., when it's destroyed or proven stale)
@@ -592,30 +621,33 @@ namespace ecs {
 			return idx;
 		}
 
-		/// Update LRU position for an entity (move to tail = most recently accessed)
-		void touchLRU(PlaceKey key) {
-			auto mapIt = lru.map.find(key);
-			if (mapIt == lru.map.end() || mapIt->second == lru.tail) {
+		/// Forget the oldest of the least kept. What it passes over on the way counts as seen
+		/// again, so the next search doesn't pass over it first. With nothing left that is Keeping::None, each search asks
+		/// about all he knows.
+		template <typename KeepingOf>
+		void evictOldest(KeepingOf&& keepingOf) {
+			std::vector<PlaceKey>	passedOver;
+			std::optional<PlaceKey> going;
+			Keeping					least = Keeping::None;
+			for (uint32_t node = lru.head; node != kLruNull; node = lru.nodes[node].next) {
+				const PlaceKey& key = lru.nodes[node].key;
+				const Keeping	keeping = keepingOf(key, knownWorldEntities.at(key));
+				if (!going.has_value() || keeping < least) {
+					going = key;
+					least = keeping;
+				}
+				if (keeping == Keeping::None) {
+					break;
+				}
+				passedOver.push_back(key);
+			}
+			if (!going.has_value()) {
 				return;
 			}
-			const uint32_t idx = mapIt->second;
-			lruUnlink(idx);
-			lru.nodes[idx].prev = lru.tail;
-			if (lru.tail != kLruNull) {
-				lru.nodes[lru.tail].next = idx;
-			} else {
-				lru.head = idx;
+			removeEntity(*going);
+			for (const PlaceKey& key : passedOver) {
+				touch(key);
 			}
-			lru.tail = idx;
-		}
-
-		/// Evict the oldest entity from memory
-		void evictOldest() {
-			if (lru.head == kLruNull) {
-				return;
-			}
-			PlaceKey oldestKey = lru.nodes[lru.head].key;
-			removeEntity(oldestKey);
 		}
 
 		/// Remove an entity from all data structures

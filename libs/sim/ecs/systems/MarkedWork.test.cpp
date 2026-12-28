@@ -532,15 +532,7 @@ namespace ecs::test {
 			system.ensureClaimIndex();
 			foundation::Pcg32					  draws = world.drawsFor(colonist, DrawPurpose::Decision);
 			const AIDecisionSystem::ChainDecision decision = decisionOf(world, colonist, draws);
-			system.m_routeEnds.clear();
-			system.cantCut.clear();
-			system.cantClear.clear();
-			system.regrowthAnswers.clear();
-			system.evaluator->beginDecision();
-			system.chainOffers.clear();
-			system.toolsToGet.clear();
-			system.toolsLooked.clear();
-			system.toolChoices.clear();
+			system.forgetLastDecision();
 			std::vector<uint64_t> goalIds;
 			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
 				goalIds.push_back(goal->id);
@@ -1149,6 +1141,48 @@ namespace ecs::test {
 		clearTreeForASite(siteTree);
 		EXPECT_EQ(mostRead("gathering", kWorkForbidden), 1U) << "the site's tree alone";
 		EXPECT_LE(mostRead("clear_site", workPriorityAt(1)), 4U) << "the site's tree, 41 m off, before those by him";
+	}
+
+	// Two thousand marks round him cost a choice no more goal look-ups than twenty do, with a storage container to stock too.
+	TEST_F(MarkedWorkTest, ADecisionLooksUpNoMoreGoalsForMoreMarks) {
+		std::vector<glm::vec2> forest;
+		for (int column = 0; column < 40; ++column) {
+			for (int row = 0; row < 50; ++row) {
+				forest.push_back({10.0F + 4.0F * static_cast<float>(column), 10.0F + 4.0F * static_cast<float>(row)});
+			}
+		}
+		const glm::vec2 standing{47.0F, 47.5F};
+		std::ranges::sort(forest, {}, [&](const glm::vec2& tree) { return glm::length(tree - standing); });
+		// The most look-ups of one of his decisions, with the nearest `marked` trees marked.
+		const auto mostLookUps = [&](std::size_t marked) {
+			TearDown();
+			SetUp();
+			plantTrees(forest);
+			const EntityID colonist = createColonist(standing, forest);
+			wantWood();
+			for (const glm::vec2& tree : std::span(forest).first(marked)) {
+				markTree(tree);
+			}
+			auto&	 system = world->getSystem<AIDecisionSystem>();
+			uint64_t most = 0;
+			int		 decisions = 0;
+			for (int frame = 0; frame < 30; ++frame) {
+				world->update(0.1F);
+				requestDecision(*world->getComponent<Task>(colonist));
+				const float	   decided = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+				const uint64_t before = GoalTaskRegistry::Get().goalLookUps;
+				world->updateOnly(system, 0.016F);
+				decisions += world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != decided;
+				most = std::max(most, GoalTaskRegistry::Get().goalLookUps - before);
+			}
+			EXPECT_GT(decisions, 2);
+			EXPECT_GT(markOptions(colonist), 0);
+			return most;
+		};
+		const uint64_t few = mostLookUps(20);
+		const uint64_t many = mostLookUps(forest.size());
+		EXPECT_GT(few, 0U);
+		EXPECT_LE(many, few + 20) << "for " << forest.size() << " marks";
 	}
 
 	// With his axe 50 m off, every tree between is nearer him than the one he will fell. He reads the few nearest the axe.

@@ -1,6 +1,7 @@
 // A colonist's change of clothes (docs/technical/queries-and-chains.md, Changing clothes) through the shipped chains:
 // what they fetch, put on, take off and put away, and what cuts in.
 
+#include "../KeptPlaces.h"
 #include "Dressing.test.h"
 #include "PlacedItemSystem.h"
 
@@ -1234,6 +1235,8 @@ namespace ecs {
 		// The tree she gets up for is hers while she puts her pack on.
 		TEST_F(OneTreeForTwoTest, TheOneWhoGetsUpForItKeepsItWhileSheDresses) {
 			ASSERT_TRUE(runUntil([&] { return isRunning(ada, "human/put_on"); }, 60));
+			// Nor does anybody forget it for want of room.
+			EXPECT_TRUE(PlacesInUse(*world).isClaimed(placeKey(kLanding + kTree, assets::AssetRegistry::Get().getDefNameId("Tree"))));
 			expectSheGetsToIt();
 			EXPECT_EQ(whereIs(armour).place, ItemPlace::Worn);
 		}

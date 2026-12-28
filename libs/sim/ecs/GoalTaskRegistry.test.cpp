@@ -17,8 +17,10 @@
 #include <gtest/gtest.h>
 #include <ecs/LandingPoints.test.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
+#include <vector>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 namespace ecs::test {
@@ -208,6 +210,38 @@ namespace ecs::test {
 			EXPECT_NE(registry.getGoal(placing), nullptr);
 			expectIndexesAgreeWithGoalSet();
 		}
+	}
+
+	// The goals gathered by place are every goal but the marks', a field's things under its root included, wherever each is
+	// moved, whatever it is put under, and whichever go.
+	TEST_F(GoalTaskRegistryTest, GoalsBesidesMarksAreFoundByWhereTheyAre) {
+		auto&	   registry = GoalTaskRegistry::Get();
+		const auto near = [&registry](world::WorldPoint from) {
+			std::vector<uint64_t> found;
+			registry.goalsBesidesMarksWithin(from, 100.0F, found);
+			std::ranges::sort(found);
+			return found;
+		};
+		const auto				moveTo = [](world::WorldPoint at) { return [at](GoalTask& goal) { goal.destinationPosition = at; }; };
+		const world::WorldPoint farOff = kLanding + glm::vec2{700.0F, 0.0F};
+		using Ids = std::vector<uint64_t>;
+
+		const uint64_t field = make(GoalType::Field, GoalOwner::ConstructionGoalSystem, 1);
+		const uint64_t haul = make(GoalType::Haul, GoalOwner::StorageGoalSystem, 2);
+		const uint64_t playersMark = make(GoalType::Marked, GoalOwner::MarkRegistry, kInvalidEntity);
+		const uint64_t fieldsMark = make(GoalType::Marked, GoalOwner::MarkRegistry, kInvalidEntity, field);
+		EXPECT_EQ(near(kLanding), (Ids{field, haul}));
+
+		registry.updateGoal(haul, moveTo(farOff));
+		registry.updateGoal(playersMark, moveTo(farOff));
+		registry.reparentGoal(fieldsMark, std::nullopt, std::nullopt);
+		EXPECT_EQ(near(kLanding), Ids{field});
+		EXPECT_EQ(near(farOff), Ids{haul});
+
+		registry.removeMarkGoal(playersMark);
+		registry.removeGoal(haul);
+		EXPECT_EQ(near(farOff), Ids{});
+		EXPECT_EQ(near(kLanding), Ids{field});
 	}
 
 	// Remaining need is counted in items at the root, from world truth: what the destination still
