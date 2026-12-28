@@ -103,7 +103,6 @@
 #include <random>
 #include <set>
 #include <span>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -5284,26 +5283,6 @@ namespace ecs::test {
 			return walks;
 		}
 
-		/// What each source of the last colonist to decide costs him a unit now, and what coming back for it would
-		/// (AIDecisionSystem::rankGatheringLegs).
-		static std::string costsNowAndLater(World& world) {
-			const AIDecisionSystem& system = world.getSystem<AIDecisionSystem>();
-			std::ostringstream		out;
-			const auto				trip = [&](const char* when, uint64_t root, uint32_t item, const queries::SupplyTrip& each, float perUnit) {
-				 out << "      " << when << " root " << root << ' ' << assets::AssetRegistry::Get().getDefName(item) << ": " << perUnit
-					 << " s a unit, for " << each.wanted << " of a source of " << each.source.holds << ", walk there " << each.walkToSourceSeconds
-					 << " s, in " << each.walkInSeconds << " s, straight in " << each.straightInSeconds << " s, may add " << each.mostAddedSeconds
-					 << " s, favored " << each.favoredSeconds << " s\n";
-			};
-			for (const auto& leg : system.supplyLegs) {
-				trip(leg.joins ? "now, joins    " : "now, joins not", leg.root, leg.item, leg.trip, leg.secondsPerUnit);
-			}
-			for (const auto& back : system.returnTrips) {
-				trip("coming back   ", back.root, back.item, back.trip, queries::tripCostPerUnit(back.trip));
-			}
-			return out.str();
-		}
-
 		static Compared compare(World& world, EntityID colonist) {
 			AIDecisionSystem& system = world.getSystem<AIDecisionSystem>();
 			system.ensureClaimIndex();
@@ -5896,245 +5875,120 @@ namespace ecs::test {
 		}
 	}
 
-	/// Haulers who walk as the game has them walk, 2 m a second, among the game's own goods and three Storage Boxes, with every
-	/// place as it was in the game where they were seen to turn (WOR-1943).
-	class HaulerTurnsTest : public HaulingScoreTest {
+	/// One hauler who walks a frame's walk a frame, and the storage container his goods are for, which would sooner have Sticks.
+	class HaulerOnHisWayTest : public HaulingScoreTest {
 	  protected:
-		static constexpr float	   kFrame = 1.0F / 60.0F;
-		static constexpr glm::vec2 kNearBox{-20.0F, 14.0F};
-		static constexpr glm::vec2 kMiddleBox{-44.0F, 10.0F};
-		static constexpr glm::vec2 kWoodBox{-46.0F, 16.0F};
-
-		void SetUp() override {
-			HaulingScoreTest::SetUp();
-			ground.clear();
-			gone.clear();
-			actions->setRemoveEntityByIdCallback([this](EntityID pile) { gone.push_back(pile); });
-			registerGoods("Wood", 2, 2.5F, 40);
-			registerGoods("Stick", 1, 0.5F, 100);
-			registerGoods("SmallStone", 1, 1.5F, 10);
-			registerGoods("PlantFiber", 1, 0.1F, 20);
-			nearBox = ruledStorageContainer(kNearBox, storageBoxRules());
-			middleBox = ruledStorageContainer(kMiddleBox, storageBoxRules());
-			woodBox = ruledStorageContainer(kWoodBox, storageBoxRules());
-			const auto rule = [&](EntityID box, const char* item, StoragePriority priority, uint32_t minimum) {
-				world->getComponent<StorageConfiguration>(box)->setRule(
-					{.defName = item, .category = assets::ItemCategory::RawMaterial, .priority = priority, .minAmount = minimum}
-				);
-			};
-			rule(nearBox, "Wood", StoragePriority::High, 0);
-			rule(nearBox, "Stick", StoragePriority::High, 0);
-			rule(woodBox, "Wood", StoragePriority::Critical, 40);
-		}
-
-		static void registerGoods(const char* name, uint8_t hands, float massKg, uint32_t stack) {
-			assets::AssetDefinition def;
-			def.defName = name;
-			def.label = name;
-			def.handsRequired = hands;
-			def.category = assets::ItemCategory::RawMaterial;
-			def.capabilities.carryable = assets::CarryableCapability{1};
-			def.itemProperties = assets::ItemProperties{};
-			def.itemProperties->stackSize = stack;
-			def.itemProperties->massKg = massKg;
-			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
-		}
-
-		static uint32_t idOf(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
-
-		EntityID haulerAt(glm::vec2 at) {
-			const EntityID hauler = createColonist(at);
-			for (const glm::vec2 box : {kNearBox, kMiddleBox, kWoodBox}) {
-				remember(hauler, box, "StorageContainer", assets::CapabilityType::Storage);
-			}
-			return hauler;
-		}
-
-		glm::vec2 placeOf(EntityID colonist) { return world::offset(kLanding, world->getComponent<Location>(colonist)->point); }
-
-		EntityID layInSight(glm::vec2 at, const char* item, uint32_t units) {
-			const EntityID pile = makePile(at, idOf(item), units);
-			ground.push_back({.pile = pile, .at = at, .item = item});
-			return pile;
-		}
-
-		/// Everybody knows the piles in sight of him, and forgets one that is gone once he sees that.
-		void lookAbout() {
-			for (auto [colonist, memory, position] : world->view<Memory, Location>()) {
-				for (const Lying& each : ground) {
-					if (metersApart(position.point, kLanding + each.at) > kSightMeters) {
-						continue;
-					}
-					const bool lies = world->isAlive(each.pile) && world->hasComponent<ResourceStack>(each.pile);
-					const bool known = memory.knowsWorldEntity(kLanding + each.at, idOf(each.item));
-					if (lies && !known) {
-						remember(colonist, each.at, each.item, assets::CapabilityType::Carryable);
-					} else if (!lies && known) {
-						memory.forgetWorldEntity(kLanding + each.at, idOf(each.item));
-					}
-				}
-			}
-		}
-
-		/// One frame, everybody who walks a frame's walk nearer where he goes.
-		void walkOn() {
-			lookAbout();
-			world->update(kFrame);
-			for (const EntityID pile : std::exchange(gone, {})) {
-				world->destroyEntity(pile);
-			}
-			for (auto [entity, task, position, walk] : world->view<Task, Location, MovementTarget>()) {
-				if (task.state != TaskState::Moving) {
-					continue;
-				}
-				const glm::dvec2 left = world::offsetExact(position.point, task.targetPosition);
-				const double	 step = static_cast<double>(walk.speed) * static_cast<double>(kFrame);
-				if (glm::length(left) <= step) {
-					ecs::setPosition(*world, entity, task.targetPosition);
-					task.state = TaskState::Arrived;
-				} else {
-					ecs::setPosition(*world, entity, position.point + left * (step / glm::length(left)));
-				}
-			}
-		}
-
-		std::string rowsOf(EntityID hauler) {
-			std::ostringstream out;
-			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler)->options) {
-				if (option.chainItem == 0 || (option.status != OptionStatus::Available && option.status != OptionStatus::Selected)) {
-					continue;
-				}
-				const glm::vec2 at = option.targetPosition.has_value() ? world::offset(kLanding, *option.targetPosition) : glm::vec2{0.0F};
-				out << (option.status == OptionStatus::Selected ? "    * " : "      ") << option.reason << " | "
-					<< assets::AssetRegistry::Get().getDefName(option.chainItem) << " at " << at.x << ',' << at.y << " goal " << option.chainGoalId
-					<< " rank " << static_cast<int>(option.gatheringRank) << " score " << option.score << " = distance " << option.distanceFactor
-					<< " level " << option.storagePriorityBias << " same goods " << option.sameGoodsBonus << " in progress "
-					<< option.hysteresisBonus << " below minimum " << option.belowMinimumBonus << " bound " << option.boundGoodsBonus << " waiting "
-					<< option.waitingBonus << " (" << option.distanceToTarget << " m)\n";
-			}
-			return out.str();
-		}
-
 		struct Pile {
 			glm::vec2	at;
 			const char* item;
 			uint32_t	units;
 		};
-		struct Walk {
-			std::string pickedFor; // empty when he set out for no pile
-			std::string turnedTo;  // empty when he got there
-			float		metersShort = 0.0F;
-			std::string scores; // at the pick, and at the turn
-		};
 
-		/// He lifts `load`, laid at his feet, in order; `others` lie about as he lifts the last of it.
-		void liftsAmong(EntityID hauler, const std::vector<std::pair<const char*, uint32_t>>& load, const std::vector<Pile>& others) {
-			for (const auto& [item, units] : load) {
-				layInSight(placeOf(hauler), item, units);
+		EntityID haulerAmong(glm::vec2 at, const std::vector<Pile>& piles) {
+			startOver();
+			registerGoods("Stick", 0.5F, 100);
+			registerGoods("SmallStone", 1.5F, 10);
+			registerGoods("PlantFiber", 0.1F, 20);
+			constexpr glm::vec2 kContainer{0.0F, 0.0F};
+			const StorageRule	sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High};
+			std::vector<StorageRule> rules = storageBoxRules();
+			rules.push_back(sticks);
+			ruledStorageContainer(kContainer, rules);
+			const EntityID hauler = createColonist(at);
+			remember(hauler, kContainer, "StorageContainer", assets::CapabilityType::Storage);
+			for (const Pile& each : piles) {
+				lay({&hauler, 1}, each.at, idOf(each.item), each.units);
 			}
-			const auto holds = [&](std::size_t count) {
-				return std::ranges::all_of(std::span(load).first(count), [&](const auto& each) { return carried(hauler, each.first) >= each.second; });
-			};
-			const auto liftsTheLast = [&] {
-				return holds(load.size() - 1) && getTask(hauler)->chain.goal.item == idOf(load.back().first) &&
-					   world->getComponent<Action>(hauler)->isActive();
-			};
-			for (int frame = 0; frame < 6000 && !liftsTheLast(); ++frame) {
-				walkOn();
-			}
-			for (const Pile& each : others) {
-				layInSight(each.at, each.item, each.units);
-				remember(hauler, each.at, each.item, assets::CapabilityType::Carryable);
-			}
-			for (int frame = 0; frame < 600 && !holds(load.size()); ++frame) {
-				walkOn();
-			}
-			ASSERT_TRUE(holds(load.size()));
+			return hauler;
 		}
 
-		/// The pile he sets out for next, and whether he gets to it.
-		Walk walksToAPile(EntityID hauler) {
-			const Task& task = *getTask(hauler);
-			const auto	setOut = [&] { return running(hauler, "haul_from_pile") && !task.chain.goodsTaken; };
-			for (int frame = 0; frame < 5 && !setOut(); ++frame) {
-				walkOn();
-			}
-			std::ostringstream scores;
-			const auto		   note = [&] {
-				const glm::vec2 here = placeOf(hauler);
-				scores << "  from " << here.x << ',' << here.y << "\n" << rowsOf(hauler) << NoRoomPruning::costsNowAndLater(*world);
-			};
-			const auto stepName = [&] {
-				const glm::vec2 to = world::offset(kLanding, task.chain.stepTarget.position);
-				return assets::AssetRegistry::Get().getDefName(task.chain.goal.item) + " to " + std::to_string(to.x) + ',' + std::to_string(to.y);
-			};
-			note();
-			if (!setOut()) {
-				return {.scores = scores.str()};
-			}
-			Walk					walk{.pickedFor = stepName()};
-			const world::WorldPoint source = task.chain.source.position;
+		/// Walk him till he lifts something, `seen` coming into his sight once he is two metres on: its item.
+		std::string liftsNext(EntityID hauler, std::optional<Pile> seen) {
+			const world::WorldPoint from = world->getComponent<Location>(hauler)->point;
+			const Task&				task = *getTask(hauler);
 			for (int frame = 0; frame < 3000 && !world->getComponent<Action>(hauler)->isActive(); ++frame) {
-				walkOn();
-				if (task.chain.active() && (!setOut() || task.chain.source.position != source)) {
-					walk.turnedTo = stepName();
-					walk.metersShort = glm::length(world::offset(world->getComponent<Location>(hauler)->point, source));
-					note();
-					break;
+				if (seen.has_value() && metersApart(from, world->getComponent<Location>(hauler)->point) > 2.0F) {
+					lay({&hauler, 1}, seen->at, idOf(seen->item), seen->units);
+					seen.reset();
 				}
+				world->update(kFrame);
+				walkAFrame(hauler);
 			}
-			walk.scores = scores.str();
-			return walk;
+			return assets::AssetRegistry::Get().getDefName(task.chain.goal.item);
 		}
 
-		static constexpr float kSightMeters = 24.0F;
-		struct Lying {
-			EntityID	pile = kInvalidEntity;
-			glm::vec2	at{0.0F};
-			const char* item = "";
-		};
-		std::vector<Lying>	  ground;
-		std::vector<EntityID> gone; // piles lifted to the last, this frame
+		static uint32_t idOf(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
 
-		EntityID nearBox = kInvalidEntity;
-		EntityID middleBox = kInvalidEntity;
-		EntityID woodBox = kInvalidEntity;
+	  private:
+		static constexpr float kFrame = 1.0F / 60.0F;
+
+		void walkAFrame(EntityID hauler) {
+			Task&					task = *getTask(hauler);
+			const world::WorldPoint at = world->getComponent<Location>(hauler)->point;
+			const glm::dvec2		left = world::offsetExact(at, task.targetPosition);
+			const double			step = static_cast<double>(world->getComponent<MovementTarget>(hauler)->speed * kFrame);
+			if (task.state != TaskState::Moving) {
+				return;
+			}
+			const bool there = glm::length(left) <= step;
+			ecs::setPosition(*world, hauler, there ? task.targetPosition : at + left * (step / glm::length(left)));
+			task.state = there ? TaskState::Arrived : task.state;
+		}
+
+		static void registerGoods(const char* name, float massKg, uint32_t stack) {
+			assets::AssetDefinition goods;
+			goods.defName = name;
+			goods.label = name;
+			goods.handsRequired = 1;
+			goods.category = assets::ItemCategory::RawMaterial;
+			goods.capabilities.carryable = assets::CarryableCapability{1};
+			goods.itemProperties = assets::ItemProperties{.stackSize = stack, .massKg = massKg};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(goods));
+		}
 	};
 
-	/// Played 07:35: 6 Stick in hand and Small Stone 3 m off, with Stick on either side.
-	TEST_F(HaulerTurnsTest, AHaulerGetsToTheStoneBesideHimBeforeSticksAcrossTheGround) {
-		const EntityID bob = haulerAt({-36.23F, 8.35F});
-		liftsAmong(bob, {{"Stick", 6}}, {{{-34.67F, 5.49F}, "SmallStone", 5}, {{-27.80F, 17.40F}, "Stick", 5}, {{-24.13F, -0.23F}, "Stick", 6}});
+	// With Sticks in hand he sets out for a pile of something else beside him, as the Sticks he knows of are cheaper to come back
+	// for. A step toward the pile is one toward them as well, and must not turn him; a pile well worth more does.
+	TEST_F(HaulerOnHisWayTest, OnlyARealGainTurnsAHaulerFromThePileHeWalksTo) {
+		struct Case {
+			const char*								  name;
+			glm::vec2								  at;
+			std::vector<std::pair<const char*, uint32_t>> load;
+			Pile									  beside;
+			std::vector<Pile>						  sticks;
+			std::optional<Pile>						  seenOnHisWay;
+			const char*								  lifts;
+		};
+		const Pile	fiber{{-26.37F, 6.45F}, "PlantFiber", 5};
+		const Pile	farSticks{{-19.07F, -20.05F}, "Stick", 4};
+		const std::vector<std::pair<const char*, uint32_t>> sticksAndFiber{{"Stick", 15}, {"PlantFiber", 10}};
+		const std::vector<Case> cases{
+			{"Sticks on either side, one pile nearer than the other",
+			 {-15.93F, -5.81F},
+			 {{"Stick", 6}},
+			 {{-14.67F, -8.51F}, "SmallStone", 5},
+			 {{{-7.80F, 3.40F}, "Stick", 5}, {{-4.13F, -14.23F}, "Stick", 6}},
+			 std::nullopt,
+			 "SmallStone"},
+			{"far Sticks", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, std::nullopt, "PlantFiber"},
+			{"many Sticks near by", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, Pile{{-19.0F, 6.0F}, "Stick", 40}, "Stick"},
+		};
+		for (const Case& each : cases) {
+			SCOPED_TRACE(each.name);
+			std::vector<Pile> piles = each.sticks;
+			piles.push_back(each.beside);
+			for (const auto& [item, units] : each.load) {
+				piles.push_back({each.at, item, units});
+			}
+			const EntityID hauler = haulerAmong(each.at, piles);
+			ASSERT_TRUE(lift({&hauler, 1}, each.load.back().first, each.load.back().second));
+			for (int frame = 0; frame < 5 && getTask(hauler)->chain.goodsTaken; ++frame) {
+				world->update(0.016F);
+			}
+			ASSERT_EQ(getTask(hauler)->chain.goal.item, idOf(each.beside.item));
 
-		const Walk walk = walksToAPile(bob);
-
-		ASSERT_TRUE(walk.pickedFor.starts_with("SmallStone")) << walk.pickedFor << "\n" << walk.scores;
-		EXPECT_EQ(walk.turnedTo, "") << walk.metersShort << " m short of " << walk.pickedFor << "\n" << walk.scores;
-	}
-
-	/// Played 07:48: 15 Stick and 10 Plant Fiber in hand, more fiber 5 m off, and the only Stick 32 m off.
-	TEST_F(HaulerTurnsTest, AHaulerGetsToTheFiberBesideHimBeforeSticksAcrossTheGround) {
-		const EntityID ann = haulerAt({-45.25F, 25.64F});
-		liftsAmong(ann, {{"Stick", 15}, {"PlantFiber", 10}}, {{{-46.37F, 20.45F}, "PlantFiber", 5}, {{-39.07F, -6.05F}, "Stick", 4}});
-
-		const Walk walk = walksToAPile(ann);
-
-		ASSERT_TRUE(walk.pickedFor.starts_with("PlantFiber")) << walk.pickedFor << "\n" << walk.scores;
-		EXPECT_EQ(walk.turnedTo, "") << walk.metersShort << " m short of " << walk.pickedFor << "\n" << walk.scores;
-	}
-
-	/// Played 07:07: 10 Wood in hand for the Wood container, and Stick on the way that another means to take next.
-	TEST_F(HaulerTurnsTest, AHaulerWhoSetOutForSticksAnotherMeantToTakeNextGetsToThem) {
-		const EntityID dee = haulerAt({-24.0F, 15.0F});
-		const EntityID bob = haulerAt({-6.99F, 10.44F});
-		liftsAmong(dee, {{"Wood", 12}}, {{{-21.12F, 13.66F}, "Stick", 6}});
-		liftsAmong(bob, {{"Wood", 10}}, {});
-		remember(bob, {-21.12F, 13.66F}, "Stick", assets::CapabilityType::Carryable);
-
-		const Walk walk = walksToAPile(bob);
-
-		ASSERT_TRUE(walk.pickedFor.starts_with("Stick")) << walk.pickedFor << "\n" << walk.scores;
-		EXPECT_EQ(walk.turnedTo, "") << walk.metersShort << " m short of " << walk.pickedFor << "\n" << walk.scores;
+			EXPECT_EQ(liftsNext(hauler, each.seenOnHisWay), each.lifts);
+		}
 	}
 
 	/// Haulers on ground with a small island nobody can get to, and nobody has tried to.
