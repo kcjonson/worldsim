@@ -389,21 +389,22 @@ namespace world_sim {
 		threats.count = 0;
 		memoryData.categories.push_back(threats);
 
-		// Movers seen, the latest sighting first, where each was then. A mover no longer alive is named by
+		// Movers seen, the latest sighting first, where each was then. An animal, or a mover no longer alive, is named by
 		// its kind.
 		std::vector<const ecs::KnownDynamicEntity*> sightings;
 		sightings.reserve(memory->knownDynamicEntities.size());
-		for (const auto& [entityId, knownEntity] : memory->knownDynamicEntities) {
+		for (const auto& [who, knownEntity] : memory->knownDynamicEntities) {
 			sightings.push_back(&knownEntity);
 		}
 		std::ranges::sort(sightings, [](const ecs::KnownDynamicEntity* left, const ecs::KnownDynamicEntity* right) {
-			return left->lastSeenAt != right->lastSeenAt ? left->lastSeenAt > right->lastSeenAt : left->entityId < right->entityId;
+			return left->lastSeenAt != right->lastSeenAt ? left->lastSeenAt > right->lastSeenAt : left->who < right->who;
 		});
 		MemoryCategory others;
 		others.name = "Others Seen";
 		others.count = sightings.size();
 		for (const ecs::KnownDynamicEntity* sighting : sightings) {
-			const auto*	 colonist = world.getComponent<ecs::Colonist>(sighting->entityId);
+			const auto*	 entity = std::get_if<ecs::EntityID>(&sighting->who);
+			const auto*	 colonist = entity != nullptr ? world.getComponent<ecs::Colonist>(*entity) : nullptr;
 			MemoryEntity memEntity;
 			memEntity.name = colonist != nullptr ? colonist->name : assetRegistry.getDefName(sighting->defNameId);
 			memEntity.place = relativePlaceText(here, sighting->lastKnownPosition);

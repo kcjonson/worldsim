@@ -1,7 +1,7 @@
 #include "World.h"
 
 #include "components/Movement.h"
-#include "components/WildAnimal.h"
+#include "AnimalKeys.test.h"
 
 #include <gtest/gtest.h>
 
@@ -26,7 +26,7 @@ namespace ecs {
 				const EntityID mover = world.createEntity();
 				world.addComponent<Velocity>(mover, Velocity{});
 				if (index == 0) {
-					world.addComponent<WildAnimal>(mover);
+					world.addComponent<WildAnimal>(mover, test::testAnimal());
 				}
 			}
 

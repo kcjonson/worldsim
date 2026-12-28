@@ -118,13 +118,14 @@ namespace ecs {
 		overlappedBy(const assets::AssetRegistry& registry, world::WorldPoint at, const assets::PlacedEntity& placed) const;
 	};
 
-	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
+	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, or a creature's animal key,
+	/// and its mark's kind.
 	struct MarkedThing {
 		MarkTarget							   key;
 		assets::EntryHandle<assets::MarkEntry> kind;
-		/// Set while a region owns the mark (MarkRegistry): the ground it clears. The cut removes the thing whatever it
+		/// The entity whose region owns the mark, while one does (MarkRegion::owner). The cut removes the thing whatever it
 		/// gives, ripe or regrowing, and what can't be carried off drops where it stood.
-		std::optional<FootprintBounds> region;
+		std::optional<EntityID> region;
 		/// Its root takes up a part of a floor rather than builds. The registry sets it as the goal is filed under its parent.
 		bool ofRemoval = false;
 	};
@@ -234,7 +235,7 @@ namespace ecs {
 
 		/// Move a goal under another parent (or none), keeping its id, so the work and claims on it carry on. A mark's takes
 		/// `region` with it (none for the player's alone): the two say what the mark is for, which files it.
-		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<FootprintBounds> region);
+		void reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<EntityID> region);
 
 		/// Remove a goal (e.g., storage destroyed). Never a mark's: that goes with its mark, through removeMarkGoal.
 		void removeGoal(uint64_t goalId);

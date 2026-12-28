@@ -7,6 +7,7 @@
 
 #include "../ISystem.h"
 #include "../PlaceKey.h"
+#include "../SightCounts.h"
 #include "../EntityID.h"
 #include "../spatial/PointIndex.h"
 #include "NavigationSystem.h"
@@ -230,6 +231,10 @@ class VisionSystem : public ISystem {
 	/// The walls as sight reads them, for the overlay.
 	[[nodiscard]] const vision::globe::WallSight& walls() const { return wallSight; }
 
+	/// Where the updates' time went since resetSightCounts, counted only while World::timesMovers.
+	[[nodiscard]] const SightCounts& sightCounts() const { return counts; }
+	void							 resetSightCounts() { counts = {}; }
+
 	/// Give `observer` the things in the plain disc of `radiusMeters` round `center`, silently: what he
 	/// learns there is told to no discovery observer. The landing crew's memory of the landing area
 	/// (player-visibility.md 3.8): no occluder is read and no shape built, so it agrees with the plain
@@ -275,7 +280,7 @@ class VisionSystem : public ISystem {
 	[[nodiscard]] std::optional<std::int64_t> nearestMovedDoorMm(const VisibilityCache& entry) const;
 	/// This frame's share of the looks a door asked for. What is in sight is taken in on a pass, by everybody waiting, whether
 	/// his turn has come or not: going through all there is to see costs too much for the frames between.
-	void takeWaitingLooks(const PassTerms& terms, bool isPass);
+	void takeWaitingLooks(const PassTerms& terms, bool isPass, SightClock& clock);
 
 	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
 	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
@@ -290,11 +295,28 @@ class VisionSystem : public ISystem {
 		VisibilityCache&										 entry
 	) const;
 
+	/// His look in a pass, by the shape he has, and whether it could have found anything new since the last.
+	void takeLook(EntityID observer, const world::WorldPoint& standing, Memory& memory, VisibilityCache& entry, SightClock& clock);
+
+	/// How many of each a look read, seen or not.
+	struct InReach {
+		std::size_t plants = 0;
+		std::size_t shorePoints = 0;
+	};
+	/// A sum over the things in the last lookOver's reach, movers left out: another once one comes, goes, moves, or changes kind.
+	[[nodiscard]] std::uint64_t thingsInReach(EntityID observer, const world::WorldPoint& center, float radiusMeters) const;
+
 	/// What the disc of `radiusMeters` round `center` shows, inside `shape` held from `center` (null for
 	/// the plain disc), into memory: reconciliation, then placed entities, ECS entities (movers among
 	/// them, stamped with the game time), and shore.
-	void lookOver(
-		EntityID observer, world::WorldPoint center, float radiusMeters, const SightShape* shape, Memory& memory, Knowledge* knowledge
+	InReach lookOver(
+		EntityID		  observer,
+		world::WorldPoint center,
+		float			  radiusMeters,
+		const SightShape* shape,
+		Memory&			  memory,
+		Knowledge*		  knowledge,
+		SightClock&		  clock
 	);
 
 	assets::PlacementExecutor*							  m_placementExecutor = nullptr;
@@ -394,6 +416,19 @@ class VisionSystem : public ISystem {
 		bool		   hasPolygon = false;
 		bool		   hasForest = false; // `forest` holds the half-planes of `ranges`
 		bool		   seenThisTick = false; // mark-and-sweep prune flag
+		// What his last look read, movers left out; none while looks aren't counted.
+		struct LookRead {
+			world::WorldPoint standing;
+			float			  radius = 0.0F;
+			std::uint64_t	  buildRevision = 0;
+			std::uint64_t	  memoryVersion = 0; // Memory::worldEntityChanges, once the look was over
+			std::size_t		  plants = 0;
+			std::size_t		  shorePoints = 0;
+			std::uint64_t	  things = 0;
+
+			bool operator==(const LookRead&) const = default;
+		};
+		std::optional<LookRead> lastLook;
 	};
 
 	[[nodiscard]] static SightShape shapeOf(const VisibilityCache& entry);
@@ -436,6 +471,8 @@ class VisionSystem : public ISystem {
 
 	// The forest clip's failure is logged once.
 	bool clipFailureLogged = false;
+
+	SightCounts counts;
 
 	// Test-only diagnostic: incremented on each actual polygon (re)build.
 	uint64_t m_polygonBuildCount = 0;

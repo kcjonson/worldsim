@@ -41,7 +41,8 @@ namespace ecs {
 		/// The claim a step naming one takes on it (QueryCandidate's claim): use for a thing taken whole, source quantity
 		/// for a pile or a storage container with the units it takes.
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
-		/// What the claim is on, when the query named it; none for the target itself (claimedTarget()).
+		/// What the claim is on, when the query named it, as it always does for a creature; none for the target itself
+		/// (claimedTarget()).
 		std::optional<ClaimTarget> claimTarget;
 		uint32_t				   claimQuantity = 0;
 		/// A placement's turn (ecs::Rotation's meaning), taken with its position; unset keeps the thing's own.
@@ -74,7 +75,8 @@ namespace ecs {
 		[[nodiscard]] EntityID entity() const { return entityOf(identity); }
 
 		/// What a use or source claim on it is on: the query's claim target, else a thing by its place key, else its entity;
-		/// none for a place the query named no claim on, or an unresolved target.
+		/// none for a place or a creature the query named no claim on (a wild animal's entity is no name for it), or an
+		/// unresolved target.
 		[[nodiscard]] std::optional<ClaimTarget> claimedTarget() const {
 			if (claimTarget.has_value()) {
 				return claimTarget;
@@ -82,7 +84,7 @@ namespace ecs {
 			if (thing() != nullptr) {
 				return ClaimTarget::worldKey(*thing());
 			}
-			return entity() != kInvalidEntity ? std::optional(ClaimTarget::entity(entity())) : std::nullopt;
+			return entity() != kInvalidEntity && kind() != Kind::Mover ? std::optional(ClaimTarget::entity(entity())) : std::nullopt;
 		}
 	};
 

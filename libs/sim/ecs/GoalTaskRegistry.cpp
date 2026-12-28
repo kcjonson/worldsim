@@ -360,7 +360,7 @@ namespace ecs {
 		}
 	}
 
-	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<FootprintBounds> region) {
+	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<EntityID> region) {
 		auto it = goals.find(goalId);
 		if (it == goals.end()) {
 			return;
@@ -375,7 +375,7 @@ namespace ecs {
 		removeFromIndices(it->second);
 		it->second.parentGoalId = parent;
 		if (it->second.marked.has_value()) {
-			it->second.marked->region = std::move(region);
+			it->second.marked->region = region;
 		}
 		noteRoot(it->second);
 		addToIndices(it->second);

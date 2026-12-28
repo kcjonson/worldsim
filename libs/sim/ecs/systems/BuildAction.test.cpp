@@ -6,6 +6,7 @@
 #include <construction/ConstructionPoints.test.h>
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "MarkSystem.h"
 #include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
@@ -15,10 +16,12 @@
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
+#include "../components/Appearance.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
+#include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/Skills.h"
 #include "../components/Structure.h"
@@ -616,6 +619,19 @@ namespace ecs::test {
 			return colonist;
 		}
 
+		// A 4 m square foundation, its west side at `west` mm, on clear ground with three planks still to come.
+		EntityID waitingFoundation(int64_t west) {
+			const auto placed = construction.commitFoundation(
+				construction::test::landingFrame(), {{west, 0}, {west + 4000, 0}, {west + 4000, 4000}, {west, 4000}}, "Wood"
+			);
+			EXPECT_TRUE(placed.ok());
+			const EntityID site = createBlueprint(10.0F, {static_cast<float>(west) / 1000.0F + 2.0F, 2.0F});
+			world->addComponent<Structure>(site, Structure{.kind = StructureKind::Foundation, .graphId = placed.id});
+			world->getComponent<StructureBlueprint>(site)->phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
+			world->getComponent<StructureBlueprint>(site)->required = {{"Test_Plank", 3}};
+			return site;
+		}
+
 		[[nodiscard]] StructureBlueprint::BuildPhase phaseOf(EntityID blueprint) {
 			return world->getComponent<StructureBlueprint>(blueprint)->phase;
 		}
@@ -733,19 +749,8 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(plank));
 		auto& sites = world->registerSystem<ConstructionSystem>();
 		sites.setConstructionWorld(&construction);
-		const auto foundation = [&](int64_t west) {
-			const auto placed = construction.commitFoundation(
-				construction::test::landingFrame(), {{west, 0}, {west + 4000, 0}, {west + 4000, 4000}, {west, 4000}}, "Wood"
-			);
-			EXPECT_TRUE(placed.ok());
-			const EntityID site = createBlueprint(10.0F, {static_cast<float>(west) / 1000.0F + 2.0F, 2.0F});
-			world->addComponent<Structure>(site, Structure{.kind = StructureKind::Foundation, .graphId = placed.id});
-			world->getComponent<StructureBlueprint>(site)->phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
-			world->getComponent<StructureBlueprint>(site)->required = {{"Test_Plank", 3}};
-			return site;
-		};
-		const EntityID site = foundation(0);
-		const EntityID other = foundation(20000);
+		const EntityID site = waitingFoundation(0);
+		const EntityID other = waitingFoundation(20000);
 		const auto statusOf = [](EntityID each) { return GoalTaskRegistry::Get().getGoalByDestination(each)->status; };
 		for (int poll = 0; poll < 30; ++poll) {
 			world->update(0.0F);
@@ -775,6 +780,57 @@ namespace ecs::test {
 		EXPECT_EQ(statusOf(site), GoalStatus::Available);
 		EXPECT_EQ(phaseOf(site), StructureBlueprint::BuildPhase::UnderConstruction);
 		EXPECT_EQ(statusOf(other), GoalStatus::Blocked) << "every site was gone over";
+		assets::AssetRegistry::Get().clearDefinitions();
+	}
+
+	// A site looked at between two polls is judged by what lies on it then, not by what the last poll saw.
+	TEST_F(WallBandHoldTest, ALookBetweenPollsSeesWhatCameAndWentSinceThePoll) {
+		for (const char* defName : {"Test_Plank", "Test_Stone", "Test_Shelf"}) {
+			assets::AssetDefinition thing;
+			thing.defName = defName;
+			thing.capabilities.carryable = assets::CarryableCapability{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(thing));
+		}
+		auto& marks = world->registerSystem<MarkSystem>();
+		marks.setEntries(&ecs::testing::shippedEntries());
+		auto& sites = world->registerSystem<ConstructionSystem>();
+		sites.setConstructionWorld(&construction);
+		const EntityID pileLands = waitingFoundation(0);
+		const EntityID crateLeaves = waitingFoundation(20000);
+		const EntityID growsOntoAPile = waitingFoundation(40000);
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, fromLanding(22.0F, 2.0F));
+		world->addComponent<Appearance>(crate, Appearance{"Test_Shelf"});
+		world->addComponent<Packaged>(crate, Packaged{});
+		for (int poll = 0; poll < 30; ++poll) {
+			world->update(0.0F);
+		}
+		const auto marksOf = [&](EntityID site) { return marks.registry().regionMarkCount(site); };
+		ASSERT_EQ(marksOf(pileLands), 0U);
+		ASSERT_EQ(marksOf(crateLeaves), 1U);
+
+		for (const glm::vec2 at : {glm::vec2{2.0F, 2.0F}, glm::vec2{46.0F, 2.0F}}) {
+			const EntityID pile = world->createEntity();
+			ecs::setPosition(*world, pile, kLanding + at);
+			world->addComponent<Appearance>(pile, Appearance{"Test_Stone"});
+			makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Test_Stone"), kLanding + at, 2);
+		}
+		ecs::setPosition(*world, crate, fromLanding(30.0F, 2.0F));
+		for (const EntityID site : {pileLands, crateLeaves}) {
+			world->getComponent<StructureBlueprint>(site)->recordDelivery("Test_Plank", 3);
+			sites.materialsDelivered(site);
+		}
+		const geometry::Ring larger{{40000, 0}, {48000, 0}, {48000, 4000}, {40000, 4000}};
+		ASSERT_EQ(
+			construction.reshapeFoundation(world->getComponent<Structure>(growsOntoAPile)->graphId, construction::test::landingFrame(), larger),
+			construction::CommitStatus::Ok
+		);
+		sites.followReshapedFoundation(growsOntoAPile);
+		world->update(0.0F);
+		EXPECT_EQ(phaseOf(pileLands), StructureBlueprint::BuildPhase::AwaitingMaterials) << "begun over a pile";
+		EXPECT_EQ(marksOf(pileLands), 1U);
+		EXPECT_EQ(phaseOf(crateLeaves), StructureBlueprint::BuildPhase::UnderConstruction) << "held by a crate that is gone";
+		EXPECT_EQ(marksOf(growsOntoAPile), 1U);
 		assets::AssetRegistry::Get().clearDefinitions();
 	}
 

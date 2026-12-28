@@ -23,6 +23,7 @@
 #include "../components/NavPath.h"
 #include "../components/Packaged.h"
 #include "../components/ResourceStack.h"
+#include "../AnimalKeys.test.h"
 #include "../components/WildAnimal.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -222,7 +223,7 @@ namespace ecs {
 		// and that never shuts on it, nor squeezes it out, once it is an ordinary one again.
 		TEST_F(DoorSystemTest, AnAnimalOpensNoDoorButHoldsAnOpenOne) {
 			const EntityID animal = walk({4.0F, -0.45F}, {kInside});
-			world.addComponent<WildAnimal>(animal);
+			world.addComponent<WildAnimal>(animal, ecs::test::testAnimal());
 			world.getComponent<MovementTarget>(animal)->speed = 0.0F;
 			world.update(kTick);
 			EXPECT_FALSE(isOpen());

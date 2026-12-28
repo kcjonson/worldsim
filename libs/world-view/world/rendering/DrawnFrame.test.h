@@ -6,7 +6,11 @@
 #include "DrawnMovers.h"
 #include "DynamicEntityRenderSystem.h"
 
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
+#include <ecs/components/AgentRadius.h>
+#include <ecs/components/Inventory.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/systems/TimeSystem.h>
 
 namespace worldview::test {
@@ -24,6 +28,21 @@ namespace worldview::test {
 		}
 		showNow(world, movers, static_cast<double>(seconds) * time.speedScale());
 		render.collect(world, movers);
+	}
+
+	/// Someone with arms to carry in and nothing drawn of him.
+	inline ecs::EntityID addCarrier(ecs::World& world, world::WorldPoint at) {
+		const ecs::EntityID carrier = world.createEntity();
+		ecs::setPosition(world, carrier, at);
+		world.addComponent<ecs::AgentRadius>(carrier, ecs::AgentRadius{});
+		world.addComponent<ecs::Inventory>(carrier, ecs::Inventory{});
+		return carrier;
+	}
+
+	/// `carrier` takes the packaged `crate` up, as ActionSystem::liftPackaged leaves the two.
+	inline void lift(ecs::World& world, ecs::EntityID carrier, ecs::EntityID crate) {
+		world.getComponent<ecs::Packaged>(crate)->beingCarried = true;
+		world.getComponent<ecs::Inventory>(carrier)->carryingPackagedEntity = crate;
 	}
 
 } // namespace worldview::test

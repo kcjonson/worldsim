@@ -68,17 +68,16 @@
 
 #include "../DropResourceCallback.h"
 #include "../EntityID.h"
+#include "../GoalTaskRegistry.h"
 #include "../ISystem.h"
 #include "../SetDownSpotCallback.h"
-#include "../SpawnedThings.h"
 #include "../components/StructureBlueprint.h"
+#include "RegionClearing.h"
 
 #include <assets/placement/SpatialIndex.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <world/chunk/ChunkCoordinate.h>
-
 #include <functional>
 #include <span>
 #include <string>
@@ -105,9 +104,7 @@ namespace ecs {
 
 	class ColonySupply;
 	class World;
-	struct Structure;				 // defined in components/Structure.h
-	enum class GoalStatus : uint8_t; // defined in GoalTaskRegistry.h
-	struct FootprintBounds;			 // defined in GoalTaskRegistry.h
+	struct Structure; // defined in components/Structure.h
 
 	/// Pure phase-decision result, independent of ECS/placement wiring so it can be
 	/// unit-tested directly. Tells the system what the blueprint's phase SHOULD be and
@@ -131,11 +128,6 @@ namespace ecs {
 	[[nodiscard]] ConstructionDecision
 	decideConstructionPhase(const StructureBlueprint& blueprint, bool footprintClear, bool footprintBare, bool materialsComplete);
 
-	/// How far past a foundation site's ring its scan for blockers reads: the farthest any placed collider reaches, so a
-	/// trunk standing outside with its foot on the site is found. A site holds its chunks out to it, so no chunk its scan
-	/// reads unloads under it.
-	[[nodiscard]] float siteScanReachMeters();
-
 	/// ConstructionSystem - foundation lifecycle goal source (see file header).
 	class ConstructionSystem : public ISystem {
 	  public:
@@ -149,10 +141,13 @@ namespace ecs {
 		/// Inject the app-owned topology store (foundation footprints) and the placement
 		/// data used to detect footprint blockers. Called once from GameScene after both
 		/// the ConstructionWorld and PlacementExecutor exist.
-		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) { m_constructionWorld = constructionWorld; }
+		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) {
+			m_constructionWorld = constructionWorld;
+			clearing.setConstructionWorld(constructionWorld);
+		}
 		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::globe::GroundKeeper* chunkGround) {
 			m_placementExecutor = placementExecutor;
-			ground = chunkGround;
+			clearing.setPlacementData(placementExecutor, chunkGround);
 		}
 
 		/// DEV/TEST ONLY. When on, every committed blueprint is driven straight to Built
@@ -163,7 +158,7 @@ namespace ecs {
 		[[nodiscard]] bool freeBuild() const { return m_freeBuild; }
 
 		/// Times ground was looked for to set a site's loose thing down on, since construction. Tests read it.
-		[[nodiscard]] std::uint64_t setDownSearches() const { return setDownSearchCount; }
+		[[nodiscard]] std::uint64_t setDownSearches() const { return clearing.setDownSearches(); }
 
 		/// DEV/TEST ONLY. Drive a single blueprint entity straight to Built right now,
 		/// independent of the free-build flag: set delivered[] = required to satisfy the
@@ -258,59 +253,6 @@ namespace ecs {
 		/// The foundation's footprint, its ring and holes: what the clear gate, the site's marks, and baring the ground
 		/// all measure against (FootprintBounds::overlappedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
-
-		/// A thing a footprint scan found on the site, by kind and place, and the crate it is, if one.
-		struct OnSite {
-			uint32_t		  defNameId = 0;
-			world::WorldPoint position;
-			EntityID		  crate = kInvalidEntity;
-		};
-		/// What stands on a footprint: every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned
-		/// harvestables (m_spawned, SpawnedThings.h) alike, those outside the ring with a body over it included, and whether a
-		/// chunk under it has no flora placed yet. `loose` is what lies on it to be carried off: a crate, or a pile or a
-		/// placed thing that can be carried, that the blueprint asks for no more of. The site's marks are exactly the two lists, the sets
-		/// its gates wait on.
-		struct SiteScan {
-			std::vector<OnSite> things;
-			std::vector<OnSite> loose;
-			bool				unplacedChunk = false;
-			/// Known clear: nothing on it, and every chunk under it placed.
-			[[nodiscard]] bool clear() const { return things.empty() && !unplacedChunk; }
-		};
-		[[nodiscard]] SiteScan scanSite(const FootprintBounds& bounds, const StructureBlueprint& blueprint) const;
-		/// What lies on a part of a floor to be carried off before it is taken up: its loose piles and crates.
-		[[nodiscard]] SiteScan scanPart(const FootprintBounds& part) const;
-		/// The ground a loose thing lies on that is to be cleared, the blueprint there whose materials stay, if any, and the
-		/// scan it goes in; no scan where there is none.
-		struct ScannedGround {
-			const FootprintBounds*	  bounds = nullptr;
-			const StructureBlueprint* wanted = nullptr;
-			SiteScan*				  scan = nullptr;
-		};
-		/// Every loose pile and crate once, each into the scan of the ground `groundAt` names for it and where it lies.
-		template <typename GroundAt> void scanLoose(const GroundAt& groundAt) const;
-		/// The loose piles to be carried off: each the marks can have carried and `wanted` asks for no more of.
-		template <typename GroundAt> void scanPiles(const GroundAt& groundAt) const;
-		/// The crates to be carried off: all but one to be installed there or where it lies. One in
-		/// somebody's arms is still where he lifted it, until he sets it down or carries it to its placement: work begun
-		/// before then would have him set it down off that ground, metres away.
-		template <typename GroundAt> void scanCrates(const GroundAt& groundAt) const;
-		/// Whether whoever carries `crate` is taking it somewhere for another goal than `goalId`.
-		[[nodiscard]] bool carriedElsewhere(EntityID crate, uint64_t goalId) const;
-		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
-		[[nodiscard]] bool canBeCarriedOff(uint32_t defNameId) const;
-
-		/// Match the marks of the site `blueprintEntity` to what `scan` found on its footprint, each a child of `rootGoalId`,
-		/// its umbrella or its Deconstruct goal; a doorway has none.
-		/// Where a loose thing goes is found as it is marked, and again when the structures change or while nowhere was.
-		/// Nothing with no mark system.
-		void markSite(EntityID blueprintEntity, const FootprintBounds& footprint, std::optional<uint64_t> rootGoalId, const SiteScan& scan);
-		/// Have what lies in a built door's doorway carried off, as from a site (doors.md).
-		void clearDoorways();
-		/// The ground what is carried off is not set down on: the construction sites and the built doors' doorways.
-		[[nodiscard]] std::vector<FootprintBounds> groundKeptClear() const;
-		/// Let go every mark the site `blueprintEntity` holds.
-		void dropSiteMarks(EntityID blueprintEntity);
 
 		/// True once the wall segment's host foundation is Built. Walls draw on a
 		/// foundation blueprint but only BUILD after the foundation finishes (design:
@@ -433,7 +375,7 @@ namespace ecs {
 
 		construction::ConstructionWorld*				  m_constructionWorld = nullptr;
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
-		const world::globe::GroundKeeper* ground = nullptr;
+		RegionClearing									  clearing;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and
 		// forceCompleteBlueprint) fire. Off / null in normal play.
@@ -460,24 +402,10 @@ namespace ecs {
 		std::uint64_t wallSidesDoorSettingVersion = 0;
 		std::uint64_t wallSidesHash = 0;
 
-		/// The spawned harvestables a site's scan reads, kept until they could have changed.
-		SpawnedHarvestables m_spawned;
-		bool m_warnedNoMarks = false;
-
 		/// Footprints of foundations that entered construction this pass, bared by bareSites, and those of them completed at
 		/// once (completeBlueprintNow), whose loose things nobody carried off
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		std::vector<FootprintBounds> sitesCompletedAtOnce;
-		std::vector<EntityID>		 doorwaysMarked; // the doors whose doorways hold marks
-		static constexpr float		 kPileMoveMargin = 0.5F;
-		/// The topology version and the closed doors' revision the marks' set-down spots were last found at, and the nav
-		/// mesh's epoch, which counts for a thing with no spot alone.
-		std::uint64_t setDownSpotsVersion = 0;
-		std::uint64_t setDownSpotsClosedDoors = 0;
-		std::uint64_t setDownSpotsMeshEpoch = 0;
-		std::uint64_t setDownSearchCount = 0;
-		[[nodiscard]] std::uint64_t navMeshEpoch() const;
-		[[nodiscard]] std::uint64_t closedDoorsRevision() const;
 
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables and what can be
 		/// carried are gone by then (their marks hold the site until they are), but for a site completed at once, where a

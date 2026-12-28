@@ -78,10 +78,49 @@ namespace worldview {
 		++recording;
 		for (auto [entity, body, location] : world.view<ecs::AgentRadius, ecs::Location>()) {
 			History& history = histories[entity];
-			history.add(moverNow(world, entity, location.point), clock);
+			const DrawnMover now = moverNow(world, entity, location.point);
+			history.add(now, clock);
 			history.recording = recording;
+			if (now.load.has_value() && now.load->crate != ecs::kInvalidEntity && std::ranges::find(crateCarriers, entity) == crateCarriers.end()) {
+				crateCarriers.push_back(entity);
+			}
 		}
 		std::erase_if(histories, [this](const auto& entry) { return entry.second.recording != recording; });
+		std::erase_if(crateCarriers, [this](ecs::EntityID carrier) {
+			const auto found = histories.find(carrier);
+			return found == histories.end() || !found->second.hasCrate();
+		});
+		findCarried();
+	}
+
+	void DrawnMovers::showAt(double seconds) {
+		shownSeconds = seconds;
+		findCarried();
+	}
+
+	bool DrawnMovers::carries(ecs::EntityID crate) const {
+		return std::ranges::binary_search(carried, crate);
+	}
+
+	void DrawnMovers::findCarried() {
+		carried.clear();
+		for (const ecs::EntityID carrier : crateCarriers) {
+			const std::optional<DrawnMover> mover = shown(carrier);
+			if (mover.has_value() && mover->load.has_value() && mover->load->crate != ecs::kInvalidEntity) {
+				carried.push_back(mover->load->crate);
+			}
+		}
+		std::ranges::sort(carried);
+	}
+
+	bool DrawnMovers::History::hasCrate() const {
+		for (std::size_t steps = 0; steps < count; ++steps) {
+			const std::optional<DrawnMover::Load>& load = back(steps).mover.load;
+			if (load.has_value() && load->crate != ecs::kInvalidEntity) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void DrawnMovers::History::add(const DrawnMover& mover, double seconds) {
@@ -97,6 +136,10 @@ namespace worldview {
 			count = std::min(count + 1, kRecordsKept);
 			records[newest] = {.mover = mover, .seconds = seconds, .jumped = jumped};
 		} else {
+			// Moved by hand in a pause, by more than the slack: he shows there at once.
+			if (world::distanceMeters(last.mover.place, mover.place) > kJumpSlackMeters) {
+				count = 1;
+			}
 			records[newest] = {.mover = mover, .seconds = seconds, .jumped = jumped || last.jumped};
 		}
 	}

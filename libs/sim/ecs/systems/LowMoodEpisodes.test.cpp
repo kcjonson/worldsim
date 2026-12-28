@@ -445,7 +445,7 @@ namespace ecs::test {
 			world->addComponent<Colonist>(entity, Colonist{.name = name});
 			world->getComponent<Appearance>(entity)->defName = std::string(kHumanDefinition);
 			const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(entity, human, kLanding + at, time->simulationSeconds());
+			world->getComponent<Memory>(knownBy)->rememberDynamicEntity(MoverName(entity), human, kLanding + at, time->simulationSeconds());
 			return entity;
 		}
 
@@ -1148,7 +1148,7 @@ namespace ecs::test {
 			const std::size_t before = thoughtsOf(low, "test_sighed");
 			for (int hour = 0; hour < count; ++hour) {
 				time->skipTime(60.0 * kSimulationSecondsPerGameMinute);
-				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, kLanding + at, time->simulationSeconds());
+				world->getComponent<Memory>(low)->rememberDynamicEntity(MoverName(peer), human, kLanding + at, time->simulationSeconds());
 				lookNow(low);
 				world->update(0.016F);
 			}
@@ -1994,7 +1994,7 @@ namespace ecs::test {
 		world->addComponent<Colonist>(rin, Colonist{.name = "Rin"});
 		world->getComponent<Appearance>(rin)->defName = std::string(kHumanDefinition);
 		const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-		world->getComponent<Memory>(low)->rememberDynamicEntity(rin, human, fromLanding(6.0F, 0.0F), time->simulationSeconds());
+		world->getComponent<Memory>(low)->rememberDynamicEntity(MoverName(rin), human, fromLanding(6.0F, 0.0F), time->simulationSeconds());
 		world->update(0.016F);
 		ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/glare", rin), AIDecisionSystem::EpisodeRefusal::None);
 		world->update(0.016F);
@@ -2112,7 +2112,7 @@ namespace ecs::test {
 					turned = true;
 					ecs::setPosition(*world, rin, fromLanding(100.0F, 0.0F));
 					const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
-					world->getComponent<Memory>(low)->rememberDynamicEntity(tom, human, fromLanding(-0.5F, 0.0F), time->simulationSeconds());
+					world->getComponent<Memory>(low)->rememberDynamicEntity(MoverName(tom), human, fromLanding(-0.5F, 0.0F), time->simulationSeconds());
 				}
 			});
 			EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);

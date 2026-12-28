@@ -135,9 +135,9 @@ namespace world_sim {
 	[[nodiscard]] std::optional<OrderThing> orderThing(const OrderWorld& from, world::WorldPoint point, const assets::PlacedEntity& placed);
 
 	/// The wild animal `creature` is to the order tools, at its feet as drawn while it is in sight, and while it is out of sight and
-	/// the player's mark is on it, at its held badge's top. None once it is gone, while it is out of sight otherwise, or
-	/// when no mark kind takes it.
-	[[nodiscard]] std::optional<OrderThing> orderCreature(const OrderWorld& from, ecs::EntityID creature);
+	/// the player's mark is on it, at its held badge's top, made from its mark alone, since it may not be simulated. None
+	/// while it is out of sight otherwise, or when no mark kind takes it.
+	[[nodiscard]] std::optional<OrderThing> orderCreature(const OrderWorld& from, const ecs::AnimalKey& creature);
 
 	/// Every placed thing a mark kind takes whose anchor lies in `box` where the player has seen: placed in the index, or
 	/// one of the spawned harvestables.
@@ -150,11 +150,11 @@ namespace world_sim {
 	[[nodiscard]] std::vector<OrderThing> orderThingsIn(const OrderWorld& from, const OrderBox& box);
 
 	/// What a click finds, frontmost first: the hunted creatures whose held badge is under it (`heldBadges`,
-	/// HuntSightings::heldBadgesUnder), drawn over everything, then the creatures in sight under it (`animals`, as
+	/// HuntSightings::heldBadgesUnder), drawn over everything, then the creatures in sight under it (`animals`, wild ones, as
 	/// SelectionSystem::animalsUnder finds them), ahead of the placed things they stand among (`placed`,
 	/// SelectionSystem::thingsUnder's). A plain click picks in the same order (GameScene).
 	[[nodiscard]] std::vector<OrderThing> orderThingsUnder(
-		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::EntityID> heldBadges,
+		const OrderWorld& from, std::span<const ecs::EntityID> animals, std::span<const ecs::AnimalKey> heldBadges,
 		std::span<const ThingUnder> placed
 	);
 

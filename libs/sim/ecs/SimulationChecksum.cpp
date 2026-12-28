@@ -94,6 +94,7 @@ namespace ecs {
 			hash.add(key.container);
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
+		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -143,7 +144,7 @@ namespace ecs {
 		void add(StateHash& hash, const std::optional<ClaimTarget>& target) {
 			hash.add(target.has_value());
 			if (target.has_value()) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId>&>(*target));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(*target));
 			}
 		}
 
@@ -160,7 +161,7 @@ namespace ecs {
 		void add(StateHash& hash, const BasicClaimList<Capacity>& claims) {
 			hash.add(claims.size());
 			for (const Claim& claim : claims) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId>&>(claim.target()));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(claim.target()));
 				hash.addAll(claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
 			}
 		}
@@ -263,7 +264,17 @@ namespace ecs {
 							   }
 						   }
 						   addSet(hash, memory.knownDynamicEntities, [](StateHash& into, const auto& mover) {
-							   into.addAll(mover.first, mover.second.defNameId, mover.second.lastKnownPosition, mover.second.lastSeenAt);
+							   std::visit(
+								   [&into](const auto& who) {
+									   if constexpr (std::is_same_v<std::decay_t<decltype(who)>, AnimalKey>) {
+										   add(into, who);
+									   } else {
+										   into.add(who);
+									   }
+								   },
+								   mover.first
+							   );
+							   into.addAll(mover.second.defNameId, mover.second.lastKnownPosition, mover.second.lastSeenAt);
 						   });
 						   addSet(hash, memory.knownCrates, [](StateHash& into, const auto& crate) {
 							   into.add(crate.first);
@@ -576,10 +587,7 @@ namespace ecs {
 			if (goal.marked.has_value()) {
 				const MarkedThing& marked = *goal.marked;
 				add(hash, marked.key);
-				hash.addAll(marked.kind.index, marked.ofRemoval, marked.region.has_value());
-				if (marked.region.has_value()) {
-					hash.addAll(marked.region->ring, marked.region->holes);
-				}
+				hash.addAll(marked.kind.index, marked.ofRemoval, marked.region);
 			}
 			addEach(hash, goal.wallStands, [](StateHash& into, const construction::WallStand& stand) {
 				into.addAll(stand.midpoint, stand.outward, stand.halfThicknessMeters, stand.halfLengthMeters, stand.shutRegion != nullptr);

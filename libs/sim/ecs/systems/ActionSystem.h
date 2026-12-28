@@ -7,6 +7,7 @@
 // See /docs/design/game-systems/colonists/needs.md for design details.
 
 #include "../ActionEntries.h"
+#include "../AnimalKey.h"
 #include "../ChainEntries.h"
 #include "../CutWork.h"
 #include "../DropResourceCallback.h"
@@ -536,7 +537,7 @@ private:
 	[[nodiscard]] std::optional<world::WorldPoint> sightedAt(const ChainActor& actor, EntityID creature) const;
 
 	/// He saw `creature` within the memory config's in-sight window (assets::MemoryConfig::inSightGameMinutes).
-	[[nodiscard]] bool inSight(const Memory& memory, EntityID creature) const;
+	[[nodiscard]] bool inSight(const Memory& memory, const MoverName& creature) const;
 
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;
@@ -944,8 +945,13 @@ private:
 
 	std::vector<ActionObserver> m_actionObservers;
 	std::vector<ActionEvent>	m_reportedActions;
-	/// The creatures a `<kill>` killed this update, destroyed as it ends.
-	std::vector<EntityID> killed;
+	/// The creatures a `<kill>` killed this update, destroyed as it ends, each with who it was, which its entity no longer
+	/// tells once it is gone.
+	struct Killed {
+		EntityID  entity = kInvalidEntity;
+		MoverName who = kInvalidEntity;
+	};
+	std::vector<Killed> killed;
 	struct GroundSpawn {
 		std::string		  def;
 		world::WorldPoint standing;

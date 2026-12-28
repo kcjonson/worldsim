@@ -1,7 +1,7 @@
 #pragma once
 
 // The colony's marks: the things to be chopped, harvested, mined, or hunted, each by the thing it is on: a placed thing by
-// its place key, a creature by its entity. The player marks things, and a region (a foundation blueprint) marks the placed
+// its place key, a creature by its animal key, which outlasts its entity. The player marks things, and a region (a foundation blueprint) marks the placed
 // things that stand on the ground it clears.
 // Each mark is a Marked goal in GoalTaskRegistry, made with the mark and removed with it, so the work is offered the way
 // any goal's is. See /docs/technical/colony-orders.md (The mark store, Region marks).
@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <type_traits>
@@ -46,7 +47,7 @@ namespace ecs {
 
 	struct Mark {
 		/// The thing it is on, and where that stands; for a creature, where it stood when marked (its Location is where it is
-		/// now).
+		/// now, while it is simulated).
 		MarkTarget							   target;
 		world::WorldPoint					   position;
 		uint32_t							   defNameId = 0;
@@ -67,7 +68,7 @@ namespace ecs {
 		[[nodiscard]] MarkOwner owner() const { return regions.empty() ? MarkOwner::Player : MarkOwner::Region; }
 
 		/// The creature it is on; none for a placed thing.
-		[[nodiscard]] const MoverKey* creature() const { return std::get_if<MoverKey>(&target); }
+		[[nodiscard]] const AnimalKey* creature() const { return std::get_if<AnimalKey>(&target); }
 	};
 
 	/// A region that clears its ground through marks: a foundation blueprint, or a built door's doorway, by its entity. Its
@@ -93,7 +94,7 @@ namespace ecs {
 
 	static_assert(
 		std::is_same_v<std::variant_alternative_t<0, MarkTarget>, PlaceKey> &&
-			std::is_same_v<std::variant_alternative_t<1, MarkTarget>, MoverKey>,
+			std::is_same_v<std::variant_alternative_t<1, MarkTarget>, AnimalKey>,
 		"a placed thing's mark sorts before every creature's"
 	);
 
@@ -129,7 +130,7 @@ namespace ecs {
 		/// thing. No region marks a creature.
 		const Mark& markCreature(
 			assets::EntryHandle<assets::MarkEntry> kind,
-			EntityID							   creature,
+			const AnimalKey&					   creature,
 			uint32_t							   defNameId,
 			world::WorldPoint					   position,
 			double								   now
@@ -144,8 +145,10 @@ namespace ecs {
 		void setWait(const MarkTarget& target, MarkWait wait);
 
 		/// Every mark: the placed things' in place key order, then the creatures' (MarkTarget's alternatives in that order,
-		/// asserted above the class), so the creatures' are the map's tail from MoverKey{}.
+		/// asserted above the class).
 		[[nodiscard]] const std::map<MarkTarget, Mark>& all() const { return marks; }
+		/// The creatures' marks: the map's tail.
+		[[nodiscard]] auto creatures() const { return std::ranges::subrange(marks.lower_bound(MarkTarget{kBeforeAnimals}), marks.end()); }
 		[[nodiscard]] bool								empty() const { return marks.empty(); }
 		[[nodiscard]] std::size_t						size() const { return marks.size(); }
 		/// How many things of `defNameId` are marked, so a query weighing marks reaches farther only for a definition with one.

@@ -20,8 +20,10 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ConstructionWorld.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/Goods.h>
+#include <ecs/SetDown.h>
 #include <ecs/WorldSource.h>
 #include <ecs/SpawnedThings.h>
 #include <ecs/components/AgentRadius.h>
@@ -32,6 +34,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/TimeSystem.h>
@@ -327,7 +330,7 @@ TEST_F(SelectionVisibilityTest, MoverThatIsNotAColonistIsSelectableOnlyWhileVisi
 	const auto addAnimal = [this](glm::vec2 at) {
 		const ecs::EntityID animal = addMarker(at, kPlain);
 		seen.world.addComponent<ecs::AgentRadius>(animal, ecs::AgentRadius{});
-		seen.world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{});
+		seen.world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{seen.world.liveAnimals().nextLooseKey(ecs::test::kLanding.chunk())});
 	};
 	addAnimal({10.0F, 0.0F});
 	addAnimal({30.0F, 0.0F});
@@ -389,6 +392,14 @@ namespace {
 			seen.world.addComponent<ecs::Rotation>(box, ecs::Rotation{assets::turnRadiansFromQuanta(assets::turnQuantaFromDegrees(degrees))});
 			seen.world.addComponent<ecs::Appearance>(box, ecs::Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			return box;
+		}
+
+		// Someone standing clear of the boxes takes `thing` up, and the picture shows him with it.
+		ecs::EntityID carryOff(ecs::EntityID thing) {
+			const ecs::EntityID carrier = worldview::test::addCarrier(seen.world, ecs::test::pointFromLanding({-6.0F, -6.0F}));
+			worldview::test::lift(seen.world, carrier, thing);
+			worldview::test::showNow(seen.world, movers);
+			return carrier;
 		}
 
 		// Whole hundredths of a degree, so nothing is left between the turn and the one things are drawn for.
@@ -554,15 +565,50 @@ TEST_F(SelectionPartsTest, APackagedThingWithNoPartsIsPickedAndOutlinedAsItsCrat
 	EXPECT_EQ(outline.itemLayout, assets::AssetRegistry::Get().stripLayout(crated.crateTemplate, worldview::kGroundCrateTurnQuanta));
 }
 
-// A packaged item a colonist is carrying is not drawn where it was, so it isn't picked there.
+// A packaged item a colonist is carrying is not drawn where it was, so it isn't picked there. It is picked and outlined
+// where the picture has it, which may be behind the simulation, through its lift, its set-down, and its install.
 TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	const glm::vec2		at{5.0F, 5.0F};
 	const ecs::EntityID box = addBox(at, 0.0);
 	seen.world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
 	const glm::vec2 crate = worldview::packagedFootprintCenter(at);
 	EXPECT_EQ(clickAt(crate), box) << "packaged and on the ground";
-	seen.world.getComponent<ecs::Packaged>(box)->beingCarried = true;
+	const auto outlined = [&] {
+		selection->setSelection(world_sim::FurnitureSelection{box, "Box", ecs::test::pointFromLanding(at), true});
+		return selection->buildEntityOutline().valid;
+	};
+
+	const ecs::EntityID carrier = worldview::test::addCarrier(seen.world, ecs::test::pointFromLanding({-6.0F, -6.0F}));
+	worldview::test::showNow(seen.world, movers);
+	worldview::test::lift(seen.world, carrier, box);
+	movers.record(seen.world, 1.0);
+	EXPECT_EQ(clickAt(crate), box) << "lifted, and still drawn on the ground";
+	EXPECT_TRUE(outlined());
+	movers.showAt(movers.latest());
 	EXPECT_EQ(clickAt(crate), 0U);
+	EXPECT_FALSE(outlined());
+
+	auto&			inventory = *seen.world.getComponent<ecs::Inventory>(carrier);
+	const glm::vec2 setDownAt{5.0F, 2.0F};
+	const glm::vec2 setDownCrate = worldview::packagedFootprintCenter(setDownAt);
+	ecs::setDownPackage(seen.world, inventory, ecs::test::pointFromLanding(setDownAt), {});
+	movers.record(seen.world, 1.0);
+	EXPECT_EQ(clickAt(setDownCrate), 0U) << "set down, and still drawn in his arms";
+	EXPECT_FALSE(outlined());
+	movers.showAt(movers.latest());
+	EXPECT_EQ(clickAt(setDownCrate), box);
+	EXPECT_TRUE(outlined());
+
+	worldview::test::lift(seen.world, carrier, box);
+	worldview::test::showNow(seen.world, movers);
+	inventory.carryingPackagedEntity.reset();
+	ecs::install(seen.world, box, ecs::test::pointFromLanding(at), std::nullopt);
+	movers.record(seen.world, 1.0);
+	EXPECT_EQ(clickAt(at), 0U) << "installed, and still drawn in his arms";
+	EXPECT_FALSE(outlined());
+	movers.showAt(movers.latest());
+	EXPECT_EQ(clickAt(at), box);
+	EXPECT_TRUE(outlined());
 }
 
 // The ghost at the spot a crate waits to be installed at picks the crate's item, on the shape it is drawn there at its
@@ -589,7 +635,7 @@ TEST_F(SelectionPartsTest, TheGhostOfAnItemWaitingToBeInstalledPicksIt) {
 	ASSERT_FALSE(inHitRegion(ghostAt, 35.0, ghostAt + squareCorner));
 	EXPECT_EQ(clickAt(ghostAt + squareCorner), 0U) << "at the target's turn";
 
-	packaged.beingCarried = true;
+	static_cast<void>(carryOff(box));
 	EXPECT_EQ(clickAt(ghostAt), box) << "carried";
 	EXPECT_EQ(clickAt(worldview::packagedFootprintCenter(crateAt)), 0U) << "no longer where it lay";
 	packaged.targetPosition.reset();
@@ -626,12 +672,17 @@ TEST_F(SelectionPartsTest, ACratedStationIsPickedAsCratedFurnitureAndAnInstalled
 	const auto* crated = std::get_if<world_sim::FurnitureSelection>(&selection->current());
 	ASSERT_NE(crated, nullptr);
 	EXPECT_TRUE(crated->isPackaged) << "so its panel offers Place";
-	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
+	const ecs::EntityID carrier = carryOff(station);
 	EXPECT_EQ(clickAt(crateAt), 0U) << "carried";
 	EXPECT_FALSE(std::holds_alternative<world_sim::CraftingStationSelection>(selection->current()));
 
-	seen.world.removeComponent<ecs::Packaged>(station);
+	seen.world.getComponent<ecs::Inventory>(carrier)->carryingPackagedEntity.reset();
+	ecs::install(seen.world, station, ecs::test::pointFromLanding(stationAt), std::nullopt);
+	movers.record(seen.world, 1.0);
 	const glm::vec2 screen = seen.screenOf(stationAt);
+	selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+	EXPECT_FALSE(std::holds_alternative<world_sim::CraftingStationSelection>(selection->current())) << "still drawn in his arms";
+	movers.showAt(movers.latest());
 	selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
 	const auto* installed = std::get_if<world_sim::CraftingStationSelection>(&selection->current());
 	ASSERT_NE(installed, nullptr) << "installed, it is a station";
@@ -678,7 +729,7 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 		ecs::test::kPlaceRoundingMeters
 	);
 
-	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
+	static_cast<void>(carryOff(station));
 	EXPECT_FALSE(selection->buildEntityOutline().valid) << "in a colonist's arms it is not where its entity is";
 }
 
@@ -772,7 +823,7 @@ TEST_F(SelectionAnimatedOutlineTest, AWildAnimalOutOfSightHasNoOutline) {
 	seen.world.addComponent<ecs::Rotation>(deer, ecs::Rotation{0.0F});
 	seen.world.addComponent<ecs::Appearance>(deer, ecs::Appearance{"Test_Still", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
-	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::test::testAnimal());
 	seen.look();
 	worldview::test::drawFrame(seen.world, movers, render, 0.016F);
 	selection->setSelection(world_sim::AnimalSelection{deer});
@@ -793,7 +844,7 @@ TEST_F(SelectionAnimatedOutlineTest, AMoverIsClickedAndOutlinedWhereItIsDrawn) {
 	seen.world.addComponent<ecs::Rotation>(deer, ecs::Rotation{0.0F});
 	seen.world.addComponent<ecs::Appearance>(deer, ecs::Appearance{"Test_Still", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	seen.world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
-	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+	seen.world.addComponent<ecs::WildAnimal>(deer, ecs::test::testAnimal());
 	seen.visibility.setRevealed(true);
 	movers.record(seen.world, 1.0);
 	const double before = movers.latest();

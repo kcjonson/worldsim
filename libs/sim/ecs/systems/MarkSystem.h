@@ -1,7 +1,7 @@
 #pragma once
 
-// MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a player's mark goes with the thing it is on (a
-// region's goes when the region's own scan no longer finds it), and each mark's wait (no one knows it, no one who
+// MarkSystem - keeps the colony's marks (MarkRegistry) true to the world: a player's mark goes with the placed thing it is
+// on (a region's goes when the region's own scan no longer finds it), one on a creature only with its death, and each mark's wait (no one knows it, no one who
 // does could have the tool, it regrows, no way to it) is read again when something it reads changes. A harvest that lands on a marked thing
 // completes its mark, whoever owns it (ActionSystem calls harvested()), and so does a kill of a marked creature (killed()).
 // Nothing is read per mark while nothing changes: each check is keyed to what can change its answer, and reads only the
@@ -20,7 +20,6 @@
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <cstdint>
-#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -71,8 +70,9 @@ namespace ecs {
 		/// for is done. A region's mark on a thing left standing (regrowing) stays; the region clears it.
 		void harvested(const PlaceKey& target, bool removed);
 
-		/// A kill landed on the marked creature: its mark is done.
-		void killed(const MoverKey& creature);
+		/// A creature died: the mark on it, if any, is done. Nothing else ends a creature's mark but the player, since one that
+		/// leaves the simulation may come back.
+		void killed(const AnimalKey& creature);
 
 		/// The spawned harvestables a mark may be on, brought up to date: what the order tools, the selection panel, and the
 		/// badges find them by, as this system does.
@@ -103,13 +103,13 @@ namespace ecs {
 			uint64_t verdictsVersion = 0;  // SourceReachMemo::verdictChanges
 		};
 
-		/// The thing is neither in its chunk's index nor a spawned harvestable (felled, cleared, removed), or the creature no
-		/// longer exists. A chunk not placed says nothing. Notes a thing only the spawned list holds, to be looked for again
-		/// when that list changes.
+		/// The thing is neither in its chunk's index nor a spawned harvestable (felled, cleared, removed). A chunk not placed
+		/// says nothing, and a creature is never gone this way (killed). Notes a thing only the spawned list holds, to be
+		/// looked for again when that list changes.
 		[[nodiscard]] bool targetGone(const Mark& mark);
 		/// Settle each player's mark whose thing is gone, looking at the marks in `unread`, the mark on each thing the
-		/// executor removed, those of a chunk whose index was stored again, those on a spawned thing when the spawned list
-		/// changed, and those on creatures when one may have died.
+		/// executor removed, those of a chunk whose index was stored again, and those on a spawned thing when the spawned list
+		/// changed.
 		void settleGone(const std::vector<MarkTarget>& unread);
 		/// The membership version of the index of `chunk`; 0 while none is stored.
 		[[nodiscard]] uint64_t indexVersionOf(world::ChunkCoordinate chunk) const;
@@ -135,13 +135,9 @@ namespace ecs {
 		[[nodiscard]] std::vector<ToolWays> toolWays(ObtainableTools& tools, const std::string& toolType) const;
 		[[nodiscard]] MarkWait			waitOf(const Mark& mark, double now, ObtainableTools& tools);
 		/// Read the waits of the marks in `unread`, and of those a change since the last reading reaches: in a colonist's
-		/// memory, sightings, or route verdicts, in who could have the tools their cuts take or may do their work, a regrowth
-		/// running out, or the colonists themselves (every mark then).
+		/// memory, sightings, or route verdicts, in which wild animals are simulated, in who could have the tools their cuts take
+		/// or may do their work, a regrowth running out, or the colonists themselves (every mark then).
 		void readWaits(const std::vector<MarkTarget>& unread);
-		/// The creatures' marks: the tail of the registry's map.
-		[[nodiscard]] auto creatureMarks() const {
-			return std::ranges::subrange(marks.all().lower_bound(MarkTarget{MoverKey{}}), marks.all().end());
-		}
 		/// Queue the read of the mark a route verdict's key names, if one is on it, and of a crate's lying at the point it names.
 		void queueVerdictRead(const PlaceKey& key, std::vector<MarkTarget>& toRead) const;
 
@@ -153,20 +149,18 @@ namespace ecs {
 		Reads						readCount;
 
 		/// What the gone checks were last made against: the placement index, the removals it logged, each marked chunk's
-		/// index membership version, the spawned list, and the Location pool (an entity destroyed takes its Location with
-		/// it).
+		/// index membership version, and the spawned list.
 		const assets::PlacementExecutor*					 indexCheckedWith = nullptr;
 		assets::RemovalCursor								 removalCursor;
 		uint64_t											 indexRevisionSeen = 0;
 		std::unordered_map<world::ChunkCoordinate, uint64_t> chunkVersions;
 		uint64_t											 spawnedVersionSeen = 0;
-		uint64_t											 locationsSeen = 0;
 		/// The marked things only the spawned list holds.
 		std::set<PlaceKey> heldBySpawned;
 
 		/// What the waits were last read against: the colonists, how each could come by a tool of each type a wait has asked
-		/// (toolWays), who may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, and
-		/// the placement index.
+		/// (toolWays), who may do each row of work a wait on a tool has asked about, each not-ripe mark by when it ripens, the
+		/// wild animals simulated, and the placement index.
 		std::vector<MemberSeen>							   membersSeen;
 		std::unordered_map<std::string, std::vector<ToolWays>> waysToTool;
 		ReachMemory											   reachMemory;
@@ -175,6 +169,7 @@ namespace ecs {
 		/// This update's colonists, kept to reuse its storage.
 		std::vector<Member>						colony;
 		std::set<std::pair<double, MarkTarget>> ripening;
+		uint64_t								animalsSeen = 0; // LiveAnimals::version
 		const assets::PlacementExecutor*		waitsReadWith = nullptr;
 	};
 

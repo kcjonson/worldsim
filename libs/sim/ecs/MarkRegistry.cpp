@@ -50,22 +50,17 @@ namespace ecs {
 			region = &regions.at(mark.regions.front()).region;
 		}
 		const std::optional<uint64_t> parent = region != nullptr ? region->rootGoalId : std::nullopt;
+		const std::optional<EntityID> owner = region != nullptr ? std::optional(region->owner) : std::nullopt;
 		const world::WorldPoint		  destination = mark.setDownAt.has_value() ? *mark.setDownAt
 													: region != nullptr		   ? region->footprint.interiorPoint()
 																			   : mark.position;
 		// The goal keeps its id across a change of owner, so work under way on it carries on.
 		if (const GoalTask* goal = goals.getGoal(mark.goalId); goal != nullptr && goal->marked.has_value() && goal->marked->kind == mark.kind) {
-			if (goal->parentGoalId != parent || goal->marked->region.has_value() != (region != nullptr)) {
-				goals.reparentGoal(mark.goalId, parent, region != nullptr ? std::optional(region->footprint) : std::nullopt);
+			if (goal->parentGoalId != parent || goal->marked->region != owner) {
+				goals.reparentGoal(mark.goalId, parent, owner);
 			}
-			const bool sameRegion = region != nullptr
-										? goal->marked->region.has_value() && goal->marked->region->sameOutline(region->footprint)
-										: !goal->marked->region.has_value();
-			if (!sameRegion || goal->destinationPosition != destination) {
-				goals.updateGoal(mark.goalId, [&](GoalTask& kept) {
-					kept.destinationPosition = destination;
-					kept.marked->region = region != nullptr ? std::optional(region->footprint) : std::nullopt;
-				});
+			if (goal->destinationPosition != destination) {
+				goals.updateGoal(mark.goalId, [&](GoalTask& kept) { kept.destinationPosition = destination; });
 			}
 			return;
 		}
@@ -78,9 +73,7 @@ namespace ecs {
 		goal.destinationEntity = mark.crate;
 		goal.destinationPosition = destination;
 		goal.destinationDefNameId = mark.defNameId;
-		goal.marked = MarkedThing{
-			.key = mark.target, .kind = mark.kind, .region = region != nullptr ? std::optional(region->footprint) : std::nullopt
-		};
+		goal.marked = MarkedThing{.key = mark.target, .kind = mark.kind, .region = owner};
 		mark.goalId = goals.createGoal(std::move(goal));
 		++changes;
 	}
@@ -92,12 +85,12 @@ namespace ecs {
 
 	const Mark& MarkRegistry::markCreature(
 		assets::EntryHandle<assets::MarkEntry> kind,
-		EntityID							   creature,
+		const AnimalKey&					   creature,
 		uint32_t							   defNameId,
 		world::WorldPoint					   position,
 		double								   now
 	) {
-		return place(kind, MoverKey{creature}, defNameId, position, now);
+		return place(kind, creature, defNameId, position, now);
 	}
 
 	const Mark& MarkRegistry::place(

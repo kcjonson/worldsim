@@ -864,12 +864,17 @@ namespace {
 				// A hunted creature's held badge, drawn over everything it stands among, is picked before them, as an order
 				// tool's click finds it first (orderThingsUnder). It is no stack a repeated click cycles through: setSelection
 				// forgets the cycle, and the next click off the badge starts afresh.
-				std::vector<ecs::EntityID> held;
+				std::vector<ecs::AnimalKey> held;
 				if (event.mouseButton == sitka::MouseButton::Left) {
 					held = heldBadgesUnder(glm::vec2(event.position.x, event.position.y), logicalW, logicalH);
 				}
 				if (!held.empty()) {
-					m_selectionSystem->setSelection(world_sim::AnimalSelection{held.front()});
+					const ecs::EntityID animal = ecsWorld->liveAnimals().find(held.front());
+					if (animal != ecs::kInvalidEntity) {
+						m_selectionSystem->setSelection(world_sim::AnimalSelection{animal});
+					} else {
+						m_selectionSystem->clearSelection();
+					}
 				} else {
 					m_selectionSystem->handleClick(event.position.x, event.position.y, logicalW, logicalH);
 				}
@@ -1726,7 +1731,7 @@ namespace {
 						footing = navigation.nearestPathablePoint(animal.point);
 					}
 					if (footing) {
-						wildAnimals.spawn(*ecsWorld, animal.creature, *footing);
+						wildAnimals.spawn(*ecsWorld, animal.key, animal.creature, *footing);
 					}
 				}
 				if (!animals.empty()) {
@@ -2176,7 +2181,7 @@ namespace {
 		}
 
 		/// The hunted creatures out of sight whose held badge is under `at` (logical px), nearest first.
-		[[nodiscard]] std::vector<ecs::EntityID> heldBadgesUnder(glm::vec2 at, int logicalWidth, int logicalHeight) {
+		[[nodiscard]] std::vector<ecs::AnimalKey> heldBadgesUnder(glm::vec2 at, int logicalWidth, int logicalHeight) {
 			return huntSightings.heldBadgesUnder(
 				at,
 				{.camera = *m_camera, .viewportW = logicalWidth, .viewportH = logicalHeight, .pixelsPerMeter = kPixelsPerMeter, .uiScale = ui().getScale()},

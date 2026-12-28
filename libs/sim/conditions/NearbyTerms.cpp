@@ -88,7 +88,8 @@ namespace conditions {
 				time->simulationSeconds(),
 				config.recentSightingGameMinutes(),
 				[&](const ecs::KnownDynamicEntity& known) {
-					if (mover.members && !ecs::isColonyMember(context.world, known.entityId)) {
+					const auto* entity = std::get_if<ecs::EntityID>(&known.who);
+					if (mover.members && (entity == nullptr || !ecs::isColonyMember(context.world, *entity))) {
 						return true;
 					}
 					if (rememberer.within(known.lastKnownPosition)) {

@@ -32,15 +32,14 @@ namespace world_sim {
 	) {
 		if (marksVersion != marks.version()) {
 			marksVersion = marks.version();
-			std::erase_if(tops, [&](const auto& entry) { return !marks.marked(ecs::MoverKey{entry.first}); });
-			for (const auto& [target, mark] : marks.all()) {
-				if (const ecs::MoverKey* creature = mark.creature()) {
-					tops.try_emplace(creature->entity);
-				}
+			std::erase_if(tops, [&](const auto& entry) { return !marks.marked(entry.first); });
+			for (const auto& [target, mark] : marks.creatures()) {
+				tops.try_emplace(*mark.creature());
 			}
 		}
-		for (auto& [creature, top] : tops) {
-			const auto* appearance = world.getComponent<ecs::Appearance>(creature);
+		for (auto& [animal, top] : tops) {
+			const ecs::EntityID creature = world.liveAnimals().find(animal);
+			const auto*			appearance = world.getComponent<ecs::Appearance>(creature);
 			if (appearance != nullptr && sight.seesCreature(world, movers, creature)) {
 				top.held = worldview::spriteTop(*movers.at(creature, movers.latest()), *appearance, boxes, ground);
 			}
@@ -48,19 +47,19 @@ namespace world_sim {
 		}
 	}
 
-	std::optional<world::WorldPoint> HuntSightings::lastSeen(ecs::EntityID creature) const {
+	std::optional<world::WorldPoint> HuntSightings::lastSeen(const ecs::AnimalKey& creature) const {
 		const auto found = tops.find(creature);
 		return found != tops.end() ? found->second.badge : std::nullopt;
 	}
 
-	std::vector<ecs::EntityID> HuntSightings::heldBadgesUnder(
+	std::vector<ecs::AnimalKey> HuntSightings::heldBadgesUnder(
 		glm::vec2 at, const BadgeScreen& screen, const ecs::World& world, const worldview::DrawnMovers& movers, const PlayerSight& sight
 	) const {
-		const float								   radius = badgeRadiusPx(screen.uiScale);
-		const float								   lift = badgeLiftPx(screen.uiScale);
-		std::vector<std::pair<float, ecs::EntityID>> hits;
+		const float									  radius = badgeRadiusPx(screen.uiScale);
+		const float									  lift = badgeLiftPx(screen.uiScale);
+		std::vector<std::pair<float, ecs::AnimalKey>> hits;
 		for (const auto& [creature, top] : tops) {
-			if (!top.badge.has_value() || !world.isAlive(creature) || sight.seesCreature(world, movers, creature)) {
+			if (!top.badge.has_value() || sight.seesCreature(world, movers, world.liveAnimals().find(creature))) {
 				continue;
 			}
 			const cedar::Vec2 onScreen = screen.camera.worldToScreen(*top.badge, screen.viewportW, screen.viewportH, screen.pixelsPerMeter);
@@ -70,7 +69,7 @@ namespace world_sim {
 			}
 		}
 		std::ranges::sort(hits);
-		std::vector<ecs::EntityID> creatures;
+		std::vector<ecs::AnimalKey> creatures;
 		creatures.reserve(hits.size());
 		for (const auto& [distance, creature] : hits) {
 			creatures.push_back(creature);

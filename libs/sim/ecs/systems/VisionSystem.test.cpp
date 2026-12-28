@@ -7,6 +7,7 @@
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
 
+#include "../AnimalKeys.test.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
@@ -1781,6 +1782,137 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	EXPECT_TRUE(remembers(world, observer, placedPos));
 }
 
+// The parts of sight are timed, and the looks counted, only while movers are timed.
+TEST_F(VisionSystemTest, SightIsCountedByPartOnlyWhileMoversAreTimed) {
+	PlacementExecutor executor(AssetRegistry::Get());
+	const glm::vec2	  plantPos{6.0F, 6.0F};
+	placeTargets(executor, {plantPos});
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	spawnObserver(world, {0.5F, 0.5F});
+	spawnTarget(world, {3.0F, 1.0F});
+
+	tick(sys);
+	EXPECT_EQ(sys.sightCounts().passes, 0U);
+	EXPECT_EQ(sys.sightCounts().looks, 0U);
+	EXPECT_EQ(sys.sightCounts().milliseconds, 0.0);
+
+	world.timeMovers(true);
+	constexpr std::uint64_t kPasses = 200;
+	for (std::uint64_t pass = 0; pass < kPasses; ++pass) {
+		tick(sys);
+	}
+	const SightCounts& counts = sys.sightCounts();
+	EXPECT_EQ(counts.passes, kPasses);
+	EXPECT_EQ(counts.looks, kPasses);
+	double parts = 0.0;
+	for (const double part : counts.partMilliseconds) {
+		parts += part;
+	}
+	EXPECT_LE(parts, counts.milliseconds * 1.0001);
+	EXPECT_GT(parts, counts.milliseconds * 0.5);
+
+	world.timeMovers(false);
+	const double before = counts.milliseconds;
+	tick(sys);
+	EXPECT_EQ(counts.passes, kPasses);
+	EXPECT_EQ(counts.milliseconds, before);
+}
+
+// A look is unchanged when he stands where he last looked from and only movers have changed in his reach.
+TEST_F(VisionSystemTest, OnlyALookThatCouldFindNothingNewCountsAsUnchanged) {
+	PlacementExecutor executor(AssetRegistry::Get());
+	const glm::vec2	  plantPos{6.0F, 6.0F};
+	placeTargets(executor, {plantPos});
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {0.5F, 0.5F});
+	const EntityID pile = spawnTarget(world, {3.0F, 1.0F});
+	const EntityID crate = spawnTarget(world, {1.0F, 3.0F});
+	world.addComponent<Packaged>(crate, Packaged{});
+	ConstructionWorld walls;
+	sys.setConstructionWorld(&walls);
+	const EntityID mover = world.createEntity();
+	ecs::setPosition(world, mover, kLanding + glm::vec2(2.0F, 2.0F));
+	Appearance appearance;
+	appearance.defName = kMoverDefName;
+	world.addComponent<Appearance>(mover, appearance);
+	world.addComponent<AgentRadius>(mover, AgentRadius{});
+
+	world.timeMovers(true);
+	const auto lookAgain = [&] {
+		sys.resetSightCounts();
+		tick(sys);
+		return std::pair(sys.sightCounts().stoodStill, sys.sightCounts().unchanged);
+	};
+	const std::pair<std::uint64_t, std::uint64_t> kMoved{0, 0};
+	const std::pair<std::uint64_t, std::uint64_t> kChanged{1, 0};
+	const std::pair<std::uint64_t, std::uint64_t> kUnchanged{1, 1};
+	EXPECT_EQ(lookAgain(), kMoved) << "his first";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	ecs::setPosition(world, mover, kLanding + glm::vec2(2.0F, 3.0F));
+	EXPECT_EQ(lookAgain(), kUnchanged) << "a mover walked";
+
+	ecs::setPosition(world, pile, kLanding + glm::vec2(3.0F, 2.0F));
+	EXPECT_EQ(lookAgain(), kChanged) << "a thing moved";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	ASSERT_TRUE(executor.removeEntity((kLanding + plantPos).chunk(), kLanding + plantPos, kTargetDefName));
+	EXPECT_EQ(lookAgain(), kChanged) << "a plant went";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	world.getComponent<Memory>(observer)->forgetWorldEntity(kLanding + glm::vec2(3.0F, 2.0F), AssetRegistry::Get().getDefNameId(kTargetDefName));
+	EXPECT_EQ(lookAgain(), kChanged) << "he forgot something";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	world.getComponent<Packaged>(crate)->beingCarried = true;
+	EXPECT_EQ(lookAgain(), kChanged) << "a crate was lifted";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	buildWall(walls, {-5000, 0}, {-5000, 3000});
+	EXPECT_EQ(lookAgain(), kChanged) << "a wall was built, and his sight shape with it";
+	EXPECT_EQ(lookAgain(), kUnchanged);
+
+	ecs::setPosition(world, observer, kLanding + glm::vec2(0.6F, 0.5F));
+	EXPECT_EQ(lookAgain(), kMoved) << "he moved";
+}
+
+// Ground that lands without a plant he remembers there has him forget it, though there is no plant to read before or after.
+TEST_F(VisionSystemTest, ALookThatForgetsSomethingIsNotUnchanged) {
+	PlacementExecutor executor(AssetRegistry::Get());
+	const glm::vec2	  plantPos{6.0F, 6.0F};
+	World			  world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {0.5F, 0.5F});
+	const uint32_t target = AssetRegistry::Get().getDefNameId(kTargetDefName);
+	world.getComponent<Memory>(observer)->rememberWorldEntity(kLanding + plantPos, target, AssetRegistry::Get().getCapabilityMask(target));
+
+	world.timeMovers(true);
+	tick(sys);
+	tick(sys);
+	ASSERT_EQ(sys.sightCounts().unchanged, 1U);
+	ASSERT_TRUE(remembers(world, observer, plantPos));
+
+	placeTargets(executor, {plantPos});
+	const ChunkCoordinate chunk = (kLanding + plantPos).chunk();
+	ASSERT_TRUE(executor.removeEntity(chunk, kLanding + plantPos, kTargetDefName));
+	tick(sys);
+	EXPECT_FALSE(remembers(world, observer, plantPos));
+	EXPECT_EQ(sys.sightCounts().unchanged, 1U);
+	tick(sys);
+	EXPECT_EQ(sys.sightCounts().unchanged, 2U);
+}
+
 // A colonist who looks where he remembers a pile and sees it gone knows it is gone while another still remembers it, and no
 // longer once something lies there again in his sight.
 TEST_F(VisionSystemTest, WhoeverSeesAPileGoneKnowsItIsGone) {
@@ -2024,7 +2156,7 @@ TEST_F(VisionSystemTest, MoverInSightIsRememberedWithKindPositionAndTime) {
 
 	const KnownDynamicEntity* sighting = sightingOf(world, first, second);
 	ASSERT_NE(sighting, nullptr);
-	EXPECT_EQ(sighting->entityId, second);
+	EXPECT_EQ(sighting->who, MoverName(second));
 	EXPECT_EQ(sighting->defNameId, AssetRegistry::Get().getDefNameId(kMoverDefName));
 	EXPECT_EQ(sighting->lastKnownPosition, fromLanding(5.0, 0.0));
 	EXPECT_DOUBLE_EQ(sighting->lastSeenAt, clock.simulationSeconds());
@@ -2160,8 +2292,40 @@ TEST_F(VisionSystemTest, DestroyedMoverStaysAsSeenAndAReusedIndexIsAnotherMover)
 	const uint32_t			   kind = AssetRegistry::Get().getDefNameId(kMoverDefName);
 	std::vector<EntityID>	   company;
 	memory.forEachDynamicEntitySeenWithin(kind, clock.simulationSeconds(), 5.0, [&](const KnownDynamicEntity& known) {
-		company.push_back(known.entityId);
+		company.push_back(std::get<EntityID>(known.who));
 		return true;
 	});
 	EXPECT_EQ(company, std::vector<EntityID>{newcomer}) << "the gone mover was seen 10 minutes ago";
+}
+
+// A wild animal is remembered by its key: taken out of the simulation it stays as last seen, seen again under another
+// entity it moves its one entry, and another animal in its old index has an entry of its own.
+TEST_F(VisionSystemTest, AnAnimalSeenAgainUnderAnotherEntityIsTheSameSighting) {
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	const auto	  spawnAnimal = [&world, this](std::uint32_t number, glm::vec2 where) {
+		   const EntityID animal = spawnMover(world, where);
+		   world.addComponent<WildAnimal>(animal, ecs::test::testAnimal(number));
+		   return animal;
+	};
+
+	const EntityID observer = spawnMover(world, {0.0F, 0.0F});
+	const EntityID seen = spawnAnimal(0, {5.0F, 0.0F});
+	tick(sys);
+	const auto memory = [&]() -> const Memory& { return *world.getComponent<Memory>(observer); };
+	ASSERT_TRUE(memory().knowsDynamicEntity(ecs::test::testAnimalKey(0)));
+	EXPECT_FALSE(memory().knowsDynamicEntity(MoverName(seen))) << "an animal is not known by its entity";
+
+	world.destroyEntity(seen);
+	const EntityID other = spawnAnimal(1, {-4.0F, 2.0F});
+	ASSERT_EQ(getIndex(other), getIndex(seen)) << "precondition: the index is reused";
+	tick(sys);
+	EXPECT_EQ(memory().knownDynamicEntities.at(ecs::test::testAnimalKey(0)).lastKnownPosition, fromLanding(5.0, 0.0));
+	EXPECT_EQ(memory().knownDynamicEntities.at(ecs::test::testAnimalKey(1)).lastKnownPosition, fromLanding(-4.0, 2.0));
+
+	spawnAnimal(0, {3.0F, 3.0F});
+	tick(sys);
+	EXPECT_EQ(memory().knownDynamicEntities.size(), 2U);
+	EXPECT_EQ(memory().knownDynamicEntities.at(ecs::test::testAnimalKey(0)).lastKnownPosition, fromLanding(3.0, 3.0));
 }
