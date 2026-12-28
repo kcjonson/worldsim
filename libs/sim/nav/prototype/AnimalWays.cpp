@@ -721,6 +721,10 @@ namespace prototype {
 		if (!walk.fault.empty()) {
 			wrong.add(nameOf(route) + text(exact->lengthMeters) + ", " + walk.fault);
 		}
+		if (!merged) {
+			wrong.add(nameOf(route) + text(exact->lengthMeters) + " and on one mesh no way");
+			return;
+		}
 		const double same = !play.crossings.empty() ? kSameByWallsMeters : (walk.isTight ? kSameTightMeters : kSameMeters);
 		const double clear = std::min(metersToSolid(route.start, ground), metersToSolid(route.goals.front(), ground));
 		const auto	 isShortestApart = [&] {
@@ -738,17 +742,9 @@ namespace prototype {
 		const auto noteApart = [&] {
 			++comparedApart;
 			comparedList += "; by an end: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " +
-						 text(merged ? std::optional(merged->lengthMeters) : std::nullopt) + ", an end at " + std::to_string(clear) +
+						 text(merged->lengthMeters) + ", an end at " + std::to_string(clear) +
 						 " m from something solid";
 		};
-		if (!merged) {
-			if (clear < kRadiusMeters && isShortestApart()) {
-				noteApart();
-			} else {
-				wrong.add(nameOf(route) + text(exact->lengthMeters) + " and on one mesh no way");
-			}
-			return;
-		}
 		if (exact->lengthMeters >= merged->lengthMeters - same) {
 			return;
 		}
@@ -900,7 +896,7 @@ namespace prototype {
 			std::to_string(compared) + " walked and compared, " + std::to_string(comparedExcused) +
 				" where the one mesh has a shorter way than it gave, " + std::to_string(comparedDetailed) +
 				" that a mesh of detailed ground alone gives too" + ", " + std::to_string(comparedApart) +
-				" where it goes wide of something solid by an end, or has no way from there, and none is shorter by the country alone" +
+				" where it goes wide of something solid by an end and none is shorter by the country alone" +
 				(isTooMany ? ", TOO MANY of one of these" : "")
 		);
 		best.detail += comparedList;

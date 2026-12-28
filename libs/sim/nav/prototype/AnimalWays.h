@@ -102,10 +102,10 @@ namespace prototype {
 		bool judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground);
 		// Whether 1 and 2 hold for a best way, and it touches nothing solid. Where an end is nearer to something solid than any animal
 		// of the play is asked for, 2 has another measure: one mesh's way goes wide of that by up to some 30 cm, so a shorter one is
-		// held to the shortest there is by the recorded country alone. So is one where `merged` has none, if an end is nearer than
-		// the walker's radius: whether the game's search gets out from there hangs on the triangle it begins in. Neither goes for
-		// a way without room between something solid and water, which the shortest by the country doesn't know of. And a way all over detailed
-		// ground may be what the game's search finds on a mesh of nothing else: it pulls a way in along the sides of triangles, and `merged` has other triangles there.
+		// held to the shortest there is by the recorded country alone. That doesn't go for a
+		// way without room between something solid and water, which the shortest by the country doesn't know of. And a way all over
+		// detailed ground may be what the game's search finds on a mesh of nothing else: it pulls a way in along the sides of
+		// triangles, and `merged` has other triangles there.
 		void compareOne(
 			const RouteRequest&			   route,
 			const std::optional<FoundWay>& exact,
@@ -184,7 +184,7 @@ namespace prototype {
 	};
 
 	// Whether a walker has his width everywhere along a way between what is solid on one side of him and water on the other, but for
-	// within his width of its ends, where a variant asks nothing either (Room.h).
+	// within his width of its ends, where a variant asks only about gaps (Room.h).
 	bool hasRoomByWater(
 		const std::vector<glm::dvec2>& way, const std::vector<std::vector<glm::dvec2>>& rings, const std::function<bool(const glm::dvec2&)>& isWater
 	);
