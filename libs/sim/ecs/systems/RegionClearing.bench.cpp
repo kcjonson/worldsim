@@ -9,14 +9,17 @@
 // - 2: nothing, with one of the piles in a built door's doorway, which has the door asked about every pile and crate.
 // The run fails if a site holds no mark, or with the doorway if its pile has none.
 //
-// BM_FieldClearing: one field in thick growth, driven alone, its poll in parts. range(0) its square metres, range(1) the
+// BM_FieldClearing: one field in thick growth, driven alone, a round at a time. range(0) its square metres, range(1) the
 // loose piles, one in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
 // it, and 20 storage containers that take none of it. It tells how many of each stand or lie on the field, and fails
-// unless every one but the grass holds a mark. Each part's best and middle round, in microseconds:
-// - read: its ground looked over, the walk over every pile included.
-// - match: its marks matched to what that found, with nothing changed.
-// - spots: ground to set each loose thing down on found again, over what match costs.
-// - first: every mark made and every spot found, as when the region is new.
+// unless every one but the grass holds a mark. Each update of a round reads and matches one tile; of each the best and the
+// middle of 15 rounds are taken, and the dearest update's told, in microseconds:
+// - still: with nothing changed.
+// - spots: with ground to set each loose thing down on found again.
+// - first: with every mark made and every spot found, as when the field is new.
+// And of a round where nothing changed:
+// - whole: its updates together.
+// - list: where every pile and crate lies noted down, which falls in the poll before the round.
 
 #include "ConstructionSystem.h"
 #include "DoorSystem.h"
@@ -56,7 +59,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
+#include <numeric>
 #include <span>
 #include <string>
 #include <utility>
@@ -401,23 +406,28 @@ namespace {
 		LoneField(const LoneField&) = delete;
 		LoneField& operator=(const LoneField&) = delete;
 
-		struct Poll {
-			double readUs = 0.0;
-			double markUs = 0.0;
+		struct Round {
+			double				listUs = 0.0;
+			std::vector<double> updateUs;
 		};
-		Poll poll() {
+		Round round() {
 			using Clock = std::chrono::steady_clock;
-			clearing.beginPass(world);
-			const auto start = Clock::now();
-			clearing.followField(world, owner, outline);
-			const auto read = Clock::now();
-			clearing.mark(world, owner, root);
-			const auto marked = Clock::now();
-			clearing.endPass();
-			return {
-				.readUs = std::chrono::duration<double, std::micro>(read - start).count(),
-				.markUs = std::chrono::duration<double, std::micro>(marked - read).count(),
+			const auto since = [](Clock::time_point start) {
+				return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 			};
+			Round	   round;
+			const auto listing = Clock::now();
+			clearing.beginFieldRound(world);
+			round.listUs = since(listing);
+			for (bool isWhole = false; !isWhole;) {
+				const auto start = Clock::now();
+				isWhole = clearing.followField(world, owner, outline, root);
+				round.updateUs.push_back(since(start));
+				// As MarkSystem does each update, or they pile up over the whole run.
+				(void)marks->registry().takeChanges();
+				(void)marks->registry().takeUnread();
+			}
+			return round;
 		}
 		void drop() { clearing.drop(world, owner); }
 		/// Something about the structures changes, far off.
@@ -451,20 +461,17 @@ namespace {
 		constexpr int kRounds = 15;
 		for (auto iteration : state) {
 			LoneField			field(static_cast<float>(state.range(0)), static_cast<int>(state.range(1)));
-			std::vector<double> read;
-			std::vector<double> match;
-			std::vector<double> spots;
-			std::vector<double> first;
-			std::uint64_t		searches = 0;
+			std::vector<LoneField::Round> still;
+			std::vector<LoneField::Round> spots;
+			std::vector<LoneField::Round> first;
+			std::uint64_t				  searches = 0;
 			for (int round = 0; round < kRounds; ++round) {
 				field.drop();
-				first.push_back(field.poll().markUs);
-				const LoneField::Poll still = field.poll();
-				read.push_back(still.readUs);
-				match.push_back(still.markUs);
+				first.push_back(field.round());
+				still.push_back(field.round());
 				field.changeStructures();
 				searches = field.searches();
-				spots.push_back(field.poll().markUs);
+				spots.push_back(field.round());
 				searches = field.searches() - searches;
 			}
 			std::size_t cleared = 0;
@@ -476,15 +483,36 @@ namespace {
 				state.SkipWithError("not all that is on the field was marked, or no spot looked for");
 				break;
 			}
-			const auto told = [&state](const std::string& part, std::vector<double>& rounds, double less = 0.0) {
-				std::ranges::sort(rounds);
-				state.counters[part + "BestUs"] = rounds.front() - less;
-				state.counters[part + "MidUs"] = rounds[rounds.size() / 2] - less;
+			struct Cost {
+				double best = 0.0;
+				double middle = 0.0;
 			};
-			told("read", read);
-			told("match", match);
-			told("spots", spots, match[match.size() / 2]);
-			told("first", first);
+			const auto costOf = [](const std::vector<LoneField::Round>& rounds, const auto& partOf) {
+				std::vector<double> costs;
+				std::ranges::transform(rounds, std::back_inserter(costs), partOf);
+				std::ranges::sort(costs);
+				return Cost{.best = costs.front(), .middle = costs[costs.size() / 2]};
+			};
+			const auto told = [&state](const std::string& part, Cost cost) {
+				state.counters[part + "BestUs"] = cost.best;
+				state.counters[part + "MidUs"] = cost.middle;
+			};
+			const auto dearest = [&costOf](const std::vector<LoneField::Round>& rounds) {
+				Cost most;
+				for (std::size_t update = 0; update < rounds.front().updateUs.size(); ++update) {
+					const Cost cost = costOf(rounds, [update](const LoneField::Round& round) { return round.updateUs[update]; });
+					most = {.best = std::max(most.best, cost.best), .middle = std::max(most.middle, cost.middle)};
+				}
+				return most;
+			};
+			told("still", dearest(still));
+			told("spots", dearest(spots));
+			told("first", dearest(first));
+			told("whole", costOf(still, [](const LoneField::Round& round) {
+					 return std::accumulate(round.updateUs.begin(), round.updateUs.end(), 0.0);
+				 }));
+			told("list", costOf(still, &LoneField::Round::listUs));
+			state.counters["updates"] = static_cast<double>(still.front().updateUs.size());
 			state.counters["marks"] = static_cast<double>(field.marked());
 			state.counters["searches"] = static_cast<double>(searches);
 			benchmark::DoNotOptimize(iteration);
@@ -494,7 +522,7 @@ namespace {
 } // namespace
 
 BENCHMARK(BM_FieldClearing)
-	->ArgsProduct({{600, 5000}, {0, 3000}})
+	->ArgsProduct({{600, 5000, 20'000}, {0, 3000}})
 	->ArgNames({"squareMeters", "piles"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);

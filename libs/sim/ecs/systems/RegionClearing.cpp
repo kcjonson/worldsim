@@ -11,7 +11,6 @@
 
 #include "../ClothesChange.h"
 #include "../EntityPosition.h"
-#include "../GroundOffSites.h"
 #include "../Ownership.h"
 #include "../WhereItGoes.h"
 #include "../World.h"
@@ -41,6 +40,7 @@
 #include <cmath>
 #include <iterator>
 #include <string>
+#include <utility>
 
 namespace ecs {
 
@@ -49,6 +49,25 @@ namespace ecs {
 		/// How far outside its corners a footprint can still hold a point, for both are rounded in its frame.
 		constexpr std::int64_t kRoundingMillimeters = 10;
 		constexpr float		   kRoundingMeters = static_cast<float>(kRoundingMillimeters) / geometry::kMillimetersPerMeter;
+
+		/// One tile is read and marked in one update: 400 m2 in thick growth, all of it marked for the first time, is to
+		/// stay under half a millisecond (BM_FieldClearing).
+		constexpr std::int64_t kTileMillimeters = 20'000;
+		/// What the last tile of a row may be longer by: a box comes out a little off the lengths drawn, being laid in the
+		/// frame of its outline's first corner, and a tile for that alone would cost an update.
+		constexpr std::int64_t kLongerMillimeters = 1'000;
+
+		std::int64_t tilesAlong(std::int64_t millimeters) {
+			return std::max<std::int64_t>((millimeters - kLongerMillimeters + kTileMillimeters - 1) / kTileMillimeters, 1);
+		}
+
+		/// The corners of the box from `low` to `high`, widened by `reach` metres on every side.
+		world::PointRing boxCorners(const world::Frame& frame, geometry::Vec2i64 low, geometry::Vec2i64 high, float reach) {
+			const auto widening = static_cast<std::int64_t>(std::ceil(reach * static_cast<float>(geometry::kMillimetersPerMeter)));
+			low = low - geometry::Vec2i64{widening, widening};
+			high = high + geometry::Vec2i64{widening, widening};
+			return frame.ring({low, {high.x, low.y}, high, {low.x, high.y}});
+		}
 
 		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
 		bool canBeCarriedOff(World& world, uint32_t defNameId) {
@@ -82,10 +101,7 @@ namespace ecs {
 	}
 
 	world::PointRing siteCorners(const FootprintBounds& site, float reach) {
-		const auto widening = static_cast<std::int64_t>(std::ceil(reach * static_cast<float>(geometry::kMillimetersPerMeter)));
-		const auto low = site.lowest - geometry::Vec2i64{widening, widening};
-		const auto high = site.highest + geometry::Vec2i64{widening, widening};
-		return site.frame.ring({low, {high.x, low.y}, high, {low.x, high.y}});
+		return boxCorners(site.frame, site.lowest, site.highest, reach);
 	}
 
 	std::vector<FootprintBounds> fieldFootprints(const fields::FieldStore& fieldStore) {
@@ -133,32 +149,93 @@ namespace ecs {
 			regions.insert_or_assign(
 					   owner, Region{.owner = owner, .outline = outline, .purpose = purpose, .standing = {}, .loose = {}}
 			).first->second;
-		read(world, region);
+		read(world, region, lookAtLoose(world));
 		return {.nothingStanding = region.standing.empty() && region.isPlaced, .nothingLoose = region.loose.empty()};
 	}
 
-	void RegionClearing::followField(World& world, EntityID owner, const world::PointRing& outline) {
-		auto field = regions.find(owner);
-		if (field == regions.end() || field->second.outline.ring != outline) {
-			Region fresh{.owner = owner, .outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
-			field = regions.insert_or_assign(owner, std::move(fresh)).first;
+	bool RegionClearing::Region::holds(const world::WorldPoint& point) const {
+		if (tile.has_value()) {
+			if (!outline.frame.reaches(point)) {
+				return false;
+			}
+			const geometry::Vec2i64 at = outline.frame.millimeters(point);
+			if (at.x < tile->low.x || at.x >= tile->end.x || at.y < tile->low.y || at.y >= tile->end.y) {
+				return false;
+			}
 		}
-		read(world, field->second);
+		return outline.contains(point);
+	}
+
+	void RegionClearing::beginFieldRound(World& world) {
+		roundLoose = lookAtLoose(world);
+	}
+
+	bool RegionClearing::followField(World& world, EntityID owner, const world::PointRing& outline, uint64_t rootGoalId) {
+		if (const auto known = followedFields.find(owner); known != followedFields.end() && known->second.region.outline.ring != outline) {
+			drop(world, owner);
+		}
+		auto followed = followedFields.find(owner);
+		if (followed == followedFields.end()) {
+			Region fresh{.owner = owner, .outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
+			followed = followedFields.emplace(owner, FollowedField{.region = std::move(fresh), .leftSoFar = {}, .left = {}, .spotsFoundAt = {}}).first;
+		}
+		FollowedField&			field = followed->second;
+		const geometry::Vec2i64 lowest = field.region.outline.lowest;
+		const geometry::Vec2i64 highest = field.region.outline.highest;
+		const std::int64_t		columns = tilesAlong(highest.x - lowest.x);
+		const std::int64_t		rows = tilesAlong(highest.y - lowest.y);
+		const auto				tileCount = static_cast<std::size_t>(columns * rows);
+		field.spotsFoundAt.resize(tileCount);
+
+		// The last tile of a row or a column takes in the box's far edge.
+		const std::int64_t		column = static_cast<std::int64_t>(field.nextTile) % columns;
+		const std::int64_t		row = static_cast<std::int64_t>(field.nextTile) / columns;
+		const geometry::Vec2i64 low = lowest + geometry::Vec2i64{column * kTileMillimeters, row * kTileMillimeters};
+		field.region.tile = Tile{
+			.low = low,
+			.end = {
+				column + 1 == columns ? highest.x + 1 : low.x + kTileMillimeters,
+				row + 1 == rows ? highest.y + 1 : low.y + kTileMillimeters,
+			},
+		};
+		read(world, field.region, roundLoose);
+		if (field.nextTile == 0) {
+			field.leftSoFar = {.standing = {}, .isKnown = true};
+		}
+		addLeft(field.leftSoFar, field.region);
+
+		const SpotTriggers now = triggersNow(world);
+		if (!now.isSameGround(offFieldsAt)) {
+			offFields.reset();
+			offFieldsAt = now;
+		}
+		matchMarks(world, field.region, rootGoalId, field.nextTile, field.spotsFoundAt[field.nextTile], offFields);
+		field.spotsFoundAt[field.nextTile] = now;
+
+		if (++field.nextTile < tileCount) {
+			return false;
+		}
+		field.nextTile = 0;
+		field.left = std::exchange(field.leftSoFar, {});
+		return true;
 	}
 
 	FieldLeft RegionClearing::leftOn(EntityID owner) const {
-		const auto field = regions.find(owner);
-		return field != regions.end() ? leftOf(field->second) : FieldLeft{};
+		const auto field = followedFields.find(owner);
+		return field != followedFields.end() ? field->second.left : FieldLeft{};
 	}
 
 	FieldLeft RegionClearing::wouldClear(World& world, const world::PointRing& outline) {
 		Region region{.outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
-		read(world, region);
-		return leftOf(region);
+		read(world, region, lookAtLoose(world));
+		FieldLeft left{.standing = {}, .isKnown = true};
+		addLeft(left, region);
+		return left;
 	}
 
-	FieldLeft RegionClearing::leftOf(const Region& region) {
-		FieldLeft left{.standing = {}, .loose = static_cast<uint32_t>(region.loose.size()) + region.leftLying, .isKnown = region.isPlaced};
+	void RegionClearing::addLeft(FieldLeft& left, const Region& region) {
+		left.loose += static_cast<uint32_t>(region.loose.size()) + region.leftLying;
+		left.isKnown = left.isKnown && region.isPlaced;
 		for (const OnRegion& thing : region.standing) {
 			auto kind = std::ranges::find(left.standing, thing.defNameId, &FieldLeft::Kind::defNameId);
 			if (kind == left.standing.end()) {
@@ -166,58 +243,64 @@ namespace ecs {
 			}
 			++kind->count;
 		}
-		return left;
 	}
 
-	void RegionClearing::read(World& world, Region& region) {
+	void RegionClearing::read(World& world, Region& region, const LooseThings& looseThings) {
+		storageByKind.clear();
 		region.standing.clear();
 		region.loose.clear();
 		region.leftLying = 0;
 		if (!region.outline.ring.empty()) {
+			const world::PointRing ring = region.tile.has_value()
+											  ? boxCorners(region.outline.frame, region.tile->low, region.tile->end, 0.0F)
+											  : region.outline.ring;
 			std::vector<geometry::globe::Place> corners;
-			corners.reserve(region.outline.ring.size());
-			std::ranges::transform(region.outline.ring, std::back_inserter(corners), [](const world::WorldPoint& corner) {
+			corners.reserve(ring.size());
+			std::ranges::transform(ring, std::back_inserter(corners), [](const world::WorldPoint& corner) {
 				return corner.place();
 			});
 			const auto around = geometry::globe::boxRound(world::WorldGrid::active().planet(), corners).grown(kRoundingMillimeters);
-			findLoose(world, [&](const Lying& each) {
-				return each.box.meets(around) && region.outline.contains(each.point) ? &region : nullptr;
+			findLoose(world, looseThings, [&](const Lying& each) -> Region* {
+				if (!each.box.meets(around) || !region.holds(each.point)) {
+					return nullptr;
+				}
+				const auto* location = world.getComponent<Location>(each.thing);
+				return location != nullptr && location->point == each.point ? &region : nullptr;
 			});
 		}
 		const bool holdsPlaced = region.purpose == MarkedFor::BuildSite || region.purpose == MarkedFor::Field;
 		region.isPlaced = !holdsPlaced || findPlaced(world, region);
 	}
 
-	void RegionClearing::lookAtLoose(World& world) {
+	const RegionClearing::LooseThings& RegionClearing::lookAtLoose(World& world) {
 		if (hasLooked) {
-			return;
+			return passLoose;
 		}
 		hasLooked = isPassing;
-		piles.clear();
-		crates.clear();
-		storageByKind.clear();
+		passLoose.piles.clear();
+		passLoose.crates.clear();
 		const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
 		const auto					   lyingAt = [&planet](EntityID thing, const world::WorldPoint& point) {
 			const geometry::globe::SpaceBox box = geometry::globe::boxAt(planet, geometry::globe::directionOf(point.place()));
 			return Lying{.thing = thing, .point = point, .box = box};
 		};
 		for (const auto& [pile, stack, location, appearance] : world.view<ResourceStack, Location, Appearance>()) {
-			piles.push_back(lyingAt(pile, location.point));
+			passLoose.piles.push_back(lyingAt(pile, location.point));
 		}
 		for (const auto& [crate, packaged, location, appearance] : world.view<Packaged, Location, Appearance>()) {
-			crates.push_back(lyingAt(crate, location.point));
+			passLoose.crates.push_back(lyingAt(crate, location.point));
 		}
+		return passLoose;
 	}
 
 	template <typename RegionOf>
-	void RegionClearing::findLoose(World& world, const RegionOf& regionOf) {
-		lookAtLoose(world);
-		for (const Lying& pile : piles) {
+	void RegionClearing::findLoose(World& world, const LooseThings& looseThings, const RegionOf& regionOf) {
+		for (const Lying& pile : looseThings.piles) {
 			if (Region* region = regionOf(pile)) {
 				findPile(world, *region, pile);
 			}
 		}
-		for (const Lying& crate : crates) {
+		for (const Lying& crate : looseThings.crates) {
 			if (Region* region = regionOf(crate)) {
 				findCrate(world, *region, crate);
 			}
@@ -319,7 +402,7 @@ namespace ecs {
 		const auto check = [&](uint32_t defNameId, world::WorldPoint at, const assets::PlacedEntity& placed) {
 			const bool stands = assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable);
 			if ((stands || (canBeCarriedOff(world, defNameId) && !isWanted(defNameId))) &&
-				(isField ? region.outline.contains(at) : region.outline.overlappedBy(assetRegistry, at, placed))) {
+				(isField ? region.holds(at) : region.outline.overlappedBy(assetRegistry, at, placed))) {
 				if (isField && !stands && isTakenToStorage(world, defNameId, at)) {
 					++region.leftLying;
 					return;
@@ -340,7 +423,10 @@ namespace ecs {
 		// the cost of a read, never made.
 		const std::string*	   lastLeft = nullptr;
 		bool				   isPlaced = true;
-		const world::PointRing corners = siteCorners(region.outline, isField ? kRoundingMeters : siteScanReachMeters());
+		const float			   reach = isField ? kRoundingMeters : siteScanReachMeters();
+		const world::PointRing corners = region.tile.has_value()
+											 ? boxCorners(region.outline.frame, region.tile->low, region.tile->end, reach)
+											 : siteCorners(region.outline, reach);
 		const world::CornerBox box = world::boxRound(corners);
 		for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(corners)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
@@ -367,6 +453,18 @@ namespace ecs {
 	}
 
 	void RegionClearing::mark(World& world, EntityID owner, std::optional<uint64_t> rootGoalId) {
+		std::optional<GroundOffSites> offSites;
+		matchMarks(world, regions.at(owner), rootGoalId, 0, spotsFoundAt, offSites);
+	}
+
+	void RegionClearing::matchMarks(
+		World&						   world,
+		const Region&				   region,
+		std::optional<uint64_t>		   rootGoalId,
+		std::size_t					   part,
+		const SpotTriggers&			   foundAt,
+		std::optional<GroundOffSites>& offSites
+	) {
 		auto* marks = world.tryGetSystem<MarkSystem>();
 		if (marks == nullptr) {
 			// What stands on the site still holds it, so with no mark system nothing would ever clear it.
@@ -376,22 +474,19 @@ namespace ecs {
 			}
 			return;
 		}
-		const Region&			 region = regions.at(owner);
 		std::vector<RegionThing> things;
 		things.reserve(region.standing.size() + region.loose.size());
 		for (const OnRegion& thing : region.standing) {
 			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
 		}
 		const SpotTriggers now = triggersNow(world);
-		const bool		   groundChanged = now.structures != spotsFoundAt.structures || now.fields != spotsFoundAt.fields ||
-								   now.closedDoors != spotsFoundAt.closedDoors;
-		const bool		   meshChanged = now.meshEpoch != spotsFoundAt.meshEpoch;
-		std::optional<GroundOffSites> offSites;
+		const bool		   groundChanged = !now.isSameGround(foundAt);
+		const bool		   meshChanged = now.meshEpoch != foundAt.meshEpoch;
 		for (const OnRegion& thing : region.loose) {
 			const Mark*						 mark = marks->registry().find(placeKey(thing.position, thing.defNameId));
 			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !groundChanged ? mark->setDownAt : std::nullopt;
 			const bool						 foundNone =
-				mark != nullptr && !groundChanged && !meshChanged && std::ranges::find(mark->regions, owner) != mark->regions.end();
+				mark != nullptr && !groundChanged && !meshChanged && std::ranges::find(mark->regions, region.owner) != mark->regions.end();
 			if (!setDownAt.has_value() && !foundNone) {
 				++setDownSearchCount;
 				if (!offSites.has_value()) {
@@ -410,12 +505,13 @@ namespace ecs {
 			});
 		}
 		marks->registry().keepRegion(
-			MarkRegion{.owner = owner, .rootGoalId = rootGoalId, .footprint = region.outline}, things, simulationSeconds(world)
+			MarkRegion{.owner = region.owner, .rootGoalId = rootGoalId, .footprint = region.outline}, things, simulationSeconds(world), part
 		);
 	}
 
 	void RegionClearing::drop(World& world, EntityID owner) {
 		regions.erase(owner);
+		followedFields.erase(owner);
 		if (auto* marks = world.tryGetSystem<MarkSystem>()) {
 			marks->registry().dropRegion(owner);
 		}
@@ -435,7 +531,7 @@ namespace ecs {
 			return isDoorway;
 		});
 		if (doors->isAnyDoorwayReached()) {
-			findLoose(world, [&](const Lying& each) -> Region* {
+			findLoose(world, lookAtLoose(world), [&](const Lying& each) -> Region* {
 				const std::optional<ClearedDoorway> doorway = doorwayClearedOf(world, each.thing);
 				if (!doorway.has_value()) {
 					return nullptr;

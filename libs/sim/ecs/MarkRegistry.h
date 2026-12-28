@@ -117,8 +117,9 @@ namespace ecs {
 
 		/// Match the marks `region` owns to `things`, what stands on its ground now: each is marked for it, and each it
 		/// marked that is no longer listed is let go. A thing the player marked keeps his kind. Its marks' goals follow its
-		/// root goal and footprint when either moved. Of two crates of one kind on one spot, one is marked at a time.
-		void keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now);
+		/// root goal and footprint when either moved. Of two crates of one kind on one spot, one is marked at a time. A region
+		/// looked over a part at a time gives the number of the part `things` stand on, and its marks on the others stay.
+		void keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now, std::size_t part = 0);
 
 		/// Let go every mark `owner`'s region holds, and forget the region.
 		void dropRegion(EntityID owner);
@@ -194,8 +195,8 @@ namespace ecs {
 
 	  private:
 		struct RegionMarks {
-			MarkRegion		   region;
-			std::set<PlaceKey> things;
+			MarkRegion								  region;
+			std::map<std::size_t, std::set<PlaceKey>> thingsByPart;
 		};
 
 		/// The player marks `target`, as mark() and markCreature() say.
