@@ -94,6 +94,7 @@ namespace ecs {
 	enum class Keeping : uint8_t {
 		None,
 		InSight,
+		Always, // KeptPlaces
 	};
 
 	/// Memory component - stores a colonist's knowledge of the world.

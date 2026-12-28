@@ -71,6 +71,7 @@ add_library(sim
     ecs/GoalWorkRow.cpp
     ecs/Goods.cpp
     ecs/Ownership.cpp
+    ecs/KeptPlaces.cpp
     ecs/UniqueItems.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp

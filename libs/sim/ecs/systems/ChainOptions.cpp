@@ -27,6 +27,7 @@
 #include "../FoodServices.h"
 #include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
+#include "../KeptPlaces.h"
 #include "../LoosePileIndex.h"
 #include "../Ownership.h"
 #include "../PointText.h"
@@ -5445,7 +5446,9 @@ namespace ecs {
 		// Where a thing of his own lies he knows, whether or not he saw it land.
 		if (const PlaceKey* lies = offer.kind == ChainEntryKind::Change ? offer.target.thing() : nullptr;
 			lies != nullptr && memory.getWorldEntity(*lies) == nullptr && ownerOf(*world, offer.target.uniqueItem) == entity) {
-			memory.rememberWorldEntity(offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId));
+			memory.rememberWorldEntity(
+				offer.target.position, offer.target.defNameId, m_registry.getCapabilityMask(offer.target.defNameId), KeptPlaces(*world, entity)
+			);
 		}
 		// Goods left of a pull keep where they came from, unless they go back there, and goods gathered for a minimum that they
 		// are for it, unless they go elsewhere. Brought in to a minimum, they are for that one.

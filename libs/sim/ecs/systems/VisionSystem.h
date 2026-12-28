@@ -10,6 +10,7 @@
 #include "../SightCounts.h"
 #include "../EntityID.h"
 #include "../spatial/PointIndex.h"
+#include "../KeptPlaces.h"
 #include "LookList.h"
 #include "NavigationSystem.h"
 
@@ -463,6 +464,7 @@ class VisionSystem : public ISystem {
 
 	// The game time movers seen this pass are stamped with, read from the clock at the first such sighting.
 	std::optional<double> m_sightingTime;
+	std::optional<PlacesInUse> placesInUse; // of the looks of one update
 	// What lastPassAt gives.
 	std::optional<double> m_lastPassAt;
 

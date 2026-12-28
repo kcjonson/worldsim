@@ -7,6 +7,7 @@
 #include "TimeSystem.h"
 
 #include "../EntityPosition.h"
+#include "../KeptPlaces.h"
 #include "../MoverNames.h"
 #include "../StateHash.h"
 #include "../World.h"
@@ -500,6 +501,7 @@ namespace ecs {
 			return;
 		}
 		m_sightingTime.reset();
+		placesInUse.emplace(*world);
 		const TimeSystem& time = world->getSystem<TimeSystem>();
 
 		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
@@ -843,6 +845,7 @@ namespace ecs {
 		}
 		findShoreDefinition();
 		m_sightingTime.reset();
+		placesInUse.emplace(*world);
 		gatherSeeables();
 		SightClock uncounted(nullptr);
 		LookList   list;
@@ -1012,7 +1015,11 @@ namespace ecs {
 		std::ranges::sort(stale, {}, &StaleCandidate::key);
 
 		// At the cap, nothing in sight goes before something out of sight.
-		const auto keepingOf = [&](const PlaceKey&, const KnownWorldEntity& known) {
+		KeptPlaces kept(*world, observer, *placesInUse);
+		const auto keepingOf = [&](const PlaceKey& key, const KnownWorldEntity& known) {
+			if (kept.contains(key)) {
+				return Keeping::Always;
+			}
 			return inRadius(known.position) && visible(known.position) ? Keeping::InSight : Keeping::None;
 		};
 		clock.charge(SightPart::Remembered);

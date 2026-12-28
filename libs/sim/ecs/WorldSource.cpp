@@ -2,6 +2,7 @@
 
 #include "ColonyClothing.h"
 #include "ColonyMembership.h"
+#include "KeptPlaces.h"
 #include "EntityPosition.h"
 #include "SpawnedThings.h"
 #include "UniqueItems.h"
@@ -67,7 +68,7 @@ namespace ecs {
 		const uint16_t	capabilities = assets::AssetRegistry::Get().getCapabilityMask(defNameId);
 		for (auto [colonist, memory, member, location] : world.view<Memory, ColonyMember, Location>()) {
 			if (world::distanceMeters(location.point, droppedFrom) <= kArmsReachMeters) {
-				memory.rememberWorldEntity(position, defNameId, capabilities);
+				memory.rememberWorldEntity(position, defNameId, capabilities, KeptPlaces(world, colonist));
 			}
 		}
 	}

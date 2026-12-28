@@ -2,6 +2,7 @@
 
 #include "ColonyClothing.h"
 #include "ColonyMembership.h"
+#include "KeptPlaces.h"
 #include "LoosePileIndex.h"
 #include "Ownership.h"
 #include "World.h"
@@ -61,7 +62,7 @@ namespace ecs {
 			}
 			const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			const std::uint32_t			 defNameId = registry.getDefNameId(defName);
-			memory->rememberWorldEntity(location->point, defNameId, registry.getCapabilityMask(defNameId));
+			memory->rememberWorldEntity(location->point, defNameId, registry.getCapabilityMask(defNameId), KeptPlaces(world, colonist));
 			return placeKey(location->point, defNameId);
 		}
 
