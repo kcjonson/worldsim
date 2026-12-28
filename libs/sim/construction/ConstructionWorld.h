@@ -323,10 +323,13 @@ namespace construction {
 		enum class Reason : std::uint8_t {
 			RunsOn,		// the two are one wall now
 			SideBySide, // it stood against the other's side along the line where two floors met
+			PutInAfresh, // a short wall of an earlier merge whose corner moved, and one to where the corner is now
 		};
 		Reason			  reason = Reason::RunsOn;
+		SegmentId		  gone = kInvalidSegment;
 		ecs::EntityID	  from = ecs::kInvalidEntity;
 		ecs::EntityID	  into = ecs::kInvalidEntity;
+		SegmentId		  afresh = kInvalidSegment; // of PutInAfresh in place of `into`: one of Merged::links, or none
 		double			  share = 1.0; // of what `from` holds when its turn in the list comes
 		bool			  fromBuilt = false;
 		bool			  intoBuilt = false;
@@ -736,7 +739,12 @@ namespace construction {
 		};
 		using ReplacedWalls = std::map<SegmentId, ReplacedWall>;
 		// What stands now of a wall that was split or given up, nearest `place`; kInvalidSegment when nothing does.
-		[[nodiscard]] SegmentId standsFor(SegmentId wall, const geometry::Vec2i64& place, const ReplacedWalls& replaced) const;
+		[[nodiscard]] SegmentId standsFor(
+			SegmentId										wall,
+			const geometry::Vec2i64&						place,
+			const ReplacedWalls&							replaced,
+			const std::function<bool(const WallSegment&)>& counts = [](const WallSegment&) { return true; }
+		) const;
 
 		[[nodiscard]] bool canMerge(const Foundation& older, const Foundation& younger, const SiteStates& sites) const;
 		bool merge(FoundationId into, FoundationId from, const SiteStates& sites, Merged& merged, ReplacedWalls& replaced, std::set<SegmentId>& joining);

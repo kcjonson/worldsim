@@ -1520,12 +1520,9 @@ namespace world_sim {
 			for (const ec::FloorMerge& floors : merged.floors) {
 				takeOverFloor(floors);
 			}
-			for (const ec::WallHandover& handover : merged.handovers) {
-				takeOverWall(handover);
-			}
-			reconcileSegmentEntities();
-			// A short piece the merge put in cost nobody anything, so it gives nothing back.
+			// A short piece the merge put in cost nobody anything, so it gives nothing back but what it takes over.
 			for (const ec::SegmentId id : merged.links) {
+				spawnWallSegmentEntity(id);
 				const ec::WallSegment* link = constructionWorld_.getSegment(id);
 				if (link != nullptr && ec::isBuilt(*link)) {
 					auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(link->entity);
@@ -1533,6 +1530,10 @@ namespace world_sim {
 					blueprint->delivered.clear();
 				}
 			}
+			for (const ec::WallHandover& handover : merged.handovers) {
+				takeOverWall(handover);
+			}
+			reconcileSegmentEntities();
 			for (const ec::WallSegment& wall : constructionWorld_.segments()) {
 				placeWallEntity(wall);
 			}
@@ -1596,7 +1597,9 @@ namespace world_sim {
 
 	void DrawingSystem::takeOverWall(const ec::WallHandover& handover) {
 		auto* from = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.from);
-		auto* into = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.into);
+		const ec::WallSegment* afresh = constructionWorld_.getSegment(handover.afresh);
+		const ecs::EntityID	   keeper = afresh != nullptr ? afresh->entity : handover.into;
+		auto*				   into = ecsWorld_->getComponent<ecs::StructureBlueprint>(keeper);
 		if (from == nullptr) {
 			return;
 		}
@@ -1614,15 +1617,27 @@ namespace world_sim {
 		auto* constructionSystem = ecsWorld_->tryGetSystem<ecs::ConstructionSystem>();
 		// A standing wall nobody ordered down still stands once it is one with a wall that was.
 		if (handover.fromBuilt && into != nullptr && into->demolishing && !from->demolishing && constructionSystem != nullptr) {
-			constructionSystem->withdrawDemolition(handover.into);
+			constructionSystem->withdrawDemolition(keeper);
 		}
 		const Manifest required = takeShare(from->required);
+		const bool	   putInAfresh = handover.reason == ec::WallHandover::Reason::PutInAfresh;
+		// A plan put in afresh costs what its own length does.
+		if (putInAfresh && into != nullptr && !handover.intoBuilt) {
+			addManifest(into->delivered, takeShare(from->delivered));
+			const float work = from->workDone * static_cast<float>(handover.share);
+			from->workDone -= work;
+			into->workDone = std::min(into->workDone + work, into->workTotal);
+			if (constructionSystem != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(keeper, handover.middle);
+			}
+			return;
+		}
 		const bool	   added = into != nullptr && handover.fromBuilt == handover.intoBuilt &&
 						   (handover.fromBuilt || handover.reason == ec::WallHandover::Reason::RunsOn);
 		if (!added) {
 			// A wall planned twice over is planned once: what was brought for the other lies where it was to stand. A wall
 			// ordered down that gives way to a plan leaves what tearing it down would.
-			if (handover.fromBuilt) {
+			if (handover.fromBuilt && !putInAfresh) {
 				ecs::StructureBlueprint torn;
 				torn.delivered = takeShare(from->delivered);
 				addManifest(from->delivered, torn.salvage(ConstructionRegistry::Get().constraints().refundPercent));
@@ -1645,7 +1660,7 @@ namespace world_sim {
 			into->workDone = into->workTotal;
 		}
 		auto* fromHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.from);
-		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(handover.into);
+		auto* intoHealth = ecsWorld_->getComponent<ecs::StructureHealth>(keeper);
 		if (fromHealth != nullptr && intoHealth != nullptr) {
 			takePart(fromHealth->hp, intoHealth->hp);
 			takePart(fromHealth->maxHp, intoHealth->maxHp);
