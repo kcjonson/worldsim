@@ -8,6 +8,7 @@
 
 #include "../EntityPosition.h"
 #include "../MoverNames.h"
+#include "../StateHash.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -466,10 +467,13 @@ namespace ecs {
 	}
 
 	void VisionSystem::update(float deltaTime) {
+		const bool isCounted = world->timesMovers();
+		SightClock clock(isCounted ? &counts : nullptr);
 		// Each pass or none, so that what lands arrives when it does.
 		if (NavigationSystem* nav = world->tryGetSystem<NavigationSystem>(); nav != nullptr) {
 			takeSolids(nav->takeSolidChanges(), walkingMilliseconds(*world));
 		}
+		clock.charge(SightPart::Walls);
 
 		// Throttle: only run every N frames to reduce CPU overhead
 		// Colonists walk 2 m/s, so a pass every 5 frames (12 a second at 60 fps, 24 at 120) is plenty
@@ -494,7 +498,9 @@ namespace ecs {
 		};
 
 		if (isPass) {
+			counts.passes += isCounted ? 1 : 0;
 			gatherSeeables();
+			clock.charge(SightPart::Index);
 			m_frameCounter = 0;
 			const std::optional<double> passBefore = std::exchange(passAt, time.simulationSeconds());
 			placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
@@ -503,6 +509,7 @@ namespace ecs {
 			refreshDoors();
 			// Register terrain definitions on first update
 			ensureTerrainDefinitionsRegistered();
+			clock.charge(SightPart::Walls);
 
 			const std::vector<WaitingLook> stillWaiting = std::exchange(waitingLooks, {});
 			for (auto [entity, location, memory] : world->view<Location, Memory>()) {
@@ -529,9 +536,7 @@ namespace ecs {
 						continue;
 					}
 				}
-				const SightShape shape = shapeOf(entry);
-				// The Knowledge component is optional, for permanent discovery tracking.
-				lookOver(entity, location.point, memory.sightRadius, &shape, memory, world->getComponent<Knowledge>(entity));
+				takeLook(entity, location.point, memory, entry, clock);
 			}
 			std::ranges::sort(waitingLooks, {}, [](const WaitingLook& look) { return std::tuple(look.askedAt, look.doorMm, look.observer); });
 
@@ -539,7 +544,7 @@ namespace ecs {
 			// Mark-and-sweep keeps the map bounded.
 			std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
 		}
-		takeWaitingLooks(terms, isPass);
+		takeWaitingLooks(terms, isPass, clock);
 		if (oldestUntaken.has_value()) {
 			m_lastPassAt = oldestUntaken->passBefore;
 		} else {
@@ -554,7 +559,7 @@ namespace ecs {
 		m_learnedScratch.clear();
 	}
 
-	void VisionSystem::takeWaitingLooks(const PassTerms& terms, bool isPass) {
+	void VisionSystem::takeWaitingLooks(const PassTerms& terms, bool isPass, SightClock& clock) {
 		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerFrame, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
 			const auto* location = world->getComponent<Location>(look.observer);
@@ -567,18 +572,16 @@ namespace ecs {
 			VisibilityCache& entry = found->second;
 			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
 		}
+		clock.charge(SightPart::Shapes);
 		if (isPass) {
 			// Everybody waiting: those just built by their new sight, the others by the one they have.
 			for (const WaitingLook& look : waitingLooks) {
-				const SightShape shape = shapeOf(m_visibilityCache.at(look.observer));
-				auto&			 memory = *world->getComponent<Memory>(look.observer);
-				lookOver(
+				takeLook(
 					look.observer,
 					world->getComponent<Location>(look.observer)->point,
-					memory.sightRadius,
-					&shape,
-					memory,
-					world->getComponent<Knowledge>(look.observer)
+					*world->getComponent<Memory>(look.observer),
+					m_visibilityCache.at(look.observer),
+					clock
 				);
 			}
 			oldestUntaken.reset();
@@ -586,6 +589,54 @@ namespace ecs {
 			oldestUntaken = waitingLooks.front();
 		}
 		waitingLooks.erase(waitingLooks.begin(), taken);
+	}
+
+	void VisionSystem::takeLook(
+		EntityID observer, const world::WorldPoint& standing, Memory& memory, VisibilityCache& entry, SightClock& clock
+	) {
+		clock.charge(SightPart::Shapes);
+		const SightShape	shape = shapeOf(entry);
+		const std::uint64_t memoryBefore = memory.worldEntityChanges.version();
+		// The Knowledge component is optional, for permanent discovery tracking.
+		const InReach inReach =
+			lookOver(observer, standing, memory.sightRadius, &shape, memory, world->getComponent<Knowledge>(observer), clock);
+		if (!world->timesMovers()) {
+			entry.lastLook.reset();
+			return;
+		}
+		VisibilityCache::LookRead now{
+			.standing = standing,
+			.radius = memory.sightRadius,
+			.buildRevision = entry.buildRevision,
+			.memoryVersion = memoryBefore,
+			.plants = inReach.plants,
+			.shorePoints = inReach.shorePoints,
+			.things = thingsInReach(observer, standing, memory.sightRadius)
+		};
+		++counts.looks;
+		counts.stoodStill += entry.lastLook.has_value() && entry.lastLook->standing == standing ? 1 : 0;
+		counts.unchanged += entry.lastLook == now ? 1 : 0;
+		now.memoryVersion = memory.worldEntityChanges.version();
+		entry.lastLook = now;
+		clock.charge(SightPart::Counting);
+	}
+
+	std::uint64_t VisionSystem::thingsInReach(EntityID observer, const world::WorldPoint& center, float radiusMeters) const {
+		std::uint64_t sum = 0;
+		for (const std::uint64_t nearIndex : nearSeeables) {
+			const Seeable& thing = seeables[nearIndex];
+			if (thing.entity == observer || world->hasComponent<AgentRadius>(thing.entity) || metersApart(center, thing.point) > radiusMeters) {
+				continue;
+			}
+			const auto* packaged = world->getComponent<Packaged>(thing.entity);
+			if (packaged != nullptr && packaged->beingCarried) {
+				continue;
+			}
+			StateHash hash(thing.entity);
+			hash.addAll(thing.point, assets::AssetRegistry::Get().getDefNameId(thing.appearance->defName), packaged != nullptr);
+			sum += hash.value();
+		}
+		return sum;
 	}
 
 	// `lead` is how far he can be from his build eye before the next pass: the rebuild step plus the
@@ -774,7 +825,8 @@ namespace ecs {
 		ensureTerrainDefinitionsRegistered();
 		m_sightingTime.reset();
 		gatherSeeables();
-		lookOver(observer, center, radiusMeters, nullptr, *memory, world->getComponent<Knowledge>(observer));
+		SightClock uncounted(nullptr);
+		lookOver(observer, center, radiusMeters, nullptr, *memory, world->getComponent<Knowledge>(observer), uncounted);
 		m_learnedScratch.clear();
 	}
 
@@ -863,9 +915,16 @@ namespace ecs {
 		});
 	}
 
-	void VisionSystem::lookOver(
-		EntityID observer, world::WorldPoint center, float radiusMeters, const SightShape* shape, Memory& memory, Knowledge* knowledge
+	VisionSystem::InReach VisionSystem::lookOver(
+		EntityID		  observer,
+		world::WorldPoint center,
+		float			  radiusMeters,
+		const SightShape* shape,
+		Memory&			  memory,
+		Knowledge*		  knowledge,
+		SightClock&		  clock
 	) {
+		InReach inReach;
 		auto& registry = assets::AssetRegistry::Get();
 
 		const auto inRadius = [&](world::WorldPoint candidate) { return metersApart(center, candidate) <= radiusMeters; };
@@ -964,12 +1023,15 @@ namespace ecs {
 			}
 			std::ranges::sort(stale, {}, &StaleCandidate::key);
 		}
+		clock.charge(SightPart::Remembered);
 
 		// Pass 1: placed entities from world generation (needs placement data wired).
 		if (readsPlaced) {
 			for (const auto& [coord, chunkIndex] : placedInSight) {
+				const auto plants = chunkIndex->queryRadius(world::WorldGrid::active().metersFromMiddle(coord, center), radiusMeters);
+				inReach.plants += plants.size();
 				// Remember each discovered entity
-				for (const auto* placedEntity : chunkIndex->queryRadius(world::WorldGrid::active().metersFromMiddle(coord, center), radiusMeters)) {
+				for (const auto* placedEntity : plants) {
 					const world::WorldPoint placedAt = placedEntity->point(coord);
 					// Occlusion gate: skip entities a wall hides.
 					if (!visible(placedAt)) {
@@ -993,6 +1055,8 @@ namespace ecs {
 			}
 		}
 
+		clock.charge(SightPart::Plants);
+
 		// Pass 2: ECS entities with Appearance (e.g., bio piles created by ActionSystem).
 		// These are runtime-spawned entities, as opposed to those placed during world generation, movers
 		// (other colonists) among them.
@@ -1001,6 +1065,7 @@ namespace ecs {
 		std::erase_if(memory.knownCrates, [this](const auto& known) {
 			return !world->isAlive(known.first) || !world->hasComponent<Packaged>(known.first);
 		});
+		clock.charge(SightPart::Remembered);
 		nearSeeables.clear();
 		seeableIndex.within(center, radiusMeters + kSeeableMarginMeters, nearSeeables);
 		std::ranges::sort(nearSeeables);
@@ -1060,15 +1125,21 @@ namespace ecs {
 			}
 		}
 
+		clock.charge(SightPart::Things);
+
 		for (const StaleCandidate& candidate : stale) {
 			if (!candidate.seen) {
 				forgetGone(*world, memory, candidate.position, candidate.defNameId);
 			}
 		}
 
+		clock.charge(SightPart::Remembered);
+
 		// Pass 3: the places at the shore one can drink from.
 		if (readsShore) {
-			for (const world::WorldPoint shoreAt : ground->shorePointsNear(center.place(), radiusMeters, world::globe::GroundScope::Simulation)) {
+			const auto shore = ground->shorePointsNear(center.place(), radiusMeters, world::globe::GroundScope::Simulation);
+			inReach.shorePoints = shore.size();
+			for (const world::WorldPoint shoreAt : shore) {
 				// Occlusion gate: skip shore a wall hides.
 				if (!inRadius(shoreAt) || !visible(shoreAt)) {
 					continue;
@@ -1079,6 +1150,8 @@ namespace ecs {
 				}
 			}
 		}
+		clock.charge(SightPart::Shore);
+		return inReach;
 	}
 
 } // namespace ecs

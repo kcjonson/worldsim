@@ -200,14 +200,15 @@ A frame there is 1/60 s of real time. What each case reports:
 | `us/colonist`, `us/deer` | one mover's share of a frame, over the systems that go through movers one by one. This is the figure to compare between counts of movers: one that grows with the count says a mover costs more in a crowd |
 | `us/decision` | one decision of a colonist |
 | `decisions/...`, `changed/...` | decisions in a frame, and those that changed what the mover does |
+| `sight_us/<part>`, `looks/...` | one pass of sight, whole and by part (`SightPart` in `SightCounts.h`), and its looks: all, by those who stood exactly where they last looked from, and of these the ones round whom nothing but movers changed that a look reads. Deer look too |
 
 One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks`, and sight on its own is `BM_SightTickTown` there.
 
 A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
 
-- `/api/state?what=cost`: each system's time since the last reset (and, last, `CollectEntities`: recording the movers and making the frame's records, which is no system), and each colonist's and animal's share while movers are timed.
+- `/api/state?what=cost`: each system's time since the last reset (and, last, `CollectEntities`: recording the movers and making the frame's records, which is no system), and each colonist's and animal's share while movers are timed, with a pass of sight by part.
 - `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated.
-- `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover. Timing them costs something itself, so read the systems' own times with `movers=0`.
+- `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover and the parts of sight. Timing them costs something itself, so read the systems' own times with `movers=0`.
 
 ### Checking a game against itself
 
