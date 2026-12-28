@@ -160,7 +160,7 @@ namespace prototype {
 		bool isCrossed = false;
 		for (std::size_t place = 1; place < state.way.size() && !isCrossed; ++place) {
 			const SpotLine line{spotOf(planet, state.way[place - 1]), spotOf(planet, state.way[place])};
-			forEachBoxAlong(line, static_cast<double>(args.radiusMillimeters), [&](const SpaceBox& box) {
+			forEachBoxAlong(line, width(), [&](const SpaceBox& box) {
 				isCrossed = isCrossed || meetsAny(box, changes.on[kSparse]) || meetsAny(box, changes.on[kDetailed]);
 			});
 		}
@@ -461,16 +461,16 @@ namespace prototype {
 		const std::vector<PlainVector3> spots = spotsOf(planet, points);
 		const double					radius = static_cast<double>(args.radiusMillimeters);
 		const bool						isSparse = leg.layer == kSparse;
-		readAlong(kDetailed, spots);
-		if (isSparse) {
-			readAlong(kSparse, spots);
+		for (const Layer layer : kLayers) {
+			readAlong(layer, spots);
 		}
 		std::vector<SpaceBox> untested;
 		if (leg.purpose == Purpose::Bend) {
 			untested.push_back(boxRound(planet, points));
 		} else {
 			for (const std::int32_t node : {leg.from, leg.to}) {
-				if (isGate(node)) {
+				// Of a sparse leg's start and goal it isn't asked, as today's search doesn't, whatever mesh it is on.
+				if (isGate(node) || !isSparse) {
 					untested.push_back(ground.meshes.on(leg.layer).boxOf(at(node).on[leg.layer]));
 				}
 			}
@@ -478,12 +478,13 @@ namespace prototype {
 		std::int64_t looked = 0;
 		const bool	 isOpen = (!isSparse || ground.meshes.solids.isClear(spots, ends(), radius, looked)) &&
 							hasRoom(
-								{.mesh = ground.meshes.on(leg.layer),
-								 .solids = isSparse ? &ground.meshes.solids : nullptr,
+								{.sparse = ground.meshes.sparse,
+								 .detailed = isSparse ? nullptr : &ground.meshes.detailed,
+								 .solids = ground.meshes.solids,
 								 .way = spots,
 								 .radiusMillimeters = radius,
 								 .untested = untested,
-								 .granted = ends()},
+								 .ends = ends()},
 								looked
 							);
 		owe(WorkKind::Solids, looked * kPartsForSolidEdge);

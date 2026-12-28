@@ -21,7 +21,6 @@ namespace prototype {
 	namespace {
 
 		constexpr double kPieceMillimeters = 2'000.0;
-		constexpr double kStepMillimeters = 50.0;
 		constexpr double kRoundingMillimeters = 10.0; // places are to one, and so is each edge a way was pulled in along
 
 		// The edges of what can't be walked on near a box.
@@ -55,18 +54,26 @@ namespace prototype {
 			return all;
 		}
 
-		// Whether a line goes over the narrowest place between two of those beside it, if that is narrower than `width`, within
-		// `width` of one of `granted` and not on the very spot of it.
+		// Whether a line goes over the narrowest place between two of those beside it, if that is narrower than `width`, and not on the
+		// very spot of an end.
 		bool goesThroughGap(
-			const SpotLine& line, const PlainVector3& left, const std::vector<SpotLine>& lines, std::span<const PlainVector3> granted, double width,
+			const SpotLine& line, const PlainVector3& left, const std::vector<SpotLine>& lines, std::span<const PlainVector3> ends, double width,
 			std::int64_t& looked
 		) {
-			if (std::ranges::none_of(granted, [&](const PlainVector3& each) { return lengthOf(nearestOn(line, each) - each) < width; })) {
-				return false;
+			constexpr double	kSlackMillimeters = 1.0; // for a gap right at a bend, which is the end of one stretch and the start of another
+			const PlainVector3	way = line.to - line.from;
+			const double		slack = kSlackMillimeters / lengthOf(way);
+			std::vector<double> sides; // of each that is all on one side, which one
+			for (const SpotLine& each : lines) {
+				const double from = dot(each.from - line.from, left);
+				const double to = dot(each.to - line.from, left);
+				sides.push_back(from * to > 0.0 ? std::copysign(1.0, from) : 0.0);
 			}
-			const PlainVector3 way = line.to - line.from;
 			for (std::size_t at = 0; at < lines.size(); ++at) {
 				for (std::size_t other = at + 1; other < lines.size(); ++other) {
+					if (sides[at] * sides[other] > 0.0) {
+						continue; // nothing between them is on the line
+					}
 					++looked;
 					const SpotLine& one = lines[at];
 					const SpotLine& two = lines[other];
@@ -82,13 +89,20 @@ namespace prototype {
 					}
 					const PlainVector3 spot = gap.from + (gap.to - gap.from) * (first / (first - second));
 					const double	   share = dot(spot - line.from, way) / dot(way, way);
-					if (share < 0.0 || share > 1.0) {
-						continue;
+					if (share >= -slack && share <= 1.0 + slack &&
+						std::ranges::none_of(ends, [&](const PlainVector3& each) { return lengthOf(each - spot) < kRoundingMillimeters; })) {
+						return true;
 					}
-					const auto isAt = [&](double reach) {
-						return std::ranges::any_of(granted, [&](const PlainVector3& each) { return lengthOf(each - spot) < reach; });
-					};
-					if (isAt(width) && !isAt(kRoundingMillimeters)) {
+				}
+			}
+			return false;
+		}
+
+		bool goesInto(const std::vector<PlainVector3>& corners, std::span<const PlainVector3> way, std::int64_t& looked) {
+			looked += static_cast<std::int64_t>(corners.size() * way.size());
+			for (std::size_t place = 1; place < way.size(); ++place) {
+				for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+					if (distanceBetween({way[place - 1], way[place]}, {corners[corner], corners[(corner + 1) % corners.size()]}) == 0.0) {
 						return true;
 					}
 				}
@@ -141,44 +155,32 @@ namespace prototype {
 				const bool	   isUntested = std::ranges::any_of(args.untested, [&](const SpaceBox& each) { return each.meets(box); });
 				lines.clear();
 				++looked;
-				if (args.solids != nullptr) {
-					args.solids->eachNear(box, [&](OutlineId, const std::vector<PlainVector3>& corners, const SpaceBox&) {
-						for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-							lines.push_back({corners[corner], corners[(corner + 1) % corners.size()]});
-						}
-					});
-				}
-				if (!isUntested && lines.empty()) {
+				// Well inside detailed ground its own widths tell of all there is.
+				if (args.detailed != nullptr && !isUntested && args.detailed->meshEdgesNear(box).empty()) {
 					continue;
 				}
-				addBlocked(args.mesh, box, lines, looked);
-				if (args.solids != nullptr) {
-					addEdge(args.mesh, box, lines, looked);
-				}
-				looked += static_cast<std::int64_t>(lines.size());
-				std::erase_if(lines, [&](const SpotLine& each) { return distanceBetween(line, each) >= width; });
-				if (lines.size() < 2) {
-					continue;
-				}
-				if (goesThroughGap(line, left, lines, args.granted, width, looked)) {
-					return false;
-				}
-				const double steps = std::ceil(lengthOf(line.to - line.from) / kStepMillimeters);
-				for (double step = 0.0; step <= steps; ++step) {
-					const PlainVector3 spot = line.from + (line.to - line.from) * (step / steps);
-					if (std::ranges::any_of(args.granted, [&](const PlainVector3& each) { return lengthOf(each - spot) < width; })) {
+				args.solids.eachNear(box, [&](OutlineId, const std::vector<PlainVector3>& corners, const SpaceBox&) {
+					// A wall he goes into has a door there, and the mesh knows what is solid beside that.
+					if (args.detailed != nullptr && goesInto(corners, args.way, looked)) {
+						return;
+					}
+					for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+						lines.push_back({corners[corner], corners[(corner + 1) % corners.size()]});
+					}
+				});
+				if (args.detailed == nullptr) {
+					if (!isUntested && lines.empty()) {
 						continue;
 					}
-					std::array<double, 2> nearest{width, width}; // on the left and on the right
-					for (const SpotLine& each : lines) {
-						const PlainVector3 gap = nearestOn(each, spot) - spot;
-						double&			   side = nearest[dot(gap, left) > 0.0 ? 0 : 1];
-						side = std::min(side, lengthOf(gap));
-					}
-					looked += static_cast<std::int64_t>(lines.size());
-					if (nearest[0] + nearest[1] < width - kRoundingMillimeters) {
-						return false;
-					}
+					addEdge(args.sparse, box, lines, looked);
+				} else {
+					addBlocked(*args.detailed, box, lines, looked);
+				}
+				addBlocked(args.sparse, box, lines, looked);
+				looked += static_cast<std::int64_t>(lines.size());
+				std::erase_if(lines, [&](const SpotLine& each) { return distanceBetween(line, each) >= width; });
+				if (goesThroughGap(line, left, lines, args.ends, width, looked)) {
+					return false;
 				}
 			}
 		}

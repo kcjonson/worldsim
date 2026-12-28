@@ -29,19 +29,17 @@ namespace prototype {
 	bool isOpenAlong(const geometry::globe::KindMesh& mesh, const geometry::globe::SpotLine& line, double reach, std::int64_t& looked);
 
 	struct RoomArgs {
-		const geometry::globe::KindMesh& mesh;
-		// For a way over the sparse mesh, which hasn't got them. With them its edge counts as solid too. None for the detailed mesh:
-		// where that ends, ground goes on.
-		const Solids*								   solids = nullptr;
+		const geometry::globe::KindMesh& sparse; // which has the water, also where detailed ground has ended
+		const geometry::globe::KindMesh* detailed = nullptr; // for a way over that. Without, the sparse mesh's edge counts as solid too
+		const Solids&					 solids;
 		std::span<const geometry::globe::PlainVector3> way;
 		double										   radiusMillimeters = 0.0;
 		std::span<const geometry::globe::SpaceBox>	   untested; // where the search that found the way tested no widths
-		// Where a walker is or wants to be, however tight it is there. Within his width of these it is asked only that he doesn't go
-		// through a gap narrower than he is, from one side of it to the other, as the path search asks wherever a way goes on from the
-		// triangle it begins in.
-		std::span<const geometry::globe::PlainVector3> granted;
+		std::span<const geometry::globe::PlainVector3> ends;	 // where a walker is or wants to be, however tight it is there
 	};
-	// Whether there is nowhere along a way that solid things on both sides of it leave less than a disc's width between them.
+	// Whether a way goes nowhere through a gap narrower than its walker, from one side of it to the other, between two things that are
+	// solid or water. It is asked where a way was found without widths, and where something is that the mesh it was found on hasn't
+	// got: beside any solid on sparse ground, and by the edge of detailed ground.
 	bool hasRoom(const RoomArgs& args, std::int64_t& looked);
 
 } // namespace prototype

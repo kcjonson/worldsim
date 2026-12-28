@@ -132,6 +132,13 @@ namespace prototype {
 				seam.each([&](const Gate& gate) { count += glm::length(frame.toMeters(gate.place) - of) < meters ? 1 : 0; });
 				return count;
 			}
+			std::size_t detailedWaterCount() const {
+				std::size_t count = 0;
+				for (std::size_t at = 0; at < detailed.triangles().size(); ++at) {
+					count += detailed.triangleLive(static_cast<std::int32_t>(at)) && detailed.triangles()[at].faceBlocker == nav::kProvenanceWater ? 1 : 0;
+				}
+				return count;
+			}
 			std::size_t gateCount() const { return seam.gateCount(); }
 			// The gates that came or went as something was last put in.
 			const std::vector<PlainVector3>& gatesMoved() const { return moved; }
@@ -508,6 +515,25 @@ namespace prototype {
 			return result;
 		}
 
+		// Straight from the start to the gate goes between a tree and the tip of a pond, 45 cm apart. The pond is off detailed ground,
+		// so the mesh that leg is on has none of it, though it is given it, as detailed ground is given all water of its chunks.
+		CheckResult pondPastEdge() {
+			Field			 field;
+			const NavOutline pond = field.water({{0.0, -0.1}, {-5.0, -8.0}, {5.0, -8.0}});
+			field.put(kSparse, {field.ground(box({-30.0, -30.0}, {30.0, 30.0})), pond});
+			field.put(
+				kDetailed,
+				{field.ground({{-20.0, 5.0}, {-1.0, 0.0}, {3.0, 0.0}, {20.0, 5.0}, {20.0, 20.0}, {-20.0, 20.0}}),
+				 pond, field.tree({{0.0, 0.35}, {1.5, 2.5}, {-1.5, 2.5}})}
+			);
+			CheckResult result =
+				likeOnOne("no way over detailed ground goes between a tree and a pond past its edge", field, {-3.0, 1.0}, {6.0, -3.0}, 0.0);
+			const std::size_t waters = field.detailedWaterCount();
+			result.isPassed = result.isPassed && waters == 0;
+			result.detail += ", " + std::to_string(waters) + " triangles of the pond on detailed ground's mesh";
+			return result;
+		}
+
 		// The start and the goal are each in a triangle beside the neck, where today's search tests no width, on one mesh or on two. So
 		// both go through, and the check has to see it and tell it apart.
 		CheckResult neckOfPonds() {
@@ -526,6 +552,7 @@ namespace prototype {
 
 	std::vector<CheckResult> checkHandover() {
 		std::vector<CheckResult> results{
+			pondPastEdge(),
 			neckOfPonds(),
 			goalBehindLog(),
 			chunkUnderSearch(),
