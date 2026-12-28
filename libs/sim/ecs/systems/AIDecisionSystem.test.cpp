@@ -1022,8 +1022,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, TimerIncrementsWhenNotReEvaluating) {
 		auto colonist = createHuman({0.0F, 0.0F});
 
-		// A reachable water source + actionable thirst -> a need chain (Moving). Unlike wander
-		// (which re-evaluates every tick), a moving need chain is not re-evaluated, so its
+		// A reachable water source + actionable thirst -> a need chain (Moving), whose
 		// timeSinceEvaluation accumulates between the periodic re-evals.
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, "hunger", 100.0F);
@@ -1046,9 +1045,8 @@ namespace ecs::test {
 		EXPECT_NEAR(task->timeSinceEvaluation, 0.2F, 0.01F);
 	}
 
-	// Bug 89: idle wander must yield to a higher-tier task the very next tick, not lag until the
-	// periodic kReEvalInterval (0.5s) re-eval. A moving wander now re-evaluates every tick.
-	TEST_F(AIDecisionSystemTest, WanderYieldsImmediatelyToActionableNeed) {
+	// Bug 89: an idle wander yields to a higher-tier task on the way, within half a second of play.
+	TEST_F(AIDecisionSystemTest, WanderYieldsToAnActionableNeedWithinHalfASecondOfPlay) {
 		auto colonist = createHuman({0.0F, 0.0F});
 
 		// All needs satisfied -> the colonist wanders.
@@ -1063,14 +1061,50 @@ namespace ecs::test {
 		ASSERT_TRUE(wandering(colonist));
 		ASSERT_EQ(task->state, TaskState::Moving) << "wandering toward its point";
 
-		// Thirst crosses into actionable with a reachable water source known. One tick later -- far
-		// under kReEvalInterval (0.5s) -- the colonist must abandon wander for the higher-tier need.
+		// Thirst crosses into actionable with a reachable water source known.
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, "thirst", 40.0F);
 
-		world->update(0.016F);
-		EXPECT_TRUE(task->chain.active()) << "wander yields immediately to the actionable need";
-		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		int updates = 0;
+		for (; updates < 100 && !running(colonist, "common/drink_at_water"); ++updates) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(updates, 32) << "0.512 s, the first update to reach half a second";
+		EXPECT_EQ(task->state, TaskState::Moving);
+	}
+
+	// Strolling, he looks for better every half second of play at any speed, and in a pause every half second of real time.
+	TEST_F(AIDecisionSystemTest, AStrollerLooksForBetterEveryHalfSecondOfPlay) {
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		for (Need& need : getNeeds(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		auto& time = world->getSystem<TimeSystem>();
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		for (const auto& [speed, looks] : {std::pair(GameSpeed::Normal, 2U), std::pair(GameSpeed::VeryFast, 20U)}) {
+			SCOPED_TRACE(looks);
+			requestDecision(*getTask(colonist));
+			world->update(0.025F);
+			ASSERT_TRUE(wandering(colonist));
+			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+			time.setSpeed(speed);
+			decisions.resetDecisionCounts();
+			for (int update = 0; update < 40; ++update) {
+				world->update(0.025F);
+			}
+			EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Look).made, looks);
+			EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, looks);
+		}
+
+		time.setSpeed(GameSpeed::Paused);
+		requestDecision(*getTask(colonist));
+		world->update(0.025F);
+		decisions.resetDecisionCounts();
+		for (int update = 0; update < 45; ++update) {
+			world->update(0.025F);
+		}
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Timer).made, 2U);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 2U);
 	}
 
 	// =============================================================================
@@ -3285,6 +3319,7 @@ namespace ecs::test {
 		EXPECT_EQ(noSourceFor(held), getNeeds(held)->bitOf("thirst"));
 
 		addKnownShore(thirsty, {60.0F, 0.0F});
+		requestDecision(*getTask(thirsty));
 		world->update(0.016F);
 		EXPECT_TRUE(running(thirsty, "common/drink_at_water"));
 		EXPECT_EQ(noSourceFor(thirsty), 0U);
@@ -5926,6 +5961,7 @@ namespace ecs::test {
 		ASSERT_TRUE(walkUntilMoving(colonist)) << "the colonist never set off on its wander";
 
 		getNeeds(colonist)->get("energy").value = 20.0F;
+		requestDecision(*getTask(colonist));
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
@@ -6316,11 +6352,11 @@ namespace ecs::test {
 			return colonist;
 		}
 
-		void orderToDawdle(EntityID colonist) {
+		void orderToDawdle(EntityID colonist, glm::vec2 spot = kSpot) {
 			ChainTarget target;
 			target.identity = PointPlace{};
-			target.position = kLanding + kSpot;
-			target.goal = kLanding + kSpot;
+			target.position = kLanding + spot;
+			target.goal = kLanding + spot;
 			auto& decisions = world->getSystem<AIDecisionSystem>();
 			ASSERT_EQ(decisions.issueOrder(colonist, library().findOrder("dawdle_here"), target), AIDecisionSystem::OrderRefusal::None);
 		}
@@ -6394,6 +6430,36 @@ namespace ecs::test {
 		EXPECT_TRUE(dawdling(colonist)) << "he never went back to the order";
 		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 50.0F);
 		EXPECT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kSpot), 1.0F) << "back at the spot he was sent to";
+	}
+
+	// An order given in a pause while he acts is taken up in the first update after it, and one dropped mid-work stops him in
+	// the next, at 1x and at 10x.
+	TEST_F(LongOrderTest, AnOrderGivenInAPauseOrDroppedIsCaughtInTheNextUpdate) {
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+			auto& time = world->getSystem<TimeSystem>();
+			time.setSpeed(speed);
+			const EntityID colonist = humanAtHisOrder();
+			world->update(kTick);
+			const uint64_t first = getTask(colonist)->instanceId;
+			time.setSpeed(GameSpeed::Paused);
+			world->update(kTick);
+			orderToDawdle(colonist, kStart);
+			time.setSpeed(speed);
+			world->update(kTick);
+			EXPECT_NE(getTask(colonist)->instanceId, first) << "he went on with the order it replaced";
+			EXPECT_TRUE(running(colonist, "dawdle_at_target"));
+			EXPECT_FALSE(dawdling(colonist));
+
+			for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
+				world->update(kTick);
+			}
+			ASSERT_TRUE(dawdling(colonist));
+			world->update(kTick);
+			world->removeComponent<PlayerOrder>(colonist);
+			world->update(kTick);
+			EXPECT_FALSE(running(colonist, "dawdle_at_target")) << "he went on with an order he no longer has";
+			world->destroyEntity(colonist);
+		}
 	}
 
 	// Already very thirsty when the order is given, he starts it at once, and stays at it: he took the job on very thirsty,
@@ -7474,6 +7540,7 @@ namespace ecs::test {
 		ASSERT_EQ(getTask(colonist)->chain.needs, bitOf("thirst"));
 		const uint64_t walk = getTask(colonist)->instanceId;
 		needAt(colonist, "hunger", 20.0F);
+		requestDecision(*getTask(colonist));
 		ticks(2);
 		EXPECT_EQ(getTask(colonist)->instanceId, walk);
 		EXPECT_EQ(getTask(colonist)->chain.needs, bitOf("thirst") | bitOf("hunger"));
@@ -8332,6 +8399,8 @@ namespace ecs::test {
 		ASSERT_TRUE(action->isActive());
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
+		auto& decisionSystem = world->getSystem<AIDecisionSystem>();
+		decisionSystem.resetDecisionCounts();
 		int		  decisions = 0;
 		world::WorldPoint decidedSpot = task->targetPosition;
 		// Every tick of the night, since a regression would re-decide on the tick's cadence.
@@ -8344,6 +8413,26 @@ namespace ecs::test {
 		}
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
 		EXPECT_LE(decisions, 1) << "the sleeper re-decided " << decisions << " times during one sleep";
+		const DecisionCounts& counts = decisionSystem.decisionCounts();
+		EXPECT_LE(counts.total(MoverKind::Colonist).made - counts.of(MoverKind::Colonist, DecisionCause::Look).made, 3U)
+			<< "besides his looks, the first decision of the sleep, one snap ashore, and the sleep taken up again";
+	}
+
+	// A need that turned urgent, recovered, and turns urgent again asks each time, though he decided nothing between.
+	TEST_F(NeedActionInPlaceTest, ANeedUrgentAgainAfterRecoveringAsksAgain) {
+		const auto colonist = createActingColonist({0.0F, 0.0F});
+		getNeeds(colonist)->get("energy").value = 25.0F;
+		world->update(kTick);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		world->update(kTick);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		decisions.resetDecisionCounts();
+		for (const float hunger : {24.0F, 24.0F, 90.0F, 24.0F}) {
+			getNeeds(colonist)->get("hunger").value = hunger;
+			world->update(kTick);
+			ASSERT_TRUE(performing(colonist, "human/sleep"));
+		}
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::NeedUrgent).made, 2U);
 	}
 
 	// Known sources across a river are out of reach while a farther one on the colonist's side isn't.
@@ -11156,7 +11245,7 @@ namespace ecs::test {
 	}
 
 	// A critical need whose only known fix has no known way is never left standing: he asks for it once,
-	// then goes on deciding (on the interval at least; a moving wander decides every frame).
+	// then goes on deciding (on the interval at least; a moving wander every half second of play).
 	TEST_F(AIDecisionHarvestStandTest, CriticalNeedWithNoKnownWayIsAskedOnceAndHeKeepsDeciding) {
 		constexpr glm::vec2							 kRinged{20.0F, 20.0F};
 		std::vector<std::pair<std::string, glm::vec2>> placed;

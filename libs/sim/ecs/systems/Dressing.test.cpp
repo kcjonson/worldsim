@@ -324,6 +324,17 @@ namespace ecs {
 			EXPECT_EQ(ownerOf(*world, coat), kInvalidEntity);
 		}
 
+		TEST_F(DressingTest, AChangeTakenBackHalfWayStopsInTheNextUpdate) {
+			const EntityID coat = wearing(ada, "Coat");
+			tellAda({off(coat)});
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "take_off_clothes"); }));
+			runFrames(3);
+			ASSERT_TRUE(performs(ada, "take_off_clothes"));
+			tellAda({});
+			runFrames(1);
+			EXPECT_FALSE(performs(ada, "take_off_clothes"));
+		}
+
 		TEST_F(DressingTest, ATakingOffTakenBackHalfWayLeavesItOn) {
 			const EntityID coat = wearing(ada, "Coat");
 			tellAda({off(coat)});
@@ -1190,6 +1201,9 @@ namespace ecs {
 				runFrames(5);
 				treeToChop(ada, kTree);
 				remember(bo, kTree, "Tree", assets::CapabilityType::Harvestable);
+				// Both look in one update, she first.
+				requestDecision(*world->getComponent<Task>(ada));
+				requestDecision(*world->getComponent<Task>(bo));
 			}
 
 			virtual void beforeBed() {}

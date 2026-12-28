@@ -100,6 +100,12 @@ namespace ecs {
 				   *packaged->targetPosition != task.chain.destination.position;
 		}
 
+		/// Whether `colonist` stands out the minute after an episode's burst that nobody saw begin (LowMoodEpisode::unseenWaitUntil).
+		[[nodiscard]] bool waitsForAWitness(const World& world, EntityID colonist, const Task& task) {
+			const auto* episode = task.chain.entryKind == ChainEntryKind::LowMood ? world.getComponent<LowMoodEpisode>(colonist) : nullptr;
+			return episode != nullptr && episode->behavior == task.chain.lowMood && episode->unseenWaitUntil > 0.0;
+		}
+
 		/// The installed item a task aiming at `target` uses from its use areas (a parts item stands exactly there); null
 		/// for any other target, which is reached as before.
 		[[nodiscard]] const PlacedItemIndex::Entry* itemUsedAt(World& world, world::WorldPoint target) {
@@ -480,6 +486,9 @@ namespace ecs {
 		}
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
+		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
+		playStandsStill = world->getSystem<TimeSystem>().isPaused();
+		workTableRevision = workPrioritiesRevision(*world);
 
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
@@ -619,6 +628,8 @@ namespace ecs {
 				continue;
 			}
 
+			task.playSinceDecision += playSeconds;
+
 			// Check if we should re-evaluate (uses current timer value)
 			const bool						   wild = world->hasComponent<WildAnimal>(entity);
 			const std::optional<DecisionCause> cause = shouldReEvaluate(entity, task, needs, movementTarget.active, wild);
@@ -656,6 +667,15 @@ namespace ecs {
 			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeeds, &Need::isCritical);
 			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeeds, &Need::isUrgent);
 			task.decideAtInterval = false;
+			// The look keeps its time over a pause, however often he decides in it.
+			if (!playStandsStill) {
+				task.playSinceDecision = 0.0F;
+			}
+			task.lossesAtDecision = workLosses(entity, task, inventory);
+			task.workTableSeen = workTableRevision;
+			if (action != nullptr && action->isActive()) {
+				action->decidedDuring = true;
+			}
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
 			// Store current task state for the (tier, score) interruption comparison
@@ -1016,27 +1036,51 @@ namespace ecs {
 #endif
 	}
 
+	bool AIDecisionSystem::isCarryingOff(const Task& task, const Inventory& inventory) const {
+		const ChainProgress& chain = task.chain;
+		// A crate's mark stays while it is in his arms.
+		const bool marked = isColonyWork(task) && chain.work.valid() && library != nullptr && chain.work.index < library->work.size() &&
+							library->work[chain.work.index].goal == assets::WorkGoal::Marked;
+		return (marked && inventory.carryingPackagedEntity == static_cast<uint64_t>(chain.target.entity())) ||
+			   (chain.carriesOff && chain.takenQuantity > 0);
+	}
+
+	WorkLosses AIDecisionSystem::workLosses(EntityID colonist, const Task& task, const Inventory& inventory) const {
+		const ChainGoal& goal = task.chain.goal;
+		const bool		 colonyWork = isColonyWork(task);
+		const auto		 gone = [colonyWork](uint64_t goalId) {
+			  return colonyWork && goalId != 0 && GoalTaskRegistry::Get().getGoal(goalId) == nullptr;
+		};
+		WorkLosses losses = 0;
+		const auto lose = [&losses](WorkLoss loss, bool lost) {
+			losses = static_cast<WorkLosses>(losses | (lost ? static_cast<WorkLosses>(loss) : 0U));
+		};
+		lose(WorkLoss::LeftColony, colonyWork && !isColonyMember(*world, colonist));
+		lose(WorkLoss::SwitchedOff, runsSwitchedOffWork(colonist, task));
+		lose(WorkLoss::GoalGone, gone(goal.goalId) && !isCarryingOff(task, inventory));
+		lose(WorkLoss::RootGone, gone(goal.rootGoalId));
+		lose(WorkLoss::Bumped, task.bumpedBy != kInvalidEntity);
+		lose(WorkLoss::NoLongerHeld, runsWhatIsNoLongerHeld(colonist, task));
+		lose(WorkLoss::NowhereToStand, servesNowhereToStand(*world, task));
+		lose(WorkLoss::PlacementWithdrawn, placementWithdrawn(*world, task, installsWork(task)));
+		return losses;
+	}
+
 	AIDecisionSystem::WorkHold AIDecisionSystem::workHold(EntityID colonist, const Task& task, const Inventory& inventory) const {
 		const ChainProgress& chain = task.chain;
-		const bool			 colonyWork = isColonyWork(task);
-		const auto			 gone = [colonyWork](uint64_t goalId) {
-			 return colonyWork && goalId != 0 && GoalTaskRegistry::Get().getGoal(goalId) == nullptr;
-		};
-		const bool rootGone = gone(chain.goal.rootGoalId);
-		const bool goalGone = gone(chain.goal.goalId);
-		const bool hasEntry = colonyWork && chain.work.valid() && library != nullptr && chain.work.index < library->work.size();
-		// A crate's mark stays while it is in his arms.
-		const bool carryingCrateOff = hasEntry && library->work[chain.work.index].goal == assets::WorkGoal::Marked &&
-									  inventory.carryingPackagedEntity == static_cast<uint64_t>(chain.target.entity());
+		const WorkLosses	 losses = workLosses(colonist, task, inventory);
+		const auto			 lost = [losses](WorkLoss loss) { return (losses & static_cast<WorkLosses>(loss)) != 0; };
+		const bool			 goalGone = lost(WorkLoss::GoalGone);
+		const bool			 hasEntry = isColonyWork(task) && chain.work.valid() && library != nullptr && chain.work.index < library->work.size();
+		const bool			 lostMore = (losses & ~static_cast<WorkLosses>(WorkLoss::GoalGone)) != 0;
 
 		WorkHold hold;
-		hold.leftColony = colonyWork && !isColonyMember(*world, colonist);
-		hold.switchedOff = runsSwitchedOffWork(colonist, task);
-		hold.carryingOff = carryingCrateOff || (chain.carriesOff && chain.takenQuantity > 0);
-		hold.withdrawn = (rootGone || (goalGone && !hold.carryingOff)) && hasEntry && library->work[chain.work.index].stopsWhenWithdrawn;
-		hold.mayKeep = !hold.leftColony && !hold.switchedOff && !rootGone && !hold.withdrawn && task.bumpedBy == kInvalidEntity &&
-					   chain.active() && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					   !runsWhatIsNoLongerHeld(colonist, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
+		hold.leftColony = lost(WorkLoss::LeftColony);
+		hold.switchedOff = lost(WorkLoss::SwitchedOff);
+		hold.carryingOff = isCarryingOff(task, inventory);
+		hold.withdrawn = (lost(WorkLoss::RootGone) || goalGone) && hasEntry && library->work[chain.work.index].stopsWhenWithdrawn;
+		// Other work whose own goal is gone he may finish for its root, unless work of its rung is on offer.
+		hold.mayKeep = !lostMore && !hold.withdrawn && chain.active() && task.navState != NavState::CantFindWayTo && !workRefused(task);
 		return hold;
 	}
 
@@ -1097,7 +1141,7 @@ namespace ecs {
 	}
 
 	std::optional<DecisionCause> AIDecisionSystem::shouldReEvaluate(
-		EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
+		EntityID entity, Task& task, const NeedsComponent& needs, bool movementTargetActive, bool wild
 	) {
 		// Somebody's thing in hand with no way to its storage container, or no room to stand there: the haul itself finds it
 		// another, or ends for want of one (ActionSystem::keepsHaulBound). A decision now would only have him put it down.
@@ -1125,11 +1169,16 @@ namespace ecs {
 				return DecisionCause::HoldTimer;
 			}
 		} else {
-			// Re-evaluate if task has arrived (completed movement)
-			// Note: We still re-evaluate even with action in progress to update DecisionTrace for UI
-			// The actual task switch decision is made AFTER re-evaluation based on priority gap
 			if (task.state == TaskState::Arrived) {
-				return action != nullptr && action->isActive() ? DecisionCause::ActionRunning : DecisionCause::Arrived;
+				// An order goes under way in the first decision of its action (addOrderOption), and an episode's act begins there.
+				if (action != nullptr && action->isActive()) {
+					if (!action->decidedDuring) {
+						return DecisionCause::ActionStarted;
+					}
+				} else if (!waitsForAWitness(*world, entity, task)) {
+					return DecisionCause::Arrived;
+				}
+				return wild ? std::nullopt : causeWhileAtIt(entity, task);
 			}
 
 			// Nav has stopped the colonist: no believed route to its target (a wander point or work
@@ -1138,6 +1187,12 @@ namespace ecs {
 			// failure (the picks that decision and the next make) waits for the interval below.
 			if (task.navState == NavState::CantFindWayTo && !task.routeFailureDecided) {
 				return DecisionCause::RouteFailed;
+			}
+
+			// Strolling, he looks for better work as he does while he acts. One whose movement is off (awaiting his route) waits
+			// for the interval below, as any walk does.
+			if (!wild && movementTargetActive && task.state == TaskState::Moving && walksToADrawnPlace(task)) {
+				return causeWhileAtIt(entity, task);
 			}
 
 			// Re-evaluate periodically
@@ -1151,29 +1206,57 @@ namespace ecs {
 			}
 		}
 
-		// A walking wander is freely preemptible: re-evaluate every tick so any higher-tier task is taken the
-		// instant it appears, with no commitment lag. The decision keeps the place it walks to (nothing better ->
-		// stays on the same leg), so discovery is preserved; this trades a per-tick decision-trace rebuild for that
-		// responsiveness. Every other task keeps its periodic throttle above, and so does a wander whose movement is
-		// off (awaiting its route), instead of rebuilding the trace every frame while standing still.
-		if (!wild && task.state == TaskState::Moving && walksToADrawnPlace(task)) {
-			return movementTargetActive ? std::optional(DecisionCause::Wandering) : std::nullopt;
-		}
-
 		return std::nullopt;
 	}
 
+	std::optional<DecisionCause> AIDecisionSystem::causeWhileAtIt(EntityID entity, Task& task) const {
+		const auto*		 inventory = world->getComponent<Inventory>(entity);
+		const WorkLosses losses = inventory != nullptr ? workLosses(entity, task, *inventory) : WorkLosses{0};
+		task.lossesAtDecision = static_cast<WorkLosses>(task.lossesAtDecision & losses);
+		if (losses != task.lossesAtDecision) {
+			return DecisionCause::WorkLost;
+		}
+		if (workTableChangedFor(entity, task)) {
+			return DecisionCause::WorkTableChanged;
+		}
+		// Play time stands still in a pause, but the player gives orders in one and reads there who takes them up.
+		if (playStandsStill && task.timeSinceEvaluation >= kReEvalInterval) {
+			return DecisionCause::Timer;
+		}
+		// Updates' lengths summed fall a hair short of the half second they come to.
+		constexpr float kRoundingSeconds = 0.0001F;
+		return task.playSinceDecision >= kLookPlaySeconds - kRoundingSeconds ? std::optional(DecisionCause::Look) : std::nullopt;
+	}
+
+	bool AIDecisionSystem::workTableChangedFor(EntityID entity, Task& task) const {
+		if (task.workTableSeen == workTableRevision) {
+			return false;
+		}
+		const auto* trace = world->getComponent<DecisionTrace>(entity);
+		if (trace != nullptr && forbiddenWorkRows(*world, entity) != trace->rowsOff) {
+			return true;
+		}
+		task.workTableSeen = workTableRevision;
+		return false;
+	}
+
 	std::optional<DecisionCause>
-	AIDecisionSystem::newlyPressingNeed(EntityID entity, const Task& task, const NeedsComponent& needs) const {
+	AIDecisionSystem::newlyPressingNeed(EntityID entity, Task& task, const NeedsComponent& needs) const {
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung), and so does one
 		// crossing into urgent (urgent_need interrupts work); one that stays there waits for the interval, so a colonist
 		// with nothing reachable doesn't decide every frame. Already serving a critical need, he isn't interrupted for
 		// another, and already serving an urgent or critical one, not for another turning urgent.
+		// A need that recovered since then asks again when it next turns.
 		// The masks are worked out only while some need is urgent.
-		if (std::ranges::any_of(needs.all(), &Need::isUrgent)) {
+		if (std::ranges::none_of(needs.all(), &Need::isUrgent)) {
+			task.criticalNeedsAtDecision = 0;
+			task.urgentNeedsAtDecision = 0;
+		} else {
 			const NeedMask chained = chainedNeedsOf(entity, needs);
 			const NeedMask critical = needMaskPast(needs, chained, &Need::isCritical);
 			const NeedMask urgent = needMaskPast(needs, chained, &Need::isUrgent);
+			task.criticalNeedsAtDecision = static_cast<NeedMask>(task.criticalNeedsAtDecision & critical);
+			task.urgentNeedsAtDecision = static_cast<NeedMask>(task.urgentNeedsAtDecision & urgent);
 			const bool	   servingCritical = task.chain.active() && (task.chain.needs & critical) != 0;
 			const bool	   servingUrgent = task.chain.active() && (task.chain.needs & urgent) != 0;
 			if ((critical & ~task.criticalNeedsAtDecision) != 0 && !servingCritical) {

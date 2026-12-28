@@ -2462,7 +2462,7 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
   looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
   carry it the chopper's own reach is asked. No route is asked for.
-- **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
+- **The place to stand is searched for once.** A colonist at his plant decides every half second of play, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
   that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
@@ -2698,7 +2698,7 @@ wanders.
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
   draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
   ends the decision instead, for a few decisions.
-- A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
+- A walking wander decides every half second of play, as an action does. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
@@ -2961,9 +2961,9 @@ the lesson.
 4. The rung gate holds: a non-interruptable action blocks every switch, and an interruptable one yields
    to the same or a higher rung (`ActionCompletesWithoutReEvaluationInterrupt`,
    `WokenSleeperCarriesOutTheNewTask`).
-5. A creature decides at once on no task, on arrival, on a need newly critical, on the first route
+5. A creature decides at once on no task, on arrival, as an action starts, on losing its work, on a need newly critical, on the first route
    failure, on a landed cut or gathering pickup, or on a requested decision (`requestDecision`),
-   otherwise on the 0.5 s interval, and never every frame while a failure persists
+   otherwise on the 0.5 s interval (of play while a colonist acts or strolls), and never every frame while a failure persists
    (`CrossingIntoCriticalDecidesAtOnce`, `AColonistWhoseEveryRouteFailsDecidesOnTheInterval`).
 6. A step start that starts nothing ends the task, the target is checked on arrival, and stale memory of
    it is forgotten (`ACutWhoseTreeIsGoneEndsAndTheArmfulIsCarriedIn`,

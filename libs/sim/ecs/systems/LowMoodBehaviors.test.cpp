@@ -1886,8 +1886,8 @@ namespace ecs::test {
 		updateUntil([] { return false; }, 50, 0.1F);
 #ifdef DEVELOPMENT_BUILD
 		// Drawing every update would be four draws an update, two hundred over and above the colony's own.
-		EXPECT_LE(wired.evaluator->evaluations - evaluationsBefore, idleEvaluations)
-			<< "five game minutes, fifty updates: no more than he and the colony ask with him idle";
+		EXPECT_LE(wired.evaluator->evaluations - evaluationsBefore, idleEvaluations + 20U)
+			<< "five game minutes, fifty updates: four draws a minute besides what he and the colony ask with him idle";
 #endif
 		ASSERT_TRUE(inEpisode(cy));
 		EXPECT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(cy)->point), stood), 1.0F) << "he waits where he stands";

@@ -31,7 +31,7 @@ namespace {
 
 	TEST(SimulationJsonTest, DecisionsAreByCauseWithTheOnesNobodyHadLeftOut) {
 		ecs::DecisionCounts counts;
-		counts.of(ecs::MoverKind::Colonist, ecs::DecisionCause::ActionRunning) = {.made = 60, .changed = 1, .milliseconds = 0.5};
+		counts.of(ecs::MoverKind::Colonist, ecs::DecisionCause::Look) = {.made = 60, .changed = 1, .milliseconds = 0.5};
 		counts.of(ecs::MoverKind::Colonist, ecs::DecisionCause::NoTask) = {.made = 2, .changed = 2, .milliseconds = 0.0};
 		counts.countClaimIndexBuild();
 		counts.countClaimIndexBuild();
@@ -39,7 +39,7 @@ namespace {
 		EXPECT_EQ(view["colonists"]["total"]["made"], 62);
 		EXPECT_EQ(view["colonists"]["total"]["changed"], 3);
 		EXPECT_EQ(view["colonists"]["causes"].size(), 2U);
-		EXPECT_EQ(view["colonists"]["causes"]["actionRunning"]["made"], 60);
+		EXPECT_EQ(view["colonists"]["causes"]["look"]["made"], 60);
 		EXPECT_EQ(view["animals"]["total"]["made"], 0);
 		EXPECT_EQ(view["claimIndexBuilds"], 2);
 	}

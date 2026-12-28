@@ -1121,6 +1121,31 @@ namespace ecs::test {
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 	}
 
+	// A placement cancelled while he sets the crate up is looked at once, and what he is at runs on.
+	TEST_F(ChainClaimsTest, APlacementCancelledDuringTheInstallIsLookedAtOnce) {
+		const glm::vec2 spot{8.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		ecs::setPosition(*world, crate, kLanding + spot);
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + spot});
+		const EntityID colonist = createColonist(spot);
+		decide(colonist);
+		getTask(colonist)->state = TaskState::Arrived;
+		actions->update(0.25F);
+		ASSERT_TRUE(world->getComponent<Action>(colonist)->isActive());
+		ai->update(0.016F);
+
+		world->getComponent<Packaged>(crate)->targetPosition.reset();
+		ai->resetDecisionCounts();
+		for (int update = 0; update < 10; ++update) {
+			placements->update(0.016F);
+			ai->update(0.016F);
+		}
+		EXPECT_TRUE(world->getComponent<Action>(colonist)->isActive());
+		EXPECT_EQ(ai->decisionCounts().of(MoverKind::Colonist, DecisionCause::WorkLost).made, 1U);
+		EXPECT_EQ(ai->decisionCounts().total(MoverKind::Colonist).made, 1U);
+	}
+
 	// A placement cancelled while he is setting the crate up installs nothing: one he carried is set down beside him, one
 	// already at its spot stays with his hands as they were, and he does not take it up again until it is given a spot. One
 	// given another spot or turn meanwhile is not installed at the old one either, and he goes on to install it at the new.
@@ -11010,7 +11035,7 @@ namespace ecs::test {
 
 	// A critically hungry colonist whose only food is regrowing goes on with the work he has, deciding on
 	// the re-decide interval rather than every frame, and doesn't freeze: food that turns up in a storage container is
-	// his meal within one interval. (With no work he wanders, and a walking wander decides every frame.)
+	// his meal within one interval. (With no work he wanders, and a walking wander looks every half second of play.)
 	TEST_F(HungerWalkTest, ACriticalColonistWithNoFoodDecidesOnTheInterval) {
 		const glm::vec2 bushPos{3.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 5.0F);
@@ -12409,6 +12434,274 @@ namespace ecs::test {
 		[](const ::testing::TestParamInfo<SwitchedOffWork>& info) { return std::string(info.param.name); }
 	);
 
+	enum class Cancel : uint8_t { RowOff, LeftColony, Bumped, GoalGone, RootGone, NowhereToStand };
+
+	struct CanceledWork {
+		const char* name;
+		bool		crafts; // at a craft, or at a cut
+		Cancel		cancel;
+		bool		stops; // or the decision lets him finish
+	};
+
+	/// Somebody well into a long craft or cut, at 1x and at 10x.
+	class WhileHeActsTest : public WorkTableDecisionTest {
+	  protected:
+		static constexpr float kUpdate = 0.025F;
+
+		void setSpeed(GameSpeed speed) { world->getSystem<TimeSystem>().setSpeed(speed); }
+
+		[[nodiscard]] uint64_t decisions() const { return ai->decisionCounts().total(MoverKind::Colonist).made; }
+		[[nodiscard]] uint64_t decisionsFor(DecisionCause cause) const { return ai->decisionCounts().of(MoverKind::Colonist, cause).made; }
+
+		EntityID crafter() {
+			const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1, "Berry", 1.0e6F);
+			addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+			return begun("craft_at_station");
+		}
+
+		EntityID cutter() {
+			registerHarvestable("SlowStickTree", "Stick", 2, 2, /*durability=*/10000.0F);
+			makeStation({10.0F, 0.0F}, {{"Stick", 2}}, 1);
+			return begun("cut_and_carry_in");
+		}
+
+		/// One update after his last decision, so that no look is due in the next.
+		void untilHeHasLooked() {
+			const uint64_t before = decisions();
+			for (int update = 0; update < 100 && decisions() == before; ++update) {
+				world->update(kUpdate);
+			}
+			ASSERT_GT(decisions(), before);
+		}
+
+		/// The updates until he is off the task he is at, at most `most`.
+		[[nodiscard]] int updatesUntilHeStops(EntityID colonist, int most) {
+			const uint64_t task = getTask(colonist)->instanceId;
+			int			   updates = 0;
+			while (updates < most && getTask(colonist)->instanceId == task && world->getComponent<Action>(colonist)->isActive()) {
+				world->update(kUpdate);
+				++updates;
+			}
+			return updates;
+		}
+
+	  private:
+		EntityID begun(std::string_view chain) {
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			for (Need& need : world->getComponent<NeedsComponent>(colonist)->all()) {
+				need.value = 100.0F;
+			}
+			if (chain == "cut_and_carry_in") {
+				remember(colonist, {5.0F, 0.0F}, "SlowStickTree", assets::CapabilityType::Harvestable);
+			}
+			EXPECT_TRUE(runStill([&] { return running(colonist, chain); }));
+			arriveEveryone();
+			EXPECT_TRUE(runStill([&] { return world->getComponent<Action>(colonist)->isActive(); }));
+			return colonist;
+		}
+	};
+
+	class CanceledWorkTest : public WhileHeActsTest, public ::testing::WithParamInterface<std::tuple<CanceledWork, GameSpeed>> {};
+
+	// What takes his work from him stops him in the update after it, whatever the speed and however lately he looked for
+	// better. Where he may finish all the same he is asked once, and not at every update.
+	TEST_P(CanceledWorkTest, StopsInTheNextUpdateOrIsAskedOnce) {
+		const auto& [work, speed] = GetParam();
+		const EntityID colonist = work.crafts ? crafter() : cutter();
+		setSpeed(speed);
+		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		Task& task = *getTask(colonist);
+		switch (work.cancel) {
+			case Cancel::RowOff:
+				set(colonist, work.crafts ? "crafting" : "gathering", kWorkForbidden);
+				break;
+			case Cancel::LeftColony:
+				leaveColony(*world, colonist);
+				break;
+			case Cancel::Bumped:
+				task.bumpedBy = world->createEntity();
+				break;
+			case Cancel::GoalGone:
+				GoalTaskRegistry::Get().removeGoal(task.chain.goal.goalId);
+				break;
+			case Cancel::RootGone:
+				GoalTaskRegistry::Get().removeGoal(task.chain.goal.rootGoalId);
+				break;
+			case Cancel::NowhereToStand:
+				GoalTaskRegistry::Get().updateGoal(task.chain.goal.rootGoalId, [](GoalTask& goal) { goal.status = GoalStatus::NowhereToStand; });
+				break;
+		}
+		ai->resetDecisionCounts();
+		constexpr int kUpdates = 20;
+		EXPECT_EQ(updatesUntilHeStops(colonist, kUpdates), work.stops ? 1 : kUpdates);
+		EXPECT_LE(decisionsFor(DecisionCause::WorkLost), 1U);
+		EXPECT_EQ(decisionsFor(DecisionCause::WorkLost) + decisionsFor(DecisionCause::LeftColony) + decisionsFor(DecisionCause::WorkTableChanged), 1U);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		EachCancel,
+		CanceledWorkTest,
+		::testing::Combine(
+			::testing::Values(
+				CanceledWork{"craft_row_off", true, Cancel::RowOff, true}, CanceledWork{"craft_left_colony", true, Cancel::LeftColony, true},
+				CanceledWork{"craft_bumped", true, Cancel::Bumped, true}, CanceledWork{"craft_goal_gone", true, Cancel::GoalGone, false},
+				CanceledWork{"craft_nowhere_to_stand", true, Cancel::NowhereToStand, true}, CanceledWork{"cut_row_off", false, Cancel::RowOff, true},
+				CanceledWork{"cut_left_colony", false, Cancel::LeftColony, true}, CanceledWork{"cut_bumped", false, Cancel::Bumped, true},
+				CanceledWork{"cut_goal_gone", false, Cancel::GoalGone, false}, CanceledWork{"cut_root_gone", false, Cancel::RootGone, false},
+				CanceledWork{"cut_nowhere_to_stand", false, Cancel::NowhereToStand, false}
+			),
+			::testing::Values(GameSpeed::Normal, GameSpeed::VeryFast)
+		),
+		[](const auto& info) {
+			return std::string(std::get<0>(info.param).name) + (std::get<1>(info.param) == GameSpeed::Normal ? "_1x" : "_10x");
+		}
+	);
+
+	// At work he looks for better every half second of play, at any speed, and in a pause every half second of real time.
+	// The look keeps its time over the pause: it is due as soon after it as it was before.
+	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
+		const EntityID colonist = crafter();
+		struct Pace {
+			GameSpeed speed;
+			uint64_t  looks;
+		};
+		for (const Pace pace : {Pace{GameSpeed::Normal, 2U}, Pace{GameSpeed::VeryFast, 20U}}) {
+			SCOPED_TRACE(pace.looks);
+			setSpeed(GameSpeed::Normal);
+			ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+			setSpeed(pace.speed);
+			ai->resetDecisionCounts();
+			for (int update = 0; update < 40; ++update) {
+				world->update(kUpdate);
+			}
+			EXPECT_TRUE(running(colonist, "craft_at_station"));
+			EXPECT_EQ(decisionsFor(DecisionCause::Look), pace.looks);
+			EXPECT_EQ(decisions(), pace.looks) << "and decides for nothing else";
+		}
+
+		setSpeed(GameSpeed::Normal);
+		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		const auto updatesUntilHeDecides = [&] {
+			const uint64_t before = decisions();
+			int			   updates = 0;
+			while (updates < 100 && decisions() == before) {
+				world->update(kUpdate);
+				++updates;
+			}
+			return updates;
+		};
+		for (int update = 0; update < 10; ++update) {
+			world->update(kUpdate);
+		}
+		setSpeed(GameSpeed::Paused);
+		ai->resetDecisionCounts();
+		EXPECT_LE(updatesUntilHeDecides(), 11) << "half a second since his last look, a quarter of it before the pause";
+		EXPECT_NEAR(updatesUntilHeDecides(), 21, 1);
+		EXPECT_NEAR(updatesUntilHeDecides(), 21, 1);
+		EXPECT_EQ(decisionsFor(DecisionCause::Timer), 3U);
+		EXPECT_EQ(decisions(), 3U);
+		setSpeed(GameSpeed::Normal);
+		EXPECT_EQ(updatesUntilHeDecides(), 10);
+		EXPECT_EQ(decisionsFor(DecisionCause::Look), 1U);
+	}
+
+	// The decision that finds an action begun is made in the next update, once for each action.
+	TEST_F(WhileHeActsTest, HeDecidesOnceAsAnActionStarts) {
+		ai->resetDecisionCounts();
+		const EntityID colonist = cutter();
+		for (int update = 0; update < 10; ++update) {
+			world->update(kUpdate);
+		}
+		ASSERT_TRUE(cutting(colonist));
+		EXPECT_EQ(decisionsFor(DecisionCause::ActionStarted), 1U);
+	}
+
+	// What the player forbids or allows him is looked at once as it changes, also in a pause, and a priority of what he may do
+	// anyway waits for the look.
+	TEST_F(WhileHeActsTest, AChangeToWhatHeMayDoIsLookedAtOnce) {
+		const EntityID colonist = crafter();
+		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		setSpeed(GameSpeed::Paused);
+		const auto decisionsOver = [&](int updates) {
+			ai->resetDecisionCounts();
+			for (int update = 0; update < updates; ++update) {
+				world->update(kUpdate);
+			}
+			EXPECT_EQ(decisions(), decisionsFor(DecisionCause::WorkTableChanged));
+			return decisions();
+		};
+		set(colonist, "fell_trees", kWorkForbidden);
+		EXPECT_EQ(decisionsOver(1), 1U);
+		EXPECT_EQ(decisionsOver(10), 0U);
+		set(colonist, "fell_trees", workPriorityOn());
+		EXPECT_EQ(decisionsOver(10), 1U);
+		set(colonist, "fell_trees", workPriorityAt(1));
+		EXPECT_EQ(decisionsOver(10), 0U);
+		EXPECT_TRUE(running(colonist, "craft_at_station"));
+	}
+
+	// Canceled in a pause, his work is over by the first update after it.
+	TEST_F(WhileHeActsTest, WorkCanceledInAPauseStopsAsItEnds) {
+		const EntityID colonist = crafter();
+		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		setSpeed(GameSpeed::Paused);
+		world->update(kUpdate);
+		set(colonist, "crafting", kWorkForbidden);
+		setSpeed(GameSpeed::Normal);
+		EXPECT_EQ(updatesUntilHeStops(colonist, 20), 1);
+	}
+
+	// Control taken in a pause ends his work there, and given back in one he has work in the first update after it.
+	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackInAPauseIsCaughtAsItEnds) {
+		const EntityID colonist = crafter();
+		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		setSpeed(GameSpeed::Paused);
+		world->update(kUpdate);
+		ASSERT_EQ(ai->enterControl(colonist), AIDecisionSystem::OrderRefusal::None);
+		setSpeed(GameSpeed::Normal);
+		world->update(kUpdate);
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+
+		setSpeed(GameSpeed::Paused);
+		world->update(kUpdate);
+		ai->releaseControl(colonist);
+		setSpeed(GameSpeed::Normal);
+		world->update(kUpdate);
+		EXPECT_TRUE(running(colonist, "craft_at_station"));
+	}
+
+	// Hauling decides again as goods are lifted with more to do, and as a put ends, one that found no room included.
+	TEST_F(WhileHeActsTest, AHaulerDecidesAfterAPutThatTookNothing) {
+		const EntityID container = ruledStorageContainer({10.0F, 0.0F}, storageBoxRules());
+		makePile({5.0F, 0.0F}, stoneId, 3);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {5.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		for (const bool full : {false, true}) {
+			SCOPED_TRACE(full);
+			ASSERT_TRUE(runUntil([&] {
+				return carried(colonist, "Stone") > 0 && hauling(colonist) && getTask(colonist)->state == TaskState::Arrived &&
+					   world->getComponent<Action>(colonist)->isActive() && getTask(colonist)->targetPosition == fromLanding(10.0F, 0.0F);
+			}));
+			world->update(0.001F);
+			if (full) {
+				Inventory& store = *world->getComponent<Inventory>(container);
+				store.items.clear();
+				store.maxCapacity = 0;
+			}
+			const uint32_t held = carried(colonist, "Stone");
+			for (int update = 0; update < 2000 && world->getComponent<Action>(colonist)->isActive(); ++update) {
+				world->update(0.016F);
+			}
+			EXPECT_EQ(carried(colonist, "Stone"), full ? held : 0U);
+			const uint64_t before = decisions();
+			world->update(0.001F);
+			EXPECT_EQ(decisions(), before + 1U);
+			makePile({5.0F, 2.0F}, stoneId, 3);
+			remember(colonist, {5.0F, 2.0F}, "Stone", assets::CapabilityType::Carryable);
+		}
+	}
+
 	// A cut's row is by the plant, which the source query picks: it passes over the kinds switched off, whether the kind's
 	// own row is or all but it.
 	TEST_F(WorkTableDecisionTest, ACutPassesOverOnlyThePlantsSwitchedOff) {
@@ -13675,6 +13968,25 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stick") + carried(colonist, "Stone"), 0U);
 		EXPECT_EQ(carried(colonist, "Berry"), 2U);
 		EXPECT_EQ(carried(colonist, "Axe"), 1U);
+	}
+
+	// At a craft he puts them down in the update after, and crafts on.
+	TEST_F(CutAndLeaveTest, GoodsForbiddenWhileHeCraftsAreSetDownInTheNextUpdate) {
+		const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1, "Berry", 1.0e6F);
+		addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+		ruledStorageContainer({0.0F, 20.0F}, storageBoxRules());
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		ASSERT_TRUE(runStill([&] { return running(colonist, "craft_at_station"); }));
+		arriveEveryone();
+		ASSERT_TRUE(runStill([&] { return world->getComponent<Action>(colonist)->isActive(); }));
+		ecs::addItem(*world->getComponent<Inventory>(colonist), "Stick", 5);
+		runStill([] { return false; }, 40);
+		ASSERT_EQ(carried(colonist, "Stick"), 5U);
+
+		set(colonist, "hauling", kWorkForbidden);
+		world->update(0.016F);
+		EXPECT_EQ(carried(colonist, "Stick"), 0U);
+		EXPECT_TRUE(running(colonist, "craft_at_station") && world->getComponent<Action>(colonist)->isActive());
 	}
 
 	// A spare he holds from before hauling was forbidden meets no need he can't bring it to. He sets it down for the one who
