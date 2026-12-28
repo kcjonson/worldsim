@@ -382,6 +382,7 @@ affinityOf(const World& world, EntityID entity, std::span<const assets::Affinity
 namespace test {
 class AIDecisionSystemTest;
 class CutAndLeaveTest;
+class HaulingOnRealGroundTest;
 struct MarkPruning;
 struct NoRoomPruning;
 }
@@ -406,6 +407,7 @@ class AIDecisionSystem : public ISystem {
 	// belt -> backpack -> drop ordering, not a stand-in for it.
 	friend class test::AIDecisionSystemTest;
 	friend class test::CutAndLeaveTest;
+	friend class test::HaulingOnRealGroundTest;
 	// A test offers every mark as a decision offers one, to check offerMarkedWork against it.
 	friend struct test::MarkPruning;
 	// Another asks for the source of all work he has no room for, to check what unaskedMostFirst leaves out.
@@ -1251,6 +1253,7 @@ private:
 
 	/// The creature's start of `offer` on `first` failed within kChainRefusalTicks AI updates (chainRefusals).
 	[[nodiscard]] bool chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const;
+	[[nodiscard]] bool chainRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> chain, uint64_t goalId, const ChainTarget& first) const;
 	/// The same of a chain that goes for `tool` first with the fetch chain `fetch`, whatever goal it was for.
 	[[nodiscard]] bool toolRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> fetch, const ChainTarget& tool) const;
 
@@ -1644,10 +1647,16 @@ private:
 		uint32_t		  room = 0;
 		bool			  names = false; ///< its rules name the item, so stored goods go there for storing alone (mayPull)
 	};
-	/// What each storage container of `roots` he may carry `item` to asks for, its level read from `needs`, or from the world
-	/// with none.
+	/// What each storage container of `roots` a decision would offer him to carry `item` in to asks for, its level read from
+	/// `needs`, or from the world with none. `hasWay` is the decision's own test of a way there (chainRouteEnd, or hasWayTo
+	/// outside one).
 	[[nodiscard]] std::vector<StorageRequest> storageRequests(
-		EntityID colonist, uint32_t item, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms, RemainingNeedCache* needs
+		EntityID									   colonist,
+		uint32_t									   item,
+		std::span<const GoalTask* const>			   roots,
+		StorageContainerRoomCache&					   rooms,
+		RemainingNeedCache*							   needs,
+		const std::function<bool(const ChainTarget&)>& hasWay
 	) const;
 	/// The same for the storage containers near him, once a decision for each item.
 	[[nodiscard]] const std::vector<StorageRequest>& requestsNow(const ChainDecision& decision, uint32_t item);

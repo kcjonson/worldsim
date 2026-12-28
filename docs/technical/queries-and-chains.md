@@ -2251,7 +2251,8 @@ A refilling load is an ordinary full one, so a craft drawing a few at a time doe
 container of a higher priority it is the shortage alone (`mostForRefill`). How much of it goes in is settled at the put
 (`AIDecisionSystem::mostToPutIn`), for any load for storage, whether its container is short or not: the shortage, and of the rest what would not score better elsewhere, as far as there is
 room beside what others bring. `unitsElsewhere` counts what would: the room of each storage container where storing it wins,
-and of one where only its fill does, the shortage. It compares what a carry-in to each other storage container would score from where he stands,
+and of one where only its fill does, the shortage. A container no decision would offer him (switched off, somebody's own, a start
+there refused, no way there by `chainRouteEnd`) counts for nothing, or he would keep goods for it that he can only offer this one again. It compares what a carry-in to each other storage container would score from where he stands,
 its level, the walk, and the below-minimum worth, with this one's level alone; a tie stays. Goods pulled out of storage count
 only those that may pull them (`mayPull`), and never the one they came from. The chain ends there, or before the put when it
 comes to nothing; what he still holds is noted as abandoned and his next decision brings it in by the same scores, pulled goods

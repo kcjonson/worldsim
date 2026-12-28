@@ -809,7 +809,11 @@ namespace ecs {
 				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn &&
 										(carriesIn(*selected, chainGoods) || carriesIn(*selected, armful));
 				const bool ridesAlong = shouldSwitch && selected != nullptr && goodsRideAlong(*selected, task);
-				if (shouldSwitch && !leftColonyWork && !handedCargo && !ridesAlong && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+				// So does one on record on his way to add to the load, before he has taken any of it.
+				const ChainOffer* next = selected != nullptr ? &chainOffers[selected->chainOffer] : nullptr;
+				const bool		  addsToHisLoad = onHisLoad && next != nullptr && next->goal.item != armful &&
+										 loadGoesTo(*next) != kInvalidEntity && goesTo(*task.recordOf(armful), loadGoesTo(*next));
+				if (shouldSwitch && !leftColonyWork && !handedCargo && !ridesAlong && !addsToHisLoad && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
@@ -826,9 +830,9 @@ namespace ecs {
 					// one waits while he delivers (interruptable-crafts.md, decision 12).
 					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle) ||
 															   selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed;
-					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && (bumped || betweenLegs)) {
-						// The armful is kept as the guard keeps it, with no leg to hold him to, or one toward the bumped target
-						// that still ends: he carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
+					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && (bumped || betweenLegs || switchedOffNow)) {
+						// The armful is kept as the guard keeps it, with no leg to hold him to, or one that ends all the same,
+						// bumped or switched off: he carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
 						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
 						// pick as any interruption.
 						std::size_t at = 0;

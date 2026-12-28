@@ -1190,10 +1190,15 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const {
+		return chainRefused(entity, offer.chain, offer.goal.goalId, first);
+	}
+
+	bool
+	AIDecisionSystem::chainRefused(EntityID entity, assets::EntryHandle<assets::ChainEntry> chain, uint64_t goalId, const ChainTarget& first) const {
 		// Refusals past their time went at the start of this update, so every one left still holds.
 		const RefusedTarget target = refusalKeyOf(first);
 		return std::ranges::any_of(chainRefusals, [&](const ChainRefusal& refusal) {
-			return refusal.creature == entity && refusal.chain == offer.chain.index && refusal.goalId == offer.goal.goalId &&
+			return refusal.creature == entity && refusal.chain == chain.index && refusal.goalId == goalId &&
 				   refusal.kind == first.kind() && (isAnyPlace(first) || refusal.target == target);
 		});
 	}
@@ -2066,18 +2071,21 @@ namespace ecs {
 	}
 
 	std::vector<AIDecisionSystem::StorageRequest> AIDecisionSystem::storageRequests(
-		EntityID colonist, uint32_t item, std::span<const GoalTask* const> roots, StorageContainerRoomCache& rooms, RemainingNeedCache* needs
+		EntityID									   colonist,
+		uint32_t									   item,
+		std::span<const GoalTask* const>			   roots,
+		StorageContainerRoomCache&					   rooms,
+		RemainingNeedCache*							   needs,
+		const std::function<bool(const ChainTarget&)>& hasWay
 	) const {
 		const ClaimExclusion		  self{.colonist = colonist};
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
-		const auto*					  reach = world->getComponent<SourceReachMemo>(colonist);
 		const auto*					  priorities = world->getComponent<WorkPriorities>(colonist);
 		std::vector<StorageRequest>	  requests;
 		for (const GoalTask* root : roots) {
 			const EntityID container = root->destinationEntity;
 			if (root->parentGoalId.has_value() || root->status == GoalStatus::NowhereToStand || world->hasComponent<Packaged>(container) ||
-				ownerOf(*world, container) != kInvalidEntity || carryingForbidden(priorities, *root, item) ||
-				(reach != nullptr && reach->hasVerdict(verdictKeyOf(EntityKey{container}, root->destinationPosition)))) {
+				ownerOf(*world, container) != kInvalidEntity || carryingForbidden(priorities, *root, item)) {
 				continue;
 			}
 #ifdef DEVELOPMENT_BUILD
@@ -2089,6 +2097,12 @@ namespace ecs {
 				continue;
 			}
 			const Moving   arriving = arrivingAt(m_claims, m_registry, level, root->id, item, self);
+			const uint32_t room = std::min(level.room(arriving), rooms.roomNetOfInbound(*world, m_registry, m_claims, self, container, item));
+			// Room there keeps goods for it, so it is none that no decision would offer him to carry them in to.
+			const ChainTarget there = destinationOf(*root);
+			if (room > 0 && ((carryIn.valid() && chainRefused(colonist, library->work[carryIn.index].chain.handle, root->id, there)) || !hasWay(there))) {
+				continue;
+			}
 			const uint32_t shortage = level.shortage(arriving);
 			const auto	   priority = rooms.priority(*world, m_registry, container, item).value_or(StoragePriority::Low);
 			requests.push_back({
@@ -2098,7 +2112,7 @@ namespace ecs {
 				.levelPoints = static_cast<float>(static_cast<int>(priority) * tuning.getStoragePriorityWeight()),
 				.fillPoints = shortage > 0 ? tuning.calculateBelowMinimumBonus(level.missingShare(arriving)) : 0.0F,
 				.shortage = shortage,
-				.room = std::min(level.room(arriving), rooms.roomNetOfInbound(*world, m_registry, m_claims, self, container, item)),
+				.room = room,
 				.names = isNamedByRule(*world, m_registry, container, item),
 			});
 		}
@@ -2116,7 +2130,9 @@ namespace ecs {
 		}
 		requestsRead.push_back(
 			{.item = item,
-			 .requests = storageRequests(decision.entity, item, roots, m_storageContainerRooms, &m_needs)}
+			 .requests = storageRequests(decision.entity, item, roots, m_storageContainerRooms, &m_needs, [&](const ChainTarget& there) {
+				 return chainRouteEnd(decision, there).has_value();
+			 })}
 		);
 		return requestsRead.back().requests;
 	}
@@ -2149,7 +2165,9 @@ namespace ecs {
 		std::erase_if(roots, [&](const GoalTask* root) { return metersApart(at->point, root->destinationPosition) > kWorkDistanceLimitMeters; });
 		// Read afresh, as others may have put down since the decision.
 		StorageContainerRoomCache		  rooms;
-		const std::vector<StorageRequest> requests = storageRequests(colonist, goal.item, roots, rooms, nullptr);
+		const std::vector<StorageRequest> requests = storageRequests(colonist, goal.item, roots, rooms, nullptr, [&](const ChainTarget& there) {
+			return hasWayTo(colonist, there);
+		});
 		const auto						  here = std::ranges::find(requests, goal.rootGoalId, &StorageRequest::root);
 		if (here == requests.end()) {
 			return std::nullopt;

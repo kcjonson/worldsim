@@ -987,6 +987,8 @@ carry-in of it to that root is offered), and of the needs only a critical one (a
 delivery, interruptable-crafts.md decision 12), and never a cut of the same item: anything else would drop the
 armful, so the delivery is held. That covers an armful on a record too, while he brings another kind of his load in to
 storage. Between two legs, with no chain running, an urgent or ordinary need waits as well: he takes the carry-in first.
+So does one whose work the player switched off on the way. He may go for another kind instead at any time before he has taken
+any of this one, when it goes to the armful's own container: the armful goes along.
 Once the root wants none of it, or the route to it has failed, nothing is held. A suspended record is
 created only when the interrupting selection is a need task:
 
@@ -1161,7 +1163,7 @@ it as an interruption by his own higher rung would: what needs his hands is stow
 (`handleChainInterruption`), a suspended record is made, kept, or abandoned by the record rules, a carried packaged
 item is set down, and the cargo is settled ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). No rule keeps it:
 not the rule that keeps a running chain no option names, not the armful guard (a bumped colonist carrying a two-hand
-armful its root still wants, whom the guard would hold on his leg, carries it in instead, as one between two legs does
+armful its root still wants, whom the guard would hold on his leg, carries it in instead, as one between two legs, or on work the player switched off, does
 before an urgent or ordinary need, though not before a critical one. That needs no free hands:
 the first carry-in in priority order that the selection's own check of a row admits (`checkRow`), and with none he
 takes his pick as any interruption), and not an action that cannot be interrupted (he
