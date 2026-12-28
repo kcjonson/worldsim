@@ -265,16 +265,17 @@ struct ChainOffer {
 	std::optional<queries::SupplyTrip>	  trip;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
 	uint32_t sourceLeft = 0;
-	/// While he gathers for the root: the units another trip would be for, were he to walk his goods in first.
+	/// While he gathers for the root, this kind of goods or others of his load: the units another trip would be for, were he to
+	/// walk his load in first.
 	std::optional<uint32_t> returnWanted;
 	/// A pile leg toward a root he gathers for: his carry room, which a pile must have room for all it gives him toward
-	/// the root to be a leg of this trip; a pile with less is passed over for the next that fits. None while he does not
-	/// gather for the root, or has no room at all (a NoRoom row).
+	/// the root to be a leg of this trip; a pile with less is passed over for the next that fits. None while he has none of
+	/// these goods for the root, or has no room at all (a NoRoom row).
 	std::optional<uint32_t> topUpCarry;
 	/// Its query knows piles, and none of them fits topUpCarry: no option.
 	bool noPileFits = false;
 	/// What a gathering's cut must fit, each unbounded when nothing bounds it: his carry room for the yield while he
-	/// gathers for the root, which must take the smaller of the planned amount and the source's most per cut; and a
+	/// gathers it for the root, which must take the smaller of the planned amount and the source's most per cut; and a
 	/// storage root's room beside the goods he carries toward it, which must take the smaller of what the storage
 	/// container's rules still ask (`asks`) and the most per cut. A source definition that fits neither is no source.
 	struct CutRoom {
@@ -1794,30 +1795,32 @@ private:
 	/// for one root and item, or for any of what a category short of its minimum would take, the one whose trip costs
 	/// him least a unit, less what a player's mark and the player's priority for the work are worth over the largest of
 	/// those trips (queries::weighedCostPerUnit), goes before the others. While he gathers it tops his trip up, unless
-	/// coming back for more once his goods are in would take him less.
+	/// coming back for more once his goods are in would take him less. So does one for goods of another kind for the storage
+	/// container his load goes to, if he can carry all it gives him; else it is weighed as work for after (weighTopUps).
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// Score every option of this decision (rankChainOption), then rank what goes before the score: what goes first
 	/// (EvaluatedOption::leadRank), and what a gathering toward storage does next (weighTopUps).
 	void scoreOptions(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
-	/// With goods in hand for storage, the source he would add more from is weighed by its score against every other option he
-	/// could do on its rung, carry-ins aside. Where another wins, or none is worth adding from, he brings in what he holds,
+	/// With goods in hand for storage, the best source he would add more from, of any kind, is weighed by its score against every
+	/// other option he could do on its rung, carry-ins aside. Where another wins, or none is worth adding from, he brings in what he holds,
 	/// to the best storage container that takes it, or to the one whose minimum he gathered it for while that is short, and his
 	/// next decision takes the other: he never puts goods down to go sooner. Gathering for a craft or a build site is left as it is.
 	void weighTopUps(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
-	/// The work `option` stands for once the colonist has put down all he holds of `delivered`: work of this decision for
+	/// The work `option` stands for once the colonist has put down his load, which `delivered` is one kind of: work of this decision for
 	/// which he has the source, the way, and then the room. None for any other option, or when what others go for next
 	/// (DecisionTrace::next) leaves none of it for him: no goods at its source, for a refill at any source he knows, or no room,
 	/// or, for a refill, no shortage.
 	[[nodiscard]] std::optional<DecisionTrace::NextWork>
 	workOnceDelivered(const ChainDecision& decision, const EvaluatedOption& option, uint32_t delivered);
 
-	/// The units of `item` he could lift once he has put down all he holds of `delivered`.
+	/// The units of `item` he could lift once he has put down his load, which `delivered` is one kind of.
 	[[nodiscard]] uint32_t liftOnceDelivered(const ChainDecision& decision, uint32_t delivered, uint32_t item);
 
-	/// What he carries once he has put down all he holds of `delivered`, and its cargo mass.
+	/// What he carries once he has put down his load, which `delivered` is one kind of, and its cargo mass. Goods whose claims
+	/// have ended are a load of their own.
 	struct LeftOnceDelivered {
 		uint32_t  delivered = 0;
 		Inventory carried;
@@ -1827,8 +1830,8 @@ private:
 	[[nodiscard]] const LeftOnceDelivered& leftOnceDelivered(const ChainDecision& decision, uint32_t delivered);
 
 	/// For `item` toward the storage container of `root`, which he has no room for now: what he could lift of it with the goods
-	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more of those goods, or he
-	/// is bringing them in to go for this next.
+	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more goods, or he is
+	/// bringing them in to go for this next.
 	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item);
 
 	/// Note in `trace`, its selection made, the work he goes for after the carry-in into storage he selected.
@@ -1841,6 +1844,14 @@ private:
 	/// work, not off to a storage container he would take it out of again. One the player puts before the cut, by his numbers
 	/// for the two, keeps its place.
 	void rankToolHauls(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace) const;
+
+	/// Read what he has gathered for storage (GatheredLoad) from the task.
+	void readGathered(const Task& task);
+	/// He gathers for `offer`'s storage container: goods of its kind or of any other.
+	[[nodiscard]] bool addsToLoad(const ChainOffer& offer) const { return gathered.root != 0 && gathered.root == offer.goal.rootGoalId; }
+	/// How much of a hurry he is in to bring his load in rather than add `item` to it: the largest share of a minimum missing
+	/// without it, 0 while the storage container is short of any of it beyond what he brings.
+	[[nodiscard]] float coveredShare(const ChainDecision& decision, const GoalTask& root, uint32_t item);
 
 	/// What a unit of `item` would cost him were he to walk in what he carries toward `root` and come back empty-handed to
 	/// the cheapest source this decision has seen, the ones his hands are too full for now included. One that adds too much to
@@ -1931,6 +1942,13 @@ private:
 	bool gathersAny = false;
 	/// What the others go for next (nextOfOthers); none until this decision asks.
 	std::optional<std::vector<DecisionTrace::NextWork>> othersNext;
+	/// The kinds of goods the deciding colonist has gathered for the storage root of his load; none once he has chosen to walk them
+	/// in, and none for pulled goods, which nothing joins.
+	struct GatheredLoad {
+		uint64_t			  root = 0;
+		std::vector<uint32_t> kinds;
+	};
+	GatheredLoad gathered;
 	/// Where the deciding colonist's goods for storage go; none unless he holds some and could bring them in now.
 	std::optional<LoadWalk> loadWalk;
 	/// The work entry that carries in what he holds (`source="carried"`), whose rows say what he may carry.

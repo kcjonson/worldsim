@@ -210,7 +210,8 @@ namespace ecs {
 
 	bool AIDecisionSystem::isMidJob(const ChainDecision& decision, bool carriesInNext) {
 		const Task& task = decision.currentTask;
-		return taskCargo(task) > 0 || decision.inventory.carryingPackagedEntity.has_value() ||
+		const bool	works = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work;
+		return taskCargo(task) > 0 || decision.inventory.carryingPackagedEntity.has_value() || (works && !task.load.empty()) ||
 			   (carriesInNext && (!task.load.empty() || !task.abandoned.empty()));
 	}
 

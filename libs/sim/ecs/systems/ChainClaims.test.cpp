@@ -101,6 +101,7 @@
 #include <optional>
 #include <ostream>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -4156,6 +4157,22 @@ namespace ecs::test {
 		EXPECT_EQ(setsOutOn(third), "cut_and_carry_in") << "nobody is bringing Sticks";
 	}
 
+	// With Sticks for the category in hand he adds its cheapest other goods, walk and work together, not the nearest.
+	TEST_F(CategoryRefillTest, TheCheapestOtherGoodsOfTheCategoryJoinHisLoad) {
+		const EntityID container = ruledStorageContainer({0.0F, 0.0F}, {rawMaterials(6)});
+		const EntityID colonist = createColonist({20.0F, 0.0F});
+		registerItem("Clay", 1, 0.2F);
+		registerHarvestable("ClayPit", "Clay", 2, 3, /*durability=*/2000.0F);
+		makePile({20.0F, 0.0F}, stickId, 2);
+		remember(colonist, {20.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		knowsPlant(colonist, {23.0F, 0.0F}, "ClayPit");
+		knowsPlant(colonist, {30.0F, 0.0F}, "ReedBed");
+		ASSERT_TRUE(runUntil([&] { return carried(colonist, "Stick") > 0; }));
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Stick") + stored(container, "Reed") + stored(container, "Clay") > 0U; }));
+		EXPECT_GT(stored(container, "Reed") + carried(colonist, "Reed"), 0U) << "he went in without them";
+		EXPECT_EQ(stored(container, "Clay") + carried(colonist, "Clay"), 0U);
+	}
+
 	// Pulled for the category, the Reeds at hand wait too while Sticks short of their own minimum can be had.
 	TEST_F(CategoryRefillTest, AnItemShortOfItsOwnMinimumIsPulledFirst) {
 		const EntityID colonist = createColonist({0.0F, 0.0F});
@@ -5393,9 +5410,10 @@ namespace ecs::test {
 
 	// The examples of hauling-priority.md with a stone in hand. The goods lie straight past him as seen from the containers, so
 	// each adds its distance twice to his walk in, however far that is; one for another container adds the way between the two
-	// as well, a metre when they stand side by side. Where the coat wins he brings his stone in and takes the
-	// coat next, never putting the stone down for it.
+	// as well, a metre when they stand side by side. Where the coat wins it joins his stone if it goes to the same container, and
+	// both go in at one visit; else he brings his stone in and takes the coat next, never putting the stone down for it.
 	TEST_F(HaulingScoreTest, WithGoodsInHandHeChoosesAsTheSpecsExamplesSay) {
+		enum class Does : uint8_t { AddsStone, AddsCoat, BringsIn };
 		struct Example {
 			const char* name;
 			float		stoneMeters;
@@ -5404,20 +5422,20 @@ namespace ecs::test {
 			double		coatHours;
 			bool		coat;
 			bool		oneContainer;
-			bool		bringsInFirst;
+			Does		does;
 			float		coatBoxPast = 0.0F; // its container this far past the coat, not beside the stones'
 		};
 		constexpr float kCoatMeters = 6.0F;
 		for (const float walkIn : {20.0F, 100.0F, 300.0F}) {
 			for (const Example& each : {
-					 Example{"a stone near by", 15.0F, 275.0F, 221.0F, 0.0, true, true, false},
-					 Example{"a stone farther off", 40.0F, 83.0F, 221.0F, 0.0, true, true, true},
-					 Example{"the same, the coat for another container", 40.0F, 83.0F, 215.0F, 0.0, true, false, true},
-					 Example{"the same, the coat's container far past it", 40.0F, 83.0F, -354.0F, 0.0, true, false, false, 100.0F},
-					 Example{"a stone far off", 150.0F, -475.0F, 221.0F, 0.0, true, true, true},
-					 Example{"a stone farther off and nothing else", 40.0F, 83.0F, 0.0F, 0.0, false, true, false},
-					 Example{"a stone far off and nothing else", 150.0F, -475.0F, 0.0F, 0.0, false, true, true},
-					 Example{"a coat after a day", 15.0F, 275.0F, 421.0F, 24.0, true, true, true},
+					 Example{"a stone near by", 15.0F, 275.0F, 221.0F, 0.0, true, true, Does::AddsStone},
+					 Example{"a stone farther off", 40.0F, 83.0F, 221.0F, 0.0, true, true, Does::AddsCoat},
+					 Example{"the same, the coat for another container", 40.0F, 83.0F, 215.0F, 0.0, true, false, Does::BringsIn},
+					 Example{"the same, the coat's container far past it", 40.0F, 83.0F, -354.0F, 0.0, true, false, Does::AddsStone, 100.0F},
+					 Example{"a stone far off", 150.0F, -475.0F, 221.0F, 0.0, true, true, Does::AddsCoat},
+					 Example{"a stone farther off and nothing else", 40.0F, 83.0F, 0.0F, 0.0, false, true, Does::AddsStone},
+					 Example{"a stone far off and nothing else", 150.0F, -475.0F, 0.0F, 0.0, false, true, Does::BringsIn},
+					 Example{"a coat after a day", 15.0F, 275.0F, 421.0F, 24.0, true, true, Does::AddsCoat},
 				 }) {
 				SCOPED_TRACE(::testing::Message() << each.name << ", the container " << walkIn << " m off");
 				startOver();
@@ -5444,9 +5462,20 @@ namespace ecs::test {
 					EXPECT_NEAR(scoreOf(hauler[0], stoneId).value_or(0.0F), each.stoneScore, 1.0F);
 				}
 				letEverybodyDecide();
-				EXPECT_EQ(bringsIn(hauler[0]), each.bringsInFirst);
-				EXPECT_EQ(goesForAnother(hauler[0], "Stone"), !each.bringsInFirst);
-				if (each.bringsInFirst && each.coat) {
+				EXPECT_EQ(bringsIn(hauler[0]), each.does == Does::BringsIn);
+				ASSERT_EQ(goesForAnother(hauler[0], "Stone"), each.does != Does::BringsIn);
+				if (each.does != Does::BringsIn) {
+					EXPECT_EQ(getTask(hauler[0])->chain.goal.item, each.does == Does::AddsCoat ? stickId : stoneId);
+				}
+				if (each.does == Does::AddsCoat) {
+					ASSERT_TRUE(lift(hauler, "Stick"));
+					letEverybodyDecide();
+					ASSERT_TRUE(runUntil([&] { return stored(stoneBox, "Stone") + stored(stoneBox, "Stick") > 0; }));
+					const uint32_t stones = each.stoneMeters < 100.0F ? 2U : 1U; // with the coat on him there is only the stone to add
+					EXPECT_EQ(carried(hauler[0], "Stone") + stored(stoneBox, "Stone"), stones);
+					EXPECT_EQ(carried(hauler[0], "Stick") + stored(stoneBox, "Stick"), 1U) << "he went in without it";
+				}
+				if (each.does == Does::BringsIn && each.coat) {
 					ASSERT_TRUE(runUntil([&] { return carried(hauler[0], "Stick") > 0; }));
 					EXPECT_EQ(stored(stoneBox, "Stone"), 1U) << "he put the stone down, or went for the other first";
 				}
@@ -5779,6 +5808,428 @@ namespace ecs::test {
 		}
 	}
 
+	// Loads of several kinds, two haulers, piles and bushes of three kinds and boxes for some or all of them, drawn at random and
+	// walked a step at a time. Whatever a hauler holds is claimed, one box is all it goes to, he never stands about with it or sets
+	// it down, and he never turns from a source to go back to one he turned from with the same goods on him.
+	TEST_F(HaulingScoreTest, LoadsOfSeveralKindsAreBroughtInWhole) {
+		const std::array<const char*, 3> items{"Stone", "Stick", "Wood"};
+		int								 mixed = 0;
+		int								 armfulMixed = 0;
+		for (uint32_t seed = 1; seed <= 30; ++seed) {
+			SCOPED_TRACE(::testing::Message() << "seed " << seed);
+			startOver();
+			uint32_t dropped = 0;
+			const auto drop = countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; });
+			ai->setDropResourceCallback(drop);
+			std::mt19937 draws(seed);
+			const auto	 upTo = [&](uint32_t most) { return static_cast<uint32_t>(draws() % (most + 1U)); };
+			const auto	 somewhere = [&] { return glm::vec2{static_cast<float>(upTo(600)) / 10.0F - 30.0F, static_cast<float>(upTo(600)) / 10.0F - 30.0F}; };
+			const std::array<EntityID, 2> haulers{createColonist({0.0F, 0.0F}), createColonist({4.0F, 0.0F})};
+			std::vector<EntityID>		  boxes;
+			for (uint32_t box = 0; box < 1 + upTo(2); ++box) {
+				const glm::vec2			 at = somewhere();
+				std::vector<StorageRule> rules;
+				for (const char* item : items) {
+					if (box == 0 || upTo(1) == 0) {
+						rules.push_back({.defName = item, .category = assets::ItemCategory::RawMaterial, .minAmount = upTo(2) == 0 ? upTo(6) : 0U});
+					}
+				}
+				boxes.push_back(ruledStorageContainer(at, std::move(rules)));
+				for (const EntityID hauler : haulers) {
+					remember(hauler, at, "StorageContainer", assets::CapabilityType::Storage);
+				}
+			}
+			uint32_t laid = 0;
+			for (uint32_t pile = 6 + upTo(8); pile > 0; --pile) {
+				const uint32_t units = 1 + upTo(2);
+				lay(haulers, somewhere(), assets::AssetRegistry::Get().getDefNameId(items[upTo(2)]), units);
+				laid += units;
+			}
+			for (uint32_t bush = upTo(2); bush > 0; --bush) {
+				const glm::vec2 at = somewhere();
+				remember(haulers[upTo(1)], at, "StickBush", assets::CapabilityType::Harvestable);
+			}
+			struct Walk {
+				world::WorldPoint			   source;
+				uint32_t					   held = 0;
+				std::vector<world::WorldPoint> turnedFrom;
+				int							   idleFrames = 0;
+				int							   unclaimedFrames = 0;
+			};
+			std::array<Walk, 2> walks;
+			const auto			in = [&] {
+				uint32_t all = 0;
+				for (const EntityID box : boxes) {
+					all += stored(box, "Stone") + stored(box, "Stick") + stored(box, "Wood");
+				}
+				return all;
+			};
+			for (int frame = 0; frame < 12000 && in() < laid; ++frame) {
+				world->update(0.016F);
+				for (std::size_t each = 0; each < haulers.size(); ++each) {
+					Task&	 task = *getTask(haulers[each]);
+					Walk&	 walk = walks[each];
+					uint32_t held = 0;
+					int		 kinds = 0;
+					bool	 unclaimed = false;
+					std::set<uint64_t> roots;
+					for (const char* item : items) {
+						const uint32_t units = carried(haulers[each], item);
+						const uint32_t itemId = assets::AssetRegistry::Get().getDefNameId(item);
+						uint32_t	   claimed = 0;
+						const auto	   read = [&](const auto& claims) {
+							for (const Claim& claim : claims) {
+								if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemId) {
+									claimed += claim.quantity();
+									roots.insert(claim.target().goalId());
+								}
+							}
+						};
+						read(task.claims);
+						for (const SuspendedWork& record : task.load) {
+							read(record.claims);
+						}
+						held += units;
+						kinds += units > 0 ? 1 : 0;
+						unclaimed = unclaimed || claimed < units;
+					}
+					mixed += kinds > 1 ? 1 : 0;
+					armfulMixed += kinds > 1 && carried(haulers[each], "Wood") > 0 ? 1 : 0;
+					ASSERT_TRUE(held == 0 || roots.size() <= 1U) << "frame " << frame << ", a load for two containers";
+					// What he has past a minimum is claimed once its fill is in, for wherever it goes.
+					walk.unclaimedFrames = unclaimed ? walk.unclaimedFrames + 1 : 0;
+					ASSERT_LT(walk.unclaimedFrames, 600) << "frame " << frame << ", goods on hauler " << each << " unclaimed";
+					walk.idleFrames = held > 0 && task.chain.entryKind != ChainEntryKind::Work ? walk.idleFrames + 1 : 0;
+					ASSERT_LT(walk.idleFrames, 100) << "frame " << frame << ", hauler " << each << " stands about with goods";
+
+					const bool fetches = task.chain.entryKind == ChainEntryKind::Work && !task.chain.goodsTaken && !onWorkDelivery(task);
+					if (held != walk.held) {
+						walk.source = {};
+						walk.held = held;
+						walk.turnedFrom.clear();
+					}
+					if (held > 0 && fetches && task.chain.source.position != walk.source) {
+						walk.turnedFrom.push_back(walk.source);
+						walk.source = task.chain.source.position;
+						ASSERT_EQ(std::ranges::count(walk.turnedFrom, walk.source), 0) << "frame " << frame << ", back to one he turned from";
+					}
+					if (task.state == TaskState::Moving) {
+						auto& at = *world->getComponent<Location>(haulers[each]);
+						const auto		way = glm::vec2(world::offset(at.point, task.targetPosition));
+						constexpr float kStep = 0.5F;
+						if (glm::length(way) <= kStep) {
+							ecs::setPosition(*world, haulers[each], task.targetPosition);
+							task.state = TaskState::Arrived;
+						} else {
+							ecs::setPosition(*world, haulers[each], at.point + glm::normalize(way) * kStep);
+						}
+					}
+				}
+			}
+			EXPECT_GE(in(), laid);
+			EXPECT_EQ(dropped, 0U);
+		}
+		EXPECT_GT(mixed, 0);
+		EXPECT_GT(armfulMixed, 0) << "no armful went with small goods";
+	}
+
+	// His Stones and Sticks each have a slot in the box when he sets out in, and one slot is left when he gets there: one kind goes
+	// in, and the other to a box that has room, or on the ground where there is none.
+	TEST_F(HaulingScoreTest, TwoKindsAndOneLastSlot) {
+		for (const bool another : {true, false}) {
+			SCOPED_TRACE(another ? "another box has room" : "no other box");
+			startOver();
+			uint32_t dropped = 0;
+			ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; }));
+			const std::vector<StorageRule> both{
+				{.defName = "Stone", .category = assets::ItemCategory::RawMaterial}, {.defName = "Stick", .category = assets::ItemCategory::RawMaterial}
+			};
+			const EntityID				  box = ruledStorageContainer({0.0F, 0.0F}, both, 2);
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, 2);
+			ASSERT_TRUE(lift(hauler, "Stone", 2));
+			lay(hauler, {22.0F, 0.0F}, stickId, 2);
+			letEverybodyDecide();
+			ASSERT_TRUE(lift(hauler, "Stick", 2));
+			letEverybodyDecide();
+			ASSERT_TRUE(bringsIn(hauler[0]));
+			ASSERT_EQ(getTask(hauler[0])->load.size(), 1U);
+			EntityID other = kInvalidEntity;
+			if (another) {
+				other = ruledStorageContainer({0.0F, 20.0F}, both);
+				remember(hauler[0], {0.0F, 20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			}
+			addItem(*world->getComponent<Inventory>(box), "Wood", 1);
+			ecs::storageChanged(*world);
+
+			const auto elsewhere = [&] { return another ? stored(other, "Stone") + stored(other, "Stick") : dropped; };
+			EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Stick") == 2U && elsewhere() == 2U; }, 2000));
+			EXPECT_EQ(carried(hauler[0], "Stone") + carried(hauler[0], "Stick"), 0U);
+		}
+	}
+
+	// Another kind joins under the limit more of the same does, and brings his whole load's hurry with it: past that he goes in,
+	// or comes back for it. One that scores best but doesn't join sends him in before he adds more of what he has.
+	TEST_F(HaulingScoreTest, AnotherKindJoinsOnlyWhereItIsWorthTheWalkItAdds) {
+		struct Case {
+			const char* name;
+			float		stickMeters;
+			bool		adds;
+			uint32_t	stoneMinimum = 0; // all of it in his hands
+			double		stickHours = 0.0;
+			float		stoneMeters = 0.0F; // another stone, 0 for none
+		};
+		for (const Case& each : {
+				 Case{"a stick near by", 45.0F, true},
+				 Case{"a stick too far", 55.0F, false},
+				 Case{"stones an empty box needs in hand, a stick near by", 6.0F, true, 10},
+				 Case{"the same, a stick a little too far", 13.0F, false, 10},
+				 Case{"a stone he would add", 0.0F, true, 0, 0.0, 47.0F},
+				 Case{"the same, beside a stick too far that has waited", 55.0F, false, 0, 48.0, 47.0F},
+			 }) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0, each.stoneMinimum);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			const uint32_t inHand = std::max(each.stoneMinimum, 1U);
+			lay(hauler, {20.0F, 0.0F}, stoneId, inHand);
+			ASSERT_TRUE(lift(hauler, "Stone", inHand));
+			if (each.stickMeters > 0.0F) {
+				hasWaited(lay(hauler, {20.0F + each.stickMeters, 0.0F}, stickId, 1), each.stickHours);
+			}
+			if (each.stoneMeters > 0.0F) {
+				lay(hauler, {20.0F + each.stoneMeters, 0.0F}, stoneId, 1);
+			}
+			letEverybodyDecide();
+			EXPECT_EQ(goesForAnother(hauler[0], "Stone"), each.adds);
+			EXPECT_EQ(bringsIn(hauler[0]), !each.adds);
+			if (each.adds && each.stickMeters > 0.0F) {
+				ASSERT_EQ(getTask(hauler[0])->load.size(), 1U);
+				EXPECT_EQ(getTask(hauler[0])->load[0].boundFor, each.stoneMinimum > 0 ? box : kInvalidEntity) << "stones for a minimum are still for it";
+			}
+		}
+	}
+
+	// His arms full, small goods for the same box would still fit; but another box is short of a Log his arms could take next, so he
+	// goes in first.
+	TEST_F(HaulingScoreTest, SmallGoodsWaitForWhatHisArmsAreWantedFor) {
+		registerItem("Log", 2, 2.5F);
+		const uint32_t logId = assets::AssetRegistry::Get().getDefNameId("Log");
+		const EntityID box = boxFor({0.0F, 0.0F}, "Wood", 0);
+		world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+		boxFor({0.0F, 5.0F}, "Log", 0, 1);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(hauler[0], {0.0F, 5.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 200.0F;
+		lay(hauler, {20.0F, 0.0F}, woodId, 40);
+		ASSERT_TRUE(lift(hauler, "Wood"));
+		lay(hauler, {24.0F, 0.0F}, stoneId, 2);
+		lay(hauler, {24.0F, 5.0F}, logId, 1);
+		letEverybodyDecide();
+		EXPECT_TRUE(bringsIn(hauler[0]));
+	}
+
+	// A pile he can carry only some of doesn't join: he goes in, and comes back with room for all of it.
+	TEST_F(HaulingScoreTest, APileTooBigForTheRoomHeHasDoesNotJoin) {
+		for (const bool fits : {true, false}) {
+			SCOPED_TRACE(fits ? "it all fits" : "some of it fits");
+			startOver();
+			registerItem("Ore", 1, 12.0F);
+			const uint32_t oreId = assets::AssetRegistry::Get().getDefNameId("Ore");
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Ore", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 36.0F;
+			lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+			ASSERT_TRUE(lift(hauler, "Stone"));
+			lay(hauler, {23.0F, 0.0F}, oreId, fits ? 2 : 3);
+			letEverybodyDecide();
+			EXPECT_EQ(goesForAnother(hauler[0], "Stone"), fits);
+			EXPECT_EQ(bringsIn(hauler[0]), !fits);
+		}
+	}
+
+	// A full armful goes with small goods for the same box, and nothing is set down.
+	TEST_F(HaulingScoreTest, SmallGoodsGoWithAFullArmful) {
+		uint32_t dropped = 0;
+		ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; }));
+		const EntityID box = boxFor({0.0F, 0.0F}, "Wood", 0);
+		world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 200.0F;
+		lay(hauler, {20.0F, 0.0F}, woodId, 40);
+		lay(hauler, {24.0F, 0.0F}, stoneId, 2);
+		ASSERT_TRUE(lift(hauler, "Wood"));
+		const uint32_t armful = carried(hauler[0], "Wood");
+		ASSERT_EQ(ecs::pickupUnitsThatFit(*world->getComponent<Inventory>(hauler[0]), assets::AssetRegistry::Get(), "Wood", 0.0F), 0U);
+		ASSERT_TRUE(runUntil([&] { return stored(box, "Wood") + stored(box, "Stone") > 0U; }));
+		EXPECT_EQ(carried(hauler[0], "Wood") + stored(box, "Wood"), armful);
+		EXPECT_EQ(carried(hauler[0], "Stone") + stored(box, "Stone"), 2U);
+		EXPECT_EQ(dropped, 0U);
+	}
+
+	// Two heavy kinds leave no room for the Anvil another box is short of, which he could lift with both down: he brings them in
+	// rather than add a Stick, and goes for it next.
+	TEST_F(HaulingScoreTest, HeGoesInForWhatOnlyHisWholeLoadStandsInTheWayOf) {
+		for (const char* heavy : {"Ore", "Clay", "Anvil"}) {
+			registerItem(heavy, 1, std::string(heavy) == "Anvil" ? 30.0F : 12.0F);
+		}
+		const auto	   id = [](const char* name) { return assets::AssetRegistry::Get().getDefNameId(name); };
+		const EntityID box = boxFor({0.0F, 0.0F}, "Ore", 0);
+		for (const char* item : {"Clay", "Stick"}) {
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = item, .category = assets::ItemCategory::RawMaterial});
+		}
+		const EntityID				  anvils = boxFor({0.0F, 5.0F}, "Anvil", 0, 1);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(hauler[0], {0.0F, 5.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {20.0F, 0.0F}, id("Ore"), 1);
+		ASSERT_TRUE(lift(hauler, "Ore"));
+		lay(hauler, {21.0F, 0.0F}, id("Clay"), 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(lift(hauler, "Clay"));
+		lay(hauler, {23.0F, 0.0F}, stickId, 1);
+		lay(hauler, {20.0F, 5.0F}, id("Anvil"), 1);
+		letEverybodyDecide();
+		ASSERT_EQ(carried(hauler[0], "Ore"), 1U);
+		EXPECT_TRUE(bringsIn(hauler[0]));
+		ASSERT_TRUE(runUntil([&] { return stored(anvils, "Anvil") == 1U; }));
+		EXPECT_EQ(stored(box, "Ore") + stored(box, "Clay"), 2U);
+		EXPECT_EQ(stored(box, "Stick"), 0U);
+	}
+
+	// Two kinds that cost him near enough the same, one either side of him: he takes one and then the other, and never turns
+	// from the one he set out for though his steps bring the other's score up and down.
+	TEST_F(HaulingScoreTest, TwoNearEqualKindsDoNotTurnHimBack) {
+		const EntityID box = boxFor({0.0F, 0.0F}, "Wood", 0);
+		for (const char* item : {"Stone", "Stick"}) {
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = item, .category = assets::ItemCategory::RawMaterial});
+		}
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {20.0F, 0.0F}, woodId, 1);
+		ASSERT_TRUE(lift(hauler, "Wood"));
+		lay(hauler, {20.0F, 10.0F}, stoneId, 1);
+		lay(hauler, {20.0F, -10.1F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Wood"));
+		const uint32_t first = getTask(hauler[0])->chain.goal.item;
+		const char*	   firstName = first == stoneId ? "Stone" : "Stick";
+		for (int step = 0; step < 100 && carried(hauler[0], firstName) == 0U; ++step) {
+			Task& task = *getTask(hauler[0]);
+			if (task.state == TaskState::Moving) {
+				const world::WorldPoint at = world->getComponent<Location>(hauler[0])->point;
+				const auto				way = glm::vec2(world::offset(at, task.targetPosition));
+				const bool				there = glm::length(way) <= 0.5F;
+				ecs::setPosition(*world, hauler[0], there ? task.targetPosition : at + glm::normalize(way) * 0.5F);
+				task.state = there ? TaskState::Arrived : task.state;
+			}
+			decide(hauler[0]);
+			ASSERT_EQ(getTask(hauler[0])->chain.goal.item, first) << "step " << step;
+			for (int frame = 0; frame < 20; ++frame) {
+				world->update(0.016F);
+			}
+		}
+		EXPECT_EQ(carried(hauler[0], firstName), 1U);
+		ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Stick") + stored(box, "Wood") > 0U; }));
+		EXPECT_EQ(carried(hauler[0], "Stone") + stored(box, "Stone") + carried(hauler[0], "Stick") + stored(box, "Stick"), 2U);
+	}
+
+	// After a need he may add another kind again, though he had set out in with what he holds.
+	TEST_F(HaulingScoreTest, ANeedEndsHisSettingOutIn) {
+		const EntityID box = ruledStorageContainer(
+			{0.0F, 0.0F},
+			{{.defName = "Stone", .category = assets::ItemCategory::RawMaterial}, {.defName = "Stick", .category = assets::ItemCategory::RawMaterial}}
+		);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+		ASSERT_TRUE(lift(hauler, "Stone"));
+		letEverybodyDecide();
+		ASSERT_TRUE(bringsIn(hauler[0]));
+		lay(hauler, {22.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(bringsIn(hauler[0])) << "he turned back once he had set out in";
+		Need& digestion = world->getComponent<NeedsComponent>(hauler[0])->get("digestion");
+		digestion.value = 5.0F;
+		decide(hauler[0]);
+		ASSERT_NE(getTask(hauler[0])->chain.needs, 0U);
+		digestion.value = 100.0F;
+		getTask(hauler[0])->clear();
+		decide(hauler[0]);
+		EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
+		ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Stick") > 0; }));
+		EXPECT_EQ(carried(hauler[0], "Stick") + stored(box, "Stick"), 1U);
+	}
+
+	// Asleep with two kinds on him he claims neither, so what he brought is anyone's to fetch; awake he brings both in.
+	TEST_F(HaulingScoreTest, HeSleepsWithTwoKindsOnHim) {
+		const EntityID box = ruledStorageContainer(
+			{0.0F, 0.0F},
+			{{.defName = "Stone", .category = assets::ItemCategory::RawMaterial}, {.defName = "Stick", .category = assets::ItemCategory::RawMaterial}}
+		);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		makeHuman(hauler[0]);
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+		ASSERT_TRUE(lift(hauler, "Stone"));
+		lay(hauler, {22.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(lift(hauler, "Stick"));
+		Need& energy = world->getComponent<NeedsComponent>(hauler[0])->get("energy");
+		energy.value = 5.0F;
+		decide(hauler[0]);
+		ASSERT_TRUE(running(hauler[0], "human/sleep"));
+		EXPECT_EQ(getTask(hauler[0])->load.size(), 2U);
+		EXPECT_EQ(indexedClaimsOf(hauler[0]), 0U);
+		getTask(hauler[0])->clear();
+		energy.value = 100.0F;
+		EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") == 1U && stored(box, "Stick") == 1U; }));
+	}
+
+	// Berries he cut for a box with one slot beside his Stones' fill that slot and no more, however many the bush gave.
+	TEST_F(HaulingScoreTest, FoodCutBesideOtherGoodsLeavesTheirSlot) {
+		registerHarvestable("FullBerryBush", "Berry", 5, 5);
+		const EntityID box = ruledStorageContainer(
+			{0.0F, 0.0F},
+			{{.defName = "Stone", .category = assets::ItemCategory::RawMaterial},
+			 {.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = 100}},
+			2
+		);
+		const uint32_t				  berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const uint32_t				  stack = static_cast<uint32_t>(assets::AssetRegistry::Get().getDefinition("Berry")->itemProperties->stackSize);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		// The goal to cut for opens once somebody knows a bush.
+		const EntityID onlooker = createColonist({0.0F, 5.0F});
+		world->addComponent<PlayerControlled>(onlooker, PlayerControlled{});
+		remember(onlooker, {22.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		letEverybodyDecide();
+		lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+		ASSERT_TRUE(lift(hauler, "Stone"));
+		remember(hauler[0], {22.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] {
+			// Another fills the berries' stack but for two as he cuts.
+			if (stored(box, "Berry") == 0U && world->getComponent<Action>(hauler[0])->isActive() && running(hauler[0], "cut_and_carry_in")) {
+				addItem(*world->getComponent<Inventory>(box), "Berry", stack - 2U);
+			}
+			return carried(hauler[0], "Berry") > 0U;
+		}));
+		ASSERT_EQ(carried(hauler[0], "Stone"), 1U);
+		uint32_t claimed = 0;
+		for (const Claim& claim : getTask(hauler[0])->claims) {
+			claimed += claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == berryId ? claim.quantity() : 0U;
+		}
+		EXPECT_EQ(claimed, 2U);
+		EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") == 1U; }));
+	}
+
 	// Two loads for a box twenty short, fifteen and twelve, with another seven short: each leaves room for what the other
 	// brings, so between them they fill both and no more.
 	TEST_F(HaulingScoreTest, TwoLoadsForOneShortageFillItOnce) {
@@ -5839,7 +6290,9 @@ namespace ecs::test {
 				EXPECT_EQ(
 					std::ranges::any_of(
 						options,
-						[&](const EvaluatedOption& option) { return option.chainItem == stickId && option.status == OptionStatus::Available; }
+						[&](const EvaluatedOption& option) {
+							return option.chainItem == stickId && (option.status == OptionStatus::Available || option.status == OptionStatus::Selected);
+						}
 					),
 					each.fetches
 				);

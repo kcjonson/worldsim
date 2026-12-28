@@ -1907,14 +1907,14 @@ namespace ecs {
 								   carriedAsOwn(assets::AssetRegistry::Get().getDefinitionById(lifted.item));
 			uint32_t accepted = std::numeric_limits<uint32_t>::max();
 			if (allGoesIn) {
-				StorageContainerRoomCache rooms;
+				// Beside the slots the other goods of his load will fill, which it was cut to leave (offerWork).
+				StorageContainerRoomCache	 rooms;
+				const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+				const ClaimIndex&			 claims = decisions != nullptr ? decisions->claimIndex() : kNoClaims;
+				const ClaimExclusion		 self{.colonist = actor.entity};
 				accepted = rooms.roomNetOfInbound(
-					*world,
-					assets::AssetRegistry::Get(),
-					decisions != nullptr ? decisions->claimIndex() : kNoClaims,
-					{.colonist = actor.entity},
-					root->destinationEntity,
-					lifted.item
+					*world, registry, claims, self, root->destinationEntity, lifted.item,
+					rooms.slotsForOtherCargo(*world, registry, claims, self, root->destinationEntity, root->id, lifted.item, task)
 				);
 			}
 			for (const Claim& claim : task.claims) {
@@ -1971,11 +1971,15 @@ namespace ecs {
 		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup. He decides again at once, so a
 		// further leg may come before the walk in, and the decision that keeps the walk chooses the delivery. A first pickup
 		// that fills his hands or covers the need leaves nothing to decide.
+		// For a storage container, other goods may come along while he has a slot and can bear more.
 		const auto roomForMore = [&] {
 			const auto& registry = assets::AssetRegistry::Get();
-			return pickupUnitsThatFit(actor.inventory, registry, lifted.item, carriedCargoMassKg(actor.inventory, registry)) > 0;
+			const float	carriedKg = carriedCargoMassKg(actor.inventory, registry);
+			const bool	forOthers = root->owner == GoalOwner::StorageGoalSystem && actor.inventory.freeSlots() > 0 &&
+								   carriedKg < actor.inventory.carryCapacityKg;
+			return forOthers || (wants(NeedBasis::Stock) > carried && pickupUnitsThatFit(actor.inventory, registry, lifted.item, carriedKg) > 0);
 		};
-		if (gathering && (cut || cargo > 0 || (wants(NeedBasis::Stock) > carried && roomForMore()))) {
+		if (gathering && (cut || cargo > 0 || !task.load.empty() || roomForMore())) {
 			requestDecision(task, DecisionCause::GoodsLifted);
 		}
 		return true;

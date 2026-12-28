@@ -216,7 +216,8 @@ namespace ecs {
 				}
 				option.belowMinimumBonus = stockingChain->goal.refills ? priorityConfig.calculateBelowMinimumBonus(stockingChain->missingShare) : 0.0F;
 				option.boundGoodsBonus = stockingChain->liftsBoundGoods ? priorityConfig.getBoundGoodsBonus() : int16_t{0};
-				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn
+				option.sameGoodsBonus = option.gatheringRank == kGatheringRankTopUp && stockingChain->gatheringLeg != GatheringLeg::CarryIn &&
+												claimedCargo(currentTask, stockingChain->goal.rootGoalId, stockingChain->goal.item) > 0
 											? priorityConfig.getSameGoodsBonus()
 											: int16_t{0};
 				option.waitingBonus = priorityConfig.calculateWaitingBonus(stockingChain->waitedHours);
@@ -1230,6 +1231,7 @@ namespace ecs {
 		chainOffers.clear();
 		othersNext.reset();
 		loadWalk.reset();
+		gathered = {};
 		awaitingRoom.clear();
 		knownPiles.clear();
 		requestsRead.clear();

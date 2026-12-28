@@ -34,7 +34,7 @@
 // BM_LoadedHaulerDecision: haulers on a trip into storage, each with two of something in hand, room for more of it, and no
 // delivery chosen, among range(2) Storage Boxes, every third short of a minimum. With range(3) at 1 the goods are bulky, so
 // his arms have no room for any other kind. Each is put back in that state before every decision, and the run fails if one
-// isn't in it.
+// isn't in it. With range(4) he carries that many other kinds for the same box as well.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -328,6 +328,7 @@ namespace {
 		int						minimumEvery = 1; // the boxes with that minimum: every one, or every so many
 		bool					bulky = false;	  // the goods take both hands
 		bool					hauling = false;  // everybody is a hauler with goods in hand
+		int						otherKinds = 0;	  // in each hauler's load beside those
 	};
 
 	std::string looseItem(const Stock& stock, int index) {
@@ -590,6 +591,28 @@ namespace {
 			   (otherFits == 0) == stock.bulky;
 	}
 
+	/// Two each of `stock`'s other kinds, raw materials all, join what `hauler` carries.
+	void addOtherKinds(LoadedHauler& hauler, const Stock& stock, int index) {
+		const ecs::ChainProgress& chain = hauler.task.chain;
+		for (int kind = 0; kind < stock.otherKinds; ++kind) {
+			const std::string  name = looseItem(stock, (itemInHand(index) + 1 + (3 * kind)) % kLooseItems);
+			const uint32_t	   item = assets::AssetRegistry::Get().getDefNameId(name);
+			const uint64_t	   instance = ecs::GoalTaskRegistry::Get().allocateClaimSeq();
+			ecs::SuspendedWork record{
+				.instanceId = instance,
+				.claimSeq = instance,
+				.rootGoalId = chain.goal.rootGoalId,
+				.goalId = chain.goal.rootGoalId,
+				.itemDefNameId = item,
+				.stocks = true
+			};
+			record.claims.push(ecs::Claim::inbound(static_cast<uint64_t>(chain.destination.entity()), item, 2));
+			record.claims.push(ecs::Claim::inFlight(chain.goal.rootGoalId, item, 2));
+			hauler.task.load.push_back(record);
+			ecs::addItem(hauler.inventory, name, 2);
+		}
+	}
+
 	/// Two of his item at the feet of each of `haulers`, who know of nothing else until each has lifted them; each as he then
 	/// stands, none if one didn't.
 	std::vector<LoadedHauler> loadHaulers(
@@ -625,6 +648,7 @@ namespace {
 				const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(haulers[index]);
 				if (!loaded[index].has_value() && task.chain.goodsTaken && isLoaded(task, inventory, stock, static_cast<int>(index))) {
 					loaded[index] = LoadedHauler{.task = task, .inventory = inventory};
+					addOtherKinds(*loaded[index], stock, static_cast<int>(index));
 				}
 			}
 		}
@@ -852,7 +876,7 @@ namespace {
 	void BM_LoadedHaulerDecision(benchmark::State& state) {
 		runWorkDecision(
 			state, BenchChains::Gathering, 0,
-			{.boxes = static_cast<int>(state.range(2)), .rawMinimum = 40U, .minimumEvery = 3, .bulky = state.range(3) != 0, .hauling = true}
+			{.boxes = static_cast<int>(state.range(2)), .rawMinimum = 40U, .minimumEvery = 3, .bulky = state.range(3) != 0, .hauling = true, .otherKinds = static_cast<int>(state.range(4))}
 		);
 	}
 
@@ -870,4 +894,9 @@ BENCHMARK(BM_ChainGatheringDecision)
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CategoryMinimumDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 40})->Iterations(1)->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_LoadedHaulerDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 1})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_LoadedHaulerDecision)
+	->Args({8, 1000, 50, 0, 0})
+	->Args({8, 1000, 50, 1, 0})
+	->Args({8, 1000, 50, 0, 1})
+	->Args({8, 1000, 50, 0, 2})
+	->Iterations(1)->Unit(benchmark::kMillisecond);

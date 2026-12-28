@@ -315,6 +315,10 @@ namespace ecs {
 		return definition != nullptr && definition->category == assets::ItemCategory::Tool;
 	}
 
+	bool carriesLoad(const Task& task) {
+		return taskCargo(task) > 0 || !task.load.empty();
+	}
+
 	bool goesTo(const SuspendedWork& record, EntityID destination) {
 		return std::ranges::any_of(record.claims, [destination](const Claim& claim) {
 			return claim.kind() == ClaimKind::Inbound && claim.target().entityId() == static_cast<uint64_t>(destination);

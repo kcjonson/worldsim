@@ -143,6 +143,9 @@ namespace ecs {
 	/// is, so one lifted for a root never passes for his equipment. Food is not: it is kept, as provisions.
 	[[nodiscard]] bool setDownWhenAbandoned(const assets::AssetDefinition* definition);
 
+	/// `task` carries goods somewhere: its chain's, or a record's.
+	[[nodiscard]] bool carriesLoad(const Task& task);
+
 	/// The goods of `record` are on their way to `destination`.
 	[[nodiscard]] bool goesTo(const SuspendedWork& record, EntityID destination);
 

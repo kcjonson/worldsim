@@ -955,6 +955,37 @@ namespace ecs::test {
 			EXPECT_TRUE(uniqueItemFaults(*world).empty()) << ::testing::PrintToString(uniqueItemFaults(*world));
 		}
 
+		// With goods for a box in hand, on her way to other goods for it, she lies down as she is.
+		TEST_F(ChoosingClothesTest, OnHerWayToAddAnotherKindToHerLoadSheDoesNotChangeForBed) {
+			world->registerSystem<StorageGoalSystem>();
+			dress(ada);
+			const EntityID nightshirt = store(ada, "Nightshirt");
+			setOwner(*world, nightshirt, ada);
+			when("sleep", outfitOf("Night", {{ClothingSlot::Tops, "Nightshirt"}, {ClothingSlot::Bottoms, "Nightshirt"}}));
+			runFrames(300);
+			assets::AssetDefinition item = *assets::AssetRegistry::Get().getDefinition("Stone");
+			item.defName = "Resin";
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(item));
+			const EntityID box = stoneStore({0.0F, 4.0F}, 20);
+			world->getComponent<StorageConfiguration>(box)->setRule(
+				StorageRule{.defName = "Resin", .category = assets::ItemCategory::RawMaterial, .minAmount = 20}
+			);
+			land(makeGoods(*world, "Stone", 1), kLanding + glm::vec2{2.0F, 0.0F});
+			remember(ada, {2.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+			land(makeGoods(*world, "Resin", 1), kLanding + glm::vec2{6.0F, 0.0F});
+			remember(ada, {6.0F, 0.0F}, "Resin", assets::CapabilityType::Carryable);
+			const auto carriesOne = [&] {
+				return std::ranges::any_of(std::array{"Stone", "Resin"}, [&](const char* each) {
+					return inventoryOf(ada).isHolding(each) || inventoryOf(ada).hasItem(each);
+				});
+			};
+			ASSERT_TRUE(runUntil([&] { return carriesOne() && isRunning(ada, "haul_from_pile") && !world->getComponent<Task>(ada)->chain.goodsTaken; }));
+			setNeed(ada, "energy", 25.0F);
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "human/sleep"); }));
+			EXPECT_NE(chosen(ada).reason, Reason::BoundForSleep) << "she chose night clothes with goods on her";
+			EXPECT_FALSE(hasOn(ada, nightshirt));
+		}
+
 		// Her bed is another's by the time she has her nightshirt on: she sleeps elsewhere in it, and in the morning dresses for the day.
 		TEST_F(ChoosingClothesTest, HerBedGivenAwayAsSheChangesForItSheKeepsHerNightClothes) {
 			meshGround();
