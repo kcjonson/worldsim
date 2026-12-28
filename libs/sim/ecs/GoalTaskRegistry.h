@@ -291,10 +291,11 @@ namespace ecs {
 			}
 		}
 
-		/// Appends to `out` the id of every goal whose destinationPosition is within `meters` of `from`, in no order.
-		/// Reads only the chunks round `from`, so goals far off cost it nothing.
-		void goalsWithin(world::WorldPoint from, float meters, std::vector<uint64_t>& out) const {
-			goalsByDestination.within(from, meters, out);
+		/// Appends to `out` the id of every goal but a mark's whose destinationPosition is within `meters` of `from`, in no
+		/// order. Reads only the chunks round `from`, so goals far off cost it nothing. The marks, which can be thousands, are
+		/// read by kind (forEachMarkedPlaceNearestFirst, forEachMarkedCreature).
+		void goalsBesidesMarksWithin(world::WorldPoint from, float meters, std::vector<uint64_t>& out) const {
+			goalsBesidesMarksByPlace.within(from, meters, out);
 		}
 
 		/// Call visit(const GoalTask&, float meters) for every Marked goal of mark kind `kind` on a placed thing in a group
@@ -393,6 +394,11 @@ namespace ecs {
 		/// itself is never a mark's.
 		void removeGoalWithChildren(uint64_t goalId);
 
+#ifdef DEVELOPMENT_BUILD
+		/// Goals looked up by id (getGoal) since construction; tests read it to show a decision's do not grow with the marks.
+		mutable uint64_t goalLookUps = 0;
+#endif
+
 	  private:
 		GoalTaskRegistry() = default;
 
@@ -428,10 +434,10 @@ namespace ecs {
 		std::unordered_map<uint32_t, std::vector<MarkedPlaces>> markedPlaces;
 		std::set<uint64_t>						   markedCreatures;
 
-		// Index: every goal by its destinationPosition, in chunk-sized cells, so work is offered for the goals near a
-		// colonist without reading the goals of places held far off.
+		// Index: every goal but the marks' by its destinationPosition, in chunk-sized cells, so work is offered for the goals
+		// near a colonist without reading the goals of places held far off.
 		static constexpr world::CellSize kGoalPlaceCellSize = *world::CellSize::fromMillimeters(512'000);
-		PointIndex						 goalsByDestination{kGoalPlaceCellSize};
+		PointIndex						 goalsBesidesMarksByPlace{kGoalPlaceCellSize};
 
 		// Next goal ID
 		uint64_t nextGoalId = 1;

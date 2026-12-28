@@ -307,7 +307,7 @@ namespace ecs {
 		parentToChildren.clear();
 		markedPlaces.clear();
 		markedCreatures.clear();
-		goalsByDestination.clear();
+		goalsBesidesMarksByPlace.clear();
 		nextGoalId = 1;
 		nextClaimSeq = 1;
 		++removalCount;
@@ -367,9 +367,9 @@ namespace ecs {
 		updater(it->second);
 
 		typeToGoals[it->second.type].insert(goalId);
-		if (it->second.destinationPosition != wasAt) {
-			goalsByDestination.erase(goalId, wasAt);
-			goalsByDestination.insert(goalId, it->second.destinationPosition);
+		if (it->second.type != GoalType::Marked && it->second.destinationPosition != wasAt) {
+			goalsBesidesMarksByPlace.erase(goalId, wasAt);
+			goalsBesidesMarksByPlace.insert(goalId, it->second.destinationPosition);
 		}
 	}
 
@@ -583,6 +583,9 @@ namespace ecs {
 	}
 
 	const GoalTask* GoalTaskRegistry::getGoal(uint64_t goalId) const {
+#ifdef DEVELOPMENT_BUILD
+		++goalLookUps;
+#endif
 		auto it = goals.find(goalId);
 		if (it != goals.end()) {
 			return &it->second;
@@ -667,7 +670,9 @@ namespace ecs {
 		// Type index
 		typeToGoals[goal.type].insert(goal.id);
 
-		goalsByDestination.insert(goal.id, goal.destinationPosition);
+		if (goal.type != GoalType::Marked) {
+			goalsBesidesMarksByPlace.insert(goal.id, goal.destinationPosition);
+		}
 
 		// Owner index
 		ownerToGoals[goal.owner].insert(goal.id);
@@ -707,7 +712,9 @@ namespace ecs {
 			}
 		}
 
-		goalsByDestination.erase(goal.id, goal.destinationPosition);
+		if (goal.type != GoalType::Marked) {
+			goalsBesidesMarksByPlace.erase(goal.id, goal.destinationPosition);
+		}
 
 		// Owner index
 		auto ownerIt = ownerToGoals.find(goal.owner);

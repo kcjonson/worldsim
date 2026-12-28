@@ -2053,7 +2053,8 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The same for one whose offer is among `offers`.
 	void scoreOption(EvaluatedOption& option, const Task& currentTask, std::span<const ChainOffer> offers);
-	/// The goals within kWorkDistanceLimitMeters of him, in id order, found once a decision; reused across colonists.
+	/// The goals within kWorkDistanceLimitMeters of him but the marks', and those of the work he runs, in id order, found once
+	/// a decision; reused across colonists.
 	std::vector<uint64_t> nearGoals;
 	/// The storage containers' own goals among nearGoals, less those with nowhere to stand; found with them.
 	std::vector<uint64_t> storageRoots;
