@@ -77,7 +77,7 @@ namespace world_sim {
 
 	/// How a tool takes the pointer: a gesture tool (the Rectangle drawing tool, the order tools) takes a left press
 	/// and its release as one RectangleGesture; the Paint tool takes them as a stroke, which ends wherever the button
-	/// comes up; any other tool takes its releases as clicks.
+	/// comes up, unless the window lost the focus first, which drops it; any other tool takes its releases as clicks.
 	enum class ToolPointer {
 		Clicks,
 		Gesture,

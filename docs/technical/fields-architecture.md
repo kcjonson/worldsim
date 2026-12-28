@@ -206,7 +206,7 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 `geometry::PaintedArea` (`libs/geometry/boolean/PaintedArea.h`) holds a stroke: `moveTo` for every pointer event between two frames, so a fast curve is painted as it went, and `outline()`, a polygon simplified as the stroke goes, with its holes. `DrawingSystem` asks for the outline once a frame and only when the pointer's millimetre has changed; the fill, the verdict, and the preview of what stands there follow it. While the button is held, what the shape would clear is counted a few times a second.
 
 - **Refused** with too many points, with a hole, and as any field is. An area it only touches counts as overlapped (`DrawnAreas::touchRefusal`): nothing snaps in Paint, so flush edges are drawn in the other two.
-- **The release** commits the ring the preview shows, wherever the pointer is then, the interface and a window that lost the focus included. Esc drops the stroke.
+- **The release** commits the ring the preview shows, wherever the pointer is then, over the interface or outside the window included. Esc drops the stroke, and so does losing the window's focus, since the player hasn't let go.
 - **The brush** is in the Drawing Settings (`brushShape`, `brushWidthMeters`), and its limits, step, and keys in `snapping.xml` ([D12](./building-construction-architecture.md#config)). It stays as it was pressed while a stroke is held.
 
 ### Menu, strip, panel, and picking

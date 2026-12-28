@@ -229,6 +229,24 @@ TEST_F(FieldTargetTest, EscDropsWhatIsBeingPainted) {
 	EXPECT_FALSE(drawing->isActive()) << "a second Esc leaves the tool";
 }
 
+// The window has lost the focus, and the release that follows is not the player's.
+TEST_F(FieldTargetTest, AReleaseAfterTheStrokeWasDroppedPlacesNothing) {
+	pickPaint(geometry::BrushShape::Circle, 4.0F);
+	for (const bool onTheWorld : {true, false}) {
+		hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+		drawing->cancelPress();
+		EXPECT_FALSE(drawing->hasPendingPress());
+		if (onTheWorld) {
+			place({{4.0F, 0.0F}});
+		} else {
+			drawing->releaseStroke();
+		}
+		EXPECT_TRUE(store.all().empty()) << onTheWorld;
+		EXPECT_TRUE(toasts.empty()) << onTheWorld;
+	}
+	EXPECT_TRUE(drawing->isActive());
+}
+
 // The button comes up over the interface or outside the window, where the tool is paused.
 TEST_F(FieldTargetTest, AStrokeLetGoOffTheWorldIsPlacedAsShown) {
 	pickPaint(geometry::BrushShape::Square, 2.0F);

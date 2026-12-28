@@ -733,6 +733,10 @@ namespace {
 		bool handleEvent(const sitka::InputEvent& event) override {
 			using Type = sitka::InputEvent::Type;
 			windowPresence.observe(event.type);
+			if (event.type == Type::FocusLost && activeToolPointer() == world_sim::ToolPointer::Stroke) {
+				// The player hasn't let go, so the release that comes with it must find nothing to place.
+				m_drawingSystem->cancelPress();
+			}
 			const world_sim::KeyGuideToggle::State keyGuideState{
 				.toolActive = m_drawingSystem->isActive() || m_placementSystem->state() == world_sim::PlacementState::Placing,
 				.modalDialogOpen = modalDialogOpen(),
@@ -925,8 +929,8 @@ namespace {
 				return worldKeys && theme::key(frame.input, key).down;
 			};
 
-			// A Rectangle drag or a stroke whose release the interface took, or that ended without the window's focus,
-			// never reached handleEvent.
+			// A Rectangle drag or a stroke whose release the interface took, or a drag that ended without the window's
+			// focus, never reached handleEvent.
 			const world_sim::PointerTarget pointer = pointerTargetOf(frame.input.pointer);
 			const bool withTool =
 				world_sim::pointerWithTool(pointer, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch);

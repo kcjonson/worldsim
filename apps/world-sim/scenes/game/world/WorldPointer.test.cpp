@@ -58,7 +58,7 @@ TEST(WorldPointer, PastTheWindowEdgeIsOutside) {
 }
 
 // The Paint tool's stroke starts on the world as the Rectangle tool's drag does, but it ends wherever the button comes
-// up, with what the preview showed: over the interface, outside the window, or with the window's focus gone.
+// up, with what the preview showed: over the interface or outside the window.
 TEST(WorldPointer, AStrokeEndsWhereverTheButtonComesUp) {
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, ToolKind::Paint), PointerAction::DeliverPress);
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::Interface, ToolKind::Paint), PointerAction::Ignore);

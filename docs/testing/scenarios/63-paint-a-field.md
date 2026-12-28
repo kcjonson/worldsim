@@ -30,7 +30,7 @@ Step 8 needs the settings file, so launch without `--no-settings` for it, note t
 3. Drag two passes side by side without letting go, the second against the first: one shape, not red. Press Esc.
 4. Drag a ring: it turns red, "would enclose a hole". Go on over the middle: it's no longer red once the middle is full. Press Esc.
 5. Drag onto a field, then only up to its edge: red with "overlaps" and its name each time. Release: a "Cannot place" toast, and nothing placed.
-6. Drag, press Esc before the release, then release: nothing is placed and Paint is still on.
+6. Drag, press Esc before the release, then release: nothing is placed and Paint is still on. By hand: drag, switch to another window with Alt+Tab, and let go: nothing placed.
 7. With a 1 m brush, scribble without letting go until it reads "too complex": red. Release: "Shape too complex: 1,000 points at most", and nothing placed.
 8. Pick Square and another width, quit, start again, and open Field: Paint is on, with that brush.
 9. Build, then Foundation: Rectangle and Freeform alone are offered.
