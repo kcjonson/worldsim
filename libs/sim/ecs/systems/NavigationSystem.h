@@ -350,7 +350,7 @@ class NavigationSystem : public ISystem {
 
 	// As wallBlocksReach, for walking the straight line, by the walls `belief` knows alone. A door it doesn't know is wall, as to
 	// a route. One it knows is read as people pass it, open unless locked, whoever asks: for an animal too, though its routes
-	// pass no door.
+	// pass only one that is always open or held open.
 	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const geometry::nav::BeliefFilter& belief) const;
 
 	// Answers, for a point no more than `reachMeters` from `from`, how many metres a disc of `agentRadiusMeters` walks straight at

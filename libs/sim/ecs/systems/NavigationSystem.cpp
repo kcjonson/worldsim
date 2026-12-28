@@ -2025,10 +2025,10 @@ namespace ecs {
 				return belief.knownSegments != nullptr && !belief.knownSegments->contains(band.segment);
 			});
 			for (BuiltBand& band : bands) {
-				if (belief.knownOpenings != nullptr && band.doorSpans != nullptr) {
+				if (belief.knownSegments != nullptr && band.doorSpans != nullptr) {
 					std::vector<std::pair<float, float>> known;
 					for (std::size_t index = 0; index < band.doors->size(); ++index) {
-						if (belief.knownOpenings->contains((*band.doors)[index])) {
+						if (belief.knownOpenings != nullptr && belief.knownOpenings->contains((*band.doors)[index])) {
 							known.push_back((*band.doorSpans)[index]);
 						}
 					}
