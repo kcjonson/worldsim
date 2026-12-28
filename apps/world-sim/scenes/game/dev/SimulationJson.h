@@ -4,6 +4,7 @@
 // (docs/technical/simulation-threading.md, Cost).
 
 #include <ecs/DecisionCounts.h>
+#include <ecs/SightCounts.h>
 #include <ecs/SimulationChecksum.h>
 #include <ecs/SystemCosts.h>
 
@@ -20,7 +21,9 @@ namespace world_sim {
 
 	/// `costs` since the last reset. A system whose loop times its movers has `colonists` and `animals`, each with how many
 	/// it came to and the microseconds each took; `timesMovers` says whether that is on.
-	[[nodiscard]] std::string costJson(const std::vector<ecs::SystemCost>& costs, const MoversNow& movers, bool timesMovers);
+	/// `sight` is there once a pass was counted, in microseconds and looks a pass.
+	[[nodiscard]] std::string
+	costJson(const std::vector<ecs::SystemCost>& costs, const ecs::SightCounts& sight, const MoversNow& movers, bool timesMovers);
 
 	/// Decisions since the last reset, by who decided and why, those that changed what he does apart. A cause nobody decided
 	/// for is left out.
