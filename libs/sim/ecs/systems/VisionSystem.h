@@ -167,10 +167,10 @@ class VisionSystem : public ISystem {
 	/// The world whose built walls block sight. Null: none. Does not take ownership.
 	void setConstructionWorld(const construction::ConstructionWorld* world);
 
-	/// Test-only: how many visibility polygons were actually rebuilt so far. A
+	/// For tests and benches: how many visibility polygons were actually rebuilt so far. A
 	/// stationary indoor observer should not bump this every tick (cache reuse).
 	[[nodiscard]] uint64_t polygonBuildCount() const { return m_polygonBuildCount; }
-	/// Test-only: how many sight builds, plain disc or polygon, were made so far.
+	/// For tests and benches: how many sight builds, plain disc or polygon, were made so far.
 	[[nodiscard]] uint64_t buildCount() const { return builds; }
 
 	/// The three paths a build takes (sight-softening.md 5.1): the plain sight polygon with no placed
@@ -473,7 +473,7 @@ class VisionSystem : public ISystem {
 
 	SightCounts counts;
 
-	// Test-only diagnostic: incremented on each actual polygon (re)build.
+	// Incremented on each actual polygon (re)build.
 	uint64_t m_polygonBuildCount = 0;
 	uint64_t builds = 0;
 
