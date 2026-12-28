@@ -4,6 +4,7 @@
 //                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--handover-check] [--by-frame] [--grounds 3]
 //                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 1,4] [--search-turn 1,4] [--paced] [--simulation-ms 2] [--details]
 //                  [--note text] [--country folder] [--out folder] [--name run] [--limit-minutes 20]
+//                  [--limit-gb 4]
 //
 // Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv. Without --seeds a
 // case has those of its own (Scenario.cpp). The budgets are for each tick of play, or with --by-frame for each frame, where
@@ -11,6 +12,7 @@
 
 #include "Checks.h"
 #include "HandoverCases.h"
+#include "Memory.h"
 #include "Pens.h"
 #include "Runner.h"
 #include "Walls.h"
@@ -61,7 +63,7 @@ namespace {
 	Options read(int count, char** arguments) {
 		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--handover-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
-			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
+			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes", "--limit-gb"
 		};
 		Options options;
 		for (int at = 1; at < count; ++at) {
@@ -159,6 +161,7 @@ namespace {
 			std::printf("  %s  %s: %s\n", result.isPassed ? "ok  " : "FAIL", result.name.c_str(), result.detail.c_str());
 			isPassed = isPassed && result.isPassed;
 		}
+		std::fflush(stdout); // what is known so far outlives a run that is ended
 		return isPassed;
 	}
 
@@ -171,9 +174,18 @@ namespace {
 		}).detach();
 	}
 
+	void limitMemoryOf(const Options& options, const std::string& run) {
+		const double gigabytes = std::stod(options.get("--limit-gb", "4"));
+		if (!(gigabytes > 0.0)) {
+			throw std::runtime_error("--limit-gb has to be more than nothing");
+		}
+		limitMemory(gigabytes, run);
+	}
+
 	// One case, seed, and variant, in this process.
 	int runOne(const Options& options, const std::filesystem::path& countries, const std::filesystem::path& out) {
 		failAfter(std::stod(options.get("--limit-minutes", "20")));
+		limitMemoryOf(options, options.get("--one") + " " + options.get("--variants") + " seed " + options.get("--seeds"));
 		Scenario	   scenario = chosen(options).at(0);
 		scenario.ticks = static_cast<std::uint32_t>(std::stoul(options.get("--ticks", std::to_string(scenario.ticks))));
 		Country		   country = loadCountry(countries / (scenario.country + ".country"));
@@ -219,6 +231,7 @@ namespace {
 	int run(int count, char** arguments) {
 		const Options				options = read(count, arguments);
 		if (options.has("--handover-check")) {
+			limitMemoryOf(options, "--handover-check");
 			return print(checkHandover()) ? 0 : 1;
 		}
 		const std::filesystem::path home = test_support::repoRoot() / "build" / "mesh-prototype";
@@ -279,7 +292,7 @@ namespace {
 		for (const char* flag : {"--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
 			more += options.has(flag) ? std::string(" ") + flag : "";
 		}
-		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--simulation-ms", "--note", "--name", "--limit-minutes"}) {
+		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--simulation-ms", "--note", "--name", "--limit-minutes", "--limit-gb"}) {
 			more += options.has(name) ? std::string(" ") + name + " " + quoted(options.get(name)) : "";
 		}
 		const bool isTimed = !options.has("--check") && !options.has("--feed-check") && !options.has("--interface-check");
@@ -290,7 +303,8 @@ namespace {
 			if (seeds.empty()) {
 				std::ranges::transform(scenario.seeds, std::back_inserter(seeds), [](std::uint64_t each) { return std::to_string(each); });
 			}
-			const std::string forReference = " --reference" + (options.has("--ticks") ? " --ticks " + options.get("--ticks") : "");
+			const std::string forReference = " --reference" + (options.has("--ticks") ? " --ticks " + options.get("--ticks") : "") +
+											 (options.has("--limit-gb") ? " --limit-gb " + options.get("--limit-gb") : "");
 			for (const std::string& seed : seeds) {
 				if (isTimed && scenario.animals > 0 && launch(scenario, seed, "merged", forReference) != 0) {
 					throw std::runtime_error("the best routes of " + scenario.name + " could not be worked out");

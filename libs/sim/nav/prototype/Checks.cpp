@@ -3,6 +3,7 @@
 #include "AnimalWays.h"
 #include "FakeMesh.h"
 #include "KnownSolids.h"
+#include "Memory.h"
 #include "Runner.h"
 #include "Stage.h"
 #include "WorkBook.h"
@@ -444,7 +445,7 @@ namespace prototype {
 		};
 		Played playCounted(
 			MeshVariant& variant, bool changesInPlace, const CountryMap& map, const Play& play, const Budgets& budgets, bool isChecked,
-			double shake
+			double shake, const char* part
 		) {
 			KnownSolids			 known(map, play);
 			Played				 played;
@@ -472,9 +473,11 @@ namespace prototype {
 			Tick tick = 0;
 			constexpr Step kDrain = 4000;
 			Step		   drained = 0;
+			const std::string began = "the mesh " + megabytes(variant.size().bytes) + " at the beginning";
 			for (Step step = 0; tick < ticks || (drained < kDrain && !open.empty()); ++step) {
 				Requests requests;
 				for (; tick < std::min(ticks, steps.ticksUntil(step)); ++tick) {
+					logMemory(part, tick, ticks, [&] { return began; });
 					stage.advance(tick, requests);
 				}
 				if (requests.movers.empty()) {
@@ -750,7 +753,18 @@ namespace prototype {
 		constexpr std::uint32_t kRimWays = 150;
 		std::mt19937			random(11);
 		std::vector<RouteReply> lately; // colonists', since the last comparison
+		const auto holds = [&] {
+			std::string text;
+			for (const auto& [name, each] : {std::pair{entry.name, &tested}, std::pair{"detailed", detailed ? &*detailed : nullptr},
+											 std::pair{"the twin", twin ? &*twin : nullptr}, std::pair{"the exact one", exact ? &*exact : nullptr}}) {
+				if (each != nullptr) {
+					text += (text.empty() ? "" : ", ") + std::string(name) + " " + megabytes(each->mesh().size().bytes);
+				}
+			}
+			return text;
+		};
 		for (Tick tick = 0; tick < ticks; ++tick) {
+			logMemory("settled at every tick", tick, ticks, holds);
 			for (const std::uint32_t structure : play.world[tick].structures) {
 				known.structureAsked(structure, tested.mesh().version());
 			}
@@ -936,7 +950,7 @@ namespace prototype {
 			return entry.make({.map = map, .play = play, .waits = waits, .budgets = budgets, .keeps = keeps});
 		};
 		const auto	 first = make(Kept::Few);
-		const Played played = playCounted(*first, entry.changesInPlace, map, play, budgets, true, 0.0);
+		const Played played = playCounted(*first, entry.changesInPlace, map, play, budgets, true, 0.0, "under load, old versions kept");
 		results.push_back(resultOf(
 			(load + "each answer is exact on the version it names and open on the newest, and each ground lands once").c_str(), played.faults,
 			std::to_string(played.answered) + " answers, " + std::to_string(played.stops) + " stops, " + std::to_string(played.restarts) +
@@ -951,7 +965,7 @@ namespace prototype {
 		results.push_back({.name = load + "the mesh is sound", .isPassed = wrong.empty(), .detail = wrong});
 
 		const auto		  second = make(Kept::None);
-		const Played	  shaken = playCounted(*second, entry.changesInPlace, map, play, budgets, false, 16.0);
+		const Played	  shaken = playCounted(*second, entry.changesInPlace, map, play, budgets, false, 16.0, "under load, shaken, no old versions kept");
 		const std::size_t same = static_cast<std::size_t>(std::ranges::mismatch(played.log, shaken.log).in1 - played.log.begin());
 		CheckResult		  steady{
 				  .name = load + "the same lands at the same steps however fast it runs",
@@ -974,7 +988,7 @@ namespace prototype {
 		budgets.removals = 4;
 		WaitClock				 waits;
 		FakeMesh				 fake({.map = map, .play = play, .waits = waits, .budgets = budgets});
-		const Played			 played = playCounted(fake, false, map, play, budgets, false, 0.0);
+		const Played			 played = playCounted(fake, false, map, play, budgets, false, 0.0, "the interface check");
 		const FakeMesh::Seen&	 seen = fake.seen();
 		std::vector<CheckResult> results;
 		results.push_back(resultOf(

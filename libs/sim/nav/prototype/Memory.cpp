@@ -3,9 +3,13 @@
 #include "Clock.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <new>
+#include <thread>
 
 #ifndef _WIN32
 #error "The prototype measures memory and processor time by Windows' own calls only."
@@ -57,6 +61,82 @@ namespace prototype {
 		PROCESS_MEMORY_COUNTERS_EX counters{};
 		GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof counters);
 		return static_cast<std::int64_t>(counters.PrivateUsage);
+	}
+
+	namespace {
+
+		struct Progress {
+			std::string	  run;
+			const char*	  part = "getting ready";
+			std::uint32_t tick = 0;
+			std::uint32_t ticks = 0;
+			std::string	  holds; // as last counted
+			std::int64_t  limitBytes = 0;
+		};
+		std::mutex progressMutex;
+		Progress   progress;
+
+		std::string lineOf(const Progress& now, std::int64_t bytes) {
+			return now.run + ", " + now.part + ", tick " + std::to_string(now.tick) + " of " + std::to_string(now.ticks) + ": " +
+				   megabytes(bytes) + " in all" + (now.holds.empty() ? "" : "; " + now.holds);
+		}
+
+	} // namespace
+
+	std::string megabytes(std::int64_t bytes) {
+		return std::to_string(bytes / (1024 * 1024)) + " MB";
+	}
+
+	bool isQuarter(std::uint32_t tick, std::uint32_t ticks) {
+		return tick == ticks || tick % std::max(1U, ticks / 4) == 0;
+	}
+
+	void limitMemory(double gigabytes, const std::string& run) {
+		{
+			const std::scoped_lock lock(progressMutex);
+			progress.run = run;
+			progress.limitBytes = static_cast<std::int64_t>(gigabytes * 1024.0 * 1024.0 * 1024.0);
+		}
+		std::thread([gigabytes] {
+			while (true) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(20));
+				const std::int64_t	   bytes = processBytes();
+				const std::scoped_lock lock(progressMutex);
+				if (bytes > progress.limitBytes) {
+					std::fprintf(stderr, "FAIL  over the memory limit of %g GB, ended by itself: %s\n", gigabytes, lineOf(progress, bytes).c_str());
+					std::_Exit(kOverMemoryLimit);
+				}
+			}
+		}).detach();
+	}
+
+	void noteProgress(const char* part, std::uint32_t tick, std::uint32_t ticks) {
+		const std::scoped_lock lock(progressMutex);
+		if (part != progress.part) {
+			progress.holds.clear();
+		}
+		progress.part = part;
+		progress.tick = tick;
+		progress.ticks = ticks;
+	}
+
+	void logMemory(const char* part, std::uint32_t tick, std::uint32_t ticks, const std::function<std::string()>& holds) {
+		noteProgress(part, tick, ticks);
+		if (!isQuarter(tick, ticks)) {
+			return;
+		}
+		const std::int64_t bytes = processBytes();
+		bool			   hasRoom = false;
+		{
+			const std::scoped_lock lock(progressMutex);
+			hasRoom = bytes < progress.limitBytes / 2;
+		}
+		const std::string	   counted = hasRoom ? holds() : "";
+		const std::scoped_lock lock(progressMutex);
+		if (!counted.empty()) {
+			progress.holds = counted;
+		}
+		std::fprintf(stderr, "  memory  %s\n", lineOf(progress, bytes).c_str());
 	}
 
 	namespace {

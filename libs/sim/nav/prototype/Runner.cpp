@@ -211,6 +211,8 @@ namespace prototype {
 		const double	   prepareSeconds = secondsSince(prepareBegan);
 		const std::int64_t prepared = processBytes();
 		std::int64_t	   peak = prepared;
+		std::vector<std::int64_t> quarters;
+		quarters.reserve(8);
 		variant->takeLandings();
 		variant->takePatches();
 		variant->takeSlices();
@@ -298,6 +300,10 @@ namespace prototype {
 			Requests   requests;
 			const Tick firstTick = tick;
 			for (; tick < std::min(ticks, steps.ticksUntil(step)); ++tick) {
+				noteProgress("timed play", tick, ticks);
+				if (isQuarter(tick, ticks)) {
+					quarters.push_back(processBytes());
+				}
 				stage.advance(tick, requests);
 				stepOfTick.push_back(step);
 			}
@@ -363,6 +369,11 @@ namespace prototype {
 			act(step++, requests);
 		}
 		const std::int64_t undrainedPeak = std::max(peak, after);
+		std::string		   memory = "  memory  " + play.scenario.name + " " + entry.name + ", by quarters of the play:";
+		for (const std::int64_t bytes : quarters) {
+			memory += " " + megabytes(bytes);
+		}
+		std::fprintf(stderr, "%s, %s at the end\n", memory.c_str(), megabytes(after).c_str());
 		variant->settle();
 		const MeshSize size = variant->size();
 
