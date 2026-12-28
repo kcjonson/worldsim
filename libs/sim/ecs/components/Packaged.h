@@ -36,8 +36,8 @@ struct Packaged {
 	std::optional<world::WorldPoint> targetPosition;
 
 	/// True when a colonist is currently carrying this entity.
-	/// Used to hide the entity from world rendering while in transit.
-	/// The entity's Location stays at original location until placed.
+	/// For the simulation: nobody else lifts it, and it isn't at its Location, which stays where it was lifted until it is
+	/// set down or installed. The picture asks worldview::DrawnMovers::carries instead.
 	bool beingCarried = false;
 
 	/// The turn it is installed at (ecs::Rotation's meaning, a whole number of turn quanta), set with targetPosition.
