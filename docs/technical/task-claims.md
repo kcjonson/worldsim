@@ -138,8 +138,8 @@ because someone else claimed it.
 ### Target keys
 
 Each claim's target (`ClaimTarget`) is a variant with one alternative per key space: a `PlaceKey` (the 0.1 m cell
-and the definition themselves), an `EntityID`, or a `GoalId`. No integer is read in two key spaces, and a target
-holds only its own kind's key. Its constructors are typed (a `PlaceKey`, a `GoalId`, or `ClaimTarget::entity`), so a
+and the definition themselves), an `EntityID`, a `GoalId`, or a wild animal's `AnimalKey`. No integer is read in two key spaces, and a target
+holds only its own kind's key. Its constructors are typed (a `PlaceKey`, a `GoalId`, an `AnimalKey`, or `ClaimTarget::entity`), so a
 bare integer is no target, and none builds an empty one: where there may be no target, it is a
 `std::optional<ClaimTarget>` (`ChainTarget::claimedTarget()` for a place or an unresolved target).
 
@@ -150,6 +150,7 @@ The kinds:
 | WorldKey | the Memory place key, `placeKey(point, defNameId)` (`ClaimTarget::place()`) | tree, berry bush, ground pile |
 | Entity | `EntityID` (`ClaimTarget::entityId()`) | storage container, crafting station, blueprint, packaged item, colonist |
 | Goal | `GoalTask::id`, as a `GoalId` (`ClaimTarget::goalId()`) | craft, storage umbrella, construction umbrella |
+| Animal | `AnimalKey`, which outlasts its entity ([Wild Animals](./wild-animals.md)) | hunted deer |
 
 The place key is what a chain's target holds for a remembered thing (`ChainTarget::identity`), so claims on
 remembered things use the key every colonist computes for the same object. A pile is both a WorldKey
@@ -175,7 +176,7 @@ enum class ClaimKind : uint8_t { Use, SourceQuantity, Slot, Inbound, InFlight };
 struct GoalId { uint64_t value; };
 
 // built through ClaimTarget::worldKey, ::entity, ::goal; no default, no bare integer
-struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId> {};
+struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId, AnimalKey> {};
 
 class Claim {                   // built only through per-kind factories, typed by the key they take
     ClaimTarget on;
@@ -206,7 +207,7 @@ aborts in development builds. Both ids come from one counter on `GoalTaskRegistr
 alike; a task that takes over cargo or adopts a record keeps that record's older ones.
 
 The factories fix the key space by their argument's type (Use and SourceQuantity take a `PlaceKey` for a
-remembered thing or an `EntityID` for an entity, Slot and Inbound an `EntityID`, InFlight a goal id), so no claim
+remembered thing or an `EntityID` for an entity, Use an `AnimalKey` for a wild animal, Slot and Inbound an `EntityID`, InFlight a goal id), so no claim
 can be filed where its queries never look. A target's `kAnySlot` is
 its one unnumbered slot (a station) and conflicts with every slot on that target, numbered or not;
 two numbered slots conflict only with themselves.
@@ -237,8 +238,7 @@ Built, each by a chain that runs:
   keeps two colonists from both coming to own a shared bed, since only the one holding it can fall asleep there.
 
 Planned, none of which needs a new kind: toilet and medical slots,
-Chain_Rescue's patient and medical bed, mobile targets (hunting and taming, an Entity key with a
-last-known position from Memory's dynamic entities), slots on deconstruction, and colonist death and
+Chain_Rescue's patient and medical bed, taming (on the animal's own key, as a hunt's Use claim is), slots on deconstruction, and colonist death and
 incapacitation, which do not exist in `libs/` yet.
 
 ---

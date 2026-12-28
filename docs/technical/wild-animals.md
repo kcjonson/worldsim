@@ -1,6 +1,6 @@
 # Wild animals
 
-**Status:** approved by Kevin, 2026-12-26. Nothing here is built. The deer's drawing, its behavior, and the old herd placement are in the code, switched off.
+**Status:** approved by Kevin, 2026-12-26. Built: every animal's lasting identity, and marks, memories, and claims by it (WOR-1824). Nothing else here is built: nothing takes an animal out of the simulation or puts one back yet, and nothing is kept of one that isn't simulated beyond its mark and what colonists remember. The deer's drawing, its behavior, and the old herd placement are in the code, switched off.
 **Created:** 2026-12-26
 **Companions:** [Far Simulation](./far-simulation.md), [Low Resolution Mesh](./low-resolution-mesh.md) (what animals walk on away from colonists), [Hunting](../design/game-systems/world/hunting.md), [Colony Orders](./colony-orders.md) (Animals and hunting, as built)
 
@@ -44,7 +44,11 @@ Proposed. Colonist ground is the chunks a colonist keeps active. An animal is si
   - It never ends up across a river or a wall. As the colonists leave, the mesh says whether it could have walked off. One that couldn't, in a pen or on an island in a river, is found somewhere else inside the same pen or on the same island.
 - **No animals where they couldn't live.** The land gives a group only to ground with enough grazing that it can walk to, so a tiny island has none.
 - **The edge doesn't flicker.** An animal leaves only when it is going somewhere off colonist ground, or when its chunk is given back. One that grazes beside the edge keeps to the near side of it.
-- **Every animal has an identity that lasts**: its chunk, its group, and which one it is. Marks, memories, and claims use that and not the entity, which goes when the animal is no longer simulated. Only death ends a mark.
+- **Every animal has an identity that lasts**: its chunk, its group, and which one it is. Marks, memories, and claims use that and not the entity, which goes when the animal is no longer simulated. Only death or the player ends a mark. As built:
+  - The key is `ecs::AnimalKey`, held by the animal's `WildAnimal` component. `herdsInChunk` numbers a chunk's groups in order and each animal by its place in its group, one left out for its ground included, so the seed gives the same keys every time. An animal put down by hand (the dev verb, the headless game) is numbered on in a group of its own, `kLooseAnimals`.
+  - `World::liveAnimals()` finds the entity of a key while the animal is simulated. An animal that is there already can't be spawned again.
+  - An animal that isn't simulated is offered to no hunter. Its mark reads as that of one out of sight does, and its badge stays where the player last saw it. Cancel over that badge, by a click or a drag, takes the mark off. With no tool on, a click on it selects nothing.
+  - What belongs to one entity goes with it: a route verdict, a kill in progress, a running chain's target.
 - **Animals of a group come and go one by one.** Some can be on colonist ground while the rest are off it.
 - **What is kept, and for how long.** An animal's place, wounds, and marks are kept while it is hurt, marked, remembered by a living colonist, or shut in by something built. After that the land's answer stands again, as for animals nobody has met. An animal that has been killed is never given again.
 - **Recovery.** Each chunk keeps, for each kind of animal, how many have been killed, and one timer while any are missing. The first kill starts it and later ones don't reset it. After 10 game days one animal comes back, and the timer starts again if more are missing. So ground hunted lightly recovers soon and ground hunted bare takes long. A timer takes half as long again when, as it starts, the chunks round it are missing half or more of what the land gives them. What returns is a new animal with an identity of its own, in a dead one's place in its group, and it walks in from out of sight. Animals that have only wandered off count as nothing missing.
