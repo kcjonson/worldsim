@@ -276,18 +276,6 @@ namespace fields {
 			}
 		}
 
-		TEST_F(StripCutterTest, AStopThatLeavesACrumbTakesItToo) {
-			const Field		   field = fieldOf({{0, 0}, {8000, 0}, {0, 1000}}, 0);
-			const WorkedGround nothing;
-			const StripCutter  cutter(field, nothing, kSize);
-			const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
-			const Ground	   open = cutter.open(key);
-			ASSERT_EQ(open.size(), 1U);
-			// Past 7.7 m is a tip of 56 cm2, and past 7.5 m one of 156 cm2.
-			EXPECT_EQ(cutter.openBetween(key, open.front(), 0, 7700), open);
-			EXPECT_EQ(alongRow(cutter.openBetween(key, open.front(), 0, 7500)).second, 7500);
-		}
-
 		TEST_F(StripCutterTest, WorkOnOnePieceLeavesTheOneBesideIt) {
 			// A slot along the rows, so that a strip has two pieces side by side.
 			const Field field = fieldOf({{0, 0}, {15'000, 0}, {15'000, 1000}, {0, 1000}, {0, 600}, {12'000, 600}, {12'000, 400}, {0, 400}}, 0);

@@ -182,21 +182,17 @@ namespace fields {
 			return {};
 		}
 		// An end of the piece is a rounded corner, so there the cut goes on to the strip's end, as open()'s did.
-		const geometry::TreeBox box = boxOf(piece.outer);
-		const auto				along = [&](std::int64_t one, std::int64_t other) {
-			 const std::int64_t			low = std::min(one, other);
-			 const std::int64_t			high = std::max(one, other);
-			 const std::int64_t			start = key.segment * size.lengthMm;
-			 const std::int64_t			near = key.band * size.widthMm;
-			 std::vector<RegionPolygon> ground = openIn(
-				 {static_cast<double>(low) <= box.lowX ? start : low, near},
-				 {static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
-			 );
-			 std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
-			 return ground;
-		};
-		const auto end = static_cast<std::int64_t>(to > from ? box.highX : box.lowX);
-		return along(from, stop == end || along(stop, end).empty() ? end : stop);
+		const geometry::TreeBox	   box = boxOf(piece.outer);
+		const std::int64_t		   low = std::min(from, stop);
+		const std::int64_t		   high = std::max(from, stop);
+		const std::int64_t		   start = key.segment * size.lengthMm;
+		const std::int64_t		   near = key.band * size.widthMm;
+		std::vector<RegionPolygon> ground = openIn(
+			{static_cast<double>(low) <= box.lowX ? start : low, near},
+			{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
+		);
+		std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+		return ground;
 	}
 
 } // namespace fields

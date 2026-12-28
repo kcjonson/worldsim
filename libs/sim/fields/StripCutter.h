@@ -40,8 +40,7 @@ namespace fields {
 
 		/// The part of `piece`, one of open(key), worked by going along the row from `from`, one of its ends, to `to`. It is
 		/// cut on the field's own edge as open() is, so what is open afterwards begins at the stop. A stop within
-		/// kLeastWorkedMm of an end or a corner moves to it, one that leaves only ground too small to work moves to the end,
-		/// and work over less than kLeastWorkedMm gives nothing.
+		/// kLeastWorkedMm of an end or a corner moves to it, and work over less than that gives nothing.
 		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
 
