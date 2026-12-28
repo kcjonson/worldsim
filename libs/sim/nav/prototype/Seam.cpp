@@ -290,8 +290,8 @@ namespace prototype {
 	}
 
 	std::int64_t Seam::refresh(const TwoMeshes& meshes, const BeliefFilter& belief, std::int64_t most) {
-		Making making{.meshes = meshes, .belief = belief};
-		while (making.work < most && !isFresh(meshes)) {
+		while (owed < most && !isMade(meshes)) {
+			Making making{.meshes = meshes, .belief = belief};
 			if (isAllChanged) {
 				gatherAll(making);
 				isAllChanged = false;
@@ -310,11 +310,14 @@ namespace prototype {
 				labelEpochs = {meshes.sparse.epoch(), meshes.detailed.epoch()};
 				making.work += static_cast<std::int64_t>(gates) / kLabelsForWork;
 			}
+			owed += making.work;
 		}
-		return making.work;
+		const std::int64_t paid = std::min(owed, most);
+		owed -= paid;
+		return paid;
 	}
 
-	bool Seam::isFresh(const TwoMeshes& meshes) const {
+	bool Seam::isMade(const TwoMeshes& meshes) const {
 		return isGathered() && edges.empty() && solids.empty() &&
 			   labelEpochs == std::array{meshes.sparse.epoch(), meshes.detailed.epoch()};
 	}

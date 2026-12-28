@@ -75,13 +75,14 @@ namespace prototype {
 
 		// Makes the gates anew where something changed, so that they are those of these meshes, whatever was there before. It stops
 		// once it has done `most` work, as the path search counts it, and goes on from there next time, even if more has changed
-		// since. Returns the work it did. Nothing may be asked of it before it is fresh.
+		// since. Returns the work, `most` at the most: what its last piece took beyond that comes out of the next time, before
+		// anything else. Nothing may be asked of it before it is fresh, which it is once all is made and paid for.
 		std::int64_t refresh(
 			const TwoMeshes&				   meshes,
 			const geometry::nav::BeliefFilter& belief,
 			std::int64_t					   most = std::numeric_limits<std::int64_t>::max()
 		);
-		bool isFresh(const TwoMeshes& meshes) const;
+		bool isFresh(const TwoMeshes& meshes) const { return owed == 0 && isMade(meshes); }
 
 		// The spots of the gates that came or went since the last call, or are on another triangle now. Once it is fresh.
 		std::vector<geometry::globe::PlainVector3> takeMoved();
@@ -126,6 +127,7 @@ namespace prototype {
 			std::int64_t					   work = 0;
 		};
 
+		bool isMade(const TwoMeshes& meshes) const;
 		bool isGathered() const { return !isAllChanged && nextChange == changes.size(); }
 		void gatherAll(Making& making);
 		void gather(const geometry::globe::SpaceBox& changed, Making& making);
@@ -155,6 +157,7 @@ namespace prototype {
 		std::vector<Gate>					   gone;   // since takeMoved
 		std::vector<Gate>					   come;
 		std::int64_t						   madeWhole = 0;
+		std::int64_t						   owed = 0; // work done and not paid for
 		// The sparse mesh's labels, and then the detailed one's: each names the least it is joined to.
 		std::vector<std::size_t>			   joined;
 		std::size_t							   sparseLabels = 0;
