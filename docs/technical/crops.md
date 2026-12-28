@@ -268,7 +268,7 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 The picker, seed on hand, the seed goal, and the limit on tilling.
 
-- **Files:** `libs/sim/fields/FieldStore`, `ecs/systems/ConstructionSystem` (`keepFieldGoals`), `StripSystem` (the limit), `GoalTaskRegistry`, `ChainOptions.cpp`, `AIDecisionSystem`, `WorkRowStats.cpp` (`forGoal` takes the first entry for a goal); `libs/assets/assets/Entries.h` and its readers; `assets/config/work/farming.xml` and `tree.xml`; `ui/adapters/SelectionAdapter`, `GlobalTaskAdapter`, and the field panel; `docs/technical/queries-and-chains.md`; `OrderRecorder`, `PlayerState`, `SimulationChecksum`.
+- **Files:** `libs/sim/fields/FieldStore`, `ecs/systems/ConstructionSystem` (`lookOverNextTile`), `StripSystem` (the limit), `GoalTaskRegistry`, `ChainOptions.cpp`, `AIDecisionSystem`, `WorkRowStats.cpp` (`forGoal` takes the first entry for a goal); `libs/assets/assets/Entries.h` and its readers; `assets/config/work/farming.xml` and `tree.xml`; `ui/adapters/SelectionAdapter`, `GlobalTaskAdapter`, and the field panel; `docs/technical/queries-and-chains.md`; `OrderRecorder`, `PlayerState`, `SimulationChecksum`.
 - **Tests:** no crop, no tilling; tilling stops within a strip a worker of what seed covers, and goes on when more comes; a seed goal is served by `gather_seed` alone, and a container's minimum never by it; a colonist gathers only from plants they remember, and leaves the grain there; with no container gathering stops at what is wanted, and placing one starts the tilling; a replay to the same checksum.
 - **Benchmark:** decisions with ten fields and a seed goal. **Depends on:** 1, and step 2's item 5 (colonists till).
 

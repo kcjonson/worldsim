@@ -1,6 +1,8 @@
 #include "MarkRegistry.h"
 
 #include <algorithm>
+#include <iterator>
+#include <ranges>
 #include <utility>
 #include <variant>
 
@@ -132,7 +134,9 @@ namespace ecs {
 		if (const auto* thing = std::get_if<PlaceKey>(&found->first)) {
 			for (const EntityID owner : found->second.regions) {
 				if (const auto region = regions.find(owner); region != regions.end()) {
-					region->second.things.erase(*thing);
+					for (auto& [part, things] : region->second.thingsByPart) {
+						things.erase(*thing);
+					}
 				}
 			}
 		}
@@ -204,28 +208,39 @@ namespace ecs {
 		placeGoal(mark);
 	}
 
-	void MarkRegistry::keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now) {
-		auto [entry, added] = regions.try_emplace(region.owner, RegionMarks{.region = region, .things = {}});
+	void MarkRegistry::keepRegion(const MarkRegion& region, std::span<const RegionThing> things, double now, std::size_t part) {
+		auto [entry, added] = regions.try_emplace(region.owner, RegionMarks{.region = region, .thingsByPart = {}});
 		// Only a moved root or a reshaped footprint sends every mark's goal after it; otherwise only the marks it joins.
 		const bool moved =
 			added || entry->second.region.rootGoalId != region.rootGoalId || !entry->second.region.footprint.sameOutline(region.footprint);
 		if (!added) {
 			entry->second.region = region;
 		}
-		std::vector<PlaceKey> joined;
-		std::set<PlaceKey>	  standing;
+		std::vector<PlaceKey>		 joined;
+		std::map<PlaceKey, EntityID> standing;
+		const auto&					 parts = entry->second.thingsByPart;
+		const auto					 isOnAnotherPart = [&parts, part](const PlaceKey& target, std::optional<EntityID> crate) {
+			return std::ranges::any_of(parts, [&](const auto& each) {
+				const auto there = each.second.find(target);
+				return each.first != part && there != each.second.end() && (!crate.has_value() || there->second == *crate);
+			});
+		};
 		for (const RegionThing& thing : things) {
 			if (!thing.kind.valid()) {
 				continue;
 			}
 			const PlaceKey target = placeKey(thing.position, thing.defNameId);
-			standing.insert(target);
+			standing[target] = thing.crate;
 			auto found = marks.find(target);
 			if (found != marks.end() && found->second.crate != thing.crate) {
 				const EntityID crate = found->second.crate;
 				if (std::ranges::any_of(things, [&](const RegionThing& each) {
 						return each.crate == crate && placeKey(each.position, each.defNameId) == target;
 					})) {
+					standing[target] = crate;
+					continue;
+				}
+				if (isOnAnotherPart(target, crate)) {
 					continue;
 				}
 				erase(found, true);
@@ -265,14 +280,20 @@ namespace ecs {
 				joined.push_back(target);
 			}
 		}
-		const std::set<PlaceKey> held = std::exchange(entry->second.things, standing);
-		for (const PlaceKey& target : held) {
-			if (!standing.contains(target)) {
+		const auto held = std::exchange(entry->second.thingsByPart[part], standing);
+		for (const PlaceKey& target : held | std::views::keys) {
+			if (!standing.contains(target) && !isOnAnotherPart(target, std::nullopt)) {
 				releaseRegion(region.owner, target);
 			}
 		}
 		// The marks it holds follow its root and footprint; a new one takes its goal here.
-		for (const PlaceKey& target : moved ? std::vector<PlaceKey>(standing.begin(), standing.end()) : joined) {
+		if (moved) {
+			joined.clear();
+			for (const auto& [each, kept] : entry->second.thingsByPart) {
+				std::ranges::copy(kept | std::views::keys, std::back_inserter(joined));
+			}
+		}
+		for (const PlaceKey& target : joined) {
 			if (const auto found = marks.find(target); found != marks.end()) {
 				placeGoal(found->second);
 			}
@@ -284,9 +305,9 @@ namespace ecs {
 		if (found == regions.end()) {
 			return;
 		}
-		const std::set<PlaceKey> held = std::move(found->second.things);
+		const auto held = std::move(found->second.thingsByPart);
 		regions.erase(found);
-		for (const PlaceKey& target : held) {
+		for (const PlaceKey& target : held | std::views::values | std::views::join | std::views::keys) {
 			if (const auto mark = marks.find(target); mark != marks.end()) {
 				const bool led = !mark->second.regions.empty() && mark->second.regions.front() == owner;
 				std::erase(mark->second.regions, owner);
@@ -304,8 +325,14 @@ namespace ecs {
 	}
 
 	std::size_t MarkRegistry::regionMarkCount(EntityID owner) const {
-		const auto found = regions.find(owner);
-		return found != regions.end() ? found->second.things.size() : 0U;
+		const auto		   found = regions.find(owner);
+		std::set<PlaceKey> marked;
+		if (found != regions.end()) {
+			for (const auto& [part, things] : found->second.thingsByPart) {
+				std::ranges::copy(things | std::views::keys, std::inserter(marked, marked.end()));
+			}
+		}
+		return marked.size();
 	}
 
 	const Mark* MarkRegistry::find(const MarkTarget& target) const {
@@ -358,7 +385,7 @@ namespace ecs {
 				if (!region.region.rootGoalId.has_value() || goals.getGoal(*region.region.rootGoalId) != nullptr) {
 					continue;
 				}
-				for (const PlaceKey& thing : region.things) {
+				for (const PlaceKey& thing : region.thingsByPart | std::views::values | std::views::join | std::views::keys) {
 					if (const auto found = marks.find(thing); found != marks.end() && orphaned(found->first, found->second)) {
 						orphans.push_back(thing);
 					}

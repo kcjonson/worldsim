@@ -107,6 +107,32 @@ namespace ecs::test {
 		EXPECT_EQ(registry.regionMarkCount(kLowSite), 1U);
 	}
 
+	// Two things a few centimetres apart may lie at one place and on two parts. Without it the mark goes with the first of
+	// them, or stays on a crate that is gone.
+	TEST_F(MarkRegistryTest, APlaceOnTwoPartsIsMarkedWhileEitherHoldsAThing) {
+		const glm::vec2			 at{2.0F, 2.0F};
+		const MarkRegion		 field = region(kLowSite, buildRoot(GoalType::Field));
+		std::vector<RegionThing> things = bushesAt({at});
+		registry.keepRegion(field, things, 0.0, 0);
+		registry.keepRegion(field, things, 0.0, 1);
+		EXPECT_EQ(registry.regionMarkCount(kLowSite), 1U);
+		const uint64_t goalId = markAt(at)->goalId;
+		registry.keepRegion(field, {}, 1.0, 0);
+		ASSERT_NE(markAt(at), nullptr);
+		EXPECT_EQ(markAt(at)->goalId, goalId);
+		registry.keepRegion(field, {}, 1.0, 1);
+		EXPECT_EQ(markAt(at), nullptr);
+
+		const auto keepCrate = [&](EntityID crate, std::size_t part) {
+			things[0].crate = crate;
+			registry.keepRegion(field, things, 2.0, part);
+			return goalOf(markAt(at))->destinationEntity;
+		};
+		EXPECT_EQ(keepCrate(21, 0), 21U);
+		EXPECT_EQ(keepCrate(22, 1), 21U);
+		EXPECT_EQ(keepCrate(23, 0), 23U) << "the first is gone, and another lies there";
+	}
+
 	// A region joining a mark the player placed keeps his kind and moves the mark's goal under the region's root in place:
 	// the same goal, so a cut under way on it carries on. Its wait is read again for its new owner.
 	TEST_F(MarkRegistryTest, ARegionJoiningThePlayersMarkKeepsHisKindAndItsGoal) {
