@@ -942,6 +942,9 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::refreshStroke() {
+		if (!stroke_) {
+			return;
+		}
 		Stroke& stroke = *stroke_;
 		if (!stroke.hasMoved && stroke.areaVersion == area_->version()) {
 			return;

@@ -353,6 +353,10 @@ namespace world_sim {
 		/// painted as it was drawn.
 		void paintTo(float screenX, float screenY, int viewportW, int viewportH);
 
+		/// Paint tool: works out what is painted, and whether it may be placed, when either can have changed. Once a frame,
+		/// wherever the pointer is.
+		void refreshStroke();
+
 		/// Paint tool: the button is up, wherever the pointer is. Commits the outline the preview shows, or says why
 		/// not, and the brush is free again.
 		void releaseStroke();
@@ -1002,7 +1006,6 @@ namespace world_sim {
 
 		void handlePaintMove(cedar::Vec2 world);
 		void sweepTo(cedar::Vec2 world);
-		void refreshStroke();
 		/// Whether releasing would place what is painted.
 		[[nodiscard]] CloseVerdict strokeVerdict() const;
 

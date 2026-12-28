@@ -1014,6 +1014,10 @@ namespace {
 				}
 			}
 
+			// Over the interface or outside the window no move reaches a held stroke, and what was painted on the way there
+			// must be seen before the release places it.
+			m_drawingSystem->refreshStroke();
+
 			// Fade out the player move-order marker.
 			if (m_moveMarkerTtl > 0.0F) {
 				m_moveMarkerTtl -= dt;

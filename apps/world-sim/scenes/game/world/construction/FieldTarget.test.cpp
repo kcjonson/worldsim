@@ -197,6 +197,8 @@ TEST_F(FieldTargetTest, AFastStrokeGoesWhereThePointerWent) {
 	press({-4.0F, -4.0F});
 	const glm::vec2 corner = seen.screenOf({-4.0F, 4.0F});
 	drawing->paintTo(corner.x, corner.y, kViewportWidth, kViewportHeight);
+	drawing->refreshStroke();
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 20.0, 0.1) << "seen before the release, wherever the pointer went on to";
 	place({{4.0F, 4.0F}});
 	EXPECT_NEAR(areaOfOnlyField(), 36.0, 0.3) << lastToast().second;
 }
