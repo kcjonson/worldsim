@@ -86,6 +86,8 @@ namespace prototype {
 
 		// The spots of the gates that came or went since the last call, or are on another triangle now. Once it is fresh.
 		std::vector<geometry::globe::PlainVector3> takeMoved();
+		// All the work it has done, paid for or not.
+		std::int64_t workDone() const { return done; }
 		// How often all of them were made anew.
 		std::int64_t wholeTimes() const { return madeWhole; }
 
@@ -157,7 +159,8 @@ namespace prototype {
 		std::vector<Gate>					   gone;   // since takeMoved
 		std::vector<Gate>					   come;
 		std::int64_t						   madeWhole = 0;
-		std::int64_t						   owed = 0; // work done and not paid for
+		std::int64_t						   done = 0; // work
+		std::int64_t						   owed = 0; // and of that, what isn't paid for
 		// The sparse mesh's labels, and then the detailed one's: each names the least it is joined to.
 		std::vector<std::size_t>			   joined;
 		std::size_t							   sparseLabels = 0;

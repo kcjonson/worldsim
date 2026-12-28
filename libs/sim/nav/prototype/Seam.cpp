@@ -310,6 +310,7 @@ namespace prototype {
 				labelEpochs = {meshes.sparse.epoch(), meshes.detailed.epoch()};
 				making.work += static_cast<std::int64_t>(gates) / kLabelsForWork;
 			}
+			done += making.work;
 			owed += making.work;
 		}
 		const std::int64_t paid = std::min(owed, most);

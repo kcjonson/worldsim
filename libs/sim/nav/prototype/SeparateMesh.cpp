@@ -349,7 +349,7 @@ namespace prototype {
 	WorkTally SeparateMesh::runSlice(const JoinedGround& on, std::size_t colonists, bool hasAnimals, std::int64_t most) {
 		const geometry::globe::KindView view = on.meshes.detailed.view();
 		const std::int64_t				wholeBefore = seam.wholeTimes();
-		std::int64_t					onSeam = 0;
+		const std::int64_t				seamBefore = seam.workDone();
 		const auto						runAnimals = [&](std::int64_t share) {
 			 std::int64_t spent = 0;
 			 while (spent < share && !seam.isFresh(on.meshes)) {
@@ -357,7 +357,6 @@ namespace prototype {
 					 seam.refresh(on.meshes, on.belief, std::min<std::int64_t>(share - spent, nav::kRouteQuantum));
 				 animals.count(work);
 				 spent += work;
-				 onSeam += work;
 				 if (seam.isFresh(on.meshes)) {
 					 animals.noteGates(seam.takeMoved());
 				 }
@@ -367,7 +366,7 @@ namespace prototype {
 		const auto tally = [&] {
 			WorkTally done = animals.takeTally();
 			done.add(WorkKind::Search, routes.workSoFar() * kPartsOfWork);
-			done.add(WorkKind::Seam, onSeam * kPartsOfWork);
+			done.add(WorkKind::Seam, (seam.workDone() - seamBefore) * kPartsOfWork);
 			done.wholeSeams = seam.wholeTimes() - wholeBefore;
 			return done;
 		};
