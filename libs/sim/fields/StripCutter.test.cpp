@@ -418,5 +418,18 @@ namespace fields {
 			EXPECT_EQ(worked.patches().front().ground, half);
 		}
 
+		TEST_F(StripCutterTest, GroundIsMetAsFarAsTwoStructuresReach) {
+			const world::Frame other = world::Frame::at(frame.point(Vec2i64{3'900'000, 0}));
+			const Field		   field = fieldOf({{1'940'000, 0}, {1'960'000, 0}, {1'960'000, 5000}, {1'940'000, 5000}}, 0);
+			Field			   wider{.frame = other, .rowMillidegrees = 0, .entity = 8};
+			wider.ring = other.millimeters(frame.ring({{1'939'000, -1000}, {1'961'000, -1000}, {1'961'000, 6000}, {1'939'000, 6000}}));
+			WorkedGround worked;
+			worked.join(axesOf(wider), outlineInRows(wider));
+			const StripCutter cutter(field, worked, kSize);
+			for (const StripKey& key : keysOf(field, cutter)) {
+				EXPECT_TRUE(cutter.open(key).empty()) << "band " << key.band << ", segment " << key.segment;
+			}
+		}
+
 	} // namespace
 } // namespace fields

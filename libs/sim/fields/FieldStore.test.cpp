@@ -103,6 +103,18 @@ namespace fields {
 			EXPECT_NE(store.outlinesVersion(), outlines);
 		}
 
+		TEST(FieldConfigTest, AStripIsReadInMillimetersEachWay) {
+			const test_support::TempFolder folder("field-config");
+			const std::filesystem::path	   file = folder.path() / "fields.xml";
+			std::ofstream(file) << "<Fields><mostPoints>9</mostPoints><leastPointDistanceMeters>1</leastPointDistanceMeters>"
+								   "<leastAreaSquareMeters>4</leastAreaSquareMeters><rowLineSpacingMeters>1</rowLineSpacingMeters>"
+								   "<stripWidthMeters>1.5</stripWidthMeters><stripLengthMeters>7</stripLengthMeters></Fields>";
+			const FieldConfigLoad loaded = loadFieldConfig(file);
+			ASSERT_TRUE(loaded.errors.empty()) << loaded.errors.front();
+			EXPECT_EQ(loaded.config.strips.widthMm, 1500);
+			EXPECT_EQ(loaded.config.strips.lengthMm, 7000);
+		}
+
 		TEST(FieldConfigTest, ANumberMissingOrUnknownIsAnError) {
 			const test_support::TempFolder folder("field-config");
 			const std::filesystem::path	   file = folder.path() / "fields.xml";
