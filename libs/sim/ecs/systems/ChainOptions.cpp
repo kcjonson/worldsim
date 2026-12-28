@@ -2642,6 +2642,18 @@ namespace ecs {
 			return lying;
 		}
 		findFetchers(decision, item);
+		// What lies where he can get to it himself is enough though no hauler can, or he would cut for ever beside it.
+		const auto hasWayHimself = [&](const PlaceKey& key, world::WorldPoint at) {
+			if (decision.memory.getWorldEntity(key) == nullptr || !standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false)) {
+				return false;
+			}
+			for (auto [colonist, reach, member] : world->view<SourceReachMemo, ColonyMember>()) {
+				if (reach.hasVerdict(key)) {
+					return false;
+				}
+			}
+			return true;
+		};
 		const ClaimExclusion self{.colonist = decision.entity};
 		countedPiles.clear();
 		for (auto [colonist, memory, member] : colonyMemories(*world)) {
@@ -2656,7 +2668,7 @@ namespace ecs {
 				}
 				const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
 				const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
-				if (units <= claimed || !someoneCanFetch(fetchers, key, at, false)) {
+				if (units <= claimed || (!someoneCanFetch(fetchers, key, at, false) && !hasWayHimself(key, at))) {
 					continue;
 				}
 				lying += units - claimed;

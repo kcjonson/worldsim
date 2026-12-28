@@ -2461,13 +2461,16 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   doesn't keep the cutting going: the hauler fills the short one first, and what lies in the other is there for it. What
   is stored is summed once an item a decision, so a colony with many storage containers short of the item reads them all
   once and not once for each.
-- **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
+- **Only goods someone can get to count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
   `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
-  round a full box would stop the cutting for good. The question is put to whoever the player lets carry the item in, not to
-  the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
-  goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
+  round a full box would stop the cutting for good. The question is put first to whoever the player lets carry the item in,
+  not to the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand
+  beside the goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
   looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
   carry it the chopper's own reach is asked. No route is asked for.
+- **A pile no hauler can get to still counts when the chopper can** (`countLying`): he knows of it, his ground joins a place
+  to stand beside it, and nobody in the colony has looked for a way to it and found none. Else, with the only hauler on other
+  ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
 - **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
