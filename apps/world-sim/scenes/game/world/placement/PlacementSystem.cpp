@@ -258,10 +258,11 @@ namespace world_sim {
 			} else {
 				// Spawning new entity
 				spawnEntity(defName, point, turnQuanta);
-				// The index sees it at its next refresh; a second click before then must not land on it.
-				if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
-					items->items().hold(defName, point, assets::turnRadiansFromQuanta(turnQuanta), assets::AssetRegistry::Get());
-				}
+			}
+			// The index sees it, or the crate's spot, at its next refresh, which a pause puts off; nothing else may be put
+			// there before then.
+			if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+				items->items().hold(defName, point, assets::turnRadiansFromQuanta(turnQuanta), assets::AssetRegistry::Get());
 			}
 		}}};
 	}

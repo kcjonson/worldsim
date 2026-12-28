@@ -908,6 +908,21 @@ TEST_F(PlacementFordTest, ANewItemStaysOnThePointerOncePlacedAndACrateDoesNot) {
 	EXPECT_FALSE(placement->isActive()) << "a crate is one item";
 }
 
+TEST_F(PlacementFordTest, ASpotChosenForACrateIsTakenBeforeAnyUpdate) {
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kBox);
+	const glm::vec2 spot{13.0F, kCreekY + 6.0F};
+	hover(spot);
+	ASSERT_TRUE(release());
+
+	placement->selectBuildItem(kBox);
+	hover(spot);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
+	EXPECT_FALSE(release());
+}
+
 // Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
 // and can be placed again.
 TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
@@ -933,6 +948,7 @@ TEST_F(PlacementFordTest, CancellingAnInstallLeavesTheCrateToBePlacedAgain) {
 	EXPECT_FALSE(packaged.targetRotation.has_value());
 	EXPECT_EQ(seen.world.getComponent<ecs::Location>(item)->point, lies);
 
+	seen.world.getSystem<ecs::PlacedItemSystem>().update(0.0F); // the spot is held until then
 	ASSERT_TRUE(place());
 	EXPECT_TRUE(packaged.targetPosition.has_value());
 
