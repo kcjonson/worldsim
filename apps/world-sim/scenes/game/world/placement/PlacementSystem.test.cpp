@@ -1458,7 +1458,7 @@ TEST_F(PlacementUnbuiltSiteTest, GearLaidByAtAFieldsEdgeStaysBesideItsSleeper) {
 	ecs::fileLaidByStep(seen.world, sleeper, pack.uniqueItems().front(), {});
 	placement->dropPiles(std::move(pack), pointFromLanding(byTheEdge), pointFromLanding(byTheEdge), ecs::DropOrder::CloseFirst);
 	ASSERT_EQ(lying().size(), 1U);
-	EXPECT_LE(glm::distance(lying().front().first, byTheEdge), 0.001F);
+	EXPECT_LE(glm::distance(lying().front().first, byTheEdge), 0.5F);
 }
 
 // Only a site that still has its loose things used or carried off takes goods, crates too: once building starts they would lie

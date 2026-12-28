@@ -185,8 +185,8 @@ class PlacementSystem {
 	[[nodiscard]] bool insideConstructionSite(world::WorldPoint point) const;
 
 	/// What a drop at `at` keeps off: the construction sites, the doorways, and every field but the one `at` is on, where
-	/// what is let go of is carried off or hauled later. What `isTakenOff`, on its way
-	/// off some ground, keeps off that one too near its edge, where a carrier may stop.
+	/// what is let go of is carried off or hauled later. What `isTakenOff`, on its way off some ground,
+	/// keeps off that one too near its edge, where a carrier may stop.
 	[[nodiscard]] std::vector<ecs::FootprintBounds> groundKeptClear(world::WorldPoint at, bool isTakenOff) const;
 
 	/// Whether `defName` may be set up at `point` turned `turnQuanta`: not on a construction site
