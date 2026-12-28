@@ -26,7 +26,7 @@ Three things kept the score from deciding:
 | Cut for it | 1500 | Goods cut for a container's minimum go there while it is short of more than the load the hauler already has for it, whoever hauls them. If he set out with no such load, this holds though others fill it on his way |
 | Distance | 0 at his feet, -300 at 60 m, -635 at 200 m, -967 at 500 m | Every metre counts, and each counts less the farther off it is |
 | Waiting | 10 for each game hour, up to 200 | Nothing is left lying for good |
-| More of the same | 150 | A load of stones looks more natural than a mix |
+| More of the same | 150 | A load of stones looks more natural than a mix. Only for what he may add to his load ([Filling a load](#filling-a-load)) |
 | His skill, his work numbers, the job he is on | As for any work | |
 
 Distance is `-300 * log2(1 + metres / 60)`. It is the distance term of all work, so hauls stay comparable with cutting and building.
@@ -37,7 +37,7 @@ Waiting counts from when a thing was put down, dropped, or cut. A stone the worl
 
 What is missing below a minimum leaves out what others are already bringing.
 
-A pile remembers the container whose minimum its goods were cut or fetched for, while that one is short and takes them. A Critical container just as short, right beside the pile, gets the goods only when the other is about 180 m farther off. Goods for two containers that land in one pile count as all for the last one named. A hauler filling that container takes such a pile before another unless its trip is over 300 m longer. When the container is gone, the pile is like any other.
+A pile remembers the container whose minimum its goods were cut or fetched for, while that one is short and takes them. A Critical container just as short, right beside the pile, gets the goods only when the other is about 180 m farther off. Goods for two containers that land in one pile count as all for the last one named. A hauler setting out to fill that container takes such a pile before another unless its trip is over 300 m longer. When the container is gone, the pile is like any other.
 
 A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
 
@@ -48,6 +48,17 @@ The weights are in `priority-tuning.xml`.
 What he can carry is as in [Equipment](./equipment.md): both arms hold one stack of one bulky thing, like Wood, and the pack holds a stack of anything smaller in each slot, up to the weight he can bear. So arms never mix, and a pack may.
 
 - With goods on him he goes on to whatever scores best, as long as it fits and fetching it now costs less than coming back for it. More of the same has its lean, so loads are mostly one kind, with something else along when it lies close by.
+- However cheap it would be to fetch now, he adds only what is worth the walk it adds to his way in. The walk costs what distance costs in the score, and saving a later trip is worth 425, so he goes about 100 m out of his way: for a stone up to 50 m straight past him. Cuts go by the same rule. Food and tools don't.
+- Once he holds all that a container is short of, what others are bringing counted, it waits for him alone, and the walk costs up to three times as much, by the share of its minimum that is missing without his load:
+
+| His load covers | The walk costs | He goes out of his way |
+|---|---|---|
+| An empty container's whole minimum | 3 times | 23 m |
+| The last half | twice | 38 m |
+| The last tenth | 1.2 times | 76 m |
+| Only part of what is missing, or the container isn't short | as it is | 100 m |
+
+- When the best source is too far, he adds a nearer one that isn't, if there is one. The far one he goes for once the load is in, when it is still the best thing to do.
 - What joins a load goes to the same container as the rest of it. Goods for several containers on one round can come later.
 - When the best haul doesn't fit his load, or goes to another container, he brings in what he holds first, then goes for it. He never drops goods to go sooner. A load for storage that a need, a sleep, or the player took him off is brought in the same way, before other work of its kind; so is one whose container stops taking it, to another that does. Goods left over from a craft or a building site were never for storage, so they wait their turn by score. What he cut or picked up to fill a container's minimum goes to that container while it is short and takes it, or he would cut for it again and again. What is left past the minimum goes by score ([Two requests](#two-requests)). Other goods he gathered go to whichever container scores best for them, which may not be the one he set out for. Food and tools go only where they were fetched for, and so do goods taken out of another container: put back, they would be fetched again for ever. Once the container those were for takes them no more, or he can't get to it, they go to any other, and back where they came from only when nothing else takes them.
 
@@ -83,7 +94,9 @@ A hauler has three small stones in his pack. The coat and the other stones lie s
 | A stone 40 m off, or the coat | 83, 221 | adds the coat to his load |
 | The same, but the coat goes to another container, beside the first | 83, 221 | brings the stones in, then takes the coat |
 | A stone 40 m off, or the coat for a container 100 m past it | 83, -354 | takes the stone |
-| A stone 150 m off, or the coat | -325, 221 | adds the coat, and leaves the far stone for another trip |
+| A stone 150 m off, or the coat | -475, 221 | adds the coat, and leaves the far stone for another trip |
+| A stone 40 m off, and nothing else | 83 | adds the stone |
+| A stone 150 m off, and nothing else | -475 | brings the stones in, and then goes for it |
 | A stone 15 m off, or the coat after a day on the ground | 275, 421 | adds the coat first, then the stone |
 
 With empty hands the whole trip counts, to the goods and on to the container.

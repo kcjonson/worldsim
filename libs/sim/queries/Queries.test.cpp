@@ -913,7 +913,8 @@ namespace queries::test {
 	// Weighing `trip_seconds`, the walk ends at a bound worked out per definition. Whatever is scattered round him (plants with
 	// a pool and without, quick and slow to cut, piles of one to six units, piles nobody has counted, and storage containers
 	// with a few units above their minimum), the pick and the runners-up are what costing every known source gives. So are they
-	// with two of the plants walked to by way of a tool.
+	// with two of the plants walked to by way of a tool. With a limit on what a source may add to the walk in, those within it
+	// come first, and the rest after them.
 	TEST_F(QueriesTest, TheCheapestTripIsFoundAsABruteForceScanFindsIt) {
 		behaviorQuery = false;
 		load(
@@ -1031,8 +1032,15 @@ namespace queries::test {
 			world.cutWork = &cutWork;
 			world.storageContainers = containers;
 
+			struct Trip {
+				bool  carriesSome;
+				bool  fetchesTool;
+				float mostAdded = kUnbounded;
+			};
 			for (const uint32_t wanted : {1U, 4U, 12U}) {
-				for (const auto& [carriesSome, fetchesTool] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
+				for (const auto& [carriesSome, fetchesTool, mostAdded] :
+					 {Trip{false, false}, Trip{true, false}, Trip{false, true}, Trip{true, true}, Trip{true, false, 40.0F}, Trip{true, true, 40.0F}}) {
+					const bool limited = mostAdded < kUnbounded;
 					for (const float withinMeters : {kUnbounded, 45.0F}) {
 						for (const char* query : {"any_source", "a_cut", "a_pile"}) {
 							const glm::vec2 here = point(extent);
@@ -1049,7 +1057,8 @@ namespace queries::test {
 							QueryRequest asked = request(query);
 							asked.position = kLanding + here;
 							asked.goal = &goal;
-							asked.alternates = 5;
+							// Asked for the pick alone, the walk may end before the limit is reached.
+							asked.alternates = limited && layout % 2 == 1 ? 0 : 5;
 							asked.claims = {.kinds = kSourceClaim, .wanted = wanted};
 							asked.withinMeters = withinMeters;
 							asked.gate = DefinitionGate::of(throughTool);
@@ -1060,9 +1069,16 @@ namespace queries::test {
 								.cutRate = kCutRate,
 								.harvestedLean = kLean,
 								.carriesSome = carriesSome,
+								.mostAddedSeconds = mostAdded * kSecondsPerMeter,
 							};
 
-							std::vector<std::pair<float, const Source*>> costs;
+							struct Cost {
+								bool		  pastLimit;
+								float		  seconds;
+								const Source* source;
+							};
+							std::vector<Cost> costs;
+							bool			  onTheLine = false; // rounding decides which side of the limit one is on
 							float										 mostLoads = 1.0F;
 							for (const Source& source : sources) {
 								const bool	byWay = source.plant != nullptr && takesTool(source.plant->definition);
@@ -1082,33 +1098,39 @@ namespace queries::test {
 													  ((toTool + glm::distance(source.position, destination) - straightIn) * kSecondsPerMeter) -
 													  (source.workDone / kCutRate);
 								mostLoads = std::max(mostLoads, static_cast<float>(wanted) / gives);
-								costs.emplace_back(seconds * (cut ? 1.0F : 1.0F - kLean), &source);
+								const float added = toTool + walk + glm::distance(source.position, destination) - straightIn;
+								onTheLine = onTheLine || std::abs(added - mostAdded) < 4.0F * ecs::test::kPlaceRoundingMeters;
+								costs.push_back({added > mostAdded, seconds * (cut ? 1.0F : 1.0F - kLean), &source});
 							}
-							std::ranges::sort(costs, {}, &std::pair<float, const Source*>::first);
+							if (onTheLine) {
+								continue;
+							}
+							std::ranges::sort(costs, {}, [](const Cost& cost) { return std::pair(cost.pastLimit, cost.seconds); });
 
 							evaluator->beginDecision();
 							const QueryResult result = run(asked);
-							known += costs.size();
-							visited += result.visits;
+							known += limited ? 0 : costs.size();
+							visited += limited ? 0 : result.visits;
 							SCOPED_TRACE(
 								std::string(query) + ", wanted " + std::to_string(wanted) + (carriesSome ? ", with goods in hand" : "") +
-								(fetchesTool ? ", by way of a tool" : "") +
+								(fetchesTool ? ", by way of a tool" : "") + (limited ? ", within a limit" : "") +
 								(withinMeters < kUnbounded ? ", within 45 m" : "")
 							);
-							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(costs.size(), 6));
+							ASSERT_EQ(result.ranked.size(), std::min<std::size_t>(costs.size(), asked.alternates + 1));
 							// To the source and back once a load, to the tool, and to the goal
 							const float rounding = ecs::test::kPlaceRoundingMeters * kSecondsPerMeter * (mostLoads + 2.0F);
 							const auto	slack = [&](float cost) { return 0.05F + (std::abs(cost) * 1.0e-4F) + rounding; };
 							for (std::size_t index = 0; index < result.ranked.size(); ++index) {
-								ASSERT_NEAR(-result.ranked[index].score, costs[index].first, slack(costs[index].first)) << index;
+								ASSERT_NEAR(-result.ranked[index].score, costs[index].seconds, slack(costs[index].seconds)) << index;
 							}
 							if (!costs.empty()) {
 								// Two sources may cost the same within the rounding.
-								const auto picked = std::ranges::find_if(costs, [&](const auto& cost) {
-									return cost.second->identity == result.ranked.front().identity;
+								const auto picked = std::ranges::find_if(costs, [&](const Cost& cost) {
+									return cost.source->identity == result.ranked.front().identity;
 								});
 								ASSERT_NE(picked, costs.end());
-								EXPECT_NEAR(picked->first, costs.front().first, slack(costs.front().first));
+								EXPECT_NEAR(picked->seconds, costs.front().seconds, slack(costs.front().seconds));
+								EXPECT_EQ(picked->pastLimit, costs.front().pastLimit);
 							}
 						}
 					}

@@ -2106,6 +2106,7 @@ private:
 		queries::SupplyTrip trip;
 		float				secondsPerUnit = 0.0F;
 		float				weighedPerUnit = 0.0F;
+		bool				joins = true; // the goods in hand (queries::joinsLoad); any does with none
 		bool				cuts = false;
 		std::size_t			option = 0;
 	};
