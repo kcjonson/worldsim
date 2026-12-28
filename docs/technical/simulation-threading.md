@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. Each entity's random numbers are its own too, by the number of the update until there are ticks. The rest is not built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". A carried crate is drawn, picked, outlined, and marked by the same record. An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. Each entity's random numbers are its own too, by the number of the update until there are ticks. The rest is not built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -200,14 +200,15 @@ A frame there is 1/60 s of real time. What each case reports:
 | `us/colonist`, `us/deer` | one mover's share of a frame, over the systems that go through movers one by one. This is the figure to compare between counts of movers: one that grows with the count says a mover costs more in a crowd |
 | `us/decision` | one decision of a colonist |
 | `decisions/...`, `changed/...` | decisions in a frame, and those that changed what the mover does |
+| `sight_us/<part>`, `looks/...` | one pass of sight, whole and by part (`SightPart` in `SightCounts.h`), and its looks: all, by those who stood exactly where they last looked from, and of these the ones round whom nothing but movers changed that a look reads. Deer look too. `sight_us/counting`, what telling those apart takes, is in neither the whole nor the parts, but it is in `us/colonist` and `us/deer`. `looks/unchanged` errs low, since any wall built anywhere rebuilds every shape |
 
 One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks`, and sight on its own is `BM_SightTickTown` there.
 
 A running game answers the same, for whatever is on the screen, in Debug and RelWithDebInfo:
 
-- `/api/state?what=cost`: each system's time since the last reset (and, last, `CollectEntities`: recording the movers and making the frame's records, which is no system), and each colonist's and animal's share while movers are timed.
+- `/api/state?what=cost`: each system's time since the last reset (and, last, `CollectEntities`: recording the movers and making the frame's records, which is no system), and each colonist's and animal's share while movers are timed, with a pass of sight by part.
 - `/api/state?what=decisions`: decisions by cause, and how many of each changed anything. A decision that changed nothing is one that sleeping would save, except that one that only claims more or less of the same goods counts as unchanged too, so the saving is slightly overstated.
-- `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover. Timing them costs something itself, so read the systems' own times with `movers=0`.
+- `/api/dev/cost?movers=1&reset=1`: starts both again and times each mover and the parts of sight. Timing them costs something itself, so read the systems' own times with `movers=0`.
 
 ### Checking a game against itself
 

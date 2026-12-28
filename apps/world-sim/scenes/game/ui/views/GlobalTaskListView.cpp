@@ -32,6 +32,7 @@ namespace world_sim {
 		header = addChild<sitka::Button>({
 			.id = "tasks_header",
 			.size = {sitka::percent(100.0F), kHeaderHeight},
+			.layout = {.flexShrink = 0.0F},
 			.label = "Tasks (0)",
 			.variant = sitka::ButtonVariant::Secondary,
 			.onPress = [this]() { toggle(); },
@@ -46,7 +47,7 @@ namespace world_sim {
 			.name = "chevron_down",
 		});
 
-		// The box keeps its height while the list is short or empty; the list scrolls inside it.
+		// The box keeps its height while the list is short or empty, unless the view is given less; the list scrolls inside it.
 		content = addChild<sitka::Rectangle>({
 			.id = "tasks_content",
 			.visible = false,

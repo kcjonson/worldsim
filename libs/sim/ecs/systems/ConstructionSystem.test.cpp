@@ -174,6 +174,16 @@ TEST(FootprintBoundsTests, AnLsNotchIsOutsideItsFootprint) {
 	EXPECT_EQ(footprint.bounds.nearestOutside(fromLanding(6.0F, 6.0F), 0.5F), fromLanding(6.0F, 6.0F)) << "already outside";
 }
 
+TEST(FootprintBoundsTests, MetersToEdgeIsToTheNearestOutlineOrHole) {
+	const FootprintBounds bounds(
+		construction::test::points(geometry::Ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}),
+		std::vector<world::PointRing>{construction::test::points(geometry::Ring{{3000, 3000}, {3000, 5000}, {5000, 5000}, {5000, 3000}})}
+	);
+	EXPECT_NEAR(bounds.metersToEdge(fromLanding(0.1F, 4.0F)), 0.1F, 2.0F * kPlaceRoundingMeters);
+	EXPECT_NEAR(bounds.metersToEdge(fromLanding(-0.7F, 4.0F)), 0.7F, 2.0F * kPlaceRoundingMeters) << "outside";
+	EXPECT_NEAR(bounds.metersToEdge(fromLanding(2.6F, 4.0F)), 0.4F, 2.0F * kPlaceRoundingMeters) << "by the hole";
+}
+
 // A point just outside the edge, where a felled trunk standing over it lies, is pushed the margin out too: a pile
 // dropped there would otherwise lie across the edge, under a wall along it. One the margin out stays.
 TEST(FootprintBoundsTests, NearestOutsideTakesAPointJustOutsideTheMarginOut) {

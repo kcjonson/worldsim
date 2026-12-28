@@ -185,8 +185,9 @@ class PlacementSystem {
 	[[nodiscard]] bool insideConstructionSite(world::WorldPoint point) const;
 
 	/// What a drop at `at` keeps off: the construction sites, the doorways, and every field but the one `at` is on, where
-	/// what is let go of is carried off or hauled later.
-	[[nodiscard]] std::vector<ecs::FootprintBounds> groundKeptClear(world::WorldPoint at) const;
+	/// what is let go of is carried off or hauled later. What `isTakenOff`, on its way off some ground,
+	/// keeps off that one too near its edge, where a carrier may stop.
+	[[nodiscard]] std::vector<ecs::FootprintBounds> groundKeptClear(world::WorldPoint at, bool isTakenOff) const;
 
 	/// Whether `defName` may be set up at `point` turned `turnQuanta`: not on a construction site
 	/// (insideConstructionSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
@@ -252,12 +253,12 @@ class PlacementSystem {
 	/// Lays `goods` on the ground at `at` as loose, haulable piles (not Packaged): same-def piles near the
 	/// spot are topped up to the item's stackSize first, then the rest spawns as new stack-capped piles, searched outward
 	/// from `at`, then from `fallback` (ecs::resourcePileDrops). A pile lies on walkable ground on the side of every built
-	/// wall that `at` or `fallback` is on, off every doorway, every field but one `at` is on, and every construction site but one `at` is on that is still being cleared (gear laid by keeps off that too, and
+	/// wall that `at` or `fallback` is on, off every doorway, every field but one `at` is on (a load carried off keeps off that too near its edge: groundKeptClear), and every construction site but one `at` is on that is still being cleared (gear laid by and a load carried off keep off that too, and
 	/// with `keepsOffParts`, for what comes off a structure, so do goods on a part of a floor being taken up), and clear of what already lies there (groundSurvey),
 	/// and while there is such ground, the whole rectangle it is drawn in is clear as a crate's is (offWalls, offThings);
 	/// it lies on top of something before that rectangle crosses a wall. A def with no
 	/// itemProperties is one unbounded pile. `order` CloseFirst is for gear laid by to sleep and a load carried
-	/// off a site, which go as near as they can. The
+	/// off a site, a doorway, or a field, which go as near as they can. The
 	/// single loose-drop path: every sim drop callback, a cancelled site's salvage, and the dev `give where=loose`.
 	/// A drop that would reach into a ford is laid on the bank instead, when dry ground joined to `fallback` holds all
 	/// of it with nothing lain on and at most two ring steps farther off; a pile already in the ford then gets no more.
@@ -269,7 +270,7 @@ class PlacementSystem {
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
-	/// a doorway), off every field but one `at` is on and every construction site but one `at` is on that is still being cleared, where it is carried off
+	/// a doorway), off every field but one `at` is well inside (groundKeptClear) and every construction site but one `at` is on that is still being cleared, where it is carried off
 	/// again, clear of the piles, crates, and sleepers already down, of every wall, planned or built, and of every placed
 	/// item's reserved region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
 	/// reach, reachable ground clear at its centre (isValidPosition): on top of something, a sleeper last, then over a

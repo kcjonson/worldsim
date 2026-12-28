@@ -13,8 +13,10 @@
 #include <assets/MoodConfig.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
+#include <ecs/ChunkHolding.h>
 #include <ecs/ColliderEntityIndex.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/SetDown.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/Wearing.h>
 #include <ecs/PlaceRounding.test.h>
@@ -45,6 +47,7 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -1634,4 +1637,73 @@ TEST_F(FigureDrawingTest, ACratedItemTurnsWithItsCarrierBetweenTheTwoRunsOfHisMe
 	inventory->carryingPackagedEntity = lifted("StrawBed");
 	facing(0.0F);
 	checkCrated(bed, 0);
+}
+
+// Lifted, carried off, set down, lifted again, and installed, a thing is drawn once at every time shown, on the ground, in
+// his arms, or where it is set up, whether the picture shows the newest update or runs behind it.
+TEST_F(FigureDrawingTest, ACarriedThingIsDrawnOnceAtEveryTimeShown) {
+	enum class Drawn { WhereItLay, InHisArms, WhereSetDown, Installed };
+	assets::AssetRegistry&		registry = assets::AssetRegistry::Get();
+	const worldview::CratedItem crated = worldview::cratedItem("Chair");
+	const uint32_t				installedTemplate = registry.templateId("Chair", {});
+	const glm::vec2				lay{4.0F, 0.0F};
+	const glm::vec2				setDown{0.0F, 4.0F};
+	const glm::vec2				target{-4.0F, 0.0F};
+	constexpr double			kTickSeconds = 0.05;
+	world.addComponent<ecs::Inventory>(colonist, ecs::Inventory{});
+	auto& inventory = *world.getComponent<ecs::Inventory>(colonist);
+
+	for (const double ticksBehind : {0.0, 0.5, 2.5, 9.5}) {
+		SCOPED_TRACE(ticksBehind);
+		movers = {};
+		const ecs::EntityID chair = world.createEntity();
+		ecs::setPosition(world, chair, kLanding + lay);
+		world.addComponent<ecs::Rotation>(chair, ecs::Rotation{});
+		world.addComponent<ecs::Appearance>(chair, ecs::Appearance{"Chair", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world.addComponent<ecs::Packaged>(chair, ecs::Packaged{});
+
+		std::vector<Drawn> recorded;
+		const auto		   tick = [&](Drawn now) {
+			movers.record(world, kTickSeconds);
+			recorded.push_back(now);
+			movers.showAt(movers.latest() - ticksBehind * kTickSeconds);
+			render.collect(world, movers);
+			const auto newest = static_cast<int>(recorded.size()) - 1;
+			const auto shown = static_cast<std::size_t>(std::max(0, newest - static_cast<int>(std::ceil(ticksBehind))));
+			const Drawn expected = recorded[shown];
+
+			std::vector<glm::vec2> items;
+			std::size_t			   crates = 0;
+			for (const assets::EntitySprite& record : render.getRenderData()) {
+				if (record.itemLayout == nullptr || record.strip != 0) {
+					continue;
+				}
+				if (record.templateId == crated.itemTemplate || record.templateId == installedTemplate) {
+					items.push_back(record.position);
+				} else if (record.templateId == crated.crateTemplate) {
+					++crates;
+				}
+			}
+			ASSERT_EQ(items.size(), 1U) << "update " << newest;
+			EXPECT_EQ(crates, expected == Drawn::Installed ? 0U : 1U) << "update " << newest;
+			const std::array places{lay, glm::vec2{0.0F, 0.0F}, setDown, target};
+			EXPECT_LT(glm::distance(items.front(), places[static_cast<std::size_t>(expected)]), 1.5F) << "update " << newest;
+		};
+		const auto ticks = [&](Drawn now) {
+			for (int count = 0; count < 12; ++count) {
+				tick(now);
+			}
+		};
+		ticks(Drawn::WhereItLay);
+		worldview::test::lift(world, colonist, chair);
+		ticks(Drawn::InHisArms);
+		ecs::setDownPackage(world, inventory, kLanding + setDown, {});
+		ticks(Drawn::WhereSetDown);
+		worldview::test::lift(world, colonist, chair);
+		ticks(Drawn::InHisArms);
+		inventory.carryingPackagedEntity.reset();
+		ecs::install(world, chair, kLanding + target, std::nullopt);
+		ticks(Drawn::Installed);
+		world.destroyEntity(chair);
+	}
 }

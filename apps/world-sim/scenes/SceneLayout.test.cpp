@@ -109,6 +109,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 
@@ -990,6 +991,69 @@ namespace world_sim::testing {
 		EXPECT_EQ(unexpectedScrollbars({}), "");
 		// The colonist is selected, so its panel is up.
 		EXPECT_EQ(debugReadoutCrowding(), "");
+	}
+
+	// The selected thing's panel, and the storage and task lists open, cover none of the gameplay bar or the zoom buttons at
+	// any interface size there is.
+	TEST_F(SceneLayout, TheOpenPanelsLeaveTheGameplayBarAndZoomButtonsClear) {
+		HudScene&						scene = openHud();
+		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
+		const fields::FieldStore::Added field = scene.fields().add(construction::test::landingFrame(), outline, 45'000);
+		ASSERT_EQ(field.refusal, "");
+		const std::array<std::pair<const char*, Selection>, 5> selections{{
+			{"nobody", NoSelection{}},
+			{"a colonist", ColonistSelection{.entityId = scene.entities().colonist}},
+			{"a station", CraftingStationSelection{.entityId = scene.entities().station, .defName = "CraftingArea", .point = {}}},
+			{"a storage container",
+			 FurnitureSelection{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false}},
+			{"a field", FieldSelection{field.id}},
+		}};
+		auto* stored = scene.ecsWorld().getComponent<ecs::Inventory>(scene.entities().storageContainer);
+		ASSERT_NE(stored, nullptr);
+		for (int kind = 0; kind < 12; ++kind) {
+			addItem(*stored, std::format("Kind of thing number {:02}", kind), 1);
+		}
+		press("resources_header");
+		press("tasks_header");
+		// Past the storage list's half second refresh.
+		for (int tick = 0; tick < 40; ++tick) {
+			frame();
+		}
+		ASSERT_NE(shown("resource_row_Kind of thing number 11"), nullptr);
+		std::string found;
+		for (const WindowSize& window : windowSizes()) {
+			for (const float size : theme::kInterfaceSizes) {
+				app->setUiScale(size);
+				std::optional<cedar::Rect> before;
+				for (const auto& [name, selection] : selections) {
+					scene.selection = selection;
+					(void)app::lintAt(*app, *platform, window.width, window.height);
+					ASSERT_EQ(shown("entity_panel") != nullptr, !std::holds_alternative<NoSelection>(selection)) << name;
+					std::vector<std::string> covered;
+					overlaps(
+						*shown("gameplay_bar"),
+						{"entity_panel", "colonist_list", "zoom_panel", "resources_content", "tasks_content"},
+						covered
+					);
+					overlaps(*shown("zoom_panel"), {"resources_content", "tasks_content"}, covered);
+					if (shown("tasks_content")->getSize().y < 150.0F) {
+						covered.emplace_back("the task list has no room");
+					}
+					if (const sitka::Component* panel = shown("entity_panel"); panel != nullptr) {
+						overlaps(*panel, {"top_bar", "colonist_list", "debug_overlay"}, covered);
+					}
+					const cedar::Rect bar = shown("gameplay_bar")->screenBounds();
+					if (before.has_value() && before->x != bar.x) {
+						covered.emplace_back("selecting it moved the bar");
+					}
+					before = bar;
+					for (const std::string& line : covered) {
+						found += std::format("{}x{} at {:g}, {}: {}\n", window.width, window.height, size, name, line);
+					}
+				}
+			}
+		}
+		EXPECT_EQ(found, "");
 	}
 
 	TEST_F(SceneLayout, TheStoragePanelShowsNoEmptyBoxForContainersHoldingNothing) {

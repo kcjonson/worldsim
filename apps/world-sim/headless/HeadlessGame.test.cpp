@@ -8,14 +8,20 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/EntityPosition.h>
+#include <ecs/ItemCounts.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Location.h>
+#include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
@@ -159,6 +165,79 @@ namespace {
 		}
 		EXPECT_TRUE(marks.empty());
 		EXPECT_EQ(game.orders().refusals(), std::vector<std::string>{});
+	}
+
+	// A carrier can stop short of the spot beside the field, so every walk off it is ended just inside its edge here.
+	TEST(HeadlessGameTest, WhatIsCarriedOffAFieldLiesOffItForGood) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
+		HeadlessGame game({.data = data, .planet = planet, .game = {.start = startOn(*planet), .orders = {}}, .workers = Workers::WaitedFor});
+		ecs::World&	 entities = game.entities();
+		game.step();
+
+		const fields::Field* field = nullptr;
+		world::WorldPoint	 corner;
+		for (int index = 0; field == nullptr && index < 400; ++index) {
+			corner = game.home() + glm::vec2(static_cast<float>(index % 20) * 2.0F - 20.0F, static_cast<float>(index / 20) * 2.0F + 4.0F);
+			const world::Frame	 frame = world::Frame::at(corner);
+			const geometry::Ring ring{{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
+			const ecs::FieldLeft left = entities.getSystem<ecs::ConstructionSystem>().wouldClear(frame.ring(ring));
+			if (left.isKnown && left.standing.empty() && left.loose == 0 &&
+				fields::makeField(entities, game.running().fields(), game.running().drawnAreas(), frame, ring, 0).refusal.empty()) {
+				field = game.running().fields().get(1);
+			}
+		}
+		ASSERT_NE(field, nullptr);
+		const ecs::EntityID owner = field->entity;
+		const ecs::FootprintBounds ground(field->outline);
+		for (const glm::vec2 at : std::vector<glm::vec2>{{1.0F, 1.0F}, {2.5F, 1.0F}, {4.0F, 1.0F}, {4.0F, 2.5F}, {4.0F, 4.0F}, {2.5F, 4.0F}, {1.0F, 4.0F}, {1.0F, 2.5F}}) {
+			game.items().dropPiles(ecs::GoodsForTest::of("Wood", 10), corner + at, corner + at);
+		}
+		const auto onTheField = [&] {
+			int piles = 0;
+			for (const auto [pile, location, stack] : entities.view<ecs::Location, ecs::ResourceStack>()) {
+				piles += ground.contains(location.point) ? 1 : 0;
+			}
+			return piles;
+		};
+		ASSERT_EQ(onTheField(), 8);
+
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
+		const ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
+		const auto				 endWalksAtTheEdge = [&] {
+			int ended = 0;
+			for (auto [colonist, task, location, walk] : entities.view<ecs::Task, ecs::Location, ecs::MovementTarget>()) {
+				if (task.state != ecs::TaskState::Moving || !task.chain.carriesOff || task.chain.takenQuantity == 0 || !ground.contains(location.point)) {
+					continue;
+				}
+				const world::WorldPoint edge = ground.nearestOutside(location.point, 0.0F);
+				const world::Frame		frame = world::Frame::at(edge);
+				const glm::vec2			inward = frame.meters(location.point);
+				if (const float depth = glm::length(inward); depth > 0.1F && depth < 1.0F) {
+					ecs::setPosition(entities, colonist, frame.point(inward * (0.1F / depth)));
+					task.state = ecs::TaskState::Arrived;
+					walk.active = false;
+					++ended;
+				}
+			}
+			return ended;
+		};
+		int						 ended = 0;
+		std::vector<ecs::MarkTarget> marked;
+		for (int step = 0, stepsClear = 0; step < 3000 && stepsClear < 120; ++step) {
+			game.step();
+			ended += endWalksAtTheEdge();
+			for (const auto& [thing, mark] : marks.all()) {
+				if (std::ranges::find(mark.regions, owner) != mark.regions.end() && std::ranges::find(marked, thing) == marked.end()) {
+					marked.push_back(thing);
+				}
+			}
+			stepsClear = onTheField() == 0 && marks.regionMarkCount(owner) == 0 ? stepsClear + 1 : 0;
+		}
+		EXPECT_GE(ended, 8);
+		EXPECT_EQ(marked.size(), 8U) << "a thing set down on the field again has a mark of its own";
+		EXPECT_EQ(onTheField(), 0);
+		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
 	}
 
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
