@@ -4349,17 +4349,24 @@ namespace ecs::test {
 		EXPECT_TRUE(leavesMinimum(*world, craft));
 	}
 
+	/// The shipped priority tuning with `shipped` replaced.
+	static bool loadTuningWith(const std::string& shipped, const std::string& replacement) {
+		const test_support::TempFolder folder{"priority-tuning"};
+		std::ifstream				   file(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
+		std::string					   tuning{std::istreambuf_iterator<char>(file), {}};
+		const std::size_t			   at = tuning.find(shipped);
+		if (at == std::string::npos) {
+			return false;
+		}
+		tuning.replace(at, shipped.size(), replacement);
+		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
+		return assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml");
+	}
+
 	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
 	// share, though its minimum of 5 leaves nothing beyond that share.
 	TEST_F(CraftFromStorageTest, ABumpingCraftCountsTheMinimumAsHisToTake) {
-		const test_support::TempFolder folder{"bumping-craft"};
-		std::ifstream				   shipped(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
-		std::string					   tuning{std::istreambuf_iterator<char>(shipped), {}};
-		const std::string			   rung = R"(<rung name="committed_work"/>)";
-		ASSERT_NE(tuning.find(rung), std::string::npos);
-		tuning.replace(tuning.find(rung), rung.size(), R"(<rung name="committed_work" bumps="true"/>)");
-		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
-		ASSERT_TRUE(assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml"));
+		ASSERT_TRUE(loadTuningWith(R"(<rung name="committed_work"/>)", R"(<rung name="committed_work" bumps="true"/>)"));
 
 		const EntityID source = storageHolding({3.0F, 0.0F}, "Stick", 10, {});
 		setMinimum(source, "Stick", 5);
@@ -5856,7 +5863,27 @@ namespace ecs::test {
 			letEverybodyDecide();
 			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
 			EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(68.0F, 0.0F));
+			// A distance that costs nothing sets no limit.
+			ASSERT_TRUE(loadTuningWith("<factor>300.0</factor>", "<factor>0</factor>"));
+			letEverybodyDecide();
+			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
 		}
+	}
+
+	// With all an empty box needs in hand he sets out for a stick that adds 12 m, and then no longer knows of it. The only
+	// other adds 100 m, which he would not have set out for: he brings his in.
+	TEST_F(HaulingScoreTest, AFartherSourceTakesNoAllowanceFromTheOneHeSetOutFor) {
+		boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		lay(hauler, {20.0F, 0.0F}, stickId, 10);
+		ASSERT_TRUE(lift(hauler, "Stick", 10));
+		lay(hauler, {26.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stick"));
+		lay(hauler, {70.0F, 0.0F}, stickId, 1);
+		world->getComponent<Memory>(hauler[0])->forgetWorldEntity(fromLanding(26.0F, 0.0F), stickId);
+		decide(hauler[0]);
+		EXPECT_TRUE(bringsIn(hauler[0]));
 	}
 
 	// With all the box lacks in hand, a far Stick cut for it is worth no more than any other: he brings his in and goes for the

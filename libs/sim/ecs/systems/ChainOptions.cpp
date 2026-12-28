@@ -3448,6 +3448,10 @@ namespace ecs {
 			// Beside those the others speak for, a few may be refused him or out of reach. Past that many he counts on none.
 			constexpr std::size_t	   kSourcesPassedOver = 8;
 			ChainOffer				   asked = offer;
+			if (asked.supply.has_value()) {
+				// His load is in by then, so nothing he goes for adds to walking it in.
+				asked.supply->mostAddedSeconds = std::numeric_limits<float>::infinity();
+			}
 			const queries::QueryResult picked = askChainQuery(
 				decision, asked, option, work->source->handle, workChains[offer.work.index].claimsOnSource, others.size() + kSourcesPassedOver,
 				std::nullopt, std::nullopt, std::nullopt
@@ -3922,7 +3926,8 @@ namespace ecs {
 				// On his way he is in no more of a hurry than one whose load leaves the container short.
 				const float onHisWayMeters = tuning.calculateMostAddedMeters(0.0F) + keepMarginMeters();
 				offer.supply->mostAddedSeconds = mostMeters * decision.secondsPerMeter;
-				offer.supply->keptMarginSeconds = (onHisWayMeters - mostMeters) * decision.secondsPerMeter;
+				// With no cost on distance there is no limit, and no margin past it.
+				offer.supply->keptMarginSeconds = std::isinf(mostMeters) ? 0.0F : (onHisWayMeters - mostMeters) * decision.secondsPerMeter;
 			}
 			if (gathering) {
 				// Once his goods are down his hands hold as much as they now have room for and these goods besides.
