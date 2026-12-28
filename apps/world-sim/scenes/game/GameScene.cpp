@@ -723,7 +723,8 @@ namespace {
 			if (!m_drawingSystem || !m_drawingSystem->stepBrush(larger)) {
 				return false;
 			}
-			world_sim::UserSettings::Get().save(owner->settings());
+			// Not save(): a held key would write the file at every repeat. It goes to disk with the next pick, or at exit.
+			world_sim::UserSettings::Get().store(owner->settings());
 			return true;
 		}
 

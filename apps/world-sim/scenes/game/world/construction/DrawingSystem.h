@@ -277,7 +277,7 @@ namespace world_sim {
 
 		/// The Paint tool's brush, kept in the Drawing Settings: a step larger or smaller, and its shape. Nothing while
 		/// another tool is on or a stroke is held, whose brush stays as it was pressed. @return whether it changed, for
-		/// the caller to save.
+		/// the caller to keep.
 		bool stepBrush(bool larger);
 		bool pickBrushShape(geometry::BrushShape shape);
 
