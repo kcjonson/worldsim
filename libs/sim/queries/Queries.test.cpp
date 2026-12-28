@@ -269,7 +269,7 @@ namespace queries::test {
 			if (member) {
 				ecs::joinColony(conditionWorld, seen);
 			}
-			memory.rememberDynamicEntity(seen, human, kLanding + at, seenAt);
+			memory.rememberDynamicEntity(ecs::MoverName(seen), human, kLanding + at, seenAt);
 			world.world = &conditionWorld;
 			return seen;
 		}

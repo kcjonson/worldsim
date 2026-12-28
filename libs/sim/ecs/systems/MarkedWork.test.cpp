@@ -1848,9 +1848,9 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal), nullptr);
 	}
 
-	// A deer taken out of the simulation and put back under another entity is the same deer: its mark, the colonist's sighting
-	// of it, and his claim on it are its own again, and the deer in its old index has none of them. While it is away nobody is
-	// offered the hunt. Its death ends all three.
+	// A deer taken out of the simulation and put back under another entity is the same deer: it still has its mark and the
+	// colonist's sighting of it, and he claims it anew by the same key. The deer in its old index has none of them. While it is
+	// away nobody is offered the hunt. Its death ends all three.
 	TEST_F(MarkedWorkTest, ADeerPutBackHasItsMarkItsSightingAndItsClaim) {
 		const EntityID	colonist = createColonist({0.0F, 0.0F}, {});
 		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
@@ -1892,6 +1892,32 @@ namespace ecs::test {
 		EXPECT_FALSE(memory().knowsDynamicEntity(animal));
 		EXPECT_TRUE(runUntil([&] { return !claimsIt(animal); }, 10));
 		EXPECT_TRUE(world->isAlive(other));
+	}
+
+	// A deer taken out and put back between two updates, while its hunter walks to it: he goes after the entity it has now, and
+	// the mark is the same.
+	TEST_F(MarkedWorkTest, ADeerPutBackAtOnceMidWalkIsHuntedAsItIsNow) {
+		const EntityID	colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const AnimalKey animal = animalOf(deer);
+		const uint64_t	goal = markDeer(deer).goalId;
+		const auto		isAfter = [&](EntityID hunted) {
+			 return hunting(colonist) && world->getComponent<Task>(colonist)->chain.source.identity == TargetIdentity{MoverKey{hunted}};
+		};
+		ASSERT_TRUE(runUntil([&] { return isAfter(deer); }, 60, colonist)) << "precondition: he sets out";
+		ASSERT_FALSE(killing(colonist)) << "precondition: he is still walking";
+
+		world->destroyEntity(deer);
+		const EntityID back = putBack(animal, {6.0F, 0.0F});
+		sees(colonist, back);
+		ASSERT_TRUE(runUntil([&] { return !isAfter(deer); }, 10, colonist)) << "he walks after an entity that is gone";
+		ASSERT_NE(marks->registry().find(animal), nullptr);
+		EXPECT_EQ(marks->registry().find(animal)->goalId, goal);
+
+		ASSERT_TRUE(runUntil([&] { return isAfter(back); }, 600, colonist));
+		ASSERT_TRUE(runUntil([&] { return !world->isAlive(back); })) << "the deer was never killed";
+		EXPECT_EQ(carcassesDropped(), 1U);
+		EXPECT_FALSE(marks->registry().marked(animal));
 	}
 
 	// A route verdict is on the deer's entity: it goes with it, and the mark is read again as the deer goes.

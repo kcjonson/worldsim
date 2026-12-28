@@ -206,9 +206,14 @@ aborts in development builds. Both ids come from one counter on `GoalTaskRegistr
 (`allocateClaimSeq`): at acceptance a task takes the next number as its instance id and its sequence
 alike; a task that takes over cargo or adopts a record keeps that record's older ones.
 
-The factories fix the key space by their argument's type (Use and SourceQuantity take a `PlaceKey` for a
-remembered thing or an `EntityID` for an entity, Use an `AnimalKey` for a wild animal, Slot and Inbound an `EntityID`, InFlight a goal id), so no claim
-can be filed where its queries never look. A target's `kAnySlot` is
+The factories fix the key space by their argument's type, so no claim can be filed where its queries never look:
+
+- Use takes a `PlaceKey` for a remembered thing, an `AnimalKey` for a wild animal, or an `EntityID` for any other entity.
+- SourceQuantity takes a `PlaceKey` for a remembered pile or an `EntityID` for a storage container.
+- Slot and Inbound take an `EntityID`.
+- InFlight takes a goal id.
+
+A target's `kAnySlot` is
 its one unnumbered slot (a station) and conflicts with every slot on that target, numbered or not;
 two numbered slots conflict only with themselves.
 

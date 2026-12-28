@@ -327,9 +327,9 @@ namespace world_sim {
 
 			static constexpr const char* kDeer = "Order_Tool_Test_Deer";
 
-			// A wild deer of a huntable kind at `point`; with `wild` false, a huntable mover that is no wild animal.
 			[[nodiscard]] ecs::AnimalKey keyOf(ecs::EntityID animal) const { return world.getComponent<ecs::WildAnimal>(animal)->key; }
 
+			// A wild deer of a huntable kind at `point`; with `wild` false, a huntable mover that is no wild animal.
 			ecs::EntityID creature(world::WorldPoint point, bool wild = true) {
 				if (assets::AssetRegistry::Get().getDefinition(kDeer) == nullptr) {
 					assets::AssetDefinition deerDef;

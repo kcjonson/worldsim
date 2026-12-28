@@ -541,19 +541,19 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False);
 	EXPECT_EQ(evaluate("count_near(colonist, 100) == 0"), Truth::True);
 
-	memory().rememberDynamicEntity(other, colonistDef, fromLanding(4.0F, 0.0F), now);
+	memory().rememberDynamicEntity(ecs::MoverName(other), colonistDef, fromLanding(4.0F, 0.0F), now);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::True) << "remembered at 4 m, though he stands 50 m off";
 	EXPECT_EQ(evaluate("near(colonist, 3)"), Truth::False);
 	EXPECT_EQ(evaluate("count_near(colonist, 5) == 1"), Truth::True);
 
-	memory().rememberDynamicEntity(another, colonistDef, fromLanding(0.0F, 6.0F), now - window);
+	memory().rememberDynamicEntity(ecs::MoverName(another), colonistDef, fromLanding(0.0F, 6.0F), now - window);
 	EXPECT_EQ(evaluate("count_near(colonist, 10) >= 2"), Truth::True) << "seen exactly a window ago still counts";
 
-	memory().rememberDynamicEntity(other, colonistDef, fromLanding(4.0F, 0.0F), now - window - 1.0);
+	memory().rememberDynamicEntity(ecs::MoverName(other), colonistDef, fromLanding(4.0F, 0.0F), now - window - 1.0);
 	EXPECT_EQ(evaluate("count_near(colonist, 10) == 1"), Truth::True) << "seen longer ago than the window";
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False);
 
-	memory().rememberDynamicEntity(other, defId("Deer"), fromLanding(1.0F, 0.0F), now);
+	memory().rememberDynamicEntity(ecs::MoverName(other), defId("Deer"), fromLanding(1.0F, 0.0F), now);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False) << "a mover of another definition is not a colonist";
 }
 
@@ -561,7 +561,7 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 TEST_F(SimTermsTest, TheColonistKindIsAHumanWhoIsAMember) {
 	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
 	const ecs::EntityID	   other = spawnColonist({4.0F, 0.0F});
-	memory().rememberDynamicEntity(other, defId("Human"), fromLanding(4.0F, 0.0F), time.simulationSeconds());
+	memory().rememberDynamicEntity(ecs::MoverName(other), defId("Human"), fromLanding(4.0F, 0.0F), time.simulationSeconds());
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::True);
 
 	ecs::leaveColony(world, other);
@@ -570,7 +570,7 @@ TEST_F(SimTermsTest, TheColonistKindIsAHumanWhoIsAMember) {
 }
 
 TEST_F(SimTermsTest, NearAMoverIsUnknownWithoutAClock) {
-	memory().rememberDynamicEntity(spawnColonist({1.0F, 0.0F}), defId("Human"), fromLanding(1.0F, 0.0F), 0.0);
+	memory().rememberDynamicEntity(ecs::MoverName(spawnColonist({1.0F, 0.0F})), defId("Human"), fromLanding(1.0F, 0.0F), 0.0);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::Unknown);
 	EXPECT_EQ(evaluate("near(food, 5)"), Truth::False);
 }
@@ -650,7 +650,7 @@ TEST_F(SimTermsTest, AMoverKindAddedThroughDataWorksWithNear) {
 	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), names.names()).empty());
 
 	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
-	memory().rememberDynamicEntity(world.createEntity(), defId("Deer"), fromLanding(3.0F, 0.0F), time.simulationSeconds());
+	memory().rememberDynamicEntity(ecs::MoverName(world.createEntity()), defId("Deer"), fromLanding(3.0F, 0.0F), time.simulationSeconds());
 
 	const auto evaluateModded = [&](std::string_view text) {
 		const ParseResult result = modded.parse(text);

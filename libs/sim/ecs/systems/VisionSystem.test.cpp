@@ -2184,7 +2184,7 @@ TEST_F(VisionSystemTest, AnAnimalSeenAgainUnderAnotherEntityIsTheSameSighting) {
 	tick(sys);
 	const auto memory = [&]() -> const Memory& { return *world.getComponent<Memory>(observer); };
 	ASSERT_TRUE(memory().knowsDynamicEntity(ecs::test::testAnimalKey(0)));
-	EXPECT_FALSE(memory().knowsDynamicEntity(seen)) << "an animal is not known by its entity";
+	EXPECT_FALSE(memory().knowsDynamicEntity(MoverName(seen))) << "an animal is not known by its entity";
 
 	world.destroyEntity(seen);
 	const EntityID other = spawnAnimal(1, {-4.0F, 2.0F});

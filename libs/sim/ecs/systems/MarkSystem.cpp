@@ -270,8 +270,8 @@ namespace ecs {
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to
 	// be got on a way there that is near enough, ToolWays::lacksFor, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
 	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its entity
-	// (creatureVerdictKey), so one not simulated has none and reads as one out of sight does; no tool hunts it yet, and it regrows
-	// nothing. A crate waits as a creature does, its verdict under the point it lies at.
+	// (creatureVerdictKey), so a mark that read unreachable goes back to no reason when its animal leaves the simulation; no tool
+	// hunts it yet, and it regrows nothing. A crate waits as a creature does, its verdict under the point it lies at.
 	MarkWait MarkSystem::waitOf(const Mark& mark, double now, ObtainableTools& tools) {
 		++readCount.waits;
 		const auto waitOfSighted = [this](const PlaceKey& verdict, const auto& knows) {

@@ -246,6 +246,9 @@ namespace ecs {
 		[[nodiscard]] bool knowsDynamicEntity(const MoverName& who) const {
 			return knownDynamicEntities.find(who) != knownDynamicEntities.end();
 		}
+		/// A bare entity may be a wild animal's, which goes by its key: name it with moverNameOf, or as MoverName(entity) where it
+		/// can be none. So with the two below.
+		bool knowsDynamicEntity(EntityID) const = delete;
 
 		/// Check if `crate` was seen lying at `place`, where it is
 		[[nodiscard]] bool knowsCrate(EntityID crate, const PlaceKey& place) const {
@@ -347,6 +350,7 @@ namespace ecs {
 			knownDynamicEntities.emplace(who, sighting);
 			++dynamicEntityVersion;
 		}
+		void rememberDynamicEntity(EntityID, uint32_t, world::WorldPoint, double) = delete;
 
 		/// Hand `visit` each remembered mover of kind `defNameId` last seen within `windowGameMinutes` before
 		/// `now` (both on TimeSystem::simulationSeconds), in no order, until it returns false. An older
@@ -368,6 +372,7 @@ namespace ecs {
 				++dynamicEntityVersion;
 			}
 		}
+		void forgetDynamicEntity(EntityID) = delete;
 
 		/// Record a sighting of a crate lying at `place`. A new one, or one that has moved, goes in worldEntityChanges.
 		void rememberCrate(EntityID crate, const PlaceKey& place) {

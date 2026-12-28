@@ -3,8 +3,9 @@
 // Where the player last saw each hunted creature (colony-orders.md, How a mark looks): its sprite's top, which its hunt
 // badge stands over. The top follows the creature as drawn while it is in sight and holds while it is not, so the badge tells
 // nothing of where the creature has gone, or whether it is simulated at all; a mark on a creature never seen has no top, and
-// no badge, until a colonist first sees it. A held badge is the player's own handle on his mark, so the order tools and selection find the
-// creature by it (OrderTool.h, orderCreature). Kept by the game scene, beside what draws the badges, not in the sim.
+// no badge, until a colonist first sees it. A held badge is the player's own handle on his mark, so the order tools find the
+// creature by it, simulated or not (OrderTool.h, orderCreature). Selection goes by the entity, so a click on it with no tool on
+// selects the creature while it is simulated and nothing otherwise. Kept by the game scene, beside what draws the badges, not in the sim.
 
 #include "scenes/game/world/PlayerSight.h"
 
