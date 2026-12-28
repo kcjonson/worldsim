@@ -276,21 +276,32 @@ namespace ecs::test {
 
 			[[nodiscard]] AnimalKey animalOf(EntityID deer) const { return world->getComponent<WildAnimal>(deer)->key; }
 
+			/// The animal `key` put back at `at`, as another entity.
+			EntityID putBack(const AnimalKey& key, glm::vec2 at) { return animals.spawn(*world, key, kDeer, kLanding + at); }
+
 			/// A red deer standing at `at`, which `seenBy` (when given) has seen there.
 			EntityID spawnDeer(glm::vec2 at, EntityID seenBy = kInvalidEntity) {
-				const EntityID deer = animals.spawn(*world, world->liveAnimals().nextLooseKey((kLanding + at).chunk()), kDeer, kLanding + at);
+				const EntityID deer = putBack(world->liveAnimals().nextLooseKey((kLanding + at).chunk()), at);
 				if (seenBy != kInvalidEntity) {
-					world->getComponent<Memory>(seenBy)->rememberDynamicEntity(
-						animalOf(deer), assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + at, simulationSeconds(*world)
-					);
+					sees(seenBy, deer);
 				}
 				return deer;
+			}
+
+			/// `colonist` sees `deer` where it stands now.
+			void sees(EntityID colonist, EntityID deer) {
+				world->getComponent<Memory>(colonist)->rememberDynamicEntity(
+					animalOf(deer),
+					assets::AssetRegistry::Get().getDefNameId(kDeer),
+					world->getComponent<Location>(deer)->point,
+					simulationSeconds(*world)
+				);
 			}
 
 			const Mark& markDeer(EntityID deer) {
 				return marks->registry().markCreature(
 					ecs::testing::shippedEntries().findMark("hunt"),
-					deer,
+					animalOf(deer),
 					assets::AssetRegistry::Get().getDefNameId(kDeer),
 					world->getComponent<Location>(deer)->point,
 					0.0
@@ -1469,12 +1480,12 @@ namespace ecs::test {
 		const EntityID deer = spawnDeer({6.0F, 0.0F});
 		markDeer(deer);
 		world->update(0.016F);
-		ASSERT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
+		ASSERT_EQ(marks->registry().find(animalOf(deer))->wait, MarkWait::Unseen);
 		world->getComponent<Memory>(colonist)->rememberDynamicEntity(
 			animalOf(deer), assets::AssetRegistry::Get().getDefNameId(kDeer), kLanding + glm::vec2(6.0F, 0.0F), simulationSeconds(*world)
 		);
 		world->update(0.016F);
-		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::None);
+		EXPECT_EQ(marks->registry().find(animalOf(deer))->wait, MarkWait::None);
 	}
 
 	// A route verdict found on a marked thing reads it unreachable the update it is recorded, and forgotten, ready again.
@@ -1515,8 +1526,8 @@ namespace ecs::test {
 		EXPECT_TRUE(marks->registry().marked(keyOf(standing)));
 	}
 
-	// A creature's mark stays, its wait unread, while entities with a Location come and go around it: only whether it
-	// still exists is looked at.
+	// A creature's mark stays, its wait unread, while entities with a Location come and go around it, and whether it is there
+	// is never looked at: only its death ends its mark.
 	TEST_F(MarkedWorkTest, ACreatureMarkStaysQuietWhileOtherThingsComeAndGo) {
 		createColonist({0.0F, 0.0F}, {});
 		const EntityID deer = spawnDeer({6.0F, 0.0F});
@@ -1529,18 +1540,11 @@ namespace ecs::test {
 			world->update(0.016F);
 			world->destroyEntity(passing);
 			world->update(0.016F);
-
-			const uint64_t churned = marks->reads().goneChecks;
-			for (int quiet = 0; quiet < 3; ++quiet) {
-				world->update(0.016F);
-			}
-			EXPECT_EQ(marks->reads().goneChecks, churned) << "nothing came or went: the creature mark is not looked at";
 		}
-		EXPECT_TRUE(marks->registry().marked(MoverKey{deer}));
-		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
+		EXPECT_TRUE(marks->registry().marked(animalOf(deer)));
+		EXPECT_EQ(marks->registry().find(animalOf(deer))->wait, MarkWait::Unseen);
 		EXPECT_EQ(marks->reads().waits, before.waits);
-		EXPECT_LE(marks->reads().goneChecks - before.goneChecks, 10U) << "one look at the one creature mark per change";
-		EXPECT_GT(marks->reads().goneChecks, before.goneChecks) << "an entity gone may have been the creature: it is looked at";
+		EXPECT_EQ(marks->reads().goneChecks, before.goneChecks);
 	}
 
 	// A chunk that unloads says nothing of what stands in it: the mark on a thing there stays, its goal with it, and is
@@ -1751,7 +1755,8 @@ namespace ecs::test {
 		ASSERT_NE(mark.creature(), nullptr);
 		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(mark.goalId);
 		ASSERT_NE(goal, nullptr);
-		EXPECT_EQ(goal->marked->key, MarkTarget{MoverKey{deer}});
+		const AnimalKey animal = animalOf(deer);
+		EXPECT_EQ(goal->marked->key, MarkTarget{animal});
 
 		world::WorldPoint fell;
 		ASSERT_TRUE(runUntil([&] {
@@ -1763,7 +1768,8 @@ namespace ecs::test {
 		EXPECT_EQ(carcassesDropped(), 1U);
 		ASSERT_FALSE(drops.empty());
 		EXPECT_LT(glm::length(world::offset(drops.back().at, fell)), 0.01F) << "the carcass is left where the deer fell";
-		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
+		EXPECT_FALSE(marks->registry().marked(animal));
+		EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsDynamicEntity(animal)) << "a dead deer is still remembered";
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());
 		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10));
 	}
@@ -1797,7 +1803,7 @@ namespace ecs::test {
 		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
 		markDeer(deer);
 		ASSERT_TRUE(runUntil([&] { return killing(colonist); })) << "precondition: the kill starts";
-		marks->registry().unmark(MoverKey{deer});
+		marks->registry().unmark(animalOf(deer));
 		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10)) << "kept hunting a deer no longer marked";
 		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 		EXPECT_TRUE(runUntil([&] { return world->getComponent<Task>(deer)->isActive(); }, 600))
@@ -1806,25 +1812,105 @@ namespace ecs::test {
 		EXPECT_EQ(carcassesDropped(), 0U);
 	}
 
-	// A hunt mark waits unseen until a colonist has seen the deer, and goes with the deer when it is gone some other way.
-	TEST_F(MarkedWorkTest, AHuntMarkWaitsUnseenAndGoesWithItsDeer) {
+	// A hunt mark waits unseen until a colonist has seen the deer. It stays when the deer is taken out of the simulation, as it
+	// was, and goes with its death.
+	TEST_F(MarkedWorkTest, AHuntMarkWaitsUnseenAndGoesOnlyWithItsDeersDeath) {
 		createColonist({0.0F, 0.0F}, {});
-		const EntityID deer = spawnDeer({6.0F, 0.0F});
-		const uint64_t goal = markDeer(deer).goalId;
+		const EntityID	deer = spawnDeer({6.0F, 0.0F});
+		const AnimalKey animal = animalOf(deer);
+		const uint64_t	goal = markDeer(deer).goalId;
 		markTree({20.0F, 0.0F});
 		world->update(0.016F);
-		ASSERT_TRUE(marks->registry().marked(MoverKey{deer}));
-		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unseen);
+		ASSERT_TRUE(marks->registry().marked(animal));
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::Unseen);
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal)->status, GoalStatus::NoSource);
 		// One store, places first, then creatures (MarkTarget's order).
 		ASSERT_EQ(marks->registry().all().size(), 2U);
 		EXPECT_TRUE(std::holds_alternative<PlaceKey>(marks->registry().all().begin()->first));
-		EXPECT_TRUE(std::holds_alternative<MoverKey>(std::prev(marks->registry().all().end())->first));
+		EXPECT_TRUE(std::holds_alternative<AnimalKey>(std::prev(marks->registry().all().end())->first));
 
 		world->destroyEntity(deer);
 		world->update(0.016F);
-		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
+		ASSERT_TRUE(marks->registry().marked(animal));
+		EXPECT_EQ(marks->registry().find(animal)->goalId, goal);
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::Unseen);
+
+		// Gone before the first look at its new mark, too.
+		const EntityID	brief = spawnDeer({-6.0F, 0.0F});
+		const AnimalKey briefKey = animalOf(brief);
+		markDeer(brief);
+		world->destroyEntity(brief);
+		world->update(0.016F);
+		EXPECT_TRUE(marks->registry().marked(briefKey));
+
+		marks->killed(animal);
+		EXPECT_FALSE(marks->registry().marked(animal));
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(goal), nullptr);
+	}
+
+	// A deer taken out of the simulation and put back under another entity is the same deer: its mark, the colonist's sighting
+	// of it, and his claim on it are its own again, and the deer in its old index has none of them. While it is away nobody is
+	// offered the hunt. Its death ends all three.
+	TEST_F(MarkedWorkTest, ADeerPutBackHasItsMarkItsSightingAndItsClaim) {
+		const EntityID	colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const AnimalKey animal = animalOf(deer);
+		const uint64_t	goal = markDeer(deer).goalId;
+		const auto		memory = [&]() -> const Memory& { return *world->getComponent<Memory>(colonist); };
+		const auto		claimsIt = [&](const AnimalKey& key) {
+			 return std::ranges::any_of(world->getComponent<Task>(colonist)->claims, [&](const Claim& claim) {
+				 return claim.kind() == ClaimKind::Use && claim.target() == ClaimTarget(key);
+			 });
+		};
+		ASSERT_TRUE(runUntil([&] { return hunting(colonist) && claimsIt(animal); }, 60, colonist)) << "precondition: he sets out";
+
+		world->destroyEntity(deer);
+		const EntityID other = spawnDeer({6.0F, 0.0F});
+		ASSERT_EQ(getIndex(other), getIndex(deer)) << "precondition: the index is used again";
+		ASSERT_TRUE(runUntil([&] { return !hunting(colonist); }, 10)) << "he hunts a deer that isn't there";
+		bool offered = false;
+		runUntil([&] {
+			offered = offered || markOptions(colonist) != 0 || hunting(colonist);
+			return offered;
+		}, 300);
+		EXPECT_FALSE(offered) << "a deer that isn't there is offered";
+		ASSERT_NE(marks->registry().find(animal), nullptr);
+		EXPECT_EQ(marks->registry().find(animal)->goalId, goal);
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None) << "the mark tells the player it is gone";
+		EXPECT_TRUE(memory().knowsDynamicEntity(animal));
+		EXPECT_FALSE(marks->registry().marked(animalOf(other)));
+		EXPECT_FALSE(memory().knowsDynamicEntity(animalOf(other)));
+
+		const EntityID back = putBack(animal, {6.0F, 0.0F});
+		ASSERT_TRUE(runUntil([&] { return hunting(colonist); }, 600)) << "back again, its hunt is not taken up";
+		EXPECT_EQ(marks->registry().find(animal)->goalId, goal);
+		EXPECT_TRUE(claimsIt(animal));
+		sees(colonist, back); // where it has wandered since
+		EXPECT_EQ(memory().knownDynamicEntities.size(), 1U) << "seen again, it is another deer to him";
+		ASSERT_TRUE(runUntil([&] { return !world->isAlive(back); })) << "the deer was never killed";
+		EXPECT_FALSE(marks->registry().marked(animal));
+		EXPECT_FALSE(memory().knowsDynamicEntity(animal));
+		EXPECT_TRUE(runUntil([&] { return !claimsIt(animal); }, 10));
+		EXPECT_TRUE(world->isAlive(other));
+	}
+
+	// A route verdict is on the deer's entity: it goes with it, and the mark is read again as the deer goes.
+	TEST_F(MarkedWorkTest, ADeerTakenAwayTakesItsRouteVerdictWithIt) {
+		const EntityID	colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const AnimalKey animal = animalOf(deer);
+		world->getComponent<SourceReachMemo>(colonist)->recordCreatureVerdict(
+			deer, kLanding + glm::vec2(6.0F, 0.0F), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
+		);
+		markDeer(deer);
+		world->update(0.016F);
+		ASSERT_EQ(marks->registry().find(animal)->wait, MarkWait::Unreachable);
+		world->destroyEntity(deer);
+		world->update(0.016F);
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None);
+		putBack(animal, {6.0F, 0.0F});
+		world->update(0.016F);
+		EXPECT_EQ(marks->registry().find(animal)->wait, MarkWait::None);
 	}
 
 	// Only a placed thing draws its mark: marking a creature and taking the mark off queue no draw change.
@@ -1834,21 +1920,23 @@ namespace ecs::test {
 		std::ignore = marks->registry().takeChanges();
 		markDeer(deer);
 		EXPECT_TRUE(marks->registry().takeChanges().empty());
-		ASSERT_TRUE(marks->registry().unmark(MoverKey{deer}));
+		ASSERT_TRUE(marks->registry().unmark(animalOf(deer)));
 		EXPECT_TRUE(marks->registry().takeChanges().empty());
 	}
 
-	// A deer that dies some other way while the hunter kills it ends the kill: he stops, and nothing is left.
+	// A deer taken out of the simulation while the hunter kills it ends the kill: he stops, nothing is left, and its mark
+	// stays, since it did not die.
 	TEST_F(MarkedWorkTest, ADeerGoneMidKillEndsItWithNothingLeft) {
-		const EntityID colonist = createColonist({0.0F, 0.0F}, {});
-		const EntityID deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const EntityID	colonist = createColonist({0.0F, 0.0F}, {});
+		const EntityID	deer = spawnDeer({6.0F, 0.0F}, colonist);
+		const AnimalKey animal = animalOf(deer);
 		markDeer(deer);
 		ASSERT_TRUE(runUntil([&] { return killing(colonist); })) << "precondition: the kill starts";
 		world->destroyEntity(deer);
 		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10)) << "kept killing a deer that is gone";
 		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 		EXPECT_EQ(carcassesDropped(), 0U);
-		EXPECT_FALSE(marks->registry().marked(MoverKey{deer}));
+		EXPECT_TRUE(marks->registry().marked(animal));
 	}
 
 	// Two colonists who both see a marked deer: one hunts it (the kill holds its use), and it leaves one carcass.
@@ -1919,12 +2007,12 @@ namespace ecs::test {
 			deer, kLanding + glm::vec2(6.0F, 0.0F), {.beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion}, 0
 		);
 		markDeer(deer);
-		ASSERT_TRUE(runUntil([&] { return marks->registry().find(MoverKey{deer})->wait == MarkWait::Unreachable; }, 40, colonist));
+		ASSERT_TRUE(runUntil([&] { return marks->registry().find(animalOf(deer))->wait == MarkWait::Unreachable; }, 40, colonist));
 		ecs::setPosition(*world, deer, kLanding + glm::vec2(8.0F, 1.0F));
 		runUntil([] { return false; }, 40, colonist);
-		EXPECT_EQ(marks->registry().find(MoverKey{deer})->wait, MarkWait::Unreachable) << "a step or two keeps the verdict";
+		EXPECT_EQ(marks->registry().find(animalOf(deer))->wait, MarkWait::Unreachable) << "a step or two keeps the verdict";
 		ecs::setPosition(*world, deer, kLanding + glm::vec2(30.0F, 9.0F));
-		EXPECT_TRUE(runUntil([&] { return marks->registry().find(MoverKey{deer})->wait == MarkWait::None; }, 120, colonist))
+		EXPECT_TRUE(runUntil([&] { return marks->registry().find(animalOf(deer))->wait == MarkWait::None; }, 120, colonist))
 			<< "the deer walked out of the place there was no way to, and its verdict stayed";
 	}
 

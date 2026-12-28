@@ -2,12 +2,13 @@
 
 // Where the player last saw each hunted creature (colony-orders.md, How a mark looks): its sprite's top, which its hunt
 // badge stands over. The top follows the creature as drawn while it is in sight and holds while it is not, so the badge tells
-// nothing of where the creature has gone; a mark on a creature never seen has no top, and no badge, until a colonist
-// first sees it. A held badge is the player's own handle on his mark, so the order tools and selection find the
+// nothing of where the creature has gone, or whether it is simulated at all; a mark on a creature never seen has no top, and
+// no badge, until a colonist first sees it. A held badge is the player's own handle on his mark, so the order tools and selection find the
 // creature by it (OrderTool.h, orderCreature). Kept by the game scene, beside what draws the badges, not in the sim.
 
 #include "scenes/game/world/PlayerSight.h"
 
+#include <ecs/AnimalKey.h>
 #include <ecs/EntityID.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/World.h>
@@ -54,11 +55,12 @@ namespace world_sim {
 		);
 
 		/// The top `creature`'s badge stands on; none while no mark is on it, or before the player first saw it.
-		[[nodiscard]] std::optional<world::WorldPoint> lastSeen(ecs::EntityID creature) const;
+		[[nodiscard]] std::optional<world::WorldPoint> lastSeen(const ecs::AnimalKey& creature) const;
 
-		/// The marked creatures out of sight whose held badge is under `at` (logical px), nearest first. A held badge
-		/// merged into a cluster is found by its own place, not the cluster's (a drag over the cluster finds them all).
-		[[nodiscard]] std::vector<ecs::EntityID> heldBadgesUnder(
+		/// The marked creatures out of sight, simulated or not, whose held badge is under `at` (logical px), nearest first. A
+		/// held badge merged into a cluster is found by its own place, not the cluster's (a drag over the cluster finds them
+		/// all).
+		[[nodiscard]] std::vector<ecs::AnimalKey> heldBadgesUnder(
 			glm::vec2 at, const BadgeScreen& screen, const ecs::World& world, const worldview::DrawnMovers& movers, const PlayerSight& sight
 		) const;
 
@@ -67,8 +69,8 @@ namespace world_sim {
 			std::optional<world::WorldPoint> badge;
 			std::optional<world::WorldPoint> held; // the badge's once out of sight
 		};
-		std::map<ecs::EntityID, Top> tops;
-		std::optional<uint64_t>		 marksVersion;
+		std::map<ecs::AnimalKey, Top> tops;
+		std::optional<uint64_t>		  marksVersion;
 	};
 
 } // namespace world_sim

@@ -30,6 +30,9 @@ namespace ecs {
 		std::strong_ordering operator<=>(const AnimalKey&) const = default;
 	};
 
+	/// No animal's key: it sorts before every one.
+	inline constexpr AnimalKey kBeforeAnimals{{.band = INT32_MIN, .number = INT32_MIN}, 0, 0};
+
 	/// The group of the animals in a chunk that no herd of the land has: those put there by hand (LiveAnimals::nextLooseKey).
 	inline constexpr std::uint32_t kLooseAnimals = UINT32_MAX;
 

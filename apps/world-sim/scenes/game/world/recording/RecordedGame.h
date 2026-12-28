@@ -10,6 +10,7 @@
 
 #include "NewGameSetup.h"
 
+#include <ecs/AnimalKey.h>
 #include <world/coordinates/WorldPoint.h>
 #include <worldgen/orbit/PlanetClock.h>
 
@@ -66,7 +67,9 @@ namespace world_sim {
 	// Values as a line holds them. Each reads back as it was, to the last bit.
 	[[nodiscard]] std::string					   pointValue(const world::WorldPoint& point);
 	[[nodiscard]] std::string					   numberValue(double number);
+	[[nodiscard]] std::string					   animalValue(const ecs::AnimalKey& animal);
 	[[nodiscard]] std::optional<world::WorldPoint> readPoint(std::string_view text);
+	[[nodiscard]] std::optional<ecs::AnimalKey>	   readAnimal(std::string_view text);
 	[[nodiscard]] std::optional<double>			   readNumber(std::string_view text);
 	[[nodiscard]] std::vector<std::string_view>	   splitValue(std::string_view text, char separator);
 

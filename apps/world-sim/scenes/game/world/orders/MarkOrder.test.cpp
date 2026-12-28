@@ -209,7 +209,7 @@ namespace world_sim {
 		EXPECT_TRUE(marks.empty());
 
 		press(selected, 2.0);
-		const ecs::Mark* hunted = marks.find(ecs::MoverKey{deer});
+		const ecs::Mark* hunted = marks.find(ecs::test::testAnimalKey());
 		ASSERT_NE(hunted, nullptr);
 		EXPECT_EQ(hunted->position, deerAt);
 		EXPECT_FALSE(buttonFor(selected, unseen).has_value()) << "never seen since its mark, it has no held badge to cancel by";

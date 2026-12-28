@@ -3005,12 +3005,16 @@ namespace ecs {
 		if (progress.active() && progress.entryKind == ChainEntryKind::Work && progress.work.valid() && progress.work.index == workIndex) {
 			if (const GoalTask* goal = goals.getGoal(progress.goal.goalId); goal != nullptr && goal->type == GoalType::Marked) {
 				running = goal->id;
-				offer(*goal);
+				const auto* creature = std::get_if<AnimalKey>(&goal->marked->key);
+				if (creature == nullptr || world->liveAnimals().find(*creature) != kInvalidEntity) {
+					offer(*goal);
+				}
 			}
 		}
 		goals.forEachMarkedCreature(work.mark->handle, [&](const GoalTask& goal) {
-			const auto* creature = world->getComponent<Location>(std::get<MoverKey>(goal.marked->key).entity);
-			if (goal.id != running && (creature == nullptr || metersApart(decision.position, creature->point) <= kWorkDistanceLimitMeters)) {
+			// None for one not simulated, which is offered to nobody.
+			const auto* creature = world->getComponent<Location>(world->liveAnimals().find(std::get<AnimalKey>(goal.marked->key)));
+			if (goal.id != running && creature != nullptr && metersApart(decision.position, creature->point) <= kWorkDistanceLimitMeters) {
 				offer(goal);
 			}
 		});

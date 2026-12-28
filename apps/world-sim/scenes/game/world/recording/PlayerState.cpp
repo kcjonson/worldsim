@@ -262,13 +262,16 @@ namespace world_sim {
 			}
 
 			void mark(const char* verb, const PlayerState::PlayersMark& mark) {
-				write(
-					verb,
-					{{"kind", entries.marks[mark.kind.index].id},
-					 {"on", mark.onCreature ? "creature" : "thing"},
-					 {"thing", mark.defName},
-					 {"at", pointValue(mark.position)}}
-				);
+				Values values{
+					{"kind", entries.marks[mark.kind.index].id},
+					{"on", mark.creature ? "creature" : "thing"},
+					{"thing", mark.defName},
+					{"at", pointValue(mark.position)}
+				};
+				if (mark.creature) {
+					values.emplace_back("animal", animalValue(*mark.creature));
+				}
+				write(verb, std::move(values));
 			}
 			void marks() {
 				for (const auto& [target, held] : before.marks) {
@@ -426,8 +429,9 @@ namespace world_sim {
 		for (const auto& [target, mark] : world.getSystem<ecs::MarkSystem>().registry().all()) {
 			if (mark.byPlayer) {
 				world::WorldPoint position = mark.position;
-				if (const ecs::MoverKey* creature = mark.creature()) {
-					const auto* location = world.getComponent<ecs::Location>(creature->entity);
+				const ecs::AnimalKey* creature = mark.creature();
+				if (creature != nullptr) {
+					const auto* location = world.getComponent<ecs::Location>(world.liveAnimals().find(*creature));
 					position = location != nullptr ? location->point : position;
 				}
 				state.marks.emplace(
@@ -436,7 +440,7 @@ namespace world_sim {
 						.kind = mark.kind,
 						.defName = registry.getDefName(mark.defNameId),
 						.position = position,
-						.onCreature = mark.creature() != nullptr,
+						.creature = creature != nullptr ? std::optional(*creature) : std::nullopt,
 						.goalId = mark.goalId
 					}
 				);

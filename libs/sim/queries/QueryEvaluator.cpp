@@ -715,10 +715,10 @@ namespace queries {
 				// Whether the destination seeks the item, which `below_destination` reads (ecs::mayPull) and its rank does not tell.
 				stamp = combined(stamp, uint64_t{world.world != nullptr && ecs::isNamedByRule(*world.world, evaluator.registry, goal.destination, goal.item)});
 				if (goal.marked.has_value()) {
-					const auto* creature = std::get_if<ecs::MoverKey>(&*goal.marked);
+					const auto* creature = std::get_if<ecs::AnimalKey>(&*goal.marked);
 					stamp = combined(
 						stamp,
-						creature != nullptr ? std::hash<ecs::EntityID>{}(creature->entity)
+						creature != nullptr ? std::hash<ecs::AnimalKey>{}(*creature)
 											: std::hash<ecs::PlaceKey>{}(std::get<ecs::PlaceKey>(*goal.marked))
 					);
 				}
@@ -2123,12 +2123,12 @@ namespace queries {
 			return candidate;
 		}
 
-		/// The entity of whom `known` is of; kInvalidEntity for a wild animal not simulated now.
-		[[nodiscard]] ecs::EntityID entityOf(const ecs::KnownDynamicEntity& known) const {
+		/// The entity of whom `who` names; kInvalidEntity for a wild animal not simulated now.
+		[[nodiscard]] ecs::EntityID entityOf(const ecs::MoverName& who) const {
 			if (world.world != nullptr) {
-				return ecs::moverNamed(*world.world, known.who);
+				return ecs::moverNamed(*world.world, who);
 			}
-			const auto* entity = std::get_if<ecs::EntityID>(&known.who);
+			const auto* entity = std::get_if<ecs::EntityID>(&who);
 			return entity != nullptr ? *entity : ecs::kInvalidEntity;
 		}
 
@@ -2469,17 +2469,15 @@ namespace queries {
 		/// creature it saw lately (the recent-sighting window), where it saw it last. The walk to it follows it from there
 		/// while it is in sight (ActionSystem::sightedAt).
 		void considerMarked(const SourcePlan& source, bool fallbackPhase) {
-			if (const auto* creature = std::get_if<ecs::MoverKey>(&*request.goal->marked)) {
-				const auto	 known = memory.knownDynamicEntities.find(
-					world.world != nullptr ? ecs::moverNameOf(*world.world, creature->entity) : ecs::MoverName(creature->entity)
-				);
+			if (const auto* creature = std::get_if<ecs::AnimalKey>(&*request.goal->marked)) {
+				const ecs::EntityID entity = entityOf(*creature);
+				const auto			known = memory.knownDynamicEntities.find(*creature);
 				const double since = world.now - (world.recentSightingGameMinutes * ecs::kSimulationSecondsPerGameMinute);
-				if (known == memory.knownDynamicEntities.end() || known->second.lastSeenAt < since ||
-					(world.world != nullptr && !world.world->isAlive(creature->entity))) {
+				if (entity == ecs::kInvalidEntity || known == memory.knownDynamicEntities.end() || known->second.lastSeenAt < since) {
 					return;
 				}
 				QueryCandidate candidate =
-					moverCandidate(known->second, creature->entity, source, fallbackPhase, known->second.lastKnownPosition);
+					moverCandidate(known->second, entity, source, fallbackPhase, known->second.lastKnownPosition);
 				considerDefined(candidate, fallbackPhase);
 				return;
 			}
@@ -2527,7 +2525,7 @@ namespace queries {
 						}
 						memory.forEachDynamicEntitySeenWithin(
 							source.mover, world.now, world.recentSightingGameMinutes, [&](const ecs::KnownDynamicEntity& known) {
-								const ecs::EntityID entity = entityOf(known);
+								const ecs::EntityID entity = entityOf(known.who);
 								if (entity == ecs::kInvalidEntity ||
 									(source.members && (world.world == nullptr || !ecs::isColonyMember(*world.world, entity)))) {
 									return true;

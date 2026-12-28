@@ -28,7 +28,7 @@ namespace world_sim {
 		bool cancels = false;
 	};
 
-	/// What a mark would go on: a placed thing, by its place, or a creature, by its entity (ecs::MarkTarget).
+	/// What a mark would go on: a placed thing, by its place, or a creature, by its animal key (ecs::MarkTarget).
 	enum class MarkTargetType : uint8_t { Placed, Creature };
 
 	/// The kind of mark that takes a thing of `defName` as a `type` target: a placed thing by its harvestable's order (no

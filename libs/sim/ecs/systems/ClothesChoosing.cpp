@@ -9,7 +9,6 @@
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
 #include "../GoalWorkRow.h"
-#include "../MoverNames.h"
 #include "../Ownership.h"
 #include "../StorageLevels.h"
 #include "../UniqueItems.h"
@@ -305,10 +304,10 @@ namespace ecs {
 					);
 				}
 				goals.forEachMarkedCreature(work.mark->handle, [&](const GoalTask& goal) {
-					const EntityID creature = std::get<MoverKey>(goal.marked->key).entity;
-					const auto*	   at = world->getComponent<Location>(creature);
+					const AnimalKey& creature = std::get<AnimalKey>(goal.marked->key);
+					const auto*		 at = world->getComponent<Location>(world->liveAnimals().find(creature));
 					if (at != nullptr && metersFrom(at->point) <= within && counts(rowOf(goal)) &&
-						!m_claims.useHolder(claimOnMover(moverNameOf(*world, creature)), self).has_value()) {
+						!m_claims.useHolder(ClaimTarget(creature), self).has_value()) {
 						seconds += cutSeconds(goal.destinationDefNameId);
 					}
 				});

@@ -10,6 +10,7 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/EntityPosition.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/PlaceKeys.test.h>
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
@@ -316,6 +317,40 @@ namespace queries::test {
 		const QueryCandidate& someone = pickOf(run("someone"));
 		EXPECT_EQ(someone.kind(), CandidateKind::Mover);
 		EXPECT_EQ(someone.entity(), recent) << "the nearer mover was seen too long ago to count";
+	}
+
+	// A mark's animal is its goal's candidate while it is simulated, under the entity it has now, with the claim on its key.
+	// Seen lately but not simulated, it is none, and is one again as soon as it is back.
+	TEST_F(QueriesTest, AMarkedAnimalIsACandidateOnlyWhileItIsSimulated) {
+		behaviorQuery = false;
+		load("", R"(<query id="marked_thing"><from goal="marked"/><weigh fact="distance" by="-1"/></query>)");
+		const ecs::AnimalKey key = ecs::test::testAnimalKey();
+		const auto			 putIn = [&] {
+			  const ecs::EntityID animal = conditionWorld.createEntity();
+			  conditionWorld.addComponent<ecs::WildAnimal>(animal, ecs::test::testAnimal());
+			  return animal;
+		};
+		const ecs::EntityID first = putIn();
+		memory.rememberDynamicEntity(key, human, fromLanding(2.0F, 0.0F), 100.0);
+		world.world = &conditionWorld;
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const QueryGoal goal{.goalId = 4, .marked = key};
+		QueryRequest	hunt = request("marked_thing");
+		hunt.goal = &goal;
+		hunt.claims = readingAt(kUseClaim, "committed_work");
+		{
+			const QueryCandidate& animal = pickOf(run(hunt));
+			EXPECT_EQ(animal.identity, ecs::TargetIdentity{ecs::MoverKey{first}});
+			EXPECT_EQ(animal.claimTarget, ecs::ClaimTarget(key));
+		}
+
+		conditionWorld.destroyEntity(first);
+		EXPECT_EQ(run(hunt).target(), nullptr);
+		const ecs::EntityID back = putIn();
+		EXPECT_EQ(pickOf(run(hunt)).entity(), back);
+		holdClaim(ecs::Claim::use(key), Holding::Work, "committed_work");
+		EXPECT_EQ(run(hunt).outcome, QueryOutcome::AllPassedOver) << "another holds it";
 	}
 
 	// The engine answers the kind colonist: a recently seen human who is a colony member.

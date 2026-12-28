@@ -5,6 +5,7 @@
 // their identities are equal; ties among candidates rank by it (the alternative's index, then its value). Every
 // alternative is its own type, so a bare integer is no identity.
 
+#include "AnimalKey.h"
 #include "EntityID.h"
 #include "PlaceKey.h"
 
@@ -24,7 +25,7 @@ namespace ecs {
 		std::strong_ordering operator<=>(const StorageContainerKey&) const = default;
 	};
 
-	/// A creature someone knows is about.
+	/// A creature someone knows is about, by its entity now: it names it only while it is simulated.
 	struct MoverKey {
 		EntityID entity = kInvalidEntity;
 
@@ -68,8 +69,8 @@ namespace ecs {
 		std::strong_ordering operator<=>(const PointPlace&) const = default;
 	};
 
-	/// What a mark is on (MarkRegistry): a placed thing by its place key, or a creature (a hunted animal) by its entity.
-	using MarkTarget = std::variant<PlaceKey, MoverKey>;
+	/// What a mark is on (MarkRegistry): a placed thing by its place key, or a wild animal by its own.
+	using MarkTarget = std::variant<PlaceKey, AnimalKey>;
 
 	/// None for an unresolved target; a remembered thing by its place key; then the kinds above.
 	using TargetIdentity =

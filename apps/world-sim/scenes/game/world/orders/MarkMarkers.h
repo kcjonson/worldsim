@@ -164,7 +164,7 @@ namespace world_sim {
 		};
 
 		/// The primitive id of a hunted creature's badge, made once rather than every frame and kept while its mark is.
-		const std::string& creatureBadgeId(ecs::EntityID creature);
+		const std::string& creatureBadgeId(const ecs::AnimalKey& creature);
 
 		/// A mark's badge as gathered this frame, before merging: the place it stands over (the thing's top).
 		struct Badge {
@@ -197,7 +197,7 @@ namespace world_sim {
 		[[nodiscard]] std::string clusterReason(const BadgeClusters::Cluster& cluster) const;
 
 		std::map<ecs::PlaceKey, Top>		 tops;
-		std::map<ecs::EntityID, std::string> creatureBadgeIds;
+		std::map<ecs::AnimalKey, std::string> creatureBadgeIds;
 
 		/// This frame's badges, their clusters, and the merged ones' ids, kept to reuse their storage.
 		std::vector<Badge>		 badges;

@@ -96,6 +96,67 @@ namespace {
 		EXPECT_EQ(lines[0].value("what"), "owner of an item");
 	}
 
+	// A mark on an animal is recorded with its key, and so is taking it off while the animal is not simulated.
+	TEST(RecordedGameTest, AMarkOnAnAnimalNamesTheAnimal) {
+		assets::EntryLibrary entries;
+		entries.marks.push_back({.id = "hunt"});
+		const ecs::AnimalKey deer({.band = -3, .number = 12}, ecs::kLooseAnimals, 5);
+		const PlayerState	 unmarked;
+		PlayerState			 marked;
+		marked.marks.emplace(deer, PlayerState::PlayersMark{.kind = {.index = 0}, .defName = "RedDeer", .position = world::test::origin(), .creature = deer});
+		for (const auto& [verb, lines] : {std::pair("mark", ordersBetween(unmarked, marked, entries)), std::pair("unmark", ordersBetween(marked, unmarked, entries))}) {
+			ASSERT_EQ(lines.size(), 1U);
+			EXPECT_EQ(lines[0].verb, verb);
+			EXPECT_EQ(lines[0].value("on"), "creature");
+			EXPECT_EQ(readAnimal(lines[0].value("animal")), deer);
+		}
+		EXPECT_FALSE(readAnimal("1,2,3").has_value());
+		EXPECT_FALSE(readAnimal("1,2,-3,4").has_value());
+	}
+
+	// A recorded mark goes on the animal it names and not on the nearest of its kind, and comes off it when it is not
+	// simulated.
+	TEST(HeadlessGameTest, ARecordedMarkFindsItsAnimal) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
+		const RecordedStart									  start = startOn(*planet);
+		const ecs::AnimalKey								  farDeer(start.drop.chunk(), 0, 0);
+		const ecs::AnimalKey								  nearDeer(start.drop.chunk(), 0, 1);
+		const auto											  order = [&](const char* verb, double seconds) {
+			   return RecordedOrder{
+				   .seconds = seconds,
+				   .line = {
+					   .verb = verb,
+					   .values = {
+						   {"kind", "hunt"}, {"on", "creature"}, {"thing", "RedDeer"}, {"at", pointValue(start.drop)}, {"animal", animalValue(farDeer)}
+					   }
+				   }
+			   };
+		};
+		HeadlessGame game({
+			.data = data,
+			.planet = planet,
+			.game = {.start = start, .orders = {order("mark", 0.0), order("unmark", 0.5)}},
+			.workers = Workers::WaitedFor,
+		});
+		ecs::World&		   entities = game.entities();
+		const auto&		   animals = data.rules().wildAnimals;
+		const ecs::EntityID deer = animals.spawn(entities, farDeer, "RedDeer", start.drop + glm::vec2(30.0F, 0.0F));
+		ASSERT_NE(deer, ecs::kInvalidEntity);
+		ASSERT_NE(animals.spawn(entities, nearDeer, "RedDeer", start.drop + glm::vec2(1.0F, 0.0F)), ecs::kInvalidEntity);
+		const ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
+		game.step();
+		game.step();
+		EXPECT_TRUE(marks.marked(farDeer));
+		EXPECT_FALSE(marks.marked(nearDeer));
+		entities.destroyEntity(deer);
+		for (int step = 0; step < 40; ++step) {
+			game.step();
+		}
+		EXPECT_TRUE(marks.empty());
+		EXPECT_EQ(game.orders().refusals(), std::vector<std::string>{});
+	}
+
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
 		const GameData data;
 		ASSERT_EQ(data.errors(), std::vector<std::string>{});

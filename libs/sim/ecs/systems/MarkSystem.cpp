@@ -6,7 +6,6 @@
 #include "../EntityPosition.h"
 #include "../GoalWorkRow.h"
 #include "../InventoryMass.h"
-#include "../MoverNames.h"
 #include "../WorkPriorities.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -14,6 +13,7 @@
 #include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/SourceReachMemo.h"
+#include "../components/WildAnimal.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/Entries.h>
@@ -89,15 +89,15 @@ namespace ecs {
 		return {};
 	}
 
-	void MarkSystem::killed(const MoverKey& creature) {
+	void MarkSystem::killed(const AnimalKey& creature) {
 		marks.settle(creature);
 	}
 
 	bool MarkSystem::targetGone(const Mark& mark) {
-		++readCount.goneChecks;
-		if (const MoverKey* creature = mark.creature()) {
-			return !world->isAlive(creature->entity);
+		if (mark.creature() != nullptr) {
+			return false;
 		}
+		++readCount.goneChecks;
 		if (placementExecutor == nullptr) {
 			return false;
 		}
@@ -196,12 +196,6 @@ namespace ecs {
 				check(thing);
 			}
 		}
-		if (const uint64_t locations = world->revisionOf<Location>(); locations != locationsSeen) {
-			locationsSeen = locations;
-			for (const auto& [creature, mark] : creatureMarks()) {
-				check(creature);
-			}
-		}
 		for (const MarkTarget& target : gone) {
 			marks.settle(target);
 		}
@@ -275,8 +269,9 @@ namespace ecs {
 
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to
 	// be got on a way there that is near enough, ToolWays::lacksFor, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
-	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its own key
-	// (creatureVerdictKey); no tool hunts it yet, and it regrows nothing. So does a crate, its verdict under the point it lies at.
+	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its entity
+	// (creatureVerdictKey), so one not simulated has none and reads as one out of sight does; no tool hunts it yet, and it regrows
+	// nothing. A crate waits as a creature does, its verdict under the point it lies at.
 	MarkWait MarkSystem::waitOf(const Mark& mark, double now, ObtainableTools& tools) {
 		++readCount.waits;
 		const auto waitOfSighted = [this](const PlaceKey& verdict, const auto& knows) {
@@ -290,9 +285,10 @@ namespace ecs {
 			}
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
 		};
-		if (const MoverKey* creature = mark.creature()) {
-			const MoverName who = moverNameOf(*world, creature->entity);
-			return waitOfSighted(creatureVerdictKey(creature->entity), [&who](const Memory& memory) { return memory.knowsDynamicEntity(who); });
+		if (const AnimalKey* creature = mark.creature()) {
+			return waitOfSighted(creatureVerdictKey(world->liveAnimals().find(*creature)), [creature](const Memory& memory) {
+				return memory.knowsDynamicEntity(*creature);
+			});
 		}
 		const PlaceKey& target = std::get<PlaceKey>(mark.target);
 		if (mark.crate != kInvalidEntity) {
@@ -351,13 +347,18 @@ namespace ecs {
 	}
 
 	void MarkSystem::queueVerdictRead(const PlaceKey& key, std::vector<MarkTarget>& toRead) const {
-		const EntityID	 creature = creatureOfVerdictKey(key);
-		const MarkTarget target = creature != kInvalidEntity ? MarkTarget{MoverKey{creature}} : MarkTarget{key};
+		if (const EntityID creature = creatureOfVerdictKey(key); creature != kInvalidEntity) {
+			if (const auto* animal = world->getComponent<WildAnimal>(creature); animal != nullptr && marks.marked(animal->key)) {
+				toRead.push_back(animal->key);
+			}
+			return;
+		}
+		const MarkTarget target{key};
 		if (marks.marked(target)) {
 			toRead.push_back(target);
 		}
 		// A key with no definition is a point's: the way to a crate lying there.
-		if (creature == kInvalidEntity && key.defNameId == 0) {
+		if (key.defNameId == 0) {
 			for (auto near = marks.all().lower_bound(target); near != marks.all().end(); ++near) {
 				const auto* place = std::get_if<PlaceKey>(&near->first);
 				if (place == nullptr || static_cast<const world::WorldCell&>(*place) != static_cast<const world::WorldCell&>(key)) {
@@ -377,6 +378,9 @@ namespace ecs {
 
 		bool readAll = waitsReadWith != placementExecutor || colony.size() != membersSeen.size();
 		waitsReadWith = placementExecutor;
+		// An animal's verdicts go with its entity, and it comes back under another.
+		bool creaturesChanged = animalsSeen != world->liveAnimals().version();
+		animalsSeen = world->liveAnimals().version();
 		for (std::size_t index = 0; !readAll && index < colony.size(); ++index) {
 			readAll = colony[index].entity != membersSeen[index].entity || (colony[index].reach != nullptr) != membersSeen[index].hasReach;
 		}
@@ -392,7 +396,6 @@ namespace ecs {
 				});
 			}
 		} else {
-			bool creaturesQueued = false;
 			for (std::size_t index = 0; index < colony.size(); ++index) {
 				const Member&			 member = colony[index];
 				MemberSeen&				 seen = membersSeen[index];
@@ -407,12 +410,7 @@ namespace ecs {
 				}
 				if (member.memory->dynamicEntityVersion != seen.sightingsVersion) {
 					seen.sightingsVersion = member.memory->dynamicEntityVersion;
-					if (!creaturesQueued) {
-						for (const auto& [creature, mark] : creatureMarks()) {
-							toRead.push_back(creature);
-						}
-						creaturesQueued = true;
-					}
+					creaturesChanged = true;
 				}
 				if (member.reach != nullptr && member.reach->verdictChanges().version() != seen.verdictsVersion) {
 					const PlaceKeyChangeLog& verdicts = member.reach->verdictChanges();
@@ -420,6 +418,11 @@ namespace ecs {
 						queueVerdictRead(key, toRead);
 					});
 					seen.verdictsVersion = verdicts.version();
+				}
+			}
+			if (creaturesChanged) {
+				for (const auto& [creature, mark] : marks.creatures()) {
+					toRead.push_back(creature);
 				}
 			}
 		}
