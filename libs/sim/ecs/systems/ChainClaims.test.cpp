@@ -8383,12 +8383,13 @@ namespace ecs::test {
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
 
-	enum class SiteTaken : std::uint8_t { InThePass, BetweenUpdates, WithItsWall, WithWorkDone };
+	enum class SiteTaken : std::uint8_t { InThePass, BetweenUpdates, BeforeThePass, WithItsWall, WithWorkDone };
 	struct SiteTakenAway {
 		const char* name;
 		SiteTaken	how;
-		uint32_t	sticksLeft; // of the 2 the site held
-		uint32_t	woodLeft;	// of the 4 in a door's wall
+		uint32_t	sticksLeft;		// of the 2 the site held
+		uint32_t	wallLeft = 0;	// of the 4 Wood in a door's wall
+		const char* item = "Stone";
 	};
 	std::ostream& operator<<(std::ostream& out, const SiteTakenAway& taken) { return out << taken.name; }
 
@@ -8485,12 +8486,14 @@ namespace ecs::test {
 		std::uint32_t									 updates = 0;
 	};
 
-	// The site is taken from him in the update his put on it ends in, or just before that update. It takes none of his stones,
-	// he tries no second put on it, and all of them go back to storage. What was built gives back half of what is in it.
+	// The site is taken from him in the update his put on it ends in, or just before that update, and takes none of what he
+	// brought: all of it goes back to storage. What was built gives back half of what is in it. He tries no second put on it,
+	// but where the order comes just after a pass over the sites: its goal stands until the next one, so he may try again.
 	TEST_P(SiteTakenAwayTest, WhatHeBroughtGoesBackToStorageWhole) {
 		const SiteTaken how = GetParam().how;
+		const char*		item = GetParam().item;
 		const EntityID	wall = how == SiteTaken::WithItsWall ? builtWall() : kInvalidEntity;
-		const EntityID	site = foundationWanting({0.0F, 6.0F}, "Stone", 3);
+		const EntityID	site = foundationWanting({0.0F, 6.0F}, item, 3);
 		const EntityID	ordered = wall != kInvalidEntity ? wall : site;
 		if (wall != kInvalidEntity) {
 			makeDoorIn(wall, site);
@@ -8499,8 +8502,9 @@ namespace ecs::test {
 		manifest.required.emplace_back("Stick", 2);
 		ASSERT_EQ(manifest.recordDelivery("Stick", 2), 2U);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		const EntityID container = storageHolding({3.0F, 0.0F}, "Stone", 5, {colonist});
-		const uint32_t wood = everywhere("Wood");
+		const EntityID container = storageHolding({3.0F, 0.0F}, item, 5, {colonist});
+		const uint32_t inWall = wall != kInvalidEntity ? 4U : 0U;
+		const auto	   ofWall = [&] { return item == std::string_view("Wood") ? 0U : everywhere("Wood"); };
 
 		Action&	   action = *world->getComponent<Action>(colonist);
 		const auto putting = [&] {
@@ -8516,16 +8520,19 @@ namespace ecs::test {
 			update();
 		}
 		ASSERT_TRUE(putting());
-		ASSERT_EQ(carried(colonist, "Stone"), 3U);
-		ASSERT_EQ(everywhere("Stone"), 5U);
+		ASSERT_EQ(carried(colonist, item), 3U);
+		ASSERT_EQ(everywhere(item), 5U);
 		ASSERT_EQ(everywhere("Stick"), 2U);
+		ASSERT_EQ(ofWall(), inWall);
 
 		if (how == SiteTaken::BetweenUpdates) {
 			sites->cancelBlueprint(site);
 		} else {
-			// An order only marks what it takes until the pass, so the put is kept short of its end until the pass is next.
-			const float elapsed = action.elapsed;
-			while ((updates + 1) % ConstructionSystem::kUpdateFrameInterval != 0) {
+			// An order only marks what it takes until the pass, so the put is kept short of its end until the pass is next,
+			// or has just run.
+			const float			elapsed = action.elapsed;
+			const std::uint32_t toPass = how == SiteTaken::BeforeThePass ? 0U : 1U;
+			while ((updates + toPass) % ConstructionSystem::kUpdateFrameInterval != 0) {
 				action.elapsed = 0.0F;
 				update();
 			}
@@ -8535,35 +8542,47 @@ namespace ecs::test {
 			down.demolishing = true;
 		}
 		update();
-		ASSERT_FALSE(putting()) << "the put ended in the update the site was taken in";
-		EXPECT_EQ(everywhere("Stone"), 5U);
+		ASSERT_FALSE(putting()) << "the put ended in this update";
+		if (how == SiteTaken::BeforeThePass) {
+			ASSERT_TRUE(world->isAlive(site)) << "the pass is still to come";
+		} else if (how == SiteTaken::WithWorkDone) {
+			const GoalTask* teardown = GoalTaskRegistry::Get().getGoalByDestination(site);
+			ASSERT_NE(teardown, nullptr);
+			ASSERT_EQ(teardown->type, GoalType::Deconstruct) << "the pass ran in this update";
+		} else {
+			ASSERT_FALSE(world->isAlive(site)) << "the site went in this update";
+		}
+		EXPECT_EQ(carried(colonist, item), 3U);
+		EXPECT_EQ(everywhere(item), 5U);
 		EXPECT_EQ(everywhere("Stick"), 2U);
-		EXPECT_EQ(everywhere("Wood"), wood);
+		EXPECT_EQ(ofWall(), inWall);
 
 		bool putAgain = false;
-		for (int frame = 0; frame < 6000 && (stored(container, "Stone") < 5 || world->isAlive(site) || world->isAlive(ordered)); ++frame) {
+		for (int frame = 0; frame < 6000 && (stored(container, item) < 5 || world->isAlive(site) || world->isAlive(ordered)); ++frame) {
 			arriveEveryone();
 			update();
 			putAgain = putAgain || putting();
 		}
-		EXPECT_FALSE(putAgain);
+		EXPECT_TRUE(!putAgain || how == SiteTaken::BeforeThePass);
 		EXPECT_FALSE(world->isAlive(site));
 		EXPECT_FALSE(world->isAlive(ordered));
-		EXPECT_EQ(carried(colonist, "Stone"), 0U);
-		EXPECT_EQ(stored(container, "Stone"), 5U);
-		EXPECT_EQ(everywhere("Stone"), 5U);
+		EXPECT_EQ(carried(colonist, item), 0U);
+		EXPECT_EQ(stored(container, item), 5U);
+		EXPECT_EQ(everywhere(item), 5U);
 		EXPECT_EQ(everywhere("Stick"), GetParam().sticksLeft);
-		EXPECT_EQ(everywhere("Wood"), GetParam().woodLeft);
+		EXPECT_EQ(ofWall(), GetParam().wallLeft);
 	}
 
 	INSTANTIATE_TEST_SUITE_P(
 		EachWay,
 		SiteTakenAwayTest,
 		::testing::Values(
-			SiteTakenAway{"cancelled_in_the_update_it_ends_in", SiteTaken::InThePass, 2, 0},
-			SiteTakenAway{"cancelled_between_updates", SiteTaken::BetweenUpdates, 2, 0},
+			SiteTakenAway{"cancelled_in_the_update_it_ends_in", SiteTaken::InThePass, 2},
+			SiteTakenAway{"cancelled_in_the_update_it_ends_in_two_hands", SiteTaken::InThePass, 2, 0, "Wood"},
+			SiteTakenAway{"cancelled_between_updates", SiteTaken::BetweenUpdates, 2},
+			SiteTakenAway{"ordered_just_after_a_pass", SiteTaken::BeforeThePass, 2},
 			SiteTakenAway{"a_door_with_its_wall", SiteTaken::WithItsWall, 2, 2},
-			SiteTakenAway{"ordered_down_with_work_done", SiteTaken::WithWorkDone, 1, 0}
+			SiteTakenAway{"ordered_down_with_work_done", SiteTaken::WithWorkDone, 1}
 		),
 		[](const auto& info) { return std::string(info.param.name); }
 	);
