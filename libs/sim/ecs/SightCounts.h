@@ -16,10 +16,10 @@ namespace ecs {
 		Walls,		///< taking in the walls, doors, and placed bodies that came or went
 		Index,		///< indexing everything with an Appearance
 		Shapes,		///< finding whose sight shape is due and building it
-		Remembered, ///< whether what he remembers in reach is still there
-		Plants,		///< placed entities in reach
+		Remembered, ///< what he remembers near him: taking in what left the placement and his memory, and whether it is still there
+		Plants,		///< placed entities near him that he doesn't know: gathering them, and which he sees
 		Things,		///< piles, items, furniture, and movers in reach
-		Shore		///< shore points in reach
+		Shore		///< the same of shore points
 	};
 	inline constexpr std::array kSightPartNames{"walls", "index", "shapes", "remembered", "plants", "things", "shore"};
 	static_assert(kSightPartNames.size() == static_cast<std::size_t>(SightPart::Shore) + 1, "a name for every part");

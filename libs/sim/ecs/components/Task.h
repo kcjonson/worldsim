@@ -9,6 +9,7 @@
 #include "ChainProgress.h"
 #include "Needs.h"
 
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
@@ -312,7 +313,7 @@ struct Task {
 	// from kFindingWayTicks on, so the usual two-tick wait doesn't flicker; walking his old route, he
 	// shows "Re-routing" from then on.
 	std::uint16_t routeWaitTicks = 0;
-	static constexpr std::uint16_t kFindingWayTicks = 10;
+	static constexpr std::uint16_t kFindingWayTicks = ticks::updatesFor(1.0 / 6.0);
 	// No known way from where the snap holds him inside a placed obstacle: he asks again once the snap lets
 	// go or the ground he waits on may have changed (routeAskedGroundEpoch), and after kSnapWaitDecisions interval
 	// decisions still held, his route fails.

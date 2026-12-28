@@ -109,6 +109,32 @@ TEST(MemoryComponent, EvictsOldestRespectingTouch) {
 	EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
 }
 
+// The least kept goes first, whatever its age, and of those alike the oldest.
+TEST(MemoryComponent, EvictsTheOldestOfTheLeastKept) {
+	ecs::Memory m;
+	for (size_t i = 0; i < ecs::Memory::kMaxWorldEntities; ++i) {
+		ASSERT_TRUE(m.rememberWorldEntity(kLanding + posFor(i), kDefId, kMask));
+	}
+	const auto keyOf = [](size_t i) { return ecs::placeKey(kLanding + posFor(i), kDefId); };
+	float	   along = -10.0F;
+	const auto learnOneMore = [&](const auto& keepingOf) {
+		ASSERT_TRUE(m.rememberWorldEntity(fromLanding(along, 0.0F), kDefId, kMask, keepingOf));
+		along -= 1.0F;
+		EXPECT_EQ(m.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
+	};
+	const auto keepAllBut = [&](ecs::Keeping kept, size_t other, ecs::Keeping ofOther) {
+		return [=](const ecs::PlaceKey& key, const ecs::KnownWorldEntity&) { return key == keyOf(other) ? ofOther : kept; };
+	};
+	learnOneMore(keepAllBut(ecs::Keeping::InSight, 1, ecs::Keeping::None));
+	EXPECT_EQ(m.getWorldEntity(keyOf(1)), nullptr);
+	EXPECT_NE(m.getWorldEntity(keyOf(0)), nullptr); // passed over, so the newest now
+	learnOneMore(keepAllBut(ecs::Keeping::InSight, 2, ecs::Keeping::Always));
+	EXPECT_EQ(m.getWorldEntity(keyOf(3)), nullptr);
+	EXPECT_NE(m.getWorldEntity(keyOf(2)), nullptr);
+	learnOneMore([](const ecs::PlaceKey&, const ecs::KnownWorldEntity&) { return ecs::Keeping::Always; });
+	EXPECT_EQ(m.getWorldEntity(keyOf(2)), nullptr);
+}
+
 // A recycled node slot must be fully relinked: forget a middle entry, remember
 // it again (recycles the slot at the newest position), then overflow and check
 // the eviction order end to end.

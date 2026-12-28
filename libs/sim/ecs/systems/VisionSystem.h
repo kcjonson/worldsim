@@ -10,8 +10,11 @@
 #include "../SightCounts.h"
 #include "../EntityID.h"
 #include "../spatial/PointIndex.h"
+#include "../KeptPlaces.h"
+#include "LookList.h"
 #include "NavigationSystem.h"
 
+#include <assets/placement/RemovalCursor.h>
 #include <construction/ConstructionWorld.h>
 #include <vision/SightBody.h>
 #include <vision/SightTunables.h>
@@ -41,11 +44,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-
-namespace assets {
-	class PlacementExecutor;
-	class SpatialIndex;
-}
 
 namespace world::globe {
 	class GroundKeeper;
@@ -89,6 +87,9 @@ class VisionSystem : public ISystem {
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
 	/// The most looks that only a door asks for in one frame.
 	static constexpr std::size_t kDoorLooksPerFrame = 2;
+	/// How far an observer walks before the plants and shore points near him are gathered again: a longer way gathers more
+	/// at once and less often.
+	static constexpr float kGatherStepMeters = 4.0F;
 
 	VisionSystem();
 	VisionSystem(const VisionSystem&) = delete;
@@ -142,10 +143,10 @@ class VisionSystem : public ISystem {
 
 	/// Set the placement executor for entity queries, read only in chunks whose things are placed
 	/// (GroundKeeper::isPlaced). Must be called, with the ground, before update() can function
-	void setPlacementData(assets::PlacementExecutor* executor) { m_placementExecutor = executor; }
+	void setPlacementData(assets::PlacementExecutor* executor);
 
 	/// Set the ground for shore discovery and for which chunks are placed
-	void setGround(const world::globe::GroundKeeper* chunkGround) { ground = chunkGround; }
+	void setGround(const world::globe::GroundKeeper* chunkGround);
 
 	enum class DiscoveryKind : uint8_t { NewKind, Recipe };
 
@@ -242,8 +243,8 @@ class VisionSystem : public ISystem {
 	void rememberArea(EntityID observer, world::WorldPoint center, float radiusMeters);
 
   private:
-	/// Ensure synthetic terrain definitions are registered (called once on first update)
-	void ensureTerrainDefinitionsRegistered();
+	/// The shore's id and capabilities, read from the registry once.
+	void findShoreDefinition();
 
 	struct VisibilityCache;
 
@@ -299,34 +300,37 @@ class VisionSystem : public ISystem {
 	/// His look in a pass, by the shape he has, and whether it could have found anything new since the last.
 	void takeLook(EntityID observer, const world::WorldPoint& standing, Memory& memory, VisibilityCache& entry, SightClock& clock);
 
-	/// How many of each a look read, seen or not.
-	struct InReach {
-		std::size_t plants = 0;
-		std::size_t shorePoints = 0;
-	};
+	/// Tells every observer's list what has left the placement index since the last pass.
+	void takeRemovals();
+	/// The placement or the ground is another: what every observer's list says is of the one before.
+	void dropLists();
+
 	/// A sum over the things in the last lookOver's reach, movers left out: another once one comes, goes, moves, or changes kind.
 	[[nodiscard]] std::uint64_t thingsInReach(EntityID observer, const world::WorldPoint& center, float radiusMeters) const;
 
 	/// What the disc of `radiusMeters` round `center` shows, inside `shape` held from `center` (null for
 	/// the plain disc), into memory: reconciliation, then placed entities, ECS entities (movers among
-	/// them, stamped with the game time), and shore.
-	InReach lookOver(
+	/// them, stamped with the game time), and shore. `list` is his, which is gathered for looks from up to `gatherStepMeters`
+	/// away when it has to be.
+	void lookOver(
 		EntityID		  observer,
 		world::WorldPoint center,
 		float			  radiusMeters,
 		const SightShape* shape,
+		LookList&		  list,
+		float			  gatherStepMeters,
 		Memory&			  memory,
 		Knowledge*		  knowledge,
 		SightClock&		  clock
 	);
 
 	assets::PlacementExecutor*							  m_placementExecutor = nullptr;
+	assets::RemovalCursor								  removals; // what takeRemovals has read
 	const world::globe::GroundKeeper*					  ground = nullptr;
 
-	// Cached defNameId for shore points (registered on first update)
+	// AssetRegistry::shoreDefNameId
 	uint32_t m_shoreDefNameId = 0;
 	uint16_t m_shoreCapabilityMask = 0;
-	bool	 m_terrainDefsRegistered = false;
 
 	/// The observer learns `defNameId`; when it is new, it and the recipe it unlocks join m_learnedScratch.
 	void learn(EntityID observer, Knowledge& knowledge, uint32_t defNameId);
@@ -423,13 +427,13 @@ class VisionSystem : public ISystem {
 			float			  radius = 0.0F;
 			std::uint64_t	  buildRevision = 0;
 			std::uint64_t	  memoryVersion = 0; // Memory::worldEntityChanges, once the look was over
-			std::size_t		  plants = 0;
-			std::size_t		  shorePoints = 0;
+			std::uint64_t	  listChanges = 0; // LookList::changes, for the plants and the shore
 			std::uint64_t	  things = 0;
 
 			bool operator==(const LookRead&) const = default;
 		};
 		std::optional<LookRead> lastLook;
+		LookList				list;
 	};
 
 	[[nodiscard]] static SightShape shapeOf(const VisibilityCache& entry);
@@ -457,16 +461,10 @@ class VisionSystem : public ISystem {
 	std::vector<Seeable>  seeables;
 	PointIndex			  seeableIndex{*world::CellSize::fromMillimeters(32'000)};
 	std::vector<std::uint64_t> nearSeeables;
-	// The chunks within a look's sight, reused across looks.
-	std::vector<world::ChunkCoordinate> chunksInSightScratch;
-	struct PlacedChunk {
-		world::ChunkCoordinate		coordinate;
-		const assets::SpatialIndex* index = nullptr;
-	};
-	std::vector<PlacedChunk> placedInSightScratch;
 
 	// The game time movers seen this pass are stamped with, read from the clock at the first such sighting.
 	std::optional<double> m_sightingTime;
+	std::optional<PlacesInUse> placesInUse; // of the looks of one update
 	// What lastPassAt gives.
 	std::optional<double> m_lastPassAt;
 
