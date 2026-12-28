@@ -197,7 +197,7 @@ On a fresh launch with no axe, needs kept up. The rows are the Tasks panel's.
 
 On a fresh launch, paused, with no axe on anybody: a `StorageBox` 5 m off, and `/api/dev/spawn?def=Flora_WoodyBush&at=<BX+3>,<BY+3>&n=8&scatter=3`. The storage container: `item=SmallStone&takes=0`, `item=PlantFiber&takes=0`, and `item=*&category=RawMaterial&min=10&max=12`, then 4 `Wood` in it (`/api/dev/give?material=Wood&n=4&where=storage&at=<BX>,<BY>`).
 
-49. Select the storage container and open Tasks: its panel reads "Raw Materials 4 / 10" under Calling for, one line for them all.
+49. Run a second (`time?speed=1`, then `speed=0`). Select the storage container and open Tasks: its panel reads "Raw Materials 4 / 10" under Calling for, one line for them all.
 50. Resume: Bob makes six cuts at the bushes, one stick each, and no more once the storage container holds 10 raw materials, 4 Wood and 6 `Stick`. The line under Calling for is gone.
 51. Drop 10 `Stick` beside the storage container: he brings in 2, it stays at 12 raw materials in all, and the other 8 sticks stay on the ground.
 

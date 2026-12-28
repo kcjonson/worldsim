@@ -954,12 +954,12 @@ The `<craft>` effect is one engine service with the rules the craft has:
 The `<work>` effect on a blueprint keeps the construction guards:
 
 - A build needs the blueprint under construction and no demolish order; a deconstruct needs its demolish
-  order standing and work done above 0. A teardown started in a paused game whose order is withdrawn
-  before time runs clears at its next tick, with no work taken off.
+  order standing and work done above 0. A teardown whose order is withdrawn before any work is on it
+  clears at its next tick, with no work taken off.
 - A builder arriving after completion is cleared.
 - Completion fires exactly once, when the bound is crossed, whatever number of builders work the
   site, and not when a demolish order lands in the completing tick.
-- A teardown begins at its first work, a tick with time in it, so one started in a paused game has not begun;
+- A teardown begins at its first work, a tick with time in it, so one only ordered in a paused game has not begun;
   its refund is paid at completion.
 
 ---
