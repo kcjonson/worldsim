@@ -148,6 +148,7 @@ namespace worldview {
 		[[nodiscard]] const std::array<Ring, kSoftRings>& rings() const { return softRings; }
 		[[nodiscard]] const std::vector<ValueTriangle>&	  bandPieces() const { return bandTriangles; }
 		[[nodiscard]] const std::vector<EdgeDrawn>&		  edges() const { return edgesDrawn; }
+		[[nodiscard]] const HiddenGround&				  hiddenGround() const { return hidden; }
 		[[nodiscard]] std::size_t						  softPieceCount() const;
 		[[nodiscard]] std::size_t						  softBodyCount() const; // each body once, in its own band's ring
 		[[nodiscard]] const Counts&						  counts() const { return frameCounts; }
@@ -177,10 +178,7 @@ namespace worldview {
 		void moveTo(const world::Frame& next);
 		// The build's shadow edges take up the running eases of the last build's (3.1).
 		void takeUpEases(const ecs::VisionSystem::SightBodies& bodies);
-		// The hiding faces, from where he stands, of every opaque body in the build. One with no shadow edge hides ground
-		// too: a shut door in line with its wall.
-		void findHiding(const ecs::VisionSystem::SightBodies& bodies, double brightReachMm);
-		// Moves each apex on and rebuilds the bands; false when nothing they draw has changed.
+		// Moves each apex on and rebuilds the bands and the hidden ground; false when nothing they draw has changed.
 		bool buildBands(const ecs::VisionSystem::SightBodies& bodies, double reachLimit, bool force);
 		// Which rings a new build changes: a member dropped or reshaped, an arrival changed while he
 		// stands, or a body new to his build that already shows inside his bright shape.
@@ -215,7 +213,7 @@ namespace worldview {
 		vision::SightTunables							 bandTunables;
 		std::vector<ValueTriangle>						 bandTriangles;
 		std::vector<EdgeDrawn>							 edgesDrawn;
-		std::vector<HidingFace>							 hidingFaces; // the bands drawn hold spans of it
+		HiddenGround									 hidden; // from bandEye
 		Counts											 frameCounts;
 	};
 

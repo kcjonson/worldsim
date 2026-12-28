@@ -25,8 +25,8 @@ namespace worldview {
 	namespace {
 
 		constexpr double kDegree = std::numbers::pi / 180.0;
-		// The band's far arc is drawn in steps no wider than this, so its chords stay well past the far reach.
-		constexpr double kBandArcStep = 30.0 * kDegree;
+		// The hidden ground's far arc is drawn in steps no wider than this, so its chords stay well past the far reach.
+		constexpr double kHiddenArcStep = 30.0 * kDegree;
 		// How far a band's lit side laps the hidden ground on its shadow side, so no crack shows between them.
 		constexpr double kLitLapMm = 1.0;
 
@@ -761,8 +761,6 @@ namespace worldview {
 		band.ray = band.cornerDistance > 0.0 ? (apexMm - eyeMm) / band.cornerDistance : glm::dvec2{1.0, 0.0};
 		const double reach = band.cornerDistance > 0.0 ? wideningMm / band.cornerDistance : 1.0;
 		band.litAngle = std::asin(std::min(reach, std::sin(static_cast<double>(tunables.shadowWideningMostDegrees) * kDegree)));
-		const double ramp = wideningMm > 0.0 ? std::clamp(2.0 - band.cornerDistance / wideningMm, 0.0, 1.0) : 0.0;
-		band.shadowAngle = std::min(std::numbers::pi, std::asin(std::min(1.0, reach)) + std::numbers::pi / 2.0 * ramp);
 		band.finAngle = band.cornerDistance > 0.0
 							? std::min(
 								  static_cast<double>(tunables.shadowFinMostDegrees) * kDegree,
@@ -772,82 +770,87 @@ namespace worldview {
 		return band;
 	}
 
-	void appendHidingFaces(const vision::SightBody& body, glm::dvec2 eyeMm, std::vector<HidingFace>& out) {
-		for (const vision::Face& face : body.faces) {
-			const glm::dvec2 from = toDouble(face.from);
-			const glm::dvec2 to = toDouble(face.to);
-			// The solid is on the left of a face.
-			if (crossOf(to - from, eyeMm - from) < 0.0) {
-				const glm::dvec2 clockwiseRay = glm::normalize(to - eyeMm);
-				const glm::dvec2 counterClockwiseRay = glm::normalize(from - eyeMm);
-				out.push_back(
-					{.clockwise = to,
-					 .counterClockwise = from,
+	void HiddenGround::find(std::span<const vision::SightBody> bodies, glm::dvec2 eyeMm, double reachMm) {
+		from = eyeMm;
+		hiding.clear();
+		for (const vision::SightBody& body : bodies) {
+			if (body.kind != vision::BodyKind::Opaque) {
+				continue;
+			}
+			for (const vision::Face& face : body.faces) {
+				const glm::dvec2 start = toDouble(face.from);
+				const glm::dvec2 end = toDouble(face.to);
+				// The solid is on the left of a face.
+				if (crossOf(end - start, eyeMm - start) >= 0.0 || distanceToSegment(eyeMm, start, end) > reachMm) {
+					continue;
+				}
+				const glm::dvec2 clockwiseRay = glm::normalize(end - eyeMm);
+				const glm::dvec2 counterClockwiseRay = glm::normalize(start - eyeMm);
+				hiding.push_back(
+					{.clockwise = end,
+					 .counterClockwise = start,
 					 .clockwiseRay = clockwiseRay,
 					 .counterClockwiseRay = counterClockwiseRay,
 					 .sweep = std::atan2(crossOf(clockwiseRay, counterClockwiseRay), glm::dot(clockwiseRay, counterClockwiseRay))}
 				);
 			}
 		}
+
+		const auto eachSectorOf = [eyeMm](const Face& face, const auto& visit) {
+			const std::size_t last = sectorOf(face.counterClockwise - eyeMm);
+			for (std::size_t sector = sectorOf(face.clockwise - eyeMm); sector != last; sector = (sector + 1) % kSectors) {
+				visit(sector);
+			}
+			visit(last);
+		};
+		// Counted, then filled from the back, which leaves each sector's start in its place.
+		sectorStarts.fill(0);
+		for (const Face& face : hiding) {
+			eachSectorOf(face, [&](std::size_t sector) { ++sectorStarts[sector]; });
+		}
+		std::partial_sum(sectorStarts.begin(), sectorStarts.end(), sectorStarts.begin());
+		sectorFaces.resize(sectorStarts.back());
+		for (std::uint32_t index = 0; index < hiding.size(); ++index) {
+			eachSectorOf(hiding[index], [&](std::size_t sector) { sectorFaces[--sectorStarts[sector]] = index; });
+		}
 	}
 
-	namespace {
+	// Not even in angle, but it turns the same way, and costs no arctangent.
+	std::size_t HiddenGround::sectorOf(glm::dvec2 direction) {
+		const double length = std::abs(direction.x) + std::abs(direction.y);
+		const double up = length > 0.0 ? direction.y / length : 0.0;
+		const double quarters = direction.x < 0.0 ? 2.0 - up : direction.y < 0.0 ? 4.0 + up : up;
+		return std::min(static_cast<std::size_t>(quarters * static_cast<double>(kSectors) / 4.0), kSectors - 1);
+	}
 
-		// The ground on the band's shadow side that its hiding faces hide, out to `farMm` from the eye.
-		void appendHiddenGround(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out) {
-			const double	 turn = static_cast<double>(band.litTurn);
-			const glm::dvec2 eye = band.apex - band.ray * band.cornerDistance;
-			// The hidden ground is kept on the left of each.
-			const glm::dvec2 alongRay = -turn * band.ray;
-			const glm::dvec2 alongShadowLine = turn * turned(band.ray, -turn * band.shadowAngle);
-			const double	 apexOfLine = crossOf(alongShadowLine, band.apex);
-			thread_local ClipPolygon hidden;
-			thread_local ClipPolygon kept;
-			for (const HidingFace& face : band.hiding) {
-				// All a face hides lies onward from its ends along the rays through them, and his ray runs from the eye.
-				const double clockwiseOfRay = crossOf(alongRay, face.clockwiseRay);
-				const double counterClockwiseOfRay = crossOf(alongRay, face.counterClockwiseRay);
-				if (clockwiseOfRay <= 0.0 && counterClockwiseOfRay <= 0.0) {
-					continue;
-				}
-				const double clockwiseRayOfLine = crossOf(alongShadowLine, face.clockwiseRay);
-				const double counterClockwiseRayOfLine = crossOf(alongShadowLine, face.counterClockwiseRay);
-				const double clockwiseOfLine = crossOf(alongShadowLine, face.clockwise) - apexOfLine;
-				const double counterClockwiseOfLine = crossOf(alongShadowLine, face.counterClockwise) - apexOfLine;
-				if (clockwiseRayOfLine <= 0.0 && counterClockwiseRayOfLine <= 0.0 && clockwiseOfLine <= 0.0 && counterClockwiseOfLine <= 0.0) {
-					continue;
-				}
-				const double reach = std::max({farMm, glm::length(face.clockwise - eye), glm::length(face.counterClockwise - eye)});
-				const auto	 arcSteps = std::max(1, static_cast<int>(std::ceil(face.sweep / kBandArcStep)));
-				const double arcReach = reach / std::cos(kBandArcStep / 2.0);
-				hidden.points.assign({face.counterClockwise, face.clockwise, eye + arcReach * face.clockwiseRay});
-				for (int step = 1; step < arcSteps; ++step) {
-					const double angle = face.sweep * static_cast<double>(step) / static_cast<double>(arcSteps);
-					hidden.points.push_back(eye + arcReach * turned(face.clockwiseRay, angle));
-				}
-				hidden.points.push_back(eye + arcReach * face.counterClockwiseRay);
-				hidden.values.assign(hidden.points.size(), 1.0F);
-				if (std::min(clockwiseOfRay, counterClockwiseOfRay) < 0.0) {
-					clipLeftOf(hidden, band.apex, alongRay, kept);
-					std::swap(hidden, kept);
-				}
-				if (clockwiseRayOfLine < 0.0 || counterClockwiseRayOfLine < 0.0 || clockwiseOfLine < 0.0 || counterClockwiseOfLine < 0.0) {
-					clipLeftOf(hidden, band.apex, alongShadowLine, kept);
-					std::swap(hidden, kept);
-				}
-				appendFan(hidden, out);
+	bool HiddenGround::holds(glm::dvec2 point) const {
+		const glm::dvec2  offset = point - from;
+		const std::size_t sector = sectorOf(offset);
+		const auto		  inSector = std::span(sectorFaces).subspan(sectorStarts[sector], sectorStarts[sector + 1] - sectorStarts[sector]);
+		return std::ranges::any_of(inSector, [&](std::uint32_t index) {
+			const Face& face = hiding[index];
+			return crossOf(face.clockwise - from, offset) >= 0.0 && crossOf(offset, face.counterClockwise - from) >= 0.0 &&
+				   crossOf(face.counterClockwise - face.clockwise, point - face.clockwise) <= 0.0;
+		});
+	}
+
+	void appendHiddenGround(const HiddenGround& hidden, double farMm, std::vector<ValueTriangle>& out) {
+		thread_local ClipPolygon ground;
+		for (const HiddenGround::Face& face : hidden.faces()) {
+			// All a face hides lies onward from its ends along the rays through them.
+			const double reach = std::max({farMm, glm::length(face.clockwise - hidden.eye()), glm::length(face.counterClockwise - hidden.eye())});
+			const auto	 arcSteps = std::max(1, static_cast<int>(std::ceil(face.sweep / kHiddenArcStep)));
+			const double arcReach = reach / std::cos(kHiddenArcStep / 2.0);
+			ground.points.assign({face.counterClockwise, face.clockwise, hidden.eye() + arcReach * face.clockwiseRay});
+			for (int step = 1; step < arcSteps; ++step) {
+				const double angle = face.sweep * static_cast<double>(step) / static_cast<double>(arcSteps);
+				ground.points.push_back(hidden.eye() + arcReach * turned(face.clockwiseRay, angle));
 			}
+			ground.points.push_back(hidden.eye() + arcReach * face.counterClockwiseRay);
+			ground.values.assign(ground.points.size(), 1.0F);
+			appendFan(ground, out);
 		}
-
-		bool isHidden(glm::dvec2 point, const ShadowBand& band) {
-			const glm::dvec2 eye = band.apex - band.ray * band.cornerDistance;
-			return std::ranges::any_of(band.hiding, [&](const HidingFace& face) {
-				return crossOf(face.clockwise - eye, point - eye) >= 0.0 && crossOf(point - eye, face.counterClockwise - eye) >= 0.0 &&
-					   crossOf(face.counterClockwise - face.clockwise, point - face.clockwise) <= 0.0;
-			});
-		}
-
-	} // namespace
+	}
 
 	void appendShadowBand(const ShadowBand& band, double farMm, std::vector<ValueTriangle>& out) {
 		if (band.cornerDistance <= 0.0) {
@@ -860,7 +863,6 @@ namespace worldview {
 		const glm::dvec2 onRay = band.apex + litReach * band.ray + lap;
 		appendTriangle(band.apex, 1.0F, onRay, 1.0F, band.apex + litReach * turned(band.ray, litEdge), 1.0F, out);
 		appendTriangle(band.apex, 1.0F, band.apex + lap, 1.0F, onRay, 1.0F, out);
-		appendHiddenGround(band, farMm, out);
 
 		// The fin: from the lit line a further finAngle on, its value 1 there and 0 at its outer line,
 		// constant along each ray from the apex, cut across into kShadowFinSlices triangles, each exact on
@@ -889,7 +891,6 @@ namespace worldview {
 		for (const auto& [from, to] : rim) {
 			darkness = std::max(darkness, 1.0 - distanceToSegment(point, toDouble(from), toDouble(to)) / featherMm);
 		}
-		std::optional<bool> hidden; // the same for every band
 		for (const ShadowBand& band : bands) {
 			if (darkness >= 1.0) {
 				return 1.0;
@@ -899,20 +900,13 @@ namespace worldview {
 				continue;
 			}
 			const double angle = static_cast<double>(band.litTurn) * std::atan2(crossOf(band.ray, offset), glm::dot(offset, band.ray));
-			if (angle < -band.shadowAngle || angle >= band.litAngle + band.finAngle) {
+			if (angle < 0.0 || angle >= band.litAngle + band.finAngle) {
 				continue;
-			}
-			if (angle < 0.0) {
-				if (!hidden.has_value()) {
-					hidden = isHidden(point, band);
-				}
-				if (!*hidden) {
-					continue;
-				}
 			}
 			darkness = std::max(darkness, angle <= band.litAngle ? 1.0 : 1.0 - (angle - band.litAngle) / band.finAngle);
 		}
-		return darkness;
+		// Last, since it asks every face.
+		return darkness < 1.0 && hidden != nullptr && hidden->holds(point) ? 1.0 : darkness;
 	}
 
 	double WallReading::hiddenFrom(glm::dvec2 eye) const {

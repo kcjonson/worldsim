@@ -3,6 +3,7 @@
 #include "assets/AssetDefinition.h"
 #include "assets/CheckedSvg.h"
 #include "assets/CreatureConfigFiles.h"
+#include "assets/CultivationSchema.h"
 #include "assets/GroundLayer.h"
 #include "assets/GroundSvg.h"
 #include "assets/GroundTint.h"
@@ -651,7 +652,8 @@ namespace assets {
 				}
 
 				std::vector<TreeDefIssue> treeIssues;
-				readAgeClasses(assetDef, treeIssues);
+				const std::vector<AgeClass> ageClasses = readAgeClasses(assetDef, treeIssues);
+				readCultivation(assetDef, ageClasses, treeIssues);
 				readPlacementScale(assetDef, treeIssues);
 				readSamplePitch(assetDef, treeIssues);
 				readCrownSpacing(assetDef, treeIssues);

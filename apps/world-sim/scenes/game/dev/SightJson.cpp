@@ -160,7 +160,7 @@ namespace world_sim {
 						   ",\"litTurn\":" + std::to_string(edge.band.litTurn) + ",\"apex\":{\"x\":" + number(apex.x) +
 						   ",\"y\":" + number(apex.y) + "},\"ease\":" + number(edge.ease) +
 						   ",\"cornerDistanceMm\":" + number(edge.band.cornerDistance) + ",\"wideningMm\":" + number(edge.band.widening) +
-						   ",\"litDegrees\":" + number(edge.band.litAngle * kDegrees) + ",\"shadowDegrees\":" + number(edge.band.shadowAngle * kDegrees) +
+						   ",\"litDegrees\":" + number(edge.band.litAngle * kDegrees) +
 						   ",\"finDegrees\":" + number(edge.band.finAngle * kDegrees) + "}";
 				}
 			}
