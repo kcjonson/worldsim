@@ -1,6 +1,6 @@
 #pragma once
 
-// A frame as the game scene has it: the world's update, the record of where it left the movers, and the frame's
+// A frame as the game scene has it: the world's update, which a pause has none of, the record of where it left the movers, and the frame's
 // records of the entities.
 
 #include "DrawnMovers.h"
@@ -18,8 +18,11 @@ namespace worldview::test {
 	}
 
 	inline void drawFrame(ecs::World& world, DrawnMovers& movers, DynamicEntityRenderSystem& render, float seconds) {
-		world.update(seconds);
-		showNow(world, movers, static_cast<double>(seconds) * world.getSystem<ecs::TimeSystem>().speedScale());
+		const ecs::TimeSystem& time = world.getSystem<ecs::TimeSystem>();
+		if (!time.isPaused()) {
+			world.update(seconds);
+		}
+		showNow(world, movers, static_cast<double>(seconds) * time.speedScale());
 		render.collect(world, movers);
 	}
 
