@@ -8,8 +8,10 @@ A hauler with goods for a storage container now takes other kinds along for the 
 
 - A chain still works on one item. The one optional suspended record on a task is now a list, `Task::load`, one record an item, each with its own claims. Goods riding along and goods kept through a need are the same records.
 - `ClaimExclusion` leaves out a colonist's claims by who he is, not by a list of task ids.
-- Another kind joins under the limit more of the same has (WOR-1914), without the 150 for more of the same. A pile must fit him whole, and leave the slots his other goods will fill.
+- Another kind joins under the limit more of the same has (WOR-1914), without the 150 for more of the same. He must be able to lift as much of a pile as he could with his load down, and what he fetches leaves the slots his other goods will fill.
 - Choosing a carry-in chooses the delivery for the whole load. Each put ends its chain, and the next decision picks the next kind.
+- Every load for storage is shared out at the put, one kind or several: what would score better in another container goes on there. Before, only a load for a minimum was.
+- An armful stays in his arms while his other goods go in. Of his needs only a critical one stops it, between two puts too.
 - What a trip could end for is weighed with the whole load down, not one kind of it.
 - His task names the kinds he brings in: two by name, or the first and a count. The texts are `twoKinds` and `moreKinds` in `gathering.xml`, put together by `ecs::taskReason` when shown.
 - Loads for a craft or a build site stay one kind, goods pulled out of storage are joined by nothing, and somebody's own things go one a trip.

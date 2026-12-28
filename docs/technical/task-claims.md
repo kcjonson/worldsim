@@ -510,7 +510,7 @@ site, and storage container to storage container (storage-to-storage pull, sourc
 |---|---|
 | Accept | SourceQuantity(source, item, Q), Inbound(destination, item, Q), In-flight(root, item, Q) |
 | Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item as cargo skips the pickup and rewrites the same way, to what is carried; food or a tool of the colonist's own is not cargo ([Provisions and equipment](#provisions-and-equipment)), so the colonist picks up all the same |
-| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for a minimum puts in the shortage alone while the rest scores better elsewhere, and that is claimed toward the other only at his next decision. The records of the rest of his load keep their claims. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
+| Deposit | Inbound and In-flight shrink by what the deposit put in, and the rest drop with the task. A load for storage, food and tools aside, puts in what the container is short of, if anything, and of the rest what would not score better elsewhere (`mostToPutIn`). What it keeps is claimed toward the other only at his next decision. The records of the rest of his load keep their claims. Cargo the deposit left is abandoned ([Cargo whose delivery ends](#cargo-whose-delivery-ends)) |
 
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile
@@ -545,7 +545,8 @@ packaged item is never put down as a pile (`place_packaged`, below).
 He also puts it down before he starts work that does not move it, wanted or not (`putDownArmfulFor`). Marked cuts are
 committed work and stocking is not, so the wood of the first marked tree would otherwise be in his arms until the last was
 felled. A cut or a fetch of the same item for a goal keeps the armful, which goes in with what it adds, and so does any leg
-for the storage container the armful's record goes to, another kind's put included. Work on the rung of its
+toward storage, another kind's put included, for an armful that was itself for storage, while a carry-in to storage can
+still take it. Work on the rung of its
 carry-in to storage never comes to that: goods he holds for storage, on his record or noted as abandoned too, are brought in before it
 (`AIDecisionSystem::weighTopUps`).
 
@@ -984,7 +985,8 @@ holds, so it needs none: a switch from one carry-in to another (a site that star
 armful bound for a storage container holds) takes the goods along. Only a strictly higher tier interrupts a task carrying a two-hand armful its root still wants (a
 carry-in of it to that root is offered), and of the needs only a critical one (an urgent or ordinary need waits for the
 delivery, interruptable-crafts.md decision 12), and never a cut of the same item: anything else would drop the
-armful, so the delivery is held.
+armful, so the delivery is held. That covers an armful on a record too, while he brings another kind of his load in to
+storage. Between two legs, with no chain running, an urgent or ordinary need waits as well: he takes the carry-in first.
 Once the root wants none of it, or the route to it has failed, nothing is held. A suspended record is
 created only when the interrupting selection is a need task:
 
@@ -1159,7 +1161,8 @@ it as an interruption by his own higher rung would: what needs his hands is stow
 (`handleChainInterruption`), a suspended record is made, kept, or abandoned by the record rules, a carried packaged
 item is set down, and the cargo is settled ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). No rule keeps it:
 not the rule that keeps a running chain no option names, not the armful guard (a bumped colonist carrying a two-hand
-armful its root still wants, whom the guard would hold on his leg, carries it in instead, which needs no free hands:
+armful its root still wants, whom the guard would hold on his leg, carries it in instead, as one between two legs does
+before an urgent or ordinary need, though not before a critical one. That needs no free hands:
 the first carry-in in priority order that the selection's own check of a row admits (`checkRow`), and with none he
 takes his pick as any interruption), and not an action that cannot be interrupted (he
 was walking when bumped, so an action he is in began after, on a target no longer his, and it goes with the task).

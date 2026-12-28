@@ -1990,7 +1990,7 @@ item to the belt, else the pack; a two-hand armful, or one-hand goods with no ro
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
 delivers what the creature holds and needs no free hands. Any option on a strictly higher rung, of the needs only a critical one,
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
-the same item. A leg of the same load's trip for another kind takes the armful along. A creature about to idle with a two-hand armful no root wants puts it down first, and so
+the same item. An armful for storage goes along on any leg toward storage while something still takes it. A creature about to idle with a two-hand armful no root wants puts it down first, and so
 does one starting work that does not move the armful, wanted or not: a chopper with more marked trees
 sets each tree's wood down at the stump and hauls it once no mark is left. An armful no task
 of his is carrying also goes down when he sets out to search for a need's source, and before a critical need
@@ -2249,7 +2249,7 @@ puts the work down ends it, and the goods he still holds are ranked afresh.
 
 A refilling load is an ordinary full one, so a craft drawing a few at a time doesn't cost a trip for each few. Out of a storage
 container of a higher priority it is the shortage alone (`mostForRefill`). How much of it goes in is settled at the put
-(`AIDecisionSystem::mostToPutIn`): the shortage, and of the rest what would not score better elsewhere, as far as there is
+(`AIDecisionSystem::mostToPutIn`), for any load for storage, whether its container is short or not: the shortage, and of the rest what would not score better elsewhere, as far as there is
 room beside what others bring. `unitsElsewhere` counts what would: the room of each storage container where storing it wins,
 and of one where only its fill does, the shortage. It compares what a carry-in to each other storage container would score from where he stands,
 its level, the walk, and the below-minimum worth, with this one's level alone; a tie stays. Goods pulled out of storage count
@@ -2279,7 +2279,7 @@ leaves ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs)
   goods, and `addsToLoad` says whether an offer is for that root. Such an offer is priced as a detour on his way in, for an
   item he has as for one he hasn't.
 - Another item's source joins (rank 1) when it is worth adding, by the added walk and against coming back for it with the
-  whole load down (`returnTripPerUnit`), and he can carry all it gives him. One that doesn't is offered at rank 0,
+  whole load down (`returnTripPerUnit`), and he can lift as much of it now as he could with his load down. One that doesn't join is offered at rank 0,
   so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding.
 - What he fetches is held to the room left beside the slots his other carried goods will fill
   (`StorageContainerRoomCache::slotsForOtherCargo`). A carry-in and a put aren't, or two kinds and one last slot would each
@@ -2292,8 +2292,10 @@ leaves ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs)
   decision picks the next item's carry-in, and nothing on its rung comes between.
 - With several items gathered, a carry-in to another storage container than the load's ranks last while the load's own takes
   the item.
-- At each put `mostToPutIn` splits that item between this storage container and one that is short, as for a load of one
-  kind. For goods from a record, `SuspendedWork::boundFor` says they were gathered for the minimum.
+- At each put `mostToPutIn` splits that item between this storage container and any where it would score better, as for a
+  load of one kind.
+- An armful for storage waits in his arms while the other items go in, whichever goes first. Between two puts an urgent need
+  waits for it, and a critical one doesn't.
 
 Loads for a craft or a build site stay one item.
 
