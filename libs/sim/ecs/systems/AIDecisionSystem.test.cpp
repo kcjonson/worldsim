@@ -9288,18 +9288,25 @@ namespace ecs::test {
 			return colonist;
 		}
 
-		/// The points he set off for and the routes that failed, as he idles for `ticks`.
+		/// The points he set off for, the routes that found no known way (each noted by recordShutIn), and the updates he had no
+		/// task in, as he idles for `ticks`.
 		struct Strolls {
 			std::vector<glm::vec2> walked;
 			int					   failed = 0;
+			int					   withoutTask = 0;
 		};
-		[[nodiscard]] Strolls strollsOver(EntityID colonist, int ticks) {
-			Strolls strolls;
+		[[nodiscard]] Strolls strollsOver(EntityID colonist, int ticks, float tick = kTick) {
+			Strolls	   strolls;
+			const auto lastFailedAt = [&] {
+				const auto& shutIn = world->getComponent<SourceReachMemo>(colonist)->lastShutIn();
+				return shutIn.has_value() ? std::optional(shutIn->tick) : std::nullopt;
+			};
 			for (int i = 0; i < ticks; ++i) {
-				const NavState before = getTask(colonist)->navState;
-				world->update(kTick);
+				const std::optional<std::uint64_t> before = lastFailedAt();
+				world->update(tick);
 				const Task& task = *getTask(colonist);
-				strolls.failed += task.navState == NavState::CantFindWayTo && before != NavState::CantFindWayTo ? 1 : 0;
+				strolls.withoutTask += task.isActive() ? 0 : 1;
+				strolls.failed += lastFailedAt() != before ? 1 : 0;
 				if (wandering(colonist) && followingRoute(colonist)) {
 					const glm::vec2 to = world::offset(kLanding, task.chain.stepTarget.position);
 					if (strolls.walked.empty() || strolls.walked.back() != to) {
@@ -14140,10 +14147,15 @@ namespace ecs::test {
 	}
 
 	// Shut in a room by walls he knows, he strolls about inside it: the first point drawn past a wall fails its route, and
-	// none is drawn there again until he learns of a way out (WOR-1261).
+	// none is drawn there again until he learns of a way out (WOR-1261). At any speed he is seldom without one to walk to
+	// (WOR-1929).
 	TEST_F(AIDecisionWallTest, AColonistShutInARoomWandersInsideIt) {
-		constexpr float		   kHalf = 3.0F;
-		constexpr std::int64_t kCorner = 3000;
+		constexpr float		   kHalf = 2.5F;
+		constexpr float		   kDiscInside = kHalf - 0.1F - 0.3F; // half the wall and his radius
+		constexpr std::int64_t kCorner = 2500;
+		constexpr float		   kFrame = 1.0F / 60.0F;
+		constexpr int		   kFirstRouteFrames = 120;
+		constexpr int		   kFrames = 3600;
 		const std::vector<construction::SegmentId> walls =
 			buildWalls(std::array<geometry::Vec2i64, 4>{{{-kCorner, -kCorner}, {kCorner, -kCorner}, {kCorner, kCorner}, {-kCorner, kCorner}}}, true);
 		const EntityID colonist = createHuman({0.0F, 0.0F});
@@ -14152,12 +14164,19 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 
 		const auto expectShutIn = [&] {
-			const Strolls shut = strollsOver(colonist, 600);
-			EXPECT_LE(shut.failed, 1) << "a point past the walls was drawn again";
-			EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
-			for (const glm::vec2 to : shut.walked) {
-				EXPECT_LT(std::max(std::abs(to.x), std::abs(to.y)), kHalf);
+			for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+				world->getSystem<TimeSystem>().setSpeed(speed);
+				SCOPED_TRACE(world->getSystem<TimeSystem>().speedScale());
+				const int	  failedFirst = strollsOver(colonist, kFirstRouteFrames, kFrame).failed;
+				const Strolls shut = strollsOver(colonist, kFrames, kFrame);
+				EXPECT_LE(failedFirst + shut.failed, 1) << "a point past the walls was drawn again";
+				EXPECT_GE(shut.walked.size(), 5U) << "he stands about";
+				EXPECT_LT(shut.withoutTask, kFrames / 10) << "he stands about";
+				for (const glm::vec2 to : shut.walked) {
+					EXPECT_LE(std::max(std::abs(to.x), std::abs(to.y)), kDiscInside);
+				}
 			}
+			world->getSystem<TimeSystem>().setSpeed(GameSpeed::Normal);
 		};
 		expectShutIn();
 
