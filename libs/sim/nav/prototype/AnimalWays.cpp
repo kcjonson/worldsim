@@ -423,7 +423,8 @@ namespace prototype {
 		std::vector<Place> round;
 		for (const FoundWay* way : {&one, &other}) {
 			for (const Place& place : way->waypoints) {
-				for (const glm::dvec2& off : {glm::dvec2(-kRound, -kRound), glm::dvec2(kRound, kRound)}) {
+				for (const glm::dvec2& off :
+					 {glm::dvec2(-kRound, -kRound), glm::dvec2(kRound, -kRound), glm::dvec2(kRound, kRound), glm::dvec2(-kRound, kRound)}) {
 					round.push_back(map.frame().toPlace(map.frame().toMeters(place) + off));
 				}
 			}
@@ -439,7 +440,12 @@ namespace prototype {
 		const double	 aside = std::sqrt(std::max(0.0, most * most - straight * straight)) / 2.0 + kRadiusMeters;
 		const glm::dvec2 low = glm::min(start, goal) - aside;
 		const glm::dvec2 high = glm::max(start, goal) + aside;
-		return ringsNear({map.frame().toPlace(low), map.frame().toPlace(high)}, country);
+		// All four corners: the box round two of them has its sides along the planet's axes and can leave the others out.
+		std::vector<Place> corners;
+		for (const glm::dvec2& corner : {low, glm::dvec2(high.x, low.y), high, glm::dvec2(low.x, high.y)}) {
+			corners.push_back(map.frame().toPlace(corner));
+		}
+		return ringsNear(corners, country);
 	}
 
 	std::optional<double> AnimalWays::walkedOn(
