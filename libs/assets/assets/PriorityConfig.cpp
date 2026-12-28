@@ -67,6 +67,19 @@ namespace assets {
 			}
 			return exponent + kTwoOverLnTwo * ratio * sum;
 		}
+
+		/// Two to the `exponent`, 0 or more, to about 1e-14, the same on every machine as log2Of is.
+		[[nodiscard]] double powerOfTwo(double exponent) {
+			constexpr double kLnTwo = 0.6931471805599453;
+			// Past the largest double's, which is infinite all the same.
+			const double whole = std::floor(std::min(exponent, 1100.0));
+			const double power = (std::min(exponent, 1100.0) - whole) * kLnTwo;
+			double		 sum = 1.0;
+			for (int term = 17; term >= 1; --term) {
+				sum = 1.0 + (sum * power / term);
+			}
+			return std::ldexp(sum, static_cast<int>(whole));
+		}
 	} // namespace
 
 	PriorityConfig& PriorityConfig::Get() {
@@ -126,6 +139,7 @@ namespace assets {
 		sameGoodsConfig = SameGoodsConfig{};
 		boundGoodsConfig = BoundGoodsConfig{};
 		waitingConfig = WaitingConfig{};
+		addedWalkConfig = AddedWalkConfig{};
 		ownContainerConfig = OwnContainerConfig{};
 		markBonusConfig = MarkBonusConfig{};
 		doorwayBonusConfig = DoorwayBonusConfig{};
@@ -172,6 +186,16 @@ namespace assets {
 		return static_cast<float>(std::min(bonus, static_cast<double>(waitingConfig.maxBonus)));
 	}
 
+	float PriorityConfig::calculateMostAddedMeters(float missingShare) const {
+		if (distanceFactorConfig.factor <= 0.0F) {
+			return std::numeric_limits<float>::infinity();
+		}
+		// Where calculateDistanceFactor times the hurry comes to tripSaved.
+		const double hurried = 1.0 + (static_cast<double>(addedWalkConfig.hurry) * static_cast<double>(std::clamp(missingShare, 0.0F, 1.0F)));
+		const double doublings = static_cast<double>(addedWalkConfig.tripSaved) / (hurried * static_cast<double>(distanceFactorConfig.factor));
+		return static_cast<float>(static_cast<double>(distanceFactorConfig.scale) * (powerOfTwo(doublings) - 1.0));
+	}
+
 	void PriorityConfig::parseBonuses(const void* nodePtr, ConfigReader& reader) {
 		const pugi::xml_node& node = *static_cast<const pugi::xml_node*>(nodePtr);
 
@@ -198,6 +222,13 @@ namespace assets {
 		const pugi::xml_node waitingNode = node.child("Waiting");
 		waitingConfig.bonusPerHour = static_cast<int16_t>(reader.childInteger(waitingNode, "Waiting", "bonusPerHour", 0, kInt16Max));
 		waitingConfig.maxBonus = static_cast<int16_t>(reader.childInteger(waitingNode, "Waiting", "maxBonus", 0, kInt16Max));
+
+		const pugi::xml_node addedWalkNode = node.child("AddedWalk");
+		addedWalkConfig.tripSaved = static_cast<int16_t>(reader.childInteger(addedWalkNode, "AddedWalk", "tripSaved", 0, kInt16Max));
+		addedWalkConfig.hurry = reader.childNumber(addedWalkNode, "AddedWalk", "hurry");
+		if (addedWalkConfig.hurry < 0.0F) {
+			reader.refuseChild(addedWalkNode, "AddedWalk", "hurry", "0 or more");
+		}
 
 		ownContainerConfig.weight =
 			static_cast<int16_t>(reader.childInteger(node.child("OwnContainer"), "OwnContainer", "weight", 0, kInt16Max));

@@ -4349,17 +4349,24 @@ namespace ecs::test {
 		EXPECT_TRUE(leavesMinimum(*world, craft));
 	}
 
+	/// The shipped priority tuning with `shipped` replaced.
+	static bool loadTuningWith(const std::string& shipped, const std::string& replacement) {
+		const test_support::TempFolder folder{"priority-tuning"};
+		std::ifstream				   file(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
+		std::string					   tuning{std::istreambuf_iterator<char>(file), {}};
+		const std::size_t			   at = tuning.find(shipped);
+		if (at == std::string::npos) {
+			return false;
+		}
+		tuning.replace(at, shipped.size(), replacement);
+		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
+		return assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml");
+	}
+
 	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
 	// share, though its minimum of 5 leaves nothing beyond that share.
 	TEST_F(CraftFromStorageTest, ABumpingCraftCountsTheMinimumAsHisToTake) {
-		const test_support::TempFolder folder{"bumping-craft"};
-		std::ifstream				   shipped(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
-		std::string					   tuning{std::istreambuf_iterator<char>(shipped), {}};
-		const std::string			   rung = R"(<rung name="committed_work"/>)";
-		ASSERT_NE(tuning.find(rung), std::string::npos);
-		tuning.replace(tuning.find(rung), rung.size(), R"(<rung name="committed_work" bumps="true"/>)");
-		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
-		ASSERT_TRUE(assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml"));
+		ASSERT_TRUE(loadTuningWith(R"(<rung name="committed_work"/>)", R"(<rung name="committed_work" bumps="true"/>)"));
 
 		const EntityID source = storageHolding({3.0F, 0.0F}, "Stick", 10, {});
 		setMinimum(source, "Stick", 5);
@@ -5357,8 +5364,9 @@ namespace ecs::test {
 					 Example{"a stone farther off", 40.0F, 83.0F, 221.0F, 0.0, true, true, true},
 					 Example{"the same, the coat for another container", 40.0F, 83.0F, 215.0F, 0.0, true, false, true},
 					 Example{"the same, the coat's container far past it", 40.0F, 83.0F, -354.0F, 0.0, true, false, false, 100.0F},
-					 Example{"a stone far off", 150.0F, -325.0F, 221.0F, 0.0, true, true, true},
-					 Example{"a stone far off and nothing else", 150.0F, -325.0F, 0.0F, 0.0, false, true, false},
+					 Example{"a stone far off", 150.0F, -475.0F, 221.0F, 0.0, true, true, true},
+					 Example{"a stone farther off and nothing else", 40.0F, 83.0F, 0.0F, 0.0, false, true, false},
+					 Example{"a stone far off and nothing else", 150.0F, -475.0F, 0.0F, 0.0, false, true, true},
 					 Example{"a coat after a day", 15.0F, 275.0F, 421.0F, 24.0, true, true, true},
 				 }) {
 				SCOPED_TRACE(::testing::Message() << each.name << ", the container " << walkIn << " m off");
@@ -5388,7 +5396,7 @@ namespace ecs::test {
 				letEverybodyDecide();
 				EXPECT_EQ(bringsIn(hauler[0]), each.bringsInFirst);
 				EXPECT_EQ(goesForAnother(hauler[0], "Stone"), !each.bringsInFirst);
-				if (each.bringsInFirst) {
+				if (each.bringsInFirst && each.coat) {
 					ASSERT_TRUE(runUntil([&] { return carried(hauler[0], "Stick") > 0; }));
 					EXPECT_EQ(stored(stoneBox, "Stone"), 1U) << "he put the stone down, or went for the other first";
 				}
@@ -5558,7 +5566,8 @@ namespace ecs::test {
 			// Nobody has seen the Critical box, so no Sticks are pulled out of it.
 			const EntityID critical = boxFor({0.0F, 0.0F}, "Stick", 40);
 			world->getComponent<StorageConfiguration>(critical)->rules.back().priority = StoragePriority::Critical;
-			const EntityID low = boxFor({100.0F, 0.0F}, "Stick", 0, 20);
+			// Within what he goes back for, as arriving puts him beside it between two cuts.
+			const EntityID low = boxFor({40.0F, 0.0F}, "Stick", 0, 20);
 			world->getComponent<StorageConfiguration>(low)->rules.back().priority = StoragePriority::Low;
 			const std::array<EntityID, 1> cutters{createColonist({-3.0F, 0.0F})};
 			const EntityID cutter = cutters[0];
@@ -5713,6 +5722,170 @@ namespace ecs::test {
 		}
 	}
 
+	// Sticks in hand for a box, and one more straight past him, which adds twice its distance to his walk in. While his load
+	// leaves the box short he goes about 100 m out of his way for it, 23 m once the load covers all an empty box is short of,
+	// and the less of the minimum that is, the farther. What he leaves he comes back for.
+	TEST_F(HaulingScoreTest, HeAddsToHisLoadOnlyWhatIsWorthTheWalkItAdds) {
+		struct Case {
+			const char* name;
+			uint32_t	held;
+			uint32_t	minimum;
+			uint32_t	inHand;
+			float		stickMeters;
+			bool		adds;
+			bool		byCategory = false;
+			uint32_t	othersBring = 0;
+			bool		cuts = false;
+		};
+		for (const Case& each : {
+				 Case{"all an empty box needs, a stick far off", 0, 10, 10, 100.0F, false},
+				 Case{"the same, a stick near by", 0, 10, 10, 6.0F, true},
+				 Case{"the same, a little too far", 0, 10, 10, 13.0F, false},
+				 Case{"all a category needs", 0, 10, 10, 13.0F, false, true},
+				 Case{"the last tenth", 90, 100, 10, 35.0F, true},
+				 Case{"the last tenth, too far", 90, 100, 10, 42.0F, false},
+				 Case{"half, and another brings the rest", 0, 20, 10, 15.0F, true, false, 10},
+				 Case{"half, and another brings the rest, too far", 0, 20, 10, 25.0F, false, false, 10},
+				 Case{"half, and nobody brings the rest", 0, 20, 10, 25.0F, true},
+				 Case{"half, and a bush", 0, 20, 10, 45.0F, true, false, 0, true},
+				 Case{"half, and a bush too far", 0, 20, 10, 55.0F, false, false, 0, true},
+			 }) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			registerHarvestable("FullStickBush", "Stick", 5, 5);
+			const EntityID box = boxFor({0.0F, 0.0F}, each.byCategory ? "*" : "Stick", 0, each.minimum);
+			addItem(*world->getComponent<Inventory>(box), "Stick", each.held);
+			const glm::vec2 past{20.0F + each.stickMeters, 0.0F};
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			if (each.cuts) {
+				// The goal to cut for opens once somebody knows a bush.
+				const EntityID onlooker = createColonist({0.0F, 5.0F});
+				world->addComponent<PlayerControlled>(onlooker, PlayerControlled{});
+				remember(onlooker, past, "FullStickBush", assets::CapabilityType::Harvestable);
+				letEverybodyDecide();
+				ASSERT_FALSE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest).empty());
+			}
+			lay(hauler, {20.0F, 0.0F}, stickId, each.inHand);
+			if (each.othersBring > 0) {
+				const std::array<EntityID, 1> other{createColonist({-20.0F, 0.0F})};
+				lay(other, {-20.0F, 0.0F}, stickId, each.othersBring);
+				ASSERT_TRUE(lift(std::array{hauler[0], other[0]}, "Stick", 10));
+			} else {
+				ASSERT_TRUE(lift(hauler, "Stick", each.inHand));
+			}
+			if (each.cuts) {
+				remember(hauler[0], past, "FullStickBush", assets::CapabilityType::Harvestable);
+			} else {
+				lay(hauler, past, stickId, 1);
+			}
+			letEverybodyDecide();
+			EXPECT_EQ(bringsIn(hauler[0]), !each.adds);
+			if (!each.cuts) {
+				EXPECT_EQ(goesForAnother(hauler[0], "Stick"), each.adds);
+				const uint32_t all = each.held + each.inHand + each.othersBring + 1U;
+				EXPECT_TRUE(runUntil([&] { return stored(box, "Stick") == all; })) << "he left it for good";
+			}
+		}
+	}
+
+	// Twenty stones 60 m past him cost less a stone than the one at 10 m, but add too much to his walk in: he adds the one.
+	TEST_F(HaulingScoreTest, AFarBiggerPileHidesNoNearOneThatJoinsTheLoad) {
+		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stone", 0);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+		ASSERT_TRUE(lift(hauler, "Stone"));
+		lay(hauler, {80.0F, 0.0F}, stoneId, 20);
+		lay(hauler, {30.0F, 0.0F}, stoneId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stone"));
+		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(30.0F, 0.0F));
+		EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") == 22U; }));
+	}
+
+	// A cut of twenty 60 m past him costs less a stick to come back for than the one at 20 m, but adds too much to be set
+	// against it: he adds the one.
+	TEST_F(HaulingScoreTest, AFarCutHidesNoNearPileThatJoinsTheLoad) {
+		registerHarvestable("BigStickBush", "Stick", 20, 20);
+		boxFor({0.0F, 0.0F}, "Stick", 0, 25);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		const EntityID				  onlooker = createColonist({0.0F, 5.0F});
+		world->addComponent<PlayerControlled>(onlooker, PlayerControlled{});
+		remember(onlooker, {80.0F, 0.0F}, "BigStickBush", assets::CapabilityType::Harvestable);
+		letEverybodyDecide();
+		ASSERT_FALSE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest).empty());
+		lay(hauler, {20.0F, 0.0F}, stickId, 5);
+		ASSERT_TRUE(lift(hauler, "Stick", 5));
+		remember(hauler[0], {80.0F, 0.0F}, "BigStickBush", assets::CapabilityType::Harvestable);
+		lay(hauler, {40.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stick"));
+		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(40.0F, 0.0F));
+	}
+
+	// Another takes on the rest of the minimum once he is on his way to one more: his load is then all the box waits for, but
+	// that counts from his next choice.
+	TEST_F(HaulingScoreTest, WhatAnotherTakesOnDoesNotTurnHimFromASourceHeSetOutFor) {
+		boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		const std::array<EntityID, 1> other{createColonist({-20.0F, 0.0F})};
+		lay(hauler, {20.0F, 0.0F}, stickId, 5);
+		ASSERT_TRUE(lift(hauler, "Stick", 5));
+		lay(hauler, {60.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stick"));
+		ecs::setPosition(*world, hauler[0], fromLanding(30.0F, 0.0F));
+		lay(other, {-25.0F, 0.0F}, stickId, 5);
+		letEverybodyDecide();
+		ASSERT_EQ(getTask(other[0])->chain.source.position, fromLanding(-25.0F, 0.0F));
+		letEverybodyDecide();
+		EXPECT_TRUE(goesForAnother(hauler[0], "Stick"));
+		EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(60.0F, 0.0F));
+	}
+
+	// He sets out for twenty stones that add 96 m, and a way round something takes him 4 m back, where they add 104 m. He goes
+	// on for them, a lone stone nearer by or none.
+	TEST_F(HaulingScoreTest, AWayRoundDoesNotTurnHimFromASourceHeSetOutFor) {
+		for (const bool nearer : {false, true}) {
+			SCOPED_TRACE(nearer);
+			startOver();
+			boxFor({0.0F, 0.0F}, "Stone", 0);
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+			ASSERT_TRUE(lift(hauler, "Stone"));
+			lay(hauler, {68.0F, 0.0F}, stoneId, 20);
+			letEverybodyDecide();
+			ASSERT_TRUE(goesForAnother(hauler[0], "Stone"));
+			ecs::setPosition(*world, hauler[0], fromLanding(16.0F, 0.0F));
+			if (nearer) {
+				lay(hauler, {36.0F, 0.0F}, stoneId, 1);
+			}
+			letEverybodyDecide();
+			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
+			EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(68.0F, 0.0F));
+			// A distance that costs nothing sets no limit.
+			ASSERT_TRUE(loadTuningWith("<factor>300.0</factor>", "<factor>0</factor>"));
+			letEverybodyDecide();
+			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
+		}
+	}
+
+	// With all an empty box needs in hand he sets out for a stick that adds 12 m, and then no longer knows of it. The only
+	// other adds 100 m, which he would not have set out for: he brings his in.
+	TEST_F(HaulingScoreTest, AFartherSourceTakesNoAllowanceFromTheOneHeSetOutFor) {
+		boxFor({0.0F, 0.0F}, "Stick", 0, 10);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		lay(hauler, {20.0F, 0.0F}, stickId, 10);
+		ASSERT_TRUE(lift(hauler, "Stick", 10));
+		lay(hauler, {26.0F, 0.0F}, stickId, 1);
+		letEverybodyDecide();
+		ASSERT_TRUE(goesForAnother(hauler[0], "Stick"));
+		lay(hauler, {70.0F, 0.0F}, stickId, 1);
+		world->getComponent<Memory>(hauler[0])->forgetWorldEntity(fromLanding(26.0F, 0.0F), stickId);
+		decide(hauler[0]);
+		EXPECT_TRUE(bringsIn(hauler[0]));
+	}
+
 	// With all the box lacks in hand, a far Stick cut for it is worth no more than any other: he brings his in and goes for the
 	// Stones the box beside it is short of. With less in hand he adds the Stick first.
 	TEST_F(HaulingScoreTest, APileCutForTheMinimumIsWorthNoMoreOnceHisLoadCoversIt) {
@@ -5723,7 +5896,7 @@ namespace ecs::test {
 			const std::array<EntityID, 1> hauler{haulerWhoKnowsThem({0.0F, 0.0F}, 0.0F)};
 			lay(hauler, {-3.0F, 0.0F}, stickId, inHand);
 			ASSERT_TRUE(lift(hauler, "Stick", inHand));
-			world->getComponent<ResourceStack>(lay(hauler, {-100.0F, 0.0F}, stickId, 1))->boundFor = stickBox;
+			world->getComponent<ResourceStack>(lay(hauler, {-40.0F, 0.0F}, stickId, 1))->boundFor = stickBox;
 			lay(hauler, {-6.0F, 0.0F}, stoneId, 5);
 			letEverybodyDecide();
 			EXPECT_EQ(bringsIn(hauler[0]), inHand == 10);
@@ -14224,7 +14397,7 @@ namespace ecs::test {
 		registerTree("StickTree", "Stick", 2, "chop");
 		std::vector<StorageRule> rules = storageBoxRules();
 		rules.push_back({.defName = "Axe", .category = assets::ItemCategory::Tool, .priority = StoragePriority::Medium});
-		const EntityID container = ruledStorageContainer({0.0F, 100.0F}, rules);
+		const EntityID container = ruledStorageContainer({0.0F, 40.0F}, rules);
 		setMinimum(container, "Stick", 6);
 		// The goal to cut for opens once somebody knows a tree: one who does nothing himself, so that the feller begins here.
 		const EntityID onlooker = createColonist({0.0F, 0.0F});

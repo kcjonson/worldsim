@@ -62,6 +62,14 @@ namespace assets {
 		int16_t maxBonus = 0;
 	};
 
+	/// How far out of his way a hauler with goods in hand goes for more (hauling-priority.md, Filling a load): while the distance
+	/// factor of the metres a source adds to his walk in comes to no more than `tripSaved`. Once his load covers all its storage
+	/// container is short of, each point of that counts 1 + `hurry` times, less the smaller the share of the minimum missing.
+	struct AddedWalkConfig {
+		int16_t tripSaved = 0;
+		float	hurry = 0.0F;
+	};
+
 	/// Storage-priority weight config (AI arbitration, within the opportunistic_work rung only).
 	/// A storage-stocking option's destination storage container has a StoragePriority for the item (Low..Critical,
 	/// ranked 0..3). The within-tier score gains rank * weight, so a higher-priority destination storage container
@@ -208,6 +216,10 @@ namespace assets {
 		/// What a haul gains for a pile that has lain `gameHours`.
 		[[nodiscard]] float calculateWaitingBonus(double gameHours) const;
 
+		/// The most metres a source may add to a hauler's walk in and still be worth adding to his load: `missingShare`, 0 to 1,
+		/// is what his load covers of the minimum it is for, and 0 where it leaves that short or there is none.
+		[[nodiscard]] float calculateMostAddedMeters(float missingShare) const;
+
 		// --- Config Getters ---
 
 		[[nodiscard]] const DistanceFactorConfig& getDistanceFactorConfig() const { return distanceFactorConfig; }
@@ -243,6 +255,7 @@ namespace assets {
 		SameGoodsConfig		  sameGoodsConfig;
 		BoundGoodsConfig	  boundGoodsConfig;
 		WaitingConfig		  waitingConfig;
+		AddedWalkConfig		  addedWalkConfig;
 		OwnContainerConfig	  ownContainerConfig;
 		MarkBonusConfig		  markBonusConfig;
 		DoorwayBonusConfig	  doorwayBonusConfig;
