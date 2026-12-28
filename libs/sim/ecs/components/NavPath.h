@@ -15,7 +15,7 @@ namespace ecs {
 struct NavPath {
 	std::vector<world::WorldPoint> waypoints; // start..goal; [0] is near current pos
 	std::size_t					   current = 0; // index of the next waypoint to steer toward
-	float						   toCorner = std::numeric_limits<float>::max(); // metres to waypoints[current] at MovementSystem's last tick
+	float						   toCorner = std::numeric_limits<float>::max(); // metres to waypoints[current] as MovementSystem's last tick sent him there; max if it didn't
 	bool						   valid = false;
 	std::uint64_t				   routeNumber = 0; // its own for every route that lands, so that what is worked out for one is not read for the next
 

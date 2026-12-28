@@ -199,29 +199,35 @@ TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 	EXPECT_GT(world::offset(kLanding, location->point).x, 1.1F) << "through the corners at full speed";
 }
 
-// The route keeps his clearance, so he walks it to its corners, sharp or not, at every speed: each place he stands is on it.
+// The route keeps his clearance, so he walks it to its corners, sharp or not, a hairpin's a few centimetres apart too, at
+// every speed: each place he stands is on it.
 TEST_F(MovementTimeScaleTest, CornersAreNotCut) {
-	const std::vector<glm::vec2> route{{0.0F, 0.0F}, {1.03F, 0.0F}, {1.03F, 1.07F}, {2.0F, 1.6F}, {1.1F, 1.7F}, {3.0F, 3.0F}};
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
-		timeSystem->setSpeed(speed);
-		const EntityID entity = createMover(route.front(), route.back());
-		world->addComponent<NavPath>(entity, NavPath{.waypoints = test::pointsFromLanding(route), .valid = true});
-		const auto offRoute = [&] {
-			const glm::vec2 at = world::offset(kLanding, world->getComponent<Location>(entity)->point);
-			float			nearest = std::numeric_limits<float>::max();
-			for (std::size_t leg = 0; leg + 1 < route.size(); ++leg) {
-				const glm::vec2 along = route[leg + 1] - route[leg];
-				const float		share = std::clamp(glm::dot(at - route[leg], along) / glm::dot(along, along), 0.0F, 1.0F);
-				nearest = std::min(nearest, glm::distance(at, route[leg] + along * share));
+	const std::vector<std::vector<glm::vec2>> routes{
+		{{0.0F, 0.0F}, {1.03F, 0.0F}, {1.03F, 1.07F}, {2.0F, 1.6F}, {1.1F, 1.7F}, {3.0F, 3.0F}},
+		{{0.003F, 0.0F}, {1.0F, 0.0F}, {0.95F, 0.05F}, {0.95F, 3.0F}},
+	};
+	for (const std::vector<glm::vec2>& route : routes) {
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
+			timeSystem->setSpeed(speed);
+			const EntityID entity = createMover(route.front(), route.back());
+			world->addComponent<NavPath>(entity, NavPath{.waypoints = test::pointsFromLanding(route), .valid = true});
+			const auto offRoute = [&] {
+				const glm::vec2 at = world::offset(kLanding, world->getComponent<Location>(entity)->point);
+				float			nearest = std::numeric_limits<float>::max();
+				for (std::size_t leg = 0; leg + 1 < route.size(); ++leg) {
+					const glm::vec2 along = route[leg + 1] - route[leg];
+					const float		share = std::clamp(glm::dot(at - route[leg], along) / glm::dot(along, along), 0.0F, 1.0F);
+					nearest = std::min(nearest, glm::distance(at, route[leg] + along * share));
+				}
+				return nearest;
+			};
+			int tick = 0;
+			for (; tick < 400 && world->getComponent<MovementTarget>(entity)->active; ++tick) {
+				world->update(1.0F / 60.0F);
+				EXPECT_LE(offRoute(), 2.0F * test::kPlaceRoundingMeters) << "speed " << static_cast<int>(speed) << ", tick " << tick;
 			}
-			return nearest;
-		};
-		int tick = 0;
-		for (; tick < 400 && world->getComponent<MovementTarget>(entity)->active; ++tick) {
-			world->update(1.0F / 60.0F);
-			EXPECT_LE(offRoute(), 2.0F * test::kPlaceRoundingMeters) << "speed " << static_cast<int>(speed) << ", tick " << tick;
+			EXPECT_LT(tick, 400) << "arrives";
 		}
-		EXPECT_LT(tick, 400) << "arrives";
 	}
 }
 
