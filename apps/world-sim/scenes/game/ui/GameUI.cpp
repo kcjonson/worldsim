@@ -77,7 +77,7 @@ namespace world_sim {
 		});
 
 		// The bottom middle, top down: the key guide and the construction strip while a drawing tool is
-		// active, then the gameplay bar.
+		// active, then the gameplay bar, off centre where the canvas is too narrow for a panel in the bottom left beside it.
 		sitka::Ref<sitka::Component> dock = root.addChild<sitka::Component>({
 			.id = "bottom_dock",
 			.layout =
@@ -105,13 +105,12 @@ namespace world_sim {
 			.onWallViewStep = args.onWallViewStep,
 		});
 
-		// The left, from the top bar to the bottom, or to over the gameplay bar where the canvas is too narrow for a panel
-		// beside it (fitViewport): the roster, then the bottom left's panels. The roster scrolls in the
+		// The left, from the top bar to the bottom: the roster, then the bottom left's panels. The roster scrolls in the
 		// room they leave.
 		sitka::Layout columnLayout = stack({.top = TopBar::kHeight + kEdge, .bottom = 0.0F, .left = kEdge}, sitka::AlignItems::Start, 0.0F);
 		columnLayout.justifyContent = sitka::JustifyContent::SpaceBetween;
-		leftColumn = root.addChild<sitka::Component>({.id = "left_column", .layout = columnLayout});
-		colonistList = leftColumn.addChild<ColonistListView>({
+		sitka::Ref<sitka::Component> left = root.addChild<sitka::Component>({.id = "left_column", .layout = columnLayout});
+		colonistList = left.addChild<ColonistListView>({
 			.id = "colonist_list",
 			.margin = {0.0F, 0.0F, kEdge, 0.0F},
 			.onColonistSelected = args.onColonistSelected,
@@ -120,7 +119,7 @@ namespace world_sim {
 
 		// The task list, while it's open, on the selected entity's panel. The task list is the one that gives way where the
 		// two would leave the roster less than its least.
-		bottomLeft = leftColumn.addChild<sitka::Component>({
+		bottomLeft = left.addChild<sitka::Component>({
 			.id = "bottom_left",
 			.minSize = {EntityInfoView::kWidth, kColonistPanelHeight},
 			.layout =
@@ -255,18 +254,17 @@ namespace world_sim {
 	}
 
 	void GameUI::fitViewport(cedar::Vec2 viewport) {
-		// Whatever is selected, so that selecting moves nothing.
-		const float barStart = (viewport.x - gameplayBar.get()->getSize().x) * 0.5F;
-		const float overBar = barStart < kEdge + EntityInfoView::kWidth ? kDockBottom + GameplayBar::kHeight + kEdge : 0.0F;
-		if (viewport == fittedViewport && overBar == leftColumnBottom) {
+		// Centred in the dock, a margin moves the bar by half of it.
+		constexpr float kPastThePanel = kEdge + EntityInfoView::kWidth + kEdge;
+		const float		move = std::max(0.0F, kPastThePanel - ((viewport.x - gameplayBar.get()->getSize().x) * 0.5F));
+		if (gameplayBar.get()->getMargin().left != move * 2.0F) {
+			gameplayBar.get()->setMargin({0.0F, 0.0F, 0.0F, move * 2.0F});
+		}
+		if (viewport == fittedViewport) {
 			return;
 		}
 		fittedViewport = viewport;
-		leftColumnBottom = overBar;
-		sitka::Layout column = leftColumn.get()->getLayout();
-		column.inset.bottom = overBar;
-		leftColumn.get()->setLayout(column);
-		bottomLeft.get()->setMaxSize({sitka::kAuto, viewport.y - TopBar::kHeight - kEdge - kRosterLeastHeight - kEdge - overBar});
+		bottomLeft.get()->setMaxSize({sitka::kAuto, viewport.y - TopBar::kHeight - kEdge - kRosterLeastHeight - kEdge});
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {

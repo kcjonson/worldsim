@@ -1011,7 +1011,7 @@ namespace world_sim::testing {
 		for (const WindowSize& window : windowSizes()) {
 			for (const float size : theme::kInterfaceSizes) {
 				app->setUiScale(size);
-				std::optional<cedar::Rect> roster;
+				std::optional<cedar::Rect> before;
 				for (const auto& [name, selection] : selections) {
 					scene.selection = selection;
 					(void)app::lintAt(*app, *platform, window.width, window.height);
@@ -1021,11 +1021,11 @@ namespace world_sim::testing {
 					if (const sitka::Component* panel = shown("entity_panel"); panel != nullptr) {
 						overlaps(*panel, {"top_bar", "colonist_list", "debug_overlay"}, covered);
 					}
-					const cedar::Rect list = shown("colonist_list")->screenBounds();
-					if (roster.has_value() && (roster->y != list.y || roster->height != list.height)) {
-						covered.emplace_back("the roster moved");
+					const cedar::Rect bar = shown("gameplay_bar")->screenBounds();
+					if (before.has_value() && before->x != bar.x) {
+						covered.emplace_back("selecting it moved the bar");
 					}
-					roster = list;
+					before = bar;
 					for (const std::string& line : covered) {
 						found += std::format("{}x{} at {:g}, {}: {}\n", window.width, window.height, size, name, line);
 					}

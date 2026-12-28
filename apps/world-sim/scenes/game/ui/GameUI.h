@@ -216,7 +216,8 @@ namespace world_sim {
 		void			   toggleStoragePanel();
 
 	  private:
-		// What depends on the viewport's size: where the left column ends, and the most the bottom left takes of it.
+		// What depends on the viewport's size: where the gameplay bar starts, and the most the bottom left takes of the left
+		// column.
 		void			  fitViewport(cedar::Vec2 viewport);
 		[[nodiscard]] int criticalToastCount() const;
 
@@ -228,7 +229,6 @@ namespace world_sim {
 		sitka::Ref<DrawingKeyGuide>			   keyGuide;
 		sitka::Ref<ConstructionConfigStrip>	   configStrip;
 		sitka::Ref<ColonistListView>			   colonistList;
-		sitka::Ref<sitka::Component>				   leftColumn;
 		sitka::Ref<sitka::Component>				   bottomLeft;
 		sitka::Ref<EntityInfoView>				   infoPanel;
 		sitka::Ref<TaskListView>				   taskListPanel;
@@ -255,7 +255,6 @@ namespace world_sim {
 		float				  worldPixelsPerMeter = 0.0F;
 		world::WorldPoint	  minimapSite;
 		cedar::Vec2	  fittedViewport{0.0F, 0.0F};
-		float		  leftColumnBottom = 0.0F;
 		std::function<void()> onSelectionCleared;
 	};
 
