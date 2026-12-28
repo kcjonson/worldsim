@@ -1284,6 +1284,31 @@ namespace ecs {
 			   task.chain.idleRow != nullptr && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
 	}
 
+	void AIDecisionSystem::forgetLastDecision() {
+		m_routeEnds.clear();
+		cantCut.clear();
+		cantClear.clear();
+		regrowthAnswers.clear();
+		if (evaluator != nullptr) {
+			evaluator->beginDecision();
+		}
+		chainOffers.clear();
+		othersNext.reset();
+		loadWalk.reset();
+		gathered = {};
+		awaitingRoom.clear();
+		knownPiles.clear();
+		requestsRead.clear();
+		leftAfterDeliveries.clear();
+		itemReadings.clear();
+		returnTrips.clear();
+		cutShortfalls.clear();
+		toolsToGet.clear();
+		toolsLooked.clear();
+		toolChoices.clear();
+		fetchedItem = 0;
+	}
+
 	AIDecisionSystem::ChainDecision AIDecisionSystem::buildDecisionTrace(
 		EntityID			  entity,
 		world::WorldPoint	  position,
@@ -1315,29 +1340,7 @@ namespace ecs {
 		keepRouteVerdicts(sourceReach, memory);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
-		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in
-		// m_routeEnds (checkRow).
-		m_routeEnds.clear();
-		cantCut.clear();
-		cantClear.clear();
-		regrowthAnswers.clear();
-		if (evaluator != nullptr) {
-			evaluator->beginDecision();
-		}
-		chainOffers.clear();
-		othersNext.reset();
-		loadWalk.reset();
-		gathered = {};
-		awaitingRoom.clear();
-		knownPiles.clear();
-		requestsRead.clear();
-		leftAfterDeliveries.clear();
-		returnTrips.clear();
-		cutShortfalls.clear();
-		toolsToGet.clear();
-		toolsLooked.clear();
-		toolChoices.clear();
-		fetchedItem = 0;
+		forgetLastDecision();
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{
@@ -1914,11 +1917,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		scoreOption(option, currentTask, chainOffers);
-	}
-
-	void AIDecisionSystem::scoreOption(EvaluatedOption& option, const Task& currentTask, std::span<const ChainOffer> offers) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, offers, loadWalk);
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, loadWalk);
 	}
 
 	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {

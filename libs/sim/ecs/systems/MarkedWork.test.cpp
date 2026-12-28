@@ -532,15 +532,7 @@ namespace ecs::test {
 			system.ensureClaimIndex();
 			foundation::Pcg32					  draws = world.drawsFor(colonist, DrawPurpose::Decision);
 			const AIDecisionSystem::ChainDecision decision = decisionOf(world, colonist, draws);
-			system.m_routeEnds.clear();
-			system.cantCut.clear();
-			system.cantClear.clear();
-			system.regrowthAnswers.clear();
-			system.evaluator->beginDecision();
-			system.chainOffers.clear();
-			system.toolsToGet.clear();
-			system.toolsLooked.clear();
-			system.toolChoices.clear();
+			system.forgetLastDecision();
 			std::vector<uint64_t> goalIds;
 			for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked)) {
 				goalIds.push_back(goal->id);

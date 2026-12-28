@@ -5272,6 +5272,8 @@ namespace ecs::test {
 			Pick askingAll;
 			int	 asked = 0;
 			int	 leftOut = 0;
+			bool inOrder = true; ///< the rows lie as a sort of them all would leave them
+			int	 tied = 0;		 ///< rows whose sources were asked for that score as the row before them does
 		};
 
 		/// The walks in, in game seconds, of what the last colonist to decide would come back for.
@@ -5305,27 +5307,16 @@ namespace ecs::test {
 			for (const auto& awaiting : system.awaitingRoom) {
 				++(awaiting.found.has_value() ? compared.asked : compared.leftOut);
 			}
+			compared.inOrder = std::ranges::is_sorted(trace.options, EvaluatedOption::higherPriority);
+			for (std::size_t at = 1; at < trace.options.size(); ++at) {
+				const auto* awaiting = system.awaitingRoomOf(trace.options[at]);
+				compared.tied += awaiting != nullptr && awaiting->found.has_value() && trace.options[at].score == trace.options[at - 1].score;
+			}
 
 			DecisionTrace all = before;
 			AIDecisionSystem::ChainDecision decision = decide(all);
 			all = {};
-			system.m_routeEnds.clear();
-			system.cantCut.clear();
-			system.cantClear.clear();
-			system.regrowthAnswers.clear();
-			system.evaluator->beginDecision();
-			system.chainOffers.clear();
-			system.othersNext.reset();
-			system.loadWalk.reset();
-			system.awaitingRoom.clear();
-			system.knownPiles.clear();
-			system.requestsRead.clear();
-			system.leftAfterDeliveries.clear();
-			system.returnTrips.clear();
-			system.cutShortfalls.clear();
-			system.toolsToGet.clear();
-			system.toolsLooked.clear();
-			system.toolChoices.clear();
+			system.forgetLastDecision();
 			system.addChainOptions(decision, all);
 			for (EvaluatedOption& option : all.options) {
 				if (auto* awaiting = system.awaitingRoomOf(option); awaiting != nullptr) {
@@ -5617,6 +5608,7 @@ namespace ecs::test {
 				letEverybodyDecide();
 				const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
 				EXPECT_EQ(compared.pruned, compared.askingAll) << "round " << round;
+				EXPECT_TRUE(compared.inOrder) << "round " << round;
 				leftOut += compared.leftOut;
 				asked += compared.asked;
 				broughtIn += bringsIn(hauler[0]);
@@ -5629,6 +5621,92 @@ namespace ecs::test {
 		EXPECT_GT(broughtIn, 0);
 		EXPECT_GT(addedMore, 0);
 		EXPECT_GT(wentNext, 0);
+	}
+
+	// Arms full, he asks for the Logs and Beams of two boxes each, all of which score less than they might have: their rows go
+	// down among the Sticks', and the two boxes of a kind, which score alike, stay in the order of their goals.
+	TEST_F(HaulingScoreTest, RowsWhoseSourcesAreAskedForGoWhereTheyScore) {
+		registerItem("Log", 2, 2.5F);
+		registerItem("Beam", 2, 2.5F);
+		boxFor({0.0F, 10.0F}, "Wood", 0);
+		const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		for (const char* item : {"Log", "Log", "Beam", "Beam"}) {
+			boxFor({5.0F, 10.0F}, item, 0);
+		}
+		remember(hauler[0], {5.0F, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		for (const float meters : {25.0F, 45.0F, 65.0F}) {
+			boxFor({meters, 10.0F}, "Stick", 0);
+			remember(hauler[0], {meters, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		}
+		lay(hauler, {0.0F, 0.0F}, woodId, 2);
+		ASSERT_TRUE(lift(hauler, "Wood"));
+		lay(hauler, {0.0F, -30.0F}, assets::AssetRegistry::Get().getDefNameId("Log"), 2);
+		lay(hauler, {0.0F, -40.0F}, assets::AssetRegistry::Get().getDefNameId("Beam"), 2);
+		world->getComponent<Inventory>(hauler[0])->maxCapacity = 0; // no pack, so there is no room for the Sticks either
+		lay(hauler, {4.0F, 5.0F}, stickId, 2);
+		placements->update(0.016F);
+		const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
+		EXPECT_GE(compared.asked, 4);
+		EXPECT_GE(compared.tied, 2);
+		EXPECT_TRUE(compared.inOrder);
+	}
+
+	// What one colonist can lift, holds, knows of, or has room for later is never read for the next to decide in the same update.
+	TEST_F(HaulingScoreTest, EachOfTwoDecidingTogetherReadsHisOwnLoad) {
+		enum class Differs : uint8_t { Lift, Held, KnownPile, RoomLater };
+		for (const Differs differs : {Differs::Lift, Differs::Held, Differs::KnownPile, Differs::RoomLater}) {
+			for (const bool otherFirst : {true, false}) {
+				SCOPED_TRACE(::testing::Message() << "reading " << static_cast<int>(differs) << (otherFirst ? ", the other first" : ", he first"));
+				startOver();
+				registerItem("Log", 2, 2.5F);
+				boxFor({0.0F, 10.0F}, "Wood", 0);
+				boxFor({5.0F, 10.0F}, "Log", 0);
+				boxFor({10.0F, 10.0F}, "Stone", 0);
+				std::array<EntityID, 2> both{};
+				for (EntityID& colonist : both) {
+					colonist = createColonist({0.0F, 0.0F});
+					for (const float meters : {0.0F, 5.0F, 10.0F}) {
+						remember(colonist, {meters, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
+					}
+				}
+				const EntityID				  other = both[otherFirst ? 0 : 1];
+				const std::array<EntityID, 1> he{both[otherFirst ? 1 : 0]};
+				const bool					  gathers = differs == Differs::KnownPile || differs == Differs::RoomLater;
+				const bool					  stones = differs == Differs::Held;
+				// Loaded before anyone decides, so whoever decides first, each reading of the other's is his alone.
+				auto& load = *world->getComponent<Inventory>(other);
+				if (stones) {
+					addItem(load, "Stone", 3);
+				} else {
+					load.leftHand = ItemStack{"Wood", 2};
+					load.rightHand = ItemStack{"Wood", 2};
+				}
+				if (gathers) {
+					lay(he, {0.0F, 0.0F}, woodId, 2);
+					ASSERT_TRUE(lift(he, "Wood"));
+				}
+				const uint32_t wanted = stones ? stoneId : assets::AssetRegistry::Get().getDefNameId("Log");
+				lay(he, {3.0F, 5.0F}, wanted, 2);
+				if (differs != Differs::KnownPile) {
+					remember(other, {3.0F, 5.0F}, stones ? "Stone" : "Log", assets::CapabilityType::Carryable);
+				}
+				if (differs != Differs::RoomLater) { // there he decides with his armful just lifted, still out for more
+					letEverybodyDecide();
+				}
+				decideAll({both[0], both[1]});
+				const Task& task = *getTask(he[0]);
+				if (gathers) {
+					EXPECT_TRUE(bringsIn(he[0]));
+					const auto& next = world->getComponent<DecisionTrace>(he[0])->next;
+					EXPECT_TRUE(next.has_value() && next->item == wanted) << "he does not go for the Logs next";
+				} else {
+					EXPECT_TRUE(running(he[0], "haul_from_pile"));
+					EXPECT_EQ(task.chain.goal.item, wanted);
+					EXPECT_EQ(task.chain.goal.heldAtOffer, 0U);
+				}
+			}
+		}
 	}
 
 	// The storage container he is walking his load to stops taking it: it goes to the other one that takes it before a Stick close
