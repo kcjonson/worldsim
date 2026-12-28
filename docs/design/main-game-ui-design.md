@@ -71,7 +71,7 @@ Day 15 | 14:32
 [⏸] [▶] [▶▶] [▶▶▶]
 ```
 
-- **Pause** (Space) — Nothing in the world moves, thinks, or changes. Orders and plans are taken and show at once; control, release, and walk orders are carried out when time runs
+- **Pause** (Space): nothing in the world moves, thinks, or changes. Orders and plans are taken and show at once; control, release, and walk orders are carried out when time runs
 - **Normal** (1) — 1x speed
 - **Fast** (2) — 3x speed
 - **Very Fast** (3) — 10x speed
