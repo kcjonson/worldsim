@@ -993,8 +993,8 @@ namespace world_sim::testing {
 		EXPECT_EQ(debugReadoutCrowding(), "");
 	}
 
-	// The selected thing's panel, and the storage and task lists open, cover none of the gameplay bar at any interface size
-	// there is.
+	// The selected thing's panel, and the storage and task lists open, cover none of the gameplay bar or the zoom buttons at
+	// any interface size there is.
 	TEST_F(SceneLayout, TheSelectionsPanelLeavesTheGameplayBarClear) {
 		HudScene&						scene = openHud();
 		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
@@ -1035,6 +1035,7 @@ namespace world_sim::testing {
 						{"entity_panel", "colonist_list", "zoom_panel", "resources_content", "tasks_content"},
 						covered
 					);
+					overlaps(*shown("zoom_panel"), {"resources_content", "tasks_content"}, covered);
 					if (shown("tasks_content")->getSize().y < 150.0F) {
 						covered.emplace_back("the task list has no room");
 					}

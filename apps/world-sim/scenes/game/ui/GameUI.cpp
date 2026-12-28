@@ -26,8 +26,8 @@ namespace world_sim {
 		// and his task on two lines. The roster never takes this room, so selecting and deselecting move nothing in it.
 		constexpr float kColonistPanelHeight = 380.0F;
 		constexpr float kRosterLeastHeight = 100.0F; // two cards, whatever is open under them
-		// Toasts stack up from the bottom right, above the zoom column, which owns the corner.
-		constexpr float kToastBottom = 130.0F;
+		// The zoom column owns the bottom right corner: the lists down the right end above it, and toasts stack up from there.
+		constexpr float kAboveZoom = 130.0F;
 
 		sitka::Layout absolute(sitka::Inset inset) {
 			return {.position = sitka::Position::Absolute, .inset = inset};
@@ -175,7 +175,7 @@ namespace world_sim {
 			.onSelected = args.onSelected,
 		});
 
-		// The right, down to over the gameplay bar: the minimap, the resources and the global task list, restacking as they
+		// The right, down to over the zoom column: the minimap, the resources and the global task list, restacking as they
 		// grow. The task list is the one that gives way.
 		rightStack = root.addChild<sitka::Component>({
 			.id = "right_stack",
@@ -194,7 +194,7 @@ namespace world_sim {
 			{.id = "toast_stack",
 			 .anchor = sitka::ToastAnchor::BottomRight,
 			 .spacing = 8.0F,
-			 .inset = {16.0F, 20.0F, kToastBottom, 16.0F},
+			 .inset = {16.0F, 20.0F, kAboveZoom, 16.0F},
 			 .maxToasts = 5,
 			 .toastWidth = 300.0F}
 		);
@@ -267,7 +267,7 @@ namespace world_sim {
 		}
 		fittedViewport = viewport;
 		bottomLeft.get()->setMaxSize({sitka::kAuto, viewport.y - TopBar::kHeight - kEdge - kRosterLeastHeight - kEdge});
-		rightStack.get()->setMaxSize({sitka::kAuto, viewport.y - kRightStackTop - kEdge - GameplayBar::kHeight - kDockBottom});
+		rightStack.get()->setMaxSize({sitka::kAuto, viewport.y - kRightStackTop - kAboveZoom});
 	}
 
 	void GameUI::setMinimapContext(world::WorldPoint crashSite, double latDeg, double lonDeg, float pixelsPerMeter) {
