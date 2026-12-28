@@ -201,7 +201,10 @@ namespace ecs {
 		/// drinks before a tied wash, whatever the two chains' places in the library); then tiebreakId ascending (a
 		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
 		/// is inviolable, score can never cross a tier boundary.
-		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
+		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) { return wouldRankAbove(a, a.score, b); }
+
+		/// higherPriority were `a` to score `scoreOfA`.
+		[[nodiscard]] static bool wouldRankAbove(const EvaluatedOption& a, float scoreOfA, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
 				return a.tier < b.tier;
@@ -221,8 +224,8 @@ namespace ecs {
 			if (a.leadRank != b.leadRank) {
 				return a.leadRank > b.leadRank;
 			}
-			if (a.score != b.score) {
-				return a.score > b.score;
+			if (scoreOfA != b.score) {
+				return scoreOfA > b.score;
 			}
 			if (a.needsServed != b.needsServed) {
 				return a.needsServed > b.needsServed;

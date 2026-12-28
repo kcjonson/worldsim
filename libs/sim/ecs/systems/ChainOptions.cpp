@@ -3425,10 +3425,7 @@ namespace ecs {
 				};
 				bool otherWins = std::ranges::any_of(options, wins);
 				if (!otherWins) {
-					for (const Unasked& each : unaskedMostFirst(decision, options, added.tier)) {
-						if (!EvaluatedOption::higherPriority(each.atMost, added)) {
-							break;
-						}
+					for (const Unasked& each : unaskedMostFirst(decision, options, added.tier, &added)) {
 						EvaluatedOption& other = options[each.at];
 						findSourceOf(decision, *awaitingRoomOf(other), other);
 						if (wins(other)) {
@@ -3647,7 +3644,7 @@ namespace ecs {
 			}
 		}
 		bool asked = false;
-		for (const Unasked& each : unaskedMostFirst(decision, trace.options, tier)) {
+		for (const Unasked& each : unaskedMostFirst(decision, trace.options, tier, best)) {
 			if (best != nullptr && !EvaluatedOption::higherPriority(each.atMost, *best)) {
 				break;
 			}
@@ -4335,16 +4332,22 @@ namespace ecs {
 	}
 
 	std::vector<AIDecisionSystem::Unasked>
-	AIDecisionSystem::unaskedMostFirst(const ChainDecision& decision, const std::vector<EvaluatedOption>& options, uint8_t tier) {
+	AIDecisionSystem::unaskedMostFirst(
+		const ChainDecision& decision, const std::vector<EvaluatedOption>& options, uint8_t tier, const EvaluatedOption* toBeat
+	) {
 		std::vector<Unasked> unasked;
 		if (awaitingRoom.empty()) {
 			return unasked;
 		}
 		for (std::size_t at = 0; at < options.size(); ++at) {
 			AwaitingRoom* awaiting = options[at].tier == tier ? awaitingRoomOf(options[at]) : nullptr;
-			if (awaiting != nullptr && !awaiting->found.has_value()) {
+			if (awaiting == nullptr || awaiting->found.has_value()) {
+				continue;
+			}
+			const float most = mostWithRoom(decision, *awaiting, options[at]);
+			if (toBeat == nullptr || EvaluatedOption::wouldRankAbove(options[at], most, *toBeat)) {
 				unasked.push_back({.at = at, .atMost = options[at]});
-				unasked.back().atMost.score = mostWithRoom(decision, *awaiting, options[at]);
+				unasked.back().atMost.score = most;
 			}
 		}
 		std::ranges::sort(unasked, EvaluatedOption::higherPriority, &Unasked::atMost);

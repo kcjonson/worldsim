@@ -1717,9 +1717,11 @@ private:
 		std::size_t		at = 0;
 		EvaluatedOption atMost;
 	};
-	/// Those on `tier`, the most promising first: past one that at its most is beaten, every other is too.
-	[[nodiscard]] std::vector<Unasked>
-	unaskedMostFirst(const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier);
+	/// Those on `tier` that at their most beat `toBeat`, or all with none to beat; the most promising first, so past one that is
+	/// beaten every other is too.
+	[[nodiscard]] std::vector<Unasked> unaskedMostFirst(
+		const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier, const struct EvaluatedOption* toBeat
+	);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.
