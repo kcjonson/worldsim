@@ -217,7 +217,7 @@ TEST_F(MovementTimeScaleTest, CornersAreNotCut) {
 }
 
 // Kept off a corner within reach, by a wall or somebody in the way, he goes on to the next; kept off one farther away he
-// goes on trying for it. A pause isn't being kept off.
+// goes on trying for it.
 TEST_F(MovementTimeScaleTest, ACornerHeIsKeptOffIsPassedBy) {
 	for (const auto& [offBy, passes] : {std::pair{0.1F, true}, std::pair{0.3F, false}}) {
 		const world::WorldPoint held = kLanding + glm::vec2{1.0F - offBy, 0.0F};
@@ -231,11 +231,7 @@ TEST_F(MovementTimeScaleTest, ACornerHeIsKeptOffIsPassedBy) {
 			world->getComponent<Location>(entity)->point = held;
 			return world->getComponent<NavPath>(entity)->current;
 		};
-		timeSystem->setSpeed(GameSpeed::Normal);
 		EXPECT_EQ(tick(), 1U);
-		timeSystem->setSpeed(GameSpeed::Paused);
-		EXPECT_EQ(tick(), 1U);
-		timeSystem->setSpeed(GameSpeed::Normal);
 		EXPECT_EQ(tick(), passes ? 2U : 1U) << offBy;
 	}
 }

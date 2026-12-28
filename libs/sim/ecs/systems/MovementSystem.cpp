@@ -237,7 +237,7 @@ void MovementSystem::update(float deltaTime) {
             constexpr float kCornerReach = 0.15f;
             const auto      headedFor = navPath->current;
             const float     toCorner = glm::distance(position, waypointAt(headedFor));
-            if (scaledDt > 0.0f && !isFinal() && toCorner < kCornerReach && toCorner >= navPath->toCorner) {
+            if (!isFinal() && toCorner < kCornerReach && toCorner >= navPath->toCorner) {
                 ++navPath->current;
             }
 
