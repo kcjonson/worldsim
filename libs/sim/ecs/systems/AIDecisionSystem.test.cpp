@@ -17,7 +17,6 @@
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "DoorSystem.h"
-#include "FootprintRectangle.test.h"
 #include "MeshBand.test.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
@@ -340,16 +339,15 @@ namespace ecs::test {
 			ai.handleChainInterruption(entity, task, inventory, location.point, selected);
 		}
 
-		/// A region's mark of kind `kind` on the thing `defNameId` at `at`, shaped as MarkRegistry places one: the region's
-		/// footprint, its goal standing at `destination` under no root.
-		uint64_t
-		regionMark(uint32_t defNameId, glm::vec2 at, const char* kind, const FootprintBounds& footprint, world::WorldPoint destination) {
+		/// A region's mark of kind `kind` on the thing `defNameId` at `at`, shaped as MarkRegistry places one, its goal
+		/// standing at `destination` under no root.
+		uint64_t regionMark(uint32_t defNameId, glm::vec2 at, const char* kind, world::WorldPoint destination) {
 			GoalTask mark;
 			mark.type = GoalType::Marked;
 			mark.owner = GoalOwner::MarkRegistry;
 			mark.destinationPosition = destination;
 			mark.marked = MarkedThing{
-				.key = placeKey(kLanding + at, defNameId), .kind = ecs::testing::shippedEntries().findMark(kind), .region = footprint
+				.key = placeKey(kLanding + at, defNameId), .kind = ecs::testing::shippedEntries().findMark(kind), .region = EntityID{77}
 			};
 			mark.status = GoalStatus::Available;
 			return GoalTaskRegistry::Get().createGoal(std::move(mark));
@@ -2645,7 +2643,7 @@ namespace ecs::test {
 		EXPECT_EQ(readsInADecision(), 5U);
 		for (int index = 0; index < 50; ++index) {
 			const glm::vec2 at{static_cast<float>(index), 20.0F};
-			regionMark(nutId, at, "chop", FootprintBounds{world::PointRing{}}, kLanding + at);
+			regionMark(nutId, at, "chop", kLanding + at);
 		}
 		EXPECT_EQ(readsInADecision(), 5U);
 	}
@@ -4787,7 +4785,7 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		const glm::vec2 inside{20.0F, 0.0F};
 		addKnownEntity(colonist, inside, bushId, assets::CapabilityType::Harvestable);
-		regionMark(bushId, inside, "harvest", rectangleFootprint({16.0F, -4.0F}, {24.0F, 4.0F}), kLanding + inside);
+		regionMark(bushId, inside, "harvest", kLanding + inside);
 
 		world->update(0.016F);
 
@@ -12662,9 +12660,8 @@ namespace ecs::test {
 		ASSERT_GE(inFootprint.size(), 4U);
 
 		GoalTaskRegistry::Get().clear();
-		const FootprintBounds footprint = rectangleFootprint(centre - glm::vec2{4.5F, 4.5F}, centre + glm::vec2{4.5F, 4.5F});
 		for (const glm::vec2 p : inFootprint) {
-			regionMark(oakId, p, "chop", footprint, kLanding + centre);
+			regionMark(oakId, p, "chop", kLanding + centre);
 		}
 
 		const EntityID colonist = createColonist(centre + glm::vec2{-16.5F, 0.0F});
