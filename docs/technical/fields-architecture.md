@@ -353,14 +353,14 @@ Where a round stands decides at which update a mark is made, and so its goal's i
 | First scan | Once a field, in the first round after it is drawn | A tile's marks and goals at once, some 170 in thick growth |
 | Rounds | Every update but the polls | One tile: its placed things, the list of piles run through, the loose goods' questions, and its marks |
 | Piles and crates noted | At the poll a round begins with | The walk over every one in the world |
-| Set-down spots | When the structures, the fields, or a lock change | Each loose thing on the tile against every corner of every outline kept clear. Fields of hundreds of points make this dear |
+| Set-down spots | When the structures, the fields, or a lock change | Each loose thing on the tile, and how many outlines are kept clear. A corner costs little: `GroundOffSites` keeps a box round every few edges, takes the spots nearest first, and checks each against only the edges near it |
 | Decisions | Each colonist's | Marks are read nearest first and stop early (`offerMarkedWork`), but no run with a whole field of them has been measured |
 | Memory | While the field exists | The chunks it holds. The flat map's measured 3 to 22 MB each ([World coordinates, 9.4](./world-coordinates.md#94-what-it-costs)) |
 | Drawing | Each frame | Filling a large outline; row lines |
 
 Benchmarks to write, in `sim-benchmarks`:
 
-- `RegionClearing.bench.cpp`, written: `BM_FieldClearing` gives the dearest single update of a round over 600, 5,000, and 20,000 m2 of thick growth, with no piles and with 3,000, and over 5,000 m2 with an outline of 300 corners and with 300 spawned plants in the world: with nothing changed, with every spot found again, and new. A field's work is to stay under about 0.5 ms in any one update. With 300 corners it is many times that while spots are found, since each spot tries every edge; nothing caps that yet.
+- `RegionClearing.bench.cpp`, written: `BM_FieldClearing` gives the dearest single update of a round over 600, 5,000, and 20,000 m2 of thick growth, with no piles and with 3,000, and over 5,000 m2 with an outline of 300 corners and with 300 spawned plants in the world: with nothing changed, with every spot found again, and new. A field's work is to stay under about 0.5 ms in any one update. With 300 corners it is somewhat over that while spots are found, from the searches and from making the outline ready once for all of them.
 - In `AIDecision.bench.cpp`: eight colonists choosing work with 5,000 region marks, against the same number of player marks.
 - `SnapEngine` with 1,000-point neighbours, beside the shapes it is tested on now.
 
