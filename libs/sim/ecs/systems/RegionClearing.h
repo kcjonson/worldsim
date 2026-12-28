@@ -144,7 +144,16 @@ namespace ecs {
 			geometry::globe::SpaceBox box; // round the point
 		};
 
+		struct ClearedDoorway {
+			EntityID		 door = kInvalidEntity;
+			world::PointRing corners;
+		};
+
 		[[nodiscard]] static FieldLeft leftOf(const Region& region);
+
+		/// The doorway `thing`, a pile or a crate, is to be carried out of; none where it reaches into none, or the door is
+		/// ordered down.
+		[[nodiscard]] std::optional<ClearedDoorway> doorwayClearedOf(const World& world, EntityID thing) const;
 
 		/// Find all there is on `region` anew.
 		void read(World& world, Region& region);

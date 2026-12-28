@@ -253,7 +253,8 @@ namespace ecs {
 			return;
 		}
 		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance->defName);
-		if (region.purpose == MarkedFor::Field && isSeenToByOthers(world, *stack, defNameId, pile.point)) {
+		if (region.purpose == MarkedFor::Field &&
+			(isSeenToByOthers(world, *stack, defNameId, pile.point) || doorwayClearedOf(world, pile.thing).has_value())) {
 			++region.leftLying;
 			return;
 		}
@@ -285,7 +286,26 @@ namespace ecs {
 				return;
 			}
 		}
+		if (region.purpose == MarkedFor::Field && doorwayClearedOf(world, crate.thing).has_value()) {
+			++region.leftLying;
+			return;
+		}
 		region.loose.push_back({.defNameId = defNameId, .position = crate.point, .crate = crate.thing});
+	}
+
+	std::optional<RegionClearing::ClearedDoorway> RegionClearing::doorwayClearedOf(const World& world, EntityID thing) const {
+		const auto*									 doors = world.tryGetSystem<DoorSystem>();
+		const std::optional<construction::OpeningId> door = doors != nullptr ? doors->doorwayReachedBy(thing) : std::nullopt;
+		const auto* opening = door.has_value() && constructionWorld != nullptr ? constructionWorld->getOpening(*door) : nullptr;
+		if (opening == nullptr) {
+			return std::nullopt;
+		}
+		const auto*					 blueprint = world.getComponent<StructureBlueprint>(opening->entity);
+		const std::optional<Doorway> doorway = Doorway::of(*constructionWorld, *opening);
+		if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
+			return std::nullopt;
+		}
+		return ClearedDoorway{.door = opening->entity, .corners = doorway->corners};
 	}
 
 	bool RegionClearing::findPlaced(World& world, Region& region) {
@@ -416,21 +436,15 @@ namespace ecs {
 		});
 		if (doors->isAnyDoorwayReached()) {
 			findLoose(world, [&](const Lying& each) -> Region* {
-				const std::optional<construction::OpeningId> door = doors->doorwayReachedBy(each.thing);
-				const auto*									 opening = door.has_value() ? constructionWorld->getOpening(*door) : nullptr;
-				if (opening == nullptr) {
-					return nullptr;
-				}
-				const auto*					 blueprint = world.getComponent<StructureBlueprint>(opening->entity);
-				const std::optional<Doorway> doorway = Doorway::of(*constructionWorld, *opening);
-				if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
+				const std::optional<ClearedDoorway> doorway = doorwayClearedOf(world, each.thing);
+				if (!doorway.has_value()) {
 					return nullptr;
 				}
 				return &regions
 							.try_emplace(
-								opening->entity,
+								doorway->door,
 								Region{
-									.owner = opening->entity,
+									.owner = doorway->door,
 									.outline = FootprintBounds{doorway->corners},
 									.purpose = MarkedFor::Doorway,
 									.standing = {},

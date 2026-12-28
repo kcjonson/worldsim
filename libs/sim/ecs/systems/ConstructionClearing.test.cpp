@@ -2512,6 +2512,30 @@ namespace ecs::test {
 		EXPECT_NE(fieldMark(field, {14.0F, 2.0F}), nullptr);
 	}
 
+	// Without it a door built on an older field stands open: what holds it is the field's to clear, with no doorway's haste.
+	TEST_F(FieldClearingTest, WhatLiesInADoorwayOnAFieldIsTheDoorways) {
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID field = drawField({{0, -8'000}, {8'000, -8'000}, {8'000, -500}, {0, -500}});
+		const EntityID door = builtDoor().entity;
+		ASSERT_LT(field, door);
+		const glm::vec2 crate = kDoorAt + glm::vec2{0.2F, 0.0F};
+		pileAt(kDoorAt, "Pebble");
+		crateAt(crate);
+		const auto areMarkedFor = [&](MarkedFor purpose) {
+			return runUntil([&] {
+				return std::ranges::all_of(std::array{std::pair{kDoorAt, "Pebble"}, std::pair{crate, kShelf}}, [&](const auto& each) {
+					const Mark* mark = marks->registry().find(keyOf(each.first, each.second));
+					return mark != nullptr && markedFor(*GoalTaskRegistry::Get().getGoal(mark->goalId)) == purpose;
+				});
+			}, 100);
+		};
+		EXPECT_TRUE(areMarkedFor(MarkedFor::Doorway));
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
+		EXPECT_EQ(construction->leftOn(field).loose, 2U) << "they lie on it all the same";
+		world->getComponent<StructureBlueprint>(door)->demolishing = true;
+		EXPECT_TRUE(areMarkedFor(MarkedFor::Field)) << "no doorway to clear any more";
+	}
+
 	// Without it somebody asleep on a field has their pack carried off.
 	TEST_F(FieldClearingTest, GearLaidByForASleeperIsLeft) {
 		assets::AssetDefinition pack;
