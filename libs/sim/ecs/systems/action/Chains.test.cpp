@@ -1718,7 +1718,7 @@ namespace ecs::test {
 		// for both rather than passing it over as refused (whether it is picked is the ring's draw: it wins only a tie).
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
 		setNeed(colonist, "recreation", 25.0F);
-		task(colonist).timeSinceEvaluation = 1.0F;
+		requestDecision(task(colonist));
 		world->update(kTick);
 		const std::vector<EvaluatedOption> offered = tracedOptionsOf(colonist);
 		const auto both = std::ranges::find(offered, uint8_t{2}, &EvaluatedOption::needsServed);

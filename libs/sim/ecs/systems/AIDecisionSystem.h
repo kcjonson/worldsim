@@ -1502,6 +1502,27 @@ private:
 	/// it.
 	[[nodiscard]] bool runsWhatIsNoLongerHeld(EntityID colonist, const Task& task) const;
 
+	/// What lets a colonist keep the work he is at, or takes it from him, whatever his options are (workHold).
+	struct WorkHold {
+		/// He left the colony and is at its work: he drops it, and no action, however uninterruptable, finishes it.
+		bool leftColony = false;
+		/// The player switched the work off since he took it (runsSwitchedOffWork): it ends at once, a cut under way included.
+		bool switchedOff = false;
+		/// Its entry stops when withdrawn and its goal or its root goal is gone: it ends at once, an uninterruptable action
+		/// included. The player took the job back, or the region let its mark go (colony-orders.md, Cancel).
+		bool withdrawn = false;
+		/// He carries a load off, or a marked crate in his arms: the goal it left behind takes nothing from him, and he goes on
+		/// to where it is set down.
+		bool carryingOff = false;
+		/// None of the above that ends it, and nothing else does: he may keep the chain he runs.
+		bool mayKeep = false;
+	};
+
+	/// `task`'s hold on `colonist` as things stand now. It reads the task and what it names and lists none of his options,
+	/// so it can be asked without deciding: lookups by id, but for a change of clothes' few steps (runsWhatIsNoLongerHeld)
+	/// and a build's own spots and outline (workRefused), which come last.
+	[[nodiscard]] WorkHold workHold(EntityID colonist, const Task& task, const struct Inventory& inventory) const;
+
 	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
 	/// offered: available, or a root waiting on its materials for work that brings goods to it or crafts, its root
 	/// somewhere to stand, and a mark of the kind the work names.

@@ -728,33 +728,10 @@ namespace ecs {
 				// would refuse on the structure it acts on (a site ordered demolished), work whose root goal is gone, work
 				// that stops when withdrawn whose own goal is gone (a site's mark let go), and a task whose target a higher rung
 				// bumped it from: no work is left to hold it to.
-				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
-				// keeps it and no action, however uninterruptable, finishes it.
-				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
-				const bool rootGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
-									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
-				// Work whose entry stops when withdrawn ends at once with its goal or its root goal, an uninterruptable action
-				// included: the player took the job back, or the region let its mark go (colony-orders.md, Cancel).
-				const bool goalGone = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.goalId != 0 &&
-									  GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId) == nullptr;
-				// A load being carried off has left its mark behind: it goes on to where it is set down.
-				// So does a crate, whose mark stays while it is in his arms.
-				const bool carryingCrateOff = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
-											  library != nullptr && library->work[task.chain.work.index].goal == assets::WorkGoal::Marked &&
-											  inventory.carryingPackagedEntity == static_cast<uint64_t>(task.chain.target.entity());
-				const bool carryingOff = carryingCrateOff || (task.chain.carriesOff && task.chain.takenQuantity > 0);
-				const bool withdrawn = (rootGone || (goalGone && !carryingOff)) && task.chain.work.valid() && library != nullptr &&
-									   task.chain.work.index < library->work.size() && library->work[task.chain.work.index].stopsWhenWithdrawn;
+				const auto [leftColonyWork, switchedOffNow, withdrawn, carryingOff, mayHold] = workHold(entity, task, inventory);
 				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
 				const bool crafts = task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
-				// Work the player has switched off since he took it holds nothing either: it ends at once, a cut under way
-				// included, as when its mark is taken off.
-				const bool switchedOffNow = runsSwitchedOffWork(entity, task);
-				const bool mayHold =
-					!leftColonyWork && !switchedOffNow && !rootGone && !withdrawn && task.bumpedBy == kInvalidEntity && task.chain.active() &&
-					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsWhatIsNoLongerHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
 				const bool offered =
 					mayHold && std::ranges::any_of(chainOffers, [&task](const ChainOffer& offer) { return chainMatches(offer, task); });
 				const bool keepsUnselected =
@@ -1037,6 +1014,30 @@ namespace ecs {
 			}
 		}
 #endif
+	}
+
+	AIDecisionSystem::WorkHold AIDecisionSystem::workHold(EntityID colonist, const Task& task, const Inventory& inventory) const {
+		const ChainProgress& chain = task.chain;
+		const bool			 colonyWork = isColonyWork(task);
+		const auto			 gone = [colonyWork](uint64_t goalId) {
+			 return colonyWork && goalId != 0 && GoalTaskRegistry::Get().getGoal(goalId) == nullptr;
+		};
+		const bool rootGone = gone(chain.goal.rootGoalId);
+		const bool goalGone = gone(chain.goal.goalId);
+		const bool hasEntry = colonyWork && chain.work.valid() && library != nullptr && chain.work.index < library->work.size();
+		// A crate's mark stays while it is in his arms.
+		const bool carryingCrateOff = hasEntry && library->work[chain.work.index].goal == assets::WorkGoal::Marked &&
+									  inventory.carryingPackagedEntity == static_cast<uint64_t>(chain.target.entity());
+
+		WorkHold hold;
+		hold.leftColony = colonyWork && !isColonyMember(*world, colonist);
+		hold.switchedOff = runsSwitchedOffWork(colonist, task);
+		hold.carryingOff = carryingCrateOff || (chain.carriesOff && chain.takenQuantity > 0);
+		hold.withdrawn = (rootGone || (goalGone && !hold.carryingOff)) && hasEntry && library->work[chain.work.index].stopsWhenWithdrawn;
+		hold.mayKeep = !hold.leftColony && !hold.switchedOff && !rootGone && !hold.withdrawn && task.bumpedBy == kInvalidEntity &&
+					   chain.active() && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					   !runsWhatIsNoLongerHeld(colonist, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task);
+		return hold;
 	}
 
 	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {

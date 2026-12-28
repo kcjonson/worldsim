@@ -1532,7 +1532,7 @@ namespace ecs::test {
 		// The next update works them out again: a deposit between updates shows at once.
 		for (auto [entity, task] : world->view<Task>()) {
 			(void)entity;
-			task.timeSinceEvaluation = 1.0F;
+			requestDecision(task);
 		}
 		const uint64_t second = needsWorkedOut();
 		world->update(0.016F);
@@ -2823,7 +2823,7 @@ namespace ecs::test {
 
 		// B gets 13 from elsewhere: it still wants 7 of the 14 carried.
 		addItem(*world->getComponent<Inventory>(destinationContainer), "Wood", 13);
-		task->timeSinceEvaluation = 1.0F; // > kReEvalInterval (0.5) -> force a re-eval this tick
+		requestDecision(*task);
 		world->update(0.016F);
 
 		// The bug's trigger must be present: the source offers no pull.
@@ -2916,7 +2916,7 @@ namespace ecs::test {
 
 		addKnownEntity(colonist, {0.0F, 28.0F}, bushId, assets::CapabilityType::Harvestable);
 		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
-		task->timeSinceEvaluation = 1.0F; // past the interval: he decides again this update
+		requestDecision(*task);
 		world->update(0.016F);
 		ASSERT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "he did not decide again";
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
@@ -3279,7 +3279,7 @@ namespace ecs::test {
 		task.chain.entryKind = ChainEntryKind::Work;
 		task.state = TaskState::Moving;
 		task.priorityTier = rungNamed("committed_work");
-		task.timeSinceEvaluation = reEvalInterval();
+		requestDecision(task);
 		world->update(0.016F);
 		EXPECT_TRUE(running(held, "common/wander"));
 		EXPECT_EQ(noSourceFor(held), getNeeds(held)->bitOf("thirst"));
@@ -3427,7 +3427,7 @@ namespace ecs::test {
 			return hunger != nullptr && (hunger->status == OptionStatus::Selected || hunger->status == OptionStatus::Available) && hunger->targetPosition.has_value() ? std::optional(world::offset(kLanding, *hunger->targetPosition)) : std::nullopt;
 		};
 		const auto decide = [&] {
-			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(colonist));
 			world->update(0.016F);
 		};
 
@@ -3500,7 +3500,7 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, "hunger", 40.0F);
 		const auto decide = [&] {
-			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(colonist));
 			world->update(0.016F);
 		};
 
@@ -4605,7 +4605,7 @@ namespace ecs::test {
 		removeItem(*inventory, "Ballast", 30);
 		inventory->leftHand.reset();
 		inventory->rightHand.reset();
-		getTask(colonist)->timeSinceEvaluation = 1.0F;
+		requestDecision(*getTask(colonist));
 		world->update(0.016F);
 		EXPECT_TRUE(statusOf("Pellet") == OptionStatus::Available || statusOf("Pellet") == OptionStatus::Selected);
 		EXPECT_TRUE(statusOf("Plank") == OptionStatus::Available || statusOf("Plank") == OptionStatus::Selected);
@@ -7122,7 +7122,7 @@ namespace ecs::test {
 		world->update(kTick);
 		ASSERT_NE(held(colonist), nullptr) << "waiting behind the critical need";
 		leaveColony(*world, colonist);
-		getTask(colonist)->timeSinceEvaluation = reEvalInterval();
+		requestDecision(*getTask(colonist));
 		world->update(kTick);
 		EXPECT_EQ(held(colonist), nullptr);
 	}
@@ -12286,7 +12286,7 @@ namespace ecs::test {
 
 		ecs::setPosition(*world, colonist, kLanding + (at + glm::vec2{3.0F, 1.5F})); // round the far side
 		for (int i = 0; i < 10; ++i) {
-			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(colonist));
 			world->update(kTick);
 			ASSERT_EQ(getTask(colonist)->instanceId, instance) << "re-selected as a new task at tick " << i;
 			ASSERT_TRUE(isNear(getTask(colonist)->targetPosition, standAt)) << "the stand point moved at tick " << i;
@@ -13308,7 +13308,7 @@ namespace ecs::test {
 			task.priorityTier = rungNamed("committed_work");
 			task.chain.goal.goalId = craftId;
 			task.chain.goal.rootGoalId = craftId;
-			task.timeSinceEvaluation = reEvalInterval();
+			requestDecision(task);
 			return colonist;
 		};
 

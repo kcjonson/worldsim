@@ -366,7 +366,7 @@ namespace ecs::test {
 
 		/// One AI update, forcing `colonist` to decide now, after the placement goals are kept up as each frame keeps them.
 		void decide(EntityID colonist) {
-			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(colonist));
 			placements->update(0.016F);
 			ai->update(0.016F);
 		}
@@ -384,7 +384,7 @@ namespace ecs::test {
 		/// One AI update in which every colonist named decides, in view order.
 		void decideAll(std::initializer_list<EntityID> colonists) {
 			for (EntityID colonist : colonists) {
-				getTask(colonist)->timeSinceEvaluation = 1.0F;
+				requestDecision(*getTask(colonist));
 			}
 			placements->update(0.016F);
 			ai->update(0.016F);
@@ -3514,7 +3514,7 @@ namespace ecs::test {
 		// before included.
 		bool keptHisHaul = true;
 		for (int frame = 0; frame < 6000 && stored(container, "Berry") == 38; ++frame) {
-			getTask(hauler)->timeSinceEvaluation = 1.0F;
+			requestDecision(*getTask(hauler));
 			world->update(0.016F);
 			keptHisHaul = keptHisHaul && taskCargo(*getTask(hauler)) == 2;
 			Task& task = *getTask(cutter);
