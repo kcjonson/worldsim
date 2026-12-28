@@ -1,14 +1,15 @@
 // Plays the recorded play on each variant and measures it, or checks that its answers are right.
 //
 //   mesh-prototype [--list] [--filter text,text] [--cases file] [--smoke] [--part 1/4] [--variants detailed,sparse]
-//                  [--seeds 1,2,3] [--ticks 1200] [--check] [--feed-check] [--interface-check] [--handover-check] [--by-frame] [--grounds 3]
+//                  [--seeds 1,2,3] [--ticks 1200] [--check [--settled-only]] [--feed-check] [--interface-check] [--handover-check] [--by-frame] [--grounds 3]
 //                  [--solids 96] [--removals 384] [--chunks 3] [--search 54000] [--span 1,4] [--search-turn 1,4] [--paced] [--simulation-ms 2] [--details]
 //                  [--note text] [--country folder] [--out folder] [--name run] [--limit-minutes 20]
 //                  [--limit-gb 4]
 //
 // Each run is a process of its own, so that memory is its own too. Rows go on the end of <out>/<name>.csv. Without --seeds a
 // case has those of its own (Scenario.cpp). The budgets are for each tick of play, or with --by-frame for each frame, where
-// they begin at the game's own. --span and --search-turn take a list each, and every case is played with each pair of the two.
+// they begin at the game's own. --settled-only leaves out all of --check that is under load, where kept versions take most of the
+// memory. --span and --search-turn take a list each, and every case is played with each pair of the two.
 
 #include "Checks.h"
 #include "HandoverCases.h"
@@ -61,7 +62,7 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--handover-check", "--by-frame", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--settled-only", "--feed-check", "--interface-check", "--handover-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
 			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes", "--limit-gb"
 		};
@@ -209,6 +210,10 @@ namespace {
 		const VariantEntry& entry = variantNamed(options.get("--variants"));
 		if (options.has("--check")) {
 			const bool isSettled = print(checkSettled(entry, *map, play));
+			if (options.has("--settled-only")) {
+				std::printf("  SKIPPED  the part under load, by --settled-only: nothing is known of answers and landings while work is under way\n");
+				return isSettled ? 0 : 1;
+			}
 			Budgets	   budgets = budgetsOf(options);
 			const bool isRight = print(checkUnsettled(entry, *map, play, budgets));
 			if (!scenario.isSmoke) {
@@ -230,6 +235,9 @@ namespace {
 
 	int run(int count, char** arguments) {
 		const Options				options = read(count, arguments);
+		if (options.has("--settled-only") && !options.has("--check")) {
+			throw std::runtime_error("--settled-only is a part of --check");
+		}
 		if (options.has("--handover-check")) {
 			limitMemoryOf(options, "--handover-check");
 			return print(checkHandover()) ? 0 : 1;
@@ -289,7 +297,7 @@ namespace {
 			return std::system(command.c_str());
 		};
 		std::string more;
-		for (const char* flag : {"--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
+		for (const char* flag : {"--check", "--settled-only", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
 			more += options.has(flag) ? std::string(" ") + flag : "";
 		}
 		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--simulation-ms", "--note", "--name", "--limit-minutes", "--limit-gb"}) {
