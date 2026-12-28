@@ -7,6 +7,7 @@
 // - Fixed capacity with LRU eviction
 // See /docs/design/game-systems/colonists/memory.md for design details.
 
+#include "../AnimalKey.h"
 #include "../EntityID.h"
 #include "../PlaceKey.h"
 #include "../PlaceKeyChangeLog.h"
@@ -77,11 +78,11 @@ namespace ecs {
 		}
 	};
 
-	/// A mover the colonist has seen (another colonist; animals later), as it was at the last sighting.
-	/// The entry is a snapshot: the mover may have walked on or no longer exist, and nothing here reaches
-	/// into the world. entityId carries its generation, so a mover born into a reused index is another entry.
+	/// A mover the colonist has seen (another colonist, a wild animal), as it was at the last sighting.
+	/// The entry is a snapshot: the mover may have walked on or no longer be there, and nothing here reaches
+	/// into the world. An entity carries its generation, so a mover born into a reused index is another entry.
 	struct KnownDynamicEntity {
-		EntityID  entityId = kInvalidEntity;
+		MoverName who = kInvalidEntity;
 		uint32_t  defNameId = 0;				 // what kind of mover: the asset def it appears as ("Human")
 		world::WorldPoint lastKnownPosition;	 // where it was at the last sighting
 		double	  lastSeenAt = 0.0;				 // TimeSystem::simulationSeconds of the last sighting
@@ -135,8 +136,8 @@ namespace ecs {
 		/// Where he last slept, ate, and worked (`<from place="slept">` and the like), and the place he idles about.
 		LastPlaces lastPlaces;
 
-		/// Movers seen (colonists; animals later), keyed by EntityID
-		std::unordered_map<EntityID, KnownDynamicEntity> knownDynamicEntities;
+		/// Movers seen, by who each is: a colonist by the entity, a wild animal by its key, which outlasts its entity.
+		std::unordered_map<MoverName, KnownDynamicEntity> knownDynamicEntities;
 
 		/// Crates seen, each by where it lay at the last sighting: a packaged thing is none of what it holds, so it is no world
 		/// entity, and one moved since is not known where it lies now. Vision drops one that is no longer a crate.
@@ -242,9 +243,12 @@ namespace ecs {
 		}
 
 		/// Check if a dynamic entity is known
-		[[nodiscard]] bool knowsDynamicEntity(EntityID entityId) const {
-			return knownDynamicEntities.find(entityId) != knownDynamicEntities.end();
+		[[nodiscard]] bool knowsDynamicEntity(const MoverName& who) const {
+			return knownDynamicEntities.find(who) != knownDynamicEntities.end();
 		}
+		/// A bare entity may be a wild animal's, which goes by its key: name it with moverNameOf, or as MoverName(entity) where it
+		/// can be none. So with the two below.
+		bool knowsDynamicEntity(EntityID) const = delete;
 
 		/// Check if `crate` was seen lying at `place`, where it is
 		[[nodiscard]] bool knowsCrate(EntityID crate, const PlaceKey& place) const {
@@ -325,10 +329,10 @@ namespace ecs {
 		}
 
 		/// Record a sighting of a mover: a new entry, or its entry moved to where and when it was seen. A new
-		/// mover past kMaxDynamicEntities forgets the one seen longest ago (ties: the lowest id).
-		void rememberDynamicEntity(EntityID entityId, uint32_t defNameId, world::WorldPoint position, double seenAt) {
-			const KnownDynamicEntity sighting{.entityId = entityId, .defNameId = defNameId, .lastKnownPosition = position, .lastSeenAt = seenAt};
-			if (auto found = knownDynamicEntities.find(entityId); found != knownDynamicEntities.end()) {
+		/// mover past kMaxDynamicEntities forgets the one seen longest ago (ties: the lowest name).
+		void rememberDynamicEntity(const MoverName& who, uint32_t defNameId, world::WorldPoint position, double seenAt) {
+			const KnownDynamicEntity sighting{.who = who, .defNameId = defNameId, .lastKnownPosition = position, .lastSeenAt = seenAt};
+			if (auto found = knownDynamicEntities.find(who); found != knownDynamicEntities.end()) {
 				found->second = sighting;
 				return;
 			}
@@ -337,15 +341,16 @@ namespace ecs {
 				for (auto it = knownDynamicEntities.begin(); it != knownDynamicEntities.end(); ++it) {
 					const KnownDynamicEntity& known = it->second;
 					const KnownDynamicEntity& current = oldest->second;
-					if (known.lastSeenAt < current.lastSeenAt || (known.lastSeenAt == current.lastSeenAt && known.entityId < current.entityId)) {
+					if (known.lastSeenAt < current.lastSeenAt || (known.lastSeenAt == current.lastSeenAt && known.who < current.who)) {
 						oldest = it;
 					}
 				}
 				knownDynamicEntities.erase(oldest);
 			}
-			knownDynamicEntities.emplace(entityId, sighting);
+			knownDynamicEntities.emplace(who, sighting);
 			++dynamicEntityVersion;
 		}
+		void rememberDynamicEntity(EntityID, uint32_t, world::WorldPoint, double) = delete;
 
 		/// Hand `visit` each remembered mover of kind `defNameId` last seen within `windowGameMinutes` before
 		/// `now` (both on TimeSystem::simulationSeconds), in no order, until it returns false. An older
@@ -354,7 +359,7 @@ namespace ecs {
 		template <typename Visit>
 		void forEachDynamicEntitySeenWithin(uint32_t defNameId, double now, double windowGameMinutes, Visit&& visit) const {
 			const double since = now - (windowGameMinutes * kSimulationSecondsPerGameMinute);
-			for (const auto& [entityId, known] : knownDynamicEntities) {
+			for (const auto& [who, known] : knownDynamicEntities) {
 				if (known.defNameId == defNameId && known.lastSeenAt >= since && !visit(known)) {
 					return;
 				}
@@ -362,11 +367,12 @@ namespace ecs {
 		}
 
 		/// Forget a mover: it is dead, or he looked where he last saw it and it was gone.
-		void forgetDynamicEntity(EntityID entityId) {
-			if (knownDynamicEntities.erase(entityId) > 0) {
+		void forgetDynamicEntity(const MoverName& who) {
+			if (knownDynamicEntities.erase(who) > 0) {
 				++dynamicEntityVersion;
 			}
 		}
+		void forgetDynamicEntity(EntityID) = delete;
 
 		/// Record a sighting of a crate lying at `place`. A new one, or one that has moved, goes in worldEntityChanges.
 		void rememberCrate(EntityID crate, const PlaceKey& place) {

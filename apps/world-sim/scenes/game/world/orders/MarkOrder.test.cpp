@@ -13,6 +13,7 @@
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/LandingPoints.test.h>
 #include <world/rendering/DrawnFrame.test.h>
@@ -193,7 +194,7 @@ namespace world_sim {
 		const ecs::EntityID		deer = world.createEntity();
 		ecs::setPosition(world, deer, deerAt);
 		world.addComponent<ecs::Appearance>(deer, ecs::Appearance{.defName = kDeer});
-		world.addComponent<ecs::WildAnimal>(deer, ecs::WildAnimal{});
+		world.addComponent<ecs::WildAnimal>(deer, ecs::test::testAnimal());
 		world.addComponent<ecs::AgentRadius>(deer, ecs::AgentRadius{});
 		const Selection	  selected = AnimalSelection{deer};
 		const PlayerSight unseen{.visible = [](world::WorldPoint) { return false; }};
@@ -208,7 +209,7 @@ namespace world_sim {
 		EXPECT_TRUE(marks.empty());
 
 		press(selected, 2.0);
-		const ecs::Mark* hunted = marks.find(ecs::MoverKey{deer});
+		const ecs::Mark* hunted = marks.find(ecs::test::testAnimalKey());
 		ASSERT_NE(hunted, nullptr);
 		EXPECT_EQ(hunted->position, deerAt);
 		EXPECT_FALSE(buttonFor(selected, unseen).has_value()) << "never seen since its mark, it has no held badge to cancel by";

@@ -85,12 +85,12 @@ namespace ecs {
 
 	const Mark& MarkRegistry::markCreature(
 		assets::EntryHandle<assets::MarkEntry> kind,
-		EntityID							   creature,
+		const AnimalKey&					   creature,
 		uint32_t							   defNameId,
 		world::WorldPoint					   position,
 		double								   now
 	) {
-		return place(kind, MoverKey{creature}, defNameId, position, now);
+		return place(kind, creature, defNameId, position, now);
 	}
 
 	const Mark& MarkRegistry::place(

@@ -1633,11 +1633,10 @@ namespace ecs {
 			const auto holdPlace = [&](const auto& place) {
 				hold((kinds & kShare) != 0 ? Claim::sourceQuantity(place, target.item, std::max(target.claimQuantity, 1U)) : Claim::use(place));
 			};
-			if (const PlaceKey* place = on->place()) {
-				holdPlace(*place);
-			} else if (const auto* entity = std::get_if<EntityID>(&*on)) {
-				holdPlace(*entity);
-			}
+			on->match(
+				[&](const PlaceKey& place) { holdPlace(place); }, [&](EntityID entity) { holdPlace(entity); }, [](const GoalId&) {},
+				[&](const AnimalKey& animal) { hold(Claim::use(animal)); }
+			);
 		};
 		// What he carries nobody can take.
 		if (!offer.carriesIn) {
@@ -3006,12 +3005,16 @@ namespace ecs {
 		if (progress.active() && progress.entryKind == ChainEntryKind::Work && progress.work.valid() && progress.work.index == workIndex) {
 			if (const GoalTask* goal = goals.getGoal(progress.goal.goalId); goal != nullptr && goal->type == GoalType::Marked) {
 				running = goal->id;
-				offer(*goal);
+				const auto* creature = std::get_if<AnimalKey>(&goal->marked->key);
+				if (creature == nullptr || world->liveAnimals().find(*creature) != kInvalidEntity) {
+					offer(*goal);
+				}
 			}
 		}
 		goals.forEachMarkedCreature(work.mark->handle, [&](const GoalTask& goal) {
-			const auto* creature = world->getComponent<Location>(std::get<MoverKey>(goal.marked->key).entity);
-			if (goal.id != running && (creature == nullptr || metersApart(decision.position, creature->point) <= kWorkDistanceLimitMeters)) {
+			// None for one not simulated, which is offered to nobody.
+			const auto* creature = world->getComponent<Location>(world->liveAnimals().find(std::get<AnimalKey>(goal.marked->key)));
+			if (goal.id != running && creature != nullptr && metersApart(decision.position, creature->point) <= kWorkDistanceLimitMeters) {
 				offer(goal);
 			}
 		});
@@ -5068,9 +5071,8 @@ namespace ecs {
 								 (workChains[offer.work.index].claimsOnTarget & (1U << static_cast<unsigned>(assets::ClaimKind::Use))) != 0;
 		const bool carried =
 			named.entity() != kInvalidEntity && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(named.entity());
-		if (offer.kind == ChainEntryKind::Work && takesUse && named.resolved() && !carried) {
-			const ClaimTarget held = named.thing() != nullptr ? ClaimTarget::worldKey(*named.thing()) : ClaimTarget::entity(named.entity());
-			if (const auto holder = m_claims.useHolder(held, ClaimExclusion::of(decision.currentTask))) {
+		if (const std::optional<ClaimTarget> held = named.claimedTarget(); offer.kind == ChainEntryKind::Work && takesUse && held.has_value() && !carried) {
+			if (const auto holder = m_claims.useHolder(*held, ClaimExclusion::of(decision.currentTask))) {
 				option.status = OptionStatus::Reserved;
 				option.reservedBy = holder->colonist;
 				option.targetPosition = first.position;

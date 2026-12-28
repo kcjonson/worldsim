@@ -105,8 +105,7 @@ namespace world_sim {
 				return index < crew.size() ? std::optional(crew[index]) : std::nullopt;
 			}
 
-			/// The nearest of its kind to where it stood, since what a colonist made or a creature may have come to rest
-			/// elsewhere this time.
+			/// The nearest of its kind to where it stood, since what a colonist made may have come to rest elsewhere this time.
 			[[nodiscard]] std::optional<ecs::EntityID> thing() {
 				const auto at = readPoint(line.value("at"));
 				if (!at) {
@@ -210,11 +209,15 @@ namespace world_sim {
 					marks.mark(kind, defNameId, *at, now());
 					return {};
 				}
-				const auto creature = thing();
+				const auto creature = readAnimal(line.value("animal"));
 				if (!creature) {
+					return kUnreadable;
+				}
+				const auto* location = world.getComponent<ecs::Location>(world.liveAnimals().find(*creature));
+				if (location == nullptr) {
 					return kNoThing;
 				}
-				marks.markCreature(kind, *creature, defNameId, world.getComponent<ecs::Location>(*creature)->point, now());
+				marks.markCreature(kind, *creature, defNameId, location->point, now());
 				return {};
 			}
 			std::string unmark() {
@@ -224,8 +227,11 @@ namespace world_sim {
 				}
 				ecs::MarkRegistry& marks = world.getSystem<ecs::MarkSystem>().registry();
 				if (line.value("on") == "creature") {
-					const auto creature = thing();
-					return creature && marks.unmark(ecs::MoverKey{*creature}) ? std::string() : "it has no mark";
+					const auto creature = readAnimal(line.value("animal"));
+					if (!creature) {
+						return kUnreadable;
+					}
+					return marks.unmark(*creature) ? std::string() : "it has no mark";
 				}
 				const ecs::PlaceKey place = ecs::placeKey(*at, assets::AssetRegistry::Get().getDefNameId(text("thing")));
 				return marks.unmark(place) ? std::string() : "it has no mark";

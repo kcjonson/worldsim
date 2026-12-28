@@ -24,6 +24,7 @@
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
+#include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 
@@ -366,7 +367,7 @@ TEST_F(DevWorldRefusalTest, SelectByIdPicksWhatAClickOnTheEntityWould) {
 	EXPECT_TRUE(std::holds_alternative<world_sim::ColonistSelection>(select(colonist)));
 
 	const ecs::EntityID animal = turned(kRock);
-	world.addComponent<ecs::WildAnimal>(animal, ecs::WildAnimal{});
+	world.addComponent<ecs::WildAnimal>(animal, ecs::test::testAnimal());
 	world.addComponent<ecs::AgentRadius>(animal, ecs::AgentRadius{});
 	EXPECT_TRUE(std::holds_alternative<world_sim::AnimalSelection>(select(animal)));
 

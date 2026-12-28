@@ -36,6 +36,7 @@
 #include "../components/SourceReachMemo.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
+#include "../AnimalKeys.test.h"
 #include "../components/WildAnimal.h"
 
 #include <ecs/EntityPosition.h>
@@ -2468,7 +2469,7 @@ TEST_F(NavigationSystemTest, AWildAnimalHoldsNoGroundAndStepsOnlyOnAnothersMesh)
 	const EntityID animal = world.createEntity();
 	ecs::setPosition(world, animal, kLanding + far);
 	world.addComponent<AgentRadius>(animal, AgentRadius{});
-	world.addComponent<WildAnimal>(animal, WildAnimal{});
+	world.addComponent<WildAnimal>(animal, ecs::test::testAnimal());
 	const auto frame = [&](glm::vec2 camera) {
 		ground.look(camera);
 		step(world, sys);
@@ -5423,7 +5424,7 @@ TEST_F(NavigationSystemTest, AnAnimalGoesOnlyThroughADoorSetAlwaysOpen) {
 	const EntityID animal = rig.world.createEntity();
 	ecs::setPosition(rig.world, animal, kLanding + kOutside);
 	rig.world.addComponent<AgentRadius>(animal, AgentRadius{});
-	rig.world.addComponent<WildAnimal>(animal, WildAnimal{});
+	rig.world.addComponent<WildAnimal>(animal, ecs::test::testAnimal());
 	settle(rig.nav);
 	step(rig.world, rig.nav);
 
@@ -5466,7 +5467,7 @@ TEST_F(NavigationSystemTest, AnAnimalGoesOnlyThroughADoorSetAlwaysOpen) {
 TEST_F(NavigationSystemTest, AnAnimalIsStoppedByADoorNoLongerAlwaysOpen) {
 	DoorRig		   rig;
 	const EntityID animal = rig.walking({2.0F, -4.0F}, kInside);
-	rig.world.addComponent<WildAnimal>(animal, WildAnimal{});
+	rig.world.addComponent<WildAnimal>(animal, ecs::test::testAnimal());
 	const EntityID person = rig.walking({2.2F, -4.0F}, kInside);
 	settle(rig.nav);
 	rig.set(DoorSetting::AlwaysOpen);

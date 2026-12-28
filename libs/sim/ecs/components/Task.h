@@ -47,6 +47,7 @@ class Claim {
 		[[nodiscard]] static Claim use(EntityID entity, uint32_t itemDefNameId = 0) {
 			return {ClaimTarget::entity(entity), itemDefNameId, 1, kAnySlot, ClaimKind::Use};
 		}
+		[[nodiscard]] static Claim use(const AnimalKey& animal) { return {ClaimTarget(animal), 0, 1, kAnySlot, ClaimKind::Use}; }
 		/// Units taken from a remembered pile, or from a storage container.
 		[[nodiscard]] static Claim sourceQuantity(PlaceKey pile, uint32_t itemDefNameId, uint32_t quantity) {
 			return {ClaimTarget::worldKey(pile), itemDefNameId, quantity, kAnySlot, ClaimKind::SourceQuantity};
