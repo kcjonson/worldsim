@@ -980,13 +980,15 @@ namespace geometry::nav::search {
 		static constexpr double kArcCosine = 0.8987940462991670;
 		static constexpr double kArcSine = 0.4383711467890774;
 		static constexpr double kLongestChord = 0.46; // over the radius
+		static constexpr double kRoundingMm = 1e-3;
 
-		// Where a circle would go: how many of its own chain's stay before it, how far down the other chain it moves the apex,
-		// and the circle it would then follow.
+		// Where a circle would go: how many of its own chain's stay before it, how far down the other chain it moves the apex, the
+		// circle it would then follow, and whether the walk comes to it before the other chain's next.
 		struct Hold {
 			std::size_t kept;
 			std::size_t passed;
 			std::size_t last;
+			bool		isShort = false;
 		};
 
 		static std::size_t chainOf(const Circle<Spot>& circle) { return circle.side < 0.0 ? 1 : 0; }
@@ -1031,6 +1033,27 @@ namespace geometry::nav::search {
 			circles[kGoal].first = portals.size() - 1;
 			fitBeside(states.front() / 4, portals.front(), circles[kStart].center);
 			fitBeside(states.back() / 4, portals.back(), circles[kGoal].center);
+			for (std::size_t at = kGoal + 1; at < circles.size(); ++at) {
+				fitAcross(at, states, kStart);
+				fitAcross(at, states, kGoal);
+			}
+		}
+
+		// Shrinks a circle that isn't the nearest portal's for what it faces across that, in the triangle of an `end` of the walk.
+		void fitAcross(std::size_t at, std::span<const std::int32_t> states, std::size_t end) {
+			const bool		   isStart = end == kStart;
+			const auto&		   portal = isStart ? portals.front() : portals.back();
+			const std::int32_t triangle = states[isStart ? 1 : states.size() - 2] / 4;
+			const int		   edge = sharedEdgeIndex(mesh.triangle(triangle), (isStart ? states.front() : states.back()) / 4);
+			Circle<Spot>&	   circle = circles[at];
+			if (at != portal[0] && at != portal[1] && circle.radius > 0.0) {
+				const Spot&	 across = circles[portal[1 - chainOf(circle)]].center;
+				const bool	 isEndRight = (circle.side > 0.0) == isStart;
+				const Spot&	 right = isEndRight ? circles[end].center : across;
+				const Spot&	 left = isEndRight ? across : circles[end].center;
+				const double nearest = nearestPast(triangle, edge, circle.center, right, left, radius * 2.0);
+				circle.radius = std::min(circle.radius, nearest * 0.5);
+			}
 		}
 
 		// Shrinks a portal's circles for what faces them on the way between the portal and an end of the walk in `triangle`.
@@ -1089,12 +1112,13 @@ namespace geometry::nav::search {
 			const int leaving = sharedEdgeIndex(mesh.triangle(states.front() / 4), states[1] / 4);
 			for (std::size_t side = 0; side < 2; ++side) {
 				chains[side].at.push_back(addCorner(states.front() / 4, (leaving + 2) % 3, side == 0 ? 1.0 : -1.0, 0));
-				pushEnd(0, side);
+				fitAcross(chains[side].at.back(), states, kGoal);
+				push(portals.front()[side]);
 			}
 			for (std::size_t portal = 1; portal < portals.size(); ++portal) {
 				for (std::size_t side = 0; side < 2; ++side) {
 					if (portals[portal][side] != portals[portal - 1][side]) {
-						pushEnd(portal, side);
+						push(portals[portal][side]);
 					}
 				}
 			}
@@ -1102,19 +1126,9 @@ namespace geometry::nav::search {
 			const Leg		  leg = legBetween(holdOf(kGoal).last, kGoal);
 			const std::size_t corner = addCorner(states.back() / 4, (states.back() % 4 + 2) % 3, 1.0, portals.size() - 1);
 			if (isInWayOf(leg, circles[corner])) {
+				fitAcross(corner, states, kStart);
 				push(corner);
 			}
-		}
-
-		void pushEnd(std::size_t portal, std::size_t side) {
-			Circle<Spot>&		circle = circles[portals[portal][side]];
-			const Circle<Spot>& other = circles[portals[portal][1 - side]];
-			const double		apart = surface.distance(other.center, circle.center);
-			// Open ground goes on past this end, and the disc needs it to pass the other: the gates have measured that it can.
-			if (apart < other.radius) {
-				circle.center = other.center + (circle.center - other.center) * (other.radius / apart);
-			}
-			push(portals[portal][side]);
 		}
 
 		// Both ends in one triangle.
@@ -1164,11 +1178,54 @@ namespace geometry::nav::search {
 				   surface.distance(outer.center, inner.center) < outer.radius - inner.radius;
 		}
 
+		Leg betweenCenters(std::size_t from, std::size_t to) const {
+			return surface.legBetween(circles[from].center, 0.0, circles[to].center, 0.0);
+		}
+
+		auto turnToPortal(const typename Surface::Heading& heading, std::size_t at, std::size_t portal) const {
+			return surface.turnBetween(circles[at].center, heading, betweenCenters(at, portals[portal][1 - chainOf(circles[at])]).ahead);
+		}
+
+		// Whether the walk from circle `before` to `next` still goes round circle `at` between them. Past half a turn the headings
+		// can't tell a bend from a corner that the walk never gets to, and the portals that end at the corner can: in a bend their
+		// far ends go round with it, from the walk's side on, and at a corner not reached the first one's is back the way it came.
 		bool bendsRound(std::size_t before, std::size_t at, std::size_t next) const {
-			if (covers(circles[at], circles[next])) {
+			const Circle<Spot>& circle = circles[at];
+			if (covers(circle, circles[next])) {
 				return true;
 			}
-			return !covers(circles[next], circles[at]) && turnTo(legBetween(before, at).aheadAtEnd, at, next) * circles[at].side > 0.0;
+			if (covers(circles[next], circle)) {
+				return false;
+			}
+			const auto heading = legBetween(before, at).aheadAtEnd;
+			if (!portals.empty() && portals[circle.last][chainOf(circle)] == at) {
+				const auto isBack = [&](const auto& from, const auto& to) {
+					return surface.turnBetween(circle.center, from, to).on < 0.0;
+				};
+				const bool isNextBack = isBack(heading, legBetween(at, next).ahead);
+				const auto toFirst = turnToPortal(heading, at, circle.first);
+				const auto toNext = turnToPortal(heading, at, circles[next].first);
+				const bool isFirstBehind = toFirst.left * circle.side > 0.0;
+				if (isFirstBehind && toFirst.on < 0.0 && turnToPortal(betweenCenters(before, at).aheadAtEnd, at, circle.first).on < 0.0) {
+					if (isNextBack && isBack(heading, betweenCenters(at, next).ahead)) {
+						return false;
+					}
+				} else if (toNext.left * circle.side > 0.0 && (isNextBack || (toNext.on < 0.0 && !isFirstBehind))) {
+					return true;
+				}
+			}
+			return turnTo(heading, at, next) * circle.side > 0.0;
+		}
+
+		// A tangent only says which way a circle lies. Whether the walk from circle `before` comes to `next` ahead of circle `at`,
+		// past the tangent to that but clear of it.
+		bool isShortOf(std::size_t before, std::size_t at, std::size_t next) const {
+			const Circle<Spot>& circle = circles[at];
+			const Leg			leg = legBetween(before, next);
+			const bool			isEarlier = circle.last >= circles[next].first ||
+								   surface.lean(circles[before].center, circles[next].center, circle.center) * circle.side >= 0.0;
+			return isEarlier && surface.beside(leg, circle.center).beyond > 0.0 &&
+				   surface.distance(leg.to, circle.center) > circle.radius - kRoundingMm;
 		}
 
 		Hold holdOf(std::size_t circle) const {
@@ -1176,16 +1233,19 @@ namespace geometry::nav::search {
 			const Chain&	  own = chains[side];
 			const Chain&	  other = chains[1 - side];
 			Hold			  hold{own.at.size(), other.head, apex};
-			while (hold.kept > own.head &&
-				   !bendsRound(hold.kept - 1 > own.head ? own.at[hold.kept - 2] : apex, own.at[hold.kept - 1], circle)) {
-				--hold.kept;
-			}
-			if (hold.kept > own.head) {
+			for (; hold.kept > own.head; --hold.kept) {
 				hold.last = own.at[hold.kept - 1];
-				return hold;
+				if (bendsRound(hold.kept - 1 > own.head ? own.at[hold.kept - 2] : apex, hold.last, circle)) {
+					return hold;
+				}
 			}
+			hold.last = apex;
 			const double sign = side == 0 ? 1.0 : -1.0;
 			while (hold.passed < other.at.size() && turnTo(legBetween(hold.last, other.at[hold.passed]).ahead, hold.last, circle) * sign < 0.0) {
+				hold.isShort = isShortOf(hold.last, other.at[hold.passed], circle);
+				if (hold.isShort) {
+					return hold;
+				}
 				hold.last = other.at[hold.passed++];
 			}
 			return hold;
@@ -1193,23 +1253,30 @@ namespace geometry::nav::search {
 
 		// The next circle of the corridor onto its side's chain.
 		void push(std::size_t circle) {
-			const Hold hold = holdOf(circle);
-			Chain&	   own = chains[chainOf(circles[circle])];
-			Chain&	   other = chains[1 - chainOf(circles[circle])];
+			Chain& own = chains[chainOf(circles[circle])];
+			Chain& other = chains[1 - chainOf(circles[circle])];
+			Hold   hold = holdOf(circle);
 			own.at.resize(hold.kept);
+			// A larger circle can take the bend out of an apex on its side.
+			while (!walk.empty() && own.at.size() == own.head && hold.passed == other.head && circles[apex].side == circles[circle].side &&
+				   !bendsRound(walk.back(), apex, circle)) {
+				own.at.pop_back();
+				--own.head;
+				apex = walk.back();
+				walk.pop_back();
+				hold.last = apex;
+				hold.isShort = other.at.size() > other.head && circles[other.at[other.head]].last >= circles[circle].first;
+			}
 			for (; other.head < hold.passed; ++other.head) {
 				walk.push_back(std::exchange(apex, other.at[other.head]));
 			}
 			if (covers(circles[hold.last], circles[circle])) {
 				return;
 			}
-			if (!covers(circles[circle], circles[hold.last])) {
-				own.at.push_back(circle);
-				return;
-			}
-			apex = circle;
-			while (!walk.empty() && covers(circles[circle], circles[walk.back()])) {
-				walk.pop_back();
+			own.at.push_back(circle);
+			if (hold.isShort) {
+				walk.push_back(std::exchange(apex, circle));
+				++own.head;
 			}
 		}
 
@@ -1220,10 +1287,13 @@ namespace geometry::nav::search {
 					appendTaut<Surface>(out, surface.rounded(circle.center));
 					continue;
 				}
-				Spot		 spot = legBetween(walk[stop - 1], walk[stop]).to;
-				const Spot	 leaving = legBetween(walk[stop], walk[stop + 1]).from;
+				const Leg	 arriving = legBetween(walk[stop - 1], walk[stop]);
+				const Leg	 next = legBetween(walk[stop], walk[stop + 1]);
+				Spot		 spot = arriving.to;
+				const Spot	 leaving = next.from;
 				const double across = circle.side * surface.lean(circle.center, spot, leaving);
-				bool		 isLong = across <= 0.0 && goesBehind(stop, spot);
+				// Half a turn or more, or none but for rounding? The next leg ends beside the circle's far side, or on this leg's line.
+				bool isLong = across <= 0.0 && surface.beside(arriving, next.to).left * circle.side > circle.radius * 0.5;
 				const bool	 isArc = across > 0.0 || isLong;
 				appendTaut<Surface>(out, surface.rounded(spot));
 				while (isArc && (isLong || surface.distance(spot, leaving) > kLongestChord * circle.radius)) {
@@ -1235,21 +1305,6 @@ namespace geometry::nav::search {
 			}
 		}
 
-		// Half a turn or more round a circle, or none but for rounding? Every portal that the leg to `arriving` crosses ends on
-		// the far side of that leg's line, and in half a turn one ends on the near side.
-		bool goesBehind(std::size_t stop, const Spot& arriving) const {
-			const Circle<Spot>& circle = circles[walk[stop]];
-			const auto			headingTo = [&](const Spot& spot) {
-				 return surface.legBetween(circle.center, 0.0, spot, 0.0).ahead;
-			};
-			const auto heading = headingTo(arriving);
-			for (std::size_t portal = circles[walk[stop - 1]].last; portal < portals.size() && portal <= circles[walk[stop + 1]].first; ++portal) {
-				if (surface.turnBetween(circle.center, heading, headingTo(circles[portals[portal][1 - chainOf(circle)]].center)).on < 0.0) {
-					return true;
-				}
-			}
-			return false;
-		}
 	};
 
 	// Mixes a coordinate into a geometric tie key.
