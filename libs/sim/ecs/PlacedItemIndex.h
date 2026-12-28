@@ -8,10 +8,9 @@
 //
 // Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
 // (placedParts, flat items with no collider included), re-read when it moves, and the pending targets the crates the
-// ECS holds with a target, diffed in place each refresh. An item the dev spawn has just put down, which the ECS reports
-// only at the next tick, is held (hold) until the next refresh, which by then sees it. An item the player sets up is put
-// in, one packed up taken out, and a crate's target put in or taken out as it happens (setInstalled, takeOut, setTarget),
-// so the index is right between refreshes too.
+// ECS holds with a target, diffed in place each refresh. An item the player or the dev spawn sets up is put in, one packed
+// up taken out, and a crate's target put in or taken out as it happens (setInstalled, takeOut, setTarget), so the index is
+// right between refreshes too.
 // revision() moves on any change, so a reader settling on it (the still placement ghost) needs nothing else to notice an
 // item installed, moved, turned, targeted, removed, blocked, or cleared.
 //
@@ -76,7 +75,7 @@ namespace ecs {
 		/// The outlines, boxes, and standing region of an entry are in metres in its frame, anchored at its position (its
 		/// standing region's millimetres too).
 		struct Entry {
-			EntityID		  entity = kInvalidEntity; ///< kInvalidEntity for a held spawn
+			EntityID		  entity = kInvalidEntity;
 			std::string		  defName;
 			world::WorldPoint position;
 			world::Frame	  frame;
@@ -96,13 +95,9 @@ namespace ecs {
 			std::uint64_t		   pass = 0; ///< the refresh that last saw it
 		};
 
-		/// Brings the index to the placed parts items `obstacles` reports and the crates with a target `world` holds,
-		/// dropping the held spawns, and moves revision() when anything changed.
+		/// Brings the index to the placed parts items `obstacles` reports and the crates with a target `world` holds, and
+		/// moves revision() when anything changed.
 		void refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry);
-
-		/// Holds an item given a spot before a refresh can see it (an item a dev spawn has just put down), as a pending
-		/// entry, until the next refresh.
-		void hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
 
 		/// Puts in `item`, just set up there. The next refresh finds it there itself.
 		void setInstalled(EntityID item, const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry);
@@ -113,7 +108,7 @@ namespace ecs {
 		void takeOut(EntityID item);
 
 		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper` in `asked`, appended to `out`:
-		/// installed and pending in entity order, then the held spawns.
+		/// installed and pending, in entity order.
 		void query(const world::Frame& asked, glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const;
 
 		/// `entity`'s entry, installed or pending.
@@ -127,7 +122,7 @@ namespace ecs {
 			}
 		}
 
-		[[nodiscard]] std::size_t	size() const { return entries.size() + heldSpawns.size(); }
+		[[nodiscard]] std::size_t	size() const { return entries.size(); }
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }
 
 		/// The boxes of the entries added, moved, or removed by the last refresh and since the one before it: where an
@@ -157,8 +152,6 @@ namespace ecs {
 		void unlist(const Key& key, const Entry& entry);
 
 		std::map<Key, Entry>							   entries;
-		/// Items a dev spawn has put down since the last refresh, before the ECS reports them.
-		std::vector<Entry>								   heldSpawns;
 		std::unordered_map<BucketKey, std::vector<Key>> buckets;
 		std::vector<std::pair<world::WorldPoint, world::WorldPoint>> changed;
 		std::size_t													 changedAtRefresh = 0; ///< the first of `changed`, up to the last refresh

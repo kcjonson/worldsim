@@ -234,22 +234,6 @@ TEST_F(PlacedItemIndexTest, APendingTargetIsHeldAtItsTarget) {
 	EXPECT_EQ(index.size(), 1U) << "installed, its pending target gone";
 }
 
-// A target held for a crate not yet spawned answers queries until the next refresh, which by then sees the crate.
-TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
-	refresh();
-	const std::uint64_t revision = index.revision();
-	index.hold(kItem, fromLanding(5.0F, 5.0F), 0.0F, AssetRegistry::Get());
-	EXPECT_GT(index.revision(), revision);
-	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
-	ASSERT_EQ(found.size(), 1U);
-	EXPECT_TRUE(found.front()->pending);
-	refresh();
-	found.clear();
-	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
-	EXPECT_TRUE(found.empty());
-}
-
 // An item put in as it is set up is the one entry the next refresh finds, with nothing to tell.
 TEST_F(PlacedItemIndexTest, AnItemSetUpBetweenRefreshesIsSeenOnce) {
 	refresh();

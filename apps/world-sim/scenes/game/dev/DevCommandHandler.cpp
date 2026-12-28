@@ -797,12 +797,10 @@ namespace world_sim {
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, *placed, turn).empty()) {
 				continue;
 			}
-			spawned.push_back(m_ctx.placement->spawnEntity(def, *placed, turn));
-			// The placed item index sees the item only at the next tick: held until then, so the next spot keeps off it.
-			if (PlacementSystem::isPartsDef(def)) {
-				if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
-					items->items().hold(def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
-				}
+			const ecs::EntityID item = spawned.emplace_back(m_ctx.placement->spawnEntity(def, *placed, turn));
+			// The placed item index sees it only at its next refresh, and the next spot has to keep off it.
+			if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
+				items->items().setInstalled(item, def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
 			}
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));

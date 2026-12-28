@@ -177,11 +177,7 @@ namespace ecs {
 		++pass;
 		// What changed since the last refresh stays, to be told with this one's.
 		changed.erase(changed.begin(), changed.begin() + static_cast<std::ptrdiff_t>(changedAtRefresh));
-		bool moved = !heldSpawns.empty();
-		for (const Entry& held : heldSpawns) {
-			changed.push_back(worldBoxOf(held));
-		}
-		heldSpawns.clear();
+		bool moved = false;
 		// Its own record of the registry's generation: outlinesOf, read by placement between refreshes, keeps another.
 		const bool reloaded = registry.generation() != registrySeen;
 		registrySeen = registry.generation();
@@ -225,14 +221,6 @@ namespace ecs {
 		if (moved) {
 			++revisionCount;
 		}
-	}
-
-	void PlacedItemIndex::hold(const std::string& defName, world::WorldPoint position, float turnRadians, const assets::AssetRegistry& registry) {
-		Entry entry{.defName = defName, .position = position, .frame = world::Frame::at(position), .turnRadians = turnRadians, .pending = true};
-		entry.world = placedOutlines(outlinesOf(defName, registry), entry.frame.meters(position), turnRadians);
-		boxOf(entry);
-		heldSpawns.push_back(std::move(entry));
-		++revisionCount;
 	}
 
 	void PlacedItemIndex::setInstalled(
@@ -304,18 +292,13 @@ namespace ecs {
 				out.push_back(&entry);
 			}
 		}
-		for (const Entry& held : heldSpawns) {
-			if (boxesMeet(held, corners)) {
-				out.push_back(&held);
-			}
-		}
 	}
 
 	const PlacedItemIndex::Entry* PlacedItemIndex::installedAt(world::WorldPoint position) const {
 		std::vector<const Entry*> near;
 		query(world::Frame::at(position), {0.0F, 0.0F}, {0.0F, 0.0F}, near);
 		for (const Entry* entry : near) {
-			if (!entry->pending && entry->entity != kInvalidEntity && entry->position == position) {
+			if (!entry->pending && entry->position == position) {
 				return entry;
 			}
 		}

@@ -1006,7 +1006,7 @@ namespace world_sim {
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(frame, lower - reach, upper + reach, near);
 		for (const ecs::PlacedItemIndex::Entry* other : near) {
-			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
+			if (other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
 				continue;
 			}
 			// Its use areas' box, in this frame.
