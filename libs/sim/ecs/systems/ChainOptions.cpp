@@ -3056,11 +3056,8 @@ namespace ecs {
 				++marksRead;
 #endif
 				// What he carries off is scored by the way on to its spot too, which a mark farther off may have less of: it
-				// passes this mark over, and never ends the walk. The thing may stand that much nearer its spot than its key does.
-				const float metersOn =
-					resolved.carriesOff && resolved.ranksByTrip
-						? std::max(0.0F, metersApart(placeKeyCentre(std::get<PlaceKey>(goal.marked->key)), goal.destinationPosition) - kPlaceKeyCentreReachMeters)
-						: 0.0F;
+				// passes this mark over, and never ends the walk.
+				const float metersOn = leastMetersOn(resolved, goal);
 				const float itsMost = metersOn > 0.0F ? markScoreCeiling(skill, meters + metersOn, markBonus, priority) : most;
 				if (goal.id != running && std::ranges::find(begun, &goal) == begun.end() && !outranked(itsMost, goal.id) && canTake(goal)) {
 					offer(goal);
