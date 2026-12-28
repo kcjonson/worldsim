@@ -438,19 +438,20 @@ namespace prototype {
 			results.push_back(std::move(through));
 		}
 
-		// The way begins 25 cm from a trunk, and 3 m on is a gap between a tree and a pond, which neither mesh has the width of. The
-		// check of made-up ways that one mesh hasn't got has to know of it too, as it lets off one that begins so near a trunk.
+		// The way begins 25 cm from a trunk, and 3 m on is a gap between a tree and a pond, which neither mesh has the width of. It keeps
+		// off the tree, and the sparse mesh is so low there that its search hardly pulls a way in from the pond. The check of made-up ways that one mesh hasn't got has to know of it too, as it lets off one that begins so near a trunk.
 		//
 		// Undo in JoinedSearch::isUsable: `&& hasRoom(...)`.
 		CheckResult gapByPond(const char* name, double meters) {
 			const double	 half = meters / 2.0;
-			const glm::dvec2 start(-3.0, 0.0);
-			const glm::dvec2 goal(3.0, 0.0);
+			const double	 off = half - 0.305;
+			const glm::dvec2 start(-3.0, off);
+			const glm::dvec2 goal(3.0, off);
 			const Corners	 pond = box({-0.2, -31.0}, {0.2, -half});
-			const Corners	 tree = box({-0.2, half}, {0.2, 31.0});
+			const Corners	 tree = box({-0.2, half}, {0.2, 3.0});
 			const Corners	 trunk = box({-3.65, -0.2}, {-3.25, 0.2});
 			Field			 field;
-			field.put(kSparse, {field.ground(box({-20.0, -30.0}, {20.0, 30.0})), field.water(pond)});
+			field.put(kSparse, {field.ground(box({-20.0, -30.0}, {20.0, 2.0})), field.water(pond)});
 			field.put(kDetailed, {field.tree(tree), field.tree(trunk)});
 			CheckResult result = likeOnOne(name, field, start, goal, 0.0);
 			const bool	isWide = meters >= 2.0 * kMoverRadiusMillimeters / 1000.0;
