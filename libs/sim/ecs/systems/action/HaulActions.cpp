@@ -125,6 +125,14 @@ namespace ecs {
 		// the blueprint's delivered[] manifest, capped at its requirement. A storage container
 		// owns an Inventory and the goods land there. These are the only two deposit targets.
 		if (auto* blueprint = world->getComponent<StructureBlueprint>(storageEntity)) {
+			// A cancelled plan's entity outlives its cancel to the end of the update, and what it took by then would go with it.
+			if (blueprint->demolishing) {
+				LOG_DEBUG(
+					Engine, "[Action] Build site %llu is cancelled or ordered down, so %s stays carried",
+					static_cast<unsigned long long>(receiver.receiverEntityId), receiver.itemDefName.c_str()
+				);
+				return false;
+			}
 			const uint32_t recorded = blueprint->recordDelivery(receiver.itemDefName, carried);
 			spend(*world, removeShared(*world, inventory, receiver.itemDefName, recorded));
 			if (auto* sites = world->tryGetSystem<ConstructionSystem>(); sites != nullptr && recorded > 0 && blueprint->materialsComplete()) {
