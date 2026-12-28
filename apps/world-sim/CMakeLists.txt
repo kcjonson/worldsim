@@ -331,6 +331,7 @@ if(BUILD_TESTING)
         scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PendingSpawns.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
+        scenes/game/world/recording/PlayerState.test.cpp
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
