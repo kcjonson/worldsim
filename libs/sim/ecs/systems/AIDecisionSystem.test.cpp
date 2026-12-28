@@ -4,6 +4,9 @@
 
 #include "AIDecisionSystem.h"
 #include "ChainClaims.h"
+#include "CollisionSystem.h"
+#include <iostream>
+#include <sstream>
 #include "ColonyStock.h"
 #include "CraftMaterials.h"
 #include "../Ownership.h"
@@ -10288,6 +10291,55 @@ namespace ecs::test {
 		}
 		EXPECT_TRUE(left) << "still on " << getTask(builder)->reason;
 		EXPECT_FALSE(built(wallEntity));
+	}
+
+	TEST_F(AIDecisionWallBuildTest, ProbeCrowdAtTheClosingWall) {
+		const auto text = [](const char* name, const char* otherwise) { const char* value = std::getenv(name); return std::string(value != nullptr ? value : otherwise); };
+		runConstruction();
+		world->registerSystem<CollisionSystem>();
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		const float tickSeconds = std::stof(text("PROBE_TICK", "0.1"));
+		world->getSystem<TimeSystem>().setSpeed(text("PROBE_SPEED", "1") == "1" ? GameSpeed::Normal : GameSpeed::VeryFast);
+		wall({6.0F, kWallY}, {6.0F, 6.0F}, true);
+		wall({6.0F, 6.0F}, {2.0F, 6.0F}, true);
+		wall({2.0F, 6.0F}, {2.0F, kWallY}, true);
+		const EntityID closing = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, std::stof(text("PROBE_WORK", "200")));
+		std::vector<EntityID> crew;
+		std::stringstream starts(text("PROBE_CREW", "4,4 4,0.5"));
+		float x = 0.0F;
+		float y = 0.0F;
+		char comma = 0;
+		while (starts >> x >> comma >> y) {
+			crew.push_back(idleColonist({x, y}));
+			for (const construction::WallSegment& segment : construction.segments()) {
+				world->getComponent<Memory>(crew.back())->rememberSegment(static_cast<std::uint64_t>(segment.id));
+			}
+		}
+		nav->finishPendingBuilds();
+		const auto* site = world->getComponent<StructureBlueprint>(closing);
+		const int ticks = static_cast<int>(std::stof(text("PROBE_SECONDS", "120")) / tickSeconds);
+		int full = -1;
+		int tick = 0;
+		const auto show = [&](const char* what) {
+			std::cout << what << " tick " << tick << " work " << site->workDone << "/" << site->workTotal;
+			for (const EntityID one : crew) {
+				const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(one)->point);
+				std::cout << " | " << at.x << "," << at.y << " " << getTask(one)->reason << (getTask(one)->state == TaskState::Arrived ? " A" : " m") << (world->getComponent<Action>(one)->isActive() ? "+" : "-");
+			}
+			std::cout << "\n";
+		};
+		for (; tick < ticks && !built(closing); ++tick) {
+			world->update(tickSeconds);
+			if (tick < 60 && text("PROBE_TRACE", "0") == "1") {
+				show("t");
+			}
+			if (full < 0 && site->workDone >= site->workTotal) {
+				full = tick;
+				show("full");
+			}
+		}
+		show(built(closing) ? "BUILT" : "STUCK");
+		EXPECT_TRUE(built(closing));
 	}
 
 	// The last two walls of a doorless square, each worked from inside by its own builder. The first done
