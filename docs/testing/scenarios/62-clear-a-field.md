@@ -28,14 +28,14 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 
 1. Pick Field and with Alt held draw from (-46, 0) to (-30, 12) without the second click. The strip reads `Clears`, then the counts, the most first and `loose items` last: 3 trees, 2 berry bushes, and 1 loose item more than in setup. The oak off the edge isn't counted.
 2. Move back to (-41, 5): the counts fall to what is under the smaller shape. Move to (-45, 1): the shape is refused as too small, and there is no count.
-3. Press Esc, then start another shape on the river bank and move out over the water: the strip gives the reason, in red, and no count. Press Esc.
-4. Draw the shape of step 1 again and click at (-30, 12), still paused, and click inside the field. The panel's `State` reads `Clearing:` with the counts of step 1. `/api/ui/lint` is `"count":0`.
+3. Press Esc, then go to the river, `/api/control?action=camera&x=16&y=20&zoom=3`: (13.5, 20) is water, and `ground?pts=17,20;18,20;19,20;20,20` reads `buildable` true from the bank on. With Alt held click the first of those points that does and move to (13.5, 24), over the water: the strip gives the reason, in red, and no count. Press Esc, and set the camera back as in setup.
+4. Draw the shape of step 1 again and click at (-30, 12), still paused. Press Esc until the tool is off, then click open ground inside the field (again if a plant takes the first click). The panel's `State` reads `Clearing:` with the counts of step 1. `/api/ui/lint` is `"count":0`.
 5. `time?speed=1` for a second or two: each tree, bush, rock, and pile on the field has a badge, and `what=marks` lists each with the field's entity in its `regions`. The oak off the edge has no badge.
 6. `time?speed=3`: tasks read `Clearing Oak Tree from field`, `Clearing Berry Bush from field`, and the like. Two colonists are never on one thing, each goes for what is near them first, and the panel's counts fall.
 7. The small stones are set down just outside the field, not on it. The wood of the felled oaks is carried off too, as no storage container takes it.
 8. `work-priority?colonist=everyone&row=fell_trees&set=forbid` while an oak still stands: bushes and loose things go on being cleared, the oak waits. Set it to `inherit`: the oak is felled.
 9. Wait until nothing is left: `State: Clear`. Grass still stands on the field, and the oak off the edge too.
-10. `spawn?def=StorageBox&at=-26,6`, set to take Wood, then `give?material=Wood&n=8&where=loose&at=-38,6`. The panel reads `Clearing: 1 loose item`, the pile has no badge, and it is hauled to the box. Then `Clear` again.
+10. `spawn?def=StorageBox&at=-26,6`, have it take wood with `storage?at=-26,6&item=Wood&priority=Medium&min=0&max=0`, then `give?material=Wood&n=8&where=loose&at=-38,6`. The panel reads `Clearing: 1 loose item`, the pile has no badge, and it is hauled to the box. Then `Clear` again.
 11. `spawn?def=Flora_BerryBush&at=-38,6`: one badge, one task, and it is cleared.
 12. Take the axes from everybody (`kill` the two and spawn two without), and `spawn?def=Flora_TreeOak&at=-38,6`. With no axe known, the panel lists `Needs a tool` with `Oak Tree: Axe`. Give one an axe: the line goes and the oak is felled.
 13. Pause. Spawn three oaks on the field and mark one of them by hand with Orders, Chop. Resume until somebody cuts one of the others, then press Remove field twice: they stop at once, the badges go, and only the oak marked by hand keeps its own.

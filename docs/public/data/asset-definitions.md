@@ -29,7 +29,7 @@ Unique internal name. An AssetDef with an empty or missing defName is skipped.
 
 ### noun
 
-What the player calls one of the thing and several, lowercase, where a count reads them: the order tools' `Chop 5 trees`. Things of different defs that share a noun count together.
+What the player calls one of the thing and several, lowercase, where a count reads them: the order tools' `Chop 5 trees`. Things of different defs that share a noun count together, so it is the common word (`tree`), not the label. A plant that gives food is the exception: its noun is its own name (`berry bush`), so a count of what a field will clear says what food goes with it.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
