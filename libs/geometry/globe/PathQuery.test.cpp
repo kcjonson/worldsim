@@ -30,20 +30,20 @@ using namespace geometry::globe::testing;
 
 namespace {
 
-	struct CountingView : NavView {};
+	struct CountingView : globe::NavView {};
 
 } // namespace
 
 // The ground as it is, counting the legs asked for: what writing a walk out does for each circle it looks at.
 template <>
-struct geometry::nav::search::PathSurface<CountingView> : PathSurface<NavView> {
-	using PathSurface<NavView>::PathSurface;
+struct geometry::nav::search::PathSurface<CountingView> : PathSurface<geometry::globe::NavView> {
+	using PathSurface<geometry::globe::NavView>::PathSurface;
 
 	static inline std::int64_t asked = 0;
 
 	Leg legBetween(const Spot& a, double aLeft, const Spot& b, double bLeft) const {
 		++asked;
-		return PathSurface<NavView>::legBetween(a, aLeft, b, bLeft);
+		return PathSurface<geometry::globe::NavView>::legBetween(a, aLeft, b, bLeft);
 	}
 };
 
