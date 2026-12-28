@@ -1,10 +1,12 @@
 #include "WorkedGround.h"
 
 #include <boolean/RingBoolean.h>
+#include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <utility>
 
@@ -12,6 +14,38 @@ namespace fields {
 
 	using geometry::RegionPolygon;
 	using geometry::Ring;
+
+	namespace {
+
+		// Whether an edge is on a line that strips and stops are cut on, and long enough for a slit beside it to matter.
+		bool isAlongACut(const geometry::Vec2i64& run) {
+			return (run.x == 0 || run.y == 0) && std::max(std::abs(run.x), std::abs(run.y)) >= kLeastWorkedMm;
+		}
+
+		void simplifyWorkedRing(Ring& ring) {
+			geometry::simplifyRing(ring, 0); // so that each straight run is one edge
+			std::vector<std::size_t> ends;
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				const geometry::Vec2i64& before = ring[(corner + ring.size() - 1) % ring.size()];
+				const geometry::Vec2i64& after = ring[(corner + 1) % ring.size()];
+				if (isAlongACut(ring[corner] - before) || isAlongACut(after - ring[corner])) {
+					ends.push_back(corner);
+				}
+			}
+			geometry::simplifyRing(ring, geometry::kBooleanSimplifyEpsMm, ends);
+		}
+
+	} // namespace
+
+	void simplifyWorked(std::vector<RegionPolygon>& ground) {
+		const auto hasNoWidth = [](const Ring& ring) { return geometry::signedAreaDoubled(ring).sign() == 0; };
+		for (RegionPolygon& polygon : ground) {
+			simplifyWorkedRing(polygon.outer);
+			std::ranges::for_each(polygon.holes, simplifyWorkedRing);
+			std::erase_if(polygon.holes, hasNoWidth);
+		}
+		std::erase_if(ground, [&hasNoWidth](const RegionPolygon& polygon) { return hasNoWidth(polygon.outer); });
+	}
 
 	bool tooSmallToWork(const geometry::RegionRings& ground) {
 		constexpr double kLeastAreaSquareMm = 10'000.0;
@@ -75,7 +109,9 @@ namespace fields {
 			}
 		}
 
-		std::vector<RegionPolygon> joined = geometry::unionOfFills(geometry::snapRounded({std::move(standing), std::move(added)}));
+		std::vector<RegionPolygon> joined =
+			geometry::unionOfFills(geometry::snapRounded({std::move(standing), std::move(added)}), geometry::OutlineDetail::Exact);
+		simplifyWorked(joined);
 		for (RegionPolygon& polygon : joined) {
 			std::erase_if(polygon.holes, [](const Ring& hole) { return tooSmallToWork(hole); });
 		}

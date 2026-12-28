@@ -160,7 +160,9 @@ namespace fields {
 			 return found;
 		};
 		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({near(outline), {area.ring()}, near(worked)});
-		std::vector<RegionPolygon>			 ground = geometry::regionOfFills({snapped[0], snapped[1]}, {snapped[2]});
+		std::vector<RegionPolygon>			 ground =
+			geometry::regionOfFills({snapped[0], snapped[1]}, {snapped[2]}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
+		simplifyWorked(ground);
 		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}

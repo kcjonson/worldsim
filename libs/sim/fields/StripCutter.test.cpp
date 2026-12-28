@@ -293,35 +293,44 @@ namespace fields {
 		}
 
 		TEST_F(StripCutterTest, AFieldWorkedInAnyOrderEndsAsOneOutline) {
-			std::mt19937 random(1886);
+			struct Order {
+				std::int32_t rowMillidegrees = 0;
+				unsigned	 seed = 0;
+			};
 			for (const Shape& shape : shapes()) {
-				SCOPED_TRACE(shape.name);
-				const Field			  field = fieldOf(shape.ring, 33'333);
-				WorkedGround		  worked;
-				std::vector<StripKey> left = keysOf(field, StripCutter(field, worked, kSize));
-				while (!left.empty()) {
-					std::swap(left[random() % left.size()], left.back());
-					const StripCutter cutter(field, worked, kSize);
-					const Ground	  open = cutter.open(left.back());
-					if (open.empty()) {
-						left.pop_back();
-						continue;
+				// The notch in the first order and the U in the second leave a slit where the ends of a band's line aren't kept.
+				for (const Order& order : {Order{33'333, 3}, Order{71'000, 21}, Order{12'345, 1}}) {
+					SCOPED_TRACE(shape.name + " at " + std::to_string(order.rowMillidegrees));
+					std::mt19937		  random(order.seed);
+					const Field			  field = fieldOf(shape.ring, order.rowMillidegrees);
+					WorkedGround		  worked;
+					std::vector<StripKey> left = keysOf(field, StripCutter(field, worked, kSize));
+					while (!left.empty()) {
+						std::swap(left[random() % left.size()], left.back());
+						const StripCutter cutter(field, worked, kSize);
+						const Ground	  open = cutter.open(left.back());
+						if (open.empty()) {
+							left.pop_back();
+							continue;
+						}
+						const auto [low, high] = alongRow({open.front()});
+						const std::int64_t length = 500 + static_cast<std::int64_t>(random() % 9500);
+						worked.join(
+							axesOf(field),
+							random() % 2 == 0 ? cutter.openBetween(left.back(), open.front(), low, std::min(low + length, high))
+											  : cutter.openBetween(left.back(), open.front(), high, std::max(high - length, low))
+						);
 					}
-					const auto [low, high] = alongRow({open.front()});
-					const std::int64_t length = 500 + static_cast<std::int64_t>(random() % 9500);
-					worked.join(
-						axesOf(field),
-						random() % 2 == 0 ? cutter.openBetween(left.back(), open.front(), low, std::min(low + length, high))
-										  : cutter.openBetween(left.back(), open.front(), high, std::max(high - length, low))
+					ASSERT_EQ(worked.patches().size(), 1U);
+					const Ground& ground = worked.patches().front().ground;
+					ASSERT_EQ(ground.size(), 1U);
+					EXPECT_TRUE(ground.front().holes.empty());
+					// Every metre of slanted outline has a strip's corner or a stop on it, rounded, and few of them may be kept.
+					EXPECT_LE(
+						static_cast<double>(ground.front().outer.size()), static_cast<double>(shape.ring.size()) + perimeterMeters(ground) / 10.0
 					);
+					EXPECT_TRUE(allTooSmall(unworked(field, worked)));
 				}
-				ASSERT_EQ(worked.patches().size(), 1U);
-				const Ground& ground = worked.patches().front().ground;
-				ASSERT_EQ(ground.size(), 1U);
-				EXPECT_TRUE(ground.front().holes.empty());
-				// Every metre of slanted outline has a strip's corner or a stop on it, rounded, and few of them may be kept.
-				EXPECT_LE(static_cast<double>(ground.front().outer.size()), static_cast<double>(shape.ring.size()) + perimeterMeters(ground) / 10.0);
-				EXPECT_TRUE(allTooSmall(unworked(field, worked)));
 			}
 		}
 

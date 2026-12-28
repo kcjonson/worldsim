@@ -94,9 +94,11 @@ The finished part is cut on the field's own outline, as the strip was (`StripCut
 
 Edges a millimetre apart over metres can also hold the arrangement for thousands of passes, as `RingBoolean.h` warns, so every cut and join goes through `snapRounded` first. A join takes only the rings that come near the new ground, and the rest stay as they were.
 
+Cuts and joins drop a corner within a millimetre of the edge without it, but never an end of an edge along the rows or across them that is 2 cm or longer (`simplifyWorked`). Where a stop falls beside the point a slanted edge meets a band's line, there are two corners a millimetre apart, one of them on the line. Without the rule either could go, and when it was the one on the line, the edge tilted off it. The band beside, still on the line, was then left joined to it at the far end alone, across a slit a millimetre wide and metres long. That is no hole, so nothing filled it.
+
 The rounded corners on a slanted edge are nearly all simplified away as the ground beside them is joined. What stays is about one corner for every 40 m of outline: 314 on 90 fields, 53 to 298 m round, worked in random stretches. Seven in ten lie within 2 mm of the outline. Nearly all the rest are the points of notches up to 8 cm deep, where ground too small to offer was never worked: a strip that only clips the outline, or the tip past a stop. Working such a tip along with the rest took away only 38% of the extra corners, so it is left.
 
-They don't build up. Four fields worked back and forth between two states 30 times, the ground leaving one as it joined the other, swung between none and 12 extra corners, with no trend. The state being left kept at most 0.011 m2 in crumbs. Rarely (2 finished fields of 480) a slit a millimetre wide stays open from the outline inwards, metres long, and leaves the field in two pieces: it is no hole, so joining doesn't fill it.
+They don't build up. Four fields worked back and forth between two states 30 times, the ground leaving one as it joined the other, swung between none and 12 extra corners, with no trend. The state being left kept at most 0.011 m2 in crumbs.
 
 ## Strips
 

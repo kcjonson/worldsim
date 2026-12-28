@@ -72,7 +72,7 @@ namespace geometry {
 	// The region every group of `within` fills and no group of `without` fills, each group filled by `rule`, as
 	// unionOfFills gives it. Empty when `within` is.
 	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without,
-											 FillRule rule = FillRule::NonZero);
+											 FillRule rule = FillRule::NonZero, OutlineDetail detail = OutlineDetail::Simplified);
 
 	constexpr std::int64_t kBooleanSimplifyEpsMm = 1;
 

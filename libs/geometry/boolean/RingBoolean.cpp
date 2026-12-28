@@ -395,13 +395,14 @@ namespace geometry {
 		return regionWhere(groups, kUnionOfAll, FillRule::NonZero, detail);
 	}
 
-	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without, FillRule rule) {
+	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without,
+											 FillRule rule, OutlineDetail detail) {
 		if (within.empty()) {
 			return {};
 		}
 		std::vector<std::vector<Ring>> groups = within;
 		groups.insert(groups.end(), without.begin(), without.end());
-		return regionWhere(groups, within.size(), rule, OutlineDetail::Simplified);
+		return regionWhere(groups, within.size(), rule, detail);
 	}
 
 	bool ringsInteriorOverlap(const RegionRings& a, const RegionRings& b) {

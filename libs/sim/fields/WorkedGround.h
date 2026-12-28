@@ -20,6 +20,11 @@ namespace fields {
 	/// metre. The rounding between two pieces of work leaves such ground, and nobody is sent to it.
 	[[nodiscard]] bool tooSmallToWork(const geometry::RegionRings& ground);
 
+	/// Drops the corners rounding left on slanted edges, which are within a millimetre of the edge without them. The ends of an
+	/// edge along the rows or across them stay: the work beside it is cut on the same line, and an end moved off that line
+	/// would leave a slit as long as the edge. What has no width left goes.
+	void simplifyWorked(std::vector<geometry::RegionPolygon>& ground);
+
 	[[nodiscard]] geometry::TreeBox boxOf(const geometry::Ring& ring);
 
 	/// Ground worked in one field's axes. Its polygons share no ground by more than rounding, with each other or with
