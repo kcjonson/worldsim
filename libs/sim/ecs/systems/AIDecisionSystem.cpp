@@ -1917,7 +1917,11 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, chainOffers, loadWalk);
+		scoreOption(option, currentTask, chainOffers);
+	}
+
+	void AIDecisionSystem::scoreOption(EvaluatedOption& option, const Task& currentTask, std::span<const ChainOffer> offers) {
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, offers, loadWalk);
 	}
 
 	void AIDecisionSystem::scoreOptions(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {

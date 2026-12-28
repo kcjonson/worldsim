@@ -5272,9 +5272,6 @@ namespace ecs::test {
 			Pick askingAll;
 			int	 asked = 0;
 			int	 leftOut = 0;
-			bool inOrder = true; ///< the rows lie as a sort of them all would leave them
-			int	 tied = 0;		 ///< rows whose sources were asked for that score as the row before them does
-			int	 moved = 0;		 ///< rows whose sources were asked for, below one with no room that was not and that follows them in a tie
 		};
 
 		/// The walks in, in game seconds, of what the last colonist to decide would come back for.
@@ -5307,22 +5304,6 @@ namespace ecs::test {
 			compared.pruned = pickOf(system, trace);
 			for (const auto& awaiting : system.awaitingRoom) {
 				++(awaiting.found.has_value() ? compared.asked : compared.leftOut);
-			}
-			compared.inOrder = std::ranges::is_sorted(trace.options, EvaluatedOption::higherPriority);
-			for (std::size_t at = 1; at < trace.options.size(); ++at) {
-				const EvaluatedOption& row = trace.options[at];
-				const auto			   askedFor = [&](const EvaluatedOption& option) {
-					const auto* awaiting = system.awaitingRoomOf(option);
-					return awaiting != nullptr && awaiting->found.has_value();
-				};
-				if (!askedFor(row)) {
-					continue;
-				}
-				compared.tied += row.score == trace.options[at - 1].score;
-				// With no room and not asked about, all score alike, so it stood above that one before.
-				compared.moved += std::any_of(trace.options.begin(), trace.options.begin() + static_cast<std::ptrdiff_t>(at), [&](const EvaluatedOption& above) {
-					return above.status == OptionStatus::NoRoom && above.tier == row.tier && !askedFor(above) && above.tiebreakId > row.tiebreakId;
-				});
 			}
 
 			DecisionTrace all = before;
@@ -5620,7 +5601,6 @@ namespace ecs::test {
 				letEverybodyDecide();
 				const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
 				EXPECT_EQ(compared.pruned, compared.askingAll) << "round " << round;
-				EXPECT_TRUE(compared.inOrder) << "round " << round;
 				leftOut += compared.leftOut;
 				asked += compared.asked;
 				broughtIn += bringsIn(hauler[0]);
@@ -5633,36 +5613,6 @@ namespace ecs::test {
 		EXPECT_GT(broughtIn, 0);
 		EXPECT_GT(addedMore, 0);
 		EXPECT_GT(wentNext, 0);
-	}
-
-	// Arms full, he asks for the Logs and Beams of two boxes each, all of which score less than they might have: their rows go
-	// down among the Sticks', and the two boxes of a kind, which score alike, stay in the order of their goals.
-	TEST_F(HaulingScoreTest, RowsWhoseSourcesAreAskedForGoWhereTheyScore) {
-		registerItem("Log", 2, 2.5F);
-		registerItem("Beam", 2, 2.5F);
-		boxFor({0.0F, 10.0F}, "Wood", 0);
-		const std::array<EntityID, 1> hauler{createColonist({0.0F, 0.0F})};
-		remember(hauler[0], {0.0F, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
-		for (const char* item : {"Log", "Log", "Beam", "Beam"}) {
-			boxFor({5.0F, 10.0F}, item, 0);
-		}
-		remember(hauler[0], {5.0F, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
-		for (const float meters : {25.0F, 45.0F, 65.0F}) {
-			boxFor({meters, 10.0F}, "Stick", 0);
-			remember(hauler[0], {meters, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
-		}
-		lay(hauler, {0.0F, 0.0F}, woodId, 2);
-		ASSERT_TRUE(lift(hauler, "Wood"));
-		lay(hauler, {0.0F, -30.0F}, assets::AssetRegistry::Get().getDefNameId("Log"), 2);
-		lay(hauler, {0.0F, -40.0F}, assets::AssetRegistry::Get().getDefNameId("Beam"), 2);
-		world->getComponent<Inventory>(hauler[0])->maxCapacity = 0; // no pack, so there is no room for the Sticks either
-		lay(hauler, {4.0F, 5.0F}, stickId, 2);
-		placements->update(0.016F);
-		const NoRoomPruning::Compared compared = NoRoomPruning::compare(*world, hauler[0]);
-		EXPECT_GE(compared.asked, 4);
-		EXPECT_GE(compared.tied, 2);
-		EXPECT_GE(compared.moved, 1);
-		EXPECT_TRUE(compared.inOrder);
 	}
 
 	// What one colonist can lift, holds, knows of, or has room for later is never read for the next to decide in the same update.

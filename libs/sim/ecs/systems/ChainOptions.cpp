@@ -3683,14 +3683,7 @@ namespace ecs {
 			}
 		}
 		if (asked) {
-			// Only rows asked about have moved: the rest are in order, as an idle row resolved since the sort keeps its place.
-			const auto movedRows = std::stable_partition(trace.options.begin(), trace.options.end(), [&](const EvaluatedOption& option) {
-				const AwaitingRoom* awaiting = awaitingRoomOf(option);
-				return awaiting == nullptr || !awaiting->found.has_value();
-			});
-			assert(std::is_sorted(trace.options.begin(), movedRows, EvaluatedOption::higherPriority));
-			std::sort(movedRows, trace.options.end(), EvaluatedOption::higherPriority);
-			std::inplace_merge(trace.options.begin(), movedRows, trace.options.end(), EvaluatedOption::higherPriority);
+			std::sort(trace.options.begin(), trace.options.end(), EvaluatedOption::higherPriority);
 		}
 	}
 
@@ -4318,9 +4311,7 @@ namespace ecs {
 		if (awaiting.most.has_value()) {
 			return *awaiting.most;
 		}
-		// Read as it would stand with its source found, then put back: it is too big to copy for every such row.
-		ChainOffer& offer = chainOffers[awaiting.chainOffer];
-		const auto	asFiled = std::tuple(offer.goal.stocks, offer.waitedHours, offer.liftsBoundGoods, offer.wholeTrip);
+		ChainOffer		  offer = chainOffers[awaiting.chainOffer];
 		const WorkChains& resolved = workChains[offer.work.index];
 		float			  priority = 0.0F;
 		if (decision.priorities != nullptr) {
@@ -4353,11 +4344,11 @@ namespace ecs {
 		}
 		offer.wholeTrip = resolved.ranksByTrip;
 		EvaluatedOption most = option;
+		most.chainOffer = 0;
 		most.workPriorityBonus = priority;
 		most.distanceToTarget =
 			offer.wholeTrip ? std::max(0.0F, metersApart(decision.position, offer.destination.position) - kRoundingMeters) : 0.0F;
-		rankChainOption(most, decision.currentTask);
-		std::tie(offer.goal.stocks, offer.waitedHours, offer.liftsBoundGoods, offer.wholeTrip) = asFiled;
+		scoreOption(most, decision.currentTask, {&offer, 1});
 		awaiting.most = most.score;
 		return most.score;
 	}
