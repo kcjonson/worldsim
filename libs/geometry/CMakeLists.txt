@@ -26,6 +26,7 @@ add_library(geometry
     arrangement/SnapRounding.cpp
     offset/WallOffset.cpp
     offset/WallPrism.cpp
+    boolean/PaintedArea.cpp
     boolean/RingBoolean.cpp
     globe/Arrangement.cpp
     globe/ConstrainedDelaunay.cpp
