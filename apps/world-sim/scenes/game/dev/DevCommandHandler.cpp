@@ -21,6 +21,7 @@
 #include "scenes/game/dev/SimulationJson.h"
 #include "scenes/game/dev/WallViewCommand.h"
 #include "scenes/game/dev/TestBase.h"
+#include "scenes/game/dev/TillCommand.h"
 #include "scenes/game/dev/ViewConfigCommand.h"
 #include "scenes/game/dev/WorkPriorityCommand.h"
 #include "scenes/game/dev/WorkRowsJson.h"
@@ -343,6 +344,7 @@ namespace world_sim {
 			 &DevCommandHandler::devFoundationModify, kModifyLeastPoints);
 		verb("field", {DevParam::text("pts").required(), DevParam::number("rows", 0.0, 180.0)}, &DevCommandHandler::devField, kFieldLeastPoints);
 		verb("field-remove", {DevParam::id("id").required()}, &DevCommandHandler::devFieldRemove);
+		verb("till", {DevParam::id("id").required(), DevParam::number("area", 0.0).required()}, &DevCommandHandler::devTill);
 		verb("walls",
 			 {DevParam::text("pts").required(), DevParam::text("material"), DevParam::text("thickness"), DevParam::id("host"),
 			  DevParam::flag("built"), DevParam::flag("close")},
@@ -1886,6 +1888,18 @@ namespace world_sim {
 			return refuse("field-remove: " + refusal);
 		}
 		return {};
+	}
+
+	DevRefusal DevCommandHandler::devTill(const DevCall& cmd) {
+		const std::string	 id = param(cmd, "id");
+		fields::FieldStore&	 store = m_ctx.simulation->fields();
+		const fields::Field* field = store.get(std::strtoull(id.c_str(), nullptr, 10));
+		if (field == nullptr) {
+			return refuse("till: no field #" + id);
+		}
+		const Tilled tilled =
+			till(*field, m_ctx.simulation->workedGround(), store.config().strips, std::strtod(param(cmd, "area").c_str(), nullptr));
+		return {.okFields = ",\"area\":" + jsonNumber(tilled.squareMeters) + ",\"corners\":" + std::to_string(tilled.corners)};
 	}
 
 	DevRefusal DevCommandHandler::devFoundationModify(const DevCall& cmd) {
