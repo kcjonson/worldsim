@@ -2287,14 +2287,27 @@ namespace ecs::test {
 				return mark != nullptr && std::ranges::find(mark->regions, field) != mark->regions.end() ? mark : nullptr;
 			}
 
-			EntityID storageAt(glm::vec2 at) {
+			EntityID storageAt(glm::vec2 at, assets::ItemCategory category = assets::ItemCategory::RawMaterial) {
 				const EntityID container = world->createEntity();
 				ecs::setPosition(*world, container, kLanding + at);
 				Inventory held;
 				held.maxCapacity = 1;
 				world->addComponent<Inventory>(container, std::move(held));
-				world->addComponent<StorageConfiguration>(container, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+				world->addComponent<StorageConfiguration>(container, StorageConfiguration::createAcceptAll({category}));
 				return container;
+			}
+
+			/// A pack lying at `at`, which somebody may own; the item.
+			EntityID packAt(glm::vec2 at) {
+				assets::AssetDefinition pack;
+				pack.defName = "Pack";
+				pack.label = "Pack";
+				pack.category = assets::ItemCategory::Tool;
+				pack.capabilities.carryable = assets::CarryableCapability{1};
+				pack.itemProperties = assets::ItemProperties{};
+				pack.itemProperties->stackSize = 1;
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(pack));
+				return world->getComponent<ResourceStack>(pileAt(at, "Pack", 1))->uniqueItem;
 			}
 
 			fields::FieldStore store{fields::test::kRules};
@@ -2536,19 +2549,56 @@ namespace ecs::test {
 		EXPECT_TRUE(areMarkedFor(MarkedFor::Field)) << "no doorway to clear any more";
 	}
 
-	// Without it somebody asleep on a field has their pack carried off.
-	TEST_F(FieldClearingTest, GearLaidByForASleeperIsLeft) {
-		assets::AssetDefinition pack;
-		pack.defName = "Pack";
-		pack.label = "Pack";
-		pack.capabilities.carryable = assets::CarryableCapability{1};
-		pack.itemProperties = assets::ItemProperties{};
-		pack.itemProperties->stackSize = 1;
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(pack));
+	// Without it somebody's own thing is asked about as shared goods: left lying for storage that won't take it, or dragged off
+	// the field when storage would.
+	TEST_F(FieldClearingTest, SomebodysOwnThingWaitsForStorageThatTakesIt) {
 		placeBareChunk({4.0F, 4.0F});
 		const EntityID	field = drawField();
 		const glm::vec2 lying{18.0F, 5.0F};
-		const EntityID	item = world->getComponent<ResourceStack>(pileAt(lying, "Pack", 1))->uniqueItem;
+		setOwner(*world, packAt(lying), world->createEntity());
+		const auto isMarked = [&] {
+			poll();
+			EXPECT_EQ(construction->leftOn(field).loose, 1U);
+			return fieldMark(field, lying, "Pack") != nullptr;
+		};
+		EXPECT_TRUE(isMarked()) << "no storage";
+		const EntityID container = storageAt({30.0F, 5.0F}, assets::ItemCategory::Tool);
+		EXPECT_FALSE(isMarked());
+		setOwner(*world, container, world->createEntity());
+		EXPECT_TRUE(isMarked()) << "another's container";
+	}
+
+	// Without it what a site has carried off is set down on a field drawn since, or every spot is looked for again when a field
+	// gets a name.
+	TEST_F(FieldClearingTest, AFieldDrawnOverASpotMovesItAndANameMovesNone) {
+		placeBareChunk({4.0F, 4.0F});
+		const glm::vec2 stone{7.5F, 4.0F};
+		pileAt(stone, "Pebble");
+		poll();
+		ASSERT_NE(siteMark(stone, "Pebble"), nullptr);
+		const std::optional<world::WorldPoint> before = siteMark(stone, "Pebble")->setDownAt;
+		ASSERT_TRUE(before.has_value());
+		(void)drawField({{8'000, 0}, {20'000, 0}, {20'000, 10'000}, {8'000, 10'000}});
+		const FootprintBounds ground{store.all().front().outline};
+		ASSERT_TRUE(ground.contains(*before));
+		poll();
+		const std::optional<world::WorldPoint> after = siteMark(stone, "Pebble")->setDownAt;
+		ASSERT_TRUE(after.has_value());
+		EXPECT_FALSE(ground.contains(*after));
+
+		poll();
+		const std::uint64_t searches = construction->setDownSearches();
+		EXPECT_EQ(store.rename(store.all().front().id, "South field"), "");
+		poll();
+		EXPECT_EQ(construction->setDownSearches(), searches);
+	}
+
+	// Without it somebody asleep on a field has their pack carried off.
+	TEST_F(FieldClearingTest, GearLaidByForASleeperIsLeft) {
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID	field = drawField();
+		const glm::vec2 lying{18.0F, 5.0F};
+		const EntityID	item = packAt(lying);
 		const EntityID	sleeper = world->createEntity();
 		ClothesChange	change;
 		change.steps.push_back({.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = {}, .laidBy = true});

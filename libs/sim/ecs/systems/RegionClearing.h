@@ -101,9 +101,9 @@ namespace ecs {
 		/// What a field of `outline` would have to clear now. Nothing is kept or marked.
 		[[nodiscard]] FieldLeft wouldClear(World& world, const world::PointRing& outline);
 
-		/// Match the marks of `owner` to what the last look found, each a child of `rootGoalId`, its umbrella or its
-		/// Deconstruct goal; a doorway has none. Where a loose thing goes is found as it is marked, and again when the
-		/// structures change or while nowhere was. Nothing with no mark system.
+		/// Match the marks of `owner` to what the last look found, each a child of `rootGoalId`: its umbrella, its
+		/// Deconstruct goal, or its field's; a doorway has none. Where a loose thing goes is found as it is marked, and again
+		/// when the structures or the fields' outlines change or while nowhere was. Nothing with no mark system.
 		void mark(World& world, EntityID owner, std::optional<uint64_t> rootGoalId);
 
 		/// Let go every mark `owner` holds, and forget its ground.

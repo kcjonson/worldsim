@@ -549,7 +549,7 @@ TEST_F(ConstructionGoalEmissionTest, TwoMaterialsEmitUmbrellaPlusAllChildrenAndS
 
 // A foundation reshaped in place drops its goal tree; the next tick rebuilds it at the
 // entity's new position and against its new manifest.
-TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNewFootprint) {
+TEST_F(ConstructionGoalEmissionTest, LettingGoOfABlueprintRebuildsItsTreeFromTheNewFootprint) {
 	auto  foundation = createTwoMaterialFoundation();
 	auto  other = createLargeWoodFoundation(10, {40.0F, 40.0F});
 	auto& registry = GoalTaskRegistry::Get();
