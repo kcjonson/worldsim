@@ -255,8 +255,8 @@ namespace {
 	// simulated.
 	TEST(HeadlessGameTest, ARecordedMarkFindsItsAnimal) {
 		const GameData										  data;
-		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();
-		const RecordedStart									  start = startOn(*planet);
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
+		const RecordedStart									  start = startOfTwo(*planet);
 		const ecs::AnimalKey								  farDeer(start.drop.chunk(), 0, 0);
 		const ecs::AnimalKey								  nearDeer(start.drop.chunk(), 0, 1);
 		const auto											  order = [&](const char* verb, double seconds) {
