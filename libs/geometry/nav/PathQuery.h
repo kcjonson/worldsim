@@ -8,8 +8,8 @@
 #include <unordered_set>
 #include <vector>
 
-// Path queries over a nav mesh: a taut, radius-clamped polyline from start to goal for a
-// disc agent. globe/PathQuery.h has them on the planet.
+// Path queries over a nav mesh: a taut polyline from start to goal that keeps a disc agent
+// its radius from the corners it passes. globe/PathQuery.h has them on the planet.
 //
 // EXACT / FLOAT BOUNDARY. Topology is exact via the integer predicates: they locate
 // an end, and the A* corridor only follows the mesh's integer adjacency, so reachability (start/goal on-mesh, corridor
@@ -65,7 +65,8 @@ namespace geometry::nav {
 		std::int64_t portalsPulled = 0;
 		std::int64_t stretchesCompared = 0;
 
-		// The returned walk's length.
+		// The length the search chose this walk by: its corridor's taut length, not quite that of `points`,
+		// which keep further from corners.
 		double cost = 0.0;
 	};
 

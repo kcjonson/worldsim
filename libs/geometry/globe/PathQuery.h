@@ -11,8 +11,7 @@
 
 // nav/PathQuery.h's searches on the round planet: the same search, belief, limits, and answers, with places for points.
 //
-// Lengths, costs, and radii are millimetres along the ground: a path runs from bend to bend by the shortest line, and its
-// cost is the true length of those. Which way a path turns at a corner is worked out in doubles, good to a hundred-thousandth
+// Lengths, costs, and radii are millimetres along the ground: a path runs from bend to bend by the shortest line. Which way a path turns at a corner is worked out in doubles, good to a hundred-thousandth
 // of a millimetre wherever it is, so nothing is special about a pole or a cube's edge. A leg must be shorter than half the way
 // round the planet, past which there is no telling left from right.
 //
