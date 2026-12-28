@@ -995,7 +995,7 @@ namespace world_sim::testing {
 
 	// The selected thing's panel, and the storage and task lists open, cover none of the gameplay bar or the zoom buttons at
 	// any interface size there is.
-	TEST_F(SceneLayout, TheSelectionsPanelLeavesTheGameplayBarClear) {
+	TEST_F(SceneLayout, TheOpenPanelsLeaveTheGameplayBarAndZoomButtonsClear) {
 		HudScene&						scene = openHud();
 		const auto						outline = geometry::Ring{{0, 0}, {10000, 0}, {10000, 8000}, {0, 8000}};
 		const fields::FieldStore::Added field = scene.fields().add(construction::test::landingFrame(), outline, 45'000);
