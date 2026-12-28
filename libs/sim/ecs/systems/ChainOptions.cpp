@@ -4915,12 +4915,15 @@ namespace ecs {
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
 		request.decisionDraws = true;
-		// He is still shut in while no wall stands between him and where that was found.
+		// He is still shut in while no wall he knows stands between him and where that was found.
 		if (offer.drawsPlace && !offer.searches() && decision.haveMesh) {
 			const std::optional<world::WorldPoint> shutInAt = decision.sourceReach.shutInAt(
 				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick
 			);
-			request.drawsInsideWalls = shutInAt.has_value() && !m_navSystem->wallBlocksWalking(*shutInAt, decision.position);
+			request.drawsInsideWalls = shutInAt.has_value() &&
+				!m_navSystem->wallBlocksWalking(
+					*shutInAt, decision.position, {.knownSegments = &decision.memory.knownSegments, .knownOpenings = &decision.memory.knownOpenings}
+				);
 		}
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;

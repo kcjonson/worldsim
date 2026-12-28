@@ -535,10 +535,10 @@ namespace ecs {
 			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), kAnyFace, [](glm::vec2) { return true; });
 		}
 
-		// The share of the straight line from `a` to `b` walked when it comes within `clearance` of the part of `band`'s solid
-		// body it passes into, negative when it starts nearer; none when it passes through none. The body: within the band's half
-		// thickness of the centreline, square across at the edges of its `open` spans and at its free ends, round
-		// past its joined ends. The body is taken kSolidInsetMeters thin so a line that only touches its face does not count.
+		// How far along the straight line from `a` to `b`, as a share of it, one may go and still be `clearance` short of the solid
+		// body of `band` the line runs into: negative when `a` is nearer than that already, none when the line misses the body.
+		// The body is within the band's half thickness of the centreline, square across at the edges of its `open` spans and at its
+		// free ends, round past its joined ends. It is taken kSolidInsetMeters thin so a line that only touches its face does not count.
 		constexpr float kSolidInsetMeters = 1e-4F;
 		std::optional<float> shareClearOf(const BuiltBand& band, glm::vec2 a, glm::vec2 b, BuiltBand::Spans BuiltBand::*open, float clearance) {
 			std::optional<float> nearest;
@@ -2018,41 +2018,54 @@ namespace ecs {
 	}
 
 	namespace {
-		bool wallBetween(const Anchored& around, world::WorldPoint second, const std::vector<BuiltBand>& built, BuiltBand::Spans BuiltBand::*open) {
-			const glm::vec2 to = around.meters(second);
-			return lineMeetsBand(kAsked, to, bandsNear(around, built, glm::length(to)), open);
+		// The bands within `reachMeters` (bandsNear) of the walls `belief` knows, with the doors it doesn't know walled up.
+		std::vector<BuiltBand> knownBandsNear(const Anchored& around, const std::vector<BuiltBand>& built, float reachMeters, const gnav::BeliefFilter& belief) {
+			std::vector<BuiltBand> bands = bandsNear(around, built, reachMeters);
+			std::erase_if(bands, [&belief](const BuiltBand& band) {
+				return belief.knownSegments != nullptr && !belief.knownSegments->contains(band.segment);
+			});
+			for (BuiltBand& band : bands) {
+				if (belief.knownSegments != nullptr && band.doorSpans != nullptr) {
+					std::vector<std::pair<float, float>> known;
+					for (std::size_t index = 0; index < band.doors->size(); ++index) {
+						if (belief.knownOpenings != nullptr && belief.knownOpenings->contains((*band.doors)[index])) {
+							known.push_back((*band.doorSpans)[index]);
+						}
+					}
+					band.doorSpans = std::make_shared<const std::vector<std::pair<float, float>>>(std::move(known));
+				}
+			}
+			return bands;
 		}
 	} // namespace
 
 	bool NavigationSystem::wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::reachSpans);
+		const Anchored	around{mesh, first};
+		const glm::vec2 to = around.meters(second);
+		return lineMeetsBand(kAsked, to, bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), glm::length(to)), &BuiltBand::reachSpans);
 	}
 
-	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::doorSpans);
+	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const gnav::BeliefFilter& belief) const {
+		const Anchored	around{mesh, first};
+		const glm::vec2 to = around.meters(second);
+		return lineMeetsBand(
+			kAsked, to, knownBandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), glm::length(to), belief), &BuiltBand::doorSpans
+		);
 	}
 
-	float NavigationSystem::clearWalkMeters(world::WorldPoint from, world::WorldPoint toward, float agentRadiusMeters, const gnav::BeliefFilter& belief) const {
-		const Anchored	around{mesh, from};
-		const glm::vec2 to	   = around.meters(toward);
-		const float		meters = glm::length(to);
-		float			share  = 1.0F;
-		for (BuiltBand& band : bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), meters)) {
-			if (belief.knownSegments != nullptr && !belief.knownSegments->contains(band.segment)) {
-				continue;
+	std::function<float(world::WorldPoint)> NavigationSystem::clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
+																			const gnav::BeliefFilter& belief) const {
+		const Anchored		   around{mesh, from};
+		std::vector<BuiltBand> bands =
+			knownBandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), reachMeters + agentRadiusMeters, belief);
+		return [around, bands = std::move(bands), clearance = agentRadiusMeters + kClearMarginMeters](world::WorldPoint toward) {
+			const glm::vec2 to	  = around.meters(toward);
+			float			share = 1.0F;
+			for (const BuiltBand& band : bands) {
+				share = std::min(share, shareClearOf(band, kAsked, to, &BuiltBand::doorSpans, clearance).value_or(share));
 			}
-			if (belief.knownOpenings != nullptr && band.doorSpans != nullptr) {
-				std::vector<std::pair<float, float>> known;
-				for (std::size_t index = 0; index < band.doors->size(); ++index) {
-					if (belief.knownOpenings->contains((*band.doors)[index])) {
-						known.push_back((*band.doorSpans)[index]);
-					}
-				}
-				band.doorSpans = std::make_shared<const std::vector<std::pair<float, float>>>(std::move(known));
-			}
-			share = std::min(share, shareClearOf(band, kAsked, to, &BuiltBand::doorSpans, agentRadiusMeters + kClearMarginMeters).value_or(share));
-		}
-		return std::max(share, 0.0F) * meters;
+			return std::max(share, 0.0F) * glm::length(to);
+		};
 	}
 
 	std::vector<geometry::globe::SpaceBox> NavigationSystem::takeLandedPatchBoxes() {
