@@ -167,7 +167,7 @@ namespace {
 		EXPECT_EQ(game.orders().refusals(), std::vector<std::string>{});
 	}
 
-	// By a wall a walk ends beside its place and not on it, so here every walk off the field ends just inside the edge.
+	// A carrier can stop short of the spot beside the field, so every walk off it is ended just inside its edge here.
 	TEST(HeadlessGameTest, WhatIsCarriedOffAFieldLiesOffItForGood) {
 		const GameData										  data;
 		const std::shared_ptr<const worldgen::GeneratedWorld> planet = forest();

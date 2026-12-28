@@ -206,7 +206,7 @@ namespace ecs {
 				   ) +
 				   // Which nav generation a route was found over counts every patch, and patches land when the worker is done.
 				   sumOver<NavPath>(world, [](StateHash& hash, const NavPath& path) {
-					   hash.addAll(path.valid, path.current, path.waypoints);
+					   hash.addAll(path.valid, path.current, path.toCorner, path.waypoints);
 				   }) +
 				   sumOver<Task>(world, [](StateHash& hash, const Task& task) {
 					   hash.addAll(

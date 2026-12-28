@@ -183,7 +183,7 @@ public:
 	/// stowed-tool drop).
 	void setDropResourceCallback(DropResourceCallback callback) { m_onDropResource = std::move(callback); }
 
-	/// Lays what somebody takes off to sleep, or carries off a build site, on the ground as near them as it can lie, clear of
+	/// Lays what somebody takes off to sleep, or carries off a site, a doorway, or a field, on the ground as near them as it can lie, clear of
 	/// the bed and of what else is there (DropOrder::CloseFirst), where any other drop goes where a heap of it has room.
 	void setLayGearByCallback(DropResourceCallback callback) { m_onLayGearBy = std::move(callback); }
 

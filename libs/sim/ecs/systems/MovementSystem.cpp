@@ -178,10 +178,6 @@ void MovementSystem::update(float deltaTime) {
     const bool  fastForward = scaledDt > deltaTime;
     NavigationSystem* nav = world->tryGetSystem<NavigationSystem>();
 
-    // Intermediate-waypoint advance radius: a colonist need only get near a corner
-    // before turning toward the next one, so this is looser than the final arrival.
-    constexpr float kWaypointAdvance = 0.15f;
-
     // Process all entities with movement targets
     for (auto [entity, location, vel, target] :
          world->view<Location, Velocity, MovementTarget>()) {
@@ -236,8 +232,12 @@ void MovementSystem::update(float deltaTime) {
                 }
                 continue;
             }
-            // Corners within the advance radius of where it stands count as rounded.
-            while (!isFinal() && glm::distance(position, waypointAt(navPath->current)) < kWaypointAdvance) {
+            // He walks to each corner, for a line that cuts it can pass nearer what the route turns round than it does. Only a
+            // corner within reach that he got no nearer to is passed by: a wall or another mover keeps him off it.
+            constexpr float kCornerReach = 0.15f;
+            const auto      headedFor = navPath->current;
+            const float     toCorner = glm::distance(position, waypointAt(headedFor));
+            if (scaledDt > 0.0f && !isFinal() && toCorner < kCornerReach && toCorner >= navPath->toCorner) {
                 ++navPath->current;
             }
 
@@ -280,6 +280,8 @@ void MovementSystem::update(float deltaTime) {
             const float     distance = glm::length(toWaypoint);
             const glm::vec2 end = within(at, distance > 0.0001f ? at + toWaypoint * (std::min(left, distance) / distance) : at);
             if (scaledDt > 0.0f) {
+                // Waiting at the edge of meshed ground (end is position) isn't being kept off.
+                navPath->toCorner = navPath->current == headedFor && end != position ? toCorner : std::numeric_limits<float>::max();
                 vel.value = (end - position) / scaledDt;
                 if (lookIsDue(target.progress, glm::distance(end, position))) {
                     // The stand point beside a target may be picked anew with each route to it, and a creature he follows
