@@ -8,6 +8,7 @@
 #include <globe/Place.h>
 #include <globe/SpaceGrid.h>
 #include <nav/PathQuery.h>
+#include <ticks/Tick.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -71,9 +72,9 @@ namespace nav::globe {
 
 	class RouteQueue {
 	  public:
-		static constexpr std::uint64_t kMostHeldTicks = 240;
+		static constexpr std::uint64_t kMostHeldTicks = ticks::updatesFor(4.0);
 		// An answer nobody takes for this long is dropped: whoever asked is gone.
-		static constexpr std::uint64_t kUntakenTicks = 600;
+		static constexpr std::uint64_t kUntakenTicks = ticks::updatesFor(10.0);
 
 		// Whether ground at a place is on its way into the mesh (NavFeed::isComing).
 		using IsComing = std::function<bool(const geometry::globe::Place&)>;
