@@ -5,9 +5,14 @@
 #include "scenes/game/world/construction/DrawingSystemFixture.test.h"
 #include "scenes/game/world/construction/FieldGeometryCache.h"
 
+#include <assets/AssetRegistry.h>
+#include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/DrawnAreas.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <fields/FieldConfig.h>
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
@@ -15,6 +20,8 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <world/coordinates/WorldGrid.h>
+#include <world/globe/MadeUpGround.h>
 
 #include <algorithm>
 #include <initializer_list>
@@ -118,6 +125,38 @@ TEST_F(FieldTargetTest, AShapeIsRefusedForItsSizeAndForWhatItOverlaps) {
 	drawRectangle({0.0F, 0.0F}, {5.0F, 5.0F});
 	EXPECT_EQ(lastToast(), Toast("Cannot place", "overlaps a foundation"));
 	EXPECT_EQ(store.all().size(), 1U);
+}
+
+// Without it the strip counts for a shape the click would refuse, or gives a wrong number where a chunk isn't placed.
+TEST_F(FieldTargetTest, TheStripCountsWhatTheShapeWouldClear) {
+	auto&					registry = assets::AssetRegistry::Get();
+	assets::AssetDefinition tree;
+	tree.defName = "Test_StripTree";
+	tree.noun = {.one = "tree", .other = "trees"};
+	tree.capabilities.harvestable = assets::HarvestableCapability{};
+	registry.registerTestDefinition(std::move(tree));
+	for (const glm::vec2 at : {glm::vec2{-3.5F, -3.5F}, glm::vec2{2.0F, 0.0F}}) {
+		const ecs::EntityID standing = seen.world.createEntity();
+		ecs::setPosition(seen.world, standing, ecs::test::pointFromLanding(at));
+		seen.world.addComponent<ecs::Appearance>(standing, ecs::Appearance{.defName = "Test_StripTree"});
+	}
+	auto& construction = seen.world.registerSystem<ecs::ConstructionSystem>();
+	drawing->activateAreaTool(drawing->fields(), assets::DrawingMode::Rectangle);
+	press({-4.0F, -4.0F});
+	EXPECT_EQ(drawing->status().clears, "") << "no shape yet";
+	dragTo({4.0F, 4.0F});
+	EXPECT_EQ(drawing->status().clears, "2 trees");
+	dragTo({0.0F, 4.0F});
+	EXPECT_EQ(drawing->status().clears, "1 tree");
+	dragTo({-3.0F, -3.0F});
+	EXPECT_EQ(drawing->status().clears, "") << "too small to place";
+
+	world::globe::test_support::MadeUpGround unplaced(world::WorldGrid::active().planet());
+	assets::PlacementExecutor				 executor(registry);
+	construction.setPlacementData(&executor, &unplaced.keeper());
+	dragTo({4.0F, 3.0F});
+	EXPECT_EQ(drawing->status().clears, "") << "not known";
+	registry.clearDefinitions();
 }
 
 // Along the longest edge until the player turns them, then as turned, for that shape alone.

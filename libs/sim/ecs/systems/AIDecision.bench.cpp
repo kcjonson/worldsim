@@ -35,6 +35,11 @@
 // delivery chosen, among range(2) Storage Boxes, every third short of a minimum. With range(3) at 1 the goods are bulky, so
 // his arms have no room for any other kind. Each is put back in that state before every decision, and the run fails if one
 // isn't in it.
+//
+// BM_FieldMarksDecision: the gathering's colony standing on ground of range(2) square metres, trees 2 m apart, bushes 3 m,
+// and small stones 4 m, all of which they remember. range(3) is whose marks are on it: 0 nobody's, 1 the player's, 2 a
+// field's. The player can't have a stone carried off, so bushes stand in the stones' place for 0 and 1, as many marks for the
+// one as for the other. With marks, the run fails if a colonist is offered none.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -49,6 +54,7 @@
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
+#include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../WorkPriorities.h"
@@ -88,6 +94,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -329,6 +336,91 @@ namespace {
 		bool					bulky = false;	  // the goods take both hands
 		bool					hauling = false;  // everybody is a hauler with goods in hand
 	};
+
+	enum class MarksOf : std::uint8_t { Nobody, Player, Field };
+
+	/// Ground with things to clear round the colonists.
+	struct GroundToClear {
+		float	squareMeters = 0.0F; // 0 for none
+		MarksOf marksOf = MarksOf::Nobody;
+	};
+
+	// What stands on `ground`, remembered in `memory` and marked in `marks`.
+	void overgrow(
+		ecs::World& world, const GroundToClear& ground, const assets::EntryLibrary& library, ecs::Memory& memory, ecs::MarkRegistry& marks
+	) {
+		constexpr const char* kBushDef = "BenchWork_FieldBush";
+		constexpr const char* kStoneDef = "BenchWork_FieldStone";
+		auto&				  registry = assets::AssetRegistry::Get();
+		if (registry.getDefinition(kStoneDef) == nullptr) {
+			assets::AssetDefinition stone;
+			stone.defName = stone.label = kStoneDef;
+			stone.handsRequired = 1;
+			stone.category = assets::ItemCategory::RawMaterial;
+			stone.capabilities.carryable = assets::CarryableCapability{1};
+			stone.itemProperties = assets::ItemProperties{};
+			stone.itemProperties->stackSize = 40;
+			stone.itemProperties->massKg = 0.5F;
+			registry.registerTestDefinition(std::move(stone));
+			assets::AssetDefinition bush;
+			bush.defName = bush.label = kBushDef;
+			bush.capabilities.harvestable = assets::HarvestableCapability{};
+			bush.capabilities.harvestable->yieldDefName = kStoneDef;
+			bush.capabilities.harvestable->durability = 1.0F;
+			registry.registerTestDefinition(std::move(bush));
+		}
+		const glm::vec2				  size(std::sqrt(ground.squareMeters * 2.0F), std::sqrt(ground.squareMeters / 2.0F));
+		const glm::vec2				  corner = glm::vec2(9.0F, 0.0F) - size / 2.0F;
+		std::vector<ecs::RegionThing> things;
+		const auto					  stand = [&](const char* defName, const char* mark, assets::CapabilityType capability, float first, float apart) {
+			   const uint32_t defNameId = registry.getDefNameId(defName);
+			   const auto	  mask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(capability));
+			   for (float y = first; y <= size.y; y += apart) {
+				   for (float x = first; x <= size.x; x += apart) {
+					   const world::WorldPoint at = kLanding + corner + glm::vec2(x, y);
+					   memory.rememberWorldEntity(at, defNameId, mask);
+					   ecs::RegionThing thing{.kind = library.findMark(mark), .defNameId = defNameId, .position = at};
+					   if (capability == assets::CapabilityType::Carryable) {
+						   // Half a metre past the nearest edge, as a field's clearing finds it.
+						   const std::array<glm::vec2, 4> past{
+							   glm::vec2(x, -0.5F), glm::vec2(x, size.y + 0.5F), glm::vec2(-0.5F, y), glm::vec2(size.x + 0.5F, y)
+						   };
+						   thing.setDownAt = kLanding + corner + *std::ranges::min_element(past, {}, [&](const glm::vec2& each) {
+							   return glm::length(each - glm::vec2(x, y));
+						   });
+					   }
+					   things.push_back(thing);
+				   }
+			   }
+		};
+		stand(kTreeDef, "chop", assets::CapabilityType::Harvestable, 1.0F, 2.0F);
+		stand(kBushDef, "harvest", assets::CapabilityType::Harvestable, 0.6F, 3.0F);
+		if (ground.marksOf == MarksOf::Field) {
+			stand(kStoneDef, "carry_off", assets::CapabilityType::Carryable, 2.0F, 4.0F);
+		} else {
+			stand(kBushDef, "harvest", assets::CapabilityType::Harvestable, 2.0F, 4.0F);
+		}
+
+		if (ground.marksOf == MarksOf::Player) {
+			for (const ecs::RegionThing& thing : things) {
+				(void)marks.mark(thing.kind, thing.defNameId, thing.position, 0.0);
+			}
+		} else if (ground.marksOf == MarksOf::Field) {
+			const world::WorldPoint low = kLanding + corner;
+			const ecs::EntityID		field = world.createEntity();
+			ecs::setPosition(world, field, low);
+			ecs::GoalTask root;
+			root.type = ecs::GoalType::Field;
+			root.owner = ecs::GoalOwner::ConstructionGoalSystem;
+			root.destinationEntity = field;
+			root.destinationPosition = low;
+			root.status = ecs::GoalStatus::Blocked;
+			const uint64_t			rootGoal = ecs::GoalTaskRegistry::Get().createGoal(std::move(root));
+			const world::PointRing	outline{low, low + glm::vec2(size.x, 0.0F), low + size, low + glm::vec2(0.0F, size.y)};
+			const ecs::MarkRegion	region{.owner = field, .rootGoalId = rootGoal, .footprint = ecs::FootprintBounds{outline}};
+			marks.keepRegion(region, things, 0.0);
+		}
+	}
 
 	std::string looseItem(const Stock& stock, int index) {
 		return (stock.bulky ? "BenchWork_Bulky" : "BenchWork_Loose") + std::to_string(index);
@@ -643,7 +735,8 @@ namespace {
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
 	void runWorkDecision(
-		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, const Stock& stock = {}
+		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, const Stock& stock = {},
+		const GroundToClear& ground = {}
 	) {
 		const std::optional<uint32_t> rawMinimum = stock.rawMinimum;
 		const int colonistCount = static_cast<int>(state.range(0));
@@ -693,6 +786,10 @@ namespace {
 			}
 			if (stock.boxes > 0) {
 				stockAt(world, stock, trees);
+			}
+			ecs::MarkRegistry marks;
+			if (ground.squareMeters > 0.0F) {
+				overgrow(world, ground, chains->library, trees, marks);
 			}
 
 			std::vector<ecs::EntityID> colonists;
@@ -800,8 +897,31 @@ namespace {
 
 			const auto& options	 = world.getComponent<ecs::DecisionTrace>(colonists.front())->options;
 			double		optionsAll = 0.0;
+			double		markOptions = 0.0;
+			double		carryOffs = 0.0;
+			bool		allOffered = true;
 			for (const ecs::EntityID e : colonists) {
-				optionsAll += static_cast<double>(world.getComponent<ecs::DecisionTrace>(e)->options.size());
+				const auto& his = world.getComponent<ecs::DecisionTrace>(e)->options;
+				optionsAll += static_cast<double>(his.size());
+				const auto ofMarks = std::ranges::count_if(his, [](const ecs::EvaluatedOption& option) {
+					const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoal(option.chainGoalId);
+					return goal != nullptr && goal->type == ecs::GoalType::Marked;
+				});
+				markOptions += static_cast<double>(ofMarks);
+				carryOffs += static_cast<double>(std::ranges::count_if(his, [&](const ecs::EvaluatedOption& option) {
+					const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoal(option.chainGoalId);
+					return goal != nullptr && goal->marked.has_value() && goal->marked->kind == chains->library.findMark("carry_off");
+				}));
+				allOffered = allOffered && ofMarks > 0;
+			}
+			if (ground.squareMeters > 0.0F) {
+				if ((ground.marksOf == MarksOf::Nobody) != marks.empty() || (!marks.empty() && !allOffered)) {
+					state.SkipWithError("the ground's marks are missing, or a colonist was offered none");
+					break;
+				}
+				state.counters["marks"] = static_cast<double>(marks.size());
+				state.counters["markOptionsMeanPerCol"] = markOptions / static_cast<double>(colonistCount);
+				state.counters["carryOffOptionsMeanPerCol"] = carryOffs / static_cast<double>(colonistCount);
 			}
 			if (optionsAll == 0.0) {
 				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
@@ -856,6 +976,13 @@ namespace {
 		);
 	}
 
+	void BM_FieldMarksDecision(benchmark::State& state) {
+		runWorkDecision(
+			state, BenchChains::Gathering, 0, {},
+			{.squareMeters = static_cast<float>(state.range(2)), .marksOf = static_cast<MarksOf>(state.range(3))}
+		);
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
@@ -870,4 +997,9 @@ BENCHMARK(BM_ChainGatheringDecision)
 BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StorageGatheringDecision)->Args({8, 1000, 6})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CategoryMinimumDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 40})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_FieldMarksDecision)
+	->ArgsProduct({{10}, {1000}, {600, 5000}, {0, 1, 2}})
+	->ArgNames({"colonists", "trees", "squareMeters", "marksOf"})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_LoadedHaulerDecision)->Args({8, 1000, 50, 0})->Args({8, 1000, 50, 1})->Iterations(1)->Unit(benchmark::kMillisecond);

@@ -158,6 +158,15 @@ namespace ecs {
 		return change != nullptr && std::ranges::find(change->steps, item, &ClothesStep::item) != change->steps.end();
 	}
 
+	bool isLaidBy(const World& world, EntityID item) {
+		bool found = false;
+		world.visitEach<ClothesChange>([&](EntityID, const ClothesChange& change) {
+			found = std::ranges::any_of(change.steps, [item](const ClothesStep& step) { return step.laidBy && step.item == item; });
+			return !found;
+		});
+		return found;
+	}
+
 	void fileLaidByStep(World& world, EntityID colonist, EntityID item, outfits::PutOnFor putOnFor) {
 		insertStep(world, colonist, 0, {.kind = ClothesStep::Kind::PutOn, .item = item, .putOnFor = std::move(putOnFor), .laidBy = true});
 	}

@@ -378,7 +378,8 @@ spec, and the `/perf-nightly` skill runs it.
 | 59 | Outfits screen | [scenarios/59-outfits-screen.md](./scenarios/59-outfits-screen.md) |
 | 60 | Doors | [scenarios/60-doors.md](./scenarios/60-doors.md) |
 | 61 | Draw a field | [scenarios/61-draw-a-field.md](./scenarios/61-draw-a-field.md) |
-| 62 | True pause | [scenarios/62-true-pause.md](./scenarios/62-true-pause.md) |
+| 62 | Clear a field | [scenarios/62-clear-a-field.md](./scenarios/62-clear-a-field.md) |
+| 63 | True pause | [scenarios/63-true-pause.md](./scenarios/63-true-pause.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
@@ -649,7 +650,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 - `dialogOpen`: true while a modal dialog is open over the game (the pause menu; the colonist details dialog is not modal), false otherwise, tool or not. While it is true the world's hotkeys and the key guide's toggle do not act.
 - `status`: the strip's readouts: `active`, `material`, `pointCount`, `areaSquareMeters`, `valid`, `message`, `hint`, plus `use` for a rectangle or freeform tool (`foundation` or `field`, what it draws) and `rowDegrees` once a field has a shape (which way its rows run, degrees from east toward south, 0 up to 180), `thicknessPreset`, `segmentLengthMeters`, `totalLengthMeters`, `wallCost`, `wallWork` for a wall, `subtractToggle` (the strip's toggle on Subtract) and `areaDeltaSquareMeters` for Modify, `openingType`, `openingWidthMeters`, `openingThickness` (the picked thickness preset), and `openingThicknessesRefused` (the presets thicker than the wall under the pointer, which the strip fades; empty off a wall) for an opening. Each group is there only while its tool is active.
   - `hint` is the line the strip shows under its readouts, from the same function the strip calls. It is the refusal or an instruction, by tool:
-    - Field, in Rectangle or Freeform: `Ready`, or the refusal, never an instruction. The lines below are a foundation's.
+    - Field, in Rectangle or Freeform: `Ready`, the refusal, or what the shape would clear (`Clears 3 trees, 2 rocks`), never an instruction. The lines below are a foundation's.
     - Rectangle: `Click or drag from a corner` (no corner yet), `Click the opposite corner` (one corner placed).
     - Freeform once a point is placed: `Keep placing points` (one or two points), `Click origin to close` (three or more, valid), `Click the edge to finish` (the pointer back on the edge of the foundation the first point is on, where a click finishes the shape).
     - Modify: `Start on the foundation's edge` (no point), `Ctrl to subtract` (the first point placed, adding), `Click the edge to finish` (a point off the edge, or the first point placed while cutting), and while a cut the click would commit takes wall blueprints, what it cancels in their place (`Cancels 2 wall blueprints, 1 door`). Its `areaSquareMeters` is the target's own area until the click would commit, then the outline the commit would leave, with `areaDeltaSquareMeters` the change.

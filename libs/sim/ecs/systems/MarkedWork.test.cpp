@@ -55,6 +55,7 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -77,6 +78,7 @@ namespace ecs::test {
 		constexpr const char* kTree = "Flora_MarkTestTree";
 		constexpr const char* kAxeTree = "Flora_MarkTestAxeTree";
 		constexpr const char* kBush = "Flora_MarkTestBush";
+		constexpr const char* kStone = "MarkTestStone";
 		constexpr const char* kDeer = "RedDeer";
 
 		class MarkedWorkTest : public ::testing::Test {
@@ -216,6 +218,32 @@ namespace ecs::test {
 					things.emplace_back(position, def);
 				}
 				plantThings(things);
+			}
+
+			/// A stone to carry off, `kStone`.
+			static void defineStone() {
+				assets::AssetDefinition stone;
+				stone.defName = kStone;
+				stone.label = "Mark Test Stone";
+				stone.capabilities.carryable = assets::CarryableCapability{1};
+				stone.itemProperties = assets::ItemProperties{};
+				stone.itemProperties->stackSize = 40;
+				stone.itemProperties->massKg = 0.5F;
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(stone));
+			}
+
+			/// The stone at `at` in a region `size` metres square from the landing, to be carried off past its nearest edge.
+			static RegionThing stoneToCarryOff(glm::vec2 at, float size) {
+				const std::array<glm::vec2, 4> past{
+					glm::vec2(at.x, -0.5F), glm::vec2(at.x, size + 0.5F), glm::vec2(-0.5F, at.y), glm::vec2(size + 0.5F, at.y)
+				};
+				const glm::vec2 spot = *std::ranges::min_element(past, {}, [&at](const glm::vec2& each) { return glm::length(each - at); });
+				return {
+					.kind = ecs::testing::shippedEntries().findMark("carry_off"),
+					.defNameId = assets::AssetRegistry::Get().getDefNameId(kStone),
+					.position = kLanding + at,
+					.setDownAt = kLanding + spot
+				};
 			}
 
 			/// Plant each thing, of its def, as plantTrees does.
@@ -528,7 +556,8 @@ namespace ecs::test {
 			return offered;
 		}
 
-		/// markScoreCeiling for `colonist` in the walk that takes `goal`, his skill read as offerMarkedWork reads it.
+		/// The ceiling of `goal`'s own score for `colonist` in the walk that takes it, its thing `meters` from him, his skill read
+		/// as offerMarkedWork reads it.
 		static float ceiling(World& world, EntityID colonist, std::size_t workIndex, float meters, const GoalTask& goal) {
 			AIDecisionSystem&  system = world.getSystem<AIDecisionSystem>();
 			const std::string* skill = system.workChains[workIndex].skill;
@@ -538,7 +567,8 @@ namespace ecs::test {
 			const std::optional<MarkedPlaceGroup> its = MarkedPlaceGroup::of(goal);
 			const auto found = std::ranges::find_if(system.markGroups, [&its](const auto& taken) { return taken.group == its; });
 			EXPECT_NE(found, system.markGroups.end());
-			return found == system.markGroups.end() ? 0.0F : AIDecisionSystem::markScoreCeiling(bonus, meters, found->markBonus, found->priority);
+			const float metersOn = AIDecisionSystem::leastMetersOn(system.workChains[workIndex], goal);
+			return found == system.markGroups.end() ? 0.0F : AIDecisionSystem::markScoreCeiling(bonus, meters + metersOn, found->markBonus, found->priority);
 		}
 
 #ifdef DEVELOPMENT_BUILD
@@ -832,8 +862,90 @@ namespace ecs::test {
 		EXPECT_GT(fetches, 0) << "no one went for an axe";
 	}
 
+	// Of many stones to carry off, ranked by the way to each and on to where it goes, he is offered the few that could be his
+	// pick, and it is the one that offering every stone would make: a stone farther off but by the edge is found. Each
+	// decision compared is a colonist's first, as the in-progress bonus of a later one would hide a better stone passed over.
+	TEST_F(MarkedWorkTest, OfManyStonesToCarryOffHeIsOfferedAFewAndPicksAsFromAll) {
+		int walkedPast = 0;
+		int mostOffered = 0;
+		for (const GoalType rootType : {GoalType::Field, GoalType::Build}) {
+			for (const uint32_t seed : {1U, 2U, 3U}) {
+				TearDown();
+				SetUp();
+				defineStone();
+				constexpr float			 kSize = 60.0F;
+				std::mt19937			 draws(seed);
+				const auto				 coordinate = [&] { return 0.5F + static_cast<float>(draws() % 590U) / 10.0F; };
+				std::vector<glm::vec2>	 stones;
+				std::vector<RegionThing> things;
+				for (int index = 0; index < 300; ++index) {
+					const float east = coordinate();
+					stones.push_back({east, coordinate()});
+					things.push_back(stoneToCarryOff(stones.back(), kSize));
+				}
+				plantTrees(stones, kStone);
+				GoalTask root;
+				root.type = rootType;
+				root.owner = GoalOwner::ConstructionGoalSystem;
+				root.destinationPosition = kLanding;
+				const uint64_t rootId = GoalTaskRegistry::Get().createGoal(std::move(root));
+				marks->registry().keepRegion(
+					MarkRegion{.owner = world->createEntity(), .rootGoalId = rootId, .footprint = rectangleFootprint({0.0F, 0.0F}, {kSize, kSize})},
+					things,
+					0.0
+				);
+				for (int place = 0; place < 25; ++place) {
+					const float		east = coordinate();
+					const glm::vec2 standing{east, coordinate()};
+					SCOPED_TRACE(
+						::testing::Message() << (rootType == GoalType::Field ? "field" : "site") << ", seed " << seed << ", from (" << standing.x << ", "
+											 << standing.y << ")"
+					);
+					const EntityID colonist = createColonist(standing, stones, kStone);
+					ASSERT_TRUE(decide(colonist));
+					mostOffered = std::max(mostOffered, markOptions(colonist));
+					const EvaluatedOption& selected = *world->getComponent<DecisionTrace>(colonist)->getSelected();
+					ASSERT_EQ(selected.hysteresisBonus, 0);
+
+					// He has not moved, so without the bonus of the task he now has this ranks every stone as that decision did.
+					auto all = MarkPruning::everyMark(*world, colonist);
+					for (auto& [workIndex, option] : all) {
+						option.hysteresisBonus = 0;
+						option.score = option.computeScore();
+					}
+					const EvaluatedOption* nearest = nullptr;
+					bool				   offeredPick = false;
+					const auto			   metersTo = [&](const EvaluatedOption& each) {
+						return metersApart(world->getComponent<Location>(colonist)->point, *each.targetPosition);
+					};
+					for (const auto& [workIndex, option] : all) {
+						if (option.status != OptionStatus::Available || !option.targetReachable) {
+							continue;
+						}
+						if (option.chainGoalId == selected.chainGoalId) {
+							offeredPick = true;
+							EXPECT_EQ(option.score, selected.score);
+						} else {
+							EXPECT_FALSE(EvaluatedOption::higherPriority(option, selected))
+								<< "mark goal " << option.chainGoalId << " (" << option.score << ") outranks the pick " << selected.chainGoalId << " ("
+								<< selected.score << ")";
+						}
+						nearest = nearest == nullptr || metersTo(option) < metersTo(*nearest) ? &option : nearest;
+					}
+					EXPECT_TRUE(offeredPick);
+					ASSERT_NE(nearest, nullptr);
+					walkedPast += nearest->chainGoalId != selected.chainGoalId;
+					world->destroyEntity(colonist);
+				}
+			}
+		}
+		EXPECT_GT(walkedPast, 0) << "every pick was the nearest stone, so the way on was never put to the test";
+		EXPECT_LE(mostOffered, 12);
+	}
+
 	// A mark's ceiling is never below the score its option is ranked at, and the ceiling for any mark of the kind is never
-	// below a mark's own, over skill, a region's mark or a player's, the player's priorities, and distance.
+	// below a mark's own, over skill, a region's mark or a player's, the player's priorities, distance, and the way on of what is
+	// carried off.
 	TEST_F(MarkedWorkTest, AMarksScoreCeilingIsNeverBelowItsScore) {
 		std::mt19937						   draws(1492);
 		std::vector<std::pair<glm::vec2, const char*>> things;
@@ -842,13 +954,27 @@ namespace ecs::test {
 			trees.push_back({5.0F + static_cast<float>(draws() % 1800U) / 10.0F, 5.0F + static_cast<float>(draws() % 1800U) / 10.0F});
 			things.emplace_back(trees.back(), kTree);
 		}
+		// A region over a corner of the forest marks what stands and lies there; the player marks the rest.
+		constexpr float			 kSize = 60.0F;
+		std::vector<RegionThing> regionThings;
+		std::vector<glm::vec2>	 stones;
+		defineStone();
+		for (int stone = 0; stone < 60; ++stone) {
+			const float east = 0.5F + static_cast<float>(draws() % 590U) / 10.0F;
+			stones.push_back({east, 0.5F + static_cast<float>(draws() % 590U) / 10.0F});
+			things.emplace_back(stones.back(), kStone);
+			regionThings.push_back(stoneToCarryOff(stones.back(), kSize));
+		}
 		plantThings(things);
 		const EntityID colonist = createColonist({90.0F, 90.0F}, trees);
 		world->addComponent<Skills>(colonist, Skills{});
-		// A region over a corner of the forest marks what stands there; the player marks the rest.
-		std::vector<RegionThing> regionThings;
+		auto&		   registry = assets::AssetRegistry::Get();
+		const uint32_t stoneId = registry.getDefNameId(kStone);
+		for (const glm::vec2& stone : stones) {
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + stone, stoneId, registry.getCapabilityMask(stoneId));
+		}
 		for (const glm::vec2& tree : trees) {
-			if (tree.x < 60.0F && tree.y < 60.0F) {
+			if (tree.x < kSize && tree.y < kSize) {
 				regionThings.push_back(
 					{.kind = ecs::testing::shippedEntries().findMark("chop"),
 					 .defNameId = assets::AssetRegistry::Get().getDefNameId(kTree),
@@ -864,16 +990,17 @@ namespace ecs::test {
 		site.destinationPosition = kLanding;
 		const uint64_t root = GoalTaskRegistry::Get().createGoal(std::move(site));
 		marks->registry().keepRegion(
-			MarkRegion{.owner = world->createEntity(), .rootGoalId = root, .footprint = rectangleFootprint({0.0F, 0.0F}, {60.0F, 60.0F})},
+			MarkRegion{.owner = world->createEntity(), .rootGoalId = root, .footprint = rectangleFootprint({0.0F, 0.0F}, {kSize, kSize})},
 			regionThings,
 			0.0
 		);
-		ASSERT_FALSE(regionThings.empty());
+		ASSERT_GT(regionThings.size(), stones.size());
 		ASSERT_TRUE(decide(colonist));
 
 		int checked = 0;
 		bool regionChecked = false;
 		bool playerChecked = false;
+		int	 carriedChecked = 0;
 		for (int round = 0; round < 8; ++round) {
 			world->getComponent<Skills>(colonist)->setLevel("Harvesting", static_cast<float>(draws() % 21U));
 			for (const char* row : {"fell_trees", "clear_site"}) {
@@ -890,10 +1017,12 @@ namespace ecs::test {
 				EXPECT_GE(MarkPruning::ceiling(*world, colonist, workIndex, meters, goal), option.score) << "goal " << goal.id << " at " << meters << " m";
 				++checked;
 				(markedFor(goal) == MarkedFor::Player ? playerChecked : regionChecked) = true;
+				carriedChecked += goal.marked->kind == ecs::testing::shippedEntries().findMark("carry_off");
 			}
 		}
 		EXPECT_GT(checked, 0);
 		EXPECT_TRUE(regionChecked && playerChecked);
+		EXPECT_GT(carriedChecked, 0);
 	}
 
 	// A player's mark outranks a region's by the mark bonus, so his decision takes one a few metres farther off over the

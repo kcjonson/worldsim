@@ -1,5 +1,6 @@
 #include "RegionClearing.h"
 
+#include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ConstructionSystem.h"
 #include "DoorSystem.h"
@@ -8,8 +9,11 @@
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 
+#include "../ClothesChange.h"
+#include "../EntityPosition.h"
 #include "../GroundOffSites.h"
 #include "../Ownership.h"
+#include "../WhereItGoes.h"
 #include "../World.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
@@ -25,6 +29,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <fields/FieldStore.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/CornerBox.h>
 #include <world/coordinates/WorldGrid.h>
@@ -43,6 +48,7 @@ namespace ecs {
 
 		/// How far outside its corners a footprint can still hold a point, for both are rounded in its frame.
 		constexpr std::int64_t kRoundingMillimeters = 10;
+		constexpr float		   kRoundingMeters = static_cast<float>(kRoundingMillimeters) / geometry::kMillimetersPerMeter;
 
 		/// Whether a mark could have a thing of `defNameId` carried off; one nobody can lift never holds a site.
 		bool canBeCarriedOff(World& world, uint32_t defNameId) {
@@ -82,9 +88,21 @@ namespace ecs {
 		return site.frame.ring({low, {high.x, low.y}, high, {low.x, high.y}});
 	}
 
-	std::vector<FootprintBounds> groundKeptClear(const construction::ConstructionWorld& constructionWorld) {
+	std::vector<FootprintBounds> fieldFootprints(const fields::FieldStore& fieldStore) {
+		std::vector<FootprintBounds> footprints;
+		for (const fields::Field& field : fieldStore.all()) {
+			footprints.emplace_back(field.outline);
+		}
+		return footprints;
+	}
+
+	std::vector<FootprintBounds>
+	groundKeptClear(const construction::ConstructionWorld& constructionWorld, const fields::FieldStore* fieldStore) {
 		std::vector<FootprintBounds> grounds = constructionSiteFootprints(constructionWorld);
 		std::ranges::move(builtDoorways(constructionWorld), std::back_inserter(grounds));
+		if (fieldStore != nullptr) {
+			std::ranges::move(fieldFootprints(*fieldStore), std::back_inserter(grounds));
+		}
 		return grounds;
 	}
 
@@ -92,6 +110,7 @@ namespace ecs {
 		const auto* navigation = world.tryGetSystem<NavigationSystem>();
 		return {
 			.structures = constructionWorld != nullptr ? constructionWorld->version() : 0,
+			.fields = fieldStore != nullptr ? fieldStore->outlinesVersion() : 0,
 			.closedDoors = navigation != nullptr ? navigation->closedDoorsRevision() : 0,
 			.meshEpoch = navigation != nullptr ? navigation->navMesh().epoch() : 0,
 		};
@@ -114,10 +133,50 @@ namespace ecs {
 			regions.insert_or_assign(
 					   owner, Region{.owner = owner, .outline = outline, .purpose = purpose, .standing = {}, .loose = {}}
 			).first->second;
-		if (!outline.ring.empty()) {
+		read(world, region);
+		return {.nothingStanding = region.standing.empty() && region.isPlaced, .nothingLoose = region.loose.empty()};
+	}
+
+	void RegionClearing::followField(World& world, EntityID owner, const world::PointRing& outline) {
+		auto field = regions.find(owner);
+		if (field == regions.end() || field->second.outline.ring != outline) {
+			Region fresh{.owner = owner, .outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
+			field = regions.insert_or_assign(owner, std::move(fresh)).first;
+		}
+		read(world, field->second);
+	}
+
+	FieldLeft RegionClearing::leftOn(EntityID owner) const {
+		const auto field = regions.find(owner);
+		return field != regions.end() ? leftOf(field->second) : FieldLeft{};
+	}
+
+	FieldLeft RegionClearing::wouldClear(World& world, const world::PointRing& outline) {
+		Region region{.outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
+		read(world, region);
+		return leftOf(region);
+	}
+
+	FieldLeft RegionClearing::leftOf(const Region& region) {
+		FieldLeft left{.standing = {}, .loose = static_cast<uint32_t>(region.loose.size()) + region.leftLying, .isKnown = region.isPlaced};
+		for (const OnRegion& thing : region.standing) {
+			auto kind = std::ranges::find(left.standing, thing.defNameId, &FieldLeft::Kind::defNameId);
+			if (kind == left.standing.end()) {
+				kind = left.standing.insert(kind, {.defNameId = thing.defNameId});
+			}
+			++kind->count;
+		}
+		return left;
+	}
+
+	void RegionClearing::read(World& world, Region& region) {
+		region.standing.clear();
+		region.loose.clear();
+		region.leftLying = 0;
+		if (!region.outline.ring.empty()) {
 			std::vector<geometry::globe::Place> corners;
-			corners.reserve(outline.ring.size());
-			std::ranges::transform(outline.ring, std::back_inserter(corners), [](const world::WorldPoint& corner) {
+			corners.reserve(region.outline.ring.size());
+			std::ranges::transform(region.outline.ring, std::back_inserter(corners), [](const world::WorldPoint& corner) {
 				return corner.place();
 			});
 			const auto around = geometry::globe::boxRound(world::WorldGrid::active().planet(), corners).grown(kRoundingMillimeters);
@@ -125,8 +184,8 @@ namespace ecs {
 				return each.box.meets(around) && region.outline.contains(each.point) ? &region : nullptr;
 			});
 		}
-		const bool isPlaced = purpose != MarkedFor::BuildSite || findPlaced(world, region);
-		return {.nothingStanding = region.standing.empty() && isPlaced, .nothingLoose = region.loose.empty()};
+		const bool holdsPlaced = region.purpose == MarkedFor::BuildSite || region.purpose == MarkedFor::Field;
+		region.isPlaced = !holdsPlaced || findPlaced(world, region);
 	}
 
 	void RegionClearing::lookAtLoose(World& world) {
@@ -136,6 +195,7 @@ namespace ecs {
 		hasLooked = isPassing;
 		piles.clear();
 		crates.clear();
+		storageByKind.clear();
 		const geometry::globe::Planet& planet = world::WorldGrid::active().planet();
 		const auto					   lyingAt = [&planet](EntityID thing, const world::WorldPoint& point) {
 			const geometry::globe::SpaceBox box = geometry::globe::boxAt(planet, geometry::globe::directionOf(point.place()));
@@ -164,14 +224,41 @@ namespace ecs {
 		}
 	}
 
-	void RegionClearing::findPile(World& world, Region& region, const Lying& pile) const {
+	bool RegionClearing::isSeenToByOthers(
+		const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at
+	) {
+		if (stack.uniqueItem != kInvalidEntity && isLaidBy(world, stack.uniqueItem)) {
+			return true;
+		}
+		if (!mayTake(world, kInvalidEntity, stack.uniqueItem)) {
+			return !storageFor(world, stack.uniqueItem, kInvalidEntity, at, kWorkDistanceLimitMeters).empty();
+		}
+		return isTakenToStorage(world, defNameId, at);
+	}
+
+	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at) {
+		auto taking = storageByKind.find(defNameId);
+		if (taking == storageByKind.end()) {
+			taking = storageByKind.emplace(defNameId, storageTaking(world, defNameId)).first;
+		}
+		return std::ranges::any_of(taking->second, [&at](const world::WorldPoint& container) {
+			return metersApart(at, container) <= kWorkDistanceLimitMeters;
+		});
+	}
+
+	void RegionClearing::findPile(World& world, Region& region, const Lying& pile) {
 		const auto* stack = world.getComponent<ResourceStack>(pile.thing);
 		const auto* appearance = world.getComponent<Appearance>(pile.thing);
 		if (stack == nullptr || appearance == nullptr || stack->quantity == 0) {
 			return;
 		}
+		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance->defName);
+		if (region.purpose == MarkedFor::Field &&
+			(isSeenToByOthers(world, *stack, defNameId, pile.point) || doorwayClearedOf(world, pile.thing).has_value())) {
+			++region.leftLying;
+			return;
+		}
 		// Somebody's own thing is no material, and stays his where it is set down.
-		const uint32_t			  defNameId = assets::AssetRegistry::Get().getDefNameId(appearance->defName);
 		const bool				  shared = mayTake(world, kInvalidEntity, stack->uniqueItem);
 		const StructureBlueprint* blueprint = blueprintOf(world, region.owner, region.purpose);
 		if (canBeCarriedOff(world, defNameId) && !(shared && blueprint != nullptr && blueprint->remaining(appearance->defName) > 0)) {
@@ -199,21 +286,45 @@ namespace ecs {
 				return;
 			}
 		}
+		if (region.purpose == MarkedFor::Field && doorwayClearedOf(world, crate.thing).has_value()) {
+			++region.leftLying;
+			return;
+		}
 		region.loose.push_back({.defNameId = defNameId, .position = crate.point, .crate = crate.thing});
 	}
 
-	bool RegionClearing::findPlaced(World& world, Region& site) {
+	std::optional<RegionClearing::ClearedDoorway> RegionClearing::doorwayClearedOf(const World& world, EntityID thing) const {
+		const auto*									 doors = world.tryGetSystem<DoorSystem>();
+		const std::optional<construction::OpeningId> door = doors != nullptr ? doors->doorwayReachedBy(thing) : std::nullopt;
+		const auto* opening = door.has_value() && constructionWorld != nullptr ? constructionWorld->getOpening(*door) : nullptr;
+		if (opening == nullptr) {
+			return std::nullopt;
+		}
+		const auto*					 blueprint = world.getComponent<StructureBlueprint>(opening->entity);
+		const std::optional<Doorway> doorway = Doorway::of(*constructionWorld, *opening);
+		if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
+			return std::nullopt;
+		}
+		return ClearedDoorway{.door = opening->entity, .corners = doorway->corners};
+	}
+
+	bool RegionClearing::findPlaced(World& world, Region& region) {
 		const auto&				  assetRegistry = assets::AssetRegistry::Get();
-		const StructureBlueprint* blueprint = blueprintOf(world, site.owner, site.purpose);
+		const StructureBlueprint* blueprint = blueprintOf(world, region.owner, region.purpose);
+		const bool				  isField = region.purpose == MarkedFor::Field;
 		const auto				  isWanted = [&](uint32_t defNameId) {
 			   return blueprint != nullptr && blueprint->remaining(assetRegistry.getDefName(defNameId)) > 0;
 		};
-		// Inside the ring, or with a body reaching over its edge from outside.
+		// On a field by where it stands; on a site inside the ring, or with a body reaching over its edge from outside.
 		const auto check = [&](uint32_t defNameId, world::WorldPoint at, const assets::PlacedEntity& placed) {
 			const bool stands = assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable);
 			if ((stands || (canBeCarriedOff(world, defNameId) && !isWanted(defNameId))) &&
-				site.outline.overlappedBy(assetRegistry, at, placed)) {
-				(stands ? site.standing : site.loose).push_back({.defNameId = defNameId, .position = at});
+				(isField ? region.outline.contains(at) : region.outline.overlappedBy(assetRegistry, at, placed))) {
+				if (isField && !stands && isTakenToStorage(world, defNameId, at)) {
+					++region.leftLying;
+					return;
+				}
+				(stands ? region.standing : region.loose).push_back({.defNameId = defNameId, .position = at});
 			}
 		};
 
@@ -225,17 +336,31 @@ namespace ecs {
 		if (placementExecutor == nullptr || ground == nullptr) {
 			return true;
 		}
+		// Grass outnumbers all else and is never cleared: its name is looked up once a run of it, and its point, most of
+		// the cost of a read, never made.
+		const std::string*	   lastLeft = nullptr;
 		bool				   isPlaced = true;
-		const world::PointRing corners = siteCorners(site.outline, siteScanReachMeters());
+		const world::PointRing corners = siteCorners(region.outline, isField ? kRoundingMeters : siteScanReachMeters());
 		const world::CornerBox box = world::boxRound(corners);
 		for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(corners)) {
 			// A chunk whose flora isn't placed yet may hold a blocker: not known clear, so the site waits.
-			if (!ground->isPlaced(coord, world::globe::GroundScope::Simulation) || placementExecutor->getChunkIndex(coord) == nullptr) {
+			const assets::SpatialIndex* index = placementExecutor->getChunkIndex(coord);
+			if (!ground->isPlaced(coord, world::globe::GroundScope::Simulation) || index == nullptr) {
 				isPlaced = false;
 				continue;
 			}
-			for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedIn(coord, box.low, glm::vec2(box.size))) {
-				check(assetRegistry.getDefNameId(hit.entity->defName), hit.point, *hit.entity);
+			const world::BoxInChunk inChunk = world::WorldGrid::active().boxInChunk(coord, box.low, glm::vec2(box.size));
+			for (const assets::PlacedEntity* placed : index->queryBox(inChunk.low, glm::vec2(inChunk.high - inChunk.low))) {
+				const std::string& name = placed->defName;
+				if (lastLeft != nullptr && name == *lastLeft) {
+					continue;
+				}
+				const uint32_t defNameId = assetRegistry.getDefNameId(name);
+				if (assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) || canBeCarriedOff(world, defNameId)) {
+					check(defNameId, placed->point(coord), *placed);
+				} else {
+					lastLeft = &name;
+				}
 			}
 		}
 		return isPlaced;
@@ -258,28 +383,23 @@ namespace ecs {
 			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
 		}
 		const SpotTriggers now = triggersNow(world);
-		const bool		   structuresChanged = now.structures != spotsFoundAt.structures || now.closedDoors != spotsFoundAt.closedDoors;
+		const bool		   groundChanged = now.structures != spotsFoundAt.structures || now.fields != spotsFoundAt.fields ||
+								   now.closedDoors != spotsFoundAt.closedDoors;
 		const bool		   meshChanged = now.meshEpoch != spotsFoundAt.meshEpoch;
-		std::vector<FootprintBounds> sites;
+		std::optional<GroundOffSites> offSites;
 		for (const OnRegion& thing : region.loose) {
 			const Mark*						 mark = marks->registry().find(placeKey(thing.position, thing.defNameId));
-			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !structuresChanged ? mark->setDownAt : std::nullopt;
+			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !groundChanged ? mark->setDownAt : std::nullopt;
 			const bool						 foundNone =
-				mark != nullptr && !structuresChanged && !meshChanged && std::ranges::find(mark->regions, owner) != mark->regions.end();
+				mark != nullptr && !groundChanged && !meshChanged && std::ranges::find(mark->regions, owner) != mark->regions.end();
 			if (!setDownAt.has_value() && !foundNone) {
 				++setDownSearchCount;
-				if (sites.empty()) {
-					sites = groundKeptClear(*constructionWorld);
+				if (!offSites.has_value()) {
+					// A doorway is mostly indoors: the floor beside it will do.
+					const bool offFloors = region.purpose != MarkedFor::Doorway;
+					offSites.emplace(groundKeptClear(*constructionWorld, fieldStore), *constructionWorld, kSetDownMarginMeters, offFloors);
 				}
-				// A doorway is mostly indoors: the floor beside it will do.
-				setDownAt = groundOffSites(
-					thing.position,
-					sites,
-					*constructionWorld,
-					world.tryGetSystem<NavigationSystem>(),
-					kSetDownMarginMeters,
-					region.purpose != MarkedFor::Doorway
-				);
+				setDownAt = offSites->nearest(thing.position, world.tryGetSystem<NavigationSystem>());
 			}
 			things.push_back({
 				.kind = thing.crate != kInvalidEntity ? marks->crateKind() : marks->regionKindOf(thing.defNameId),
@@ -316,21 +436,15 @@ namespace ecs {
 		});
 		if (doors->isAnyDoorwayReached()) {
 			findLoose(world, [&](const Lying& each) -> Region* {
-				const std::optional<construction::OpeningId> door = doors->doorwayReachedBy(each.thing);
-				const auto*									 opening = door.has_value() ? constructionWorld->getOpening(*door) : nullptr;
-				if (opening == nullptr) {
-					return nullptr;
-				}
-				const auto*					 blueprint = world.getComponent<StructureBlueprint>(opening->entity);
-				const std::optional<Doorway> doorway = Doorway::of(*constructionWorld, *opening);
-				if (blueprint == nullptr || blueprint->demolishing || !doorway.has_value()) {
+				const std::optional<ClearedDoorway> doorway = doorwayClearedOf(world, each.thing);
+				if (!doorway.has_value()) {
 					return nullptr;
 				}
 				return &regions
 							.try_emplace(
-								opening->entity,
+								doorway->door,
 								Region{
-									.owner = opening->entity,
+									.owner = doorway->door,
 									.outline = FootprintBounds{doorway->corners},
 									.purpose = MarkedFor::Doorway,
 									.standing = {},

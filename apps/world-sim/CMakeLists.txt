@@ -108,6 +108,7 @@ add_library(world-sim-game STATIC
     scenes/game/ui/GameUI.cpp
     # Game scene - world subsystems
     scenes/game/world/Arrival.cpp
+    scenes/game/world/CountedNouns.cpp
     scenes/game/world/GameSimulation.cpp
     scenes/game/world/HeldOrders.cpp
     scenes/game/world/MoveOrderGoal.cpp
@@ -135,6 +136,7 @@ add_library(world-sim-game STATIC
     scenes/game/world/construction/DrawingSystem.cpp
     scenes/game/world/construction/FieldGeometryCache.cpp
     scenes/game/world/construction/FieldRowHandle.cpp
+    scenes/game/world/construction/FieldClearing.cpp
     scenes/game/world/construction/FieldTarget.cpp
     scenes/game/world/construction/FoundationSizing.cpp
     scenes/game/world/construction/FoundationTarget.cpp

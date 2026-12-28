@@ -3,7 +3,7 @@
 **Status:** ready  
 **Last verified:** 2026-12-27, all steps, by injected input and dev verbs
 
-A field is drawn in Rectangle or Freeform, its rows turned while it is drawn or after, and it is named, selected, and removed. Nobody clears it yet. Specs: [farming.md](../../design/game-systems/world/farming.md), [fields-architecture.md](../../technical/fields-architecture.md).
+A field is drawn in Rectangle or Freeform, its rows turned while it is drawn or after, and it is named, selected, and removed. How it is cleared is [scenario 62](./62-clear-a-field.md). Specs: [farming.md](../../design/game-systems/world/farming.md), [fields-architecture.md](../../technical/fields-architecture.md).
 
 ---
 
@@ -31,7 +31,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 6. Move near Field 1's east edge, at about (-37.9, 0.1): the pointer catches its corner. Pick Freeform and click (-38, 0), (-30, 0), (-30, 5), then the first point: "Field 2", which meets Field 1 at that corner, with its rows along its longest side.
 7. In Freeform, click two points 0.2 m apart with Alt held: "Invalid point", "points too close". Press Esc twice: the tool is off, and both fields show their outline and a faint fill without lines.
 8. Pick Build, then Foundation, and move near Field 1's south edge: the pointer catches it. Click (-44, 3) and (-40, 7): refused with "overlaps Field 1". Press Esc until the tool is off.
-9. Click inside Field 1 (again if a plant takes the first click): a gold outline, its lines, and a panel with `Field 1`, `Area: 40.0 m²`, `Row direction: 0°`, Turn rows, Rename, and Remove field. `/api/ui/lint` is `"count":0`.
+9. Click inside Field 1 (again if a plant takes the first click): a gold outline, its lines, and a panel with `Field 1`, `Area: 40.0 m²`, `State:` (`Clear`, or `Clearing:` and what is on it), `Row direction: 0°`, Turn rows, Rename, and Remove field. `/api/ui/lint` is `"count":0`.
 10. Click Turn rows: a line with a round grip on the field's middle. Drag the grip to straight south of the middle: the lines and the panel's Row direction turn by 15° steps under the pointer, by any angle with Alt held; release: `Row direction: 90°`.
 11. Drag it again and press Esc before the release: the lines go back to 90° and the field stays selected. Zoom in and pan until the field's middle is off the window: the handle stands on the part in view. Click Turn rows: the handle goes.
 12. Click Rename, clear the name: Rename in the dialog is disabled, and Enter does nothing. Type `North rows` and press Enter: the dialog closes, the panel reads the new name, and neither the rooms nor the nav overlay came on.

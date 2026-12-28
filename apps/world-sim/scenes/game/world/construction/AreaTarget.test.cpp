@@ -101,7 +101,7 @@ namespace {
 		}
 		[[nodiscard]] world_sim::AreaModify* modify() override { return nullptr; }
 		[[nodiscard]] world_sim::AreaRows*	 rows() override { return nullptr; }
-		void								 describe(world_sim::DrawingStatus& /*status*/) const override {}
+		void describe(const world::Frame& /*frame*/, const geometry::Ring& /*shape*/, world_sim::DrawingStatus& /*status*/) const override {}
 	};
 
 	class AreaTargetTest : public world_sim::testing::DrawingVisibilityTest {
