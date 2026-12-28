@@ -216,7 +216,7 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 ```cpp
 struct ClearRegion {
     EntityID        owner;
-    uint64_t        rootGoalId;
+    std::optional<uint64_t> rootGoalId; // none for a doorway, which no work waits on
     FootprintBounds outline;
     Clears          clears;  // Everything, or LooseOnly: piles and crates
     Reach           reach;   // which standing things are cleared. Body: also one reaching over the edge
@@ -224,7 +224,7 @@ struct ClearRegion {
 };
 ```
 
-It has three users. The parameters are the ones in [Area clearing](../design/game-systems/world/area-clearing.md#parameters):
+It has four users. The fourth, the doorway of a built door, clears loose goods only, has no root goal, and takes what `DoorSystem` says reaches into it, going by the ground a thing is drawn on and not by its position. The parameters of the other three are the ones in [Area clearing](../design/game-systems/world/area-clearing.md#parameters):
 
 | Parameter | Foundation | Part of a floor taken up | Field |
 |---|---|---|---|
@@ -234,7 +234,7 @@ It has three users. The parameters are the ones in [Area clearing](../design/gam
 | Groundcover | Bared by `ConstructionSystem::bareSites` as building starts | Not asked | Left. The driver never touches it |
 | Loose goods | All but what the blueprint still needs | All | All but what a storage container would take |
 
-A pile or a crate is in a region by its position, for every user. `scanCrates`' two exceptions stay: a crate in somebody's arms, whose `Location` is still where it was lifted, isn't a candidate, and one bound for a spot inside the region is left alone.
+A pile or a crate is in a region by its position, for every user but a doorway. `scanCrates`' two exceptions stay: a crate in somebody's arms, whose `Location` is still where it was lifted, isn't a candidate, and one bound for a spot inside the region is left alone.
 
 **What it holds.** For each region the driver keeps every candidate: each placed thing, installed thing, pile, and crate on the region or with a body over its edge, groundcover left out. What is to be cleared is worked out from that list, and is always a part of it: the things its settings take, that can be harvested or carried.
 
@@ -318,10 +318,10 @@ What is new is a root. `GoalType::Field` and `GoalOwner::FieldSystem` make the f
 Three places take care:
 
 - `AIDecisionSystem::mayCarry` allows an item if carrying is allowed under any root kind. A field's root takes no goods, so it is left out of that loop, or switching storage hauling off would stop working. `rootNeed` answers nothing for it until [Crops](./crops.md), when it answers for the crop's seed. Nothing is delivered to a field even then.
-- `MarkedPlaceGroup` sorts marks by whether they belong to a region. A field's marks and a site's of the same plant fall under different rows with different priorities, so the group needs the root's kind.
+- `MarkedPlaceGroup` sorts marks by what they clear for (`MarkedFor`). A field's marks have a parent that isn't a Deconstruct goal, so `markedFor` would file them as `BuildSite`, though they fall under other rows with other priorities. Item 6 adds `MarkedFor::Field`.
 - Region marks rank by the distance to one point inside the region. That suits a hut. In a field hundreds of metres across it would send a colonist past near trees, so a field's marks rank by the thing's own place, as the player's do.
 
-Field marks earn no mark bonus, as no region's do. A colonist only cuts what they remember seeing. A field is drawn on explored ground, so somebody usually does; where nobody living does, the mark waits as unseen and its badge says so.
+Field marks earn no mark bonus, as a site's and a floor removal's don't (`markBonusOf`); of the regions only a doorway's earn one. A colonist only cuts what they remember seeing. A field is drawn on explored ground, so somebody usually does; where nobody living does, the mark waits as unseen and its badge says so.
 
 **Outlines on goals.** Each region mark's goal carries a copy of the whole outline (`MarkedThing::region`). Every reader but the checksum and one comparison asks only whether there is one. A thousand marks in a field of 1,000 points would hold a million points and hash them all. The goal keeps the owner's entity instead, and the checksum hashes each region once.
 

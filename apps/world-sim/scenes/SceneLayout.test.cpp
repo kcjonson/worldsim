@@ -1602,7 +1602,16 @@ namespace world_sim::testing {
 		frame();
 		const std::vector<std::string> turned = shownWords("entity_info_slots");
 		EXPECT_NE(std::ranges::find(turned, "Row direction: 60\xC2\xB0"), turned.end()) << "the rows as they turn, before they are set";
+		scene.fieldRowTurn = FieldRowTurn{.field = added.id + 1, .rowMillidegrees = 60'000};
+		frame();
+		const std::vector<std::string> otherTurned = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(otherTurned, "Row direction: 45\xC2\xB0"), otherTurned.end()) << "another field's rows turn";
+		scene.fieldRowTurn = FieldRowTurn{.field = added.id, .rowMillidegrees = 60'000};
+		frame();
 		scene.fieldRowTurn.reset();
+		frame();
+		const std::vector<std::string> letGo = shownWords("entity_info_slots");
+		EXPECT_NE(std::ranges::find(letGo, "Row direction: 45\xC2\xB0"), letGo.end()) << "the turn was let go unset";
 
 		press("entity_action_rename_field");
 		frame();
