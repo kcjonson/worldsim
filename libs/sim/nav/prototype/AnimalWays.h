@@ -27,8 +27,9 @@
 // 3. The best of them are no longer than `merged`'s way made to go over the edge of detailed ground at places this check finds
 //    for itself, by the rule for gates and from the recorded country: one for each 4 m of the edge.
 // 4. The others are no longer than the best ones by more than they are let off with.
-// 5. None goes through a gap narrower than its walker (WalkCheck.h). `merged` has no say in it. It is only told where its way goes
-//    through the same one, as today's search asks for no width in the triangles a way begins and ends in.
+// 5. None goes through a gap narrower than its walker (WalkCheck.h), but for one that `merged`'s way for the same request goes
+//    through too, between the same two things: today's search asks for no width in the triangles a way begins and ends in, whatever
+//    mesh it is on. Those are counted apart and each is printed.
 //
 // `merged` can go where a walker doesn't fit, as its search tests no width in the triangles a way begins and ends in. Then 3 has
 // nothing to hold a way against but the shortest there is by the recorded country alone, and such ways are few and told of whole.

@@ -82,7 +82,10 @@ namespace prototype {
 			glm::dvec2 from;
 			glm::dvec2 to;
 		};
-		using Body = std::vector<Side>; // a ring, or one piece of water's edge
+		struct Body {
+			std::vector<Side>  sides; // of a ring, or one stretch of water's edge
+			std::vector<Place> corners;
+		};
 
 		glm::dvec2 nearestOn(const Side& side, const glm::dvec2& spot) {
 			const glm::dvec2 line = side.to - side.from;
@@ -92,8 +95,8 @@ namespace prototype {
 		// The shortest line between two, or none where they cross.
 		std::optional<Side> nearestBetween(const Body& one, const Body& other) {
 			std::optional<Side> least;
-			for (const Side& first : one) {
-				for (const Side& second : other) {
+			for (const Side& first : one.sides) {
+				for (const Side& second : other.sides) {
 					if (cross(first.from, first.to, second.from, second.to)) {
 						return std::nullopt;
 					}
@@ -115,7 +118,6 @@ namespace prototype {
 		const KindMesh& sparse, const KindMesh& detailed, const std::vector<const geometry::globe::NavOutline*>& solids,
 		const std::vector<Place>& waypoints, std::int64_t radiusMillimeters
 	) {
-		constexpr double kSamePlaceMeters = 0.6;
 		const double	 width = 2.0 * static_cast<double>(radiusMillimeters) / 1000.0;
 		std::vector<Gap> gaps;
 		if (waypoints.size() < 2) {
@@ -130,8 +132,9 @@ namespace prototype {
 		std::vector<Body> rings;
 		for (const geometry::globe::NavOutline* solid : solids) {
 			Body& ring = rings.emplace_back();
+			ring.corners = solid->ring;
 			for (std::size_t at = 0; at < solid->ring.size(); ++at) {
-				ring.push_back({frame.toMeters(solid->ring[at]), frame.toMeters(solid->ring[(at + 1) % solid->ring.size()])});
+				ring.sides.push_back({frame.toMeters(solid->ring[at]), frame.toMeters(solid->ring[(at + 1) % solid->ring.size()])});
 			}
 		}
 		for (std::size_t leg = 1; leg < way.size(); ++leg) {
@@ -147,7 +150,7 @@ namespace prototype {
 			};
 			std::vector<const Body*> near;
 			for (const Body& ring : rings) {
-				if (std::ranges::any_of(ring, [&](const Side& side) { return metersTo(side) < width; })) {
+				if (std::ranges::any_of(ring.sides, [&](const Side& side) { return metersTo(side) < width; })) {
 					near.push_back(&ring);
 				}
 			}
@@ -165,9 +168,13 @@ namespace prototype {
 					}
 					const auto& at = mesh->triangles()[static_cast<std::size_t>(triangle)];
 					for (std::size_t edge = 0; edge < 3; ++edge) {
-						const Side side{frame.toMeters(mesh->vertices()[at.v[edge]]), frame.toMeters(mesh->vertices()[at.v[(edge + 1) % 3]])};
-						if (!isWater(at.neighbor[edge]) && metersTo(side) < width) {
-							edges.push_back({side});
+						std::vector<Place> corners{mesh->vertices()[at.v[edge]], mesh->vertices()[at.v[(edge + 1) % 3]]};
+						std::ranges::sort(corners);
+						const Side side{frame.toMeters(corners[0]), frame.toMeters(corners[1])};
+						// Both meshes may have it.
+						if (!isWater(at.neighbor[edge]) && metersTo(side) < width &&
+							std::ranges::find(edges, corners, &Body::corners) == edges.end()) {
+							edges.push_back({.sides = {side}, .corners = std::move(corners)});
 						}
 					}
 				}
@@ -197,22 +204,19 @@ namespace prototype {
 					if (share <= 0.0 || share >= 1.0 || fromEnd <= kRoundingMeters) {
 						continue;
 					}
-					const Gap gap{
+					Gap gap{
 						.one = frame.toPlace(line->from),
 						.other = frame.toPlace(line->to),
 						.spot = frame.toPlace(spot),
 						.meters = meters,
 						.metersFromEnd = fromEnd,
 						.leg = leg,
-						.waters = (one >= solidCount ? 1 : 0) + (other >= solidCount ? 1 : 0)
+						.waters = (one >= solidCount ? 1 : 0) + (other >= solidCount ? 1 : 0),
+						.between = {near[one]->corners, near[other]->corners}
 					};
-					const auto same = std::ranges::find_if(gaps, [&](const Gap& each) {
-						return glm::length(frame.toMeters(each.spot) - spot) < kSamePlaceMeters;
-					});
-					if (same == gaps.end()) {
-						gaps.push_back(gap);
-					} else if (meters < same->meters) {
-						*same = gap;
+					std::ranges::sort(gap.between);
+					if (std::ranges::find(gaps, gap.between, &Gap::between) == gaps.end()) {
+						gaps.push_back(std::move(gap));
 					}
 				}
 			}

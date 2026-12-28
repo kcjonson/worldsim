@@ -117,9 +117,14 @@ namespace prototype {
 					search.step(ground(), nav::kRouteWorkPerSlice);
 				}
 			}
+			std::optional<FoundWay> wayOnOne(const glm::dvec2& start, const glm::dvec2& goal) const {
+				auto found = pathThrough(one.view(), at(start), at(goal), kMoverRadiusMillimeters);
+				return found.reachable ? std::optional(FoundWay{.lengthMeters = found.cost / 1000.0, .waypoints = std::move(found.points), .onSparse = {}})
+									   : std::nullopt;
+			}
 			std::optional<double> metersOnOne(const glm::dvec2& start, const glm::dvec2& goal) const {
-				const auto found = pathThrough(one.view(), at(start), at(goal), kMoverRadiusMillimeters);
-				return found.reachable ? std::optional(found.cost / 1000.0) : std::nullopt;
+				const auto found = wayOnOne(start, goal);
+				return found ? std::optional(found->lengthMeters) : std::nullopt;
 			}
 
 			std::size_t gatesWithin(double meters, const glm::dvec2& of) const {
@@ -181,20 +186,30 @@ namespace prototype {
 			return meters ? std::to_string(*meters) + " m" : "no way";
 		}
 
-		// That there is a way where one mesh has one, no shorter, and no longer than it is let off with and so many metres.
-		CheckResult likeOnOne(const char* name, const Field& field, const glm::dvec2& start, const glm::dvec2& goal, double over) {
+		// That there is a way where one mesh has one, no shorter, and no longer than it is let off with and so many metres. And that it
+		// goes through no gap too narrow but what one mesh's goes through too, and only where that is to be seen.
+		CheckResult likeOnOne(
+			const char* name, const Field& field, const glm::dvec2& start, const glm::dvec2& goal, double over, bool isThroughGapOfBoth = false
+		) {
 			JoinedSearch search = field.searchFor(start, goal);
 			field.finish(search);
 			const auto has = metersOf(search);
-			const auto wanted = field.metersOnOne(start, goal);
+			const auto onOne = field.wayOnOne(start, goal);
+			const auto wanted = onOne ? std::optional(onOne->lengthMeters) : std::nullopt;
 			const bool isRight = has.has_value() == wanted.has_value() &&
 								 (!has || (*has > *wanted - kSameMeters && *has < kWithin * *wanted + over + kSameMeters));
-			const auto gaps = field.gapsOn(search.waypoints());
+			const std::vector<Gap> gaps = field.gapsOn(search.waypoints());
+			const std::vector<Gap> gapsOnOne = onOne ? field.gapsOn(onOne->waypoints) : std::vector<Gap>{};
+			const auto			   shared = static_cast<std::size_t>(std::ranges::count_if(gaps, [&](const Gap& each) {
+				return std::ranges::find(gapsOnOne, each.between, &Gap::between) != gapsOnOne.end();
+			}));
 			return {
 				.name = name,
-				.isPassed = isRight && gaps.empty(),
+				.isPassed = isRight && shared == gaps.size() && (shared > 0) == isThroughGapOfBoth,
 				.detail = text(has) + ", and on one mesh " + text(wanted) + ", " + std::to_string(field.gateCount()) + " gates" +
-						  (gaps.empty() ? "" : ", through a gap of " + text(gaps.front().meters))
+						  (gaps.empty() ? ""
+										: ", through " + std::to_string(gaps.size()) + " gaps, the first " + text(gaps.front().meters) + ", and " +
+											  std::to_string(shared) + " of them one mesh's too")
 			};
 		}
 
@@ -493,10 +508,25 @@ namespace prototype {
 			return result;
 		}
 
+		// The start and the goal are each in a triangle beside the neck, where today's search tests no width, on one mesh or on two. So
+		// both go through, and the check has to see it and tell it apart.
+		CheckResult neckOfPonds() {
+			const glm::dvec2 start(-3.0, 0.0);
+			const glm::dvec2 goal(3.0, 0.0);
+			Field			 field;
+			field.put(
+				kSparse,
+				{field.ground({{-6.0, 0.0}, {-5.8, -30.0}, {5.8, -30.0}, {6.0, 0.0}, {5.8, 30.0}, {-5.8, 30.0}}),
+				 field.water({{-5.0, -29.0}, {5.0, -29.0}, {0.0, -0.2}}), field.water({{-5.0, 29.0}, {5.0, 29.0}, {0.0, 0.2}})}
+			);
+			return likeOnOne("a neck between two ponds beside start and goal is gone through as on one mesh, and seen", field, start, goal, 0.0, true);
+		}
+
 	} // namespace
 
 	std::vector<CheckResult> checkHandover() {
 		std::vector<CheckResult> results{
+			neckOfPonds(),
 			goalBehindLog(),
 			chunkUnderSearch(),
 			chunkUnderLeg(),

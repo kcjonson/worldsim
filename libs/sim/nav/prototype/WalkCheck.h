@@ -6,6 +6,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,6 +22,8 @@ namespace prototype {
 		double				   metersFromEnd = 0.0; // of the way, the nearer
 		std::size_t			   leg = 0;
 		int					   waters = 0; // how many of the two are
+		// What they are, the lesser first: a solid's corners, or the ends of one stretch of water's edge.
+		std::array<std::vector<geometry::globe::Place>, 2> between;
 	};
 
 	struct Walk {
@@ -42,7 +45,7 @@ namespace prototype {
 	);
 
 	// Every gap a way goes through, by plain distances alone: nothing is let off by how near an end it is, but for a centimetre. Water
-	// is what the triangles of either mesh are blocked by it. One place counts once, with its narrowest.
+	// is what the triangles of either mesh are blocked by it. Two gaps are the same one if they are `between` the same two things.
 	std::vector<Gap> gapsOn(
 		const geometry::globe::KindMesh& sparse, const geometry::globe::KindMesh& detailed,
 		const std::vector<const geometry::globe::NavOutline*>& solids, const std::vector<geometry::globe::Place>& waypoints,

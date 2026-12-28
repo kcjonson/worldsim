@@ -266,11 +266,8 @@ namespace prototype {
 	}
 
 	void AnimalWays::addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk) {
-		constexpr double kSamePlaceMeters = 0.6;
-		const auto		 isIn = [&](const Gap& gap, const Walk& other) {
-			  return std::ranges::any_of(other.gaps, [&](const Gap& each) {
-				  return glm::length(map.frame().toMeters(each.spot) - map.frame().toMeters(gap.spot)) < kSamePlaceMeters;
-			  });
+		const auto isIn = [](const Gap& gap, const Walk& other) {
+			return std::ranges::find(other.gaps, gap.between, &Gap::between) != other.gaps.end();
 		};
 		++gapsAsked;
 		for (const Gap& gap : walk.gaps) {
@@ -279,7 +276,7 @@ namespace prototype {
 			gapsOfBoth += isOfBoth ? 1 : 0;
 			gapsList += "; " + nameOf(route) + textOf(gap, map) + (way.onSparse.at(gap.leg - 1) ? ", sparse" : ", detailed") + " of " +
 						std::to_string(way.onSparse.size()) + ", " + text(way.lengthMeters) +
-						(isOfBoth ? ", AND ONE MESH'S GOES THERE TOO" : ", and one mesh's doesn't go there");
+						(isOfBoth ? ", and one mesh's goes through it too" : ", AND ONE MESH'S DOESN'T");
 		}
 		if (mergedWalk != nullptr) {
 			gapsOfMerged += static_cast<std::size_t>(std::ranges::count_if(mergedWalk->gaps, [&](const Gap& gap) { return !isIn(gap, walk); }));
@@ -942,9 +939,9 @@ namespace prototype {
 
 		all.push_back(
 			{.name = "no animal's way goes through a gap narrower than its walker",
-			 .isPassed = gaps == 0 && gapsAsked > 0,
+			 .isPassed = gaps == gapsOfBoth && gapsAsked > 0,
 			 .detail = std::to_string(gapsAsked) + " ways, " + std::to_string(gaps) + " gaps, " + std::to_string(gapsOfBoth) +
-					   " of them where one mesh's way goes through too, and " + std::to_string(gapsOfMerged) + " that only one mesh's goes through" +
+					   " of them that one mesh's way goes through too, and " + std::to_string(gapsOfMerged) + " that only one mesh's goes through" +
 					   gapsList}
 		);
 		return all;
