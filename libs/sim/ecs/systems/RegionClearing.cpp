@@ -260,7 +260,7 @@ namespace ecs {
 		const SpotTriggers now = triggersNow(world);
 		const bool		   structuresChanged = now.structures != spotsFoundAt.structures || now.closedDoors != spotsFoundAt.closedDoors;
 		const bool		   meshChanged = now.meshEpoch != spotsFoundAt.meshEpoch;
-		std::vector<FootprintBounds> sites;
+		std::optional<GroundOffSites> offSites;
 		for (const OnRegion& thing : region.loose) {
 			const Mark*						 mark = marks->registry().find(placeKey(thing.position, thing.defNameId));
 			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !structuresChanged ? mark->setDownAt : std::nullopt;
@@ -268,18 +268,12 @@ namespace ecs {
 				mark != nullptr && !structuresChanged && !meshChanged && std::ranges::find(mark->regions, owner) != mark->regions.end();
 			if (!setDownAt.has_value() && !foundNone) {
 				++setDownSearchCount;
-				if (sites.empty()) {
-					sites = groundKeptClear(*constructionWorld);
+				if (!offSites.has_value()) {
+					// A doorway is mostly indoors: the floor beside it will do.
+					const bool offFloors = region.purpose != MarkedFor::Doorway;
+					offSites.emplace(groundKeptClear(*constructionWorld), *constructionWorld, kSetDownMarginMeters, offFloors);
 				}
-				// A doorway is mostly indoors: the floor beside it will do.
-				setDownAt = groundOffSites(
-					thing.position,
-					sites,
-					*constructionWorld,
-					world.tryGetSystem<NavigationSystem>(),
-					kSetDownMarginMeters,
-					region.purpose != MarkedFor::Doorway
-				);
+				setDownAt = offSites->nearest(thing.position, world.tryGetSystem<NavigationSystem>());
 			}
 			things.push_back({
 				.kind = thing.crate != kInvalidEntity ? marks->crateKind() : marks->regionKindOf(thing.defNameId),

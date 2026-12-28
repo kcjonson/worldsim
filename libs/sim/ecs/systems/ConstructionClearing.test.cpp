@@ -414,7 +414,7 @@ namespace ecs::test {
 				const auto offSites = [this](world::WorldPoint at) {
 					std::vector<FootprintBounds> sites = sitesToKeepOff(at, constructionSiteFootprints(topology), sitesBeingCleared(*world, topology));
 					sites = sitesToKeepOff(at, std::move(sites), partsBeingCleared(*world, topology));
-					return anyFootprintContains(sites, at) ? groundOffSites(at, sites, topology, nullptr, 0.5F, true).value_or(at) : at;
+					return anyFootprintContains(sites, at) ? GroundOffSites(sites, topology, 0.5F, true).nearest(at, nullptr).value_or(at) : at;
 				};
 				world->getSystem<ActionSystem>().setSetDownSpotCallback(offSites);
 				world->getSystem<AIDecisionSystem>().setSetDownSpotCallback(offSites);
@@ -1166,7 +1166,7 @@ namespace ecs::test {
 		heldOnceLoaded = colonist;
 		remember(*world->getComponent<Memory>(colonist), {5.0F, 4.0F}, "Pebble");
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(colonist)->getQuantity("Pebble") == 7U; }));
-		construction->resetBlueprintGoals(site);
+		construction->letGoOf(site);
 		world->destroyEntity(site);
 
 		EXPECT_TRUE(runUntil([&] { return !laid.empty(); }, 600));
@@ -1985,7 +1985,7 @@ namespace ecs::test {
 		sees(colonist, crate);
 		heldOnceLoaded = colonist;
 		ASSERT_TRUE(runUntil([&] { return holdsCrate(colonist, crate); }));
-		construction->resetBlueprintGoals(site);
+		construction->letGoOf(site);
 		world->destroyEntity(site);
 		EXPECT_TRUE(marks->registry().empty());
 		giveOtherWork(colonist);

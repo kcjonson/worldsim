@@ -557,7 +557,7 @@ TEST_F(ConstructionGoalEmissionTest, ResetBlueprintGoalsRebuildsTheTreeFromTheNe
 	ASSERT_NE(registry.getGoalByDestination(foundation), nullptr);
 	const std::size_t otherGoals = registry.getChildGoals(registry.getGoalByDestination(other)->id).size() + 1;
 
-	construction->resetBlueprintGoals(foundation);
+	construction->letGoOf(foundation);
 	EXPECT_EQ(registry.getGoalByDestination(foundation), nullptr);
 	EXPECT_EQ(registry.goalCount(GoalOwner::ConstructionGoalSystem), otherGoals) << "only the reset blueprint's goals go";
 

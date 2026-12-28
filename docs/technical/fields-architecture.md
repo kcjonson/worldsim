@@ -290,7 +290,7 @@ Some moments can't wait for the poll, and there the ground is read afresh: `star
 
 `keepRegion` is called at every poll. With thousands of marks that costs, so item 6 calls it only when one of these moved: what is to be cleared, the root, the outline, a set-down spot, or `MarkRegistry::version()`, since another region's crate or a finished harvest can take a mark away.
 
-A spot is found by `groundOffSites` as now, off one list of ground kept clear: every unbuilt foundation, every floor being taken up, and every field. All of a region's spots are found again when the structures' version, the fields' version, or the closed doors' revision (`closedDoorsRevision`) moves. A thing for which no spot was found is tried again when the nav mesh's epoch moves too. These are today's triggers with fields added. `PlacementSystem` reads the same list, so goods dropped by a passer-by land off a field, and goods cut on a field may lie on it, as they may on a site being cleared.
+A spot is found by `GroundOffSites` as now, off one list of ground kept clear: every unbuilt foundation, every floor being taken up, and every field. All of a region's spots are found again when the structures' version, the fields' version, or the closed doors' revision (`closedDoorsRevision`) moves. A thing for which no spot was found is tried again when the nav mesh's epoch moves too. These are today's triggers with fields added. `PlacementSystem` reads the same list, so goods dropped by a passer-by land off a field, and goods cut on a field may lie on it, as they may on a site being cleared.
 
 ### Keeping it clear
 

@@ -159,6 +159,10 @@ namespace ecs {
 			return position;
 		}
 		const geometry::Vec2i64 point = frame.millimeters(position);
+		const auto				reach = static_cast<std::int64_t>(std::ceil(margin * static_cast<float>(geometry::kMillimetersPerMeter)));
+		if (point.x < lowest.x - reach || point.x > highest.x + reach || point.y < lowest.y - reach || point.y > highest.y + reach) {
+			return position;
+		}
 		struct Edge {
 			double		distanceMm;
 			double		along;

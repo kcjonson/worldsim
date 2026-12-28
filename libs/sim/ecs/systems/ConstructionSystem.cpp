@@ -136,7 +136,7 @@ namespace ecs {
 		// Any construction-owned goals left over belong to blueprints that disappeared
 		// (demolished, completed and removed). Drop them and their children.
 		for (EntityID stale : entitiesWithGoals) {
-			resetBlueprintGoals(stale);
+			letGoOf(stale);
 		}
 
 		clearing.clearDoorways(*world);
@@ -365,7 +365,8 @@ namespace ecs {
 	ConstructionSystem::pastSites(const world::WorldPoint& from, const FootprintBounds& site) const {
 		std::vector<FootprintBounds> sites = groundKeptClear(*m_constructionWorld);
 		sites.push_back(site);
-		return groundOffSites(from, sites, *m_constructionWorld, world->tryGetSystem<NavigationSystem>(), kSetDownMarginMeters, true)
+		return GroundOffSites(sites, *m_constructionWorld, kSetDownMarginMeters, true)
+			.nearest(from, world->tryGetSystem<NavigationSystem>())
 			.value_or(site.nearestOutside(from, kSetDownMarginMeters));
 	}
 
@@ -403,13 +404,13 @@ namespace ecs {
 		}
 	}
 
-	void ConstructionSystem::resetBlueprintGoals(EntityID blueprintEntity) {
-		clearing.drop(*world, blueprintEntity);
+	void ConstructionSystem::letGoOf(EntityID owner) {
+		clearing.drop(*world, owner);
 		auto&		registry = GoalTaskRegistry::Get();
-		const auto* goal = registry.getGoalByDestination(blueprintEntity);
+		const auto* goal = registry.getGoalByDestination(owner);
 		while (goal != nullptr) {
 			registry.removeGoalWithChildren(goal->id);
-			goal = registry.getGoalByDestination(blueprintEntity);
+			goal = registry.getGoalByDestination(owner);
 		}
 	}
 
@@ -797,7 +798,7 @@ namespace ecs {
 			openingBlueprint->demolishing = true;
 			if (returnMaterials) {
 				dumpDeliveredToGround(opening.entity, *openingBlueprint);
-				resetBlueprintGoals(opening.entity);
+				letGoOf(opening.entity);
 			}
 		}
 	}
@@ -818,7 +819,7 @@ namespace ecs {
 			return false;
 		}
 		blueprint->demolishing = false;
-		resetBlueprintGoals(blueprintEntity);
+		letGoOf(blueprintEntity);
 		return true;
 	}
 
@@ -847,7 +848,7 @@ namespace ecs {
 			cancelOpeningsOnWall(structure.graphId, /*returnMaterials=*/true);
 		}
 		dumpDeliveredToGround(blueprintEntity, blueprint);
-		resetBlueprintGoals(blueprintEntity);
+		letGoOf(blueprintEntity);
 		if (m_onStructureDeconstructed) {
 			m_onStructureDeconstructed(blueprintEntity);
 		} else if (m_warnedNoDeconstructCallback.insert(blueprintEntity).second) {
@@ -867,7 +868,7 @@ namespace ecs {
 		// Cancelled outside a tick (cancelBlueprint, a removal's cancel): already out of the topology, its entity destroyed
 		// later. A goal left on it would be offered with nothing behind it.
 		if (!hasTopologyRecord(structure)) {
-			resetBlueprintGoals(blueprintEntity);
+			letGoOf(blueprintEntity);
 			return;
 		}
 
@@ -927,7 +928,7 @@ namespace ecs {
 		// A floor removal with no work to undo completes as worked teardown does: its share is the floor's, salvaged by the
 		// deconstructed callback, never dumped whole as a cancelled site's deliveries are.
 		if (ofFloor && blueprint.workDone <= 0.0F && status == GoalStatus::Available) {
-			resetBlueprintGoals(blueprintEntity);
+			letGoOf(blueprintEntity);
 			if (m_onStructureDeconstructed) {
 				m_onStructureDeconstructed(blueprintEntity);
 			}
@@ -978,7 +979,7 @@ namespace ecs {
 		holdAsBuilt(*world, entity);
 
 		// Retire every goal this blueprint owns (umbrella + children) so no Build goal lingers.
-		resetBlueprintGoals(entity);
+		letGoOf(entity);
 
 		// It skipped the clear and the start of building, so its ground is bared on the pass this
 		// ends (or the next, from the dev endpoint): whatever stands there, trees included, with no yield.

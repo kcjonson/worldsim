@@ -1291,7 +1291,7 @@ namespace world_sim {
 			}
 		}
 		if (ecsWorld_ != nullptr && entity != ecs::kInvalidEntity) {
-			ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(entity);
+			ecsWorld_->getSystem<ecs::ConstructionSystem>().letGoOf(entity);
 			// Until the deferred destroy, a colonist mid-action on it must have nothing to finish and nothing to salvage.
 			if (auto* order = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity)) {
 				order->required.clear();

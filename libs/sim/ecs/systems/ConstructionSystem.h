@@ -202,10 +202,9 @@ namespace ecs {
 		/// foundation's ground bared for it. The rest wait for the poll, as above.
 		void materialsDelivered(EntityID site) { suppliedSites.push_back(site); }
 
-		/// Drop every construction goal a blueprint owns (the umbrella and its phase
-		/// children). The next tick rebuilds the tree from the blueprint's current
-		/// footprint, manifest, and position; used when a foundation is reshaped in place.
-		void resetBlueprintGoals(EntityID blueprintEntity);
+		/// Drop the marks and every construction goal `owner` holds, root and children. A blueprint still there has its goals
+		/// made anew at the next poll, from what it is then.
+		void letGoOf(EntityID owner);
 
 		/// Follow a foundation blueprint reshaped in place: its goal tree keeps its identity, so the claims
 		/// and deliveries in flight on it stay good, and takes the site's new position; the new outline is
@@ -415,7 +414,7 @@ namespace ecs {
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
-		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (groundOffSites), else just
+		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (GroundOffSites), else just
 		/// past its own nearest edge.
 		[[nodiscard]] world::WorldPoint pastSites(const world::WorldPoint& from, const FootprintBounds& site) const;
 
