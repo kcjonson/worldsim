@@ -1184,7 +1184,7 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
 	written(R"(<text root="craft" label="A"/><text root="craft" label="B"/>)");
 	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> gives root \"craft\" a second time; give one row a root kind");
 	written(R"(<text root="station" label="A"/>)");
-	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> root must be one of build, craft, storage, got \"station\"");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> root must be one of build, craft, storage, field, got \"station\"");
 }
 
 TEST_F(WorkLoaderTest, AWorkOrIdleTextNamesOnlyThePlaceholdersItCanFill) {

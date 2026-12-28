@@ -68,22 +68,38 @@ namespace ecs {
 		[[nodiscard]] std::tuple<float, float, EntityID> byWorth(const StorageChoice& choice) {
 			return {-choice.worth, choice.meters, choice.container};
 		}
+
+		/// Whether `container` is set down, set to take `defName`, and has room for it, whoever's the two are.
+		[[nodiscard]] bool hasRoomFor(const World& world, EntityID container, const std::string& defName) {
+			const auto* config = world.getComponent<StorageConfiguration>(container);
+			const auto* store = world.getComponent<Inventory>(container);
+			// A packaged storage container isn't set down yet, and a station's store only takes its recipe's bill.
+			if (config == nullptr || store == nullptr || world.hasComponent<Packaged>(container) || world.hasComponent<WorkQueue>(container)) {
+				return false;
+			}
+			const auto* definition = assets::AssetRegistry::Get().getDefinition(defName);
+			return definition != nullptr && storageRoomFor(*config, *store, defName, definition->category) > 0;
+		}
 	} // namespace
 
 	bool containerTakes(const World& world, EntityID container, EntityID item) {
 		const auto* thing = world.getComponent<UniqueItem>(item);
-		const auto* config = world.getComponent<StorageConfiguration>(container);
-		const auto* store = world.getComponent<Inventory>(container);
-		// A packaged storage container isn't set down yet, and a station's store only takes its recipe's bill.
-		if (thing == nullptr || config == nullptr || store == nullptr || world.hasComponent<Packaged>(container) ||
-			world.hasComponent<WorkQueue>(container)) {
-			return false;
-		}
-		if (const EntityID owner = ownerOf(world, container); owner != kInvalidEntity && owner != ownerOf(world, item)) {
-			return false;
-		}
-		const auto* definition = assets::AssetRegistry::Get().getDefinition(thing->defName);
-		return definition != nullptr && storageRoomFor(*config, *store, thing->defName, definition->category) > 0;
+		const EntityID owner = ownerOf(world, container);
+		return thing != nullptr && (owner == kInvalidEntity || owner == ownerOf(world, item)) && hasRoomFor(world, container, thing->defName);
+	}
+
+	std::vector<world::WorldPoint> storageTaking(const World& world, uint32_t defNameId) {
+		const std::string&			   defName = assets::AssetRegistry::Get().getDefName(defNameId);
+		std::vector<world::WorldPoint> places;
+		world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
+			const auto* at = world.getComponent<Location>(container);
+			if (at != nullptr && ownerOf(world, container) == kInvalidEntity && hasRoomFor(world, container, defName) &&
+				!nowhereToStand(world, container)) {
+				places.push_back(at->point);
+			}
+			return true;
+		});
+		return places;
 	}
 
 	void rankStorage(std::vector<StorageChoice>& choices) {

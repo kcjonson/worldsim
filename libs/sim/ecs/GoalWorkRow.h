@@ -19,8 +19,15 @@ namespace ecs {
 
 	class World;
 
-	/// The kind of root a goal is: a build site, a crafting station, or a storage container; none for any other goal.
+	/// The kind of root a goal is: a build site, a crafting station, a storage container, or a field; none for any other.
 	[[nodiscard]] std::optional<assets::WorkRoot> workRootOf(const GoalTask& root);
+
+	/// Whether goods are brought to a root of this kind: every one but a field.
+	[[nodiscard]] constexpr bool takesGoods(assets::WorkRoot root) {
+		return root != assets::WorkRoot::Field;
+	}
+	/// Whether `root` is a goal of such a kind.
+	[[nodiscard]] bool takesGoods(const GoalTask& root);
 
 	/// What goalWorkRow reads.
 	struct GoalWorkReading {

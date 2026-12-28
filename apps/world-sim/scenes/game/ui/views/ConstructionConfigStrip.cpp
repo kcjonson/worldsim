@@ -232,7 +232,8 @@ namespace world_sim {
 		message = addChild<sitka::Text>(
 			{.id = "config_strip_message",
 			 .style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = messageColor}),
-			 .text = "Ready"}
+			 .text = "Ready",
+			 .wrap = true}
 		);
 		showCards();
 		showReadouts();

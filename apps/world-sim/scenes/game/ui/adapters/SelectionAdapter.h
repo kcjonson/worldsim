@@ -15,6 +15,7 @@
 #include <assets/AssetRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/World.h>
+#include <ecs/systems/RegionClearing.h>
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <fields/FieldStore.h>
 
@@ -150,7 +151,10 @@ struct FieldActions {
 	bool removalAsked = false;
 };
 
-[[nodiscard]] PanelContent adaptField(const fields::Field& field, std::int32_t rowMillidegrees, const FieldActions& actions);
+/// `left` is what is still to be cleared off it, its State row; with none known there is no such row.
+[[nodiscard]] PanelContent adaptField(
+	ecs::World& world, const fields::Field& field, const ecs::FieldLeft& left, std::int32_t rowMillidegrees, const FieldActions& actions
+);
 
 /// Convert a selected wall segment into panel content.
 /// Pulls material, thickness preset (name + meters), and length (from the

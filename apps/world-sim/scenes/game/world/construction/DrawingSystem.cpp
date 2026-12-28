@@ -1291,7 +1291,7 @@ namespace world_sim {
 			}
 		}
 		if (ecsWorld_ != nullptr && entity != ecs::kInvalidEntity) {
-			ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(entity);
+			ecsWorld_->getSystem<ecs::ConstructionSystem>().letGoOf(entity);
 			// Until the deferred destroy, a colonist mid-action on it must have nothing to finish and nothing to salvage.
 			if (auto* order = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity)) {
 				order->required.clear();
@@ -3100,7 +3100,7 @@ namespace world_sim {
 		s.wall = (activeTool_ == ToolKind::Wall);
 		s.opening = (activeTool_ == ToolKind::Opening);
 		s.pointCount = static_cast<int>(points_.size());
-		area_->describe(s);
+		area_->describe(frame_, activeMode() ? shapeSoFar() : geometry::Ring{}, s);
 
 		// The strip reads the verdict the preview reads, so the two cannot disagree.
 		const ClickVerdict click = clickVerdict();

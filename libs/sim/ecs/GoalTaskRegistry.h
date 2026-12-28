@@ -63,8 +63,9 @@ namespace ecs {
 	};
 
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Harvest cuts toward the
-	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included.
-	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked };
+	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included. A Field
+	/// is the root of a field's own work, and is never worked itself.
+	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Field };
 
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
@@ -109,6 +110,8 @@ namespace ecs {
 		/// back inside (a notch or a hole narrower than the margin), the next nearest edge is tried; when every one does,
 		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
 		[[nodiscard]] world::WorldPoint nearestOutside(const world::WorldPoint& position, float margin) const;
+		/// From `position`, inside or out, to the nearest of the outline and the holes'. Infinite out of the frame's reach.
+		[[nodiscard]] float metersToEdge(const world::WorldPoint& position) const;
 
 		/// The placed thing `placed`, standing at `at`, is on the footprint: its position is inside, or one of its
 		/// colliders, as the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets it
@@ -118,6 +121,9 @@ namespace ecs {
 		overlappedBy(const assets::AssetRegistry& registry, world::WorldPoint at, const assets::PlacedEntity& placed) const;
 	};
 
+	/// What a mark clears its thing for.
+	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway, Field };
+
 	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, or a creature's animal key,
 	/// and its mark's kind.
 	struct MarkedThing {
@@ -126,8 +132,8 @@ namespace ecs {
 		/// The entity whose region owns the mark, while one does (MarkRegion::owner). The cut removes the thing whatever it
 		/// gives, ripe or regrowing, and what can't be carried off drops where it stood.
 		std::optional<EntityID> region;
-		/// Its root takes up a part of a floor rather than builds. The registry sets it as the goal is filed under its parent.
-		bool ofRemoval = false;
+		/// The registry sets it from the region and the parent as the goal is filed (noteRoot).
+		MarkedFor purpose = MarkedFor::Player;
 	};
 
 	/// Whether `position` lies inside any of `sites` (FootprintBounds::contains).
@@ -163,8 +169,9 @@ namespace ecs {
 		// For Harvest goals: what item type is yielded when harvesting completes
 		uint32_t yieldDefNameId = 0; // e.g., Tree yields Wood
 
-		// A Marked goal's thing, set on Marked goals only. A player's mark's destination is where the thing stands; a
-		// region's is a point inside its footprint, so its things rank by the trip there, as the build's other work does.
+		// A Marked goal's thing, set on Marked goals only. A player's or a field's mark's destination is where the thing
+		// stands; another region's is a point inside its footprint, so its things rank by the trip there, as the build's
+		// other work does.
 		std::optional<MarkedThing> marked;
 
 		// A foundation's construction Build umbrella: the candidate points its builders work from, spaced round the
@@ -178,11 +185,11 @@ namespace ecs {
 		std::vector<construction::WallStand> wallStands;
 	};
 
-	/// What a mark clears its thing for.
-	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway };
+	/// Player for a goal of no mark.
 	[[nodiscard]] MarkedFor markedFor(const GoalTask& goal);
 
-	/// What a mark adds to its work's score: for the player, or for a doorway to be kept clear. A site's ranks as its build.
+	/// What a mark adds to its work's score: for the player, or for a doorway to be kept clear. A site's ranks as its build,
+	/// and a field's as plain gathering.
 	[[nodiscard]] int16_t markBonusOf(const GoalTask& goal);
 
 	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, for one purpose.
@@ -438,7 +445,7 @@ namespace ecs {
 		void eraseGoal(std::unordered_map<uint64_t, GoalTask>::iterator found);
 		void addToIndices(const GoalTask& goal);
 		void removeFromIndices(const GoalTask& goal);
-		/// Set a mark's MarkedThing::ofRemoval from its parent, before it is indexed.
+		/// Set a mark's MarkedThing::purpose from its region and its parent, before it is indexed.
 		void noteRoot(GoalTask& goal) const;
 	};
 
