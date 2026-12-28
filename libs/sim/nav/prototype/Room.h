@@ -36,7 +36,9 @@ namespace prototype {
 		std::span<const geometry::globe::PlainVector3> way;
 		double										   radiusMillimeters = 0.0;
 		std::span<const geometry::globe::SpaceBox>	   untested; // where the search that found the way tested no widths
-		// Where a walker is or wants to be, however tight it is there. Nothing is asked within his width of these.
+		// Where a walker is or wants to be, however tight it is there. Within his width of these it is asked only that he doesn't go
+		// through a gap narrower than he is, from one side of it to the other, as the path search asks wherever a way goes on from the
+		// triangle it begins in.
 		std::span<const geometry::globe::PlainVector3> granted;
 	};
 	// Whether there is nowhere along a way that solid things on both sides of it leave less than a disc's width between them.

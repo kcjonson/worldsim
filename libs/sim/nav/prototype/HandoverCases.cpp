@@ -463,6 +463,24 @@ namespace prototype {
 			return result;
 		}
 
+		// The goal is 6 cm off the corner of a tree, and just beyond the gap of 45 cm between that and another. All of it is on
+		// detailed ground, where the search goes round, and the straight way over the sparse ground under it goes through.
+		//
+		// Undo in Room.cpp's hasRoom: `goesThroughGap(...)`.
+		CheckResult goalBeyondGap(const char* name, const glm::dvec2& goal) {
+			Field field;
+			field.put(kSparse, {field.ground(box({-20.0, -20.0}, {20.0, 20.0}))});
+			field.put(
+				kDetailed,
+				{field.ground(box({-15.0, -15.0}, {15.0, 15.0})),
+				 field.tree(box({-0.48, 0.0}, {0.0, 0.48})),
+				 field.tree(box({0.221, -0.924}, {0.759, -0.386}))}
+			);
+			CheckResult result = likeOnOne(name, field, {-4.009, -4.428}, goal, 0.0);
+			result.isPassed = result.isPassed && field.metersOnOne({-4.009, -4.428}, goal).has_value();
+			return result;
+		}
+
 	} // namespace
 
 	std::vector<CheckResult> checkHandover() {
@@ -477,7 +495,9 @@ namespace prototype {
 			alongWall("a way to a goal close by one end of a wall keeps off the other end", {40.0, -0.2}, {1.0, -0.05}, {20.0, 0.0}),
 			alongWall("a goal close by the middle of a wall can be got to", {-20.0, -0.4}, {10.0, -0.05}, {0.0, 0.0}),
 			gapByPond("no way goes through a gap of 45 cm between a tree and a pond", 0.45),
-			gapByPond("a way goes through one of 65 cm", 0.65)
+			gapByPond("a way goes through one of 65 cm", 0.65),
+			goalBeyondGap("a goal close by a tree is not come to through a gap too narrow", {0.048, -0.035}),
+			goalBeyondGap("and one on the near side of the gap is come to straight", {-0.04, -0.08})
 		};
 		addNecks(results);
 		return results;

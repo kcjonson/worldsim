@@ -55,6 +55,42 @@ namespace prototype {
 			return all;
 		}
 
+		// Whether a line goes over the narrowest place between two of those beside it, if that is narrower than `width`, within
+		// `width` of one of `granted` and not on the very spot of it.
+		bool goesThroughGap(
+			const SpotLine& line, const PlainVector3& left, const std::vector<SpotLine>& lines, std::span<const PlainVector3> granted, double width
+		) {
+			const PlainVector3 way = line.to - line.from;
+			for (std::size_t at = 0; at < lines.size(); ++at) {
+				for (std::size_t other = at + 1; other < lines.size(); ++other) {
+					const SpotLine& one = lines[at];
+					const SpotLine& two = lines[other];
+					SpotLine		gap{one.from, nearestOn(two, one.from)};
+					for (const SpotLine& each :
+						 {SpotLine{one.to, nearestOn(two, one.to)}, SpotLine{two.from, nearestOn(one, two.from)}, SpotLine{two.to, nearestOn(one, two.to)}}) {
+						gap = lengthOf(each.to - each.from) < lengthOf(gap.to - gap.from) ? each : gap;
+					}
+					const double first = dot(gap.from - line.from, left);
+					const double second = dot(gap.to - line.from, left);
+					if (lengthOf(gap.to - gap.from) >= width - kRoundingMillimeters || first * second >= 0.0) {
+						continue;
+					}
+					const PlainVector3 spot = gap.from + (gap.to - gap.from) * (first / (first - second));
+					const double	   share = dot(spot - line.from, way) / dot(way, way);
+					if (share < 0.0 || share > 1.0) {
+						continue;
+					}
+					const auto isAt = [&](double reach) {
+						return std::ranges::any_of(granted, [&](const PlainVector3& each) { return lengthOf(each - spot) < reach; });
+					};
+					if (isAt(width) && !isAt(kRoundingMillimeters)) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 	} // namespace
 
 	bool isClearOf(const KindMesh& mesh, const PlainVector3& spot, double radiusMillimeters, std::int64_t& looked) {
@@ -118,6 +154,10 @@ namespace prototype {
 				std::erase_if(lines, [&](const SpotLine& each) { return distanceBetween(line, each) >= width; });
 				if (lines.size() < 2) {
 					continue;
+				}
+				looked += static_cast<std::int64_t>(lines.size());
+				if (goesThroughGap(line, left, lines, args.granted, width)) {
+					return false;
 				}
 				const double steps = std::ceil(lengthOf(line.to - line.from) / kStepMillimeters);
 				for (double step = 0.0; step <= steps; ++step) {
