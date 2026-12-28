@@ -3,6 +3,7 @@
 #include "HuntSightings.h"
 #include "MarkOrder.h"
 
+#include "scenes/game/world/CountedNouns.h"
 #include "scenes/game/world/selection/SelectionSystem.h"
 
 #include <assets/AssetRegistry.h>
@@ -26,9 +27,6 @@ namespace world_sim {
 		[[nodiscard]] bool playerMarked(const OrderThing& thing) {
 			return thing.mark != nullptr && thing.mark->owner() == ecs::MarkOwner::Player;
 		}
-
-		// What a thing without a noun counts as; the config load refuses a harvestable without one.
-		const assets::Noun kThings{.one = "thing", .other = "things"};
 	} // namespace
 
 	OrderPlan planDrag(OrderToolPick tool, bool ctrl, std::span<const OrderThing> inside) {
@@ -85,17 +83,11 @@ namespace world_sim {
 		if (plan.things.empty()) {
 			return {};
 		}
-		std::vector<std::pair<const assets::Noun*, std::size_t>> counts;
+		std::vector<CountedNoun> nouns;
+		nouns.reserve(plan.things.size());
 		for (const OrderThing& thing : plan.things) {
-			const assets::Noun* noun = thing.noun != nullptr && !thing.noun->empty() ? thing.noun : &kThings;
-			const auto			counted = std::ranges::find_if(counts, [&](const auto& entry) { return entry.first->one == noun->one; });
-			if (counted != counts.end()) {
-				++counted->second;
-			} else {
-				counts.emplace_back(noun, 1);
-			}
+			nouns.push_back({.noun = thing.noun, .count = 1});
 		}
-		std::ranges::stable_sort(counts, [](const auto& left, const auto& right) { return left.second > right.second; });
 
 		std::string label;
 		if (tool.cancels()) {
@@ -105,10 +97,7 @@ namespace world_sim {
 		} else {
 			label = tool.kind.index < entries.marks.size() ? entries.marks[tool.kind.index].label : "Mark";
 		}
-		for (std::size_t index = 0; index < counts.size(); ++index) {
-			label += (index == 0 ? " " : ", ") + std::to_string(counts[index].second) + " " + counts[index].first->of(counts[index].second);
-		}
-		return label;
+		return label + " " + countedByNoun(nouns);
 	}
 
 	OrderBox OrderBox::between(const world::Frame& frame, world::WorldPoint corner, world::WorldPoint opposite) {

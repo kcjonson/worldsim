@@ -5,7 +5,7 @@
   <AssetDef>
     <defName>Flora_Bilberry</defName>
     <label>Bilberry</label>
-    <noun one="bush" other="bushes"/>
+    <noun one="bilberry bush" other="bilberry bushes"/>
     <assetType>simple</assetType>
     <svgPath>bilberry.svg</svgPath>
     <worldHeight>0.3</worldHeight>
