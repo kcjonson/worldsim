@@ -3146,7 +3146,10 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 			// Another merge at the corner adds nothing to them.
 			buildFloor(3);
 			ASSERT_EQ(drawing->world().foundations().size(), 1U);
-			for (const construction::SegmentId wall : joiningWallsAt({0.0F, 0.0F})) {
+			EXPECT_EQ(allGoods(), before);
+			const std::vector<construction::SegmentId> last = joiningWallsAt({0.0F, 0.0F});
+			ASSERT_FALSE(last.empty());
+			for (const construction::SegmentId wall : last) {
 				expectAsJustDrawn(wall);
 			}
 		}
