@@ -672,7 +672,7 @@ namespace prototype {
 				return std::nullopt;
 			}
 			return FoundWay{
-				.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)
+				.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points), .onSparse = {}
 			};
 		}
 		const TwoMeshes both{.sparse = *on.sparse, .detailed = on.detailed->mesh, .solids = on.detailed->solids};
@@ -696,7 +696,11 @@ namespace prototype {
 		if (search.waypoints().empty()) {
 			return std::nullopt;
 		}
-		return FoundWay{.lengthMeters = search.lengthMeters(), .waypoints = search.waypoints()};
+		FoundWay found{.lengthMeters = search.lengthMeters(), .waypoints = search.waypoints(), .onSparse = {}};
+		for (const Layer layer : search.layers()) {
+			found.onSparse.push_back(layer == kSparse);
+		}
+		return found;
 	}
 
 	Walk SeparateMesh::walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const {

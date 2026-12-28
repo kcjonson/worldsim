@@ -27,6 +27,8 @@
 // 3. The best of them are no longer than `merged`'s way made to go over the edge of detailed ground at places this check finds
 //    for itself, by the rule for gates and from the recorded country: one for each 4 m of the edge.
 // 4. The others are no longer than the best ones by more than they are let off with.
+// 5. None goes through a gap narrower than its walker (WalkCheck.h). `merged` has no say in it. It is only told where its way goes
+//    through the same one, as today's search asks for no width in the triangles a way begins and ends in.
 //
 // `merged` can go where a walker doesn't fit, as its search tests no width in the triangles a way begins and ends in. Then 3 has
 // nothing to hold a way against but the shortest there is by the recorded country alone, and such ways are few and told of whole.
@@ -73,6 +75,9 @@ namespace prototype {
 		// edge of detailed ground: few animals go over it. And that the best ways touch nothing solid, and that there is one wherever
 		// `merged` has one, whether or not it can be held to a bound.
 		void judge(Tick tick, const Meshes& on, const Ground& ground);
+
+		// 5, of a way and of `merged`'s for the same request, if it has one.
+		void addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk);
 
 		std::vector<CheckResult> results() const;
 
@@ -181,7 +186,15 @@ namespace prototype {
 		std::size_t comparedDetailed = 0;
 		std::string comparedList; // each of these three
 		Faults		wrong;
+
+		std::size_t gapsAsked = 0; // ways
+		std::size_t gaps = 0;
+		std::size_t gapsOfBoth = 0;
+		std::size_t gapsOfMerged = 0; // that ours don't go through
+		std::string gapsList;
 	};
+
+	std::string textOf(const Gap& gap, const CountryMap& map);
 
 	// Whether a walker has his width everywhere along a way between what is solid on one side of him and water on the other, but for
 	// within his width of its ends, where a variant asks only about gaps (Room.h).

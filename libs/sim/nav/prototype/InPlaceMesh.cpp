@@ -456,7 +456,9 @@ namespace prototype {
 		if (!found.reachable) {
 			return std::nullopt;
 		}
-		return FoundWay{.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points)};
+		return FoundWay{
+			.lengthMeters = found.cost / static_cast<double>(geometry::kMillimetersPerMeter), .waypoints = std::move(found.points), .onSparse = {}
+		};
 	}
 
 	Walk InPlaceMesh::walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const {

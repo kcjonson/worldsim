@@ -82,6 +82,8 @@ namespace prototype {
 		// Once it has ended. Nothing where there is no way.
 		const std::vector<geometry::globe::Place>& waypoints() const { return state.way; }
 		double									   lengthMeters() const { return state.lengthMeters; }
+		// Which mesh each leg between them is over.
+		const std::vector<Layer>& layers() const { return state.layers; }
 
 		std::int64_t  expansions() const { return state.expansions; }
 		std::uint64_t begunOn() const { return state.begunOn; }
@@ -239,6 +241,7 @@ namespace prototype {
 
 			bool								isBending = false;
 			std::vector<geometry::globe::Place> way;
+			std::vector<Layer>					layers; // of each leg of it
 			std::vector<std::size_t>			bends; // which of its places are gates, ascending
 			std::size_t							nextBend = 0;
 			int									bendTry = 0;

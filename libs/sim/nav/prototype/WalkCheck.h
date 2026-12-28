@@ -12,7 +12,19 @@
 
 namespace prototype {
 
+	// Where a way goes between two outlines, or two pieces of water's edge, that are nearer to each other than its walker is wide.
+	struct Gap {
+		geometry::globe::Place one;
+		geometry::globe::Place other;
+		geometry::globe::Place spot; // where the way crosses the line between them
+		double				   meters = 0.0;
+		double				   metersFromEnd = 0.0; // of the way, the nearer
+		std::size_t			   leg = 0;
+		int					   waters = 0; // how many of the two are
+	};
+
 	struct Walk {
+		std::vector<Gap> gaps; // walkOverBoth's alone
 		std::string fault;		   // it touches something solid or leaves the ground its walker may use; the first of them
 		double		nearestMeters; // to anything solid, or the walker's radius if nothing is nearer
 		// The game's search pulls bends in along the edges it crosses, so a way round a corner can come nearer to it than the
@@ -27,6 +39,14 @@ namespace prototype {
 	Walk walkOver(
 		const geometry::globe::KindMesh& mesh, const std::vector<geometry::globe::Place>& waypoints, std::int64_t radiusMillimeters,
 		bool keepsToDetailed
+	);
+
+	// Every gap a way goes through, by plain distances alone: nothing is let off by how near an end it is, but for a centimetre. Water
+	// is what the triangles of either mesh are blocked by it. One place counts once, with its narrowest.
+	std::vector<Gap> gapsOn(
+		const geometry::globe::KindMesh& sparse, const geometry::globe::KindMesh& detailed,
+		const std::vector<const geometry::globe::NavOutline*>& solids, const std::vector<geometry::globe::Place>& waypoints,
+		std::int64_t radiusMillimeters
 	);
 
 	// The same over ground that is in two meshes, for a walker who may use both. `solids` are the outlines near the walk by

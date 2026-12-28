@@ -809,6 +809,9 @@ namespace prototype {
 			}
 			for (const Place& point : points) {
 				if (state.way.empty() || state.way.back() != point) {
+					if (!state.way.empty()) {
+						state.layers.push_back(stretch.by);
+					}
 					state.way.push_back(point);
 				}
 			}
@@ -961,6 +964,8 @@ namespace prototype {
 		const std::vector<Place> instead(points.begin() + kept, points.end() - kept);
 		const auto				 gate = state.way.erase(state.way.begin() + static_cast<std::ptrdiff_t>(bend));
 		state.way.insert(gate, instead.begin(), instead.end());
+		const auto layer = state.layers.begin() + static_cast<std::ptrdiff_t>(bend) - 1;
+		state.layers.insert(state.layers.erase(layer + 1 - kept, layer + 1 + kept), points.size() - 1, kSparse);
 		++state.nextBend;
 		state.bendTry = 0;
 		for (std::size_t later = state.nextBend; later < state.bends.size(); ++later) {

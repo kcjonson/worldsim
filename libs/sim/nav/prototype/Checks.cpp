@@ -442,6 +442,8 @@ namespace prototype {
 			std::int64_t											  stops = 0;
 			std::int64_t											  restarts = 0;	// searches begun again
 			std::int64_t											  overtaken = 0; // answers on a version that wasn't the newest
+			std::int64_t											  gaps = 0;		 // too narrow, that animals' ways go through
+			std::string												  gapsList;
 		};
 		Played playCounted(
 			MeshVariant& variant, bool changesInPlace, const CountryMap& map, const Play& play, const Budgets& budgets, bool isChecked,
@@ -569,15 +571,25 @@ namespace prototype {
 					const auto walkOn = [&](std::uint64_t version) {
 						return variant.walkPast(answer, route, version, known.nearWay(answer.waypoints, version));
 					};
-					if (const Walk walk = walkOn(answer.version); !walk.fault.empty()) {
+					const auto noteGaps = [&](const Walk& walk, const char* where) {
+						for (const Gap& gap : walk.gaps) {
+							++played.gaps;
+							played.gapsList += "; " + name + textOf(gap, map) + where;
+						}
+					};
+					const Walk walk = walkOn(answer.version);
+					if (!walk.fault.empty()) {
 						wrong(name + walk.fault);
 					}
+					noteGaps(walk, "");
 					// Whoever asked sets out on the ground as it now is.
 					if (answer.version < newest) {
-						if (const Walk walk = walkOn(newest); !walk.fault.empty()) {
+						const Walk now = walkOn(newest);
+						if (!now.fault.empty()) {
 							++played.stale;
-							wrong(name + "stale, on the newest version " + walk.fault);
+							wrong(name + "stale, on the newest version " + now.fault);
 						}
+						noteGaps(now, ", on the newest version");
 					}
 				}
 				variant.endStep();
@@ -804,6 +816,14 @@ namespace prototype {
 					lately.push_back(answer);
 				} else if (ways) {
 					searchAgain(answer, route);
+					if (answer.outcome == nav::RouteOutcome::Routed) {
+						const RouteReply& merged = other.at(at);
+						const Walk		  mergedWalk = tested.mesh().walkPast(merged, route, answer.version, known.nearWay(merged.waypoints, answer.version));
+						const auto		  again = tested.mesh().searchAgain(answer.version, route, SearchWay::AsAsked);
+						ways->addGaps(
+							route, again.value_or(FoundWay{.lengthMeters = answer.lengthMeters, .waypoints = answer.waypoints, .onSparse = {}}), walk, &mergedWalk
+						);
+					}
 					ways->add(route, answer, exact ? best.at(at) : answer, other.at(at),
 							  walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight, searchOn(twin->mesh(), other[at].version),
 							  {.solids = known, .version = answer.version, .activeChunks = tested.activeChunks()});
@@ -957,6 +977,13 @@ namespace prototype {
 				" restarts, " + std::to_string(played.overtaken) + " on an older version, " + std::to_string(played.stale) + " stale; " +
 				workText(played.work)
 		));
+		if (entry.waysWithin > 0.0) {
+			results.push_back(
+				{.name = load + "no animal's way goes through a gap narrower than its walker",
+				 .isPassed = played.gaps == 0,
+				 .detail = std::to_string(played.gaps) + " gaps" + played.gapsList}
+			);
+		}
 		if (!play.crossings.empty() && budgets.search < Budgets::ofPlay().search) {
 			results.push_back(wallsMovedUnderSearches(load, play, played));
 		}

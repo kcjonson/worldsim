@@ -2,6 +2,7 @@
 
 #include <globe/Cutting.h>
 #include <globe/Frame.h>
+#include <nav/NavInputBuilder.h>
 #include <nav/NavMesh.h>
 
 #include <glm/geometric.hpp>
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace prototype {
@@ -76,7 +78,147 @@ namespace prototype {
 			return isInside ? 0.0 : least;
 		}
 
+		struct Side {
+			glm::dvec2 from;
+			glm::dvec2 to;
+		};
+		using Body = std::vector<Side>; // a ring, or one piece of water's edge
+
+		glm::dvec2 nearestOn(const Side& side, const glm::dvec2& spot) {
+			const glm::dvec2 line = side.to - side.from;
+			return side.from + line * std::clamp(glm::dot(spot - side.from, line) / std::max(glm::dot(line, line), 1.0e-12), 0.0, 1.0);
+		}
+
+		// The shortest line between two, or none where they cross.
+		std::optional<Side> nearestBetween(const Body& one, const Body& other) {
+			std::optional<Side> least;
+			for (const Side& first : one) {
+				for (const Side& second : other) {
+					if (cross(first.from, first.to, second.from, second.to)) {
+						return std::nullopt;
+					}
+					for (const Side& each :
+						 {Side{first.from, nearestOn(second, first.from)}, Side{first.to, nearestOn(second, first.to)},
+						  Side{nearestOn(first, second.from), second.from}, Side{nearestOn(first, second.to), second.to}}) {
+						if (!least || glm::length(each.to - each.from) < glm::length(least->to - least->from)) {
+							least = each;
+						}
+					}
+				}
+			}
+			return least;
+		}
+
 	} // namespace
+
+	std::vector<Gap> gapsOn(
+		const KindMesh& sparse, const KindMesh& detailed, const std::vector<const geometry::globe::NavOutline*>& solids,
+		const std::vector<Place>& waypoints, std::int64_t radiusMillimeters
+	) {
+		constexpr double kSamePlaceMeters = 0.6;
+		const double	 width = 2.0 * static_cast<double>(radiusMillimeters) / 1000.0;
+		std::vector<Gap> gaps;
+		if (waypoints.size() < 2) {
+			return gaps;
+		}
+		// One frame for all of it, so that a bend is on the same side of a line for both its legs.
+		const Frame				frame(detailed.globe(), waypoints.front());
+		std::vector<glm::dvec2> way;
+		for (const Place& place : waypoints) {
+			way.push_back(frame.toMeters(place));
+		}
+		std::vector<Body> rings;
+		for (const geometry::globe::NavOutline* solid : solids) {
+			Body& ring = rings.emplace_back();
+			for (std::size_t at = 0; at < solid->ring.size(); ++at) {
+				ring.push_back({frame.toMeters(solid->ring[at]), frame.toMeters(solid->ring[(at + 1) % solid->ring.size()])});
+			}
+		}
+		for (std::size_t leg = 1; leg < way.size(); ++leg) {
+			const glm::dvec2& from = way[leg - 1];
+			const glm::dvec2& to = way[leg];
+			const auto		  metersTo = [&](const Side& side) {
+				   return cross(from, to, side.from, side.to)
+							  ? 0.0
+							  : std::min(
+									{distanceTo(from, to, side.from), distanceTo(from, to, side.to), distanceTo(side.from, side.to, from),
+									 distanceTo(side.from, side.to, to)}
+								);
+			};
+			std::vector<const Body*> near;
+			for (const Body& ring : rings) {
+				if (std::ranges::any_of(ring, [&](const Side& side) { return metersTo(side) < width; })) {
+					near.push_back(&ring);
+				}
+			}
+			const std::size_t solidCount = near.size();
+			std::vector<Body> edges;
+			const auto		  box = boxRound(detailed.globe(), std::array{waypoints[leg - 1], waypoints[leg]}).grown(2 * radiusMillimeters + 1);
+			for (const KindMesh* mesh : {&sparse, &detailed}) {
+				const auto isWater = [&](std::int32_t triangle) {
+					return triangle >= 0 && mesh->triangleLive(triangle) &&
+						   mesh->triangles()[static_cast<std::size_t>(triangle)].faceBlocker == nav::kProvenanceWater;
+				};
+				for (const std::int32_t triangle : mesh->trianglesNear(box)) {
+					if (!isWater(triangle)) {
+						continue;
+					}
+					const auto& at = mesh->triangles()[static_cast<std::size_t>(triangle)];
+					for (std::size_t edge = 0; edge < 3; ++edge) {
+						const Side side{frame.toMeters(mesh->vertices()[at.v[edge]]), frame.toMeters(mesh->vertices()[at.v[(edge + 1) % 3]])};
+						if (!isWater(at.neighbor[edge]) && metersTo(side) < width) {
+							edges.push_back({side});
+						}
+					}
+				}
+			}
+			for (const Body& edge : edges) {
+				near.push_back(&edge);
+			}
+			for (std::size_t one = 0; one < near.size(); ++one) {
+				for (std::size_t other = one + 1; other < near.size(); ++other) {
+					const auto line = nearestBetween(*near[one], *near[other]);
+					if (!line) {
+						continue;
+					}
+					const glm::dvec2 across = line->to - line->from;
+					const double	 meters = glm::length(across);
+					if (meters < kRoundingMeters || meters >= width - kRoundingMeters) {
+						continue;
+					}
+					const double before = prototype::across(across, from - line->from);
+					const double after = prototype::across(across, to - line->from);
+					if ((before < 0.0) == (after < 0.0)) {
+						continue;
+					}
+					const glm::dvec2 spot = from + (to - from) * (before / (before - after));
+					const double	 share = glm::dot(spot - line->from, across) / (meters * meters);
+					const double	 fromEnd = std::min(glm::length(spot - way.front()), glm::length(spot - way.back()));
+					if (share <= 0.0 || share >= 1.0 || fromEnd <= kRoundingMeters) {
+						continue;
+					}
+					const Gap gap{
+						.one = frame.toPlace(line->from),
+						.other = frame.toPlace(line->to),
+						.spot = frame.toPlace(spot),
+						.meters = meters,
+						.metersFromEnd = fromEnd,
+						.leg = leg,
+						.waters = (one >= solidCount ? 1 : 0) + (other >= solidCount ? 1 : 0)
+					};
+					const auto same = std::ranges::find_if(gaps, [&](const Gap& each) {
+						return glm::length(frame.toMeters(each.spot) - spot) < kSamePlaceMeters;
+					});
+					if (same == gaps.end()) {
+						gaps.push_back(gap);
+					} else if (meters < same->meters) {
+						*same = gap;
+					}
+				}
+			}
+		}
+		return gaps;
+	}
 
 	double metersBetween(const glm::dvec2& from, const glm::dvec2& to, const std::vector<glm::dvec2>& ring) {
 		return distanceTo(from, to, ring);
@@ -91,7 +233,7 @@ namespace prototype {
 			  std::snprintf(out, sizeof out, "leg %zu %s, at %.3f m", leg, what, meters);
 			  return std::string(out);
 		};
-		Walk walk{.nearestMeters = radius};
+		Walk walk{.gaps = {}, .fault = {}, .nearestMeters = radius};
 		for (std::size_t leg = 1; leg < waypoints.size(); ++leg) {
 			const Frame		 frame(mesh.globe(), waypoints[leg - 1]);
 			const glm::dvec2 from(0.0);
@@ -140,7 +282,7 @@ namespace prototype {
 			  std::snprintf(out, sizeof out, "leg %zu %s, at %.3f m", leg, what, meters);
 			  return std::string(out);
 		};
-		Walk walk{.nearestMeters = radius};
+		Walk walk{.gaps = gapsOn(sparse, detailed, solids, waypoints, radiusMillimeters), .fault = {}, .nearestMeters = radius};
 		for (std::size_t leg = 1; leg < waypoints.size(); ++leg) {
 			const Frame		 frame(detailed.globe(), waypoints[leg - 1]);
 			const glm::dvec2 from(0.0);

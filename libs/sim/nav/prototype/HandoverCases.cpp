@@ -131,6 +131,16 @@ namespace prototype {
 			// The gates that came or went as something was last put in.
 			const std::vector<PlainVector3>& gatesMoved() const { return moved; }
 
+			std::vector<Gap> gapsOn(const std::vector<Place>& way) const {
+				std::vector<const NavOutline*> trees;
+				for (const NavOutline& each : kept) {
+					if (each.blocked && each.provenanceId != nav::kProvenanceWater) {
+						trees.push_back(&each);
+					}
+				}
+				return prototype::gapsOn(sparse, detailed, trees, way, kMoverRadiusMillimeters);
+			}
+
 			double nearestTo(const glm::dvec2& spot, const std::vector<Place>& way) const {
 				double least = std::numeric_limits<double>::infinity();
 				for (std::size_t at = 1; at < way.size(); ++at) {
@@ -179,10 +189,12 @@ namespace prototype {
 			const auto wanted = field.metersOnOne(start, goal);
 			const bool isRight = has.has_value() == wanted.has_value() &&
 								 (!has || (*has > *wanted - kSameMeters && *has < kWithin * *wanted + over + kSameMeters));
+			const auto gaps = field.gapsOn(search.waypoints());
 			return {
 				.name = name,
-				.isPassed = isRight,
-				.detail = text(has) + ", and on one mesh " + text(wanted) + ", " + std::to_string(field.gateCount()) + " gates"
+				.isPassed = isRight && gaps.empty(),
+				.detail = text(has) + ", and on one mesh " + text(wanted) + ", " + std::to_string(field.gateCount()) + " gates" +
+						  (gaps.empty() ? "" : ", through a gap of " + text(gaps.front().meters))
 			};
 		}
 

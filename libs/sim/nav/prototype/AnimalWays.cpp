@@ -153,6 +153,7 @@ namespace prototype {
 			std::optional<FoundWay> back = mesh(route, SearchWay::FromGoal);
 			if (back) {
 				std::ranges::reverse(back->waypoints);
+				std::reverse(back->onSparse.begin(), back->onSparse.end());
 			}
 			return there && (!back || there->lengthMeters <= back->lengthMeters) ? there : back;
 		}
@@ -248,6 +249,40 @@ namespace prototype {
 			if (!best || *has > within * *best + 0.01) {
 				longer.add(nameOf(route) + text(has) + " where the best is " + text(best));
 			}
+		}
+	}
+
+	std::string textOf(const Gap& gap, const CountryMap& map) {
+		const auto spot = map.frame().toMeters(gap.spot);
+		const auto one = map.frame().toMeters(gap.one);
+		const auto other = map.frame().toMeters(gap.other);
+		char	   out[240];
+		std::snprintf(
+			out, sizeof out, "%.3f m wide between %s from %.3f %.3f to %.3f %.3f, crossed at %.3f %.3f, %.3f m from an end, on leg %zu", gap.meters,
+			gap.waters == 0 ? "two solids" : (gap.waters == 1 ? "a solid and water" : "water and water"), one.x, one.y, other.x, other.y, spot.x,
+			spot.y, gap.metersFromEnd, gap.leg
+		);
+		return out;
+	}
+
+	void AnimalWays::addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk) {
+		constexpr double kSamePlaceMeters = 0.6;
+		const auto		 isIn = [&](const Gap& gap, const Walk& other) {
+			  return std::ranges::any_of(other.gaps, [&](const Gap& each) {
+				  return glm::length(map.frame().toMeters(each.spot) - map.frame().toMeters(gap.spot)) < kSamePlaceMeters;
+			  });
+		};
+		++gapsAsked;
+		for (const Gap& gap : walk.gaps) {
+			const bool isOfBoth = mergedWalk != nullptr && isIn(gap, *mergedWalk);
+			++gaps;
+			gapsOfBoth += isOfBoth ? 1 : 0;
+			gapsList += "; " + nameOf(route) + textOf(gap, map) + (way.onSparse.at(gap.leg - 1) ? ", sparse" : ", detailed") + " of " +
+						std::to_string(way.onSparse.size()) + ", " + text(way.lengthMeters) +
+						(isOfBoth ? ", AND ONE MESH'S GOES THERE TOO" : ", and one mesh's doesn't go there");
+		}
+		if (mergedWalk != nullptr) {
+			gapsOfMerged += static_cast<std::size_t>(std::ranges::count_if(mergedWalk->gaps, [&](const Gap& gap) { return !isIn(gap, walk); }));
 		}
 	}
 
@@ -717,7 +752,9 @@ namespace prototype {
 			return;
 		}
 		++compared;
-		const Walk walk = on.walk(route, *exact);
+		const Walk				  walk = on.walk(route, *exact);
+		const std::optional<Walk> mergedWalk = merged ? std::optional(on.walk(route, *merged)) : std::nullopt;
+		addGaps(route, *exact, walk, mergedWalk ? &*mergedWalk : nullptr);
 		if (!walk.fault.empty()) {
 			wrong.add(nameOf(route) + text(exact->lengthMeters) + ", " + walk.fault);
 		}
@@ -902,6 +939,14 @@ namespace prototype {
 		best.detail += comparedList;
 		best.isPassed = best.isPassed && compared > 0 && !isTooMany;
 		all.push_back(std::move(best));
+
+		all.push_back(
+			{.name = "no animal's way goes through a gap narrower than its walker",
+			 .isPassed = gaps == 0 && gapsAsked > 0,
+			 .detail = std::to_string(gapsAsked) + " ways, " + std::to_string(gaps) + " gaps, " + std::to_string(gapsOfBoth) +
+					   " of them where one mesh's way goes through too, and " + std::to_string(gapsOfMerged) + " that only one mesh's goes through" +
+					   gapsList}
+		);
 		return all;
 	}
 

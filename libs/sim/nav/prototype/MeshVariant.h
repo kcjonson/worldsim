@@ -148,6 +148,7 @@ namespace prototype {
 	struct FoundWay {
 		double								lengthMeters = 0.0;
 		std::vector<geometry::globe::Place> waypoints; // from whichever end it was searched from
+		std::vector<bool>					onSparse;  // each leg, for a way put together over two meshes
 	};
 
 	class MeshVariant {
