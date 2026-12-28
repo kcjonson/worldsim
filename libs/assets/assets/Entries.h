@@ -603,10 +603,10 @@ namespace assets {
 
 	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
 
-	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, or
-	/// a storage container.
-	enum class WorkRoot : uint8_t { Build, Craft, Storage };
-	inline constexpr std::size_t kWorkRootKinds = 3;
+	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, a
+	/// storage container, or a field.
+	enum class WorkRoot : uint8_t { Build, Craft, Storage, Field };
+	inline constexpr std::size_t kWorkRootKinds = 4;
 
 	/// The placeholders a work entry's text may name: the thing its goal works on, the source its query picked, and the
 	/// item the goal wants. Any other `{...}` in a work or idle text is a load error.

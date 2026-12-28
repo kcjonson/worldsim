@@ -2,6 +2,7 @@
 #include "DrawnFrame.test.h"
 #include "TurnedView.test.h"
 
+#include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
 #include <ecs/PlaceRounding.test.h>
 #include <assets/ItemView.h>
@@ -299,8 +300,9 @@ TEST_F(ItemStripRecordTest, LayoutsFollowTheItemsAndAReload) {
 	}
 }
 
-// A pending install keeps the layout at its target's turn, while its crate waits and while a colonist carries it, so its
-// reference view stays resident (rotatable-placed-items 10); the layout goes once the target is cleared.
+// A pending install keeps the layout at its target's turn, while its crate waits, while a colonist carries it, and once it
+// is installed and he is still shown with it, so its reference view stays resident (rotatable-placed-items 10); the
+// layout goes once the target is cleared.
 TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	const uint32_t		   bench = registry.templateId("Bench", {});
@@ -317,11 +319,27 @@ TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
 		(void)records();
 		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "waiting, frame " << frame;
 	}
-	packaged->beingCarried = true;
+	const ecs::EntityID carrier = worldview::test::addCarrier(world, kLanding);
+	worldview::test::lift(world, carrier, crate);
 	for (int frame = 0; frame < 3; ++frame) {
 		EXPECT_TRUE(records().empty()) << "a carried crate draws nothing";
 		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "carried, frame " << frame;
 	}
+	const double		carried = movers.latest();
+	const ecs::Packaged pending = *packaged;
+	world.getComponent<ecs::Inventory>(carrier)->carryingPackagedEntity.reset();
+	ecs::install(world, crate, *pending.targetPosition, pending.targetRotation);
+	movers.record(world, 1.0);
+	movers.showAt(carried);
+	for (int frame = 0; frame < 3; ++frame) {
+		render.collect(world, movers);
+		EXPECT_TRUE(render.getRenderData().empty()) << "installed, and still in his arms in the picture";
+		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "installed, frame " << frame;
+	}
+	EXPECT_FALSE(records().empty());
+
+	ecs::package(world, crate, pending);
+	packaged = world.getComponent<ecs::Packaged>(crate);
 	packaged->targetPosition.reset();
 	packaged->targetRotation.reset();
 	(void)records();

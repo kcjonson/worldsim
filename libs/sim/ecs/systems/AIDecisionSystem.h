@@ -1569,7 +1569,7 @@ private:
 	};
 	/// The shortfall of `item`, worked out once a decision, `lying` aside.
 	CutShortfall& cutShortfallOf(const ChainDecision& decision, uint32_t item);
-	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch, and those in
+	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch or he can get to himself, and those in
 	/// colonists' arms that no claim of theirs takes anywhere, set down or carried in before long; he sets his own armful
 	/// down before he starts a cut to be left. No more are counted once these and what is coming cover `shortfall`.
 	[[nodiscard]] uint32_t countLying(const ChainDecision& decision, const CutShortfall& shortfall);
@@ -1619,6 +1619,9 @@ private:
 	/// marks that `markBonus` and the player's `priority` add to and nobody has begun
 	/// to cut (ChainOffer::metersSaved).
 	[[nodiscard]] static float markScoreCeiling(float skill, float meters, float markBonus, float priority);
+	/// The least he walks from `goal`'s marked thing on to where it is carried off to, which its score counts too; 0 for
+	/// work that isn't scored by the way on.
+	[[nodiscard]] static float leastMetersOn(const WorkChains& resolved, const GoalTask& goal);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -1750,9 +1753,11 @@ private:
 		std::size_t		at = 0;
 		EvaluatedOption atMost;
 	};
-	/// Those on `tier`, the most promising first: past one that at its most is beaten, every other is too.
-	[[nodiscard]] std::vector<Unasked>
-	unaskedMostFirst(const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier);
+	/// Those on `tier` that at their most beat `toBeat`, or all with none to beat; the most promising first, so past one that is
+	/// beaten every other is too.
+	[[nodiscard]] std::vector<Unasked> unaskedMostFirst(
+		const ChainDecision& decision, const std::vector<struct EvaluatedOption>& options, uint8_t tier, const struct EvaluatedOption* toBeat
+	);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.

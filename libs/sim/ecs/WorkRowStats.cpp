@@ -481,7 +481,7 @@ namespace ecs {
 					RowHandle							   row;
 				};
 				// Marks fall under a row by their kind, their thing, and who asked (the player, a build site, a floor
-				// being taken up, or a doorway): a few rows however many marks.
+				// being taken up, a doorway, or a field): a few rows however many marks.
 				std::vector<MarkRow> rows;
 				goals.forEachGoalOfType(GoalType::Marked, [&](const GoalTask& goal) {
 					++count.reads.goals;
@@ -1224,7 +1224,7 @@ namespace ecs {
 				case assets::WorkGoal::Root: return {Build, Craft, Storage};
 				case assets::WorkGoal::Craft: return {Craft};
 				case assets::WorkGoal::Build: return {Build};
-				case assets::WorkGoal::Marked: return {std::nullopt, Build};
+				case assets::WorkGoal::Marked: return {std::nullopt, Build, Field};
 				case assets::WorkGoal::Deconstruct:
 				case assets::WorkGoal::PlacePackaged:
 				case assets::WorkGoal::Care: break;

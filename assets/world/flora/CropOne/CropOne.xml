@@ -7,7 +7,7 @@
   <AssetDef>
     <defName>CropOne</defName>
     <label>Crop One</label>
-    <noun one="plant" other="plants"/>
+    <noun one="crop one plant" other="crop one plants"/>
     <assetType>procedural</assetType>
 
     <generator>

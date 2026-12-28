@@ -84,6 +84,7 @@ namespace fields {
 			EXPECT_NE(store.add(landingFrame(), rectangle(10'000, 10'000), kHalfTurnMillidegrees).refusal, "");
 			const FieldId		field = addSquare();
 			const std::uint64_t made = store.version();
+			const std::uint64_t outlines = store.outlinesVersion();
 			EXPECT_NE(store.setRows(field, -1), "");
 			EXPECT_NE(store.setRows(field, kHalfTurnMillidegrees), "");
 			EXPECT_NE(store.rename(field, "  "), "");
@@ -97,6 +98,9 @@ namespace fields {
 			EXPECT_EQ(store.version(), made + 2);
 			EXPECT_EQ(store.get(field)->rowMillidegrees, 179'999);
 			EXPECT_EQ(store.get(field)->name, "By the creek");
+			EXPECT_EQ(store.outlinesVersion(), outlines) << "every spot goods go down at would be looked for again";
+			EXPECT_EQ(store.remove(field), "");
+			EXPECT_NE(store.outlinesVersion(), outlines);
 		}
 
 		TEST(FieldConfigTest, ANumberMissingOrUnknownIsAnError) {

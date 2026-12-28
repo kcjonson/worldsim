@@ -302,6 +302,7 @@ namespace world_sim {
 
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setConstructionWorld(&drawing->world());
+		constructionSystem.setFields(&fieldStore);
 		placing->setConstructionWorld(&drawing->world());
 		areas.emplace(drawing->world(), fieldStore);
 		placing->setDrawnAreas(&*areas);
@@ -708,6 +709,7 @@ namespace world_sim {
 			.doorways = read([](const construction::ConstructionWorld& built) { return ecs::builtDoorways(built); }),
 			.sitesBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::sitesBeingCleared(ecsWorld, built); }),
 			.partsBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::partsBeingCleared(ecsWorld, built); }),
+			.fields = [this] { return ecs::fieldFootprints(fieldStore); },
 		};
 	}
 

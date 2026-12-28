@@ -2,10 +2,18 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
 #include <ecs/World.h>
+#include <ecs/systems/ConstructionSystem.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <variant>
 
 using world_sim::EntityInfoModel;
 
@@ -27,4 +35,29 @@ TEST(EntityInfoModelTest, TheEndOfASelectionHidesThePanelOnce) {
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::Hide);
 	EXPECT_FALSE(model.isVisible());
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::None);
+}
+
+// A field drawn while the game is paused isn't polled until it runs again. Without the look of its own the panel says
+// nothing of it till then.
+TEST(EntityInfoModelTest, AFieldNobodyPolledYetHasItsStateAllTheSame) {
+	ecs::World world;
+	world.registerSystem<ecs::ConstructionSystem>();
+	fields::FieldStore store{fields::test::kRules};
+	const auto		   added = store.add(construction::test::landingFrame(), {{0, 0}, {8'000, 0}, {8'000, 8'000}, {0, 8'000}}, 0);
+	ASSERT_EQ(added.refusal, "");
+	store.setEntity(added.id, world.createEntity());
+	EntityInfoModel				 model;
+	const worldview::DrawnMovers movers;
+	EXPECT_EQ(
+		model.refresh(
+			world_sim::FieldSelection{added.id}, world, movers, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(),
+			EntityInfoModel::Callbacks{}, 0.0, nullptr, nullptr, &store
+		),
+		EntityInfoModel::UpdateType::Show
+	);
+	const auto isState = [](const world_sim::InfoSlot& slot) {
+		const auto* text = std::get_if<world_sim::TextSlot>(&slot);
+		return text != nullptr && text->label == "State" && text->value == "Clear";
+	};
+	EXPECT_EQ(std::ranges::count_if(model.content().slots, isState), 1);
 }

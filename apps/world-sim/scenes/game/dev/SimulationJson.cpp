@@ -22,6 +22,19 @@ namespace world_sim {
 			}
 		}
 
+		void write(std::ostringstream& out, const ecs::SightCounts& sight) {
+			const auto eachPass = [&](uint64_t count) { return jsonNumber(static_cast<double>(count) / static_cast<double>(sight.passes)); };
+			out << ",\"sight\":{\"passes\":" << sight.passes << ",\"looksEach\":" << eachPass(sight.looks)
+				<< ",\"stoodStillEach\":" << eachPass(sight.stoodStill) << ",\"unchangedEach\":" << eachPass(sight.unchanged)
+				<< ",\"microsecondsEach\":" << jsonNumber(microsecondsEach(sight.milliseconds, sight.passes))
+				<< ",\"countingMicrosecondsEach\":" << jsonNumber(microsecondsEach(sight.countingMilliseconds, sight.passes)) << ",\"parts\":{";
+			for (std::size_t index = 0; index < ecs::kSightPartNames.size(); ++index) {
+				out << (index > 0 ? "," : "") << "\"" << ecs::kSightPartNames[index]
+					<< "\":" << jsonNumber(microsecondsEach(sight.partMilliseconds[index], sight.passes));
+			}
+			out << "}}";
+		}
+
 		void write(std::ostringstream& out, const ecs::DecisionCount& count) {
 			out << "{\"made\":" << count.made << ",\"changed\":" << count.changed << ",\"milliseconds\":" << jsonNumber(count.milliseconds)
 				<< "}";
@@ -45,7 +58,7 @@ namespace world_sim {
 
 	} // namespace
 
-	std::string costJson(const std::vector<ecs::SystemCost>& costs, const MoversNow& movers, bool timesMovers) {
+	std::string costJson(const std::vector<ecs::SystemCost>& costs, const ecs::SightCounts& sight, const MoversNow& movers, bool timesMovers) {
 		std::ostringstream out;
 		out << "{\"colonists\":" << movers.colonists << ",\"animals\":" << movers.animals
 			<< ",\"timesMovers\":" << (timesMovers ? "true" : "false") << ",\"systems\":[";
@@ -60,7 +73,11 @@ namespace world_sim {
 			out << "}";
 			comma = ",";
 		}
-		out << "]}";
+		out << "]";
+		if (sight.passes > 0) {
+			write(out, sight);
+		}
+		out << "}";
 		return out.str();
 	}
 

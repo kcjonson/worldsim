@@ -100,6 +100,11 @@ namespace construction {
 	struct WallStand;
 } // namespace construction
 
+namespace fields {
+	class FieldStore;
+	struct Field;
+} // namespace fields
+
 namespace ecs {
 
 	class ColonySupply;
@@ -144,6 +149,11 @@ namespace ecs {
 		void setConstructionWorld(construction::ConstructionWorld* constructionWorld) {
 			m_constructionWorld = constructionWorld;
 			clearing.setConstructionWorld(constructionWorld);
+		}
+		/// The fields whose ground is kept clear.
+		void setFields(const fields::FieldStore* store) {
+			fieldStore = store;
+			clearing.setFields(store);
 		}
 		void setPlacementData(assets::PlacementExecutor* placementExecutor, const world::globe::GroundKeeper* chunkGround) {
 			m_placementExecutor = placementExecutor;
@@ -202,10 +212,14 @@ namespace ecs {
 		/// foundation's ground bared for it. The rest wait for the poll, as above.
 		void materialsDelivered(EntityID site) { suppliedSites.push_back(site); }
 
-		/// Drop every construction goal a blueprint owns (the umbrella and its phase
-		/// children). The next tick rebuilds the tree from the blueprint's current
-		/// footprint, manifest, and position; used when a foundation is reshaped in place.
-		void resetBlueprintGoals(EntityID blueprintEntity);
+		/// Drop the marks and every construction goal `owner` holds, root and children. A blueprint still there has its goals
+		/// made anew at the next poll, from what it is then.
+		void letGoOf(EntityID owner);
+
+		/// What the field `field` stands for still had on it at the last poll; not known before its first.
+		[[nodiscard]] FieldLeft leftOn(EntityID field) const { return clearing.leftOn(field); }
+		/// What a field of `outline` would have to clear, looked over now.
+		[[nodiscard]] FieldLeft wouldClear(const world::PointRing& outline) { return clearing.wouldClear(*world, outline); }
 
 		/// Follow a foundation blueprint reshaped in place: its goal tree keeps its identity, so the claims
 		/// and deliveries in flight on it stay good, and takes the site's new position; the new outline is
@@ -243,6 +257,8 @@ namespace ecs {
 	  private:
 		/// Bring the goals of the site `entity` up to date; false when it is to have none.
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
+		/// Keep `field`'s root goal, and its marks to what lies on it now.
+		void keepFieldGoals(const fields::Field& field);
 		/// Whether the wall or opening waits for what it stands on to be built.
 		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
 		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.
@@ -375,6 +391,7 @@ namespace ecs {
 
 		construction::ConstructionWorld*				  m_constructionWorld = nullptr;
 		assets::PlacementExecutor*						  m_placementExecutor = nullptr;
+		const fields::FieldStore*						  fieldStore = nullptr;
 		RegionClearing									  clearing;
 
 		// DEV/TEST: instant-build flag and the completion callback it (and
@@ -415,7 +432,7 @@ namespace ecs {
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
-		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (groundOffSites), else just
+		/// Where what lies at `from` on `site` is moved to: the ground off it and every other site (GroundOffSites), else just
 		/// past its own nearest edge.
 		[[nodiscard]] world::WorldPoint pastSites(const world::WorldPoint& from, const FootprintBounds& site) const;
 

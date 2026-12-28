@@ -20,7 +20,15 @@ namespace ecs {
 		if (root.type == GoalType::Haul && root.owner == GoalOwner::StorageGoalSystem) {
 			return assets::WorkRoot::Storage;
 		}
+		if (root.type == GoalType::Field) {
+			return assets::WorkRoot::Field;
+		}
 		return std::nullopt;
+	}
+
+	bool takesGoods(const GoalTask& root) {
+		const std::optional<assets::WorkRoot> kind = workRootOf(root);
+		return kind.has_value() && takesGoods(*kind);
 	}
 
 	assets::EntryHandle<assets::WorkRow> goalWorkRow(const GoalWorkReading& reading, const GoalWork& work) {

@@ -51,7 +51,8 @@ namespace world_sim::adapters {
 				case ecs::GoalType::Deconstruct:
 					return 6;
 				case ecs::GoalType::Marked:
-					break; // marks never list here (goalsForDisplay)
+				case ecs::GoalType::Field:
+					break; // marks and fields never list here (goalsForDisplay)
 			}
 			return 255;
 		}
@@ -72,7 +73,8 @@ namespace world_sim::adapters {
 				case ecs::GoalType::Deconstruct:
 					return "Deconstruct";
 				case ecs::GoalType::Marked:
-					break; // marks never list here (goalsForDisplay)
+				case ecs::GoalType::Field:
+					break; // marks and fields never list here (goalsForDisplay)
 			}
 			return "";
 		}

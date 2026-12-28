@@ -61,6 +61,10 @@ namespace ecs {
 	/// room for it, and shared, or its owner's own.
 	[[nodiscard]] bool containerTakes(const World& world, EntityID container, EntityID item);
 
+	/// Where the shared storage containers stand that take goods of `defNameId` now, whoever brings them: set down, set to
+	/// take that kind, with room for it, and somewhere to stand beside them.
+	[[nodiscard]] std::vector<world::WorldPoint> storageTaking(const World& world, uint32_t defNameId);
+
 	/// The storage containers within `within` metres of `from`, where `item` is, that it could go in, whoever asks, best first
 	/// (rankStorage): those that take it (containerTakes), have room to stand at them, and hauling may move it to from `source`
 	/// (mayPull). None when it is well where it is.

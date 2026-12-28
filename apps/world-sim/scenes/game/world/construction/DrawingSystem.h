@@ -117,6 +117,7 @@ namespace world_sim {
 		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
 		float areaDeltaSquareMeters = 0.0F;		  // Modify: the outline the commit would leave minus the target's current area
 		std::string modifyTakes;				  // Modify: what the cut the click would commit cancels (cutTakesText), empty when nothing
+		std::string clears;						  // a field: what the shape so far would clear (leftText), empty when nothing or not known
 		bool		valid = true;				  // current cursor placement / shape validity
 		std::string message;					  // validity reason (empty when valid)
 		std::string material;					  // active material name

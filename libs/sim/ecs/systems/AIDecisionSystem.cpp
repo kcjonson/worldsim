@@ -265,6 +265,14 @@ namespace ecs {
 		return distance + skill + markBonus + priority;
 	}
 
+	float AIDecisionSystem::leastMetersOn(const WorkChains& resolved, const GoalTask& goal) {
+		if (!resolved.carriesOff || !resolved.ranksByTrip) {
+			return 0.0F;
+		}
+		// The thing may stand that much nearer its spot than its key cell's centre does.
+		return std::max(0.0F, metersApart(placeKeyCentre(std::get<PlaceKey>(goal.marked->key)), goal.destinationPosition) - kPlaceKeyCentreReachMeters);
+	}
+
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
 		// The bonus is the level times this, up to the most (priority-config.md).
 		constexpr float	  kSkillBonusMultiplier = 10.0F;
@@ -786,13 +794,14 @@ namespace ecs {
 				const bool		  addsToHisLoad = onHisLoad && next != nullptr && next->goal.item != armful &&
 										 loadGoesTo(*next) != kInvalidEntity && goesTo(*task.recordOf(armful), loadGoesTo(*next));
 				const bool keepsArmful = handedCargo || ridesAlong || addsToHisLoad || bringsItIn;
-				const auto wanted = std::ranges::find_if(trace->options, stillWantedCarryIn);
+				const bool mayHoldArmful = shouldSwitch && !leftColonyWork && !keepsArmful && task.navState != NavState::CantFindWayTo &&
+										   carryingTwoHandLoad && selected != nullptr;
+				const auto wanted = mayHoldArmful ? std::ranges::find_if(trace->options, stillWantedCarryIn) : trace->options.end();
 				// With no leg under way the armful ranks as its carry-in does.
 				const uint8_t armfulTier = task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
 				const bool outranksArmful = selected != nullptr && selected->tier < armfulTier && selected->tier != m_rungs.urgentNeed &&
 											selected->tier != m_rungs.ordinaryNeed && !cutsYield(*selected, armful);
-				if (shouldSwitch && !leftColonyWork && !keepsArmful && !outranksArmful && task.navState != NavState::CantFindWayTo && carryingTwoHandLoad && selected != nullptr &&
-					wanted != trace->options.end()) {
+				if (wanted != trace->options.end() && !outranksArmful) {
 					const bool legGoesOn = task.chain.active() && !bumped && (!switchedOffNow || onWorkDelivery(task));
 					if (legGoesOn) {
 						shouldSwitch = false;

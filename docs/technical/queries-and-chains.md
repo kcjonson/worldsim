@@ -1168,7 +1168,10 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
   none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
   `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
-  from the sources within it alone (`returnTripPerUnit`). The source he is on his way to may add 100 m and the in-progress
+  from the sources within it alone (`returnTripPerUnit`): the picks, and where a pick was refused or did not fit his arms,
+  the cheapest to come back for of them all, with what the player and his work favor it by and without
+  (`QueryResult::cheapestBack`), which the search looks for among those it passed
+  by too. The source he is on his way to may add 100 m and the in-progress
   margin whatever the container is short of by then (`keptMarginSeconds`), so neither goods others take on nor a way round
   something turns him back.
 - The lean is `<HarvestedLean><share>` in `priority-tuning.xml`, 0.2: harvested goods count a fifth less than their
@@ -1258,8 +1261,9 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    could still win from. A query that weighs `trip_seconds` is bounded the same way: the definition's yield, pool,
    and cut time give the least a trip to one of its items could cost with no walk, and the least a metre adds. What a
    part-cut thing costs less than that bound allows, so the few there are are asked before the walk. What a
-   pile holds is known only once it is read, so the bound takes every pile for a full load, and many tiny piles widen
-   the search. The walk passes over an item beyond its definition's horizon and ends when the next
+   pile holds is known only once it is read, so the bound takes every pile for a full load; the walk reads what lies in
+   each pile it comes to, once a decision, and passes by one whose own trip, with all that lies there his, can't beat
+   the best found, before it asks about claims or reach. The walk passes over an item beyond its definition's horizon and ends when the next
    candidate is beyond every horizon. A definition with few occupied cells has them all opened at once; one
    with more is walked outward from the creature in rings of cells, until looking costs more than opening
    every occupied cell left. A prefer row's lower class is walked only until the upper class has a
@@ -1348,7 +1352,8 @@ Gathering food serves no need. Anything that is not food (a bed, a latrine, a tu
 holder takes, as the first paragraph says.
 
 A candidate passed over this way is not lost from the decision trace: the first one in score order that
-ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder
+ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder. A pile or a storage
+container's goods taken whole rank there by what they would give him were nobody else to take from them
 ([Task claims](./task-claims.md#reserved-rows-and-option-dedup)).
 
 ---
@@ -1697,7 +1702,8 @@ The loader refuses, besides the rules above:
   chain whose steps are already met is not started every frame. A chain that does not start, an order's
   excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
   target for 300 AI updates, which only chain options read: meanwhile that option
-  is not offered on that target. A query's refused pick gives way to the next candidate the query already
+  is not offered on that target. Work's source query is told what is refused, and passes it over for the next source that is not,
+  in the same search. Any other query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
   (`place="around"`) is another point at every decision. The decision after the failure waits for the
@@ -2455,13 +2461,16 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   doesn't keep the cutting going: the hauler fills the short one first, and what lies in the other is there for it. What
   is stored is summed once an item a decision, so a colony with many storage containers short of the item reads them all
   once and not once for each.
-- **Only goods someone can fetch count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
+- **Only goods someone can get to count** (`AIDecisionSystem::someoneCanFetch`). Storage containers and piles past
   `kWorkDistanceLimitMeters` of him are out, as the goals there are. So are goods nobody can get to, or a room walled shut
-  round a full box would stop the cutting for good. The question is put to whoever the player lets carry the item in, not to
-  the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand beside the
-  goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
+  round a full box would stop the cutting for good. The question is put first to whoever the player lets carry the item in,
+  not to the chopper, who never goes for it and so never finds out: one of them has to be connected to a place to stand
+  beside the goods, the test every option passes. The mesh has no split at a wall, so a walled-off pile is out once one of them has
   looked for a way and found none (his `SourceReachMemo`), and in again if another who knows of it hasn't. With nobody to
   carry it the chopper's own reach is asked. No route is asked for.
+- **A pile no hauler can get to still counts when the chopper can** (`countLying`): he knows of it, his ground joins a place
+  to stand beside it, and nobody in the colony has looked for a way to it and found none. Else, with the only hauler on other
+  ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
 - **The place to stand is searched for once.** A colonist at his plant decides every frame, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on

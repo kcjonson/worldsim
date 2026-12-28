@@ -16,7 +16,7 @@ The display name is what the player reads: in the Production menu, the info pane
 
 A def writes its display name as `<label>`; a def with no `<label>` shows its `defName`. A recipe writes its own `<label>`, the display name of what it makes.
 
-A `<label>` names the one def in Title Case (Red Maple); a `<noun one other>` is the lowercase common word a count uses for it and every def like it (`3 trees`), so it is shared, never the label lowered.
+A `<label>` names the one def in Title Case (Red Maple); a `<noun one other>` is the lowercase common word a count uses for it and every def like it (`3 trees`), so it is shared, never the label lowered. A plant that gives food is the exception: its noun is its own name (`12 berry bushes`), so a count of what a field will clear says what food goes with it.
 
 ## defName
 

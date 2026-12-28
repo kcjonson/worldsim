@@ -1,7 +1,7 @@
 #pragma once
 
 // GlobalTaskListView - the colony's tasks, collapsible, in the top-right stack under ResourcesPanel.
-// Collapsed, a "Tasks (N)" header with a down chevron; expanded, under it a fixed-height box whose rows
+// Collapsed, a "Tasks (N)" header with a down chevron; expanded, under it a box, shorter where the stack is short of room, whose rows
 // (GlobalTaskRow: what, where and how far, then its status and detail) scroll. Display only.
 // kWidth wide unless its size says otherwise.
 
