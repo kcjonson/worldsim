@@ -280,7 +280,7 @@ namespace ecs::test {
   <creature mood="false"><behavior id="test/pairing"/><behavior id="common/wandering"/></creature>
 </AssetDef></AssetDefinitions>)";
 
-		/// A creature that does nothing but wander, deciding every frame while it walks.
+		/// A creature that does nothing but wander, looking for better every half second of play while it walks.
 		constexpr const char* kWanderer = R"(<AssetDefinitions><AssetDef><defName>Wanderer</defName><assetType>simple</assetType>
   <creature mood="false"><behavior id="common/wandering"/></creature>
 </AssetDef></AssetDefinitions>)";
@@ -1718,7 +1718,7 @@ namespace ecs::test {
 		// for both rather than passing it over as refused (whether it is picked is the ring's draw: it wins only a tie).
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
 		setNeed(colonist, "recreation", 25.0F);
-		task(colonist).timeSinceEvaluation = 1.0F;
+		requestDecision(task(colonist));
 		world->update(kTick);
 		const std::vector<EvaluatedOption> offered = tracedOptionsOf(colonist);
 		const auto both = std::ranges::find(offered, uint8_t{2}, &EvaluatedOption::needsServed);
@@ -2116,7 +2116,6 @@ namespace ecs::test {
 
 	TEST_F(ChainWorkTest, AWorkOptionStartsItsChainWithTheGoalAndTakesEveryClaimItsStepsNameAtSelection) {
 		const EntityID colonist = createTester();
-		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const Root	   site = buildRoot("Stick", 2, {8.0F, 0.0F});
 		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
 		world->update(kTick);
@@ -2397,6 +2396,7 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "unwind")) << "recreation turning critical decided at once and took the creature";
 	}
 
+	// Nobody decides in any of these updates: the runner's own read builds the index.
 	TEST_F(ChainsTest, AWalkingGoAsksAgainWhenAnotherClaimTakesItsTarget) {
 		const EntityID colonist = createColonist();
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
@@ -2412,9 +2412,9 @@ namespace ecs::test {
 		taking.claimSeq = taking.instanceId;
 		taking.priorityTier = assets::PriorityConfig::Get().decisionRungs().opportunisticWork;
 		ASSERT_TRUE(taking.claims.push(Claim::use(std::get<PlaceKey>(near.identity))));
-		createTester({30.0F, 30.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		run(0.3F);
 		EXPECT_EQ(task(colonist).chain.stepTarget.identity, far.identity) << "its query asked again and took the free bed";
+		EXPECT_EQ(ai->decisionCounts().total(MoverKind::Colonist).made, 0U);
 	}
 
 	TEST_F(ChainsTest, AWalkingGoToAStorageContainerAsksAgainWhenTheStorageContainerIsGoneFromTheColonysList) {
@@ -3136,7 +3136,6 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADeliveryTakesThenPutsItsClaimsFollowingTheGoods) {
 		const EntityID colonist = createColonist();
 		const Root	   root = buildRoot("Berry", 3, {6.0F, 0.0F});
-		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		EntityID		  heap = kInvalidEntity;
 		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Berry", 3, 3, &heap);
 		const ChainTarget destination = entityTarget(root.site, {6.0F, 0.0F});
@@ -3261,7 +3260,6 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ClaimsGoWithTheChainOnInterruptionFailureAndDestruction) {
 		const EntityID colonist = createColonist();
-		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const auto claimedBush = [&]() {
 			const ChainTarget bush = remember(colonist, {4.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
 			EXPECT_TRUE(startChainAt(colonist, "take_target", 0, bush));
@@ -3749,7 +3747,6 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AnEndedChainsClaimsLeaveTheIndexInTheSameUpdate) {
 		const EntityID colonist = createColonist();
-		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const EntityID container = world->createEntity();
 		ecs::setPosition(*world, container, fromLanding(0.2F, 0.0F));
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
@@ -3914,7 +3911,6 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AStepEndedByAnEventHasReleasedItsClaims) {
 		const EntityID colonist = createColonist();
-		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const ChainTarget pond = remember(colonist, {0.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_claimed", 0, pond));
 		const uint64_t instance = task(colonist).instanceId;
@@ -3928,7 +3924,6 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ADropReleasesTheGoodsClaimsAndATakeAfterItClaimsWhatItLifted) {
 		const EntityID colonist = createColonist();
-		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const Root		  root = buildRoot("Stick", 10, {8.0F, 0.0F});
 		const ChainTarget first = pileAt(colonist, {1.0F, 0.0F}, "Stick", 2, 2);
 		const ChainTarget second = pileAt(colonist, {-1.0F, 0.0F}, "Stick", 3, 3);
@@ -6681,6 +6676,25 @@ namespace ecs::test {
 		ASSERT_EQ(cuts.size(), 1U);
 		EXPECT_EQ(cuts.front().status, OptionStatus::Reserved);
 		EXPECT_EQ(cuts.front().reservedBy, stuck);
+	}
+
+	// A colonist who decides nothing (the player drives him) has his verdicts lapse all the same: another colonist, or the
+	// marks, reading them sees what holds now.
+	TEST_F(ChainMeshGatheringTest, AVerdictLapsesWhetherOrNotItsOwnerDecides) {
+		const EntityID	  still = createTester();
+		const ChainTarget known = remember(still, {4.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		settle();
+		ai->enterControl(still);
+		world->update(kTick);
+		recordVerdict(still, std::get<PlaceKey>(known.identity));
+		world->update(kTick);
+		ASSERT_FALSE(ai->hasWayTo(still, known)) << "precondition: the verdict holds while his belief does";
+
+		memory(still).rememberSegment(987654U);
+		memory(still).forgetSegment(987654U);
+		world->update(kTick);
+		EXPECT_TRUE(ai->hasWayTo(still, known));
+		EXPECT_EQ(ai->decisionCounts().total(MoverKind::Colonist).made, 0U);
 	}
 
 	// Two haulers of one 12 m foundation each put their sticks down on the side they come from.

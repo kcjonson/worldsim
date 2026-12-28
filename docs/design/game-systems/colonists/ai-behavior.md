@@ -206,19 +206,21 @@ his disc; a wander already under way keeps its point and probes nothing.
 
 ## When a colonist decides
 
-A colonist runs the selection above on an event, and otherwise every 0.5 s (`AIDecisionSystem::kReEvalInterval`), whatever he is doing. `AIDecisionSystem::shouldReEvaluate` holds the triggers.
+A colonist runs the selection above on an event, and otherwise every 0.5 s: of play while he acts or strolls (`AIDecisionSystem::kLookPlaySeconds`), so ten times as often at 10x, and of real time while he walks to work or waits, and in a pause, so that what the player orders there shows who takes it up (`kReEvalInterval`). `AIDecisionSystem::shouldReEvaluate` holds the triggers.
 
 He decides at once when:
 
 - he has no task (he just spawned, or finished or dropped one);
-- he has arrived where his task leads. While an action runs there he decides every frame, which keeps the panel's trace current; an interruptable action yields to the same or a higher rung, and one that is not interruptable yields to nothing ([Queries and chains](../../../technical/queries-and-chains.md#an-action-entry));
+- he has arrived where his task leads, and as his action there starts. At its end he decides when it ended the chain, when the next step acts too, or when it lifted goods; when the next step is a walk he sets off without deciding. An animal follows the same rule. An interruptable action yields to the same or a higher rung, and one that is not interruptable yields to nothing ([Queries and chains](../../../technical/queries-and-chains.md#an-action-entry));
+- something takes from him what he acts at or strolls for: its mark or goal is gone, the player switched the work off, he left the colony, a higher rung took its target, his order or episode is over, its item has nowhere to stand, or a placement was withdrawn. This is checked every frame, so canceling stops him at once at any speed. A decision that lets him finish is not asked for the same thing again;
+- the player forbids or allows him some work, or goods he may carry;
 - the action system asks for a decision now: after a landed cut, or a pickup by a colonist already carrying goods from earlier legs of the same gathering;
-- a need crosses into critical, unless he already serves a critical need. The crossing is measured against the needs that were critical at his last decision (`Task::criticalNeedsAtDecision`, one bit per need), so a need set critical directly by a dev verb or a test counts as a crossing, and one already critical when he spawns or finishes another task is caught by the no-task event;
+- a need crosses into critical, unless he already serves a critical need. The crossing is measured against the needs that were critical at his last decision (`Task::criticalNeedsAtDecision`, one bit per need), so a need set critical directly by a dev verb or a test counts as a crossing, and one already critical when he spawns or finishes another task is caught by the no-task event. A need that recovers is struck from them at once, so it asks again when it next turns critical, though he decided nothing in between;
 - his route fails (`NavState::CantFindWayTo`, a route answer of "no known way"), once, at the failure. If the decision that follows picks a target whose route fails too, later decisions wait for the interval until a route is found (`Task::routeFailureDecided`).
 
 Waiting for a route is not an event: he stands with his movement off, decides on the interval like any other walk, and a route that comes back adds no decision.
 
-A walking wander, idle or in search of food or water, also decides every frame, so anything better is taken the moment it appears.
+Better work, or an ordinary need, is taken up to half a second of play after it appears, on a walking wander (idle or in search of food or water) as at an action.
 
 Everything that persists runs on the interval: a critical need with nothing reachable to serve it, a route that keeps failing, a wait on regrowing food, food another eater holds. A critical need or a failed route no longer re-decides every frame for as long as it lasts. He never freezes either; each interval he looks again and takes whatever has become available.
 

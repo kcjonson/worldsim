@@ -216,7 +216,7 @@ namespace ecs {
 	}
 
 	bool ObtainableTools::othersHaveEach(const std::string& toolType, EntityID colonist, const Memory& memory) {
-		const auto* decisions = world.tryGetSystem<AIDecisionSystem>();
+		auto* decisions = world.tryGetSystem<AIDecisionSystem>();
 		auto* actions = world.tryGetSystem<ActionSystem>();
 		const Task* task = world.getComponent<Task>(colonist);
 		if (decisions == nullptr || actions == nullptr || task == nullptr ||

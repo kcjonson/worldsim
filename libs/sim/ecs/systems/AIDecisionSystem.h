@@ -627,13 +627,21 @@ public:
 	/// The record in `task`'s load whose goods `offer`, a leg of a gathering, takes on if selected (recordToAdopt).
 	[[nodiscard]] static const SuspendedWork* adoptedBy(const ChainOffer& offer, const Task& task);
 
-	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
-	/// this system (ActionSystem) see it that stale.
-	[[nodiscard]] const ClaimIndex& claimIndex() const { return m_claims; }
+	/// Every task's claims, built from the tasks by the first to ask since this system's update began, inside it or after
+	/// it. A system that runs before this one reads what the last update left.
+	[[nodiscard]] const ClaimIndex& claimIndex() {
+		ensureClaimIndex();
+		return m_claims;
+	}
 
 	/// File `task`'s current claims with the index, for claims the chain runner took after this update's decisions, so a
-	/// creature whose query reads the index later in the same update sees them.
-	void appendClaims(EntityID colonist, const Task& task) { m_claims.append(colonist, task); }
+	/// creature whose query reads the index later in the same update sees them. Nothing to file while nobody has read the
+	/// index: the build reads the task.
+	void appendClaims(EntityID colonist, const Task& task) {
+		if (m_claimsBuilt) {
+			m_claims.append(colonist, task);
+		}
+	}
 
 	/// `task`, on a rung that bumps, has just taken its claims on `target` (ActionSystem::takeStepClaims, at its selection
 	/// or a later leg): it takes the target from the holders it may bump (bumpable), a use from every one of them unless a
@@ -735,19 +743,27 @@ public:
 private:
 	/// Check if entity should re-evaluate its current task
 	/// @param entity Whose task it is
-	/// @param task Current task
+	/// @param task Current task; what it holds against asking twice is let go of here as it passes
 	/// @param needs Current needs component
-	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
-	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
-	///        periodic throttle
-	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included
+	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point): a wander
+	///        (walksToADrawnPlace) awaiting its route decides at the interval, as any walk does
+	/// @param wild Whether the entity is a wild animal: it decides at kWildReEvalInterval, its wander included, and as an
+	///        action of its own starts and ends
 	/// @return Why he decides now, or nothing when he doesn't
 	[[nodiscard]] std::optional<DecisionCause>
-	shouldReEvaluate(EntityID entity, const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
+
+	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
+	/// may do, or it is time to look for better work: by play time, and by real time in a pause. Asked every update, so the first two are lookups.
+	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
+
+	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
+	/// has been written.
+	[[nodiscard]] bool workTableChangedFor(EntityID entity, struct Task& task) const;
 
 	/// The cause to decide on when a need has turned critical or urgent since the last decision and he serves none so pressing.
 	[[nodiscard]] std::optional<DecisionCause>
-	newlyPressingNeed(EntityID entity, const struct Task& task, const struct NeedsComponent& needs) const;
+	newlyPressingNeed(EntityID entity, struct Task& task, const struct NeedsComponent& needs) const;
 
 	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
 	/// wander.
@@ -978,8 +994,12 @@ private:
 	/// `selected` is a leg of the trip `task`'s chain carries goods on, for other goods than the chain's: they ride along.
 	[[nodiscard]] bool goodsRideAlong(const EvaluatedOption& selected, const Task& task) const;
 
-	/// Rebuild the claim index the first time a colonist decides in this update.
+	/// Build the claim index if nobody has read it since this update began.
 	void ensureClaimIndex();
+
+	/// Brings a mover's route verdicts up to now. Done for every mover as an update begins, whoever decides in it, since other
+	/// colonists and MarkSystem read them too, and once more for each as he decides.
+	void keepRouteVerdicts(struct SourceReachMemo& sourceReach, const struct Memory& memory);
 
 	// --- Chain options (ChainOptions.cpp) ---
 
@@ -1489,6 +1509,33 @@ private:
 	/// episode he no longer holds (ended by its own `<ends>`), or a change of clothes whose step was taken back: no hold keeps
 	/// it.
 	[[nodiscard]] bool runsWhatIsNoLongerHeld(EntityID colonist, const Task& task) const;
+
+	/// What lets a colonist keep the work he is at, or takes it from him, whatever his options are (workHold).
+	struct WorkHold {
+		/// He left the colony and is at its work: he drops it, and no action, however uninterruptable, finishes it.
+		bool leftColony = false;
+		/// The player switched the work off since he took it (runsSwitchedOffWork): it ends at once, a cut under way included.
+		bool switchedOff = false;
+		/// Its entry stops when withdrawn and its goal or its root goal is gone: it ends at once, an uninterruptable action
+		/// included. The player took the job back, or the region let its mark go (colony-orders.md, Cancel).
+		bool withdrawn = false;
+		/// He carries a load off, or a marked crate in his arms: the goal it left behind takes nothing from him, and he goes on
+		/// to where it is set down.
+		bool carryingOff = false;
+		/// None of the above that ends it, and nothing else does: he may keep the chain he runs.
+		bool mayKeep = false;
+	};
+
+	/// What has come to take `task` from `colonist`, as things stand now. Asked of everybody who acts, every update, so it is
+	/// lookups by id, but for a change of clothes' few steps (runsWhatIsNoLongerHeld). Work its blueprint refuses is not here:
+	/// the runner stops that itself (ActionSystem::advanceWork).
+	[[nodiscard]] WorkLosses workLosses(EntityID colonist, const Task& task, const struct Inventory& inventory) const;
+
+	/// He carries a load off, or a marked crate in his arms.
+	[[nodiscard]] bool isCarryingOff(const Task& task, const struct Inventory& inventory) const;
+
+	/// `task`'s hold on `colonist` as things stand now: its losses, and whether its work's blueprint refuses it.
+	[[nodiscard]] WorkHold workHold(EntityID colonist, const Task& task, const struct Inventory& inventory) const;
 
 	/// Offer work entry `workIndex` for `goal`, once for each item it is offered for (collectWorkItems), while the goal is
 	/// offered: available, or a root waiting on its materials for work that brings goods to it or crafts, its root
@@ -2178,8 +2225,8 @@ private:
 	const LoosePileIndex* m_loosePiles = nullptr;
 	const CutWork*		  cutWork = nullptr;
 
-	/// Every task's claims: rebuilt when the first colonist decides in an update, then appended to by
-	/// each acceptance in it.
+	/// Every task's claims: built when first read after an update begins (ensureClaimIndex), then appended to by
+	/// each acceptance.
 	ClaimIndex m_claims;
 	bool	   m_claimsBuilt = false;
 	std::vector<HeldJob> heldJobs;
@@ -2193,6 +2240,15 @@ private:
 
 	/// How often to re-evaluate tasks (seconds)
 	static constexpr float kReEvalInterval = 0.5F;
+
+	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
+	static constexpr float kLookPlaySeconds = 0.5F;
+
+	/// The game was paused as this update began
+	bool playStandsStill = false;
+
+	/// workPrioritiesRevision as this update began
+	std::uint64_t workTableRevision = 0;
 
 	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
 	static constexpr float kWildReEvalInterval = 4.0F;

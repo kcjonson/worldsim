@@ -889,6 +889,28 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	// An episode over while its act runs lets go of him in the next update, at 1x and at 10x, however lately he looked.
+	TEST_F(LowMoodTest, AnEpisodeOverMidActStopsItInTheNextUpdate) {
+		useEpisodes(1.0F);
+		load({kSulk});
+		const EntityID low = colonist(80.0F);
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+			time->setSpeed(speed);
+			world->update(0.016F);
+			ASSERT_EQ(world->getSystem<AIDecisionSystem>().startEpisode(low, "test/sulk", std::nullopt), AIDecisionSystem::EpisodeRefusal::None);
+			// So few that no look is due in the next at 10x.
+			for (int update = 0; update < 3; ++update) {
+				world->update(0.016F);
+			}
+			ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "sulk"));
+			world->removeComponent<LowMoodEpisode>(low);
+			world->update(0.016F);
+			EXPECT_FALSE(running(low, "test/sulk_here"));
+			world->getComponent<MoodTendencies>(low)->cooldownEndsAt = 0.0;
+		}
+		world.reset();
+	}
+
 	// While an episode is held, orders and direct control are refused, and nothing about him changes.
 	TEST_F(LowMoodTest, OrdersAndDirectControlAreRefusedDuringAnEpisode) {
 		useEpisodes(1.0F);
@@ -1876,6 +1898,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(earlier, "human/fetch_food"));
 		hungerAt(later, 40.0F);
+		requestDecision(*world->getComponent<Task>(later));
 		world->update(0.016F);
 		ASSERT_TRUE(running(later, "human/fetch_food"));
 		const ClaimTarget stored = ClaimTarget::entity(static_cast<uint64_t>(store));
