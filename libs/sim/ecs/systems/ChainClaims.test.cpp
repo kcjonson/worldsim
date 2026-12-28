@@ -5790,7 +5790,14 @@ namespace ecs::test {
 				ASSERT_TRUE(runUntil([&] { return kindsIn() == 1U; }));
 			}
 			Need& digestion = world->getComponent<NeedsComponent>(hauler[0])->get("digestion");
+			// An urgent need waits for the armful in his load, whichever kind he is bringing in; a critical one does not.
 			digestion.value = 15.0F;
+			decide(hauler[0]);
+			ASSERT_GT(carried(hauler[0], "Wood"), 0U);
+			ASSERT_EQ(getTask(hauler[0])->chain.needs, 0U);
+			ASSERT_TRUE(onWorkDelivery(*getTask(hauler[0])));
+			EXPECT_EQ(getTask(hauler[0])->load.size(), betweenPuts ? 1U : 2U);
+			digestion.value = 5.0F;
 			decide(hauler[0]);
 			ASSERT_NE(getTask(hauler[0])->chain.needs, 0U);
 			EXPECT_EQ(getTask(hauler[0])->load.size(), betweenPuts ? 2U : 3U);
@@ -5855,8 +5862,10 @@ namespace ecs::test {
 				std::vector<world::WorldPoint> turnedFrom;
 				int							   idleFrames = 0;
 				int							   unclaimedFrames = 0;
+				int							   pastMinimumFrames = 0;
 			};
 			std::array<Walk, 2> walks;
+			ClaimIndex			scratch;
 			const auto			in = [&] {
 				uint32_t all = 0;
 				for (const EntityID box : boxes) {
@@ -5866,12 +5875,15 @@ namespace ecs::test {
 			};
 			for (int frame = 0; frame < 12000 && in() < laid; ++frame) {
 				world->update(0.016F);
+				const auto violation = ai->claimIndex().findViolation(*world, scratch);
+				ASSERT_FALSE(violation.has_value()) << "frame " << frame << ", " << *violation;
 				for (std::size_t each = 0; each < haulers.size(); ++each) {
 					Task&	 task = *getTask(haulers[each]);
 					Walk&	 walk = walks[each];
 					uint32_t held = 0;
 					int		 kinds = 0;
 					bool	 unclaimed = false;
+					bool	 pastMinimum = false;
 					std::set<uint64_t> roots;
 					for (const char* item : items) {
 						const uint32_t units = carried(haulers[each], item);
@@ -5891,14 +5903,19 @@ namespace ecs::test {
 						}
 						held += units;
 						kinds += units > 0 ? 1 : 0;
-						unclaimed = unclaimed || claimed < units;
+						const bool forMinimum = containerBoundFor(task, itemId) != kInvalidEntity;
+						unclaimed = unclaimed || (claimed < units && !forMinimum);
+						pastMinimum = pastMinimum || (claimed < units && forMinimum);
 					}
 					mixed += kinds > 1 ? 1 : 0;
 					armfulMixed += kinds > 1 && carried(haulers[each], "Wood") > 0 ? 1 : 0;
 					ASSERT_TRUE(held == 0 || roots.size() <= 1U) << "frame " << frame << ", a load for two containers";
-					// What he has past a minimum is claimed once its fill is in, for wherever it goes.
+					// Goods left from a put are claimed by the decision after it. A minimum claims no more than it is short of, so what
+					// he cut or picked up past one has no claim until the fill is in, the length of a walk.
 					walk.unclaimedFrames = unclaimed ? walk.unclaimedFrames + 1 : 0;
-					ASSERT_LT(walk.unclaimedFrames, 600) << "frame " << frame << ", goods on hauler " << each << " unclaimed";
+					ASSERT_LE(walk.unclaimedFrames, 1) << "frame " << frame << ", goods on hauler " << each << " unclaimed";
+					walk.pastMinimumFrames = pastMinimum ? walk.pastMinimumFrames + 1 : 0;
+					ASSERT_LT(walk.pastMinimumFrames, 600) << "frame " << frame << ", goods past a minimum on hauler " << each << " unclaimed";
 					walk.idleFrames = held > 0 && task.chain.entryKind != ChainEntryKind::Work ? walk.idleFrames + 1 : 0;
 					ASSERT_LT(walk.idleFrames, 100) << "frame " << frame << ", hauler " << each << " stands about with goods";
 
@@ -6055,6 +6072,106 @@ namespace ecs::test {
 	}
 
 	// A full armful goes with small goods for the same box, and nothing is set down.
+	// Between two puts, or before the first, whichever of his goods goes in first, his armful waits in his arms for its own turn.
+	TEST_F(HaulingScoreTest, AnArmfulForStorageStaysInHisArmsWhileHePutsHisOtherGoodsIn) {
+		enum class After : uint8_t { Split, Refused, Drafted, Destroyed };
+		struct Case {
+			const char* name;
+			After		after;
+		};
+		for (const Case& each :
+			 {Case{"the box takes two of it", After::Split}, Case{"the box takes no more of it", After::Refused},
+			  Case{"the player had him", After::Drafted}, Case{"the box is gone", After::Destroyed}}) {
+			SCOPED_TRACE(each.name);
+			startOver();
+			uint32_t dropped = 0;
+			ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; }));
+			const bool	   split = each.after == After::Split;
+			const EntityID box = boxFor({0.0F, 0.0F}, "Wood", 0, split ? 2 : 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+			const EntityID other = boxFor({0.0F, 20.0F}, "Wood", 0, split ? 10 : 0);
+			world->getComponent<StorageConfiguration>(other)->rules.push_back({.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 200.0F;
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			remember(hauler[0], {0.0F, 20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, 2);
+			ASSERT_TRUE(lift(hauler, "Stone", 2));
+			alsoCarries(hauler[0], woodId, 12, box, split);
+			letEverybodyDecide();
+			ASSERT_TRUE(bringsIn(hauler[0]));
+			switch (each.after) {
+				case After::Split:
+					ASSERT_TRUE(runUntil([&] { return stored(box, "Wood") > 0U; }));
+					ASSERT_EQ(stored(box, "Wood"), 2U);
+					ASSERT_EQ(stored(box, "Stone"), 0U) << "the Stones went first";
+					break;
+				case After::Refused:
+					world->getComponent<StorageConfiguration>(box)->refuseItem("Wood", assets::ItemCategory::RawMaterial);
+					ecs::storageChanged(*world);
+					break;
+				case After::Drafted:
+					ai->enterControl(hauler[0]);
+					world->update(0.016F);
+					ai->releaseControl(hauler[0]);
+					break;
+				case After::Destroyed:
+					world->destroyEntity(box);
+					ecs::storageChanged(*world);
+					break;
+			}
+			const auto in = [&](const char* item) { return (world->isAlive(box) ? stored(box, item) : 0U) + stored(other, item); };
+			EXPECT_TRUE(runUntil([&] { return in("Stone") == 2U && in("Wood") == 12U; }));
+			EXPECT_EQ(dropped, 0U);
+		}
+	}
+
+	// His arms free, he lifts as much of a pile too big for them now as he would with his load down.
+	TEST_F(HaulingScoreTest, APileOfMoreThanAnArmfulJoins) {
+		for (const bool smaller : {false, true}) {
+			SCOPED_TRACE(smaller ? "a small one behind it" : "alone");
+			startOver();
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Wood", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			world->getComponent<Inventory>(hauler[0])->carryCapacityKg = 200.0F;
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+			ASSERT_TRUE(lift(hauler, "Stone"));
+			const uint32_t armful = ecs::pickupUnitsThatFit(*world->getComponent<Inventory>(hauler[0]), assets::AssetRegistry::Get(), "Wood", 0.0F);
+			lay(hauler, {23.0F, 0.0F}, woodId, 2 * armful);
+			if (smaller) {
+				lay(hauler, {26.0F, 0.0F}, woodId, 1);
+			}
+			letEverybodyDecide();
+			ASSERT_TRUE(goesForAnother(hauler[0], "Stone"));
+			EXPECT_EQ(getTask(hauler[0])->chain.goal.item, woodId);
+			ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Wood") > 0U; }));
+			EXPECT_EQ(carried(hauler[0], "Wood") + stored(box, "Wood"), armful);
+		}
+	}
+
+	// A load goes into the container it set out for, which is short of nothing, but for the kind another is short of: that is
+	// weighed there, and goes on.
+	TEST_F(HaulingScoreTest, AKindAnotherContainerIsShortOfGoesOnFromOneThatIsNot) {
+		const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+		world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+		const EntityID				  other = boxFor({0.0F, 20.0F}, "Stick", 0, 3);
+		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(hauler[0], {0.0F, 20.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		lay(hauler, {20.0F, 0.0F}, stoneId, 2);
+		ASSERT_TRUE(lift(hauler, "Stone", 2));
+		alsoCarries(hauler[0], stickId, 5, box);
+		letEverybodyDecide();
+		ASSERT_TRUE(bringsIn(hauler[0]));
+		ASSERT_EQ(getTask(hauler[0])->chain.destination.entity(), box);
+		ASSERT_TRUE(runUntil([&] { return stored(box, "Stick") > 0U; }));
+		EXPECT_EQ(stored(box, "Stick"), 2U);
+		EXPECT_EQ(carried(hauler[0], "Stick"), 3U);
+		EXPECT_TRUE(runUntil([&] { return stored(box, "Stone") == 2U && stored(other, "Stick") == 3U; }));
+	}
+
 	TEST_F(HaulingScoreTest, SmallGoodsGoWithAFullArmful) {
 		uint32_t dropped = 0;
 		ai->setDropResourceCallback(countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; }));

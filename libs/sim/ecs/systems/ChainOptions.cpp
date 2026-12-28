@@ -2141,7 +2141,7 @@ namespace ecs {
 	std::optional<uint32_t> AIDecisionSystem::mostToPutIn(EntityID colonist, const Task& task, uint32_t held) const {
 		const ChainGoal& goal = task.chain.goal;
 		const auto*		 at = world->getComponent<Location>(colonist);
-		if (!goal.refills || !goal.stocks || at == nullptr || goal.uniqueItem != kInvalidEntity ||
+		if (!goal.stocks || at == nullptr || goal.uniqueItem != kInvalidEntity ||
 			carriedAsOwn(m_registry.getDefinitionById(goal.item))) {
 			return std::nullopt;
 		}
@@ -3148,6 +3148,12 @@ namespace ecs {
 		}
 		const Task& task = decision.currentTask;
 		const float margin = keepMarginMeters() * decision.secondsPerMeter;
+		// As much of the source now as he would with his load down.
+		const auto liftsAllHeWould = [&](const ChainOffer& offer) {
+			const uint32_t all = offer.quantityBeforeLift.value_or(offer.goal.quantity);
+			return offer.goal.quantity >= all ||
+				   (addsToLoad(offer) && offer.goal.quantity >= liftOnceDelivered(decision, gathered.kinds.front(), offer.goal.item));
+		};
 		supplyLegs.clear();
 		for (std::size_t at = 0; at < trace.options.size(); ++at) {
 			EvaluatedOption& option = trace.options[at];
@@ -3180,7 +3186,7 @@ namespace ecs {
 					.item = item,
 					.trip = *offer.trip,
 					.secondsPerUnit = tripCostPerUnit(*offer.trip, nearer),
-					.joins = joinsLoad(*offer.trip, mayAdd) && offer.goal.quantity == offer.quantityBeforeLift.value_or(offer.goal.quantity),
+					.joins = joinsLoad(*offer.trip, mayAdd) && liftsAllHeWould(offer),
 					.cuts = offer.gatheringLeg == GatheringLeg::Cut,
 					.option = at,
 				});
@@ -3188,19 +3194,15 @@ namespace ecs {
 		}
 		// Several kinds go in together: one that another storage container would score better for still goes where the rest do.
 		if (gathered.kinds.size() > 1) {
-			const auto bringsIn = [&](const EvaluatedOption& option) {
-				return option.status == OptionStatus::Available && option.chainOffer < chainOffers.size() && option.chainOffer >= firstOffer &&
-					   chainOffers[option.chainOffer].goal.stocks && chainOffers[option.chainOffer].gatheringLeg == GatheringLeg::CarryIn;
-			};
 			for (const uint32_t kind : gathered.kinds) {
 				const auto goesWithTheRest = [&](const EvaluatedOption& option) {
-					return bringsIn(option) && chainOffers[option.chainOffer].goal.item == kind && addsToLoad(chainOffers[option.chainOffer]);
+					return bringsToStorage(option, kind) && addsToLoad(chainOffers[option.chainOffer]);
 				};
 				if (std::ranges::none_of(trace.options, goesWithTheRest)) {
 					continue;
 				}
 				for (EvaluatedOption& option : trace.options) {
-					if (bringsIn(option) && chainOffers[option.chainOffer].goal.item == kind && !addsToLoad(chainOffers[option.chainOffer])) {
+					if (bringsToStorage(option, kind) && !addsToLoad(chainOffers[option.chainOffer])) {
 						option.gatheringRank = kGatheringRankDearerSource;
 					}
 				}
@@ -3336,13 +3338,9 @@ namespace ecs {
 			return;
 		}
 		const Task& task = decision.currentTask;
-		const auto	bringsIn = [&](const EvaluatedOption& option, uint32_t item) {
-			return option.status == OptionStatus::Available && carriesIn(option, item) &&
-				   chainOffers[option.chainOffer].gatheringLeg == GatheringLeg::CarryIn;
-		};
 		// The delivery his goods set out for is on offer.
 		const auto deliversOn = [&](const EvaluatedOption& option, uint32_t item) {
-			return bringsIn(option, item) &&
+			return bringsToStorage(option, item) &&
 				   (option.gatheringRank == kGatheringRankChosenDelivery || gathersFor(task, chainOffers[option.chainOffer].goal.rootGoalId, item));
 		};
 		for (const EvaluatedOption& delivery : options) {
@@ -3425,7 +3423,7 @@ namespace ecs {
 			};
 			Way best = Way::Back;
 			for (const EvaluatedOption& option : options) {
-				if (option.tier == delivery.tier && bringsIn(option, goal.item)) {
+				if (option.tier == delivery.tier && bringsToStorage(option, goal.item)) {
 					best = std::max(best, wayOf(option));
 				}
 			}
@@ -3435,10 +3433,10 @@ namespace ecs {
 				return bound.has_value() && bound->boundFor != kInvalidEntity && into.destination.entity() == bound->boundFor && into.missingShare > 0.0F;
 			};
 			const bool minimumFirst = std::ranges::any_of(options, [&](const EvaluatedOption& option) {
-				return option.tier == delivery.tier && bringsIn(option, goal.item) && fillsItsMinimum(option);
+				return option.tier == delivery.tier && bringsToStorage(option, goal.item) && fillsItsMinimum(option);
 			});
 			for (EvaluatedOption& carryIn : options) {
-				if (carryIn.tier == delivery.tier && bringsIn(carryIn, goal.item) && carryIn.gatheringRank == 0 &&
+				if (carryIn.tier == delivery.tier && bringsToStorage(carryIn, goal.item) && carryIn.gatheringRank == 0 &&
 					(minimumFirst ? fillsItsMinimum(carryIn) : wayOf(carryIn) == best)) {
 					carryIn.gatheringRank = gatheringRank(GatheringLeg::CarryIn, {.addsNoMore = true});
 				}

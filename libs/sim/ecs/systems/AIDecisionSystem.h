@@ -608,10 +608,9 @@ public:
 	/// forbidden `colonist` to carry them there.
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
 
-	/// The most of its goods a load of `task`, brought for a storage container's minimum, puts down there: what that one is
-	/// short of, and of the rest what would not score better elsewhere (unitsElsewhere), as far as it has room for beside
-	/// what others bring. None for any other put, and for food and tools, of which what he kept would pass for his own.
-	/// `held` is how many he has.
+	/// The most of its goods `task` puts down at the storage container it brings them to: what that one is short of, and of
+	/// the rest what would not score better elsewhere (unitsElsewhere), as far as it has room for beside what others bring.
+	/// None for any other put, and for food and tools, of which what he kept would pass for his own. `held` is how many he has.
 	[[nodiscard]] std::optional<uint32_t> mostToPutIn(EntityID colonist, const Task& task, uint32_t held) const;
 
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
@@ -892,7 +891,9 @@ private:
 	/// where held it would keep a chopper's hands full from one marked tree to the next. So he does setting out to search for
 	/// a need's source, and for a critical need whose chain wants free hands, into storage within reach first. Any other
 	/// need, an order, and an episode leave it to him, as he goes back to his work after.
-	void putDownArmfulFor(EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position);
+	void putDownArmfulFor(
+		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position, const DecisionTrace& trace
+	);
 
 	/// Set down the goods the player forbids him carrying anywhere (mayCarry), before he decides. A delivery under way keeps
 	/// its goods, a need's or an order's chain what it took, and he his food, his tools, and anything he owns. True when he set any down: they
@@ -1786,6 +1787,9 @@ private:
 	/// `option`, of this decision, carries goods of `item` the colonist holds in: a work chain whose source is what he
 	/// carries.
 	[[nodiscard]] bool carriesIn(const EvaluatedOption& option, uint32_t item) const;
+
+	/// `option` can be taken, and brings goods of `item` he holds to a storage container.
+	[[nodiscard]] bool bringsToStorage(const EvaluatedOption& option, uint32_t item) const;
 
 	/// The root a carry-in `option` (carriesIn) of this decision delivers toward.
 	[[nodiscard]] uint64_t carryInRoot(const EvaluatedOption& option) const;

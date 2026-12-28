@@ -784,29 +784,36 @@ namespace ecs {
 				//     (the opportunistic pull, an idle wander) are blocked.
 				const bool currentHaulUnreachable = (task.navState == NavState::CantFindWayTo);
 				const uint32_t chainGoods = chainItem(task);
+				const uint32_t armful = holdsArmful(inventory) ? m_registry.getDefNameId(inventory.leftHand->defName) : 0U;
 				// A haul (a fetch or a carry-in that brings the goods, not a cut) guards the armful before its take as after.
 				const bool hauls = task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 								   task.chain.work.index < workChains.size() && workChains[task.chain.work.index].bringsGoods &&
 								   !workChains[task.chain.work.index].cutsSource;
-				const bool carryingTwoHandLoad = chainGoods != 0 && (hauls || taskCargo(task) > 0) && ecs::itemIsTwoHand(m_registry, chainGoods) &&
-												 inventory.isHolding(m_registry.getDefName(chainGoods));
+				// Another kind of his load may be what he is bringing in, or, between two legs, nothing yet. A need is all that is
+				// weighed against the armful then: other work already ranks after bringing it in (weighTopUps).
+				const bool onHisLoad = armful != 0 && task.recordOf(armful) != nullptr;
+				const bool betweenLegs = onHisLoad && !task.chain.active() && selected != nullptr &&
+										 (selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed);
+				const bool carryingTwoHandLoad = armful != 0 && ((armful == chainGoods && (hauls || taskCargo(task) > 0)) ||
+																 (onHisLoad && task.chain.active() && task.chain.goal.stocks) || betweenLegs);
 				// A root that no longer wants the goods (no carry-in of them to it is offered) is no delivery
 				// to protect: the armful is let go like any other the colonist carries.
 				const auto stillWantedCarryIn = [&](const EvaluatedOption& option) {
-					return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
+					return carriesIn(option, armful) && claimedCargo(task, carryInRoot(option), armful) > 0;
 				};
 				// The next leg of the same gathering: a further cut toward the root the colonist carries
 				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
 				// nothing is stowed or dropped and they are never uncommitted between two cuts.
 				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
 				// The armful he brings in to another storage container, adding no more to it, stays in his arms.
-				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn && carriesIn(*selected, chainGoods);
+				const bool bringsItIn = selected != nullptr && selected->gatheringRank == kGatheringRankBringsIn &&
+										(carriesIn(*selected, chainGoods) || carriesIn(*selected, armful));
 				const bool ridesAlong = shouldSwitch && selected != nullptr && goodsRideAlong(*selected, task);
 				if (shouldSwitch && !leftColonyWork && !handedCargo && !ridesAlong && !bringsItIn && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
-					const bool sameYieldHarvest = cutsYield(*selected, chainGoods);
+					const bool sameYieldHarvest = cutsYield(*selected, armful);
 					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
 					// before taking on any task that does not outrank it -- an idle wander included. Two
 					// ways this fires: (a) the storage-priority pull, where mid-carry the pull's source query
@@ -819,9 +826,9 @@ namespace ecs {
 					// one waits while he delivers (interruptable-crafts.md, decision 12).
 					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle) ||
 															   selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed;
-					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped) {
-						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
-						// carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
+					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && (bumped || betweenLegs)) {
+						// The armful is kept as the guard keeps it, with no leg to hold him to, or one toward the bumped target
+						// that still ends: he carries it in, which needs no free hands. The carry-in is one the selection could have taken, each
 						// still-wanted one in priority order checked as the selection checks a row; with none, he takes his
 						// pick as any interruption.
 						std::size_t at = 0;
@@ -991,7 +998,7 @@ namespace ecs {
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
 						if (!handedCargo) {
-							putDownArmfulFor(entity, *selected, task, inventory, location.point);
+							putDownArmfulFor(entity, *selected, task, inventory, location.point, *trace);
 						}
 						startChainOption(entity, task, movementTarget, *selected, location.point, memory, handedCargo, draws);
 					} else {
@@ -1809,6 +1816,10 @@ namespace ecs {
 		return option.chainOffer < chainOffers.size() && chainOffers[option.chainOffer].carriesIn && chainOffers[option.chainOffer].goal.item == item;
 	}
 
+	bool AIDecisionSystem::bringsToStorage(const EvaluatedOption& option, uint32_t item) const {
+		return option.status == OptionStatus::Available && carriesIn(option, item) && loadGoesTo(chainOffers[option.chainOffer]) != kInvalidEntity;
+	}
+
 	uint64_t AIDecisionSystem::carryInRoot(const EvaluatedOption& option) const {
 		return option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].goal.rootGoalId : 0U;
 	}
@@ -2255,7 +2266,8 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::putDownArmfulFor(
-		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position
+		EntityID entity, const EvaluatedOption& selected, Task& task, Inventory& inventory, world::WorldPoint position,
+		const DecisionTrace& trace
 	) {
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
 		if (!holdsArmful(inventory)) {
@@ -2283,12 +2295,11 @@ namespace ecs {
 		if (offer.kind != ChainEntryKind::Work && !offer.searches()) {
 			return;
 		}
-		// Goods fetched or cut toward a goal are carried in with what he holds of them, and so is the rest of his load.
-		const SuspendedWork* record = task.recordOf(item);
-		const bool			 ofHisLoad = record != nullptr && loadGoesTo(offer) != kInvalidEntity && goesTo(*record, loadGoesTo(offer));
-		const bool			 moved = ofHisLoad || (!offer.searches() && offer.goal.item == item && !offer.leavesGoods &&
-												   workChains[offer.work.index].bringsGoods);
-		if (!moved) {
+		// Goods fetched or cut toward a goal are carried in with what he holds of them. An armful for storage that something still
+		// takes goes along while he brings other goods in, whichever goes first and wherever each goes.
+		const bool moves = !offer.searches() && offer.goal.item == item && !offer.leavesGoods && workChains[offer.work.index].bringsGoods;
+		const bool goesAlong = loadGoesTo(offer) != kInvalidEntity && boundForStorage(task, item).has_value() && isCarriedIn(trace, item);
+		if (!moves && !goesAlong) {
 			carryAbandonedOn(task, item, putDownArmful(inventory, position, boundFor));
 		}
 	}
