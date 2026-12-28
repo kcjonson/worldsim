@@ -208,6 +208,7 @@ namespace prototype {
 		const RouteReply&	exact,
 		const RouteReply&	merged,
 		bool				isTight,
+		bool				isThroughGap,
 		const SearchWays&	onMerged,
 		const Country&		country
 	) {
@@ -234,7 +235,8 @@ namespace prototype {
 			// Either it goes through something, or the search on one mesh missed the best way there.
 			const auto best = bestOn(onMerged, route);
 			const auto walked = walkedOn(onMerged, route, answer.waypoints, country);
-			if ((best && *has >= best->lengthMeters - same) || (walked && *walked < *has + kSameByLegsMeters && *walked < *wanted)) {
+			if (!isThroughGap &&
+				((best && *has >= best->lengthMeters - same) || (walked && *walked < *has + kSameByLegsMeters && *walked < *wanted))) {
 				++excused;
 				excusedList += "; " + nameOf(route) + text(has) + " and on one mesh " + text(wanted) + ", its best " +
 							   text(best ? std::optional(best->lengthMeters) : std::nullopt) + ", and the same way walked there " + text(walked);
@@ -265,10 +267,11 @@ namespace prototype {
 		return out;
 	}
 
-	void AnimalWays::addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk) {
+	bool AnimalWays::addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk) {
 		const auto isIn = [](const Gap& gap, const Walk& other) {
 			return std::ranges::find(other.gaps, gap.between, &Gap::between) != other.gaps.end();
 		};
+		bool isOwn = false;
 		++gapsAsked;
 		for (const Gap& gap : walk.gaps) {
 			const bool isOfBoth = mergedWalk != nullptr && isIn(gap, *mergedWalk);
@@ -277,10 +280,12 @@ namespace prototype {
 			gapsList += "; " + nameOf(route) + textOf(gap, map) + (way.onSparse.at(gap.leg - 1) ? ", sparse" : ", detailed") + " of " +
 						std::to_string(way.onSparse.size()) + ", " + text(way.lengthMeters) +
 						(isOfBoth ? ", and one mesh's goes through it too" : ", AND ONE MESH'S DOESN'T");
+			isOwn = isOwn || !isOfBoth;
 		}
 		if (mergedWalk != nullptr) {
 			gapsOfMerged += static_cast<std::size_t>(std::ranges::count_if(mergedWalk->gaps, [&](const Gap& gap) { return !isIn(gap, walk); }));
 		}
+		return isOwn;
 	}
 
 	// ---- The way by the check's own gates
@@ -751,7 +756,7 @@ namespace prototype {
 		++compared;
 		const Walk				  walk = on.walk(route, *exact);
 		const std::optional<Walk> mergedWalk = merged ? std::optional(on.walk(route, *merged)) : std::nullopt;
-		addGaps(route, *exact, walk, mergedWalk ? &*mergedWalk : nullptr);
+		const bool				  isThroughGap = addGaps(route, *exact, walk, mergedWalk ? &*mergedWalk : nullptr);
 		if (!walk.fault.empty()) {
 			wrong.add(nameOf(route) + text(exact->lengthMeters) + ", " + walk.fault);
 		}
@@ -762,16 +767,8 @@ namespace prototype {
 		const double same = !play.crossings.empty() ? kSameByWallsMeters : (walk.isTight ? kSameTightMeters : kSameMeters);
 		const double clear = std::min(metersToSolid(route.start, ground), metersToSolid(route.goals.front(), ground));
 		const auto	 isShortestApart = [&] {
-			  const double		most = exact->lengthMeters + same;
-			  std::vector<Ring> rings = ringsWithin(route, most, ground.country);
-			  if (!shortestApart(route, rings, most, ground.country)) {
-				  return false;
-			  }
-			  Ring way;
-			  for (const Place& place : exact->waypoints) {
-				  way.push_back(map.frame().toMeters(place));
-			  }
-			  return hasRoomByWater(way, rings, [&](const glm::dvec2& spot) { return map.isWater(spot); });
+			  const double most = exact->lengthMeters + same;
+			  return shortestApart(route, ringsWithin(route, most, ground.country), most, ground.country).has_value();
 		};
 		const auto noteApart = [&] {
 			++comparedApart;
@@ -782,27 +779,19 @@ namespace prototype {
 		if (exact->lengthMeters >= merged->lengthMeters - same) {
 			return;
 		}
-		// As in `add`.
-		const auto walked = walkedOn(on.merged, route, exact->waypoints, ground.country);
-		if (walked && *walked < exact->lengthMeters + kSameByLegsMeters && *walked < merged->lengthMeters) {
-			++comparedExcused;
-			comparedList += "; search bug: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " + text(merged->lengthMeters) +
-							", the same way walked there " + text(walked);
-			return;
-		}
-		const auto onDetailed = bestOn(on.detailed, route);
+		const auto onDetailed = isThroughGap ? std::nullopt : bestOn(on.detailed, route);
 		if (onDetailed && std::abs(onDetailed->lengthMeters - exact->lengthMeters) < kSameOnDetailedMeters) {
 			++comparedDetailed;
 			comparedList += "; as on detailed ground alone: " + nameOf(route) + text(exact->lengthMeters) + " and on one mesh " +
 							text(merged->lengthMeters) + ", on detailed ground alone " + text(onDetailed->lengthMeters);
 			return;
 		}
-		if (clear < kLeastClearMeters && merged->lengthMeters - exact->lengthMeters <= kMostRoundEndMeters && isShortestApart()) {
+		if (!isThroughGap && clear < kLeastClearMeters && merged->lengthMeters - exact->lengthMeters <= kMostRoundEndMeters && isShortestApart()) {
 			noteApart();
 		} else {
 			wrong.add(
 				nameOf(route) + text(exact->lengthMeters) + " and on one mesh " + text(merged->lengthMeters) +
-				", and the same way walked there " + text(walked)
+				", and the same way walked there " + text(walkedOn(on.merged, route, exact->waypoints, ground.country))
 			);
 		}
 	}
@@ -923,12 +912,11 @@ namespace prototype {
 		byGates.detail += tightList;
 		all.push_back(std::move(byGates));
 
-		const bool	isTooMany = std::max({comparedExcused, comparedDetailed, comparedApart}) >
+		const bool	isTooMany = std::max(comparedDetailed, comparedApart) >
 							   std::max<std::size_t>(2, static_cast<std::size_t>(kMostExcused * static_cast<double>(compared)));
 		CheckResult best = wrong.result(
 			"the best ways, those over the edge of detailed ground too, touch nothing solid and are no shorter than on one mesh",
-			std::to_string(compared) + " walked and compared, " + std::to_string(comparedExcused) +
-				" where the one mesh has a shorter way than it gave, " + std::to_string(comparedDetailed) +
+			std::to_string(compared) + " walked and compared, " + std::to_string(comparedDetailed) +
 				" that a mesh of detailed ground alone gives too" + ", " + std::to_string(comparedApart) +
 				" where it goes wide of something solid by an end and none is shorter by the country alone" +
 				(isTooMany ? ", TOO MANY of one of these" : "")
@@ -945,59 +933,6 @@ namespace prototype {
 					   gapsList}
 		);
 		return all;
-	}
-
-	bool hasRoomByWater(
-		const std::vector<glm::dvec2>& way, const std::vector<std::vector<glm::dvec2>>& rings, const std::function<bool(const glm::dvec2&)>& isWater
-	) {
-		constexpr double kStep = 0.05;
-		constexpr double kRounding = 0.01;
-		constexpr double kWidth = 2.0 * kRadiusMeters;
-		constexpr int	 kTurns = 64;
-		const auto		 nearestOn = [](const std::vector<glm::dvec2>& ring, const glm::dvec2& spot) {
-			  glm::dvec2 nearest = ring.front();
-			  for (std::size_t at = 0; at < ring.size(); ++at) {
-				  const glm::dvec2 side = ring[(at + 1) % ring.size()] - ring[at];
-				  const double	   along = std::clamp(glm::dot(spot - ring[at], side) / std::max(glm::dot(side, side), 1.0e-12), 0.0, 1.0);
-				  if (const glm::dvec2 on = ring[at] + side * along; glm::length(on - spot) < glm::length(nearest - spot)) {
-					  nearest = on;
-				  }
-			  }
-			  return nearest;
-		};
-		const auto hasRoomAt = [&](const glm::dvec2& spot) {
-			for (const std::vector<glm::dvec2>& ring : rings) {
-				const glm::dvec2 solid = nearestOn(ring, spot);
-				const glm::dvec2 to = solid - spot;
-				if (glm::length(to) >= kWidth) {
-					continue;
-				}
-				for (int turn = 0; turn < kTurns; ++turn) {
-					const double	 angle = 2.0 * std::numbers::pi * turn / kTurns;
-					const glm::dvec2 out(std::cos(angle), std::sin(angle));
-					if (glm::dot(out, to) >= 0.0) {
-						continue; // not between them
-					}
-					for (double off = 0.0; off < kWidth && glm::length(spot + out * off - solid) < kWidth - kRounding; off += kRounding) {
-						if (isWater(spot + out * off)) {
-							return false;
-						}
-					}
-				}
-			}
-			return true;
-		};
-		for (std::size_t at = 1; at < way.size(); ++at) {
-			const glm::dvec2 leg = way[at] - way[at - 1];
-			const int		 steps = std::max(1, static_cast<int>(std::ceil(glm::length(leg) / kStep)));
-			for (int step = 0; step <= steps; ++step) {
-				const glm::dvec2 spot = way[at - 1] + leg * (static_cast<double>(step) / steps);
-				if (std::min(glm::length(spot - way.front()), glm::length(spot - way.back())) >= kWidth && !hasRoomAt(spot)) {
-					return false;
-				}
-			}
-		}
-		return true;
 	}
 
 	CheckResult compareSolids(const std::string& when, const MeshVariant::Outlines& kept, const KnownSolids::Outlines& known) {

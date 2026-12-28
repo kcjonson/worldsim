@@ -57,6 +57,7 @@ namespace prototype {
 			const RouteReply&	exact,
 			const RouteReply&	merged,
 			bool				isTight,
+			bool				isThroughGap,
 			const SearchWays&	onMerged,
 			const Country&		country);
 
@@ -77,8 +78,9 @@ namespace prototype {
 		// `merged` has one, whether or not it can be held to a bound.
 		void judge(Tick tick, const Meshes& on, const Ground& ground);
 
-		// 5, of a way and of `merged`'s for the same request, if it has one.
-		void addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk);
+		// 5, of a way and of `merged`'s for the same request, if it has one. Returns whether it goes through a gap that `merged`'s doesn't.
+		// Nothing lets such a way off being shorter.
+		bool addGaps(const RouteRequest& route, const FoundWay& way, const Walk& walk, const Walk* mergedWalk);
 
 		std::vector<CheckResult> results() const;
 
@@ -108,8 +110,7 @@ namespace prototype {
 		bool judgeOne(const RouteRequest& route, const Meshes& on, const Ground& ground);
 		// Whether 1 and 2 hold for a best way, and it touches nothing solid. Where an end is nearer to something solid than any animal
 		// of the play is asked for, 2 has another measure: one mesh's way goes wide of that by up to some 30 cm, so a shorter one is
-		// held to the shortest there is by the recorded country alone. That doesn't go for a
-		// way without room between something solid and water, which the shortest by the country doesn't know of. And a way all over
+		// held to the shortest there is by the recorded country alone. And a way all over
 		// detailed ground may be what the game's search finds on a mesh of nothing else: it pulls a way in along the sides of
 		// triangles, and `merged` has other triangles there.
 		void compareOne(
@@ -182,10 +183,9 @@ namespace prototype {
 		Faults		detours;
 
 		std::size_t compared = 0; // with `merged`'s, of those that judge asks for
-		std::size_t comparedExcused = 0;
 		std::size_t comparedApart = 0;
 		std::size_t comparedDetailed = 0;
-		std::string comparedList; // each of these three
+		std::string comparedList; // each of these two
 		Faults		wrong;
 
 		std::size_t gapsAsked = 0; // ways
@@ -196,12 +196,6 @@ namespace prototype {
 	};
 
 	std::string textOf(const Gap& gap, const CountryMap& map);
-
-	// Whether a walker has his width everywhere along a way between what is solid on one side of him and water on the other, but for
-	// within his width of its ends, where a variant asks only about gaps (Room.h).
-	bool hasRoomByWater(
-		const std::vector<glm::dvec2>& way, const std::vector<std::vector<glm::dvec2>>& rings, const std::function<bool(const glm::dvec2&)>& isWater
-	);
 
 	// That a variant keeps the solids there are and no others, by count and rings.
 	CheckResult compareSolids(const std::string& when, const MeshVariant::Outlines& kept, const KnownSolids::Outlines& known);

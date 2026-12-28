@@ -816,16 +816,18 @@ namespace prototype {
 					lately.push_back(answer);
 				} else if (ways) {
 					searchAgain(answer, route);
+					bool isThroughGap = false;
 					if (answer.outcome == nav::RouteOutcome::Routed) {
 						const RouteReply& merged = other.at(at);
 						const Walk		  mergedWalk = tested.mesh().walkPast(merged, route, answer.version, known.nearWay(merged.waypoints, answer.version));
 						const auto		  again = tested.mesh().searchAgain(answer.version, route, SearchWay::AsAsked);
-						ways->addGaps(
+						isThroughGap = ways->addGaps(
 							route, again.value_or(FoundWay{.lengthMeters = answer.lengthMeters, .waypoints = answer.waypoints, .onSparse = {}}), walk, &mergedWalk
 						);
 					}
 					ways->add(route, answer, exact ? best.at(at) : answer, other.at(at),
-							  walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight, searchOn(twin->mesh(), other[at].version),
+							  walk.isTight || twin->mesh().walkOf(other[at], route, other[at].version).isTight, isThroughGap,
+							  searchOn(twin->mesh(), other[at].version),
 							  {.solids = known, .version = answer.version, .activeChunks = tested.activeChunks()});
 				} else if (twin) {
 					// More searches only where there is something to settle: a hopeless one floods the mesh each time.

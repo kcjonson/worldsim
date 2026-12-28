@@ -1,12 +1,12 @@
 #include "HandoverCases.h"
 
-#include "AnimalWays.h"
 #include "JoinedSearch.h"
 #include "KindMesh.h"
 #include "KindSearch.h"
 #include "Seam.h"
 #include "SeparateMesh.h"
 #include "Solids.h"
+#include "WalkCheck.h"
 
 #include <globe/Frame.h>
 #include <globe/Spots.h>
@@ -473,7 +473,7 @@ namespace prototype {
 		}
 
 		// The way begins 25 cm from a trunk, and 3 m on is a gap between a tree and a pond, which neither mesh has the width of. It keeps
-		// off the tree, and the sparse mesh is so low there that its search hardly pulls a way in from the pond. The check of made-up ways that one mesh hasn't got has to know of it too, as it lets off one that begins so near a trunk.
+		// off the tree, and the sparse mesh is so low there that its search hardly pulls a way in from the pond.
 		//
 		// Undo in JoinedSearch::isUsable: `&& hasRoom(...)`.
 		CheckResult gapByPond(const char* name, double meters) {
@@ -489,11 +489,10 @@ namespace prototype {
 			field.put(kDetailed, {field.tree(tree), field.tree(trunk)});
 			CheckResult result = likeOnOne(name, field, start, goal, 0.0);
 			const bool	isWide = meters >= 2.0 * kMoverRadiusMillimeters / 1000.0;
-			const bool	hasRoom = hasRoomByWater({start, goal}, {tree, trunk}, [&](const glm::dvec2& spot) {
-				 return spot.x >= pond[0].x && spot.x <= pond[2].x && spot.y >= pond[0].y && spot.y <= pond[2].y;
-			 });
-			result.isPassed = result.isPassed && field.metersOnOne(start, goal).has_value() == isWide && hasRoom == isWide;
-			result.detail += hasRoom ? ", and room by the check" : ", and no room by the check";
+			// That the check sees the gap in the straight way, whoever goes it.
+			const bool isSeen = !field.gapsOn({field.at(start), field.at(goal)}).empty();
+			result.isPassed = result.isPassed && field.metersOnOne(start, goal).has_value() == isWide && isSeen != isWide;
+			result.detail += isSeen ? ", and a gap by the check" : ", and no gap by the check";
 			return result;
 		}
 
