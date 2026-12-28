@@ -298,7 +298,8 @@ namespace fields {
 				unsigned	 seed = 0;
 			};
 			for (const Shape& shape : shapes()) {
-				// The notch in the first order and the U in the second leave a slit where the ends of a band's line aren't kept.
+				// Simplified as any outline is, and not by simplifyWorked, the notch in the first order and the U in the second end
+				// in two pieces.
 				for (const Order& order : {Order{33'333, 3}, Order{71'000, 21}, Order{12'345, 1}}) {
 					SCOPED_TRACE(shape.name + " at " + std::to_string(order.rowMillidegrees));
 					std::mt19937		  random(order.seed);

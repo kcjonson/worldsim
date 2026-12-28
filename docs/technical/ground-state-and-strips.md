@@ -98,7 +98,7 @@ Cuts and joins drop a corner within a millimetre of the edge without it, but nev
 
 The rounded corners on a slanted edge are nearly all simplified away as the ground beside them is joined. What stays is about one corner for every 40 m of outline: 301 on 90 fields, 53 to 298 m round, worked in random stretches. Seven in ten lie within 2 mm of the outline. Nearly all the rest are the points of notches up to 10 cm deep, where ground too small to offer was never worked: a strip that only clips the outline, or the tip past a stop. Working such a tip along with the rest took away only 38% of the extra corners, so it is left.
 
-They don't build up. Four fields worked back and forth between two states 30 times, the ground leaving one as it joined the other, swung between none and 12 extra corners, with no trend. The state being left kept at most 0.013 m2 in crumbs.
+Once ground moves from one state to another, a state has to drop what it is left with that is too small to work. A field 160 m round, worked back and forth between two states 120 times in three orders, then swung between 3 and 14 extra corners, with no trend, and the state being left kept at most 0.022 m2 in crumbs. Without that rule slivers of about 5 cm2 stay behind, more of them each time: the state being left had up to 27 corners in crumbs by the hundredth.
 
 ## Strips
 

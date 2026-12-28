@@ -5,7 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace fields {
 	namespace {
@@ -56,6 +58,20 @@ namespace fields {
 			});
 			EXPECT_EQ(large->holes.size(), 2U);
 			EXPECT_EQ(std::ranges::count(large->holes, hole(2000, 2000, 6000, 6000)), 1);
+		}
+
+		// A slanted edge that rounds to two corners a millimetre apart, the second of them on a band's line.
+		TEST(WorkedGroundTest, AnEdgeAlongTheRowsKeepsItsLine) {
+			Ring ring{{3288, 4999}, {3288, 5000}, {6956, 5000}, {6956, 4000}, {2631, 4000}};
+			std::ranges::reverse(ring);
+			for (std::size_t start = 0; start < ring.size(); ++start) {
+				std::vector<RegionPolygon> ground{{ring, {}}};
+				simplifyWorked(ground);
+				ASSERT_EQ(ground.size(), 1U);
+				EXPECT_EQ(ground.front().outer.size(), 4U);
+				EXPECT_EQ(std::ranges::count(ground.front().outer, geometry::Vec2i64{3288, 5000}), 1) << "from corner " << start;
+				std::ranges::rotate(ring, ring.begin() + 1);
+			}
 		}
 
 		TEST(WorkedGroundTest, AHoleTooSmallToWorkIsFilled) {
