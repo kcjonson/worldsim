@@ -77,6 +77,7 @@ namespace ecs {
 				return assets::PriorityConfig::Get().getDoorwayBonus();
 			case MarkedFor::BuildSite:
 			case MarkedFor::FloorRemoval:
+			case MarkedFor::Field:
 				break;
 		}
 		return 0;
@@ -392,8 +393,10 @@ namespace ecs {
 			return;
 		}
 		const GoalTask* parent = getGoal(*goal.parentGoalId);
-		const bool		isRemoval = parent != nullptr && parent->type == GoalType::Deconstruct;
-		goal.marked->purpose = isRemoval ? MarkedFor::FloorRemoval : MarkedFor::BuildSite;
+		const GoalType	root = parent != nullptr ? parent->type : GoalType::Build;
+		goal.marked->purpose = root == GoalType::Deconstruct ? MarkedFor::FloorRemoval
+							   : root == GoalType::Field	 ? MarkedFor::Field
+															 : MarkedFor::BuildSite;
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {

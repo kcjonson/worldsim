@@ -20,6 +20,9 @@ namespace ecs {
 		if (root.type == GoalType::Haul && root.owner == GoalOwner::StorageGoalSystem) {
 			return assets::WorkRoot::Storage;
 		}
+		if (root.type == GoalType::Field) {
+			return assets::WorkRoot::Field;
+		}
 		return std::nullopt;
 	}
 

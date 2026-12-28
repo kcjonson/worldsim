@@ -9,8 +9,9 @@
   A player's mark scores with the mark bonus. A region's mark (a foundation clearing its footprint) is a child of the
   build's root goal: it ranks as the build's own work with no bonus, falls under Clear site (tree.xml), and its cut removes
   the thing whatever it gives, dropping what he cannot carry where it stood. A loose thing the build doesn't want is
-  carried off instead (carry_off_marked), and goes down on the nearest ground clear of every site. A doorway's mark has no
-  build behind it: it is Hauling, with the doorway bonus (priority-tuning.xml). See
+  carried off instead (carry_off_marked), and goes down on the nearest ground clear of every site. A field's mark is a
+  child of the field's root goal, and falls under the row the player's own would: Fell trees, Mine, Gather plants,
+  Hauling. A doorway's mark has no build behind it: it is Hauling, with the doorway bonus (priority-tuning.xml). See
   /docs/technical/colony-orders.md (Offering and ranking, Region marks).
 -->
 <colonyWork>
@@ -19,18 +20,21 @@
     <source query="marked_thing"/>
     <chain id="cut_marked" withoutHauling="cut_and_leave"/>
     <text root="build" label="Clearing {source} from build site"/>
+    <text root="field" label="Clearing {source} from field"/>
   </work>
   <work id="harvest_marked" goal="marked" mark="harvest" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
         label="Harvesting {source}" regrowing="Harvesting {source} (waiting to ripen)" card="Harvesting">
     <source query="marked_thing"/>
     <chain id="cut_marked" withoutHauling="cut_and_leave"/>
     <text root="build" label="Clearing {source} from build site"/>
+    <text root="field" label="Clearing {source} from field"/>
   </work>
   <work id="mine_marked" goal="marked" mark="mine" category="gathering" rung="committed_work" stopsWhenWithdrawn="true"
         label="Mining {source}" card="Mining">
     <source query="marked_thing"/>
     <chain id="cut_marked" withoutHauling="cut_and_leave"/>
     <text root="build" label="Clearing {source} from build site"/>
+    <text root="field" label="Clearing {source} from field"/>
   </work>
   <work id="hunt_marked" goal="marked" mark="hunt" category="food" rung="committed_work" stopsWhenWithdrawn="true"
         label="Hunting {source}" card="Hunting">
@@ -43,6 +47,7 @@
   <work id="carry_off_marked" goal="marked" mark="carry_off" category="hauling" rung="committed_work" stopsWhenWithdrawn="true"
         label="Carrying {source} off" noRoom="Carrying {source} off (no room to carry it)" card="Clearing">
     <text root="build" label="Clearing {source} from build site" noRoom="Clearing {source} from build site (no room to carry it)"/>
+    <text root="field" label="Clearing {source} from field" noRoom="Clearing {source} from field (no room to carry it)"/>
     <source query="marked_thing"/>
     <chain id="carry_off"/>
   </work>
@@ -51,6 +56,7 @@
   <work id="carry_off_crate" goal="marked" mark="carry_off" category="hauling" rung="committed_work" stopsWhenWithdrawn="true"
         label="Carrying {} off" card="Clearing">
     <text root="build" label="Clearing {} from build site"/>
+    <text root="field" label="Clearing {} from field"/>
     <chain id="carry_off_crate"/>
   </work>
 

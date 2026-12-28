@@ -22,11 +22,11 @@ namespace ecs {
 			}
 		}
 
-		/// What a work entry's cut can be for: the roots a goal it gathers for has, or, for a marked thing, a site it stands on
-		/// or nothing.
+		/// What a work entry's cut can be for: the roots a goal it gathers for has, or, for a marked thing, a site or a field
+		/// it stands on or nothing.
 		std::vector<std::optional<assets::WorkRoot>> rootsOf(const assets::WorkEntry& work) {
 			if (work.goal == assets::WorkGoal::Marked) {
-				return {std::nullopt, assets::WorkRoot::Build};
+				return {std::nullopt, assets::WorkRoot::Build, assets::WorkRoot::Field};
 			}
 			return {assets::WorkRoot::Build, assets::WorkRoot::Craft, assets::WorkRoot::Storage};
 		}

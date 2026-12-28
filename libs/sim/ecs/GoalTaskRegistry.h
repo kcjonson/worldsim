@@ -63,8 +63,9 @@ namespace ecs {
 	};
 
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Harvest cuts toward the
-	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included.
-	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked };
+	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included. A Field
+	/// is the root of a field's own work, and is never worked itself.
+	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Field };
 
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
@@ -119,7 +120,7 @@ namespace ecs {
 	};
 
 	/// What a mark clears its thing for.
-	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway };
+	enum class MarkedFor : uint8_t { Player, BuildSite, FloorRemoval, Doorway, Field };
 
 	/// The thing a Marked goal works: its place key, as Memory and the placement index name it, and its mark's kind.
 	struct MarkedThing {
@@ -183,7 +184,8 @@ namespace ecs {
 	/// Player for a goal of no mark.
 	[[nodiscard]] MarkedFor markedFor(const GoalTask& goal);
 
-	/// What a mark adds to its work's score: for the player, or for a doorway to be kept clear. A site's ranks as its build.
+	/// What a mark adds to its work's score: for the player, or for a doorway to be kept clear. A site's ranks as its build,
+	/// and a field's as plain gathering.
 	[[nodiscard]] int16_t markBonusOf(const GoalTask& goal);
 
 	/// Marks on placed things that fall under one row of the work table: those of one kind on one def, for one purpose.
