@@ -1536,7 +1536,7 @@ private:
 	};
 	/// The shortfall of `item`, worked out once a decision, `lying` aside.
 	CutShortfall& cutShortfallOf(const ChainDecision& decision, uint32_t item);
-	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch, and those in
+	/// Units of the item lying loose that the colony knows of, nobody has claimed, and someone can fetch or he can get to himself, and those in
 	/// colonists' arms that no claim of theirs takes anywhere, set down or carried in before long; he sets his own armful
 	/// down before he starts a cut to be left. No more are counted once these and what is coming cover `shortfall`.
 	[[nodiscard]] uint32_t countLying(const ChainDecision& decision, const CutShortfall& shortfall);
