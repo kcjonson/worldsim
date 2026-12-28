@@ -267,7 +267,7 @@ namespace ecs {
 
 		std::vector<uint64_t> goalsNear;
 		for (const world::WorldPoint place : near.places) {
-			goals.goalsWithin(place, within, goalsNear);
+			goals.goalsBesidesMarksWithin(place, within, goalsNear);
 		}
 		std::ranges::sort(goalsNear);
 		goalsNear.erase(std::ranges::unique(goalsNear).begin(), goalsNear.end());
