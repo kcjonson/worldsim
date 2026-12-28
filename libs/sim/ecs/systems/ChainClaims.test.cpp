@@ -1781,6 +1781,30 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 1U);
 	}
 
+	TEST_F(ChainClaimsTest, TheIndexIsBuiltOnceAnUpdateAndOnlyWhenRead) {
+		const EntityID first = createColonist({0.0F, 0.0F});
+		const EntityID second = createColonist({2.0F, 0.0F});
+		const auto	   builds = [&] { return ai->decisionCounts().claimIndexBuilds(); };
+		decideAll({first, second});
+		(void)ai->claimIndex();
+		EXPECT_EQ(builds(), 1U) << "two deciders and a reader after them";
+
+		getTask(first)->timeSinceEvaluation = 0.0F;
+		getTask(second)->timeSinceEvaluation = 0.0F;
+		for (const EntityID colonist : {first, second}) {
+			ai->enterControl(colonist);
+		}
+		ai->update(0.016F);
+		EXPECT_EQ(builds(), 1U) << "nobody decided and nobody read it";
+		Task& task = *getTask(first);
+		task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+		ASSERT_TRUE(task.claims.push(Claim::use(second)));
+		ai->appendClaims(first, task);
+		EXPECT_EQ(builds(), 1U) << "filing reads nothing";
+		EXPECT_TRUE(ai->claimIndex().useHolder(ClaimTarget::entity(second), {}).has_value());
+		EXPECT_EQ(builds(), 2U);
+	}
+
 	class ProvisionsTest : public ChainClaimsTest {
 	  protected:
 		/// A storage container stocking berries toward `minimum` by cutting: its umbrella and the stocking Harvest child.

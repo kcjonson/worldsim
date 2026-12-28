@@ -1272,13 +1272,13 @@ namespace ecs {
 	}
 
 	ItemsClaimed ActionSystem::claimedItems() {
-		const auto* ai = decisionSystem();
+		auto* ai = decisionSystem();
 		return {.index = ai != nullptr ? &ai->claimIndex() : nullptr, .self = {}};
 	}
 
 	bool ActionSystem::goTargetTaken(const ChainActor& actor, const ChainTarget& target) {
 		const assets::DoStep* acting = doStepAfterGo(actor.task);
-		const auto*			  ai = decisionSystem();
+		auto*				  ai = decisionSystem();
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
 		}
@@ -1346,7 +1346,7 @@ namespace ecs {
 			return 0;
 		}
 		const uint32_t held = sharedQuantity(*world, *stored, registry.getDefName(item), claimedItems());
-		const auto*	   ai = decisionSystem();
+		auto*		   ai = decisionSystem();
 		if (ai == nullptr) {
 			return held;
 		}
@@ -1543,7 +1543,7 @@ namespace ecs {
 			endChain(actor, "what he hauls is his own now");
 			return false;
 		}
-		const auto* decisions = decisionSystem();
+		auto* decisions = decisionSystem();
 		const auto	hasWay = [&](EntityID container) {
 			 if (noWay && container == bound) {
 				 return false;
@@ -1802,7 +1802,7 @@ namespace ecs {
 		if (goods) {
 			progress.goodsTaken = true;
 		}
-		const auto* decisions = decisionSystem();
+		auto* decisions = decisionSystem();
 		const bool	leaves = decisions != nullptr && decisions->leavesItsGoods(task);
 		const bool	pulled = decisions != nullptr && decisions->pulls(task);
 		if (goods && lifted.quantity > 0 && (pulled || goal.refills)) {

@@ -42,12 +42,17 @@ namespace ecs {
 			return sum;
 		}
 
+		/// Times AIDecisionSystem built its claim index from every task: at most once an update, and none in one where nobody read it.
+		void				   countClaimIndexBuild() { ++claimIndexBuildCount; }
+		[[nodiscard]] uint64_t claimIndexBuilds() const { return claimIndexBuildCount; }
+
 	  private:
 		[[nodiscard]] static std::size_t slot(MoverKind kind, DecisionCause cause) {
 			return static_cast<std::size_t>(kind) * kDecisionCauses + static_cast<std::size_t>(cause);
 		}
 
 		std::array<DecisionCount, 2 * kDecisionCauses> counts{};
+		uint64_t									   claimIndexBuildCount = 0;
 	};
 
 	/// Counts the decision it lives through: changed when the mover ends it at another job, bound elsewhere, or with

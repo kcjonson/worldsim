@@ -446,6 +446,7 @@ namespace ecs {
 		m_craftStations.clear();
 		builderStands.clear();
 		m_claimsBuilt = false;
+		std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 		cutWork = actionSystem != nullptr ? &actionSystem->cutWork() : nullptr;
@@ -472,6 +473,10 @@ namespace ecs {
 			setDownWhatIsNotHisToKeep(entity, task, inventory);
 			refreshLoad(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
+		}
+
+		for (auto [entity, sourceReach, memory] : world->view<SourceReachMemo, Memory>()) {
+			keepRouteVerdicts(sourceReach, memory);
 		}
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
@@ -1034,12 +1039,35 @@ namespace ecs {
 #endif
 	}
 
+	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {
+		if (m_navSystem != nullptr && m_navSystem->hasMesh()) {
+			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
+		}
+		// A creature that has walked out of the place there was no way to may be reached again.
+		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
+			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
+			return at != nullptr ? std::optional(at->point) : std::nullopt;
+		});
+		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
+			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
+			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
+				return false;
+			}
+			if (m_navSystem != nullptr) {
+				m_navSystem->cancelRoute(way.ticket);
+			}
+			return true;
+		});
+	}
+
 	void AIDecisionSystem::ensureClaimIndex() {
 		if (!m_claimsBuilt) {
+			counts.countClaimIndexBuild();
 			m_claims.rebuild(*world);
-			std::erase_if(heldJobs, [this](const HeldJob& job) { return !world->isAlive(job.colonist); });
 			for (const HeldJob& job : heldJobs) {
-				m_claims.append(job.colonist, job.claims);
+				if (world->isAlive(job.colonist)) {
+					m_claims.append(job.colonist, job.claims);
+				}
 			}
 			m_claimsBuilt = true;
 		}
@@ -1188,26 +1216,10 @@ namespace ecs {
 		// What he can get to, with no search in the decision. His component label, found once, against each
 		// target's (one locate a target) is the filter: a different label is no known way, never stored. A
 		// route's "no known way" is the truth for him (his width, the walls he believes in): a verdict on its
-		// target (SourceReachMemo), held as SourceReachMemo::keep says, and a target with one is not asked
-		// about again. With no mesh nothing is known unreachable.
-		if (haveMesh) {
-			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
-		}
-		// A creature that has walked out of the place there was no way to may be reached again.
-		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
-			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
-			return at != nullptr ? std::optional(at->point) : std::nullopt;
-		});
-		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
-			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
-			if (way.container == kInvalidEntity || (at != nullptr && at->point == way.at)) {
-				return false;
-			}
-			if (m_navSystem != nullptr) {
-				m_navSystem->cancelRoute(way.ticket);
-			}
-			return true;
-		});
+		// target (SourceReachMemo), held as SourceReachMemo::keep says (keepRouteVerdicts), and a target with one is
+		// not asked about again. With no mesh nothing is known unreachable.
+		// His own are kept up once more: a route's answer since the update began may have left one that no longer holds.
+		keepRouteVerdicts(sourceReach, memory);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		// Where a route to a target ends when he is connected to it (routeEndAt) is asked once a decision and kept in

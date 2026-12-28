@@ -627,13 +627,21 @@ public:
 	/// The record in `task`'s load whose goods `offer`, a leg of a gathering, takes on if selected (recordToAdopt).
 	[[nodiscard]] static const SuspendedWork* adoptedBy(const ChainOffer& offer, const Task& task);
 
-	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
-	/// this system (ActionSystem) see it that stale.
-	[[nodiscard]] const ClaimIndex& claimIndex() const { return m_claims; }
+	/// Every task's claims, built from the tasks by the first to ask since this system's update began, inside it or after
+	/// it. A system that runs before this one reads what the last update left.
+	[[nodiscard]] const ClaimIndex& claimIndex() {
+		ensureClaimIndex();
+		return m_claims;
+	}
 
 	/// File `task`'s current claims with the index, for claims the chain runner took after this update's decisions, so a
-	/// creature whose query reads the index later in the same update sees them.
-	void appendClaims(EntityID colonist, const Task& task) { m_claims.append(colonist, task); }
+	/// creature whose query reads the index later in the same update sees them. Nothing to file while nobody has read the
+	/// index: the build reads the task.
+	void appendClaims(EntityID colonist, const Task& task) {
+		if (m_claimsBuilt) {
+			m_claims.append(colonist, task);
+		}
+	}
 
 	/// `task`, on a rung that bumps, has just taken its claims on `target` (ActionSystem::takeStepClaims, at its selection
 	/// or a later leg): it takes the target from the holders it may bump (bumpable), a use from every one of them unless a
@@ -978,8 +986,12 @@ private:
 	/// `selected` is a leg of the trip `task`'s chain carries goods on, for other goods than the chain's: they ride along.
 	[[nodiscard]] bool goodsRideAlong(const EvaluatedOption& selected, const Task& task) const;
 
-	/// Rebuild the claim index the first time a colonist decides in this update.
+	/// Build the claim index if nobody has read it since this update began.
 	void ensureClaimIndex();
+
+	/// Brings a mover's route verdicts up to now. Done for every mover as an update begins, whoever decides in it, since other
+	/// colonists and MarkSystem read them too, and once more for each as he decides.
+	void keepRouteVerdicts(struct SourceReachMemo& sourceReach, const struct Memory& memory);
 
 	// --- Chain options (ChainOptions.cpp) ---
 
@@ -2173,8 +2185,8 @@ private:
 	const LoosePileIndex* m_loosePiles = nullptr;
 	const CutWork*		  cutWork = nullptr;
 
-	/// Every task's claims: rebuilt when the first colonist decides in an update, then appended to by
-	/// each acceptance in it.
+	/// Every task's claims: built when first read after an update begins (ensureClaimIndex), then appended to by
+	/// each acceptance.
 	ClaimIndex m_claims;
 	bool	   m_claimsBuilt = false;
 	std::vector<HeldJob> heldJobs;
