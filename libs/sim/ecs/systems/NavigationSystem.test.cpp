@@ -5478,6 +5478,32 @@ TEST_F(NavigationSystemTest, AnAnimalIsStoppedByADoorNoLongerAlwaysOpen) {
 	EXPECT_TRUE(rig.isWalking(person));
 }
 
+// A straight walk is clear up to where his disc is against the first wall he knows, square on or aslant, and through a door
+// only if he knows it and it isn't locked.
+TEST_F(NavigationSystemTest, AStraightWalkIsClearUpToTheFirstWallHeKnows) {
+	DoorRig									rig;
+	const std::unordered_set<std::uint64_t> walls = allSegmentIds(rig.cw);
+	const std::unordered_set<std::uint64_t> none;
+	const std::unordered_set<std::uint64_t> doors{rig.door};
+	const glm::vec2							from{2.0F, 2.0F};
+	const auto clear = [&](glm::vec2 way, const std::unordered_set<std::uint64_t>& knownWalls, const std::unordered_set<std::uint64_t>& knownDoors) {
+		return rig.nav.clearWalkMeters(kLanding + from, kLanding + from + way, kAgentRadius, {.knownSegments = &knownWalls, .knownOpenings = &knownDoors});
+	};
+	const glm::vec2 throughTheDoor{0.0F, -8.0F};
+	constexpr float kWhole = 8.0F;
+	constexpr float kNear = 1e-3F;
+	const float		toWall = 2.0F - 0.1F - kAgentRadius - NavigationSystem::kStandMarginMeters;
+	EXPECT_NEAR(clear(throughTheDoor, walls, none), toWall, kNear) << "a door he doesn't know is wall";
+	EXPECT_NEAR(clear(throughTheDoor, walls, doors), kWhole, kNear);
+	EXPECT_NEAR(clear(throughTheDoor, none, none), kWhole, kNear) << "a wall he doesn't know shortened his walk";
+	EXPECT_NEAR(clear({8.0F, 0.0F}, walls, doors), toWall, kNear);
+	EXPECT_NEAR(clear({8.0F, -2.0F}, walls, doors), toWall * std::sqrt(1.0625F), kNear) << "aslant";
+	EXPECT_NEAR(clear({1.0F, 0.0F}, walls, doors), 1.0F, kNear) << "short of the wall";
+
+	rig.set(DoorSetting::LockedClosed);
+	EXPECT_NEAR(clear(throughTheDoor, walls, doors), toWall, kNear);
+}
+
 // With another construction world, whose door has the same id and isn't locked, no lock of the old one holds, nor any search
 // asked under it.
 TEST_F(NavigationSystemTest, AnotherConstructionWorldHasNoneOfTheLocksOfTheLast) {

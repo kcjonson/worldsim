@@ -351,6 +351,11 @@ class NavigationSystem : public ISystem {
 	// As wallBlocksReach, for walking the straight line: open across a built door that isn't locked, alone.
 	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const;
 
+	// How far a disc of `agentRadiusMeters` walks from `from` straight at `toward` before it is against the first built wall
+	// `belief` knows, the whole way when none is in it. A door it doesn't know is wall, as to a route; one locked is wall to all.
+	[[nodiscard]] float clearWalkMeters(world::WorldPoint from, world::WorldPoint toward, float agentRadiusMeters,
+										const geometry::nav::BeliefFilter& belief) const;
+
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
 	// (nav::globe::groundNear). The faces only the rings of `openUnder` cover read as the ground beneath them, as if those
 	// were gone.

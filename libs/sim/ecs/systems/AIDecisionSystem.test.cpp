@@ -14196,6 +14196,106 @@ namespace ecs::test {
 		})) << "with a door he wanders out";
 	}
 
+	// The door of the room he is shut in is there and not locked, but he has never seen it: to his strolls it is wall, as it is
+	// to his routes, so none is drawn past it.
+	TEST_F(AIDecisionWallTest, ADoorHeDoesNotKnowIsWallToHisStrolls) {
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-2500, -2500}, {2500, -2500}, {2500, 2500}, {-2500, 2500}}}, true);
+		for (const construction::SegmentId wall : walls) {
+			ASSERT_TRUE(construction.setOpeningState(construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular"), construction::FoundationState::Built));
+		}
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+
+		const Strolls shut = strollsOver(colonist, 600);
+		EXPECT_LE(shut.failed, 1) << "a point past the door was drawn again";
+		EXPECT_GE(shut.walked.size(), 5U);
+	}
+
+	// Shut in a room with a wall in the middle he has not seen, open at both ends: he strolls for points past it, meets it,
+	// and goes round it, and neither stands about nor asks again and again for routes he is refused.
+	TEST_F(AIDecisionWallTest, AColonistShutInStrollsRoundAWallHeDoesNotKnow) {
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-4000, -4000}, {4000, -4000}, {4000, 4000}, {-4000, 4000}}}, true);
+		const construction::SegmentId middle = buildWalls(std::array<geometry::Vec2i64, 2>{{{0, -2500}, {0, 2500}}}, false).front();
+		world->getSystem<MovementSystem>().setConstructionWorld(&construction);
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		constexpr float kFrame = 1.0F / 60.0F;
+		constexpr int	kFrames = 3600;
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+			world->getSystem<TimeSystem>().setSpeed(speed);
+			SCOPED_TRACE(world->getSystem<TimeSystem>().speedScale());
+			const EntityID colonist = createHuman({-2.0F, 0.0F});
+			satisfyAllNeeds(*getNeeds(colonist));
+			rememberWalls(colonist, walls);
+			nav->finishPendingBuilds();
+
+			// Until he meets it.
+			const Memory& memory = *world->getComponent<Memory>(colonist);
+			Strolls		  before;
+			for (int frame = 0; frame < kFrames && !memory.knowsSegment(middle); ++frame) {
+				before.failed += strollsOver(colonist, 1, kFrame).failed;
+			}
+			ASSERT_TRUE(memory.knowsSegment(middle)) << "no stroll was drawn past the wall he does not know";
+			const Strolls after = strollsOver(colonist, kFrames, kFrame);
+			EXPECT_LE(before.failed, 1);
+			EXPECT_LT(after.failed, static_cast<int>(after.walked.size()) / 5) << "refused again and again";
+			EXPECT_LT(after.withoutTask, kFrames / 10) << "he stands about";
+			EXPECT_TRUE(std::ranges::any_of(after.walked, [](glm::vec2 to) { return to.x > 0.0F; }));
+			EXPECT_TRUE(std::ranges::any_of(after.walked, [](glm::vec2 to) { return to.x < 0.0F; }));
+			world->destroyEntity(colonist);
+		}
+	}
+
+	// Shut in, the points of one decision's ask are kept with the tries that came to none: asked again it gives the same and
+	// draws nothing, and one seed gives the same points each time, each with room for him inside the walls.
+	TEST_F(AIDecisionWallTest, PointsDrawnInsideWallsAreDrawnOnceADecisionAndFollowTheSeed) {
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 4>{{{-2500, -2500}, {2500, -2500}, {2500, 2500}, {-2500, 2500}}}, true);
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		rememberWalls(colonist, walls);
+		nav->finishPendingBuilds();
+
+		queries::QueryEvaluator&	evaluator = *shippedChains.evaluator;
+		const queries::QueryRequest asked{
+			.query = ecs::testing::shippedEntries().findQuery("human/stroll_point"),
+			.creature = colonist,
+			.position = kLanding,
+			.memory = world->getComponent<Memory>(colonist),
+			.alternates = 15,
+			.decisionDraws = true,
+			.drawsInsideWalls = true,
+		};
+		foundation::Pcg32 generator(0);
+		const auto		  pointsOf = [&] {
+			   std::vector<glm::vec2> points;
+			   for (const queries::QueryCandidate& candidate : evaluator.evaluate(asked, {.navigation = nav, .generator = &generator}).ranked) {
+				   points.push_back(world::offset(kLanding, candidate.position));
+			   }
+			   std::ranges::sort(points, {}, [](glm::vec2 point) { return std::pair(point.x, point.y); });
+			   return points;
+		};
+		std::size_t drawn = 0;
+		for (std::uint32_t seed = 1; seed <= 32; ++seed) {
+			generator = foundation::Pcg32(seed);
+			evaluator.beginDecision();
+			const std::vector<glm::vec2> first = pointsOf();
+			drawn += first.size();
+			EXPECT_LE(first.size(), 6U);
+			for (const glm::vec2 point : first) {
+				EXPECT_LE(std::max(std::abs(point.x), std::abs(point.y)), 2.5F - 0.1F - 0.3F);
+				EXPECT_GE(glm::length(point), 2.4F - 1e-3F);
+			}
+			EXPECT_EQ(pointsOf(), first) << "asked again in the decision";
+			generator = foundation::Pcg32(seed);
+			evaluator.beginDecision();
+			EXPECT_EQ(pointsOf(), first) << "the same seed";
+		}
+		EXPECT_GE(drawn, 32U) << "too few points to judge by";
+	}
+
 	// A room too small for any point a stroll's distance off: he stands in it, and asks for no route past its walls, nor
 	// through a window in one.
 	TEST_F(AIDecisionWallTest, AColonistShutInARoomTooSmallToStrollInStands) {

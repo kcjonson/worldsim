@@ -79,6 +79,9 @@ namespace queries {
 		constexpr float		  kAwayFromBedStepMeters = 1.0F;
 		constexpr float		  kAwayFromBedMeters = 20.0F;
 
+		/// The most tries a `place="around"` row draws for a creature shut in, where a way may be too short for a point.
+		constexpr int kInsideWallsTries = 16;
+
 		/// The most candidates a weighted pick draws from.
 		constexpr std::size_t kWeightedPool = 16;
 
@@ -2273,13 +2276,14 @@ namespace queries {
 
 		/// The points `source` drew earlier in the decision for this creature at this spot, when the request is a decision's;
 		/// otherwise, and for the first such ask, an empty list the draw fills.
-		std::vector<world::WorldPoint>& drawnPointsFor(const SourcePlan& source) {
+		std::vector<std::optional<world::WorldPoint>>& drawnPointsFor(const SourcePlan& source) {
 			std::vector<DrawnPoints>& drawn = evaluator.drawn;
 			const std::size_t		  query = request.query.index;
 			if (request.decisionDraws) {
 				for (std::size_t index = 0; index < evaluator.drawnUsed; ++index) {
 					DrawnPoints& kept = drawn[index];
-					if (kept.creature == request.creature && kept.query == query && kept.row == source.row && kept.position == request.position) {
+					if (kept.creature == request.creature && kept.query == query && kept.row == source.row && kept.position == request.position &&
+						kept.insideWalls == request.drawsInsideWalls) {
 						return kept.points;
 					}
 				}
@@ -2293,11 +2297,33 @@ namespace queries {
 			fresh.query = query;
 			fresh.row = source.row;
 			fresh.position = request.position;
+			fresh.insideWalls = request.drawsInsideWalls;
 			fresh.points.clear();
 			if (request.decisionDraws) {
 				++evaluator.drawnUsed;
 			}
 			return fresh.points;
+		}
+
+		/// An angle, then a distance: with `insideWalls`, one short of the first wall that way he knows, and no point where
+		/// that is nearer than the row's least.
+		[[nodiscard]] std::optional<world::WorldPoint> drawPoint(const SourcePlan& source, bool insideWalls) const {
+			const float		angle = world.generator->nextFloat() * 2.0F * std::numbers::pi_v<float>;
+			const glm::vec2 heading{std::cos(angle), std::sin(angle)};
+			float			farthest = source.radius;
+			if (insideWalls) {
+				const float clear = world.navigation->clearWalkMeters(
+					request.position,
+					request.position + heading * source.radius,
+					request.agentRadius,
+					{.knownSegments = &memory.knownSegments, .knownOpenings = &memory.knownOpenings}
+				);
+				farthest = std::min(farthest, clear);
+				if (farthest < source.minRadius) {
+					return std::nullopt;
+				}
+			}
+			return request.position + heading * (source.minRadius + world.generator->nextFloat() * (farthest - source.minRadius));
 		}
 
 		/// The beds, standing or to be set up, within `meters` of the creature.
@@ -2425,27 +2451,28 @@ namespace queries {
 				}
 				return;
 			}
-			// An angle, then a distance, for each point; a point whose disc does not fit is skipped. Counting draws
-			// nothing.
+			// A point whose disc does not fit is skipped. Counting draws nothing.
 			if (world.generator == nullptr || counting) {
 				return;
 			}
 			// Another draw is other points, so a batch passed over is no reason to wait: nothing it read stamps the next.
 			waitable = false;
-			std::vector<world::WorldPoint>& points = drawnPointsFor(source);
-			for (int index = 0; index < source.count; ++index) {
+			std::vector<std::optional<world::WorldPoint>>& points = drawnPointsFor(source);
+			const bool insideWalls = request.drawsInsideWalls && haveMesh;
+			const int  tries = insideWalls ? kInsideWallsTries : source.count;
+			int		   fitting = 0;
+			for (int index = 0; index < tries && fitting < source.count; ++index) {
 				// A point the decision drew already for this ask is taken again, so the generator is not drawn for it.
 				if (static_cast<std::size_t>(index) == points.size()) {
-					const float angle = world.generator->nextFloat() * 2.0F * std::numbers::pi_v<float>;
-					const float distance = source.minRadius + world.generator->nextFloat() * (source.radius - source.minRadius);
-					points.push_back(request.position + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance});
+					points.push_back(drawPoint(source, insideWalls));
 				}
-				const world::WorldPoint point = points[static_cast<std::size_t>(index)];
-				if (!discFits(point) || (request.drawsInsideWalls && haveMesh && world.navigation->wallBlocksWalking(request.position, point))) {
+				const std::optional<world::WorldPoint> point = points[static_cast<std::size_t>(index)];
+				if (!point.has_value() || !discFits(*point)) {
 					continue;
 				}
+				++fitting;
 				const QueryCandidate candidate =
-					directCandidate(ecs::DrawIndex{static_cast<uint32_t>(index)}, source, fallbackPhase, point);
+					directCandidate(ecs::DrawIndex{static_cast<uint32_t>(index)}, source, fallbackPhase, *point);
 				// A request for alternates wants every survivor; without one, alike candidates make the first the pick.
 				if (consider(candidate, nullptr) && plan.drawsToFirstSurvivor && request.alternates == 0) {
 					return;
