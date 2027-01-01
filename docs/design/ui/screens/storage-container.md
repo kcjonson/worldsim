@@ -84,7 +84,7 @@ Everything in the container, under its categories in the same order as Configura
 
 A column with only dashes is left out. An empty container's tab says "Empty".
 
-**One garment or tool.** Clicking the row of a garment or tool closes the dialog and opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. From a row of several it opens one of them, since they are all the same. An arrow above the panel's title goes back to the container. If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. Rows of materials can't be clicked.
+**One garment or tool.** Clicking the row of a garment or tool closes the dialog and opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. From a row of several it opens one of them, since they are all the same. An arrow above the panel's title goes back to the container. If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. While the thing is in a container, that container is outlined in the world, in its crate too, as when it is selected itself. On the ground the thing has its own outline, and on a colonist none. Rows of materials can't be clicked.
 
 ## A container somebody owns
 
