@@ -50,6 +50,7 @@
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/PartsAsset.h>
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -80,6 +81,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <set>
@@ -276,10 +278,13 @@ namespace ecs::test {
 			/// Place the ground within `reach` metres of `at`, on whichever chunks it is, with `things` standing on it and
 			/// nothing else, as the game does once a chunk's ground is made.
 			void placeAroundTheSite(const std::vector<Placed>& things, glm::vec2 at = {4.0F, 4.0F}, float reach = 30.0F) {
+				placeAround(kLanding + at, things, reach);
+			}
+			void placeAround(world::WorldPoint at, const std::vector<Placed>& things, float reach) {
 				std::vector<world::ChunkCoordinate> around;
-				world::WorldGrid::active().chunksNear(kLanding + at, reach, around);
+				world::WorldGrid::active().chunksNear(at, reach, around);
 				world::globe::GroundKeeper& ground = land.keeper();
-				land.stand((kLanding + at).place(), reach * 2.0F);
+				land.stand(at.place(), reach * 2.0F);
 				std::size_t stood = 0;
 				for (const world::ChunkCoordinate& coord : around) {
 					assets::AsyncChunkPlacementResult result{};
@@ -2340,6 +2345,13 @@ namespace ecs::test {
 				table.defName = kTable;
 				table.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.8F, 0.4F}});
 				registry.registerTestDefinition(std::move(table));
+				assets::AssetDefinition spot;
+				spot.defName = kFlatSpot;
+				spot.assetType = assets::AssetType::Parts;
+				assets::PartsAsset parts;
+				parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.5F, -1.0F}, {0.5F, -1.0F}, {0.5F, 1.0F}, {-0.5F, 1.0F}}}}});
+				spot.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+				registry.registerTestDefinition(std::move(spot));
 				assets::AssetDefinition shelf;
 				shelf.defName = kShelf;
 				registry.registerTestDefinition(std::move(shelf));
@@ -2456,6 +2468,22 @@ namespace ecs::test {
 				};
 				EXPECT_EQ(counted(left), counted(leftAnew));
 				other.drop(*world, anew.entity);
+				// The other's marks moved the registry's version: matched once more, so that the next round can leave it out.
+				round(kept, field);
+			}
+
+			/// The ground under the field is made again, and its things are still to be placed, though the index holds them.
+			void makeGroundAgain() {
+				std::vector<geometry::globe::Place> corners;
+				std::ranges::transform(outline, std::back_inserter(corners), [](const world::WorldPoint& corner) { return corner.place(); });
+				land.keeper().remake(corners);
+				land.keeper().finish();
+			}
+			void markGroundPlaced() {
+				world::globe::GroundKeeper& ground = land.keeper();
+				for (const world::ChunkCoordinate& coord : ground.names(world::globe::GroundScope::Simulation)) {
+					ASSERT_TRUE(ground.markPlaced(coord, ground.version(coord)));
+				}
 			}
 
 			/// Have `change` alter what the chunk holds without a removal told of: it is taken out and put back.
@@ -2483,6 +2511,7 @@ namespace ecs::test {
 			}
 
 			static constexpr const char* kTable = "Table_ClearTest";
+			static constexpr const char* kFlatSpot = "SleepingSpot_ClearTest"; // made of parts, and nothing walks into it
 			static constexpr const char* kSapling = "Flora_ClearTestSapling"; // in the way from age class 1 on
 
 			NavigationSystem* navigation = nullptr;
@@ -3201,6 +3230,19 @@ namespace ecs::test {
 		EXPECT_FALSE(kept.groundTaken(field.entity)[0].known);
 		EXPECT_GE(readsAfter([&] { executor.storeChunkResult(std::move(away)); }), 1U);
 		EXPECT_TRUE(kept.groundTaken(field.entity)[0].known);
+
+		const std::uint64_t held = executor.getChunkIndex(seedling.chunk)->membershipVersion();
+		EXPECT_EQ(readsAfter([&] { makeGroundAgain(); }), 2U);
+		EXPECT_FALSE(kept.groundTaken(field.entity)[0].known);
+		EXPECT_EQ(readsAfter([&] { markGroundPlaced(); }), 2U);
+		EXPECT_TRUE(kept.groundTaken(field.entity)[0].known);
+		EXPECT_EQ(executor.getChunkIndex(seedling.chunk)->membershipVersion(), held) << "the index was to stay as it was";
+
+		EntityID spot = kInvalidEntity;
+		EXPECT_EQ(readsAfter([&] { spot = standAt(kFlatSpot, {45.0F, 10.0F}); }), 2U);
+		const std::size_t taken = kept.groundTaken(field.entity)[1].taken.size();
+		EXPECT_EQ(readsAfter([&] { world->destroyEntity(spot); }), 2U);
+		EXPECT_EQ(kept.groundTaken(field.entity)[1].taken.size(), taken - 1);
 		EXPECT_EQ(readsAfter([&] { kept.setPlacementData(&executor, &land.keeper()); }), 2U) << "other ground, for all it knows";
 		EXPECT_EQ(readsAfter([] {}), 0U);
 	}
@@ -3235,6 +3277,40 @@ namespace ecs::test {
 		ASSERT_TRUE(fell(placed(kTree, {45.0F, 5.0F})));
 		letSystemsSee();
 		EXPECT_EQ(executor.removalsHeld(), 0U) << "held for a field that is gone";
+
+		// A body off a tile's corner counts there by its box in the field's frame, whose axes run east and south everywhere. Here
+		// one of the planet's runs between them, so along that one it stands farther from the tile than any body reaches.
+		assets::AssetDefinition wide = *assets::AssetRegistry::Get().getDefinition(kTree);
+		wide.defName = "Flora_ClearTestWide";
+		wide.placement.scale.min = 1.0F;
+		wide.placement.scale.max = 1.0F;
+		wide.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {1.0F, 1.0F}});
+		const std::string kind = wide.defName;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(wide));
+		const world::WorldPoint middle = world::test::pointAt({"WhereAnAxisRunsBetween", 60.0, 49.1});
+		const world::Frame		frame = world::Frame::at(middle);
+		outline = frame.ring({{-20'000, -20'000}, {20'000, -20'000}, {20'000, 20'000}, {-20'000, 20'000}});
+		std::vector<Placed> corners;
+		for (const geometry::Vec2i64& off : {geometry::Vec2i64{-1400, -1400}, {1400, -1400}, {1400, 1400}, {-1400, 1400}}) {
+			const world::WorldPoint at = frame.point(off);
+			corners.push_back(
+				{.chunk = at.chunk(),
+				 .thing = {.defName = kind, .offset = assets::ChunkOffset::of(at), .rotation = std::numbers::pi_v<float> / 4.0F}}
+			);
+		}
+		placeAround(middle, corners, 45.0F);
+		readsAfter([] {});
+		const auto tiles = kept.groundTaken(field.entity);
+		ASSERT_EQ(tiles.size(), 4U);
+		for (const TileGround& tile : tiles) {
+			EXPECT_EQ(tile.taken.size(), 4U) << "each was to count on all four tiles";
+		}
+		for (const Placed& corner : corners) {
+			EXPECT_GE(readsAfter([&] { ASSERT_TRUE(fell(corner)); }), 1U);
+		}
+		for (const TileGround& tile : kept.groundTaken(field.entity)) {
+			EXPECT_TRUE(tile.taken.empty());
+		}
 	}
 
 	// Without it some change nobody thought of leaves a tile as it was for good: a plant standing in the field, or ground never opened.
@@ -3250,6 +3326,7 @@ namespace ecs::test {
 		std::vector<EntityID>					 crates;
 		std::vector<EntityID>					 tables;
 		std::vector<EntityID>					 containers;
+		bool									 isToBePlaced = false;
 		std::optional<world::ChunkCoordinate>	 away;
 		assets::AsyncChunkPlacementResult		 unloaded{};
 		std::array<world::PointRing, 2>			 outlines{outline, construction::test::points({{14'000, 1000}, {50'000, 1000}, {50'000, 19'000}, {20'000, 19'000}})};
@@ -3373,6 +3450,12 @@ namespace ecs::test {
 			 }},
 			{"a crate goes", [&] { destroyOne(crates); }},
 			{"a table is installed", [&] { tables.push_back(standAt(kTable, somewhere())); }},
+			{"a flat thing of parts is installed", [&] { tables.push_back(standAt(kFlatSpot, somewhere())); }},
+			{"the ground is made again",
+			 [&] {
+				 makeGroundAgain();
+				 isToBePlaced = true;
+			 }},
 			{"a table is turned",
 			 [&] {
 				 if (!tables.empty()) {
@@ -3436,10 +3519,13 @@ namespace ecs::test {
 				make();
 			}
 			round(kept, field);
-			looks += 2 * kept.groundTaken(field.entity).size();
+			looks += 3 * kept.groundTaken(field.entity).size();
 			expectAsAnew();
+			if (std::exchange(isToBePlaced, false)) {
+				readsAfter([&] { markGroundPlaced(); });
+			}
 		}
-		EXPECT_LT(kept.placedReads(), looks * 3 / 4) << "nothing was kept";
+		EXPECT_LT(kept.placedReads(), looks / 2) << "nothing was kept";
 	}
 
 	// Without it a mark that went while its thing stands is never made again, since nothing on its tile changed.

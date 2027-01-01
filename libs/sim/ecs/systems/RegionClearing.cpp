@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numbers>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -87,9 +88,9 @@ namespace ecs {
 			return geometry::globe::boxRound(world::WorldGrid::active().planet(), corners).grown(kRoundingMillimeters);
 		}
 
-		/// `box`, and all round it that a body could lean in from.
-		geometry::globe::SpaceBox withReach(const geometry::globe::SpaceBox& box) {
-			return box.grown(std::llround(siteScanReachMeters() * static_cast<float>(geometry::kMillimetersPerMeter)) + 1);
+		/// `box`, and `meters` all round it.
+		geometry::globe::SpaceBox widened(const geometry::globe::SpaceBox& box, float meters) {
+			return box.grown(std::llround(meters * static_cast<float>(geometry::kMillimetersPerMeter)) + 1);
 		}
 
 		/// Whether what is placed of `defNameId` is cleared off a site or a field: cut, or carried off.
@@ -259,7 +260,12 @@ namespace ecs {
 			isOtherwiseTaken = isOtherwiseTaken || placed.taken != kept.placed.taken;
 			kept.placed = std::move(placed);
 			kept.from = std::move(now);
-			kept.reached = withReach(boxOf(boxCorners(field.region.outline.frame, field.region.tile->low, field.region.tile->end, 0.0F)));
+			// noteTaken goes by a body's box in the field's frame, so one off a tile's corner counts from up to a reach away along both
+			// of the frame's axes, which one of the planet's can run between.
+			kept.reached = widened(
+				boxOf(boxCorners(field.region.outline.frame, field.region.tile->low, field.region.tile->end, 0.0F)),
+				std::numbers::sqrt2_v<float> * siteScanReachMeters()
+			);
 		}
 		addPlaced(world, field.region, kept.placed);
 		if (field.nextTile == 0) {
@@ -611,7 +617,7 @@ namespace ecs {
 		const bool	isField = region.purpose == MarkedFor::Field;
 		const bool	isTile = region.tile.has_value();
 		// What leans over a field's tile from outside takes ground there, though it isn't the field's to clear.
-		const geometry::globe::SpaceBox reached = isTile ? withReach(around) : around;
+		const geometry::globe::SpaceBox reached = isTile ? widened(around, siteScanReachMeters()) : around;
 		spawnedHarvestables.refresh(world, assetRegistry);
 		for (const SpawnedHarvestables::Entry& spawned : spawnedHarvestables.all()) {
 			// A body reaches onto a site from outside its box.
