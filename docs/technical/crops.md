@@ -132,7 +132,7 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 
 **On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
 
-The Till goals of the fields growing a crop are open while seed on hand covers more ground than is already Tilled and unsown in them. No share is given to each field, so colonists choose between fields by distance, skill, and priority as for any work. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come, and a field whose strips aren't all cut yet, as just after its rows are turned, counts as not tilled at all, so in that moment a strip a worker more may be begun. Seed that is only expected isn't counted, since the forecast needs the normals.
+The Till goals of the fields growing a crop are open while seed on hand covers more ground than is already Tilled and unsown in them. No share is given to each field, so colonists choose between fields by distance, skill, and priority as for any work. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field or a container comes, goes, or changes. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. In that time its own tilled ground isn't counted against the other fields of its crop, so each worker who chooses then may begin strips there past the limit, until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
 
 Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
 
@@ -145,6 +145,7 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 - **What it wants.** `rootNeed` answers for a field: for its crop's seed, the ground not yet Sown times `perM2`, and nothing for any other item. That is all it wants and not what is missing. The path for goods left lying (`stillToCut`) adds up what every root wants, then takes off what is stored, what is coming, and what lies in piles colonists remember.
 - **Leaving the goods.** A chain named by `withoutHauling` leaves its goods. A cut whose own chain ends in `<drop to="ground"/>` counts as one too, for everybody and not only for those who may not haul.
 - **No deliveries.** `carry_in` and `mayCarry` pass over a field's root. Its seed comes by the sower.
+- **Which plant.** The trip is priced as a cut's for a container is, the walk from the plant to the goal included, though nobody walks to the field: of two plants as near a colonist, the one nearer the field wins.
 - **Who knows.** `wild_seed` reads `<from yields="goal"/>`, so each colonist looks among the plants they remember. The goal is open all year and doesn't wait for warmth. A Harvest mark and a storage container's minimum bring in the same grain through the work that exists.
 
 **With no storage container that takes the grain,** it lies where it was cut. Gathering stops once stored and remembered lying grain covers what is wanted. On hand is 0, so nothing is tilled or sown, and the panel says `No seed in storage`. When a container that takes it is placed, its own Haul goal brings the piles in. On hand rises with the first load, the Till goals open, and sowing follows. Nothing waits on a message or a count kept from before: each figure is read from the world. A pile that is eaten or is forgotten by everybody stops counting, and gathering goes on.
@@ -204,7 +205,7 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 | Row in the panel | Says |
 |---|---|
 | Crop | The picker |
-| Seed | `Seed covers about 45 of 120 m2`. With none on hand, `No seed in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
+| Seed | `covers about 45 of 120 m²`. With none on hand, `No seed in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
 | Sowing | `Too cold to sow` while that is what holds it up |
 | Growth | The stage of each planting and its share of the field: `Growing, 60%`. When it is losing grain, `Past ripe, losing grain` |
 

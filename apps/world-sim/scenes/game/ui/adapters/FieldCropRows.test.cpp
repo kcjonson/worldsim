@@ -110,9 +110,9 @@ namespace world_sim::test {
 		);
 		EXPECT_EQ(seed(), "No seed in storage");
 		const ecs::EntityID container = ecs::test::seedStoreAt(world, kLanding, 11);
-		EXPECT_EQ(seed(), "Seed covers about 22 of 80 m\xC2\xB2");
+		EXPECT_EQ(seed(), "covers about 22 of 80 m\xC2\xB2");
 		ecs::test::setSeedIn(world, container, 1000);
-		EXPECT_EQ(seed(), "Seed covers about 80 of 80 m\xC2\xB2");
+		EXPECT_EQ(seed(), "covers about 80 of 80 m\xC2\xB2");
 	}
 
 } // namespace world_sim::test

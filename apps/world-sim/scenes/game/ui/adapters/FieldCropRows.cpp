@@ -56,7 +56,7 @@ namespace world_sim {
 		}
 		const double whole = std::round(std::abs(geometry::signedAreaSquareMeters(field.ring)));
 		const double covered = std::min(std::floor(seed->squareMetersCovered(onHand)), whole);
-		return "Seed covers about " + std::to_string(std::llround(covered)) + " of " + std::to_string(std::llround(whole)) + " m\xC2\xB2";
+		return "covers about " + std::to_string(std::llround(covered)) + " of " + std::to_string(std::llround(whole)) + " m\xC2\xB2";
 	}
 
 } // namespace world_sim
