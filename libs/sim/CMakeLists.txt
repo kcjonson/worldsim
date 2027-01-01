@@ -221,7 +221,10 @@ if(BUILD_TESTING)
         )
         # MSVC: per-config defaults (/O2 in Release); forcing /O2 collides with
         # Debug's /RTC1 (D8016).
-        if(NOT MSVC)
+        # /bigobj: AIDecision.bench.cpp outgrows the default section count in Debug.
+        if(MSVC)
+            target_compile_options(sim-benchmarks PRIVATE /bigobj)
+        else()
             target_compile_options(sim-benchmarks PRIVATE -O3)
         endif()
     endif()
