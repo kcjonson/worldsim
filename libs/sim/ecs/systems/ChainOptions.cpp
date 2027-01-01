@@ -4901,6 +4901,7 @@ namespace ecs {
 			.generator = &decision.draws,
 			.routeEnds = &m_routeEnds,
 			.builderStands = &builderStands,
+			.construction = m_constructionWorld,
 		};
 		queryWorld.ownPack = decision.ownPack;
 		queryWorld.ownPackStamp = decision.ownPackStamp;

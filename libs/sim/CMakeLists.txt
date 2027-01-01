@@ -120,6 +120,7 @@ add_library(sim
     construction/FloorShape.cpp
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
+    construction/PlannedGround.cpp
     construction/ItemSnap.cpp
     construction/LockedDoors.cpp
     construction/MergeCheck.cpp

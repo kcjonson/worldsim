@@ -56,6 +56,10 @@ namespace world {
 	}
 }
 
+namespace construction {
+	class ConstructionWorld;
+}
+
 namespace ecs {
 	class CutWork;
 	class LoosePileIndex;
@@ -375,6 +379,8 @@ namespace queries {
 		BuilderStands* builderStands = nullptr;
 		/// The colony's marks, which `marked` reads; none reads every thing unmarked.
 		const ecs::MarkRegistry* marks = nullptr;
+		/// What is drawn, built and planned: where a place is on a blueprint, and where the doorways are.
+		const construction::ConstructionWorld* construction = nullptr;
 	};
 
 	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot, Strip };

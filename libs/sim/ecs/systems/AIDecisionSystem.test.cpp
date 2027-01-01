@@ -8083,6 +8083,162 @@ namespace ecs::test {
 		EXPECT_LT(lies.y, 7.2F);
 	}
 
+	// What is planned where he stands is the player's order: he lies down with no part of him on it, and not far off.
+	TEST_F(BedOwnerTest, OnWhatIsPlannedHeSleepsBesideIt) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		world->getSystem<AIDecisionSystem>().setConstructionWorld(&construction);
+		const glm::vec2 wallAt{-10.0F, 6.0F};
+		const glm::vec2 floorAt{-10.0F, -6.0F};
+		ASSERT_TRUE(construction
+						.commitSegment(
+							construction::test::landingFrame(), {-13000, 6000}, {-7000, 6000}, "Wood", "Standard", construction::kInvalidFoundation,
+							construction.version()
+						)
+						.ok());
+		ASSERT_TRUE(
+			construction.commitFoundation(construction::test::landingFrame(), {{-12000, -7500}, {-8000, -7500}, {-8000, -4500}, {-12000, -4500}}, "Wood").ok()
+		);
+		// One stands beside the wall with only his head or his feet to lie on it.
+		const EntityID onTheWall = sleeper("Ana", wallAt, {});
+		const EntityID besideTheWall = sleeper("Bo", wallAt + glm::vec2{2.0F, 0.5F}, {});
+		const EntityID onTheFloor = sleeper("Cy", floorAt, {});
+		// A wall is to go up on a floor that is built.
+		const construction::CommitResult built =
+			construction.commitFoundation(construction::test::landingFrame(), {{6000, 4000}, {14000, 4000}, {14000, 12000}, {6000, 12000}}, "Wood");
+		ASSERT_TRUE(built.ok());
+		ASSERT_TRUE(construction.setState(built.id, construction::FoundationState::Built));
+		ASSERT_TRUE(
+			construction
+				.commitSegment(construction::test::landingFrame(), {7000, 8000}, {13000, 8000}, "Wood", "Standard", built.id, construction.version())
+				.ok()
+		);
+		const EntityID indoors = sleeper("Di", {10.0F, 8.0F}, {});
+		for (const EntityID colonist : {onTheWall, besideTheWall, onTheFloor, indoors}) {
+			tire(colonist);
+		}
+		untilAsleep({onTheWall, besideTheWall, onTheFloor, indoors});
+		const auto lies = [&](EntityID colonist) { return world::offset(kLanding, world->getComponent<Location>(colonist)->point); };
+		for (const EntityID colonist : {onTheWall, besideTheWall}) {
+			EXPECT_GE(std::abs(lies(colonist).y - wallAt.y), kBeside);
+			EXPECT_LE(std::abs(lies(colonist).y - wallAt.y), 2.5F);
+		}
+		EXPECT_GE(std::abs(lies(indoors).y - 8.0F), kBeside);
+		EXPECT_LE(std::abs(lies(indoors).y - 8.0F), 2.5F);
+		const glm::vec2 off = glm::max(glm::abs(lies(onTheFloor) - floorAt) - glm::vec2{2.0F, 1.5F}, glm::vec2{0.0F});
+		EXPECT_GE(glm::length(off), kBeside);
+		EXPECT_LE(glm::length(off), 2.5F);
+	}
+
+	// A bed the player has had carried there and nobody has set up yet.
+	TEST_F(BedOwnerTest, OnAnItemWaitingToBeSetUpHeSleepsBesideIt) {
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, kLanding + kFar);
+		world->addComponent<Rotation>(crate, Rotation{0.0F});
+		world->addComponent<Appearance>(crate, Appearance{"Test_PlacedBed"});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kLanding + kNear});
+		const EntityID bo = sleeper("Bo", kNear, {});
+		tire(bo);
+		untilAsleep({bo});
+		EXPECT_GE(metersFrom(bo, crate), kBeside);
+		EXPECT_LE(metersFrom(bo, crate), 2.5F);
+	}
+
+	// The whole floor of a room is planned. The ground outside is near, but he lies down there only when he can walk straight
+	// out by a door he knows, and never in the doorway; else he sleeps where he is.
+	TEST_F(BedOwnerTest, OnAPlannedFloorInARoomHeLeavesByTheDoorAlone) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		world->getSystem<AIDecisionSystem>().setConstructionWorld(&construction);
+		const std::array<geometry::Vec2i64, 4>	   corners{{{-13000, 4300}, {-7000, 4300}, {-7000, 7200}, {-13000, 7200}}};
+		const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
+		const construction::OpeningId			   door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		ASSERT_TRUE(
+			construction.commitFoundation(construction::test::landingFrame(), {{-12800, 4500}, {-7200, 4500}, {-7200, 7000}, {-12800, 7000}}, "Wood").ok()
+		);
+		enum class Door : uint8_t { Unknown, Locked, Known };
+		for (const Door his : {Door::Unknown, Door::Locked, Door::Known}) {
+			SCOPED_TRACE(static_cast<int>(his));
+			construction.setDoorSetting(door, his == Door::Locked ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary);
+			const glm::vec2 at{-10.0F, 5.0F};
+			const EntityID	bo = sleeper("Bo", at, {});
+			Memory&			memory = *world->getComponent<Memory>(bo);
+			for (const construction::SegmentId wall : walls) {
+				memory.rememberSegment(static_cast<std::uint64_t>(wall));
+			}
+			if (his != Door::Unknown) {
+				memory.rememberOpening(static_cast<std::uint64_t>(door));
+			}
+			nav->finishPendingBuilds();
+			tire(bo);
+			untilAsleep({bo});
+			const glm::vec2 lies = world::offset(kLanding, world->getComponent<Location>(bo)->point);
+			if (his == Door::Known) {
+				EXPECT_LE(lies.y, 4.3F - kBeside) << "outside, and out of the doorway";
+				EXPECT_GE(lies.y, 1.0F);
+			} else {
+				EXPECT_LT(glm::distance(lies, at), 0.01F) << "where he stood";
+			}
+			world->destroyEntity(bo);
+		}
+	}
+
+	// Nothing planned where he would lie: whatever is built there and planned farther off, and whosever bed he stands on, he
+	// lies down exactly where he would with nothing drawn at all.
+	TEST_F(BedOwnerTest, WithNothingPlannedNearWhereHeSleepsIsUnchanged) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		const std::array<geometry::Vec2i64, 4> corners{{{-13000, 4300}, {-7000, 4300}, {-7000, 7200}, {-13000, 7200}}};
+		const construction::OpeningId		   door = construction.addOpening(buildWalls(corners, true)[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		ASSERT_TRUE(
+			construction.commitFoundation(construction::test::landingFrame(), {{15000, 0}, {19000, 0}, {19000, 4000}, {15000, 4000}}, "Wood").ok()
+		);
+		const EntityID bo = sleeper("Bo", kStart, {});
+		foundation::Pcg32 random(7);
+		const auto spot = [&] { return glm::vec2{-16.0F + 24.0F * random.nextFloat(), -12.0F + 24.0F * random.nextFloat()}; };
+		std::vector<glm::vec2> beds;
+		for (int bed = 0; bed < 12; ++bed) {
+			beds.push_back(spot());
+			// A colonist owns one bed at most.
+			setOwner(*world, placeBed(beds.back()), sleeper("Ana", kFar, {}));
+		}
+		world->update(kTick);
+		nav->finishPendingBuilds();
+		AIDecisionSystem& ai = world->getSystem<AIDecisionSystem>();
+		int				  moved = 0;
+		for (int ask = 0; ask < 400; ++ask) {
+			const glm::vec2 at = ask % 2 == 0 ? spot() : beds[static_cast<std::size_t>(ask) % beds.size()] + 0.1F * spot() / 16.0F;
+			std::array<std::optional<world::WorldPoint>, 2> lies;
+			for (const bool drawn : {false, true}) {
+				queries::QueryRequest request{
+					.query = ecs::testing::shippedEntries().findQuery("human/place_to_sleep"),
+					.creature = bo,
+					.position = kLanding + at,
+					.memory = world->getComponent<Memory>(bo)
+				};
+				request.claims.kinds = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Use));
+				shippedChains.evaluator->forget(bo);
+				const queries::QueryResult result = shippedChains.evaluator->evaluate(
+					request,
+					{.navigation = nav,
+					 .claims = &ai.claimIndex(),
+					 .world = world.get(),
+					 .placedItems = &world->getSystem<PlacedItemSystem>().items(),
+					 .construction = drawn ? &construction : nullptr}
+				);
+				if (result.target() != nullptr) {
+					lies[drawn ? 1 : 0] = result.target()->position;
+				}
+			}
+			ASSERT_EQ(lies[0].has_value(), lies[1].has_value()) << ask;
+			if (lies[0].has_value()) {
+				EXPECT_EQ(world::offset(*lies[0], *lies[1]), glm::vec2(0.0F)) << ask;
+				moved += world::distanceMeters(*lies[0], kLanding + at) > 0.1F ? 1 : 0;
+			}
+		}
+		EXPECT_GT(moved, 150) << "some of them stood on a bed";
+	}
+
 	// A bad day takes him where he stands, on her bed: he sleeps in beside it.
 	TEST_F(BedOwnerTest, SleepingInHeKeepsOffSomebodysBedToo) {
 		ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
@@ -8813,6 +8969,24 @@ namespace ecs::test {
 			EXPECT_EQ(spotsFromMemory(knowerOf({}, {kStart}), kStart, seed).size(), spotsFromMemory(knowerOf({}, {}), kStart, seed).size())
 				<< seed;
 		}
+	}
+
+	// A planned floor round him is the player's order: he goes off it.
+	TEST_F(RelievingSpotTest, APlannedFloorIsPassedOver) {
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
+		world->getSystem<AIDecisionSystem>().setConstructionWorld(&construction);
+		const glm::ivec2 middle = glm::ivec2(kStart * 1000.0F);
+		ASSERT_TRUE(construction
+						.commitFoundation(
+							construction::test::landingFrame(),
+							{{middle.x - 8000, middle.y - 8000}, {middle.x + 8000, middle.y - 8000}, {middle.x + 8000, middle.y + 8000}, {middle.x - 8000, middle.y + 8000}},
+							"Wood"
+						)
+						.ok());
+		expectGroundSpot(colonist, "digestion");
+		const glm::vec2 off = glm::abs(world::offset(kLanding, getTask(colonist)->chain.stepTarget.position) - kStart);
+		EXPECT_GT(std::max(off.x, off.y), 8.0F);
 	}
 
 	// A known latrine 12 m east is taken over the ground by a pile 6 m west.

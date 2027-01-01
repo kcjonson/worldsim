@@ -1633,6 +1633,7 @@ namespace ecs {
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
 		query.generator = actor.draws;
 		query.builderStands = &builderStands;
+		query.construction = constructionWorld;
 		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
 			query.marks = &marks->registry();
 		}
