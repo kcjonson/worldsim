@@ -151,9 +151,15 @@ struct FieldActions {
 	bool removalAsked = false;
 };
 
-/// `left` is what is still to be cleared off it, its State row; with none known there is no such row.
+/// `left` is what is still to be cleared off it, its State row; with none known there is no such row. `percentTilled` is the
+/// row under it, left out while that isn't known.
 [[nodiscard]] PanelContent adaptField(
-	ecs::World& world, const fields::Field& field, const ecs::FieldLeft& left, std::int32_t rowMillidegrees, const FieldActions& actions
+	ecs::World&			  world,
+	const fields::Field&  field,
+	const ecs::FieldLeft& left,
+	std::optional<int>	  percentTilled,
+	std::int32_t		  rowMillidegrees,
+	const FieldActions&	  actions
 );
 
 /// Convert a selected wall segment into panel content.

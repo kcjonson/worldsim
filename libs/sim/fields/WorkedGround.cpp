@@ -81,6 +81,40 @@ namespace fields {
 		return to < from ? from - way : from + way;
 	}
 
+	geometry::Vec2i64 Stretch::middleAhead() const {
+		return fields::middleAhead(ground, from, to, workedMm);
+	}
+
+	geometry::Vec2i64 middleAhead(const RegionPolygon& ground, std::int64_t from, std::int64_t to, double workedMm) {
+		const std::int64_t length = std::abs(to - from);
+		const std::int64_t way =
+			std::clamp<std::int64_t>(std::llround(workedMm) + kLeastWorkedMm, 1, std::max<std::int64_t>(length - 1, 1));
+		const std::int64_t along = to < from ? from - way : from + way;
+		std::vector<double> crossings;
+		const auto			cross = [&crossings, along](const Ring& ring) {
+			 for (std::size_t index = 0; index < ring.size(); ++index) {
+				 const geometry::Vec2i64& start = ring[index];
+				 const geometry::Vec2i64& end = ring[(index + 1) % ring.size()];
+				 if ((start.x <= along) != (end.x <= along)) {
+					 const double share = static_cast<double>(along - start.x) / static_cast<double>(end.x - start.x);
+					 crossings.push_back(static_cast<double>(start.y) + share * static_cast<double>(end.y - start.y));
+				 }
+			 }
+		};
+		cross(ground.outer);
+		std::ranges::for_each(ground.holes, cross);
+		std::ranges::sort(crossings);
+		double middle = 0.0;
+		double widest = -1.0;
+		for (std::size_t index = 0; index + 1 < crossings.size(); index += 2) {
+			if (const double width = crossings[index + 1] - crossings[index]; width > widest) {
+				widest = width;
+				middle = (crossings[index] + crossings[index + 1]) / 2.0;
+			}
+		}
+		return {along, std::llround(middle)};
+	}
+
 	const Stretch* WorkedGround::stretchOn(const StripKey& strip) const {
 		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
 		return found != begun.end() ? &*found : nullptr;

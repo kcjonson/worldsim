@@ -123,6 +123,23 @@ namespace fields {
 			};
 		}
 
+		// Without it whoever works a band half in a pond is sent into it, or to what lies between two pieces of ground.
+		TEST(WorkedGroundTest, TheMiddleAheadIsOfTheWidestGroundThere) {
+			// A metre wide as far as 4 m, then the far third of it and a narrower piece at the near side.
+			const Ring ground{{0, 0}, {10'000, 0}, {10'000, 100}, {4000, 100}, {4000, 700}, {10'000, 700}, {10'000, 1000}, {0, 1000}};
+			Stretch	   stretch{.ground = {ground, {}}, .to = 10'000};
+			EXPECT_EQ(stretch.middleAhead(), (geometry::Vec2i64{20, 500}));
+			stretch.workedMm = 3990.0;
+			EXPECT_EQ(stretch.middleAhead(), (geometry::Vec2i64{4010, 850}));
+			stretch.workedMm = 10'000.0;
+			EXPECT_EQ(stretch.middleAhead().y, 850);
+
+			stretch = {.ground = {ground, {}}, .from = 10'000, .to = 0};
+			EXPECT_EQ(stretch.middleAhead(), (geometry::Vec2i64{9980, 850}));
+			stretch.workedMm = 10'000.0;
+			EXPECT_EQ(stretch.middleAhead().y, 500);
+		}
+
 		// Without it work under half a millimetre a tick never gets anywhere, or goes at another pace at another game speed.
 		TEST(WorkedGroundTest, AStretchGoesAsFarInManySmallSteps) {
 			for (const bool isBackward : {false, true}) {

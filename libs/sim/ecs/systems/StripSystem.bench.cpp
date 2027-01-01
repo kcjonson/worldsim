@@ -174,11 +174,16 @@ namespace {
 	BENCHMARK(BM_StripSystem)
 		->Args({10'000, 500, static_cast<std::int64_t>(Before::Nothing)})
 		->Args({10'000, 500, static_cast<std::int64_t>(Before::RowsTurned)})
-		->Args({10'000, 500, static_cast<std::int64_t>(Before::Settled)})
 		->Args({10'000, 500, static_cast<std::int64_t>(Before::WorkStopped)})
 		->Args({50'000, 2500, static_cast<std::int64_t>(Before::WorkStopped)})
 		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Nothing)})
+		->UseManualTime()
+		->Unit(benchmark::kMillisecond);
+	// So little of a settled run is timed that the library, left to choose, would cut the field afresh thousands of times.
+	BENCHMARK(BM_StripSystem)
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::Settled)})
 		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Settled)})
+		->Iterations(5)
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);
 

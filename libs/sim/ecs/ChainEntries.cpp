@@ -90,15 +90,15 @@ namespace ecs {
 			return fits;
 		}
 
-		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill, Garment };
+		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill, Garment, Till };
 
-		[[nodiscard]] uint8_t dataBit(TargetData data) {
-			return static_cast<uint8_t>(1U << static_cast<unsigned>(data));
+		[[nodiscard]] uint16_t dataBit(TargetData data) {
+			return static_cast<uint16_t>(1U << static_cast<unsigned>(data));
 		}
 
 		/// The kinds of target data `values`' rows need, as bits of TargetData.
-		[[nodiscard]] uint8_t targetDataOf(const ActionValues& values) {
-			uint8_t needed = 0;
+		[[nodiscard]] uint16_t targetDataOf(const ActionValues& values) {
+			uint16_t needed = 0;
 			for (const EffectRow& row : values.effects) {
 				if (std::holds_alternative<TakeRow>(row)) {
 					needed |= dataBit(TargetData::Take);
@@ -112,6 +112,8 @@ namespace ecs {
 					needed |= dataBit(TargetData::Install);
 				} else if (std::holds_alternative<KillRow>(row)) {
 					needed |= dataBit(TargetData::Kill);
+				} else if (std::holds_alternative<TillRow>(row)) {
+					needed |= dataBit(TargetData::Till);
 				} else if (const auto* undress = std::get_if<UndressRow>(&row); undress != nullptr && undress->gear) {
 					needed |= dataBit(TargetData::None);
 				} else if (undress != nullptr || std::holds_alternative<WearRow>(row)) {
@@ -179,11 +181,11 @@ namespace ecs {
 			const std::string&			where,
 			std::vector<std::string>&	errors
 		) {
-			const auto&	  doStep = std::get<assets::DoStep>(chain.steps[index].step);
-			const bool	  inbound = (doStep.claims & bit(assets::ClaimKind::Inbound)) != 0;
-			const bool	  inFlight = (doStep.claims & bit(assets::ClaimKind::InFlight)) != 0;
-			const auto	  performed = performedBy(library, doStep);
-			const uint8_t takeAndInstall = dataBit(TargetData::Take) | dataBit(TargetData::Install);
+			const auto&	   doStep = std::get<assets::DoStep>(chain.steps[index].step);
+			const bool	   inbound = (doStep.claims & bit(assets::ClaimKind::Inbound)) != 0;
+			const bool	   inFlight = (doStep.claims & bit(assets::ClaimKind::InFlight)) != 0;
+			const auto	   performed = performedBy(library, doStep);
+			const uint16_t takeAndInstall = dataBit(TargetData::Take) | dataBit(TargetData::Install);
 			if (inbound != inFlight) {
 				errors.push_back(
 					where + " names " + (inbound ? "inbound without in_flight" : "in_flight without inbound") +
@@ -204,14 +206,14 @@ namespace ecs {
 				if (entry.label.empty()) {
 					errors.push_back(where + " performs \"" + entry.id + "\", which has no label; the player sees a running action by its label");
 				}
-				const uint8_t needed = targetDataOf(values);
-				const uint8_t			   targeted = needed & static_cast<uint8_t>(~dataBit(TargetData::Install));
-				if (std::popcount(static_cast<uint8_t>(needed & ~dataBit(TargetData::None))) > 1 &&
+				const uint16_t			   needed = targetDataOf(values);
+				const uint16_t			   targeted = needed & static_cast<uint16_t>(~dataBit(TargetData::Install));
+				if (std::popcount(static_cast<uint16_t>(needed & ~dataBit(TargetData::None))) > 1 &&
 					(needed & ~dataBit(TargetData::None)) != takeAndInstall) {
 					errors.push_back(
 						where + " performs \"" + entry.id +
-						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install, a kill, a garment put on or taken "
-						"off); one step has one target"
+						"\", whose rows act on two kinds of target (a take, a put, a work, a craft, an install, a kill, a garment put on or "
+						"taken off, a strip tilled); one step has one target"
 					);
 				}
 				if ((needed & dataBit(TargetData::Take)) != 0 && (inbound || inFlight)) {
@@ -310,6 +312,10 @@ namespace ecs {
 		for (const assets::EffectRow& effect : action.effects) {
 			if (const auto* worked = std::get_if<assets::WorkEffect>(&effect)) {
 				skill = &worked->rate;
+				break;
+			}
+			if (const auto* tilled = std::get_if<assets::TillEffect>(&effect)) {
+				skill = &tilled->skill;
 				break;
 			}
 		}

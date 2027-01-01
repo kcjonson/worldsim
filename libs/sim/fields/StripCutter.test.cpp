@@ -241,9 +241,9 @@ namespace fields {
 			const WorkedGround nothing;
 			const StripCutter  cutter(field, nothing, kSize);
 			using Closed = std::vector<std::tuple<int, int, std::uint64_t>>; // band, segment, half metres
-			const auto closedBy = [&cutter](const Ring& outline) {
+			const auto closedBy = [&field](const Ring& outline) {
 				Closed closed;
-				for (const ClosedStrip& each : cutter.closedBy(outline)) {
+				for (const ClosedStrip& each : fields::closedBy(field.entity, 0, kSize, outline)) {
 					closed.emplace_back(each.key.band, each.key.segment, each.halfMetres);
 				}
 				return closed;
@@ -264,7 +264,7 @@ namespace fields {
 			EXPECT_EQ(closedBy({{3200, 500}}), Closed({{0, 0, 0b1000000}}));
 			EXPECT_EQ(closedBy({{10'000, 1000}}), Closed({{1, 1, 0b1}})) << "on the corner of four";
 
-			const StripKey log = cutter.closedBy({{3200, 500}}).front().key;
+			const StripKey log = fields::closedBy(field.entity, 0, kSize, {{3200, 500}}).front().key;
 			EXPECT_NEAR(areaOf(cutter.open(log, 0b1000000)), 9.5, 1e-9);
 		}
 

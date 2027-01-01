@@ -120,6 +120,8 @@ namespace ecs::test {
 				text << "put";
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				text << "work " << work->skill << (work->down ? " down" : " up");
+			} else if (const auto* till = std::get_if<TillRow>(&row)) {
+				text << "till " << till->skill << " " << till->squareMetersPerHour;
 			} else if (std::holds_alternative<CraftRow>(row)) {
 				text << "craft";
 			} else if (const auto* spawn = std::get_if<SpawnRow>(&row)) {
@@ -164,6 +166,7 @@ namespace ecs::test {
 			{"harvest", FromDurability, 0.0F, true, true, Pays::End, "Harvesting", ActionBound::None, kNone, {"take"}},
 			{"craft", FromJob, 0.0F, true, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
 			{"deposit", Seconds, 60.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
+			{"till", OpenEnded, 0.0F, true, true, Pays::Along, "Farming", ActionBound::Till, kNone, {"till Farming 2"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);

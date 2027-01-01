@@ -145,6 +145,10 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const KilledCreature& killed) { hash.addAll(killed.creature, killed.yieldDefName); }
 		void add(StateHash& hash, const ChangedGarment& garment) { hash.add(garment.item); }
+		void add(StateHash& hash, const WorkedStrip& till) {
+			add(hash, till.strip);
+			hash.addAll(till.millimetersPerSecond, till.stand, till.standMm, till.halfMetre, till.isAtStart, till.metersToStart);
+		}
 
 		template <typename... Alternatives>
 		void add(StateHash& hash, const std::variant<Alternatives...>& value) {
@@ -777,11 +781,15 @@ namespace ecs {
 		}
 
 		// Which ends of strips have been asked about decides what the next query finds out, so it is state. What was told of them
-		// is the ground's.
+		// is the ground's. So is which half metre is looked at again next.
 		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
 			StateHash hash;
 			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
 				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt(), strips->isFieldLookedAtInPart());
+				addEach(hash, strips->foundClosed(), [](StateHash& into, const StripSystem::FoundClosed& each) {
+					add(into, each.strip);
+					into.add(each.halfMetre);
+				});
 				strips->visitFields([&hash](EntityID field, const OpenStrips& open) {
 					hash.addAll(field, open.isAwaited(), open.groundsAwaitedFrom());
 					addEach(hash, open.grounds(), [](StateHash& into, const OpenStrips::Ends& ends) {

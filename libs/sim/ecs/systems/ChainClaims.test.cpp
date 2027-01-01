@@ -923,6 +923,45 @@ namespace ecs::test {
 		EXPECT_TRUE(isNear(getTask(colonist)->chain.target.position, stoodAt)) << "picked up where it was set down";
 	}
 
+	// A colonist killed with furniture in his arms leaves it on the ground by him, where the set-down rule says, with its
+	// placement still to do: another lifts it from there.
+	TEST_F(ChainClaimsTest, FurnitureIsSetDownWhenItsCarrierIsKilled) {
+		const glm::vec2 stoodAt{5.0F, 1.0F};
+		const glm::vec2 besideHim{5.0F, 2.0F};
+		glm::vec2		askedAt{0.0F, 0.0F};
+		ecs::followDestroyedHoldersAndOwners(*world, [&](world::WorldPoint at) {
+			askedAt = world::offset(kLanding, at);
+			return kLanding + besideHim;
+		});
+		registerItem("Shelf", 2, 12.0F);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	shelf = world->createEntity();
+		ecs::setPosition(*world, shelf, kLanding + itemPos);
+		world->addComponent<Appearance>(shelf, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = fromLanding(8.0F, 0.0F)});
+		const EntityID carrier = createColonist({0.0F, 0.0F});
+		decide(carrier);
+		ASSERT_TRUE(running(carrier, "place_packaged"));
+		act(carrier, itemPos);
+		ASSERT_EQ(world->getComponent<Inventory>(carrier)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
+
+		ecs::setPosition(*world, carrier, kLanding + stoodAt);
+		world->destroyEntity(carrier);
+		ASSERT_TRUE(world->isAlive(shelf));
+		EXPECT_FALSE(world->getComponent<Packaged>(shelf)->beingCarried);
+		EXPECT_TRUE(world->getComponent<Packaged>(shelf)->targetPosition.has_value()) << "still to be placed";
+		EXPECT_NEAR(askedAt.x, stoodAt.x, 0.01F);
+		EXPECT_NEAR(askedAt.y, stoodAt.y, 0.01F);
+		EXPECT_TRUE(isNear(world->getComponent<ecs::Location>(shelf)->point, besideHim));
+
+		const EntityID other = createColonist({0.0F, 0.0F});
+		decide(other);
+		ASSERT_TRUE(running(other, "place_packaged"));
+		EXPECT_TRUE(isNear(getTask(other)->chain.target.position, besideHim)) << "lifted from where it was set down";
+		act(other, besideHim);
+		EXPECT_EQ(world->getComponent<Inventory>(other)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
+	}
+
 	// A packaged storage container with goods in it, set down where its carrier stands, is listed there in the storage
 	// container list.
 	TEST_F(ChainClaimsTest, AStorageContainerSetDownIsListedWhereItWasSetDown) {
@@ -10955,7 +10994,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_FALSE(running(colonist, "human/fetch_food")) << "he carries a meal";
 		EXPECT_TRUE(getTask(colonist)->claims.empty()) << "nothing of the pile is claimed";
-		EXPECT_NE(getTask(colonist)->reason.find("from inventory"), std::string::npos) << getTask(colonist)->reason;
+		EXPECT_NE(getTask(colonist)->reason.find("carried food"), std::string::npos) << getTask(colonist)->reason;
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
 		EXPECT_EQ(inventory.getQuantity("Berry"), 1U) << "three berries take hunger from 30 past 95, and he stops there";
