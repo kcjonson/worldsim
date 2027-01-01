@@ -41,6 +41,9 @@
 namespace world_sim {
 
 	namespace {
+		/// How long a route is waited for before the panel says so, in real time: most come sooner, and the line would flicker.
+		constexpr float kNoticeableWaitSeconds = 1.0F / 6.0F;
+
 		/// What `inventory` has on the back, a pack or anything else; null for a bare back.
 		const ecs::ItemStack* wornOnBack(const ecs::Inventory& inventory) {
 			for (const ecs::ItemStack& garment : std::views::reverse(inventory.worn)) {
@@ -84,6 +87,8 @@ namespace world_sim {
 		}
 
 		valid = true;
+
+		countRouteWait(world, colonistId, deltaTime, colonistChanged);
 
 		// Extract all data
 		extractBioData(world, colonistId);
@@ -164,6 +169,22 @@ namespace world_sim {
 		return valuesChanged ? UpdateType::Values : UpdateType::None;
 	}
 
+	void ColonistDetailsModel::countRouteWait(const ecs::World& world, ecs::EntityID colonistId, float deltaTime, bool colonistChanged) {
+		const auto* task = world.getComponent<ecs::Task>(colonistId);
+		const bool	waits = task != nullptr && task->state == ecs::TaskState::Moving &&
+						   (task->navState == ecs::NavState::AwaitingRoute || (task->navState == ecs::NavState::Traveling && task->routeTicket != 0));
+		if (!waits) {
+			routeWaitSeconds.reset();
+			return;
+		}
+		if (colonistChanged || !routeWaitSeconds.has_value() || routeWaitedFor != task->routeTicket) {
+			routeWaitSeconds = 0.0F;
+			routeWaitedFor = task->routeTicket;
+			return;
+		}
+		*routeWaitSeconds += deltaTime;
+	}
+
 	void ColonistDetailsModel::extractBioData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto* colonist = world.getComponent<ecs::Colonist>(colonistId);
 		if (colonist != nullptr) {
@@ -199,14 +220,9 @@ namespace world_sim {
 			// For moving tasks, prefer the nav-state vocabulary so the player understands
 			// belief-driven navigation ("Re-routing", "Can't find a way") as intent, not bug.
 			if (task->state == ecs::TaskState::Moving) {
-				const bool briefWait = task->navState == ecs::NavState::AwaitingRoute && task->routeWaitTicks < ecs::Task::kFindingWayTicks;
-				switch (briefWait ? ecs::NavState::Traveling : task->navState) {
-					case ecs::NavState::AwaitingRoute:
-						bioData.currentTask = "Finding a way";
-						break;
-					case ecs::NavState::Rerouting:
-						bioData.currentTask = "Re-routing";
-						break;
+				const bool isLongWait = routeWaitSeconds.value_or(0.0F) >= kNoticeableWaitSeconds;
+				const bool isStanding = task->navState == ecs::NavState::AwaitingRoute;
+				switch (isStanding ? ecs::NavState::Traveling : task->navState) {
 					case ecs::NavState::CantFindWayTo:
 						bioData.currentTask = "Can't find a way to target";
 						break;
@@ -221,6 +237,10 @@ namespace world_sim {
 						break;
 					case ecs::NavState::Traveling:
 					default: {
+						if (isLongWait) {
+							bioData.currentTask = isStanding ? "Finding a way" : "Re-routing";
+							break;
+						}
 						// An order reads as the player gave it, on the way as at its spot.
 						if (order != nullptr) {
 							bioData.currentTask = *order;

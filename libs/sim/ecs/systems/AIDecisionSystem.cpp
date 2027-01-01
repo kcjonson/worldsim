@@ -609,16 +609,6 @@ namespace ecs {
 				requestRoute(entity, task, location.point, memory, movementTarget, false);
 			}
 
-			// Standing, the panel says "Finding a way" once the wait is noticeable; walking his old route
-			// while the replacement is that late, "Re-routing".
-			if (task.state == TaskState::Moving && (task.navState == NavState::AwaitingRoute || task.routeTicket != 0) &&
-				task.routeWaitTicks < std::numeric_limits<std::uint16_t>::max()) {
-				++task.routeWaitTicks;
-				if (task.navState == NavState::Traveling && task.routeWaitTicks >= Task::kFindingWayTicks) {
-					setNavState(entity, task, NavState::Rerouting);
-				}
-			}
-
 			// Direct player control: skip autonomous task selection entirely. The player drives this
 			// colonist via issuePlayerMoveOrder, which sets a Moving task that the route blocks above
 			// (answers, asking again, replan-on-discovery) carry exactly like an AI route;
@@ -1535,7 +1525,6 @@ namespace ecs {
 		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief, entity);
 		task.routeGoal			= task.targetPosition;
 		task.routeBeliefVersion = memory.beliefVersion;
-		task.routeWaitTicks		= 0;
 		task.routeAskedAt		= m_elapsedTime;
 		task.routeAskedGroundEpoch = m_navSystem->awaitedGroundEpoch();
 		if (!walking) {

@@ -497,7 +497,7 @@ TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
 		const glm::vec2 south{2.0F + aside, 3.0F};
 		const EntityID	southward = walk(north, south);
 		const EntityID	northward = walk(south, north);
-		expectAllArrive(world, {southward, northward}, 1200);
+		expectAllArrive(world, {southward, northward}, ticks::updatesFor(8.5));
 	}
 }
 
@@ -519,7 +519,7 @@ TEST_F(WallCollisionSystemTest, OneMeetingThreeInANarrowCorridorIsPushedBackOut)
 		for (const float behind : {0.0F, 0.7F, 1.4F}) {
 			walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
 		}
-		expectAllArrive(world, walkers, 3000);
+		expectAllArrive(world, walkers, ticks::updatesFor(21.0));
 	}
 }
 

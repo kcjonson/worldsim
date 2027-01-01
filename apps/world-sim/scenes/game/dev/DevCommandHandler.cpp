@@ -2664,8 +2664,6 @@ namespace world_sim {
 			switch (state) {
 				case ecs::NavState::Traveling:
 					return "Traveling";
-				case ecs::NavState::Rerouting:
-					return "Rerouting";
 				case ecs::NavState::SearchingLKP:
 					return "SearchingLKP";
 				case ecs::NavState::LookingForWayIn:
@@ -2716,7 +2714,7 @@ namespace world_sim {
 		}
 		if (const auto* task = m_ctx.world->getComponent<ecs::Task>(colonist)) {
 			out << ",\"nav\":{\"taskState\":\"" << taskStateName(task->state) << "\",\"state\":\"" << navStateName(task->navState)
-				<< "\",\"routeTicket\":" << task->routeTicket << ",\"routeWaitTicks\":" << task->routeWaitTicks
+				<< "\",\"routeTicket\":" << task->routeTicket
 				<< ",\"awaitingSnap\":" << (task->awaitingSnap ? "true" : "false");
 			if (m_ctx.navigation != nullptr) {
 				out << ",\"snapHolds\":" << (m_ctx.navigation->snapHolds(colonist) ? "true" : "false");

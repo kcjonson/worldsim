@@ -192,7 +192,7 @@ A colonist shut in by walls he knows doesn't try everything outside one by one. 
 them he looks how far the ground he can get to reaches, and then has no way to anything that lies past all of it, until what
 he knows or the connectivity changes, as above. If that ground runs on to where the known ground ends, he isn't shut in.
 
-The route comes a moment after he asks, usually two frames. While it is out he stands, and the panel
+The route comes a moment after he asks, usually two updates. While it is out he stands, and the panel
 says "Finding a way" once the wait is noticeable; if he is already walking toward the same place
 (a replan after he spots a wall, or after obstacles appear ahead of him), he keeps walking and
 switches to the new route where he stands (at his projection onto the nearest leg of it), and the

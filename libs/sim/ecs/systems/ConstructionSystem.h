@@ -141,6 +141,9 @@ namespace ecs {
 		/// The updates from one pass over the sites to the next.
 		static constexpr std::uint32_t kPassUpdates = ticks::updatesFor(0.5);
 
+		/// The tiles of the fields each update between two passes reads: ten hectares are gone over in some five seconds.
+		static constexpr int kFieldTilesEachUpdate = 3;
+
 		ConstructionSystem() = default;
 
 		void update(float deltaTime) override;
@@ -264,6 +267,8 @@ namespace ecs {
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
 		/// Keep the root goal of the field the round is at, and its marks to what lies on its next tile.
 		void lookOverNextTile();
+		/// The next kFieldTilesEachUpdate tiles, or those left of the round.
+		void lookOverNextTiles();
 		/// Whether the wall or opening waits for what it stands on to be built.
 		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
 		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.

@@ -50,8 +50,8 @@ namespace ecs {
 		constexpr std::int64_t kRoundingMillimeters = 10;
 		constexpr float		   kRoundingMeters = static_cast<float>(kRoundingMillimeters) / geometry::kMillimetersPerMeter;
 
-		/// One tile is read and marked in one update: 400 m2 in thick growth, all of it marked for the first time, is to
-		/// stay under half a millisecond (BM_FieldClearing).
+		/// A tile is read and marked at once: 400 m2 in thick growth, all of it marked for the first time, is to stay under
+		/// half a millisecond (BM_FieldClearing). An update reads ConstructionSystem::kFieldTilesEachUpdate of them.
 		constexpr std::int64_t kTileMillimeters = 20'000;
 		/// What the last tile of a row may be longer by: a box comes out a little off the lengths drawn, being laid in the
 		/// frame of its outline's first corner, and a tile for that alone would cost an update.

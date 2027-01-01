@@ -107,7 +107,7 @@ namespace ecs {
 			if (!suppliedSites.empty()) {
 				startSuppliedSites();
 			}
-			lookOverNextTile();
+			lookOverNextTiles();
 			return;
 		}
 		m_updatesSincePass = 0;
@@ -155,6 +155,12 @@ namespace ecs {
 		clearing.clearDoorways(*world);
 		clearing.endPass();
 		bareSites();
+	}
+
+	void ConstructionSystem::lookOverNextTiles() {
+		for (int tile = 0; tile < kFieldTilesEachUpdate && fieldLookedOver.has_value(); ++tile) {
+			lookOverNextTile();
+		}
 	}
 
 	void ConstructionSystem::lookOverNextTile() {

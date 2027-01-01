@@ -212,7 +212,7 @@ namespace ecs {
 				   }) +
 				   sumOver<Task>(world, [](StateHash& hash, const Task& task) {
 					   hash.addAll(
-						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.routeWaitTicks, task.awaitingSnap,
+						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.awaitingSnap,
 						   task.snapWaitDecisions, task.routeFailureDecided
 					   );
 					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {
