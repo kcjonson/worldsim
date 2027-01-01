@@ -341,6 +341,7 @@ A chunk is made, loaded, and simulated while anything holds it. It unloads when 
 - Fires, machines, and vehicles don't exist yet. Their kinds come with them. A craft in flight, and whoever is aboard, would hold nothing until it lands.
 - The camera's hold is for drawing. It never affects the simulation.
 - Only a mover's hold and the landing's grow the nav mesh.
+- Readers of the ground follow the changes to one set of chunks: those the simulation has, those the camera has, all of them, or those a mover holds (`GroundScope`). The last tells when the first colonist comes near a chunk and when the last one leaves, whatever else still holds it. Every mover is a colonist so far.
 
 **What the player notices:** a storage container on the far side of the planet is still there, and still real, when nobody is near it.
 
