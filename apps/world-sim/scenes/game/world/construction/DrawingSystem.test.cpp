@@ -5145,6 +5145,40 @@ TEST_F(DrawingFoundationPickTest, AToolWithNothingPlacedFollowsTheSettingAndOneW
 	EXPECT_TRUE(drawing->status().wall) << "only a foundation tool follows";
 }
 
+// The setting is Freeform by the time the button comes up, and Freeform takes a release for a click.
+TEST_F(DrawingFoundationPickTest, TheReleaseOfAPressWhoseShapeWasDroppedPlacesNothing) {
+	const glm::vec2 held = seen.screenOf({4.0F, 4.0F});
+	for (const bool byBackspace : {false, true}) {
+		SCOPED_TRACE(byBackspace ? "Backspace" : "Esc");
+		drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+		const glm::vec2 corner = seen.screenOf({-4.0F, -4.0F});
+		drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+		drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+		modeSetting() = assets::DrawingMode::Freeform;
+		drawing->handlePress(held.x, held.y, kViewportWidth, kViewportHeight, true);
+		ASSERT_TRUE(byBackspace ? drawing->removeLastPoint() : drawing->cancel());
+		ASSERT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
+		drawing->handleClick(held.x, held.y, kViewportWidth, kViewportHeight, true);
+		EXPECT_EQ(drawing->status().pointCount, 0) << "the held press's release";
+		drawing->handleClick(held.x, held.y, kViewportWidth, kViewportHeight, true);
+		EXPECT_EQ(drawing->status().pointCount, 1) << "a click of its own";
+		drawing->deactivate();
+	}
+}
+
+// The release never came, over the interface say.
+TEST_F(DrawingFoundationPickTest, AClickAfterADroppedPressWasLetGoElsewherePlacesAPoint) {
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+	const glm::vec2 corner = seen.screenOf({-4.0F, -4.0F});
+	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+	modeSetting() = assets::DrawingMode::Freeform;
+	ASSERT_TRUE(drawing->cancel());
+	drawing->leftButtonUp();
+	place({{4.0F, 4.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 1);
+}
+
 // The tool that kept its shape takes the setting's once the shape ends, however it ends.
 TEST_F(DrawingFoundationPickTest, AToolWhoseShapeEndsFollowsTheSetting) {
 	const auto placeCorner = [&](glm::vec2 meters) {

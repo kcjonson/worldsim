@@ -46,6 +46,7 @@
 #include <span>
 #include <tuple>
 #include <unordered_set>
+#include <utility>
 
 namespace world_sim {
 
@@ -641,6 +642,9 @@ namespace world_sim {
 		if (state_ != DrawingState::Drawing || camera_ == nullptr) {
 			return false;
 		}
+		if (std::exchange(cancelledPress_, false)) {
+			return true;
+		}
 
 		// Refresh snap/validity at the exact click position so a click commits the
 		// same point the preview showed, and Modify reads Ctrl as it is at the click.
@@ -748,6 +752,7 @@ namespace world_sim {
 		if (!points_.empty() || stroke_) {
 			// Esc / right-click with a shape in progress: discard it, stay in
 			// the tool (matches the design: a second Esc, now empty, exits).
+			cancelledPress_ = hasPendingPress();
 			endShape();
 			return true;
 		}
@@ -832,6 +837,7 @@ namespace world_sim {
 		if (points_.empty()) {
 			// Once empty, the next first click re-picks the chain's host. A rectangle's first corner was its
 			// only point.
+			cancelledPress_ = hasPendingPress();
 			clearWallChain();
 			clearRectangle();
 			forgetTurnedRows();
@@ -852,6 +858,7 @@ namespace world_sim {
 		if ((!isRectangleTool() && !paintLimit) || camera_ == nullptr) {
 			return false;
 		}
+		cancelledPress_ = false;
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
 		if (paintLimit) {
 			const DrawingSettings&			setting = UserSettings::Get().drawing;

@@ -370,6 +370,8 @@ namespace world_sim {
 		/// a later click. Paint tool: drops the stroke.
 		void cancelPress();
 		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending() || stroke_.has_value(); }
+		/// The left button is up, so no release of a press dropped under it is still to come. Once a frame while it is.
+		void leftButtonUp() { cancelledPress_ = false; }
 		[[nodiscard]] bool isPainting() const { return stroke_.has_value(); }
 
 		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
@@ -1238,6 +1240,10 @@ namespace world_sim {
 		std::optional<Placement> lastPlacement_;
 
 		bool keyGuideCollapsed_ = false;
+
+		// A press was held when its shape was dropped, and its release is still to come. By then the tool may be another one,
+		// which takes a release for a click.
+		bool cancelledPress_ = false;
 
 		// True when the opening tool's snapped opening is not all on seen ground.
 		bool openingUnexplored_ = false;

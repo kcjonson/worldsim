@@ -961,6 +961,7 @@ namespace {
 			}
 			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
 				orderTool.leftButtonUp();
+				m_drawingSystem->leftButtonUp();
 			}
 			updateOrderPreview(frame.input.pointer, (frame.input.mods & sitka::ModControl) != 0);
 			// Likewise a placement press whose release the interface took or the lost focus swallowed.
