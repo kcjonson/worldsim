@@ -1,7 +1,7 @@
 # Scenario 63: Paint a field
 
 **Status:** passes  
-**Last verified:** 2026-12-31, step 8 on a settings folder of its own, and the lost focus of step 6 by the message Windows sends for it; 2026-12-28, steps 1 to 7 and 9 by injected input.
+**Last verified:** 2027-01-01, steps 1 to 7, 10, and 11 by injected input, with the clock stopped; 2026-12-31, step 8 on a settings folder of its own, and the lost focus of step 6 by the message Windows sends for it; 2026-12-28, step 9.
 
 A field is painted with a brush in one drag. Rectangle and Freeform are [scenario 61](./61-draw-a-field.md). Specs: [drawing-system.md, Paint](../../design/game-systems/world/drawing-system.md#paint), [fields-architecture.md](../../technical/fields-architecture.md).
 
