@@ -1,0 +1,185 @@
+// BM_StripSystem: what keeping a field's open strips costs an update. range(0) the field's square metres, a square with its
+// rows off its sides, range(1) the trees on it, each a body of 0.4 m, range(2) what happens first:
+// - 0: nothing was known of the field, and all its tiles come known at once.
+// - 1: its rows are turned.
+// - 2: nothing, and 1,000 updates are run.
+// - 3: twenty at work stop at once, on a field whose every strip is worked for part of its length.
+// The time is of all the updates until one cuts nothing. It tells how many those were, the dearest of them in microseconds,
+// and the strips open at the end, and fails when none is.
+
+#include "StripSystem.h"
+
+#include "../GoalTaskRegistry.h"
+#include "../World.h"
+
+#include <construction/ConstructionPoints.test.h>
+#include <core/BoxTree.h>
+#include <core/Vec2i64.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/StripCutter.h>
+#include <fields/StripKey.h>
+#include <fields/WorkedGround.h>
+#include <polygon/Region.h>
+
+#include <benchmark/benchmark.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <random>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace {
+
+	using namespace ecs;
+	using Microseconds = std::chrono::duration<double, std::micro>;
+
+	enum class Before : std::uint8_t { Nothing, RowsTurned, Settled, WorkStopped };
+
+	constexpr std::int64_t kTileMm = 20'000;
+	constexpr std::int64_t kTrunkMm = 200; // from its middle to each side
+	constexpr int		   kSettledUpdates = 1000;
+	constexpr std::size_t  kWorkers = 20;
+
+	geometry::Ring square(const geometry::Vec2i64& low, std::int64_t side) {
+		return {low, low + geometry::Vec2i64{side, 0}, low + geometry::Vec2i64{side, side}, low + geometry::Vec2i64{0, side}};
+	}
+
+	std::vector<TileGround> tilesOf(const world::Frame& frame, std::int64_t side, std::int64_t trees) {
+		std::mt19937								random(1);
+		std::uniform_int_distribution<std::int64_t> along(0, side);
+		std::vector<geometry::Vec2i64>				trunks;
+		for (std::int64_t tree = 0; tree < trees; ++tree) {
+			const std::int64_t x = along(random);
+			trunks.push_back({x, along(random)});
+		}
+		std::vector<TileGround> tiles;
+		for (std::int64_t y = 0; y < side; y += kTileMm) {
+			for (std::int64_t x = 0; x < side; x += kTileMm) {
+				TileGround tile{.corners = frame.ring(square({x, y}, kTileMm)), .known = true};
+				for (const geometry::Vec2i64& trunk : trunks) {
+					if (trunk.x + kTrunkMm > x && trunk.x - kTrunkMm < x + kTileMm && trunk.y + kTrunkMm > y && trunk.y - kTrunkMm < y + kTileMm) {
+						const geometry::Vec2i64 corner = trunk - geometry::Vec2i64{kTrunkMm, kTrunkMm};
+						tile.taken.push_back({.position = frame.point(trunk), .outline = frame.ring(square(corner, 2 * kTrunkMm))});
+					}
+				}
+				std::ranges::sort(tile.taken);
+				tiles.push_back(std::move(tile));
+			}
+		}
+		return tiles;
+	}
+
+	// Each strip from its low end, a third to two thirds of its length.
+	void workInPart(const fields::Field& field, const fields::StripSize& size, fields::WorkedGround& worked) {
+		const fields::StripCutter			 cutter(field, worked, size);
+		std::vector<geometry::RegionPolygon> done;
+		std::size_t							 number = 0;
+		const fields::IndexRange			 bands = cutter.bands();
+		for (std::int32_t band = bands.first; band < bands.end; ++band) {
+			const fields::IndexRange segments = cutter.segments(band);
+			for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
+				const fields::StripKey key{
+					.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment
+				};
+				for (const geometry::RegionPolygon& piece : cutter.open(key)) {
+					const geometry::TreeBox box = fields::boxOf(piece.outer);
+					const double			share = (static_cast<double>(number++ % 11) + 11.0) / 33.0;
+					const auto				low = std::llround(box.lowX);
+					std::ranges::move(
+						cutter.openBetween(key, piece, low, std::llround(box.lowX + (box.highX - box.lowX) * share)),
+						std::back_inserter(done)
+					);
+				}
+			}
+		}
+		worked.join(fields::axesOf(field), done);
+	}
+
+	// From all over the field, each after two metres, and none of them claims a strip, so the next update ends them all.
+	void stopWork(StripSystem& strips, fields::WorkedGround& worked, EntityID field, EntityID worker) {
+		const std::vector<OpenStrip> open(strips.openStrips(field).begin(), strips.openStrips(field).end());
+		for (std::size_t each = 0; each < kWorkers; ++each) {
+			const OpenStrip& strip = open[each * open.size() / kWorkers];
+			(void)strips.beginStretch(worker, strip.key, strip.startFor(strip.firstEnd));
+			(void)worked.moveOn(worker, strip.key, 2000.0);
+		}
+	}
+
+	void BM_StripSystem(benchmark::State& state) {
+		const auto					  side = std::llround(1000.0 * std::sqrt(static_cast<double>(state.range(0))));
+		const auto					  before = static_cast<Before>(state.range(2));
+		const world::Frame			  frame = construction::test::landingFrame();
+		const std::vector<TileGround> tiles = tilesOf(frame, side, state.range(1));
+		double						  dearest = 0.0;
+		double						  updates = 0.0;
+		double						  open = 0.0;
+		for (auto _ : state) {
+			GoalTaskRegistry::Get().clear();
+			World				 world;
+			fields::FieldStore	 store(fields::test::kRules);
+			fields::WorkedGround worked;
+			const fields::FieldId id = store.add(frame, square({0, 0}, side), 17'000).id;
+			const EntityID		  field = world.createEntity();
+			store.setEntity(id, field);
+			auto& strips = world.registerSystem<StripSystem>();
+			strips.setFields(&store, &worked);
+			strips.setGroundTaken([&tiles](EntityID) { return std::span<const TileGround>(tiles); });
+			if (before == Before::WorkStopped) {
+				workInPart(store.all().front(), store.config().strips, worked);
+			}
+
+			updates = 0.0;
+			const auto run = [&](int least) {
+				double total = 0.0;
+				for (std::size_t cut = 0; updates < least || cut != strips.stripsCut();) {
+					cut = strips.stripsCut();
+					const auto start = std::chrono::steady_clock::now();
+					strips.update(0.0F);
+					const double micros = Microseconds(std::chrono::steady_clock::now() - start).count();
+					dearest = std::max(dearest, micros);
+					total += micros;
+					++updates;
+				}
+				return total;
+			};
+			double micros = run(1);
+			if (before != Before::Nothing) {
+				if (before == Before::RowsTurned) {
+					(void)store.setRows(id, 61'000);
+				} else if (before == Before::WorkStopped) {
+					stopWork(strips, worked, field, world.createEntity());
+				}
+				dearest = 0.0;
+				updates = 0.0;
+				micros = run(before == Before::Settled ? kSettledUpdates : 1);
+			}
+			state.SetIterationTime(micros / 1e6);
+			open = static_cast<double>(strips.openStrips(field).size());
+		}
+		if (open == 0.0) {
+			state.SkipWithError("no strip is open");
+		}
+		state.counters["updates"] = updates;
+		state.counters["dearest_us"] = dearest;
+		state.counters["open"] = open;
+		GoalTaskRegistry::Get().clear();
+	}
+	BENCHMARK(BM_StripSystem)
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::Nothing)})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::RowsTurned)})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::Settled)})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::WorkStopped)})
+		->Args({50'000, 2500, static_cast<std::int64_t>(Before::WorkStopped)})
+		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Nothing)})
+		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Settled)})
+		->UseManualTime()
+		->Unit(benchmark::kMillisecond);
+
+} // namespace

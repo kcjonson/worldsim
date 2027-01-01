@@ -489,6 +489,7 @@ namespace ecs {
 			case GoalOwner::StorageGoalSystem:
 				return {.storage = stockedLevel(world, root.destinationEntity, itemDefNameId, totals)};
 			case GoalOwner::BuildGoalSystem:
+			case GoalOwner::StripSystem:
 				return {};
 		}
 		return {};

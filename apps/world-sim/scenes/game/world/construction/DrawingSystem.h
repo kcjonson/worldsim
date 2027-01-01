@@ -15,6 +15,9 @@
 //   Rectangle:  two opposite corners, by two clicks or a press-drag-release.
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
+//   Paint:      the ground a brush passes over while the button is held (geometry::PaintedArea),
+//     for the uses that offer it (AreaTarget::paintPointLimit). It takes no snap; the release
+//     commits the outline the preview shows.
 //   Modify:     a change to one existing area, drawn in Freeform. An open
 //     chain from the target's edge or a hole's of it, outside it (an addition) or inside it (a cut,
 //     with Ctrl held or the strip's toggle); AreaModify::judgeChainPoint per point, and the
@@ -54,14 +57,17 @@
 #include <construction/SnapEngine.h>
 #include <construction/SnapShapes.h>
 
+#include <boolean/PaintedArea.h>
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
+#include <cedar/vector/Types.h>
 #include <ecs/EntityID.h>
 #include <ecs/World.h>
 #include <polygon/ChainSplice.h>
 #include <world/camera/WorldCamera.h>
 #include <world/coordinates/Frame.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -94,6 +100,7 @@ namespace world_sim {
 	/// Which structure tool is active while Drawing.
 	enum class ToolKind {
 		Rectangle, // an area by two opposite corners (D13)
+		Paint,	   // an area as the ground a brush passes over
 		Freeform,  // an area as a polygon, point by point
 		Modify,	   // an existing area: an addition, or a cut
 		Wall,
@@ -110,7 +117,10 @@ namespace world_sim {
 		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
 		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
 		bool								  finishesOnEdge = false; // Freeform: the click finishes the shape on the edge it started on
-		std::optional<assets::DrawingMode> mode;					  // the Rectangle or Freeform tool while one is on (the strip's picker)
+		std::optional<assets::DrawingMode>	  mode;					  // the area tool while one is on (the strip's picker)
+		bool								  offersPaint = false;	  // an area tool: what it draws can be painted
+		geometry::BrushShape				  brushShape = geometry::BrushShape::Circle;
+		float								  brushWidthMeters = 0.0F;
 		AreaUse							   use = AreaUse::Foundation; // what an area tool draws
 		std::optional<std::int32_t>		   rowMillidegrees;			  // which way its rows run, for a use that has them, once there is a shape
 		int							  pointCount = 0;
@@ -163,6 +173,12 @@ namespace world_sim {
 			std::string reason; // empty unless refused
 		};
 
+		/// The ground painted since the press.
+		struct Stroke {
+			std::size_t points = 0;
+			std::size_t holes = 0;
+		};
+
 		world::Frame									frame;
 		std::optional<ToolKind>							tool;
 		float											lengthIncrementMeters = 0.0F; // what Round lengths rounds to at the current zoom
@@ -172,11 +188,12 @@ namespace world_sim {
 		construction::FoundationId						wallHost = construction::kInvalidFoundation;   // the wall tool only
 		bool											followingPointer = false;
 		std::optional<cedar::Vec2>					pointer;			  // the pointer before any snap, while following it
-		bool											pressPending = false; // the Rectangle tool saw a press and awaits its release
+		bool										pressPending = false; // the Rectangle or Paint tool saw a press and awaits its release
+		std::optional<Stroke>						stroke;				  // the Paint tool, while the button is held
 		std::vector<cedar::Vec2>					points;				  // placed (the Rectangle tool: its first corner)
 		std::vector<cedar::Vec2>					rectangleCorners;	  // the pending rectangle, empty when none
 		std::string										rectangleLabel;
-		std::optional<Snap>								snap;		 // none while paused, and for the opening tool
+		std::optional<Snap>								snap;		 // none while paused, and for the opening and Paint tools
 		std::optional<construction::OpeningSnap>		openingSnap; // the opening tool, while following the pointer
 		Verdict											verdict;
 		DrawingStatus									status;
@@ -233,7 +250,8 @@ namespace world_sim {
 		/// An area's menu entry (Build > Foundation, Zones > Field): draw `area` in
 		/// `mode`, dropping any other tool's shape in progress, and make it the Drawing Settings'
 		/// mode for that use, what its menu entry opens. With that tool already on, nothing
-		/// changes and its shape in progress stays.
+		/// changes and its shape in progress stays. Paint for an area that is never painted
+		/// does nothing.
 		void pickAreaTool(AreaTarget& area, assets::DrawingMode mode);
 
 		/// The config strip's tool picker: pickAreaTool for the area being drawn.
@@ -256,6 +274,12 @@ namespace world_sim {
 		/// foundation mode setting, with the toggle back on Add. Each commit is one change;
 		/// the tool stays on the target for the next.
 		void activateModifyTool(construction::FoundationId target);
+
+		/// The Paint tool's brush, kept in the Drawing Settings: a step larger or smaller, and its shape. Nothing while
+		/// another tool is on or a stroke is held, whose brush stays as it was pressed. @return whether it changed, for
+		/// the caller to keep.
+		bool stepBrush(bool larger);
+		bool pickBrushShape(geometry::BrushShape shape);
 
 		/// The strip's Add and Subtract toggle, a click alternative to holding Ctrl. Session
 		/// state, back on Add each time Modify starts. The click lands on the strip, where the
@@ -316,20 +340,33 @@ namespace world_sim {
 		/// handlePress began: a release more than doubleClickDistancePx from that press, or
 		/// any release once a first corner was waiting before it, commits the rectangle when
 		/// the two corners make one; a release that ends no press the tool saw does nothing.
+		/// In the Paint tool it is releaseStroke.
 		/// @return true if the click was consumed.
 		bool handleClick(float screenX, float screenY, int viewportW, int viewportH, bool freeform, bool ctrl = false);
 
-		/// Rectangle tool, left press on the world: places the first corner when none is
-		/// waiting, and remembers where the press was for the release. @return true if the
-		/// press was consumed (the Rectangle tool is active).
+		/// Left press on the world. Rectangle tool: places the first corner when none is
+		/// waiting, and remembers where the press was for the release. Paint tool: puts the
+		/// brush down. @return true if the press was consumed (either tool is active).
 		bool handlePress(float screenX, float screenY, int viewportW, int viewportH, bool freeform);
+
+		/// Paint tool: the pointer went through here on its way to where the frame finds it, so a fast curve is
+		/// painted as it was drawn.
+		void paintTo(float screenX, float screenY, int viewportW, int viewportH);
+
+		/// Paint tool: works out what is painted, and whether it may be placed, when either can have changed, and a few
+		/// times a second. Once a frame, wherever the pointer is.
+		void refreshStroke(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+
+		/// Paint tool: the button is up, wherever the pointer is. Commits the outline the preview shows, or says why
+		/// not, and the brush is free again.
+		void releaseStroke();
 
 		/// Rectangle tool: a press the release of which will never reach the world (released
 		/// over the interface or outside the window, or lost with the window's focus). Forgets
 		/// the press and commits nothing; a first corner, the press's own included, waits for
-		/// a later click.
+		/// a later click. Paint tool: drops the stroke.
 		void cancelPress();
-		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending(); }
+		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending() || stroke_.has_value(); }
 
 		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
 		/// committing the segments). When nothing is in progress, exits the tool.
@@ -383,12 +420,12 @@ namespace world_sim {
 		/// The row lines of the shape being drawn, over its fill; nothing for a use that has none.
 		void renderRowPreview(int viewportW, int viewportH, cedar::Color color, int key);
 
-		/// `lines`, metres in `frame` and `spacingMeters` apart, but for those off the screen, and none where they would be
+		/// `lines`, metres in `frame` and `stripWidthMm` apart, but for those off the screen, and none where they would be
 		/// closer together there than the Field style's least gap.
 		void drawRowLines(
 			const world::Frame&			frame,
 			std::span<const RowLine>	lines,
-			double						spacingMeters,
+			std::int64_t				stripWidthMm,
 			cedar::Color				color,
 			int							key,
 			const world::VisibleGround& visible,
@@ -491,7 +528,8 @@ namespace world_sim {
 		/// Fields as a thing to draw. After setFields.
 		[[nodiscard]] FieldTarget& fields() { return *fields_; }
 
-		/// The outline being drawn, its placed corners and the pointer's; empty for none.
+		/// The outline of the building being drawn, its placed corners and the pointer's; empty for none, and for a field,
+		/// which is no building.
 		[[nodiscard]] world::PointRing previewOutline() const;
 
 		// --- Dev/test hook ---
@@ -652,16 +690,16 @@ namespace world_sim {
 		[[nodiscard]] std::vector<cedar::Vec2> closingShape() const;
 
 		/// closingShape() as soon as there is one, whether or not the next click closes it: three placed points, or a
-		/// rectangle's two corners. Empty until then.
+		/// rectangle's two corners. What is painted, while a stroke is held. Empty until then.
 		[[nodiscard]] geometry::Ring shapeSoFar() const;
 
-		/// The next shape's rows start along its own longest edge.
+		/// The next shape's rows start along its own length.
 		void forgetTurnedRows();
 
 		/// Enter Drawing with `tool` and nothing placed, and show the config strip.
 		void startTool(ToolKind tool);
 
-		/// The Rectangle or Freeform tool while one is on.
+		/// The area tool while one is on.
 		[[nodiscard]] std::optional<assets::DrawingMode> activeMode() const;
 
 		// --- Rectangle tool ---
@@ -960,6 +998,32 @@ namespace world_sim {
 		/// Drop the shape in progress, committed or cancelled, and follow the mode setting.
 		void endShape();
 
+		// --- Paint tool ---
+
+		/// A press being painted. The outline and its fill are worked out again only when the pointer has moved, and the
+		/// verdict then or when what is drawn on the ground has changed.
+		struct Stroke {
+			geometry::PaintedArea	 painted;
+			geometry::Vec2i64		 pointer;
+			bool					 hasMoved = true; // since `outline` was worked out
+			geometry::PaintedOutline outline;
+			world::PointRing		 places; // the outline's corners in the world
+			cedar::TessellatedMesh	 fill;	 // frame_ metres
+			std::uint64_t			 areaVersion = 0;
+			CloseVerdict			 verdict;
+
+			std::chrono::steady_clock::time_point judgedAt{};
+		};
+
+		void handlePaintMove(cedar::Vec2 world);
+		void sweepTo(cedar::Vec2 world);
+		void outlineStroke();
+		/// Whether releasing would place what is painted.
+		[[nodiscard]] CloseVerdict strokeVerdict() const;
+
+		/// What is painted, with its holes' edges, and the brush at the pointer; the width it was stepped from fades. INTERIM.
+		void renderPaintPreview(int viewportWidth, int viewportHeight);
+
 		/// Whether `id` is marked for demolition: no wall goes on it.
 		[[nodiscard]] bool foundationIsDemolishing(construction::FoundationId id) const;
 
@@ -1142,6 +1206,13 @@ namespace world_sim {
 		std::string					   rectangleLabel_;
 		RectangleGesture				rectangleGesture_;
 		bool							rectanglePressPlacedCorner_ = false;
+		std::optional<Stroke>			stroke_;
+		// The width the brush was last stepped from, and when.
+		struct PreviousBrush {
+			float								  widthMeters = 0.0F;
+			std::chrono::steady_clock::time_point at;
+		};
+		std::optional<PreviousBrush> previousBrush_;
 		// What placed the snapped corner (lastSnap_ holds the point), and the memo's copies of
 		// it and of the rectangle, built once for each snap the memo holds.
 		construction::RectangleSnapKind rectangleSnapKind_ = construction::RectangleSnapKind::None;

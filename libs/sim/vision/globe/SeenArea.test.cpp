@@ -511,7 +511,7 @@ namespace {
 			std::optional<Vec2i64>	 builtAt;
 			SightRanges				 ranges{};
 			std::optional<Frame>	 eye;
-			Ring					 polygon;
+			Ring					 inSight;
 			for (std::size_t corner = 0; corner + 1 < corners.size(); ++corner) {
 				const Vec2i64 way = corners[corner + 1] - corners[corner];
 				const auto	  steps = static_cast<std::int64_t>(std::hypot(way.x, way.y)) / stepMm;
@@ -523,7 +523,11 @@ namespace {
 						++revision;
 						eye = ground.eyeAt(at);
 						ranges = rangesAt(eastFrom(ground, *eye));
-						polygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm + 700, ground.edgesFrom(*eye, walls));
+						inSight = geometry::starClippedToConvex(
+							geometry::computeVisibilityPolygon({0, 0}, kSightMm + 700, ground.edgesFrom(*eye, walls)),
+							{0, 0},
+							vision::rimOf({0, 0}, ranges)
+						);
 					}
 					const bool walled = std::ranges::any_of(walls, [&](const geometry::OccluderSegment& edge) {
 						return geometry::withinDistanceOfSegment(*builtAt, edge.a, edge.b, kSightMm + 700);
@@ -537,7 +541,7 @@ namespace {
 						 .eye = &*eye,
 						 .sightMm = kSightMm,
 						 .ranges = &ranges,
-						 .polygon = walled ? &polygon : nullptr,
+						 .inSight = walled ? &inSight : nullptr,
 						 .opaqueWallInReach = walled},
 						500,
 						400
@@ -714,7 +718,9 @@ TEST_P(RoundSeenArea, WhatIsSweptGoesPastTheDoorsOpenOnTheWay) {
 	vision::globe::SightFeed feed;
 	const auto				 look = [&](std::uint64_t revision, const Vec2i64& builtAt, const Vec2i64& at, const Doors& open) {
 		  const Frame eye = ground.eyeAt(builtAt);
-		  const Ring  polygon = geometry::computeVisibilityPolygon({0, 0}, kSightMm, ground.edgesFrom(eye, walls));
+		  const Ring  inSight = geometry::starClippedToConvex(
+			  geometry::computeVisibilityPolygon({0, 0}, kSightMm, ground.edgesFrom(eye, walls)), {0, 0}, vision::rimOf({0, 0}, kPlainRim)
+		  );
 		  feed.follow(
 			  seen,
 			  1,
@@ -724,7 +730,7 @@ TEST_P(RoundSeenArea, WhatIsSweptGoesPastTheDoorsOpenOnTheWay) {
 			   .eye = &eye,
 			   .sightMm = kSightMm,
 			   .ranges = &kPlainRim,
-			   .polygon = &polygon,
+			   .inSight = &inSight,
 			   .opaqueWallInReach = true,
 			   .openDoors = open},
 			  500,
@@ -863,7 +869,7 @@ TEST_P(RoundSeenArea, HeLooksWhereHeRestsAndWhereHeLeaves) {
 		const Vec2i64	  end = metres(0.7, 0.6);
 		const Frame		  eye = ground.eyeAt(start);
 		const SightRanges ranges = thinnedToward(eastFrom(ground, eye));
-		const Ring		  polygon = vision::rimOf({0, 0}, ranges);
+		const Ring		  inSight = vision::rimOf({0, 0}, ranges);
 		const auto		  walk = [&](const Vec2i64& from, const Vec2i64& to) {
 			   const Vec2i64	  way = to - from;
 			   const std::int64_t steps = (std::abs(way.x) + std::abs(way.y)) / 100;
@@ -877,7 +883,7 @@ TEST_P(RoundSeenArea, HeLooksWhereHeRestsAndWhereHeLeaves) {
 							.eye = &eye,
 							.sightMm = kSightMm,
 							.ranges = &ranges,
-							.polygon = &polygon,
+							.inSight = &inSight,
 							.opaqueWallInReach = isWallNear},
 					   500,
 					   400
@@ -927,7 +933,7 @@ TEST_P(RoundSeenArea, AJumpBesideAWallLeavesTheGroundBetweenUnseen) {
 						   .eye = &eye,
 						   .sightMm = kSightMm,
 						   .ranges = &kPlainRim,
-						   .polygon = isByAWall ? &look : nullptr,
+						   .inSight = isByAWall ? &look : nullptr,
 						   .opaqueWallInReach = isByAWall},
 			  500,
 			  400

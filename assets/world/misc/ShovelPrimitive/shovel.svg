@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- Primitive shovel - top-down view: a flat stone blade lashed to a wooden haft with a crossbar grip -->
+
+  <!-- Haft (handle) -->
+  <rect x="46" y="34" width="8" height="60" rx="3" ry="3" fill="#8B5A2B"/>
+  <path d="M50,42 L50,88" stroke="#6B4218" stroke-width="1" fill="none" opacity="0.6"/>
+
+  <!-- Grip (a second stick across the end) -->
+  <rect x="37" y="89" width="26" height="7" rx="3" ry="3" fill="#8B5A2B"/>
+  <path d="M40,92.5 L60,92.5" stroke="#6B4218" stroke-width="1" fill="none" opacity="0.6"/>
+
+  <!-- Stone blade -->
+  <path d="M50,4 L62,12 L67,24 L65,37 L57,42 L43,42 L35,37 L33,24 L38,12 Z" fill="#9A9A98"/>
+  <path d="M50,4 L62,12 L67,24 L65,37 L57,42 L43,42 L35,37 L33,24 L38,12 Z" fill="none" stroke="#6E6E6C" stroke-width="1.2"/>
+  <!-- Digging edge highlight -->
+  <path d="M33,24 L38,12 L50,4 L62,12 L67,24" stroke="#D8D8D6" stroke-width="2" fill="none" opacity="0.8"/>
+
+  <!-- Haft over the foot of the blade, and the lashing (plant fiber) that binds them -->
+  <rect x="46" y="28" width="8" height="18" rx="3" ry="3" fill="#8B5A2B"/>
+  <rect x="43" y="32" width="14" height="3" fill="#C9A66B"/>
+  <rect x="43" y="37" width="14" height="3" fill="#C9A66B"/>
+  <rect x="45" y="85" width="10" height="3" fill="#C9A66B"/>
+</svg>

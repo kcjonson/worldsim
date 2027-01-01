@@ -59,6 +59,9 @@ namespace construction {
 			std::optional<AreaKind>		 ignoring = std::nullopt
 		) const;
 
+		/// The same words for the first area whose edge or corner `ring` only touches, within kFoundationTouchToleranceMm.
+		[[nodiscard]] std::string touchRefusal(const world::Frame& frame, const geometry::Ring& ring) const;
+
 	  private:
 		struct Listed {
 			DrawnArea		  area;

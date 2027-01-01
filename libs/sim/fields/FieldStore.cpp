@@ -56,8 +56,6 @@ namespace fields {
 			code = ValidationCode::TooManyPoints;
 		} else if (!construction::withinStructureReach(ring)) {
 			code = ValidationCode::AreaTooLarge;
-		} else if (construction::pointsTooClose(ring, /*closed=*/true, limits)) {
-			code = ValidationCode::VerticesTooClose;
 		} else if (construction::edgesMeeting(ring, /*closed=*/true) ||
 				   construction::cornerNearEdge(ring, construction::kFoundationTouchToleranceMm)) {
 			// Read in another frame, an outline nearer to itself than this could touch, and then overlap nothing.

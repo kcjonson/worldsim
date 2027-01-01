@@ -56,6 +56,7 @@
 #include <ecs/systems/PostureSystem.h>
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <ecs/systems/StorageGoalSystem.h>
+#include <ecs/systems/StripSystem.h>
 #include <ecs/systems/ThoughtSourceSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -127,6 +128,7 @@ namespace world_sim {
 		ecsWorld.registerSystem<ecs::BuildGoalSystem>(); // Priority 57 - goals before AI
 		ecsWorld.registerSystem<ecs::ConstructionSystem>(); // Priority 58 - foundation lifecycle goals
 		ecsWorld.registerSystem<ecs::RoomDetectionSystem>(); // Priority 59 - derive rooms from built walls
+		ecsWorld.registerSystem<ecs::StripSystem>(); // Priority 59 - the strips of each field that could be worked
 		ecsWorld.registerSystem<ecs::NavigationSystem>(); // Priority 51 - cached navmesh + path queries
 		ecsWorld.registerSystem<ecs::PlacedItemSystem>(); // Priority 52 - placed items and install targets, for placement
 		// Priority 60
@@ -303,6 +305,9 @@ namespace world_sim {
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setConstructionWorld(&drawing->world());
 		constructionSystem.setFields(&fieldStore);
+		auto& stripSystem = ecsWorld.getSystem<ecs::StripSystem>();
+		stripSystem.setFields(&fieldStore, &worked);
+		stripSystem.setGroundTaken([&constructionSystem](ecs::EntityID field) { return constructionSystem.groundTaken(field); });
 		placing->setConstructionWorld(&drawing->world());
 		areas.emplace(drawing->world(), fieldStore);
 		placing->setDrawnAreas(&*areas);

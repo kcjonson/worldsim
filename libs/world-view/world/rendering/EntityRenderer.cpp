@@ -141,6 +141,10 @@ namespace worldview {
 		});
 	}
 
+	void EntityRenderer::drawTilledGround(const fields::WorkedGround& worked, const assets::RenderFrame& frame) {
+		tilledGround.draw(worked, frame);
+	}
+
 	EntityRenderer::ChunkBytes EntityRenderer::chunkBytes(world::ChunkCoordinate chunk) const {
 		const BakedChunkRenderer::ChunkBytes bakedBytes = baked.chunkBytes(chunk);
 		return {

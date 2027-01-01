@@ -576,6 +576,18 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_TRUE(shipped.showKeyGuide);
 	EXPECT_EQ(shipped.foundationMode, DrawingMode::Rectangle);
 	EXPECT_EQ(shipped.fieldMode, DrawingMode::Rectangle);
+	EXPECT_EQ(shipped.brushShape, geometry::BrushShape::Circle);
+	EXPECT_FLOAT_EQ(shipped.brushWidthMeters, 4.0F);
+}
+
+TEST(SteppedBrushWidth, AStepIsATenthOfTheWidthToTheNearestTenthOfAMetre) {
+	const BrushConfig brush;
+	EXPECT_FLOAT_EQ(steppedBrushWidth(brush, 4.0F, true), 4.4F);
+	EXPECT_FLOAT_EQ(steppedBrushWidth(brush, 4.4F, false), 4.0F);
+	EXPECT_FLOAT_EQ(steppedBrushWidth(brush, 1.0F, true), 1.1F);
+	EXPECT_FLOAT_EQ(steppedBrushWidth(brush, 1.0F, false), 1.0F) << "the least";
+	EXPECT_FLOAT_EQ(steppedBrushWidth(brush, 19.5F, true), 20.0F) << "the most";
+	EXPECT_FLOAT_EQ(steppedBrushWidth(brush, 20.0F, true), 20.0F);
 }
 
 // Every key set away from its shipped value, so one read into another's field can't pass.
@@ -616,6 +628,15 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
   <lengthRoundingOnGuides>segmentLength</lengthRoundingOnGuides>
   <doubleClickSeconds>0.25</doubleClickSeconds>
   <doubleClickDistancePx>6.0</doubleClickDistancePx>
+  <Brush>
+    <minimumWidthMeters>2</minimumWidthMeters>
+    <maximumWidthMeters>30</maximumWidthMeters>
+    <stepFraction>0.2</stepFraction>
+    <widthRoundingMeters>0.5</widthRoundingMeters>
+    <smallerKey>-</smallerKey>
+    <largerKey>+</largerKey>
+    <previousOutlineSeconds>1.5</previousOutlineSeconds>
+  </Brush>
   <DrawingSettingsDefaults>
     <angleSteps>true</angleSteps>
     <guidesFromShape>true</guidesFromShape>
@@ -628,7 +649,9 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <roundLengths>false</roundLengths>
     <showKeyGuide>false</showKeyGuide>
     <foundationMode>freeform</foundationMode>
-    <fieldMode>freeform</fieldMode>
+    <fieldMode>paint</fieldMode>
+    <brushShape>square</brushShape>
+    <brushWidthMeters>7</brushWidthMeters>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
 	ASSERT_TRUE(validates({.snapping = writeTempFile(xml, ".xml")})) << "a non-default set that fails validation proves nothing";
@@ -686,7 +709,17 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_FALSE(d.roundLengths);
 	EXPECT_FALSE(d.showKeyGuide);
 	EXPECT_EQ(d.foundationMode, DrawingMode::Freeform);
-	EXPECT_EQ(d.fieldMode, DrawingMode::Freeform);
+	EXPECT_EQ(d.fieldMode, DrawingMode::Paint);
+	EXPECT_EQ(d.brushShape, geometry::BrushShape::Square);
+	EXPECT_FLOAT_EQ(d.brushWidthMeters, 7.0F);
+
+	EXPECT_FLOAT_EQ(s.brush.minimumWidthMeters, 2.0F);
+	EXPECT_FLOAT_EQ(s.brush.maximumWidthMeters, 30.0F);
+	EXPECT_FLOAT_EQ(s.brush.stepFraction, 0.2F);
+	EXPECT_FLOAT_EQ(s.brush.widthRoundingMeters, 0.5F);
+	EXPECT_EQ(s.brush.smallerKey, '-');
+	EXPECT_EQ(s.brush.largerKey, '+');
+	EXPECT_FLOAT_EQ(s.brush.previousOutlineSeconds, 1.5F);
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
@@ -868,7 +901,7 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 	const RenderingLoad partial = registry.loadRendering(
 		writeTempFile("<ConstructionRendering><RoomShade><fillAlpha>0.3</fillAlpha></RoomShade></ConstructionRendering>", ".xml")
 	);
-	EXPECT_EQ(partial.problems.size(), 8U) << "seven blocks, and the shade's colour";
+	EXPECT_EQ(partial.problems.size(), 9U) << "eight blocks, and the shade's colour";
 	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <grain>");
 	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <boardWidthMeters>");
 }
@@ -946,6 +979,11 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeGuideAndLengthKeys)
 	expectSnappingRejected("<guideDirectionToleranceDegrees>8</guideDirectionToleranceDegrees>", "guideDirectionToleranceDegrees");
 	expectSnappingRejected("<angleIncrementDegrees>100</angleIncrementDegrees>", "angleIncrementDegrees");
 	expectSnappingRejected("<doubleClickDistancePx>-1</doubleClickDistancePx>", "doubleClickDistancePx");
+	expectRefused({.snapping = shippedWith("snapping.xml", "<largerKey>[</largerKey>", "Brush")}, "largerKey");
+	expectRefused({.snapping = shippedWith("snapping.xml", "<stepFraction>1</stepFraction>", "Brush")}, "stepFraction");
+	expectRefused(
+		{.snapping = shippedWith("snapping.xml", "<brushWidthMeters>21</brushWidthMeters>", "DrawingSettingsDefaults")}, "brushWidthMeters"
+	);
 	expectSnappingRejected("<itemAlignRangeMeters>-1</itemAlignRangeMeters>", "itemAlignRangeMeters");
 	expectSnappingRejected("<doubleClickSeconds>0</doubleClickSeconds>", "doubleClickSeconds");
 	expectSnappingRejected("<doubleClickSeconds>-0.25</doubleClickSeconds>", "doubleClickSeconds");
@@ -993,6 +1031,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
 	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Field fillAlpha", "Field");
 	expectLookRejected("<rowLineMinGapPx>0</rowLineMinGapPx>", "rowLineMinGapPx", "Field");
+	expectLookRejected("<furrowStrength>1.5</furrowStrength>", "TilledGround furrowStrength", "TilledGround");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
 	expectLookRejected("<jambWidth>0.5</jambWidth>", "Opening jambWidth", "Opening");
 	expectLookRejected("<jambDarken>2</jambDarken>", "Opening jambDarken", "Opening");

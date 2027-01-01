@@ -46,7 +46,9 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.showKeyGuide = !start.showKeyGuide,
 		.foundationMode =
 			start.foundationMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
-		.fieldMode = start.fieldMode == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
+		.fieldMode = start.fieldMode == assets::DrawingMode::Paint ? assets::DrawingMode::Freeform : assets::DrawingMode::Paint,
+		.brushShape = start.brushShape == geometry::BrushShape::Circle ? geometry::BrushShape::Square : geometry::BrushShape::Circle,
+		.brushWidthMeters = start.brushWidthMeters + 1.3F,
 	};
 	const world_sim::LandingSettings storedLanding{.showSuggestedSites = true};
 	settings.drawing = stored;
@@ -70,12 +72,26 @@ TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 	app::Settings file;
 	file.set("drawing.angleSteps", "yes");
 	file.set("drawing.foundationMode", "Wall");
+	file.set("drawing.brushShape", "Triangle");
+	file.set("drawing.brushWidthMeters", 5000.0F);
 	file.set("landing.showSuggestedSites", "yes");
 	settings.landing.showSuggestedSites = true;
 
 	settings.load(file);
 	EXPECT_EQ(settings.drawing, expected);
 	EXPECT_FALSE(settings.landing.showSuggestedSites);
+}
+
+TEST_F(UserSettingsFile, AFoundationIsNeverPainted) {
+	const world_sim::DrawingSettings start = defaults();
+	app::Settings					 file;
+	file.set("drawing.foundationMode", "Paint");
+	file.set("drawing.fieldMode", "Paint");
+
+	world_sim::UserSettings& settings = world_sim::UserSettings::Get();
+	settings.load(file);
+	EXPECT_EQ(settings.drawing.foundationMode, start.foundationMode);
+	EXPECT_EQ(settings.drawing.fieldMode, assets::DrawingMode::Paint);
 }
 
 // Basic and Freeform turn every helper off, with helpers turns them on; each turns Round lengths on and
@@ -109,6 +125,9 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.showKeyGuide = keyGuide,
 				.foundationMode =
 					test.tool == assets::DrawingMode::Rectangle ? assets::DrawingMode::Freeform : assets::DrawingMode::Rectangle,
+				.fieldMode = assets::DrawingMode::Paint,
+				.brushShape = geometry::BrushShape::Square,
+				.brushWidthMeters = 7.0F,
 			};
 			const DrawingSettings expected{
 				.angleSteps = test.helpers,
@@ -123,6 +142,8 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.showKeyGuide = keyGuide,
 				.foundationMode = test.tool,
 				.fieldMode = test.tool,
+				.brushShape = geometry::BrushShape::Square,
+				.brushWidthMeters = 7.0F,
 			};
 			EXPECT_EQ(world_sim::withPreset(start, test.preset), expected) << static_cast<int>(test.preset) << " key guide " << keyGuide;
 		}

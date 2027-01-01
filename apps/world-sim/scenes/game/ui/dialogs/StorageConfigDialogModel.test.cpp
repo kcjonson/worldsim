@@ -965,7 +965,7 @@ namespace world_sim {
 
 		// The dialog offers the categories the storage container's definition lists and no others, so nothing the
 		// player does in it puts a raw material on a shelf for tools.
-		TEST_F(StorageConfigDialogModelTest, OffersOnlyTheCategoriesTheDefinitionLists) {
+		TEST_F(StorageConfigDialogModelTest, OffersTheCategoriesTheDefinitionListsAndWasteUnticked) {
 			auto&					registry = assets::AssetRegistry::Get();
 			assets::AssetDefinition axe;
 			axe.defName = kAxe;
@@ -988,9 +988,11 @@ namespace world_sim {
 
 			model.setContainer(shelf, kToolShelf);
 			ASSERT_TRUE(refresh());
-			ASSERT_EQ(model.rows().size(), 2U);
-			EXPECT_EQ(model.rows().front().key, (ConfigurationKey{.category = assets::ItemCategory::Tool}));
-			EXPECT_EQ(model.rows().back().key, key(kAxe));
+			ASSERT_EQ(model.rows().size(), 3U);
+			EXPECT_EQ(model.rows()[0].key, (ConfigurationKey{.category = assets::ItemCategory::Tool}));
+			EXPECT_EQ(model.rows()[1].key, key(kAxe));
+			EXPECT_EQ(model.rows()[2].key, (ConfigurationKey{.category = assets::ItemCategory::Waste}));
+			EXPECT_FALSE(world.getComponent<ecs::StorageConfiguration>(shelf)->acceptsItem("Misc_BioPile", assets::ItemCategory::Waste));
 
 			model.takeEverything(world, false);
 			model.takeEverything(world, true);

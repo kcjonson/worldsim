@@ -47,6 +47,7 @@
 #include "systems/AIDecisionSystem.h"
 #include "systems/ActionSystem.h"
 #include "systems/MarkSystem.h"
+#include "systems/StripSystem.h"
 #include "systems/ThoughtSystem.h"
 #include "systems/TimeSystem.h"
 
@@ -97,6 +98,7 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
+		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -107,6 +109,13 @@ namespace ecs {
 		void add(StateHash& /*hash*/, const std::monostate& /*nothing*/) {}
 		void add(StateHash& hash, const geometry::Ring& ring) {
 			addEach(hash, ring, [](StateHash& into, const geometry::Vec2i64& corner) { into.addAll(corner.x, corner.y); });
+		}
+		void add(StateHash& hash, const geometry::RegionPolygon& polygon) {
+			const geometry::RegionRings rings(polygon);
+			addEach(hash, rings, [](StateHash& into, const geometry::Ring& ring) { add(into, ring); });
+		}
+		void add(StateHash& hash, const fields::RowAxes& rows) {
+			hash.addAll(rows.frame.origin(), rows.origin.x, rows.origin.y, rows.rowMillidegrees);
 		}
 		void add(StateHash& hash, const std::vector<std::pair<std::string, uint32_t>>& goods) {
 			addEach(hash, goods, [](StateHash& into, const auto& good) { into.addAll(good.first, good.second); });
@@ -146,7 +155,7 @@ namespace ecs {
 		void add(StateHash& hash, const std::optional<ClaimTarget>& target) {
 			hash.add(target.has_value());
 			if (target.has_value()) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(*target));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey, fields::StripKey>&>(*target));
 			}
 		}
 
@@ -163,7 +172,7 @@ namespace ecs {
 		void add(StateHash& hash, const BasicClaimList<Capacity>& claims) {
 			hash.add(claims.size());
 			for (const Claim& claim : claims) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(claim.target()));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey, fields::StripKey>&>(claim.target()));
 				hash.addAll(claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
 			}
 		}
@@ -240,6 +249,9 @@ namespace ecs {
 							   std::ranges::for_each(ground->extent->millimeters(), [&hash](std::int64_t reach) { hash.add(reach); });
 						   }
 					   }
+					   addEach(hash, memo.fieldsLookedOver(), [](StateHash& into, const SourceReachMemo::FieldEnds& field) {
+						   into.addAll(field.field, field.at, field.tick, field.noWayTo, field.isPutOff, field.dueAt, field.stoodAt);
+					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
 						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
@@ -610,11 +622,33 @@ namespace ecs {
 			});
 		}
 
+		[[nodiscard]] uint64_t waysLookedFor(const World& world) {
+			const auto* decisions = world.tryGetSystem<AIDecisionSystem>();
+			if (decisions == nullptr || !decisions->fieldLook().has_value()) {
+				return 0;
+			}
+			const AIDecisionSystem::FieldLook& look = *decisions->fieldLook();
+			StateHash						   hash(look.colonist);
+			hash.addAll(
+				look.beliefVersion,
+				look.from,
+				look.isForStand,
+				look.fields,
+				look.isFieldBegun,
+				look.updates,
+				look.isBegunAgain,
+				look.ways.placesAsked(),
+				look.ways.noWayTo().size(),
+				look.ways.stepsFromStart()
+			);
+			return hash.value();
+		}
+
 		[[nodiscard]] uint64_t goals(const World& world) {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);
@@ -742,15 +776,37 @@ namespace ecs {
 			return hash.value();
 		}
 
+		// Which ends of strips have been asked about decides what the next query finds out, so it is state. What was told of them
+		// is the ground's.
+		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
+			StateHash hash;
+			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
+				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt(), strips->isFieldLookedAtInPart());
+				strips->visitFields([&hash](EntityID field, const OpenStrips& open) {
+					hash.addAll(field, open.isAwaited(), open.groundsAwaitedFrom());
+					addEach(hash, open.grounds(), [](StateHash& into, const OpenStrips::Ends& ends) {
+						into.addAll(ends[0].has_value(), ends[1].has_value());
+					});
+				});
+			}
+			return hash.value();
+		}
+
 		[[nodiscard]] uint64_t groundWorked(const fields::WorkedGround* worked) {
 			StateHash hash;
 			if (worked != nullptr) {
 				addEach(hash, worked->patches(), [](StateHash& into, const fields::GroundPatch& patch) {
-					into.addAll(patch.rows.frame.origin(), patch.rows.origin.x, patch.rows.origin.y, patch.rows.rowMillidegrees);
+					add(into, patch.rows);
 					addEach(into, patch.ground, [](StateHash& polygons, const geometry::RegionPolygon& polygon) {
-						const geometry::RegionRings rings(polygon);
-						addEach(polygons, rings, [](StateHash& corners, const geometry::Ring& ring) { add(corners, ring); });
+						add(polygons, polygon);
 					});
+				});
+				addEach(hash, worked->stretches(), [](StateHash& into, const fields::Stretch& stretch) {
+					add(into, stretch.strip);
+					add(into, stretch.rows);
+					add(into, stretch.ground);
+					add(into, stretch.outline);
+					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded);
 				});
 			}
 			return hash.value();
@@ -781,7 +837,7 @@ namespace ecs {
 		SimulationChecksum sum;
 		sum.of(ChecksumPart::Clock) = clock(world);
 		sum.of(ChecksumPart::Random) = draws(world);
-		sum.of(ChecksumPart::Routes) = routes(world);
+		sum.of(ChecksumPart::Routes) = routes(world) + waysLookedFor(world);
 		sum.of(ChecksumPart::Positions) = positions(world);
 		sum.of(ChecksumPart::Memories) = memories(world);
 		sum.of(ChecksumPart::People) = people(world);
@@ -790,7 +846,7 @@ namespace ecs {
 		sum.of(ChecksumPart::Inventories) = inventories(world);
 		sum.of(ChecksumPart::Goals) = goals(world);
 		sum.of(ChecksumPart::Construction) = constructed(world, construction);
-		sum.of(ChecksumPart::Fields) = fieldsSet(fields);
+		sum.of(ChecksumPart::Fields) = fieldsSet(fields) + stripsLookedAt(world);
 		sum.of(ChecksumPart::Ground) = groundWorked(worked);
 		return sum;
 	}

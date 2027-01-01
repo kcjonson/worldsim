@@ -40,6 +40,7 @@ add_library(sim
     ecs/systems/MarkSystem.cpp
     ecs/systems/ObtainableTools.cpp
     ecs/systems/RoomDetectionSystem.cpp
+    ecs/systems/StripSystem.cpp
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
     ecs/systems/WallStandPoint.cpp
@@ -75,6 +76,7 @@ add_library(sim
     ecs/UniqueItems.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
+    ecs/OpenStrips.cpp
     ecs/PlacedItemIndex.cpp
     ecs/SetDown.cpp
     ecs/SimulationChecksum.cpp
@@ -119,6 +121,7 @@ add_library(sim
     construction/FloorShape.cpp
     construction/ConstructionValidator.cpp
     construction/ItemClearance.cpp
+    construction/PlannedGround.cpp
     construction/ItemSnap.cpp
     construction/LockedDoors.cpp
     construction/MergeCheck.cpp

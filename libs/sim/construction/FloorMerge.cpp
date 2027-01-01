@@ -756,14 +756,22 @@ namespace construction {
 			std::vector<SegmentId>	 walls{of};
 			std::set<VertexId>		 seen{wall.v0, wall.v1};
 			std::array<VertexId, 2> ends{wall.v0, wall.v1};
+			// Each wall is set against the one before it, and the whole against the line from end to end: a wall a few centimetres
+			// long is in line with both of two that bend there.
+			const auto straightTo = [&](VertexId far, VertexId start) {
+				const Line line(positionOf(start), positionOf(far));
+				return std::ranges::all_of(seen, [&](VertexId vertex) { return line.off(positionOf(vertex)) <= kMostOffLineMm; });
+			};
 			for (VertexId& end : ends) {
-				SegmentId last = of;
+				const VertexId& start = &end == &ends[0] ? ends[1] : ends[0];
+				SegmentId		last = of;
 				for (bool further = true; further;) {
 					further = false;
 					for (const SegmentId id : world.getVertex(end)->segments) {
 						const WallSegment& next = *world.getSegment(id);
 						const VertexId	   far = otherEnd(next, end);
-						if (next.hostFoundation != wall.hostFoundation || seen.contains(far) || !inOneLine(*world.getSegment(last), next, end)) {
+						if (next.hostFoundation != wall.hostFoundation || seen.contains(far) || !inOneLine(*world.getSegment(last), next, end) ||
+							!straightTo(far, start)) {
 							continue;
 						}
 						seen.insert(far);
@@ -1324,7 +1332,32 @@ namespace construction {
 			return under != kInvalidSegment ? split(under, place) : world.findOrCreateVertex(structure, place);
 		}
 
+		// The corner nearest `from` that a wall from there to `to` would pass within touching, further from both than a closed gap;
+		// kInvalidVertex when there is none.
+		[[nodiscard]] VertexId cornerBetween(VertexId from, VertexId to) const {
+			constexpr auto kClosed = static_cast<double>(kFloorGapClosedMm);
+			const Line	   line(positionOf(from), positionOf(to));
+			const double   length = distanceBetween(positionOf(from), positionOf(to));
+			VertexId	   nearest = kInvalidVertex;
+			double		   least = length - kClosed;
+			for (const Vertex& corner : world.vertices_) {
+				const double distance = line.along(corner.millimeters);
+				if (corner.structure == world.getVertex(from)->structure && distance > kClosed && distance < least &&
+					line.off(corner.millimeters) <= static_cast<double>(kFoundationTouchToleranceMm)) {
+					least = distance;
+					nearest = corner.id;
+				}
+			}
+			return nearest;
+		}
+
+		// By way of a corner it would pass: past it, it would run into the walls there.
 		void linkStraight(VertexId from, VertexId to, const WallSegment& like) {
+			if (const VertexId between = from == to ? kInvalidVertex : cornerBetween(from, to); between != kInvalidVertex) {
+				linkStraight(from, between, like);
+				linkStraight(between, to, like);
+				return;
+			}
 			if (from == to || std::ranges::any_of(world.getVertex(from)->segments, [&](SegmentId id) { return otherEnd(*world.getSegment(id), from) == to; })) {
 				return;
 			}

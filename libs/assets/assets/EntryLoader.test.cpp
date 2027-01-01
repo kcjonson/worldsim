@@ -51,6 +51,7 @@ namespace {
   <fact id="waste_nearby" within="8"/>
   <fact id="food_nearby" within="15"/>
   <fact id="sleep_quality" ground="0.5"/>
+  <fact id="on_blueprint" within="0.6"/>
 </facts>)";
 
 	/// One case of a table: the text written, and the one error (or warning) it gives.
@@ -1266,6 +1267,9 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
     <weigh fact="distance" by="-1"/>
   </query>
   <query id="builder_spot"><from goal="spots"/><weigh fact="distance" by="-1"/></query>
+  <work id="till" goal="till" category="hauling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <chain id="till"><go to="source"/><do action="milk" claims="use"/></chain>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
   <action id="milk" seconds="5" hands="free" interruptable="false">
     <restore who="target" need="milking" amount="100"/>
     <spawn def="Milk" into="hands"/>
@@ -1301,6 +1305,12 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	const QueryEntry& spots = library.queries[library.findQuery("builder_spot").index];
 	ASSERT_EQ(spots.from.size(), 1U);
 	EXPECT_EQ(spots.from.front().source, CandidateSource::GoalSpots);
+	ASSERT_TRUE(library.findWork("till").valid());
+	EXPECT_EQ(library.work[library.findWork("till").index].goal, WorkGoal::Till);
+	ASSERT_TRUE(library.findQuery("open_strip").valid());
+	const QueryEntry& strips = library.queries[library.findQuery("open_strip").index];
+	ASSERT_EQ(strips.from.size(), 1U);
+	EXPECT_EQ(strips.from.front().source, CandidateSource::GoalStrips);
 	ASSERT_TRUE(library.findWork("milk").valid());
 	const WorkEntry& milk = library.work[library.findWork("milk").index];
 	ASSERT_TRUE(milk.need.has_value());
@@ -1321,7 +1331,7 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, got "
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, got "
 		 "\"mine\""},
 		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
@@ -1614,7 +1624,7 @@ TEST_F(WorkLoaderTest, RowMistakesNameTheRowAndWhatIsWrong) {
 		{R"(<row id="b" label="B" doing=" "/>)", "<row id=\"b\"> doing must be what somebody at it is doing, got \" \""},
 		{R"(<row id="b" label="B"><match work="w" cut="chop"/></row>)", "<row id=\"b\"> <match> cut \"chop\" names no mark"},
 		{R"(<row id="b" label="B"><match work="w" itemCategory="Wood"/></row>)",
-		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, Clothing, got \"Wood\""},
+		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, Clothing, Waste, got \"Wood\""},
 		{R"(<row id="b" label="B"><match work="w" chain="c"/></row>)",
 		 "<row id=\"b\"> <match> work must be left out; a match naming a need or its chain names no work, got \"w\""},
 		{R"(<row id="b" label="B"><match need="thirst"/></row>)",
@@ -1745,7 +1755,7 @@ TEST_F(FactLoaderTest, EachTunedFactReadsItsValue) {
 TEST_F(FactLoaderTest, FactMistakesNameTheFact) {
 	write(
 		"config/facts/facts.xml",
-		R"(<facts><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="0.5"/></facts>)"
+		R"(<facts><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="0.5"/><fact id="on_blueprint" within="0.6"/></facts>)"
 	);
 	EXPECT_EQ(onlyError(), "[facts] <fact id=\"on_shore\"> within is given by no file in facts/");
 
@@ -1765,7 +1775,7 @@ TEST_F(FactLoaderTest, FactMistakesNameTheFact) {
 	}
 	write(
 		"config/facts/facts.xml",
-		R"(<facts><fact id="on_shore" within="1.5"/><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="2"/></facts>)"
+		R"(<facts><fact id="on_shore" within="1.5"/><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="2"/><fact id="on_blueprint" within="0.6"/></facts>)"
 	);
 	EXPECT_EQ(onlyError(), "[facts] facts.xml: <fact id=\"sleep_quality\"> ground must be a number from 0 to 1, got \"2\"");
 }

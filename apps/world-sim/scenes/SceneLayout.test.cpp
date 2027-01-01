@@ -233,6 +233,8 @@ namespace world_sim::testing {
 							pickedModes.push_back(mode);
 							drawingSystem->pickMode(mode);
 						},
+					.onBrushShapeSelected = [this](geometry::BrushShape shape) { drawingSystem->pickBrushShape(shape); },
+					.onBrushStepped = [this](bool larger) { drawingSystem->stepBrush(larger); },
 					.onOpeningThicknessSelected = [this](const std::string& name) { drawingSystem->setActiveOpeningThickness(name); },
 					.onKeyGuideOpened = [this] { drawingSystem->toggleKeyGuide(); },
 				};
@@ -844,6 +846,10 @@ namespace world_sim::testing {
 				 [](DrawingSystem& drawing, construction::FoundationId) {
 					 drawing.activateAreaTool(drawing.foundations(), assets::DrawingMode::Freeform);
 				 }},
+				{"Paint",
+				 [](DrawingSystem& drawing, construction::FoundationId) {
+					 drawing.activateAreaTool(drawing.fields(), assets::DrawingMode::Paint);
+				 }},
 				{"Wall", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateWallTool(); }},
 				{"Door", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateOpeningTool("Door"); }},
 				{"Modify", [](DrawingSystem& drawing, construction::FoundationId floor) { drawing.activateModifyTool(floor); }},
@@ -869,6 +875,8 @@ namespace world_sim::testing {
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
 		constexpr float kDialogMaxHeightShare = 0.88F;
+		// An interface size at which the reference window is tall enough for a Storage Box with every category open.
+		constexpr float kRoomForEveryRow = 0.8F;
 
 		// Makes room in `holder` for `ofEach` axes of each of `kinds` stones and puts them there, all `owner`'s.
 		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t kinds, std::uint32_t ofEach) {
@@ -1618,6 +1626,8 @@ namespace world_sim::testing {
 		frame();
 		ASSERT_NE(shown("config_strip_tools"), nullptr);
 		ASSERT_NE(shown("config_strip_tool_Rectangle"), nullptr);
+		EXPECT_EQ(shown("config_strip_tool_Paint"), nullptr) << "no foundation is painted";
+		EXPECT_EQ(shown("config_strip_brush"), nullptr);
 		EXPECT_NE(shown("config_strip_card_Wood"), nullptr);
 		EXPECT_EQ(shown("config_strip_card_Material One"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
@@ -1677,8 +1687,24 @@ namespace world_sim::testing {
 		EXPECT_EQ(scene.drawing().areaUse(), AreaUse::Field);
 		EXPECT_EQ(shown("config_strip_materials"), nullptr);
 		EXPECT_EQ(rowsRead(), "Points: 0  Rows: -");
+		EXPECT_EQ(shown("config_strip_brush"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
+		press("config_strip_tool_Paint");
+		frame();
+		EXPECT_EQ(scene.drawing().status().mode, assets::DrawingMode::Paint);
+		EXPECT_EQ(rowsRead(), "Rows: -");
+		EXPECT_EQ(lintEverywhere(), "");
+		EXPECT_EQ(unexpectedScrollbars({}), "");
+		const float width = scene.drawing().status().brushWidthMeters;
+		press("config_strip_brush_larger");
+		EXPECT_GT(scene.drawing().status().brushWidthMeters, width);
+		press("config_strip_brush_smaller");
+		EXPECT_LE(scene.drawing().status().brushWidthMeters, width);
+		press("config_strip_brush_Square");
+		EXPECT_EQ(scene.drawing().status().brushShape, geometry::BrushShape::Square);
+		press("config_strip_brush_Circle");
+		EXPECT_EQ(scene.drawing().status().brushShape, geometry::BrushShape::Circle);
 	}
 
 	TEST_F(SceneLayout, AFieldsPanelRenamesItAndRemovesItOnASecondPress) {
@@ -3957,8 +3983,13 @@ namespace world_sim::testing {
 	// As tall as Configuration needs with every category open, it keeps that size as a category is closed and opened again,
 	// rows are unticked, and the container becomes somebody's with a long name. Only the rows ever scroll.
 	TEST_F(SceneLayout, TheStorageDialogIsSizedByItsOpenRowsAndHoldsIt) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		HudScene& scene = openHud();
+		app->setUiScale(kRoomForEveryRow);
+		frame();
 		const ecs::EntityID				   box = scene.entities().storageContainer;
+		scene.hud().showStorageConfigDialog(box, "StorageBox");
+		frame();
+		frame();
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("storage_dialog");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
@@ -3970,6 +4001,8 @@ namespace world_sim::testing {
 			EXPECT_EQ(panel.get()->getSize().y, opened.y);
 			EXPECT_EQ(unexpectedScrollbars({{.id = "configuration_rows", .belowCanvasHeight = opened.y / kDialogMaxHeightShare}}), "");
 			EXPECT_EQ(lintEverywhere(), "");
+			app->setUiScale(kRoomForEveryRow);
+			frame();
 		};
 		holds("as it opened");
 		EXPECT_EQ(shown("configuration_rows")->getScrollMax().y, 0.0F);
@@ -4219,6 +4252,20 @@ namespace world_sim::testing {
 		const ecs::EntityID box = scene.entities().storageContainer;
 		auto&				stored = *world.getComponent<ecs::Inventory>(box);
 		using Words = std::vector<std::string>;
+		// As tall as it opens where there is room for all of it.
+		const auto opensAt = [&] {
+			app->setUiScale(kRoomForEveryRow);
+			frame();
+			scene.hud().showStorageConfigDialog(box, "StorageBox");
+			frame();
+			frame();
+			const float height = dialogPanel("storage_dialog").get()->getSize().y;
+			scene.hud().hideStorageConfigDialog();
+			app->setUiScale(theme::kDefaultInterfaceSize);
+			frame();
+			return height;
+		};
+		const float withNothingInIt = opensAt();
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
 		frame();
@@ -4315,12 +4362,12 @@ namespace world_sim::testing {
 
 		scene.hud().hideStorageConfigDialog();
 		frame();
+		EXPECT_GT(opensAt(), withNothingInIt) << "Contents is the larger tab";
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
 		frame();
 		const cedar::Vec2 taller = dialogPanel("storage_dialog").get()->getSize();
 		EXPECT_EQ(taller.x, opened.x);
-		EXPECT_GT(taller.y, opened.y) << "Contents is the larger tab";
 		press("tab_storage_contents");
 		frame();
 		EXPECT_EQ(dialogPanel("storage_dialog").get()->getSize().y, taller.y);

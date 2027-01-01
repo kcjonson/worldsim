@@ -6,6 +6,7 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
+#include <ecs/systems/StripSystem.h>
 #include <fields/FieldStore.h>
 
 #include <functional>
@@ -36,7 +37,8 @@ namespace world_sim {
 	/// second) and the point that is on the wall, in meters from the landing, with the blueprint fragment of an opening that has an entity.
 	std::string openingsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment);
 
-	/// Every field as a JSON array: its id, name, entity, rows in degrees clockwise from east, and corners.
-	std::string fieldsJson(const fields::FieldStore& store);
+	/// Every field as a JSON array: its id, name, entity, rows in degrees clockwise from east, how many of its strips could
+	/// be worked now, and corners.
+	std::string fieldsJson(const fields::FieldStore& store, const ecs::StripSystem& strips);
 
 } // namespace world_sim

@@ -15,6 +15,7 @@
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
 #include "StorageGoalSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 #include "ToolSearch.h"
 #include "UseRoom.h"
@@ -79,6 +80,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <iterator>
 #include <limits>
@@ -115,6 +117,8 @@ namespace ecs {
 					return GoalType::PlacePackaged;
 				case assets::WorkGoal::Marked:
 					return GoalType::Marked;
+				case assets::WorkGoal::Till:
+					return GoalType::Till;
 				case assets::WorkGoal::Root:
 				case assets::WorkGoal::Care:
 					break;
@@ -129,6 +133,7 @@ namespace ecs {
 				case ChainTarget::Kind::Thing:
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
+				case ChainTarget::Kind::Strip:
 					return {.identity = target.identity};
 				case ChainTarget::Kind::StorageContainer:
 					return {.identity = target.identity, .item = target.item};
@@ -375,6 +380,7 @@ namespace ecs {
 			switch (first.kind()) {
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
+				case ChainTarget::Kind::Strip:
 					return first.identity == second.identity;
 				case ChainTarget::Kind::Thing:
 				case ChainTarget::Kind::StorageContainer:
@@ -585,10 +591,33 @@ namespace ecs {
 		if (config != nullptr) {
 			query.destinationRank = itemDef != nullptr ? destinationRank(config->getPriorityFor(itemDef->defName, itemDef->category), refills) : uint8_t{0};
 		}
+		if (auto* strips = goal.type == GoalType::Till ? world.tryGetSystem<StripSystem>() : nullptr) {
+			query.strips = strips->stripsToChoose(goal.destinationEntity);
+			query.groundAsks = &strips->groundAsks();
+		}
 		return query;
 	}
 
 	namespace {
+		/// What tilling a field costs its strips by: one with less ground open is charged as if the rest of a whole one took
+		/// more like it.
+		[[nodiscard]] queries::SupplyReading tillingSupply(const World& world, float secondsPerMeter) {
+			const auto* strips = world.tryGetSystem<StripSystem>();
+			return {
+				.secondsPerMeter = secondsPerMeter,
+				.wanted = strips != nullptr ? static_cast<uint32_t>(std::ceil(strips->wholeStripSquareMeters())) : 1U,
+			};
+		}
+
+		/// The strip he holds for the work `offer` is, which its query asks first; none for any other work or goal.
+		[[nodiscard]] std::optional<fields::StripKey> heldStrip(const Task& task, const ChainOffer& offer) {
+			const ChainProgress& running = task.chain;
+			const auto*			 strip = std::get_if<fields::StripKey>(&running.source.identity);
+			const bool			 isThisWork = running.active() && running.entryKind == ChainEntryKind::Work && running.work == offer.work &&
+									  running.goal.goalId == offer.goal.goalId;
+			return strip != nullptr && isThisWork ? std::optional(*strip) : std::nullopt;
+		}
+
 		/// The rows of what `store` holds, each `row` with its item: one for an item's shared units, one for each unit owned.
 		template <typename PriorityOf>
 		void appendRows(
@@ -983,7 +1012,7 @@ namespace ecs {
 				.carriesOff = takes && !cuts && work.goal == assets::WorkGoal::Marked,
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
 				.cutSkill = takes && actingEntry->duration == assets::ActionDuration::FromDurability ? &actingEntry->skill : nullptr,
-				.ranksByTrip = weighsTrip,
+				.ranksByTrip = weighsTrip && work.goal != assets::WorkGoal::Till, // nothing is brought back from a strip
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
@@ -1642,7 +1671,7 @@ namespace ecs {
 			};
 			on->match(
 				[&](const PlaceKey& place) { holdPlace(place); }, [&](EntityID entity) { holdPlace(entity); }, [](const GoalId&) {},
-				[&](const AnimalKey& animal) { hold(Claim::use(animal)); }
+				[&](const AnimalKey& animal) { hold(Claim::use(animal)); }, [&](const fields::StripKey& strip) { hold(Claim::use(strip)); }
 			);
 		};
 		// What he carries nobody can take.
@@ -4092,6 +4121,9 @@ namespace ecs {
 				offer.returnWanted = std::max(std::min({need, liftOnceDelivered(decision, carries, item), room}), 1U);
 			}
 		}
+		if (goal.type == GoalType::Till) {
+			offer.supply = tillingSupply(*world, decision.secondsPerMeter);
+		}
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);
 		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
 		// end at once (a teardown with no work left to undo, a site ordered demolished).
@@ -4869,6 +4901,7 @@ namespace ecs {
 			.generator = &decision.draws,
 			.routeEnds = &m_routeEnds,
 			.builderStands = &builderStands,
+			.construction = m_constructionWorld,
 		};
 		queryWorld.ownPack = decision.ownPack;
 		queryWorld.ownPackStamp = decision.ownPackStamp;
@@ -4924,6 +4957,7 @@ namespace ecs {
 		}
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
+		request.keepStrip = heldStrip(decision.currentTask, offer);
 		request.decisionDraws = true;
 		// Shut in as far as his ground tells, or still, while no wall he knows stands between him and where a stroll found it.
 		if (offer.drawsPlace && !offer.searches() && decision.haveMesh) {

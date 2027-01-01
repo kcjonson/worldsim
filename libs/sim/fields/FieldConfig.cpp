@@ -20,15 +20,13 @@ namespace fields {
 		constexpr const char* kMostPoints = "mostPoints";
 		constexpr const char* kLeastPointDistance = "leastPointDistanceMeters";
 		constexpr const char* kLeastArea = "leastAreaSquareMeters";
-		constexpr const char* kRowLineSpacing = "rowLineSpacingMeters";
 		constexpr const char* kStripWidth = "stripWidthMeters";
 		constexpr const char* kStripLength = "stripLengthMeters";
-		constexpr std::initializer_list<std::string_view> kNumbers{
-			kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing, kStripWidth, kStripLength
-		};
+		constexpr std::initializer_list<std::string_view> kNumbers{kMostPoints, kLeastPointDistance, kLeastArea, kStripWidth, kStripLength};
 
 		// A smaller strip is no more than a few of the crumbs that count as done.
 		constexpr float kLeastStripMeters = 0.1F;
+		constexpr float kMostStripMeters = 64.0F * static_cast<float>(kHalfMetreMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 
 		std::int64_t millimeters(double meters) {
 			return std::llround(meters * static_cast<double>(geometry::kMillimetersPerMeter));
@@ -63,9 +61,11 @@ namespace fields {
 		outline.maxPoints = reader.childInteger(root, kRoot, kMostPoints, 3);
 		const double leastPointDistanceMeters = moreThanNone(kLeastPointDistance);
 		outline.leastAreaSquareMeters = moreThanNone(kLeastArea);
-		load.config.rowLineSpacingMeters = moreThanNone(kRowLineSpacing);
 		const double stripWidthMeters = stripSide(kStripWidth);
 		const double stripLengthMeters = stripSide(kStripLength);
+		if (stripLengthMeters > static_cast<double>(kMostStripMeters)) {
+			reader.refuseChild(root, kRoot, kStripLength, "at most 32");
+		}
 		assets::onlyChildren(root, kNumbers, std::string("<") + kRoot + ">", source, load.errors);
 		for (const std::string_view name : kNumbers) {
 			if (root.child(name.data()).next_sibling(name.data())) {

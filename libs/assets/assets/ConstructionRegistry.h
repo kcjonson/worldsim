@@ -7,6 +7,8 @@
 // See /docs/technical/building-construction-architecture.md section D10 for design.
 // See /docs/design/game-systems/world/building-construction.md for the Config Surface.
 
+#include <boolean/PaintedArea.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -259,9 +261,9 @@ namespace assets {
 	/// How competing guides are ranked: by source first, or purely by distance.
 	enum class GuidePriorityRule { SourceFirst, Closest };
 
-	/// How an area is drawn, by its corners or point by point: what the Build menu's entry, the
-	/// config strip's tool picker, and the Drawing Settings presets choose between.
-	enum class DrawingMode { Rectangle, Freeform };
+	/// How an area is drawn, by its corners, with a brush, or point by point: what the Build menu's entry, the
+	/// config strip's tool picker, and the Drawing Settings presets choose between. Only a field is painted.
+	enum class DrawingMode { Rectangle, Paint, Freeform };
 
 	/// Starting value of each player-facing Drawing Setting, one field per setting: what a
 	/// new player meets, every helper on, Round lengths and Show key guide on,
@@ -281,6 +283,25 @@ namespace assets {
 		bool		   showKeyGuide = true;
 		DrawingMode	   foundationMode = DrawingMode::Rectangle;
 		DrawingMode	   fieldMode = DrawingMode::Rectangle;
+		geometry::BrushShape brushShape = geometry::BrushShape::Circle;
+		float				 brushWidthMeters = 4.0F;
+	};
+
+	/// The Paint tool's brush.
+	struct BrushConfig {
+		bool operator==(const BrushConfig&) const = default;
+
+		float minimumWidthMeters = 1.0F;
+		float maximumWidthMeters = 20.0F;
+		/// How much of its width one step takes off or puts on.
+		float stepFraction = 0.1F;
+		/// A step ends on a multiple of this, and is never less.
+		float widthRoundingMeters = 0.1F;
+		/// The characters typed for a step.
+		char smallerKey = '[';
+		char largerKey = ']';
+		/// How long the old outline takes to fade after a step.
+		float previousOutlineSeconds = 0.6F;
 	};
 
 	/// The most common lengths the snap engine keeps and reports, so a snap never allocates
@@ -395,6 +416,8 @@ namespace assets {
 		// double-click's second release must also be this close to the first.
 		float doubleClickDistancePx = 4.0F;
 
+		BrushConfig brush;
+
 		DrawingSettingsDefaults drawingSettingsDefaults;
 
 		[[nodiscard]] float effectiveGuideAngleWindowDegrees() const {
@@ -412,6 +435,9 @@ namespace assets {
 	/// `snapping` for a screen showing `pixelsPerMeter`: each catch distance's meters set from its pixels, and
 	/// the length increment from the bands. The one conversion; everything else is left as it is.
 	[[nodiscard]] SnappingConfig snappingAtScale(const SnappingConfig& snapping, float pixelsPerMeter);
+
+	/// `widthMeters` one step smaller or larger, no further than the brush's limits.
+	[[nodiscard]] float steppedBrushWidth(const BrushConfig& brush, float widthMeters, bool larger);
 
 	// ---------------------------------------------------------------------------
 	// Rendering style
@@ -466,6 +492,13 @@ namespace assets {
 		/// The selected field's row handle, from its middle to the grip, and the grip.
 		float rowHandleLengthPx = 56.0F;
 		float rowHandleRadiusPx = 7.0F;
+	};
+
+	/// Ground colonists have worked, drawn by worldview::TilledGroundRenderer: one flat colour, and the furrows over it that
+	/// much darker and lighter than it.
+	struct TilledGroundStyle {
+		StyleColor soilColor{0.333F, 0.255F, 0.192F, 1.0F}; // rgb only, the ground under it never shows
+		float	   furrowStrength = 0.17F;
 	};
 
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
@@ -591,14 +624,15 @@ namespace assets {
 
 	/// All construction rendering style, loaded from rendering.xml.
 	struct RenderingConfig {
-		BlueprintStyle	 blueprint;
-		FoundationStyle	 foundation;
-		FieldStyle		 field;
-		WallStyle		 wall;
-		OpeningStyle	 opening;
-		RoomShadeStyle	 roomShade;
-		PreviewStyle	 preview;
-		ItemOverlayStyle itemOverlays;
+		BlueprintStyle		blueprint;
+		FoundationStyle		foundation;
+		FieldStyle			field;
+		TilledGroundStyle	tilledGround;
+		WallStyle			wall;
+		OpeningStyle		opening;
+		RoomShadeStyle		roomShade;
+		PreviewStyle		preview;
+		ItemOverlayStyle	itemOverlays;
 	};
 
 	/// What reading rendering.xml gave: a candidate config, whole only when there are no problems, what in the file

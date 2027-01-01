@@ -59,6 +59,10 @@ namespace world_sim {
 		return store.config().outline.leastPointDistanceMm;
 	}
 
+	std::optional<std::size_t> FieldTarget::paintPointLimit() const {
+		return static_cast<std::size_t>(store.config().outline.maxPoints);
+	}
+
 	construction::ValidationResult
 	FieldTarget::judgePoint(const world::Frame& frame, const geometry::Ring& placed, geometry::Vec2i64 candidate) const {
 		using construction::ValidationCode;
@@ -83,6 +87,11 @@ namespace world_sim {
 		return {};
 	}
 
+	std::string FieldTarget::handPlacedRefusal(const geometry::Ring& ring) const {
+		const bool tooClose = construction::pointsTooClose(ring, /*closed=*/true, store.config().outline).has_value();
+		return tooClose ? construction::validationReason(construction::ValidationCode::VerticesTooClose) : std::string();
+	}
+
 	std::string FieldTarget::shapeRefusal(const world::Frame& frame, const geometry::Ring& ring) const {
 		if (std::string refusal = store.shapeRefusal(ring); !refusal.empty()) {
 			return refusal;
@@ -91,6 +100,11 @@ namespace world_sim {
 			return construction::validationReason(construction::ValidationCode::TooCloseToPole);
 		}
 		return areas.overlapRefusal(frame, ring);
+	}
+
+	// Nothing snaps in Paint, so an edge that lies along another area's is there by chance.
+	std::string FieldTarget::paintedRefusal(const world::Frame& frame, const geometry::Ring& ring) const {
+		return areas.touchRefusal(frame, ring);
 	}
 
 	std::string FieldTarget::groundRefusal(const world::PointRing& outline) const {
@@ -114,14 +128,15 @@ namespace world_sim {
 		return {.ok = true, .notice = {.title = "Field placed", .message = field.name}};
 	}
 
-	void FieldTarget::describe(const world::Frame& frame, const geometry::Ring& shape, DrawingStatus& status) const {
+	void FieldTarget::describe(const world::Frame& frame, const DrawnShape& shape, DrawingStatus& status) const {
 		auto* construction = ecsWorld.tryGetSystem<ecs::ConstructionSystem>();
-		if (shape.empty() || construction == nullptr) {
+		if (shape.ring.empty() || shape.refused.value_or(false) || construction == nullptr) {
 			return;
 		}
-		const world::PointRing outline = frame.ring(shape);
-		const ecs::FieldLeft&  left = lookedOver.over(outline, [&] {
-			 const bool isRefused = !shapeRefusal(frame, shape).empty() || !groundRefusal(outline).empty();
+		const world::PointRing outline = frame.ring(shape.ring);
+		const ecs::FieldLeft&  left = lookedOver.over(outline, shape.held, std::chrono::steady_clock::now(), [&] {
+			 const bool isRefused = !shape.refused && (!handPlacedRefusal(shape.ring).empty() || !shapeRefusal(frame, shape.ring).empty() ||
+													   !groundRefusal(outline).empty());
 			 return isRefused ? ecs::FieldLeft{} : construction->wouldClear(outline);
 		 });
 		if (left.isKnown) {
@@ -130,15 +145,15 @@ namespace world_sim {
 	}
 
 	std::int32_t FieldTarget::directionOver(const geometry::Ring& ring) const {
-		return turnedMillidegrees ? *turnedMillidegrees : rowsAlongLongestEdge(ring);
+		return turnedMillidegrees ? *turnedMillidegrees : rowsAlongLength(ring);
 	}
 
 	void FieldTarget::turn(const geometry::Ring& ring, int direction, bool freeform) {
 		turnedMillidegrees = steppedRows(directionOver(ring), direction, assets::ConstructionRegistry::Get().snapping(), freeform);
 	}
 
-	double FieldTarget::lineSpacingMeters() const {
-		return store.config().rowLineSpacingMeters;
+	std::int64_t FieldTarget::stripWidthMm() const {
+		return store.config().strips.widthMm;
 	}
 
 } // namespace world_sim

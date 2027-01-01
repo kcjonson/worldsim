@@ -37,7 +37,8 @@ namespace world_sim {
 			return read;
 		}
 
-		constexpr std::array kEveryTool{ToolKind::Rectangle, ToolKind::Freeform, ToolKind::Wall, ToolKind::Opening, ToolKind::Modify};
+		constexpr std::array
+			kEveryTool{ToolKind::Rectangle, ToolKind::Paint, ToolKind::Freeform, ToolKind::Wall, ToolKind::Opening, ToolKind::Modify};
 
 		// The words among the keys, which are dim text and never chips.
 		const std::set<std::string> kDimWords{
@@ -83,6 +84,11 @@ namespace world_sim {
 			"the tool. Alt: Hold to place the raw cursor (no snapping)."
 		);
 		EXPECT_EQ(
+			rowsRead(ToolKind::Paint),
+			"Drag: Paint. Click: Paint one dab. [ / ]: Smaller or larger brush. Esc / Right-click: Drop what is being painted. "
+			"Esc again: Leave the tool."
+		);
+		EXPECT_EQ(
 			rowsRead(ToolKind::Freeform),
 			"Click: Place a point. Click point 1: Close the shape. Backspace: Undo a point. Esc / Right-click: Cancel the shape. "
 			"Esc again: Leave the tool. Alt: Hold to turn snapping off."
@@ -113,6 +119,9 @@ namespace world_sim {
 			rows.erase(turn);
 			EXPECT_EQ(rows, foundation);
 		}
+		// Paint has no row for Alt, since nothing snaps.
+		const std::vector<KeyGuideKeyRow> painted = keyGuideContent(ToolKind::Paint, AreaUse::Field, DrawingSettings{}).keyRows;
+		EXPECT_EQ(painted.back().action, "Turn the rows");
 	}
 
 	// Only the keys themselves are chips, in every tool's rows; the words among them are not.
@@ -196,6 +205,7 @@ namespace world_sim {
 
 	TEST(KeyGuideContentTest, TheRectangleAndOpeningToolsHaveNoLegend) {
 		EXPECT_TRUE(keyGuideContent(ToolKind::Rectangle, AreaUse::Field, everyHelper()).legendRows.empty());
+		EXPECT_TRUE(keyGuideContent(ToolKind::Paint, AreaUse::Field, everyHelper()).legendRows.empty());
 		EXPECT_TRUE(keyGuideContent(ToolKind::Opening, AreaUse::Foundation, everyHelper()).legendRows.empty());
 	}
 

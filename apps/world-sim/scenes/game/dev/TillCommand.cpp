@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace world_sim {
@@ -34,17 +35,30 @@ namespace world_sim {
 						const double area = areaOf({piece});
 						const double left = squareMeters - done;
 						if (area > left) {
-							const geometry::TreeBox box = fields::boxOf(piece.outer);
-							const std::int64_t		from = std::llround(box.lowX);
-							std::int64_t			stop = from;
-							std::int64_t			beyond = std::llround(box.highX);
+							const geometry::TreeBox				 box = fields::boxOf(piece.outer);
+							const std::int64_t					 from = std::llround(box.lowX);
+							std::int64_t						 stop = from;
+							std::int64_t						 beyond = std::llround(box.highX);
+							std::vector<geometry::RegionPolygon> nearest;
+							double								 nearestArea = 0.0;
+							if (area - left < left) {
+								nearest = {piece};
+								nearestArea = area;
+							}
+							// The area can go down as the stop moves on, for what is left past it may be too small at one stop and
+							// not at the next. So this can end at a jump over the amount, and the nearest stop tried is the one.
 							while (beyond - stop > 1) {
 								const std::int64_t middle = (stop + beyond) / 2;
-								(areaOf(cutter.openBetween(key, piece, from, middle)) <= left ? stop : beyond) = middle;
+								auto			   part = cutter.openBetween(key, piece, from, middle);
+								const double	   partArea = areaOf(part);
+								(partArea <= left ? stop : beyond) = middle;
+								if (std::abs(partArea - left) < std::abs(nearestArea - left)) {
+									nearest = std::move(part);
+									nearestArea = partArea;
+								}
 							}
-							const auto part = cutter.openBetween(key, piece, from, stop);
-							worked.join(fields::axesOf(field), part);
-							return done + areaOf(part);
+							worked.join(fields::axesOf(field), nearest);
+							return done + nearestArea;
 						}
 						worked.join(fields::axesOf(field), {piece});
 						done += area;

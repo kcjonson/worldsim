@@ -217,7 +217,7 @@ engine cannot do, each an error naming the file, the entry, and the element: a
 `scaleBy` other than `sleep_quality`, a `<damage>`, a `<consume>` of other than edible units or of more than one
 unit beside a `from="nutrition"` restore, a row that can take nothing written after a `<restore>` or `<spawn>`, such a
 row in a fixed-duration action paying along, a second bound in an open-ended action, an open-ended `<restore>` of
-amount 0, and a `<spawn>` on the ground of a carryable, harvestable, craftable, or storage definition (`[actions]
+amount 0, and a `<spawn>` on the ground of a harvestable, craftable, or storage definition (`[actions]
 extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothing in the sim has`). The
 loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, an entry with a
 `<craft>` row is held to the craft's shape: not asleep, no `on` (its station is its chain's), and no other effect,

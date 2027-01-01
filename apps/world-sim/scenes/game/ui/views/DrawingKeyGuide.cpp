@@ -44,6 +44,20 @@ namespace world_sim {
 				return rows;
 			};
 			switch (tool) {
+				case ToolKind::Paint: {
+					const assets::BrushConfig&	brush = assets::ConstructionRegistry::Get().snapping().brush;
+					std::vector<KeyGuideKeyRow> rows{
+						{{key("Drag")}, "Paint"},
+						{{key("Click")}, "Paint one dab"},
+						{{key(std::string(1, brush.smallerKey)), either, key(std::string(1, brush.largerKey))}, "Smaller or larger brush"},
+						{{key("Esc"), either, key("Right-click")}, "Drop what is being painted"},
+						{{key("Esc"), words("again")}, "Leave the tool"},
+					};
+					if (use == AreaUse::Field) {
+						rows.push_back({{key("Q"), either, key("E")}, "Turn the rows"});
+					}
+					return rows;
+				}
 				case ToolKind::Rectangle:
 					return withRowKeys({
 						{{key("Click")}, "Place two opposite corners (or drag)"},
@@ -98,6 +112,7 @@ namespace world_sim {
 				case ToolKind::Modify:
 					return true;
 				case ToolKind::Rectangle:
+				case ToolKind::Paint:
 				case ToolKind::Opening:
 					return false;
 			}
