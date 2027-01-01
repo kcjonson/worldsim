@@ -39,7 +39,7 @@ Recreation drains 0.01 a game minute, 0.01 a real second at 1x.
 9. Give Bob food on the ground 4 m from him (`/api/dev/give?material=Berry&n=5&where=loose&at=<Bob x + 4>,<Bob y>`): ok.
 10. Set Bob's Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): ok.
 11. Read Bob every 2 s for 10 s: `action` stays `human/enjoy_nature`, and he does not move (Recreation is below 30, and his spot is nearer than the food).
-12. Set Bob's Recreation to 35: ok. Read Bob within 5 s: `action` is no longer `human/enjoy_nature`, his `task.reason` starts "Hunger at", and he eats food he carries (Quick Start crews often gather some early) or walks to the berries.
+12. Set Bob's Recreation to 35: ok. Read Bob within 5 s: `action` is no longer `human/enjoy_nature`, and he eats food he carries (Quick Start crews often gather some early), his `task.reason` "Eating carried food", or walks to the berries, "Eating from a pile (NNm away)" or "Eating harvested food (NNm away)".
 13. Set Bob's Recreation to 20 and read Bob within 10 s: `task.chain` is `human/enjoy_nature` again; read him every 5 s until he arrives (at most 60 s; his spot is up to 30 m off in a straight line, he walks 1.1 m a second on mud, and the way round trees is longer): `action` is `human/enjoy_nature`. Note his `needs.recreation`.
 14. Give Bob food in his pack (`/api/dev/give?material=Berry&n=3&where=colonist&at=<Bob x>,<Bob y>`), then set his Hunger to 5: ok.
 15. Read Bob within 2 s: `action` is `human/eat`, not `human/enjoy_nature`, and `needs.recreation` is no lower than step 13's value, less 0.01 a second since.

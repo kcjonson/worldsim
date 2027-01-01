@@ -678,7 +678,7 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/eat_a_meal")); // Should prioritize critical hunger
-		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
+		EXPECT_EQ(task->reason, "Eating carried food");
 	}
 
 	TEST_F(AIDecisionSystemTest, ActionableNeedTriggersMovement) {
@@ -1009,7 +1009,7 @@ namespace ecs::test {
 
 		EXPECT_TRUE(task->chain.active());
 		EXPECT_TRUE(running(colonist, "human/eat_a_meal"));
-		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
+		EXPECT_EQ(task->reason, "Eating carried food");
 	}
 
 	// A colonist on a task that only decides on the interval (walking to water) decides the frame a need

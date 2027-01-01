@@ -128,6 +128,7 @@ namespace ecs {
 		bool kills = false;
 		bool wears = false;
 		bool undresses = false;
+		bool tills = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -141,6 +142,7 @@ namespace ecs {
 			wears = wears || std::holds_alternative<WearRow>(row);
 			const auto* undress = std::get_if<UndressRow>(&row);
 			undresses = undresses || (undress != nullptr && !undress->gear);
+			tills = tills || std::holds_alternative<TillRow>(row);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -204,6 +206,11 @@ namespace ecs {
 			const DoStart change = buildChangeOfClothes(actor, target, wears, started);
 			if (change != DoStart::Started) {
 				return change;
+			}
+		} else if (tills) {
+			const DoStart till = buildTill(actor, target, started);
+			if (till != DoStart::Started) {
+				return till;
 			}
 		}
 		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {

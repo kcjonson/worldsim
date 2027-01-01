@@ -172,6 +172,88 @@ namespace geometry {
 		}
 	}
 
+	TEST(PaintedArea, AMissBetweenTwoPassesIsPaintedIn) {
+		for (const BrushShape shape : {BrushShape::Circle, BrushShape::Square}) {
+			for (const std::int64_t width : {1000, 4000, 20000}) {
+				const auto passes = [&](std::int64_t gapMm) {
+					return paintedAlong(brushOf(shape, width), {{0, 0}, {10 * width, 0}, {10 * width, width + gapMm}, {0, width + gapMm}}).outline();
+				};
+				const std::int64_t	 tenth = width / 10;
+				const PaintedOutline miss = passes(tenth - 1);
+				EXPECT_TRUE(storeAccepts(miss.ring)) << width;
+				EXPECT_TRUE(miss.holes.empty()) << width;
+				EXPECT_EQ(pointInPolygon({width, width / 2 + tenth / 2}, miss.ring), PointInPolygon::Inside) << width;
+
+				const PaintedOutline wider = passes(tenth * 3 / 2);
+				EXPECT_TRUE(storeAccepts(wider.ring)) << width;
+				EXPECT_TRUE(wider.holes.empty()) << width;
+				EXPECT_EQ(pointInPolygon({width, width / 2 + tenth * 3 / 4}, wider.ring), PointInPolygon::Outside) << width;
+			}
+		}
+	}
+
+	TEST(PaintedArea, ASlitThatWidensIsPaintedInAsFarAsItIsAMiss) {
+		// The way back leans off the first pass, and is 400 mm from it, twice a miss, where it ends. Painted in from the far end,
+		// where they meet, to half way.
+		const PaintedOutline passes = paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {40000, 0}, {40000, 2000}, {0, 2400}}).outline();
+		EXPECT_TRUE(storeAccepts(passes.ring));
+		EXPECT_TRUE(passes.holes.empty());
+		EXPECT_EQ(pointInPolygon({22000, 1050}, passes.ring), PointInPolygon::Inside);
+		EXPECT_EQ(pointInPolygon({15000, 1050}, passes.ring), PointInPolygon::Outside);
+		EXPECT_LT(passes.ring.size(), 20U);
+	}
+
+	TEST(PaintedArea, BareGroundWithANarrowWayInStaysOpen) {
+		// The way in is 150 mm wide, a miss by itself, on to ground 8 m across, and zooming out doesn't shut it.
+		PaintedArea area = paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}, {0, 2150}});
+		for (const std::int64_t pixel : {1, 500}) {
+			area.setPixel(pixel);
+			const PaintedOutline ring = area.outline();
+			EXPECT_TRUE(storeAccepts(ring.ring)) << pixel;
+			EXPECT_TRUE(ring.holes.empty()) << pixel;
+			EXPECT_EQ(pointInPolygon({5000, 5000}, ring.ring), PointInPolygon::Outside) << pixel;
+		}
+	}
+
+	TEST(PaintedArea, AMissIsPaintedInRoundABend) {
+		// Round a corner and back inside it, 190 mm off.
+		const PaintedOutline bend =
+			paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {12000, 0}, {12000, 12000}, {9810, 12000}, {9810, 2190}, {0, 2190}}).outline();
+		EXPECT_TRUE(storeAccepts(bend.ring));
+		EXPECT_TRUE(bend.holes.empty());
+		for (const Vec2i64& between : {Vec2i64{1000, 1095}, Vec2i64{10905, 1095}, Vec2i64{10905, 9000}}) {
+			EXPECT_EQ(pointInPolygon(between, bend.ring), PointInPolygon::Inside);
+		}
+	}
+
+	TEST(PaintedArea, AHoleWithSharpCornersIsAsWideAsItsMiddle) {
+		// Three straight passes round an even-sided triangle whose middle takes a circle 400 mm across, twice a miss.
+		constexpr double	 kOutMm = 1000.0 + 200.0; // from its middle to each pass
+		std::vector<Vec2i64> path;
+		for (int corner = 0; corner <= 3; ++corner) {
+			const double angle = corner * 2.0 * std::numbers::pi / 3.0;
+			path.emplace_back(std::llround(2.0 * kOutMm * std::cos(angle)), std::llround(2.0 * kOutMm * std::sin(angle)));
+		}
+		EXPECT_EQ(paintedAlong(brushOf(BrushShape::Circle, 2000), path).outline().holes.size(), 1U);
+	}
+
+	TEST(PaintedArea, AHoleNoWiderThanAMissIsPaintedIn) {
+		const auto round = [](std::int64_t acrossMm, std::int64_t alongMm) {
+			const std::int64_t x = 2000 + alongMm;
+			const std::int64_t y = 2000 + acrossMm;
+			return paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {x, 0}, {x, y}, {0, y}, {0, 0}}).outline().holes.size();
+		};
+		EXPECT_EQ(round(190, 190), 0U);
+		EXPECT_EQ(round(190, 9000), 0U);
+		EXPECT_EQ(round(390, 390), 1U) << "as much bare ground to its edge as a miss has, but twice as wide";
+		EXPECT_EQ(round(300, 9000), 1U);
+	}
+
+	TEST(PaintedArea, ABendInwardIsNoMiss) {
+		const PaintedOutline bend = paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {9000, 0}, {9000, 9000}}).outline();
+		EXPECT_EQ(signedAreaDoubled(bend.ring), Int128(2 * (11000 * 2000 + 9000 * 2000)));
+	}
+
 	TEST(PaintedArea, PaintingOverARaggedEdgeBringsItBackUnderTheLimit) {
 		std::vector<Vec2i64> comb;
 		for (std::int64_t x = 0; x <= 28000; x += 4000) {

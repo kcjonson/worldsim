@@ -237,6 +237,7 @@ namespace world_sim {
 		press(ann, "food");
 		press(ann, "foraging");
 		EXPECT_EQ(mark(ann, "food"), Mark::Mixed);
+		press(ann, "plant");
 		press(ann, "hunting");
 		EXPECT_EQ(mark(ann, "food"), Mark::On);
 		EXPECT_FALSE(forbidden("food"));
@@ -256,6 +257,7 @@ namespace world_sim {
 		press(ann, "food");
 		model.setLevel(world, ann, row("food"), std::nullopt);
 		model.setLevel(world, ann, row("foraging"), 2);
+		model.setLevel(world, ann, row("plant"), 2);
 		EXPECT_TRUE(forbidden("food"));
 		model.setLevel(world, ann, row("hunting"), 7);
 		EXPECT_EQ(mark(ann, "food"), Mark::Mixed);

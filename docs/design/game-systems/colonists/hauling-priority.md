@@ -5,7 +5,7 @@
 
 What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
 
-Hauling for a craft or a building site isn't covered: that is work on an order, and comes before stocking storage. Needs come before both.
+Hauling for a craft or a building site isn't covered: that is work on an order, and comes before stocking storage, but for a container short of its minimum ([Against other work](#against-other-work)). Needs short of urgent come after the order and before the stocking.
 
 [What orders hauling](./priority-config.md#what-orders-hauling) has the rest of the order a haul is chosen in.
 
@@ -42,6 +42,32 @@ A pile remembers the container whose minimum its goods were cut or fetched for, 
 A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
 
 The weights are in `priority-tuning.xml`.
+
+## Against other work
+
+Tilling, building, and what the player marked come before stocking storage. Filling a container to its minimum is the exception: it is weighed against them, hauled or cut for, by how much is missing and how far the trip is. A field takes one person very long, and nobody who works it would refill the berries before it is done.
+
+It counts for less there than between two hauls, or one missing stick would stop a house. In place of the 900 to 1050 for being short it gets 60, and up to 465 more by the share that is missing. That it was cut for the container counts for nothing. Level, distance, and waiting count as they do between hauls. The longest trip he leaves work for that he is already at:
+
+| Container | A quarter missing | Half missing | Empty |
+|---|---|---|---|
+| Low | 20 m | 45 m | 120 m |
+| Medium | 100 m | 150 m | 300 m |
+| High | 260 m | 360 m | 660 m |
+| Critical | 580 m | 780 m | 1,380 m |
+
+Skill at that work and the player's numbers move this, as they do between any two jobs.
+
+- It starts once a quarter of a minimum is missing and goes on until that minimum is met, by the most that was missing in that time. So nobody leaves a field for one berry, and a container far off isn't left half full.
+- Until then it waits for that work like any other stocking, and so does all stocking past the minimum.
+- Who already has goods on them for a container's minimum brings them in first.
+- What they carry for a building site goes there first, before any container is filled, and a thing to install that is in their hands is installed first.
+- While they can fetch an item for a building site, no container is filled with that item before it: the site would draw it out again.
+- A refill that goes before work goes before needs short of urgent too, as the work does.
+- A container that is used as fast as it is filled keeps counting by the most it was short, until it is met once. Setting another minimum starts afresh.
+- One trip worth it is enough: they then go for whichever goods cost them least, as for any refill, which may lie farther off.
+- Work for a craft still goes first: while there is some he could do, no container is weighed against anything.
+- Of several short containers worth leaving work for, he takes the one he would have taken anyway.
 
 ## Filling a load
 

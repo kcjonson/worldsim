@@ -279,6 +279,13 @@ namespace assets {
 		bool gear = false;
 	};
 
+	/// The step's strip of a field is tilled, along its rows.
+	struct TillEffect {
+		/// By somebody of level 10 in `skill`.
+		float		squareMetersPerHour = 0.0F;
+		std::string skill;
+	};
+
 	using EffectRow = std::variant<
 		RestoreEffect,
 		ConsumeEffect,
@@ -291,7 +298,8 @@ namespace assets {
 		DamageEffect,
 		KillEffect,
 		WearEffect,
-		UndressEffect>;
+		UndressEffect,
+		TillEffect>;
 
 	/// What an action works on, for matching an action group's member to its step's target.
 	struct ActionTarget {

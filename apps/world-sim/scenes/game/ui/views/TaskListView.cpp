@@ -145,7 +145,7 @@ namespace world_sim {
 			if (!action->isActive() || ecs::shownAsControlled(world, colonistId)) {
 				return status(kCurrentActionKey, "Idle", LineStatus::Idle);
 			}
-			const float progress = adapters::actionProgress(world, *action);
+			const float progress = adapters::actionProgress(world, colonistId, *action);
 			return status(
 				kCurrentActionKey,
 				progress >= 0.0F ? std::format("{} ({}%)", action->values->label, static_cast<int>(progress * 100.0F)) : action->values->label,

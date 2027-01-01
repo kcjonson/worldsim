@@ -275,7 +275,7 @@ namespace world_sim {
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 			.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 		});
-		ecs::followDestroyedHoldersAndOwners(ecsWorld);
+		ecs::followDestroyedHoldersAndOwners(ecsWorld, [this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		ecs::setUpColonyOutfits(ecsWorld, rules.clothingConditions);
 		ecsWorld.addDestroyObserver([evaluator = &evaluator](ecs::EntityID entity) { evaluator->forget(entity); });
 
@@ -319,6 +319,12 @@ namespace world_sim {
 		auto& stripSystem = ecsWorld.getSystem<ecs::StripSystem>();
 		stripSystem.setFields(&fieldStore, &worked);
 		stripSystem.setGroundTaken([&constructionSystem](ecs::EntityID field) { return constructionSystem.groundTaken(field); });
+		stripSystem.setTakenNow([&constructionSystem](ecs::EntityID field, const world::PointRing& about) {
+			return constructionSystem.takenNow(field, about);
+		});
+		stripSystem.setTurnUnder([&constructionSystem](const world::PointRing& about, const auto& isWorked) {
+			constructionSystem.turnUnder(about, isWorked);
+		});
 		placing->setConstructionWorld(&drawing->world());
 		areas.emplace(drawing->world(), fieldStore);
 		placing->setDrawnAreas(&*areas);

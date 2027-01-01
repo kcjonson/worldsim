@@ -1,7 +1,7 @@
 # Scenario 64: The look of tilled ground
 
-**Status:** draft
-**Last verified:** never run
+**Status:** passes  
+**Last verified:** 2027-01-01
 
 Tilled ground is darker soil with furrows along its rows, and it stays when its field is turned or removed. Spec: [ground-state-and-strips.md, The look](../../technical/ground-state-and-strips.md#the-look).
 

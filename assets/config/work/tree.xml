@@ -17,6 +17,11 @@
 -->
 <colonyWork>
   <row id="food" label="Food" doing="getting food">
+    <row id="farming" label="Farming" doing="farming">
+      <row id="plant" label="Plant" doing="preparing a field">
+        <match work="till"/>
+      </row>
+    </row>
     <row id="foraging" label="Foraging" doing="foraging">
       <match work="cut_for_goal harvest_marked" cut="harvest" itemCategory="Food"/>
     </row>

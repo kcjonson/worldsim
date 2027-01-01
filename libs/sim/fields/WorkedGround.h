@@ -35,6 +35,11 @@ namespace fields {
 
 	[[nodiscard]] geometry::TreeBox boxOf(const geometry::Ring& ring);
 
+	/// The middle, across the rows, of the widest piece of `ground` that work from `from` to `to` comes to next, `workedMm` of
+	/// its way done.
+	[[nodiscard]] geometry::Vec2i64
+	middleAhead(const geometry::RegionPolygon& ground, std::int64_t from, std::int64_t to, double workedMm);
+
 	/// Ground worked in one field's axes. Its polygons share no ground by more than rounding, with each other or with
 	/// another patch's.
 	struct GroundPatch {
@@ -58,6 +63,8 @@ namespace fields {
 
 		/// Where along the row work has come to.
 		[[nodiscard]] std::int64_t reached() const;
+		/// fields::middleAhead of it.
+		[[nodiscard]] geometry::Vec2i64 middleAhead() const;
 	};
 
 	class WorkedGround {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Work on a field's ground. See /docs/technical/ground-state-and-strips.md (The work). -->
+<actions>
+  <action id="till" label="Till" motion="work" hands="free" interruptable="true" pays="along">
+    <till squareMetersPerHour="2" skill="Farming"/>
+  </action>
+</actions>

@@ -67,6 +67,39 @@ namespace worldview {
 			return true;
 		}
 
+		/// A strip along each edge, over both sides of it and round its ends.
+		void appendHem(const RegionPolygon& polygon, const Vec2i64& origin, std::vector<cedar::TessellatedMesh>& chunks) {
+			for (const Ring& ring : geometry::RegionRings(polygon)) {
+				for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+					const Vec2i64& from = ring[corner];
+					const Vec2i64& to = ring[(corner + 1) % ring.size()];
+					const auto	   along = static_cast<double>(to.x - from.x);
+					const auto	   across = static_cast<double>(to.y - from.y);
+					const double   length = std::hypot(along, across);
+					if (length == 0.0) {
+						continue;
+					}
+					const double			hemAlong = along / length * static_cast<double>(kSoilHemMm);
+					const double			hemAcross = across / length * static_cast<double>(kSoilHemMm);
+					cedar::TessellatedMesh& chunk = withRoomFor(4, chunks);
+					const std::size_t		first = chunk.vertices.size();
+					for (const auto& [end, past] : {std::pair{from, -1.0}, std::pair{to, 1.0}}) {
+						for (const double side : {-1.0, 1.0}) {
+							chunk.vertices.push_back(metersFrom(
+								origin,
+								static_cast<double>(end.x) + past * hemAlong - side * hemAcross,
+								static_cast<double>(end.y) + past * hemAcross + side * hemAlong
+							));
+							chunk.colors.push_back(cedar::Color::white());
+						}
+					}
+					for (const std::size_t vertex : {0U, 2U, 3U, 0U, 3U, 1U}) {
+						chunk.indices.push_back(static_cast<std::uint16_t>(first + vertex));
+					}
+				}
+			}
+		}
+
 		/// An edge that goes from one place across the rows to another.
 		struct Edge {
 			Vec2i64 top; // the lower across
@@ -178,6 +211,61 @@ namespace worldview {
 			}
 		}
 
+		struct Corner {
+			cedar::Vec2 place;
+			float		tone = 0.0F;
+		};
+
+		/// Cuts off what lies before `line` along the rows, or past it where `way` is -1.
+		void cutAt(float line, float way, std::vector<Corner>& corners) {
+			std::vector<Corner> kept;
+			for (std::size_t index = 0; index < corners.size(); ++index) {
+				const Corner& from = corners[index];
+				const Corner& to = corners[(index + 1) % corners.size()];
+				const float	  fromLine = way * (from.place.x - line);
+				const float	  toLine = way * (to.place.x - line);
+				if (fromLine >= 0.0F) {
+					kept.push_back(from);
+				}
+				if ((fromLine > 0.0F && toLine < 0.0F) || (fromLine < 0.0F && toLine > 0.0F)) {
+					const float share = fromLine / (fromLine - toLine);
+					kept.push_back({{line, std::lerp(from.place.y, to.place.y, share)}, std::lerp(from.tone, to.tone, share)});
+				}
+			}
+			corners = std::move(kept);
+		}
+
+		std::vector<cedar::TessellatedMesh> partOf(const std::vector<cedar::TessellatedMesh>& whole, float low, float high) {
+			std::vector<cedar::TessellatedMesh> part;
+			std::vector<Corner>					corners;
+			for (const cedar::TessellatedMesh& chunk : whole) {
+				for (std::size_t index = 0; index + 2 < chunk.indices.size(); index += 3) {
+					corners.clear();
+					for (std::size_t corner = index; corner < index + 3; ++corner) {
+						const std::uint16_t vertex = chunk.indices[corner];
+						corners.push_back({chunk.vertices[vertex], chunk.colors[vertex].r});
+					}
+					cutAt(low, 1.0F, corners);
+					cutAt(high, -1.0F, corners);
+					if (corners.size() < 3) {
+						continue;
+					}
+					cedar::TessellatedMesh& mesh = withRoomFor(corners.size(), part);
+					const std::size_t		first = mesh.vertices.size();
+					for (const Corner& corner : corners) {
+						mesh.vertices.push_back(corner.place);
+						mesh.colors.emplace_back(corner.tone, corner.tone, corner.tone, 1.0F);
+					}
+					for (std::size_t corner = 1; corner + 1 < corners.size(); ++corner) {
+						for (const std::size_t at : {std::size_t{0}, corner, corner + 1}) {
+							mesh.indices.push_back(static_cast<std::uint16_t>(first + at));
+						}
+					}
+				}
+			}
+			return part;
+		}
+
 	} // namespace
 
 	std::optional<TilledGroundMesh> buildTilledGroundMesh(std::span<const RegionPolygon> ground) {
@@ -201,9 +289,21 @@ namespace worldview {
 			if (!appendSoil(polygon, mesh.origin, mesh.soil)) {
 				return std::nullopt;
 			}
+			appendHem(polygon, mesh.origin, mesh.soil);
 			appendFurrows(polygon, mesh.origin, mesh.furrows);
 		}
 		return mesh;
+	}
+
+	TilledGroundMesh partBetween(const TilledGroundMesh& whole, std::int64_t low, std::int64_t high) {
+		TilledGroundMesh part{.origin = whole.origin, .reachMeters = whole.reachMeters};
+		if (low < high) {
+			const float lowMeters = metersFrom(whole.origin, static_cast<double>(low), 0.0).x;
+			const float highMeters = metersFrom(whole.origin, static_cast<double>(high), 0.0).x;
+			part.soil = partOf(whole.soil, lowMeters, highMeters);
+			part.furrows = partOf(whole.furrows, lowMeters, highMeters);
+		}
+		return part;
 	}
 
 } // namespace worldview

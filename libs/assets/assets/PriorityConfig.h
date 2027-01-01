@@ -46,6 +46,14 @@ namespace assets {
 		int16_t missing = 0;
 	};
 
+	/// What a refill is worth against tilling, building, and marked work, in place of BelowMinimumConfig's: `bonus`, and up to
+	/// `missing` more by the share of the minimum that is missing, from `startsAt` of it on.
+	struct RefillAgainstWorkConfig {
+		int16_t bonus = 0;
+		int16_t missing = 0;
+		float	startsAt = 0.0F;
+	};
+
 	/// What the source a hauler tops his load up from gains: more of the goods he carries.
 	struct SameGoodsConfig {
 		int16_t bonus = 0;
@@ -207,6 +215,13 @@ namespace assets {
 		/// What a haul gains for filling a minimum of which `missingShare`, 0 to 1, is missing.
 		[[nodiscard]] float calculateBelowMinimumBonus(float missingShare) const;
 
+		/// What it is worth instead against tilling, building, and marked work, `missingShare` being the most that was missing
+		/// since refilling began.
+		[[nodiscard]] float calculateRefillAgainstWork(float missingShare) const;
+
+		/// The share of a minimum missing from which a refill is weighed against that work.
+		[[nodiscard]] float getRefillStartsAt() const { return refillAgainstWorkConfig.startsAt; }
+
 		/// What the source a hauler tops his load up from gains.
 		[[nodiscard]] int16_t getSameGoodsBonus() const { return sameGoodsConfig.bonus; }
 
@@ -252,6 +267,7 @@ namespace assets {
 		InProgressBonusConfig inProgressConfig;
 		StoragePriorityConfig storagePriorityConfig;
 		BelowMinimumConfig	  belowMinimumConfig;
+		RefillAgainstWorkConfig refillAgainstWorkConfig;
 		SameGoodsConfig		  sameGoodsConfig;
 		BoundGoodsConfig	  boundGoodsConfig;
 		WaitingConfig		  waitingConfig;

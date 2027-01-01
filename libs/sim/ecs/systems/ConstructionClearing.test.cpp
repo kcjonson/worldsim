@@ -3168,6 +3168,63 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U) << "at once, with the field";
 	}
 
+	// Without it a colonist works over what was laid down since the last round, is sent to it over and over, or its ground is
+	// never tilled once it is gone.
+	TEST_F(FieldClearingTest, WhatIsFoundInTheWayStaysClosedUntilItIsGone) {
+		const glm::vec2 ahead{14.2F, 0.5F};
+		const glm::vec2 beside{14.2F, 1.5F};
+		const glm::vec2 beyond{14.7F, 0.5F};
+		placeAroundTheSite({placed(kGrass, ahead), placed(kGrass, beside), placed(kGrass, beyond)});
+		const EntityID		 field = drawField();
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setTakenNow([this](EntityID of, const world::PointRing& about) { return construction->takenNow(of, about); });
+		strips.setTurnUnder([this](const world::PointRing& about, const auto& isWorked) { construction->turnUnder(about, isWorked); });
+		strips.setStripsCutPerUpdate(100);
+		poll();
+		const fields::StripKey key{.field = field, .rowMillidegrees = 0, .band = 0, .segment = 0};
+		const auto			   squareMeters = [&] {
+			const OpenStrip* strip = strips.find(key);
+			return strip != nullptr ? strip->squareMeters : 0.0F;
+		};
+		const auto stepStrips = [&strips] {
+			for (int update = 0; update < 3; ++update) {
+				strips.update(0.0F);
+			}
+		};
+		constexpr float kRounding = 0.05F;
+		ASSERT_NEAR(squareMeters(), 10.0F, kRounding);
+		const EntityID worker = world->createEntity();
+		ASSERT_TRUE(world->addComponent<Task>(worker).claims.push(Claim::use(key)));
+		ASSERT_TRUE(strips.beginStretch(worker, key, strips.find(key)->firstEnd));
+		const fields::Stretch stretch = worked.stretches().front();
+
+		EXPECT_TRUE(strips.enterHalfMetre(stretch, 4)); // from 14 m to 14.5
+		EXPECT_FALSE(stands(ahead, kGrass));
+		EXPECT_TRUE(stands(beside, kGrass)) << "on the next strip";
+		EXPECT_TRUE(stands(beyond, kGrass)) << "he is not there yet";
+		EntityID lying = pileAt({15.2F, 0.5F}, "Pebble");
+		EXPECT_TRUE(strips.enterHalfMetre(stretch, 5));
+		EXPECT_FALSE(strips.enterHalfMetre(stretch, 6));
+		world->getComponent<Task>(worker)->claims.clear();
+		stepStrips();
+		EXPECT_NEAR(squareMeters(), 9.5F, kRounding) << "no round has come by";
+		world->destroyEntity(lying);
+		stepStrips();
+		EXPECT_NEAR(squareMeters(), 10.0F, kRounding);
+
+		lying = pileAt({15.2F, 0.5F}, "Pebble");
+		EXPECT_FALSE(strips.enterHalfMetre(stretch, 6));
+		poll();
+		EXPECT_TRUE(strips.foundClosed().empty()) << "its tile tells of it now";
+		EXPECT_NEAR(squareMeters(), 9.5F, kRounding);
+		world->destroyEntity(lying);
+		poll();
+		EXPECT_NEAR(squareMeters(), 10.0F, kRounding);
+	}
+
 	// Without it work begins on ground nobody has looked at, or goes under a trunk that stands on the next tile.
 	TEST_F(FieldClearingTest, ATileIsKnownOnceItIsReadWithItsChunksPlaced) {
 		if (construction::tooCloseToPole(kLanding)) {
