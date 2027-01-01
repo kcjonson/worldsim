@@ -71,7 +71,7 @@ Launch as for Wild animals. Read the colonist's `x`,`y` from `/api/state?what=co
 24. Pause and click the held badge with no tool on: the deer's panel opens, its Activity reads "Out of sight", it has one button, "Cancel hunt", and no selection outline is drawn anywhere.
 25. Pick Cancel from Orders and click the held badge: the badge goes, and `what=marks` no longer lists that deer.
 26. Spawn a deer 60 m from every colonist: no colonist sees it.
-27. Mark it with `/api/dev/mark?kind=hunt&at=<its x>,<its y>` (out of sight, no tool or panel can): `what=marks` reads it `unseen`.
+27. Mark it with `/api/dev/mark?kind=hunt&at=<its x>,<its y>` (out of sight, no tool or panel can) and run a second (`speed=1`, then `speed=0`): `what=marks` reads it `unseen`.
 28. Look where it was marked: no badge is drawn there, since no colonist has seen it.
 29. Wait a minute at `speed=3`: no one sets out to hunt it.
 30. `/api/ui/lint`: count 0.
@@ -198,7 +198,7 @@ Badges are small and keep about three badge widths apart; over a dense marked fo
 launch as above; pause the clock (`/api/dev/time?speed=0`). Read the colonist's `x`,`y` from `/api/state?what=colonists`.
 Drive the drag with `/api/input` as in Order tools.
 
-1. `/api/dev/mark?kind=chop&box=<colonist x - 60>,<colonist y - 60>;<colonist x + 60>,<colonist y + 60>`: ok with a count in the hundreds.
+1. `/api/dev/mark?kind=chop&box=<colonist x - 60>,<colonist y - 60>;<colonist x + 60>,<colonist y + 60>`: ok with a count in the hundreds. Run a second (`time?speed=1`, then `speed=0`), which works out what each waits for.
 2. `/api/control?action=camera&x=<colonist x>&y=<colonist y>&zoom=0.25`: about ten small round badges with a number in place of the axe (the biggest read "99+"), laid out in a loose grid with ground between them.
 3. With no axe anywhere, point at one: "Needs: Axe" beside it.
 4. Pan by 20 m (`x=<colonist x + 20>`): the same badges with the same numbers, moved with the ground.

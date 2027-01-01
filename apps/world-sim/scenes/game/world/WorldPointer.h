@@ -55,6 +55,10 @@ namespace world_sim {
 	/// focus does not count.
 	[[nodiscard]] bool pointerWithTool(PointerTarget target, bool pointerInWindow, bool windowFocused, bool backgroundLaunch);
 
+	/// Whether the drawing tool on takes the ground under the pointer: on the world, and under the interface too while a
+	/// stroke is held, so that the brush doesn't jump past what it went under.
+	[[nodiscard]] bool toolReachesGround(PointerTarget target, bool strokeHeld);
+
 	/// What reaches the game scene: a button pressed or released over the window (handleEvent),
 	/// or a frame with the left button up (update(), which also sees a release the interface
 	/// took and a button let go while the window had no focus).

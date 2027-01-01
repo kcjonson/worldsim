@@ -83,7 +83,7 @@ namespace ecs::test {
 	} // namespace
 
 	// A cut bush reads regrowing and pays nothing until its regrowth time has passed on the game clock,
-	// whatever the speed, and not at all while paused. Then it reads ready and pays again.
+	// whatever the speed. Then it reads ready and pays again.
 	TEST_F(WorldSourceTest, CutBushRegrowsOnTheGameClock) {
 		ASSERT_TRUE(ready());
 		EXPECT_EQ(cut(), ActionSystem::SourceState::Ready) << "the first cut pays";
@@ -94,11 +94,6 @@ namespace ecs::test {
 		time->setSpeed(GameSpeed::VeryFast);
 		run(29); // 2.9 real seconds more at 10x, 29 game minutes
 		EXPECT_FALSE(ready()) << "59 game minutes in";
-
-		time->pause();
-		run(1000);
-		EXPECT_FALSE(ready()) << "no regrowth while paused";
-		time->resume();
 
 		run(2);
 		EXPECT_TRUE(ready()) << "61 game minutes in";

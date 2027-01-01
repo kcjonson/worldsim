@@ -790,7 +790,7 @@ private:
 	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
-	/// may do, or it is time to look for better work: by play time, and by real time in a pause. Asked every update, so the first two are lookups.
+	/// may do, or it is time to look for better work. Asked every update, so the first two are lookups.
 	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
 
 	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
@@ -1931,8 +1931,16 @@ private:
 	/// container his load goes to, if he can carry all it gives him; else it is weighed as work for after (weighTopUps).
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
-	/// Score every option of this decision (rankChainOption), then rank what goes before the score: what goes first
-	/// (EvaluatedOption::leadRank), and what a gathering toward storage does next (weighTopUps).
+	/// A refill, which fills a storage container short of its minimum, goes up to committed_work where it would win over the
+	/// best tilling, building, or marked work on offer, its shortage counted as PriorityConfig::calculateRefillAgainstWork has
+	/// it. The score it is then picked by is unchanged, so refills rank among themselves as ever. One he is
+	/// bringing goods in for goes up too. Work for a craft on offer or a crate in his hands
+	/// keeps them all down, and the fetch of an item for a site those of that item.
+	void weighRefillsAgainstWork(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
+
+	/// Score every option of this decision (rankChainOption), weigh the refills against other work (weighRefillsAgainstWork),
+	/// then rank what goes before the score: what goes first (EvaluatedOption::leadRank), and what a gathering toward storage
+	/// does next (weighTopUps).
 	void scoreOptions(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
 	/// With goods in hand for storage, the best source he would add more from, of any kind, is weighed by its score against every
@@ -2324,18 +2332,15 @@ private:
 	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
 	static constexpr float kLookPlaySeconds = 0.5F;
 
-	/// The game was paused as this update began
-	bool playStandsStill = false;
-
 	/// workPrioritiesRevision as this update began
 	std::uint64_t workTableRevision = 0;
 
 	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
 	static constexpr float kWildReEvalInterval = 4.0F;
 
-	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
-	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps
-	/// DecisionTrace::lastEvaluationTime. Regrowth waits, and how long a pile has lain, run on
+	/// The frame deltaTime this system was updated with, summed: unscaled by game speed, like the
+	/// re-decide timer (Task::timeSinceEvaluation). Stamps DecisionTrace::lastEvaluationTime.
+	/// Regrowth waits, and how long a pile has lain, run on
 	/// TimeSystem::simulationSeconds instead, the clock both are stamped on.
 	float m_elapsedTime = 0.0F;
 

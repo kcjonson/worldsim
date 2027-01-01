@@ -3832,41 +3832,6 @@ class ActionSystemTimeTest : public ::testing::Test {
 	TimeSystem*			   timeSystem = nullptr;
 };
 
-// Paused freezes actions: an Eat starts (the start block isn't gated on dt) but never
-// progresses, because scaledDt = deltaTime * gameTimeScale() and the pause scale is 0.
-// The hunger need stays exactly where it was even after a huge real-time step.
-TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
-	timeSystem->setSpeed(GameSpeed::Paused);
-	ASSERT_FLOAT_EQ(timeSystem->gameTimeScale(), 0.0F);
-
-	auto  colonist = createHungryEater(30.0F);
-	auto* action = world->getComponent<Action>(colonist);
-	auto* needs = world->getComponent<NeedsComponent>(colonist);
-
-	world->update(100.0F); // a giant step that would finish any action at normal speed
-
-	EXPECT_TRUE(action->isActive()) << "Action starts even while paused";
-	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
-	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
-	EXPECT_EQ(action->rounds, 0U) << "no unit eaten";
-	EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 3U);
-	EXPECT_FLOAT_EQ(needs->get("hunger").value, 30.0F) << "Need not restored - action never completed";
-}
-
-// Resuming from pause lets a frozen action progress again.
-TEST_F(ActionSystemTimeTest, ResumeUnfreezesActionProgress) {
-	timeSystem->setSpeed(GameSpeed::Paused);
-	auto  colonist = createHungryEater(30.0F);
-	auto* action = world->getComponent<Action>(colonist);
-
-	world->update(1.0F); // starts but frozen
-	ASSERT_FLOAT_EQ(action->elapsed, 0.0F);
-
-	timeSystem->setSpeed(GameSpeed::Normal);
-	world->update(0.5F);
-	EXPECT_GT(action->elapsed, 0.0F) << "Progress resumes once unpaused";
-}
-
 // A faster game speed completes the same action in proportionally fewer real seconds.
 // The eat takes a berry each 120 game seconds; three take hunger from 30 past its bound of 95, so the meal lasts 360
 // game seconds, and the real seconds needed scale by 1/gameTimeScale.

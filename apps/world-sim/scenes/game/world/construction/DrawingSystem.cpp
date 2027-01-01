@@ -45,7 +45,7 @@
 #include <numeric>
 #include <span>
 #include <tuple>
-#include <unordered_set>
+#include <utility>
 
 namespace world_sim {
 
@@ -641,6 +641,9 @@ namespace world_sim {
 		if (state_ != DrawingState::Drawing || camera_ == nullptr) {
 			return false;
 		}
+		if (std::exchange(cancelledPress_, false)) {
+			return true;
+		}
 
 		// Refresh snap/validity at the exact click position so a click commits the
 		// same point the preview showed, and Modify reads Ctrl as it is at the click.
@@ -748,6 +751,7 @@ namespace world_sim {
 		if (!points_.empty() || stroke_) {
 			// Esc / right-click with a shape in progress: discard it, stay in
 			// the tool (matches the design: a second Esc, now empty, exits).
+			cancelledPress_ = hasPendingPress();
 			endShape();
 			return true;
 		}
@@ -832,6 +836,7 @@ namespace world_sim {
 		if (points_.empty()) {
 			// Once empty, the next first click re-picks the chain's host. A rectangle's first corner was its
 			// only point.
+			cancelledPress_ = hasPendingPress();
 			clearWallChain();
 			clearRectangle();
 			forgetTurnedRows();
@@ -852,6 +857,7 @@ namespace world_sim {
 		if ((!isRectangleTool() && !paintLimit) || camera_ == nullptr) {
 			return false;
 		}
+		cancelledPress_ = false;
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
 		if (paintLimit) {
 			const DrawingSettings&			setting = UserSettings::Get().drawing;
@@ -859,7 +865,7 @@ namespace world_sim {
 			const geometry::PaintedAreaArgs brush{
 				.shape = setting.brushShape,
 				.widthMm = std::llround(static_cast<double>(setting.brushWidthMeters) * geometry::kMillimetersPerMeter),
-				.pixelMm = std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter())),
+				.pixelMm = pixelMillimeters(),
 				.touchMm = ec::kFoundationTouchToleranceMm,
 				.maxPoints = *paintLimit,
 			};
@@ -935,6 +941,17 @@ namespace world_sim {
 				followPointer(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter))) {
 			sweepTo(*followed);
 		}
+	}
+
+	void DrawingSystem::followZoom() {
+		if (stroke_) {
+			stroke_->painted.setPixel(pixelMillimeters());
+			stroke_->hasMoved = true;
+		}
+	}
+
+	std::int64_t DrawingSystem::pixelMillimeters() const {
+		return std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter()));
 	}
 
 	void DrawingSystem::sweepTo(cedar::Vec2 world) {
@@ -1543,7 +1560,30 @@ namespace world_sim {
 			return false;
 		}
 		blueprint->demolishing = true;
+		if (orderDownCancels(*ecsWorld_, entity)) {
+			ecsWorld_->getSystem<ecs::ConstructionSystem>().cancelBlueprint(entity);
+		}
 		return true;
+	}
+
+	std::vector<ec::OpeningId> DrawingSystem::orderOpeningsDown(const std::vector<ec::SegmentId>& walls, DemolitionOrder& order) {
+		std::vector<std::pair<ec::OpeningId, ecs::EntityID>> onThem;
+		for (const ec::Opening& opening : constructionWorld_.openings()) {
+			if (std::ranges::find(walls, opening.segment) != walls.end()) {
+				onThem.emplace_back(opening.id, opening.entity);
+			}
+		}
+		std::vector<ec::OpeningId> ids;
+		for (const auto& [id, entity] : onThem) {
+			ids.push_back(id);
+			if (orderDown(entity)) {
+				++order.openings;
+			} else {
+				// A failed mark would hold its wall's teardown for ever.
+				LOG_WARNING(Game, "Demolish: opening #%llu has no blueprint", static_cast<unsigned long long>(id));
+			}
+		}
+		return ids;
 	}
 
 	std::vector<ec::FoundationId> DrawingSystem::foundationWithExtension(ec::FoundationId foundation) const {
@@ -1560,26 +1600,10 @@ namespace world_sim {
 		if (segment == nullptr) {
 			return order;
 		}
-		// Its openings too, so the cascade can take them out first; a wall's teardown waits while one stays on it.
-		std::vector<ec::OpeningId> openingsOnWall;
-		for (const ec::Opening& opening : constructionWorld_.openings()) {
-			if (opening.segment != wall) {
-				continue;
-			}
-			openingsOnWall.push_back(opening.id);
-			if (orderDown(opening.entity)) {
-				++order.openings;
-			} else {
-				// A failed mark would hold the wall's teardown for ever.
-				LOG_WARNING(
-					Game,
-					"Demolish wall #%llu: opening #%llu has no blueprint",
-					static_cast<unsigned long long>(wall),
-					static_cast<unsigned long long>(opening.id)
-				);
-			}
-		}
-		if (!orderDown(segment->entity)) {
+		const ecs::EntityID wallEntity = segment->entity;
+		// Its openings first: a wall's teardown waits while one stays on it.
+		const std::vector<ec::OpeningId> openingsOnWall = orderOpeningsDown({wall}, order);
+		if (!orderDown(wallEntity)) {
 			LOG_WARNING(Game, "Cannot demolish wall #%llu: no blueprint", static_cast<unsigned long long>(wall));
 			return order;
 		}
@@ -1637,14 +1661,14 @@ namespace world_sim {
 		// as the building's own.
 		order.cancelledRemovalOrder = cancelRemoval(foundation);
 
-		// Marking order is immaterial: the cascade gate orders the teardown, openings, then walls, then the floor.
+		// Openings, then walls, then the floor: what an order cancels goes at once, and nothing may be left on what has gone.
 		const std::vector<ec::FoundationId> group = foundationWithExtension(foundation);
 		std::vector<ec::SegmentId>			walls;
 		for (const ec::FoundationId id : group) {
 			const std::vector<ec::SegmentId> hosted = constructionWorld_.segmentsOnFoundation(id);
 			walls.insert(walls.end(), hosted.begin(), hosted.end());
 		}
-		const std::unordered_set<ec::SegmentId> wallIds(walls.begin(), walls.end());
+		orderOpeningsDown(walls, order);
 		for (const ec::SegmentId id : walls) {
 			const ec::WallSegment* segment = constructionWorld_.getSegment(id);
 			if (segment == nullptr) {
@@ -1655,16 +1679,6 @@ namespace world_sim {
 			} else {
 				// A failed mark leaves the cascade gate blocked with no feedback.
 				LOG_WARNING(Game, "Demolish building: wall #%llu has no blueprint", static_cast<unsigned long long>(id));
-			}
-		}
-		for (const ec::Opening& opening : constructionWorld_.openings()) {
-			if (wallIds.count(opening.segment) == 0) {
-				continue;
-			}
-			if (orderDown(opening.entity)) {
-				++order.openings;
-			} else {
-				LOG_WARNING(Game, "Demolish building: opening #%llu has no blueprint", static_cast<unsigned long long>(opening.id));
 			}
 		}
 		for (const ec::FoundationId id : group) {
@@ -2155,7 +2169,12 @@ namespace world_sim {
 		const std::vector<WallHome>& homes = wallHomes_.back();
 		SnapMemoKey					 key = snapMemoKey(pointer, freeform, preset);
 		key.wallHost = ec::kInvalidFoundation;
-		if (!wallHomeChoice_ || wallHomeChoice_->key != key || !closesStillAnswer(wallHomeChoice_->closesAsked)) {
+		std::vector<bool> demolishing;
+		for (const WallHome& home : homes) {
+			demolishing.push_back(foundationIsDemolishing(home.foundation));
+		}
+		if (!wallHomeChoice_ || wallHomeChoice_->key != key || wallHomeChoice_->demolishing != demolishing ||
+			!closesStillAnswer(wallHomeChoice_->closesAsked)) {
 			std::vector<ec::FoundationId> among;
 			for (const WallHome& home : homes) {
 				among.push_back(home.foundation);
@@ -2201,7 +2220,11 @@ namespace world_sim {
 				taker = landed != preference.end() ? *landed : 0;
 			}
 			wallHomeChoice_ = WallHomeChoice{
-				.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker]), .closesAsked = std::move(closesAsked)
+				.key = key,
+				.foundation = order[*taker]->foundation,
+				.check = std::move(checks[*taker]),
+				.closesAsked = std::move(closesAsked),
+				.demolishing = std::move(demolishing),
 			};
 		}
 		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);

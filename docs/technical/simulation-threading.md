@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". A carried crate is drawn, picked, outlined, and marked by the same record. An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. Each entity's random numbers are its own too, by the number of the update until there are ticks. The rest is not built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". A carried crate is drawn, picked, outlined, and marked by the same record. An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. Each entity's random numbers are its own too, by the number of the update until there are ticks. True [pause](#pause) is built. The rest is not built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -20,8 +20,8 @@ The rest is proposed.
 
 ## Today
 
-- The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists decide less often for each hour of play.
-- Pause sets the game's speed to nothing, and every system goes on running.
+- The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists who walk or wait decide less often for each hour of play.
+- At the game's pause the simulation is not updated ([Pause](#pause)).
 - A colonist who is working looks for better work every half second of play. Whether his work still holds is checked every frame.
 - Each decision sees what the one before it claimed, and takes effect at once.
 - Some calls that look like reads write: a question to the nav mesh can wait for a worker and change routes.
@@ -39,9 +39,10 @@ The rest is proposed.
 ### Pause
 
 - No tick runs, and nothing in the world moves, thinks, or changes.
-- The player can still give orders, mark things, and draw plans. These are the player's own lists and not the simulation. They show at once, and a second plan is checked against the first.
-- Everything given while paused takes effect in the first tick after it, in the order it was given.
-- Work already on another thread may finish, and waits for its tick.
+- The player can still give orders, mark things, and draw plans. Marks, plans, the craft queue, storage rules, work priorities, and the other lists of the player's own are written at once, and a second plan is checked against the first. A canceled plan nobody has worked on goes at once.
+- Three orders change a colonist and not a list: take control, release control, and walk. They show at once and are given just before the first update after the pause. Control released in the same pause costs nothing, and the last walk order wins.
+- What only a system works out keeps its last value until time runs: jobs, rooms, door leaves, sight, posture, mood, and the work table's counts.
+- Work already on another thread may finish, and waits for its update.
 
 ### The life of an entity
 
@@ -223,7 +224,7 @@ It leaves out, so a difference that begins there shows only in what comes of it:
 - what is only drawn, shown, or read by the drawing tools
 - caches, indexes, and version numbers, and the nav mesh, but for the revision of a colonist's thoughts, which their lines are drawn by
 
-`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update with what the last one left, so no order has to report itself. A change it has no words for (whose a garment or a tool is, for one) is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
+`world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update, and in each paused frame, with what it saw last, so no order has to report itself. A change it has no words for (whose a garment or a tool is, for one) is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
 
 `world-sim-replay <file>` plays a recording twice without a window, by a fixed step, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
 

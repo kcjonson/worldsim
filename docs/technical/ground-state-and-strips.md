@@ -177,7 +177,7 @@ Each field has one Till goal (`GoalType::Till`) under its root goal, with the fi
 </action>
 ```
 
-- **Rung.** `committed_work`, where the clearing marks are. On a lower rung no strip would be tilled while a mark was left anywhere, a hard order the spec rules out. On one rung the two are weighed by distance, skill, and the player's priorities. The goal's age adds nothing, as for all work: one goal lasts as long as the field does, so it would reach the cap and stay there.
+- **Rung.** `committed_work`, where the clearing marks are. On a lower rung no strip would be tilled while a mark was left anywhere, a hard order the spec rules out. On one rung the two are weighed by distance, skill, and the player's priorities. Filling a storage container short of its minimum is weighed against tilling too ([Against other work](../design/game-systems/colonists/hauling-priority.md#against-other-work)); other stocking waits for the field. The goal's age adds nothing, as for all work: one goal lasts as long as the field does, so it would reach the cap and stay there.
 - **What a strip costs** is its `trip_seconds`, as any source's ([What a source costs](./queries-and-chains.md#what-a-source-costs)): the walk, for the ground there is to work. One with a fifth of its ground open costs five such walks, so a scrap is left until he is beside it or little else is open. A square metre takes as long on any strip, so the work itself is no part of it.
 - **Growing as a block.** `storage_distance` is a new fact: metres from the strip to the nearest shared storage container, 0 with none. It is worked out when strips are cut and when a storage container is placed or removed. A metre of it counts as a fifth of a metre's walk, 6 game seconds of the 30 that takes.
 
