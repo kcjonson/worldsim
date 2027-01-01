@@ -1,6 +1,10 @@
 #include "StandLayout.h"
 
 #include "CropGrowth.h"
+#include "RowAxes.h"
+#include "WorkedGround.h"
+
+#include <construction/ConstructionPoints.test.h>
 
 #include <gtest/gtest.h>
 
@@ -93,6 +97,66 @@ namespace fields {
 				parts.insert(parts.end(), rest.begin(), rest.end());
 				sortByPlace(parts);
 				EXPECT_TRUE(parts == all);
+			}
+		}
+
+		// Without it stands come and go along the edge of a harvest in other rows than the sowing's, where the cuts are rounded.
+		TEST(StandLayoutTest, CutsInOtherRowsChangeNoStandAwayFromThem) {
+			constexpr std::int64_t kRoundedMm = 2;
+			constexpr GroundUse	   kSown{.state = GroundState::Sown, .planting = kPlanting};
+			const RowAxes		   cutIn{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 20'000};
+			// Of a field of 16 by 9 m. Nothing they leave is too small to work, which would go with them.
+			const std::vector<Ring> cuts{
+				rectangle(-100, -100, 7000, 1500),
+				rectangle(7000, -100, 16'100, 1500),
+				rectangle(4000, 1500, 9000, 3000),
+				rectangle(-100, 3000, 16'100, 4500),
+				rectangle(9000, 1500, 16'100, 3000),
+				rectangle(-100, 1500, 4000, 3000),
+			};
+			for (const std::int32_t rowMillidegrees : {51'700, 97'300, 221'000}) {
+				SCOPED_TRACE(rowMillidegrees);
+				const RowAxes sownIn{.frame = cutIn.frame, .origin = {-1234, 567}, .rowMillidegrees = rowMillidegrees};
+				WorkedGround  worked;
+				worked.join(cutIn, {{rectangle(0, 0, 16'000, 9000), {}}});
+				worked.move(sownIn, {{rectangle(-30'000, -30'000, 30'000, 30'000), {}}}, {.state = GroundState::Tilled}, kSown);
+				const auto sownGround = [&worked, &kSown]() -> Ground {
+					const auto patch = std::ranges::find(worked.patches(), kSown, &GroundPatch::use);
+					return patch != worked.patches().end() ? patch->ground : Ground{};
+				};
+				const Ground field = sownGround();
+				ASSERT_EQ(field.size(), 1U);
+				const std::vector<Stand> all = allIn(field);
+				EXPECT_GT(all.size(), 700U);
+
+				Ground gone;
+				for (const Ring& cut : cuts) {
+					SCOPED_TRACE(gone.size());
+					worked.move(cutIn, {{cut, {}}}, kSown, {.state = GroundState::Worked});
+					gone.push_back(movedToRows(cutIn, sownIn, cut).value());
+
+					const auto middleOf = [](const Stand& stand) {
+						return Vec2i64{stand.slot * kStandMm + kStandMm / 2, stand.row * kStandMm + kStandMm / 2};
+					};
+					const auto isByAnEdge = [&](const Stand& stand) {
+						const auto touches = [middle = middleOf(stand)](const RegionPolygon& polygon) {
+							return geometry::vertexTouchesRegion(middle, polygon, kRoundedMm);
+						};
+						return touches(field.front()) || std::ranges::any_of(gone, touches);
+					};
+					const std::vector<Stand> left = allIn(sownGround());
+					for (const Stand& stand : all) {
+						const bool isCut = std::ranges::any_of(gone, [middle = middleOf(stand)](const RegionPolygon& polygon) {
+							return geometry::pointInRegion(middle, polygon) == geometry::PointInPolygon::Inside;
+						});
+						if (!isByAnEdge(stand)) {
+							EXPECT_EQ(std::ranges::count(left, stand), isCut ? 0 : 1) << stand.row << ", " << stand.slot;
+						}
+					}
+					for (const Stand& stand : left) {
+						EXPECT_TRUE(std::ranges::count(all, stand) == 1 || isByAnEdge(stand)) << stand.row << ", " << stand.slot;
+					}
+				}
 			}
 		}
 

@@ -3,7 +3,8 @@
 // Where the stands of a crop are, worked out from the ground it was sown on (docs/technical/crops.md, Why stands aren't
 // stored). All of it is in the axes that ground is kept in (RowAxes.h). Slots as long as a stand is wide lie end to end
 // along rows as far apart, counted from the origin of those axes, and a stand is there while the middle of its slot is in
-// the ground. So it is the same stand whatever has been cut round it.
+// the ground. So a cut leaves every stand on either side of it as it was, but where a middle is within 2 mm of the cut: a
+// cut made in other axes is rounded into these, and that decides which side such a stand is on.
 
 #include "Plantings.h"
 #include "StripCutter.h"
