@@ -277,7 +277,7 @@ namespace prototype {
 			const bool isOfBoth = mergedWalk != nullptr && isIn(gap, *mergedWalk);
 			++gaps;
 			gapsOfBoth += isOfBoth ? 1 : 0;
-			gapsList += "; " + nameOf(route) + textOf(gap, map) + (way.onSparse.at(gap.leg - 1) ? ", sparse" : ", detailed") + " of " +
+			gapsList += "; " + nameOf(route) + textOf(gap, map) + (way.onSparse.size() < gap.leg ? ", on a mesh not known" : way.onSparse[gap.leg - 1] ? ", sparse" : ", detailed") + " of " +
 						std::to_string(way.onSparse.size()) + ", " + text(way.lengthMeters) +
 						(isOfBoth ? ", and one mesh's goes through it too" : ", AND ONE MESH'S DOESN'T");
 			isOwn = isOwn || !isOfBoth;

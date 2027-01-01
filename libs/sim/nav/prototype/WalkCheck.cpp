@@ -93,23 +93,17 @@ namespace prototype {
 		}
 
 		// The shortest line between two, or none where they cross.
-		std::optional<Side> nearestBetween(const Body& one, const Body& other) {
-			std::optional<Side> least;
-			for (const Side& first : one.sides) {
-				for (const Side& second : other.sides) {
-					if (cross(first.from, first.to, second.from, second.to)) {
-						return std::nullopt;
-					}
-					for (const Side& each :
-						 {Side{first.from, nearestOn(second, first.from)}, Side{first.to, nearestOn(second, first.to)},
-						  Side{nearestOn(first, second.from), second.from}, Side{nearestOn(first, second.to), second.to}}) {
-						if (!least || glm::length(each.to - each.from) < glm::length(least->to - least->from)) {
-							least = each;
-						}
-					}
-				}
+		std::optional<Side> nearestBetween(const Side& one, const Side& other) {
+			if (cross(one.from, one.to, other.from, other.to)) {
+				return std::nullopt;
 			}
-			return least;
+			return std::ranges::min(
+				std::array{
+					Side{one.from, nearestOn(other, one.from)}, Side{one.to, nearestOn(other, one.to)}, Side{nearestOn(one, other.from), other.from},
+					Side{nearestOn(one, other.to), other.to}
+				},
+				{}, [](const Side& each) { return glm::length(each.to - each.from); }
+			);
 		}
 
 	} // namespace
@@ -182,41 +176,65 @@ namespace prototype {
 			for (const Body& edge : edges) {
 				near.push_back(&edge);
 			}
+			// Side by side, since two things can be too close in more than one place, and one that is bent with itself.
+			const auto gapBetween = [&](const Side& first, const Side& second) -> std::optional<Gap> {
+				const auto line = nearestBetween(first, second);
+				if (!line) {
+					return std::nullopt;
+				}
+				const glm::dvec2 across = line->to - line->from;
+				const double	 meters = glm::length(across);
+				if (meters < kRoundingMeters || meters >= width - kRoundingMeters) {
+					return std::nullopt;
+				}
+				const double before = prototype::across(across, from - line->from);
+				const double after = prototype::across(across, to - line->from);
+				if ((before < 0.0) == (after < 0.0)) {
+					return std::nullopt;
+				}
+				const glm::dvec2 spot = from + (to - from) * (before / (before - after));
+				const double	 share = glm::dot(spot - line->from, across) / (meters * meters);
+				const double	 fromEnd = std::min(glm::length(spot - way.front()), glm::length(spot - way.back()));
+				if (share <= 0.0 || share >= 1.0 || fromEnd <= kRoundingMeters) {
+					return std::nullopt;
+				}
+				return Gap{
+					.one = frame.toPlace(line->from),
+					.other = frame.toPlace(line->to),
+					.spot = frame.toPlace(spot),
+					.meters = meters,
+					.metersFromEnd = fromEnd,
+					.leg = leg,
+					.waters = 0,
+					.between = {}
+				};
+			};
+			const auto narrowest = [&](const Body& one, const Body& other) {
+				std::optional<Gap> least;
+				for (const Side& first : one.sides) {
+					if (metersTo(first) >= width) {
+						continue;
+					}
+					for (const Side& second : other.sides) {
+						auto gap = gapBetween(first, second);
+						if (gap && (!least || gap->meters < least->meters)) {
+							least = std::move(gap);
+						}
+					}
+				}
+				return least;
+			};
 			for (std::size_t one = 0; one < near.size(); ++one) {
-				for (std::size_t other = one + 1; other < near.size(); ++other) {
-					const auto line = nearestBetween(*near[one], *near[other]);
-					if (!line) {
+				for (std::size_t other = one; other < near.size(); ++other) {
+					auto gap = narrowest(*near[one], *near[other]);
+					if (!gap) {
 						continue;
 					}
-					const glm::dvec2 across = line->to - line->from;
-					const double	 meters = glm::length(across);
-					if (meters < kRoundingMeters || meters >= width - kRoundingMeters) {
-						continue;
-					}
-					const double before = prototype::across(across, from - line->from);
-					const double after = prototype::across(across, to - line->from);
-					if ((before < 0.0) == (after < 0.0)) {
-						continue;
-					}
-					const glm::dvec2 spot = from + (to - from) * (before / (before - after));
-					const double	 share = glm::dot(spot - line->from, across) / (meters * meters);
-					const double	 fromEnd = std::min(glm::length(spot - way.front()), glm::length(spot - way.back()));
-					if (share <= 0.0 || share >= 1.0 || fromEnd <= kRoundingMeters) {
-						continue;
-					}
-					Gap gap{
-						.one = frame.toPlace(line->from),
-						.other = frame.toPlace(line->to),
-						.spot = frame.toPlace(spot),
-						.meters = meters,
-						.metersFromEnd = fromEnd,
-						.leg = leg,
-						.waters = (one >= solidCount ? 1 : 0) + (other >= solidCount ? 1 : 0),
-						.between = {near[one]->corners, near[other]->corners}
-					};
-					std::ranges::sort(gap.between);
-					if (std::ranges::find(gaps, gap.between, &Gap::between) == gaps.end()) {
-						gaps.push_back(std::move(gap));
+					gap->waters = (one >= solidCount ? 1 : 0) + (other >= solidCount ? 1 : 0);
+					gap->between = {near[one]->corners, near[other]->corners};
+					std::ranges::sort(gap->between);
+					if (std::ranges::find(gaps, gap->between, &Gap::between) == gaps.end()) {
+						gaps.push_back(std::move(*gap));
 					}
 				}
 			}

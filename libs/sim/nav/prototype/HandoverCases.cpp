@@ -374,6 +374,30 @@ namespace prototype {
 			};
 		}
 
+		// Of the check itself: a comb over a log is 30 cm off it at one tooth and 50 at the other, and a second comb has 50 cm between
+		// its own teeth. A way goes through the wider place by the log, and one between the teeth.
+		//
+		// Undo in gapsOn: one line for each two solids, the shortest, and none for one with itself.
+		CheckResult everyGapOfTwo() {
+			Field field;
+			field.put(kSparse, {field.ground(box({-30.0, -30.0}, {30.0, 30.0}))});
+			field.put(
+				kDetailed,
+				{field.ground(box({-20.0, -20.0}, {20.0, 20.0})),
+				 field.tree(box({-5.0, 0.0}, {5.0, 1.0})),
+				 field.tree({{-4.0, 1.3}, {-3.0, 1.3}, {-3.0, 4.0}, {3.0, 4.0}, {3.0, 1.5}, {4.0, 1.5}, {4.0, 5.0}, {-4.0, 5.0}}),
+				 field.tree({{10.0, 0.0}, {11.0, 0.0}, {10.9, 3.0}, {11.6, 3.0}, {11.5, 0.0}, {12.5, 0.0}, {12.5, 4.0}, {10.0, 4.0}})}
+			);
+			const std::vector<Gap> byLog = field.gapsOn({field.at({2.0, 1.25}), field.at({5.5, 1.25})});
+			const std::vector<Gap> between = field.gapsOn({field.at({11.25, -2.0}), field.at({11.25, 2.0})});
+			return {
+				.name = "the check finds the wider of two gaps between the same two, and one between the teeth of one",
+				.isPassed = byLog.size() == 1 && between.size() == 1 && std::abs(byLog.front().meters - 0.5) < 0.01 &&
+							std::abs(between.front().meters - 0.5) < 0.01,
+				.detail = std::to_string(byLog.size()) + " and " + std::to_string(between.size())
+			};
+		}
+
 		// The way on goes by the left end of a wall, which looks shorter and leads into a corner, or by the right one.
 		//
 		// Undo in SeparateMesh.h: `within = 1.1`, for 2.
@@ -585,6 +609,7 @@ namespace prototype {
 			chunkUnderLeg(),
 			settledBeforeChange(),
 			treeAcrossAnswer(),
+			everyGapOfTwo(),
 			pastCorner(),
 			pondByMiddle(),
 			roundThicket(),
