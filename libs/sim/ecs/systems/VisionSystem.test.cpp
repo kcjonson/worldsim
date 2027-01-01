@@ -54,6 +54,7 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 
@@ -732,6 +733,144 @@ TEST_F(VisionSystemTest, ARingJustPastReachKeepsTheBuild) {
 	standAt(reachMeters - 0.3F);
 	world.update(1.0F / 60.0F);
 	EXPECT_EQ(vision.buildCount(), build + 1);
+}
+
+// Searching the placed things only once one has come or gone finds what searching at every pass does: the other game is given
+// a far-off trunk and loses it before each pass, so that it always searches. Both have the same walkers, trunks felled, grown,
+// and put back, walls that come and go, and a door.
+TEST_F(SolidDoorTest, SearchingOnChangesIsSearchingAtEveryPass) {
+	constexpr const char*	kTrunkDefName = "Test_Trunk";
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunkDefName;
+	AssetRegistry::Get().registerTestDefinition(trunk);
+	struct Game {
+		World			  world;
+		DoorSystem&		  doors;
+		VisionSystem&	  vision;
+		std::vector<EntityID> walkers;
+
+		explicit Game(ConstructionWorld& walls)
+			: doors((world.registerSystem<TimeSystem>(testPlanetClock()), world.registerSystem<DoorSystem>())),
+			  vision(world.registerSystem<VisionSystem>()) {
+			doors.setConstructionWorld(&walls);
+			vision.setConstructionWorld(&walls);
+			vision.setUpdateInterval(1);
+		}
+	};
+	const auto trunkAt = [&](glm::vec2 at, std::int64_t number, std::int64_t halfMm) {
+		return NavigationSystem::SolidChange{
+			.key = {(kLanding + at).place(), number},
+			.isIn = halfMm > 0,
+			.defName = kTrunkDefName,
+			.outlines = {{{-halfMm, -halfMm}, {halfMm, -halfMm}, {halfMm, halfMm}, {-halfMm, halfMm}}}
+		};
+	};
+	// From here on each walks straight at a wide trunk, with nothing else about until it comes in reach.
+	constexpr int kFirstAlone = 4;
+	int			  keptBuilds = 0;
+	int			  newBuilds = 0;
+	bool		  reachedTrunk = false;
+	for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+		SCOPED_TRACE("seed " + std::to_string(seed));
+		std::mt19937_64 random(seed);
+		const auto		within = [&](int low, int high) { return low + static_cast<int>(random() % static_cast<std::uint64_t>(high - low + 1)); };
+		// Some of it out of sight of the wall, where nothing has to hide anything.
+		const auto		anywhere = [&] { return glm::vec2(static_cast<float>(within(-150, 1100)), static_cast<float>(within(-450, 450))) / 10.0F; };
+		Game			onChange(walls);
+		Game			always(walls);
+		std::vector<glm::vec2> spots;
+		for (int spot = 0; spot < 60; ++spot) {
+			spots.push_back(anywhere());
+		}
+		struct Walker {
+			glm::vec2 at;
+			float	  heading = 0.0F;
+			float	  step = 0.0F;
+		};
+		std::vector<Walker> walkers;
+		for (int walker = 0; walker < 8; ++walker) {
+			walkers.push_back({.at = walker == 0 ? kWest : anywhere()});
+			if (walker >= kFirstAlone) {
+				walkers.back() = {.at = {1'000.0F, 200.0F * static_cast<float>(walker)}, .step = 0.03F * static_cast<float>(walker)};
+				const NavigationSystem::SolidChange ahead = trunkAt(walkers.back().at + glm::vec2(40.0F, 0.0F), 2'000 + walker, 900);
+				onChange.vision.takeSolids({&ahead, 1}, -1'000'000'000);
+				always.vision.takeSolids({&ahead, 1}, -1'000'000'000);
+			}
+			for (Game* game : {&onChange, &always}) {
+				game->walkers.push_back(spawnObserver(game->world, walkers.back().at));
+			}
+		}
+		for (int pass = 0; pass < 200 && !HasFailure(); ++pass) {
+			SCOPED_TRACE("pass " + std::to_string(pass));
+			if (pass == 0 || within(0, 9) == 0) {
+				std::vector<NavigationSystem::SolidChange> changes;
+				for (int change = pass == 0 ? 60 : within(1, 3); change > 0; --change) {
+					// Gone, a soft one, or now and then one wide enough to hide what is behind it: most have to walk up to one.
+					const int		   kind = within(0, 23);
+					const std::int64_t halfMm = kind < 6 ? 0 : kind == 6 ? 900 : within(100, 500);
+					const int		   spot = within(0, static_cast<int>(spots.size()) - 1);
+					changes.push_back(trunkAt(spots[static_cast<std::size_t>(spot)], spot, halfMm));
+				}
+				const std::int64_t arrivedMs = within(0, 9) != 0 ? -1'000'000'000 : 1000 * pass / 60;
+				onChange.vision.takeSolids(changes, arrivedMs);
+				always.vision.takeSolids(changes, arrivedMs);
+			}
+			if (within(0, 39) == 0) {
+				ASSERT_TRUE(walls.setDoorSetting(
+					door, within(0, 1) == 0 ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed
+				));
+			}
+			if (within(0, 59) == 0) {
+				walls.setSegmentState(wall, within(0, 1) == 0 ? FoundationState::Built : FoundationState::Blueprint);
+			}
+			for (std::size_t walker = 0; walker < walkers.size(); ++walker) {
+				Walker& walks = walkers[walker];
+				if (static_cast<int>(walker) < kFirstAlone && within(0, 9) == 0) {
+					const int pace = within(0, 3);
+					walks.step = pace == 0 ? 0.0F : pace == 1 ? 0.03F : pace == 2 ? 0.1F : 0.3F;
+					walks.heading = static_cast<float>(within(0, 628)) / 100.0F;
+				}
+				walks.at += walks.step * glm::vec2(std::cos(walks.heading), std::sin(walks.heading));
+				for (Game* game : {&onChange, &always}) {
+					setPosition(game->world, game->walkers[walker], kLanding + walks.at);
+				}
+			}
+			for (const std::int64_t halfMm : {std::int64_t{300}, std::int64_t{0}}) {
+				const NavigationSystem::SolidChange farOff = trunkAt({3'000.0F, 0.0F}, 1'000, halfMm);
+				always.vision.takeSolids({&farOff, 1}, -1'000'000'000);
+			}
+			const std::uint64_t buildsBefore = onChange.vision.buildCount();
+			onChange.world.update(kFrame);
+			always.world.update(kFrame);
+			const auto built = static_cast<int>(onChange.vision.buildCount() - buildsBefore);
+			newBuilds += built;
+			keptBuilds += static_cast<int>(walkers.size()) - built;
+			for (std::size_t walker = 0; walker < walkers.size(); ++walker) {
+				SCOPED_TRACE("walker " + std::to_string(walker));
+				const auto one = onChange.vision.sightShape(onChange.walkers[walker]);
+				const auto other = always.vision.sightShape(always.walkers[walker]);
+				ASSERT_TRUE(one.has_value() && other.has_value());
+				EXPECT_EQ(one->buildRevision, other->buildRevision);
+				EXPECT_EQ(one->path, other->path);
+				EXPECT_EQ(*one->ranges, *other->ranges);
+				ASSERT_EQ(one->polygon == nullptr, other->polygon == nullptr);
+				if (one->polygon != nullptr) {
+					EXPECT_EQ(*one->polygon, *other->polygon);
+				}
+				if (static_cast<int>(walker) >= kFirstAlone) {
+					const float toTrunk = 1'000.0F + 40.0F - 0.9F - walkers[walker].at.x;
+					const float reach = static_cast<float>(onChange.vision.sightBodies(onChange.walkers[walker])->reachMm) / 1'000.0F;
+					if (std::abs(toTrunk - reach) > 0.01F) {
+						EXPECT_EQ(one->polygon != nullptr, toTrunk < reach) << toTrunk << " m away with " << reach << " m of reach";
+					}
+					reachedTrunk = reachedTrunk || one->polygon != nullptr;
+				}
+			}
+		}
+	}
+	EXPECT_TRUE(reachedTrunk);
+	EXPECT_GT(newBuilds, 1'000);
+	EXPECT_GT(keptBuilds, 1'000);
 }
 
 // Of two doors in line, the far one asks him to look only while the near one is open.
