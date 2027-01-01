@@ -45,6 +45,7 @@
 #include <construction/ConstructionWorld.h>
 #include <nav/MeshComponents.h>
 #include <queries/QueryEvaluator.h>
+#include <ticks/Tick.h>
 
 #include <array>
 #include <deque>
@@ -263,6 +264,8 @@ struct ChainOffer {
 	/// by; and the trip for the source it picked, which rankGatheringLegs compares with the root's other sources.
 	std::optional<queries::SupplyReading> supply;
 	std::optional<queries::SupplyTrip>	  trip;
+	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
+	std::optional<std::size_t> awaitingRoomAt;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
 	uint32_t sourceLeft = 0;
 	/// While he gathers for the root, this kind of goods or others of his load: the units another trip would be for, were he to
@@ -780,6 +783,10 @@ private:
 
 	/// Keep `entity`'s forbidden needs in his trace, for the conditions about to be asked of him (needsForbiddenTo).
 	void noteForbiddenNeeds(EntityID entity, const struct NeedsComponent& needs, struct DecisionTrace& trace) const;
+
+	/// Drop all that was worked out for the last decision, whoever's it was: every decision begins with this, so nothing one
+	/// keeps (the members reused across colonists) is ever read by another.
+	void forgetLastDecision();
 
 	/// Build the decision trace: every need, work, and idle option the colonist has, sorted by the
 	/// (tier, score) key, with the best reachable one marked Selected
@@ -1669,7 +1676,10 @@ private:
 
 	/// Units of `item` one take for work lifts (pickupUnitsThatFit), judged with everything of his on him
 	/// (ChainDecision::forWork).
-	[[nodiscard]] uint32_t liftForWork(const ChainDecision& decision, uint32_t item) const;
+	[[nodiscard]] uint32_t liftForWork(const ChainDecision& decision, uint32_t item);
+
+	/// Whether he remembers a pile of `item` that work may take: a carryable item, something of it remembered as carryable.
+	[[nodiscard]] bool knowsPileOf(const ChainDecision& decision, uint32_t item);
 
 	/// `option` as one he has no room for: it names no source and no holder.
 	static void showNoRoom(EvaluatedOption& option);
@@ -2036,7 +2046,7 @@ private:
 	std::vector<ChainOffer> chainOffers;
 	/// The options reconsiderOnArrival ranks; reused across colonists, and never the creature's own trace.
 	DecisionTrace arrivalOptions;
-	/// This decision's work awaiting room, by chain offer; reused across colonists.
+	/// This decision's work awaiting room, each named by its offer (ChainOffer::awaitingRoomAt); reused across colonists.
 	std::vector<AwaitingRoom> awaitingRoom;
 	/// What requestsNow has worked out this decision; reused across colonists.
 	struct RequestsRead {
@@ -2048,6 +2058,18 @@ private:
 	std::vector<PilesKnown> knownPiles;
 	/// What leftOnceDelivered has worked out this decision; reused across colonists.
 	std::vector<LeftOnceDelivered> leftAfterDeliveries;
+	/// What the deciding colonist's own state says of an item, whichever root it is for, each part once it is asked for:
+	/// neither what he carries, nor his task, nor what he knows changes while he decides. Reused across colonists.
+	struct ItemReading {
+		uint32_t				item = 0;
+		std::optional<uint32_t> lift;	   // liftForWork
+		std::optional<uint32_t> held;	   // sharedQuantity on him
+		std::optional<uint32_t> roomLater; // roomIfHisTripEnds, but toward the root he goes for next
+		std::optional<bool>		knowsPile; // knowsPileOf
+	};
+	std::vector<ItemReading> itemReadings;
+	/// This decision's reading of `item`; good until another item's is asked for.
+	[[nodiscard]] ItemReading& readingOf(uint32_t item);
 	/// The arbitration key of a chain option `currentTask`'s creature is offered, as the decision sets it.
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// The same for one whose offer is among `offers`.
@@ -2098,7 +2120,7 @@ private:
 	};
 	std::vector<ChainRefusal> chainRefusals;
 	/// How long a refusal lasts, in AI updates (m_tick), not seconds.
-	static constexpr uint64_t kChainRefusalTicks = 300;
+	static constexpr uint64_t kChainRefusalTicks = ticks::updatesFor(5.0);
 	/// GoalTaskRegistry::removals and clears when the evaluator last dropped what it kept for goals gone.
 	uint64_t goalRemovalsSeen = 0;
 	uint64_t goalClearsSeen = 0;
