@@ -49,9 +49,10 @@
 //
 // BM_FieldStripsDecision: range(0) colonists beside range(1) fields of a hectare with all 1,000 strips of each open, and work
 // that tills them. range(2) is how each stands before every decision: 0 idle, so he chooses; 1 holding the strip he chose; 2
-// idle with the fields past the ground he can walk, which is the one case with a nav mesh. firstUpdateUs is the first decision
-// of all, which in the last case asks every strip and those after it wait. The run fails if somebody holds no strip, or in
-// the last case if somebody does.
+// idle with the fields past the ground he can walk; 3 the same but for one field. 2 and 3 have a nav mesh. An update is
+// StripSystem's and the decision's. firstUpdateUs is the first of all, dearestUpdateUs the dearest of them with the first, and
+// updatesToSettle how many it took until everybody had his strip or had passed by every shut field for good. The run fails
+// if somebody holds no strip, or in case 2 if somebody does, or if they never settle.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -1149,21 +1150,22 @@ namespace {
 		);
 	}
 
-	enum class Tiller : std::uint8_t { Idle, Holding, CutOff };
+	enum class Tiller : std::uint8_t { Idle, Holding, CutOff, CutOffButForOne };
 
-	/// A hectare each, in rows of five, the first `away` metres north of the landing; told to `strips` and every strip cut.
+	/// A hectare each, in rows of five, the first `away` metres north of the landing and the third `thirdAway`; told to
+	/// `strips` and every strip cut.
 	struct HectareFields {
 		fields::FieldStore									store{fields::test::kRules};
 		fields::WorkedGround								worked;
 		std::map<ecs::EntityID, std::vector<ecs::TileGround>> ground;
 		std::vector<ecs::EntityID>							entities;
 
-		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away) {
+		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away, std::int64_t thirdAway) {
 			constexpr std::int64_t kSideMm = 100'000;
 			const world::Frame&	   frame = construction::test::landingFrame();
 			for (int index = 0; index < count; ++index) {
 				const std::int64_t			  x = (index % 5) * (kSideMm + 1000);
-				const std::int64_t			  y = (away * 1000) + (index / 5 * (kSideMm + 1000));
+				const std::int64_t			  y = ((index == 2 ? thirdAway : away) * 1000) + (index / 5 * (kSideMm + 1000));
 				const geometry::Ring		  outline{{x, y}, {x + kSideMm, y}, {x + kSideMm, y + kSideMm}, {x, y + kSideMm}};
 				const fields::FieldStore::Added added = store.add(frame, outline, 0);
 				const ecs::EntityID			  entity = world.createEntity();
@@ -1212,7 +1214,8 @@ namespace {
 			world.registerSystem<ecs::ActionSystem>(chains->actions);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
-			hectares.draw(world, strips, fieldCount, tiller == Tiller::CutOff ? 150 : 5);
+			const bool		  isOnMesh = tiller == Tiller::CutOff || tiller == Tiller::CutOffButForOne;
+			hectares.draw(world, strips, fieldCount, isOnMesh ? 150 : 5, tiller == Tiller::CutOff ? 150 : 5);
 			std::size_t open = 0;
 			for (const ecs::EntityID field : hectares.entities) {
 				open += strips.openStrips(field).size();
@@ -1226,7 +1229,7 @@ namespace {
 			for (int c = 0; c < colonistCount; ++c) {
 				colonists.push_back(addWorker(world, {230.0F + (static_cast<float>(c) * 2.0F), 0.0F}, ecs::Memory{}));
 			}
-			if (tiller == Tiller::CutOff) {
+			if (isOnMesh) {
 				ecs::NavigationSystem& nav = world.registerSystem<ecs::NavigationSystem>();
 				nav.setGround(ecs::testing::openLand());
 				nav.setPlacementData(&placement.executor);
@@ -1253,14 +1256,24 @@ namespace {
 				}
 				ai.resetDecisionCounts();
 				const Clock::time_point start = Clock::now();
+				world.updateOnly(strips, kTickSeconds);
 				world.updateOnly(ai, kTickSeconds);
 				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 				const bool	 allDecided = ai.decisionCounts().total(ecs::MoverKind::Colonist).made == static_cast<std::uint64_t>(colonistCount);
 				return allDecided && stripsHeld() == heldExpected ? std::optional(us) : std::nullopt;
 			};
 
-			constexpr int				kUpdates = 200;
+			const auto isSettled = [&strips] {
+				bool isAwaited = false;
+				strips.visitFields([&isAwaited](ecs::EntityID, const ecs::OpenStrips& ofField) {
+					isAwaited = isAwaited || ofField.isAwaited();
+				});
+				return !isAwaited;
+			};
+
+			constexpr int				kUpdates = 400;
 			const std::optional<double> first = decide();
+			int							toSettle = isSettled() ? 1 : 0; // 0 until they have
 			std::vector<double>			updateUs;
 			updateUs.reserve(kUpdates);
 			bool allWell = first.has_value();
@@ -1268,6 +1281,13 @@ namespace {
 				const std::optional<double> us = decide();
 				allWell = us.has_value();
 				updateUs.push_back(us.value_or(0.0));
+				if (toSettle == 0 && isSettled()) {
+					toSettle = update + 2;
+				}
+			}
+			if (toSettle == 0) {
+				state.SkipWithError("the fields nobody can get to were never looked over");
+				break;
 			}
 			if (!allWell) {
 				state.SkipWithError("a colonist didn't decide, or holds a strip he shouldn't or none where he should");
@@ -1275,6 +1295,8 @@ namespace {
 			}
 			state.counters["open"] = static_cast<double>(open);
 			state.counters["firstUpdateUs"] = *first;
+			state.counters["dearestUpdateUs"] = std::max(*first, std::ranges::max(updateUs));
+			state.counters["updatesToSettle"] = toSettle;
 			state.counters["updateMeanUs"] = meanOf(updateUs);
 			state.counters["updateP99Us"] = atPercentile(updateUs, 0.99);
 			state.counters["perColonistMeanUs"] = meanOf(updateUs) / static_cast<double>(colonistCount);
@@ -1314,6 +1336,7 @@ BENCHMARK(BM_FieldStripsDecision)
 	->Args({20, 10, 0})
 	->Args({20, 10, 1})
 	->Args({20, 10, 2})
+	->Args({20, 10, 3})
 	->ArgNames({"colonists", "fields", "tiller"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
