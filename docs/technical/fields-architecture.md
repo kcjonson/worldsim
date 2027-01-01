@@ -76,7 +76,7 @@ struct DrawnArea {                 // libs/sim/construction/DrawnAreas.h
 
 `overlapRefusal` is the same answer in the player's words, and `areasNear` lists the areas round a place. The tool, the dev verbs, and the replay all ask before a commit. A foundation asks with foundations ignored, since `ConstructionValidator` judges those with the ones they would join. Stockpiles, dumping zones, and paths join the list when they exist. Walls need no entry: they stand only on foundations.
 
-**Installed things** (furniture, stations, storage containers) follow what a foundation does today: nothing refuses a new foundation drawn over one, and it stays where it stands. A field drawn over one is accepted too. The thing stays, `clearAt` reads the ground under it as taken, and it isn't listed as left to clear, since nobody can clear it yet. The owner's decision, recorded in [Farming](../design/game-systems/world/farming.md#addendum-decisions), is that placed items are uninstalled and moved out like anything else, and that joins the driver with WOR-1231 (uninstall a placed item back into its packaged form).
+**Installed things** (furniture, stations, storage containers) follow what a foundation does today: nothing refuses a new foundation drawn over one, and it stays where it stands. A field drawn over one is accepted too. The thing stays, the ground under it counts as taken, and it isn't listed as left to clear, since nobody can clear it yet. The owner's decision, recorded in [Farming](../design/game-systems/world/farming.md#addendum-decisions), is that placed items are uninstalled and moved out like anything else, and that joins the driver with WOR-1231 (uninstall a placed item back into its packaged form).
 
 The other way round, nothing new is installed on a field: `PlacementSystem::refusedAt` gains a check it lacks today and refuses the spot with a reason that names the field. An install ordered before the field was drawn still goes ahead, and then counts as an installed thing.
 
@@ -250,22 +250,9 @@ The driver gives both, and `decideConstructionPhase` reads them as it does now. 
 
 ### Release by position, with no grid
 
-Built with the strips, which are the first to ask ([Ground state and strips, item 4](./ground-state-and-strips.md#4-strips-as-something-to-choose)). Nothing is stored about which ground is clear. The driver holds what is there, so it answers from that:
+Nothing is stored about which ground is clear. Each tile of a field leaves a list of what is in the way on it as its round reads it (`groundTaken`, below), and the strips are cut round that ([Ground state and strips](./ground-state-and-strips.md#keeping-them)). Work on a half metre looks at the ground itself once more as it gets there, since the list is up to a round old.
 
-```cpp
-bool clearAt(EntityID owner, const geometry::RegionRings& spot, const world::Frame&) const;
-
-struct RegionCandidates {
-    std::uint64_t                            version;    // moves when either list does
-    std::span<const RegionCandidate>         candidates; // each with the ground it covers, in the region's frame
-    std::span<const world::ChunkCoordinate>  unplaced;   // chunks under it whose flora isn't placed
-};
-RegionCandidates candidatesOf(EntityID owner) const;
-```
-
-`candidatesOf` is the list `clearAt` answers from, to read and not to change. Step 2 cuts a whole field against it at once.
-
-A spot is clear when every chunk under it has had its flora placed and no candidate lies over it. It reads **every** candidate, never only the marked ones: a trunk outside the field leaning over its edge, and a pile waiting for a hauler, are both in the way though the field marks neither. A candidate covers its collision outline, or its position alone if it blocks nothing. This is exact, needs no cells or sampling, and can't go stale: when the last tree on a stretch falls, the next question about that stretch answers yes.
+The list has **everything** in the way, never only what is marked: a trunk outside the field leaning over its edge, and a pile waiting for a hauler, are both in the way though the field marks neither. A thing takes the ground under its collision outline, or its position alone if it blocks nothing. This is exact and needs no cells or sampling.
 
 A tree standing outside is never felled by the field, and nothing gets tilled under it.
 
@@ -382,7 +369,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 
 ## What the next steps attach to
 
-- **Step 2** cuts strips from `RegionClearing::candidatesOf`, and asks `clearAt` as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
+- **Step 2** cuts strips round `RegionClearing::groundTaken`, and looks at the ground again as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
 - **Step 3** needs nothing from here but a field's place.
 - **Modify for fields**, its own item after Paint, gives `FieldTarget` its `AreaModify`, the store a `reshape` that keeps the frame, and the recorder a line for the new outline. The driver already follows a changed outline, since foundations change theirs.
 - **Step 4** adds sowing, with a Sow goal beside Till. It adds the crop and the seed credit to the `Field` record, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
@@ -431,7 +418,7 @@ Rectangle and Freeform; row direction; the Zones entry, strip, key guide, pickin
 
 **Refactor**, with foundations, floor removals, and doorways its only users. `RegionClearing` replaces the scan and marking code in `ConstructionSystem`, with every checksum as it was; then mark goals stop carrying outlines, which changes how goals hash. Players see the same clearing.
 
-Keeping what was read and reading again only what changed was planned here; [rounds over the fields](#rounds-over-the-fields) took its place. `clearAt` and `candidatesOf` were left to the strips: nothing before them needs either.
+Keeping what was read and reading again only what changed was planned here; [rounds over the fields](#rounds-over-the-fields) took its place. What is in the way of work, and not only what is to be cleared, was left to the strips, the first to need it.
 
 - **Files:** new `libs/sim/ecs/systems/RegionClearing.h/.cpp` and its bench. `libs/sim/ecs/systems/ConstructionSystem.h/.cpp`, `libs/sim/ecs/MarkRegistry.h/.cpp`, `GoalTaskRegistry.h/.cpp`, `SimulationChecksum.cpp`, `libs/sim/CMakeLists.txt`, and the tests that build a `MarkedThing`.
 - **Tests:** the existing `ConstructionClearing`, `MarkedWork`, and `MarkRegistry` tests keep their intent, and each step's checksum equals the old code's. Covered: materials arriving while loose goods lie on a site; a stone marked once the blueprint needs no more; spots found again after a door locks; a floor removal that leaves plants alone.

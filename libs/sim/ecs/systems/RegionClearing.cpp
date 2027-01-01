@@ -189,20 +189,27 @@ namespace ecs {
 		const std::int64_t		columns = tilesAlong(highest.x - lowest.x);
 		const std::int64_t		rows = tilesAlong(highest.y - lowest.y);
 		const auto				tileCount = static_cast<std::size_t>(columns * rows);
-		field.spotsFoundAt.resize(tileCount);
-		field.tiles.resize(tileCount);
-
 		// The last tile of a row or a column takes in the box's far edge.
-		const std::int64_t		column = static_cast<std::int64_t>(field.nextTile) % columns;
-		const std::int64_t		row = static_cast<std::int64_t>(field.nextTile) / columns;
-		const geometry::Vec2i64 low = lowest + geometry::Vec2i64{column * kTileMillimeters, row * kTileMillimeters};
-		field.region.tile = Tile{
-			.low = low,
-			.end = {
-				column + 1 == columns ? highest.x + 1 : low.x + kTileMillimeters,
-				row + 1 == rows ? highest.y + 1 : low.y + kTileMillimeters,
-			},
+		const auto tileAt = [&](std::size_t index) {
+			const std::int64_t		column = static_cast<std::int64_t>(index) % columns;
+			const std::int64_t		row = static_cast<std::int64_t>(index) / columns;
+			const geometry::Vec2i64 low = lowest + geometry::Vec2i64{column * kTileMillimeters, row * kTileMillimeters};
+			return Tile{
+				.low = low,
+				.end = {
+					column + 1 == columns ? highest.x + 1 : low.x + kTileMillimeters,
+					row + 1 == rows ? highest.y + 1 : low.y + kTileMillimeters,
+				},
+			};
 		};
+		if (field.tiles.empty()) {
+			field.spotsFoundAt.resize(tileCount);
+			for (std::size_t index = 0; index < tileCount; ++index) {
+				const Tile tile = tileAt(index);
+				field.tiles.push_back({.corners = boxCorners(field.region.outline.frame, tile.low, tile.end, 0.0F), .taken = {}});
+			}
+		}
+		field.region.tile = tileAt(field.nextTile);
 		read(world, field.region, roundLoose);
 		if (field.nextTile == 0) {
 			field.leftSoFar = {.standing = {}, .isKnown = true};
@@ -212,7 +219,6 @@ namespace ecs {
 		// The index gives things in no lasting order.
 		std::ranges::sort(field.region.taken);
 		TileGround& tile = field.tiles[field.nextTile];
-		tile.corners = boxCorners(field.region.outline.frame, field.region.tile->low, field.region.tile->end, 0.0F);
 		tile.known = field.region.isTakenKnown;
 		if (tile.taken != field.region.taken) {
 			tile.taken.swap(field.region.taken);
@@ -437,7 +443,7 @@ namespace ecs {
 		std::optional<bool>		isOnField; // the dear question, asked once an outline is on the tile
 		for (const assets::CollisionShape& collider : colliders) {
 			const auto reach =
-				std::llround(nav::placedObstacleLocalReachMeters(collider) * placed.scale * static_cast<float>(geometry::kMillimetersPerMeter)) + 1;
+				std::llround(nav::placedObstacleLocalReachMeters(collider) * std::abs(placed.scale) * static_cast<float>(geometry::kMillimetersPerMeter)) + 1;
 			const geometry::Vec2i64 corner{reach, reach};
 			if (!fields::boxOf({middle - corner, middle + corner}).meets(tile)) {
 				continue;

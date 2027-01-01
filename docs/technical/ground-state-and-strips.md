@@ -1,6 +1,6 @@
 # Ground state and strips
 
-**Status:** Settled. Items 1 and 2 of the build order are built, nothing else yet.
+**Status:** Settled. Items 1 and 2 of the build order are built, and item 4 but for choosing a strip.
 **Created:** 2026-12-27
 **Tracks:** WOR-1882 (ground that remembers its state, and strip work)
 **Related:** [Fields: drawing and clearing](./fields-architecture.md) (step 1, which this builds on), [Farming](../design/game-systems/world/farming.md) (what the player sees), [Queries and chains](./queries-and-chains.md), [Task claims](./task-claims.md), [Soil](../design/game-systems/world/soil.md)
@@ -115,7 +115,7 @@ Rows run along the field's direction from its first corner, `ring.front()`, so a
 struct StripKey { ecs::EntityID field; std::int32_t rowMillidegrees; std::int32_t band; std::int32_t segment; };
 ```
 
-The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something stands or whose chunk isn't placed yet, where `clearAt` says no as well. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and so does an unplaced chunk. The action asks `clearAt` by the same half metres, so the two never disagree about a length. With [Crops](./crops.md), the key also names its work (till, sow, or harvest), and which ground is open depends on that.
+The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something is in the way. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and one that blocks nothing (a pile, a plant) closes the half metre it lies on. So that a strip's half metres fit one 64-bit mask, it can be 32 m long at most. The action looks at the ground again by the same half metres. With [Crops](./crops.md), the key also names its work (till, sow, or harvest), and which ground is open depends on that.
 
 - **Concave fields.** An outline that leaves a band and comes back gives two open lengths. A notch that only narrows it leaves one.
 - **Slivers** under the size that counts as done are none of the strip. A rectangle has them: its rows are rounded to a millidegree, up to 0.9 mm off its side over 100 m. Wider ones need no rule. Work goes by area, so a band a third inside the field takes a third of the time.
@@ -128,11 +128,15 @@ A stretch closes its strip to everyone **but its worker**. A colonist at work de
 
 ### Keeping them
 
-`StripSystem` (`libs/sim/ecs/systems/`, priority 59, after `ConstructionSystem` at 58, whose poll runs `RegionClearing`, and before the decision at 60) keeps each field's open strips. A whole field is cut when its outline or row direction moves. Otherwise it cuts only the strips under what changed: a stretch taken, finished, or left, or a thing arriving or going.
+`StripSystem` (`libs/sim/ecs/systems/`, priority 59, after `ConstructionSystem` at 58, which reads the fields' tiles, and before the decision at 60) keeps each field's open strips, and cuts again only the ones under what changed:
 
-For the last it needs more from `RegionClearing` than `clearAt`. Asking it of every strip against every tree is a product of two large numbers, so the system reads `candidatesOf` ([Fields, Release by position](./fields-architecture.md#release-by-position-with-no-grid)). `clearAt` stays the test as work goes on.
+- **Something came or went.** `RegionClearing` leaves the ground taken on each 20 m tile of a field as its round reads it ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)). When a tile's revision moves, the half metres closed on the strips under it are worked out again, and a strip whose half metres changed is cut. A strip is offered once every tile its box touches has been read with its chunks placed.
+- **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut.
+- **Rows turned, or the field removed.** Its strips and its goal go. Turned rows make all its strips others, which open as new ones do.
 
-It also joins stretches nobody is working to their patch, and keeps the goal.
+At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order. Both are counts and never timers, so every machine cuts the same strips at the same update.
+
+The system also keeps the goal: it is there while a strip is open or claimed. With stretches (item 5), one that nobody is working is joined to its patch here.
 
 ## The work
 
@@ -184,7 +188,7 @@ If the player turns the rows, the key's direction no longer matches: whoever hol
 On each tick with time in it, `advanceTill`:
 
 1. Stops, keeping what is done, if the strip's field or direction has gone, or the worker is farther than `kActionReachMeters` (0.4 m) plus their body radius from the current stand point, the one rule 5 steers to. It is measured from there and not from the work, since a walk may end 0.4 m short of a stand point that is itself off the work beside a trunk or a wall, and they would stop where they arrived, over and over.
-2. On coming to each new half metre, asks `RegionClearing::clearAt` for it and removes its groundcover. If something lies there, the action ends.
+2. On coming to each new half metre, looks at what lies there now, since what the strip was cut round is up to a round old, and removes its groundcover. If something lies there, the action ends.
 3. Waits while a colonist the player controls stands in that half metre.
 4. Moves `reached` on by `rate x skill x time / width`, where the width is the stretch's area over its length, so the pace along one stretch is even.
 5. Moves the worker with `setPosition`, no faster than they walk, toward the stand point for the middle of the strip's own ground there. A new stretch does this first, and `reached` waits until they are at its start or can get no nearer. The middle is of the ground and not of the band, so a band half in a pond never puts them in it.
@@ -268,7 +272,7 @@ A field of 3 ha has about 3,000 strips.
 | Cutting | The whole field when drawn or turned, else a few strips | 170 bands against 1,000 corners |
 | Joining a stretch to its patch | Every few seconds with many workers | The patch's outline goes through the boolean each time |
 | A decision | Each colonist's | One option a field, over up to 3,000 strips. Scoring is cheap. Stand points and routes are asked in order of score until one passes, so the slow case is a field nobody can reach |
-| `clearAt` | Each half metre | It reads the region's candidates |
+| What lies on the ground ahead | Each half metre | It reads what stands about it |
 | Soil and furrow mesh | A patch changes | Filling a large shape, and hundreds of lines |
 
 Benchmarks:
@@ -318,10 +322,10 @@ The renderer, and row lines that fall on the strips' edges.
 
 ### 4. Strips as something to choose
 
-`RegionClearing`'s `clearAt` and `candidatesOf` ([Fields, Release by position](./fields-architecture.md#release-by-position-with-no-grid)), `Stretch`, `StripSystem`, the Till goal, the `strips` source and its rank-first walk, `storage_distance`, and claims on a strip. No work entry ships yet.
+**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, and claims on a strip. **Not yet:** the `strips` source, its rank-first walk, and `storage_distance`. No work entry ships yet. `Stretch` is item 5's, which has its first user.
 
 - **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `systems/RegionClearing.h/.cpp`, `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
-- **Tests:** `clearAt` against bodies on, over, and past an edge; `candidatesOf` agreeing with it, and its version moving with every change to either list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
+- **Tests:** ground taken by bodies on, over, and past an edge, its revision moving with every change to the list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
 - **Benchmark:** decisions with ten fields, and `StripCutter.bench.cpp` with 500 trees.
 - **Depends on:** 1, and step 1's item 6 (colonists clear fields).
 

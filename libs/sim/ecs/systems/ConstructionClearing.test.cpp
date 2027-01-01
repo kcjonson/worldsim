@@ -2908,6 +2908,11 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
 		}
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setStripsCutPerUpdate(100);
 		const EntityID field = drawField({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
 		step(32);
 		ASSERT_EQ(construction->groundTaken(field).size(), 2U);
@@ -2921,6 +2926,7 @@ namespace ecs::test {
 		for (const TileGround& tile : construction->groundTaken(field)) {
 			EXPECT_EQ(tile.taken.size(), 1U) << "it stands on one and leans over the other";
 		}
+		EXPECT_EQ(strips.openStrips(field).size(), 80U) << "opened from tiles first seen unread";
 	}
 
 	// Without it a field given another outline halfway is read on from the middle, with marks outside it.
