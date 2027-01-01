@@ -823,12 +823,23 @@ namespace construction {
 		// Takes out again what this merge put in to a corner no other wall is at any longer, where short walls join all it
 		// leads to without it. One that takes the place of a wall that stood stays, or that wall would be taken back.
 		void leaveOutNeedless() {
-			const auto takesOverBuilt = [this](SegmentId id) {
-				return std::ranges::any_of(changes.handovers, [&](const WallHandover& handover) {
-					return handover.reason == WallHandover::Reason::PutInAfresh && handover.fromBuilt &&
-						   std::ranges::find(replaced.at(handover.gone).by, id) != replaced.at(handover.gone).by.end();
-				});
-			};
+			// What stands for those, through walls put in and replaced again since.
+			std::vector<SegmentId> takesOver;
+			for (const WallHandover& handover : changes.handovers) {
+				if (handover.reason == WallHandover::Reason::PutInAfresh && handover.fromBuilt) {
+					takesOver.push_back(handover.gone);
+				}
+			}
+			for (std::size_t index = 0; index < takesOver.size(); ++index) {
+				if (const auto gone = replaced.find(takesOver[index]); gone != replaced.end()) {
+					for (const SegmentId id : gone->second.by) {
+						if (std::ranges::find(takesOver, id) == takesOver.end()) {
+							takesOver.push_back(id);
+						}
+					}
+				}
+			}
+			const auto takesOverBuilt = [&takesOver](SegmentId id) { return std::ranges::find(takesOver, id) != takesOver.end(); };
 			for (const SegmentId link : std::vector<SegmentId>(changes.links)) {
 				const WallSegment* wall = world.getSegment(link);
 				if (wall == nullptr) {
