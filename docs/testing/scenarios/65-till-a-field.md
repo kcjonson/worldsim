@@ -20,7 +20,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 3. `/api/control?action=camera&x=-36&y=3&zoom=3`.
 4. `colonist?at=-24,3&n=2&name=Hand`, give each an axe (`give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=<their place>`), and `spawn?def=Flora_BerryBush&at=-36,3`.
 5. `field?pts=-46,0;-26,0;-26,6;-46,6&rows=0` answers the field's `id`, and `field-crop?id=<id>&crop=CropOne` gives it a crop.
-6. Seed for far more than is tilled here: `spawn?def=StorageBox&at=-20,3`, `storage?at=-20,3&item=CropOneGrain&priority=Medium&min=0&max=0`, then `give?material=CropOneGrain&n=200&where=storage&at=-20,3`. What the seed limits is [scenario 66](./66-seed-for-a-field.md).
+6. Seed for far more than is tilled here: `spawn?def=StorageBox&at=-20,3`, `storage?at=-20,3&item=CropOneGrain&priority=Medium&min=0&max=0`, then `give?material=CropOneGrain&n=200&where=storage&at=-20,3`. What the seed limits is [scenario 67](./67-seed-for-a-field.md).
 
 ---
 
