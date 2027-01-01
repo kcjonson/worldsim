@@ -147,7 +147,7 @@ namespace ecs {
 		/// What is in the way now on the box round `about`, by the rule the tiles go by, whose round may be seconds old; none
 		/// before the field's first round.
 		[[nodiscard]] std::vector<GroundTaken> takenNow(World& world, EntityID owner, const world::PointRing& about);
-		/// Take away what grows in the box round `about`, and where `isWorked` holds, that is never in the way: grass.
+		/// Take away what grows in the box round `about`, and where `isWorked` holds, of the groundcover.
 		void turnUnder(const world::PointRing& about, const std::function<bool(const world::WorldPoint&)>& isWorked);
 		/// What a field of `outline` would have to clear now. Nothing is kept or marked.
 		[[nodiscard]] FieldLeft wouldClear(World& world, const world::PointRing& outline);
