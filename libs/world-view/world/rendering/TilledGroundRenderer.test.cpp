@@ -98,6 +98,16 @@ namespace {
 
 		[[nodiscard]] assets::RenderFrame view() const { return {camera, kViewport, kViewport, world::kBasePixelsPerMeter}; }
 
+		/// Its builds wait while `held`.
+		void makeRendererThatWaits() {
+			renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+				while (held) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				return worldview::buildTilledGroundMesh(*key.ground);
+			});
+		}
+
 		void frame() {
 			backend->clearRecord();
 			renderer->draw(worked, view());
@@ -217,12 +227,7 @@ namespace {
 
 	// Ground joined to while its mesh builds: what there was draws on, the build goes through, and the next has the rest.
 	TEST_F(TilledGroundRendererTest, AJoinMakesItsOwnPatchAgainWhileTheOldMeshDraws) {
-		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
-			while (held) {
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
-			return worldview::buildTilledGroundMesh(*key.ground);
-		});
+		makeRendererThatWaits();
 		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
 		const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 90'000};
 		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
@@ -316,7 +321,7 @@ namespace {
 		EXPECT_TRUE(smallShows);
 	}
 
-	TEST_F(TilledGroundRendererTest, AfterABuildThatFailsTheOldMeshDrawsUntilTheNextChange) {
+	TEST_F(TilledGroundRendererTest, AfterABuildThatFailsTheOldMeshAndTheStretchDrawUntilTheNextChange) {
 		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
 			if (++builds == 2) {
 				return std::nullopt;
@@ -327,7 +332,11 @@ namespace {
 		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
 		ASSERT_TRUE(framesUntilLaid(1));
 
-		worked.join(rows, {{rectangle({4000, 0}, {8000, 1000}), {}}});
+		const fields::Stretch stretch = stretchAlong(4000, 8000);
+		worked.begin(stretch);
+		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
+		frame();
+		finish(stretch.strip);
 		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
 		while (builds < 2 && std::chrono::steady_clock::now() < giveUp) {
 			frame();
@@ -335,14 +344,14 @@ namespace {
 		}
 		for (int waited = 0; waited < 5; ++waited) {
 			frame();
-			EXPECT_NEAR(lengthDrawn(), 4.0, 1e-3);
+			expectLengths({4.0, 4.0, 3.0, 3.0});
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		EXPECT_EQ(builds.load(), 2U) << "tried again with nothing changed";
 
-		worked.join(rows, {{rectangle({8000, 0}, {12'000, 1000}), {}}});
+		worked.join(rows, {{rectangle({7000, 0}, {12'000, 1000}), {}}});
 		ASSERT_TRUE(framesUntilLaid(2));
-		EXPECT_NEAR(lengthDrawn(), 12.0, 1e-3);
+		expectLengths({12.0, 12.0});
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchShowsAsFarAsWorkHasCome) {
@@ -369,14 +378,9 @@ namespace {
 		}
 	}
 
-	// Somebody goes on along the strip while the mesh of what was joined still builds.
+	// Somebody goes on along the strip, and is joined too, while the mesh of what was joined first still builds.
 	TEST_F(TilledGroundRendererTest, AJoinedStretchDrawsUntilItsPatchHasItAndThenOnce) {
-		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
-			while (held) {
-				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-			}
-			return worldview::buildTilledGroundMesh(*key.ground);
-		});
+		makeRendererThatWaits();
 		const fields::Stretch first = stretchAlong(0, 10'000);
 		const fields::Stretch second = stretchAlong(5000, 10'000);
 		worked.begin(first);
@@ -391,16 +395,46 @@ namespace {
 		worked.begin(second);
 		ASSERT_TRUE(worked.moveOn(1, second.strip, 2000.0));
 		expectLengthsWhileHeld({5.0, 5.0, 2.0, 2.0});
-		held = false;
-		ASSERT_TRUE(framesUntilLaid(1));
-		expectLengths({5.0, 5.0, 2.0, 2.0});
-
-		held = true;
 		finish(second.strip);
 		expectLengthsWhileHeld({5.0, 5.0, 2.0, 2.0});
 		held = false;
+		ASSERT_TRUE(framesUntilLaid(1));
+		expectLengths({5.0, 5.0, 2.0, 2.0}); // the first from its patch now, which has yet to get the second
 		ASSERT_TRUE(framesUntilLaid(2));
 		expectLengths({7.0, 7.0});
+	}
+
+	TEST_F(TilledGroundRendererTest, AStretchIsCutAgainOnceItsEndHasMovedOnTheScreen) {
+		makeRendererThatWaits();
+		held = true;
+		camera.setZoom(2.0F); // 16 pixels to a metre
+		const fields::Stretch stretch = stretchAlong(0, 10'000);
+		worked.begin(stretch);
+		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
+		frame();
+		expectLengths({3.0, 3.0});
+		const std::size_t meshes = backend->live().geometries;
+
+		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 25.0));
+		frame();
+		expectLengths({3.0, 3.0}); // it moved by 0.4 pixels
+		camera.setZoom(4.0F);
+		frame();
+		expectLengths({3.025, 3.025});
+		EXPECT_EQ(backend->live().geometries, meshes);
+
+		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 10.0));
+		frame();
+		expectLengths({3.025, 3.025});
+		finish(stretch.strip);
+		frame();
+		expectLengths({3.035, 3.035}); // exact once joined
+		EXPECT_EQ(backend->live().geometries, meshes);
+
+		held = false;
+		ASSERT_TRUE(framesUntilLaid(1));
+		expectLengths({3.035, 3.035});
+		EXPECT_EQ(backend->live().geometries, meshes) << "the patch's two, and none of the stretch's";
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchTooShortToJoinGoes) {
