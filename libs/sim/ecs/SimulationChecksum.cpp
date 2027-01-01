@@ -652,7 +652,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field, GoalType::Till}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);
@@ -773,7 +773,7 @@ namespace ecs {
 			if (store != nullptr) {
 				hash.add(store->nextId());
 				addEach(hash, store->all(), [](StateHash& into, const fields::Field& field) {
-					into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.entity);
+					into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.crop, field.entity);
 					add(into, field.ring);
 				});
 			}

@@ -67,6 +67,7 @@ add_library(sim
     ecs/ClothesChange.cpp
     ecs/ChunkHolds.cpp
     ecs/EntityPosition.cpp
+    ecs/FieldSeed.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/GroundOffSites.cpp

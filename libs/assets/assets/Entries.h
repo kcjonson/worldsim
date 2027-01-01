@@ -612,7 +612,7 @@ namespace assets {
 
 	// --- Colony work and orders ------------------------------------------------------------------------
 
-	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till };
+	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till, Seed };
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, a
 	/// storage container, or a field.

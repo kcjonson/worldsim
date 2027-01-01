@@ -53,6 +53,7 @@ namespace world_sim::adapters {
 				case ecs::GoalType::Marked:
 				case ecs::GoalType::Field:
 				case ecs::GoalType::Till:
+				case ecs::GoalType::Seed:
 					break; // marks and fields never list here (goalsForDisplay)
 			}
 			return 255;
@@ -76,6 +77,7 @@ namespace world_sim::adapters {
 				case ecs::GoalType::Marked:
 				case ecs::GoalType::Field:
 				case ecs::GoalType::Till:
+				case ecs::GoalType::Seed:
 					break; // marks and fields never list here (goalsForDisplay)
 			}
 			return "";

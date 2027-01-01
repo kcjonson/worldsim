@@ -151,6 +151,7 @@ namespace ecs {
 				 }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.setRows(1, 1), ""); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
+				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.setCrop(1, 1), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
 				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
