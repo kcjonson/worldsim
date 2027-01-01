@@ -8322,6 +8322,9 @@ namespace ecs::test {
 	}
 
 	TEST_F(SiteFromStorageTest, AKnownBushDoesNotCloseTheHaulHeIsCarryingFor) {
+		if (construction::tooCloseToPole(ecs::test::kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});

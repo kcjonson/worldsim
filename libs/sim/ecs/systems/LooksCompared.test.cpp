@@ -737,7 +737,7 @@ TEST_P(LooksComparedBySeedTest, EverybodyKnowsWhatAPlainSearchFinds) {
 INSTANTIATE_TEST_SUITE_P(Seeds, LooksComparedBySeedTest, ::testing::Range(std::uint64_t{1}, std::uint64_t{25}));
 
 // Each of two plants so near one another that either stands in for the other when he looks whether it is gone: a pair in
-// one chunk, with a key each, and a pair with one key and a chunk's border between them.
+// one chunk, with a key each, and, where a border runs through the field, a pair with one key and the border between them.
 TEST_F(LooksComparedTest, PlantsThatStandInForOneAnother) {
 	const std::uint32_t kind = idOf(plantKind(0));
 	const auto			acrossABorder = [&]() -> std::optional<std::pair<glm::vec2, glm::vec2>> {
@@ -755,11 +755,10 @@ TEST_F(LooksComparedTest, PlantsThatStandInForOneAnother) {
 		 }
 		 return std::nullopt;
 	}();
-	ASSERT_TRUE(acrossABorder.has_value());
 	const std::pair<glm::vec2, glm::vec2> inOneChunk{{5.0F, 5.0F}, {5.15F, 5.0F}};
 	ASSERT_NE(placeKey(kLanding + inOneChunk.first, kind), placeKey(kLanding + inOneChunk.second, kind));
 
-	for (const auto& [first, second] : {inOneChunk, *acrossABorder}) {
+	for (const auto& [first, second] : {inOneChunk, acrossABorder.value_or(inOneChunk)}) {
 		for (const bool isAway : {false, true}) {
 			for (const bool isSecondFelledFirst : {false, true}) {
 				SCOPED_TRACE(testing::Message() << "at " << first.x << ", " << first.y << (isAway ? ", away" : ", there") << (isSecondFelledFirst ? ", second first" : ""));

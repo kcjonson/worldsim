@@ -87,7 +87,8 @@ namespace assets {
 		int apart = 0;
 		int differing = 0;
 		for (const world::WorldPoint& spot : spreadSpots(200)) {
-			const world::WorldPoint beside = spot + glm::dvec2(0.03, 0.0);
+			// Near a cube's corner a step is up to three times as long in a place's numbers, and this stays in a cell there too.
+			const world::WorldPoint beside = spot + glm::dvec2(0.015, 0.0);
 			if (sameCell(spot.place(), beside.place())) {
 				++together;
 				EXPECT_EQ(traitsAt(def, spot), traitsAt(def, beside));

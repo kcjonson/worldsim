@@ -42,7 +42,14 @@ TEST(SnapShapes, ATieGoesToTheLaterFoundation) {
 			EXPECT_EQ(corner->shape.id, later.id);
 			const auto edge = nearestShapeEdge(shapes, frame.meters(landingFrame().point(geometry::Vec2i64{5000, 2500})), 0.3F);
 			ASSERT_TRUE(edge.has_value());
-			EXPECT_EQ(edge->shape.id, later.id);
+			// Measured from its two ends, a slanted edge can be a hair off a tie.
+			const auto offEdgeOf = [&](const ShapeKey& key) {
+				return nearestShapeEdge(shapes, frame.meters(landingFrame().point(geometry::Vec2i64{5000, 2500})), 0.3F, key).value().distanceMeters;
+			};
+			const float offEarlier = offEdgeOf(shapes.shapes.front().key);
+			const float offLater = offEdgeOf(shapes.shapes.back().key);
+			EXPECT_EQ(edge->shape.id == later.id, offLater <= offEarlier);
+			EXPECT_NEAR(offLater, offEarlier, 0.002F);
 		}
 	}
 }
