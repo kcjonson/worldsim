@@ -202,6 +202,8 @@ class VisionSystem : public ISystem {
 		// The pace his lead was taken for on his last pass walking, at 1x; 0 until he has walked.
 		float				  walkMetersPerSecond = 0.0F;
 		const geometry::Ring* polygon = nullptr;  // set on the polygon path
+		// The part of the polygon within `ranges`: what is in sight, and not only in reach. Null without a polygon.
+		const geometry::Ring* inSight = nullptr;
 		// The forest shape of his reach the polygon was cut to; null when nothing cut it.
 		const geometry::Ring* polygonRim = nullptr;
 		std::uint64_t		  polygonRevision = 0;
@@ -416,6 +418,7 @@ class VisionSystem : public ISystem {
 		geometry::SightSideValues  ranges{};	// the forest shape of his sight round the build
 		geometry::ForestHalfPlanes forest;		// its half-planes, off the open path
 		geometry::Ring	  polygon;			 // empty when hasPolygon == false (outdoors)
+		geometry::Ring	  inSight;			 // the polygon cut to `ranges`
 		geometry::Ring	  polygonRim;		 // the forest shape of his reach that cut it; empty when none did
 		std::vector<construction::SegmentId> segmentsSeen; // what the structure pass found for the polygon
 		std::vector<construction::OpeningId> openingsSeen;
