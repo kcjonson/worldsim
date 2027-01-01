@@ -960,7 +960,7 @@ The `<work>` effect on a blueprint keeps the construction guards:
 - A builder arriving after completion is cleared.
 - Completion fires exactly once, when the bound is crossed, whatever number of builders work the
   site, and not when a demolish order lands in the completing tick.
-- A teardown begins at its first work, a tick with time in it, so one only ordered in a paused game has not begun;
+- A teardown begins at its first work, and no update runs in a pause, so one only ordered in a paused game has not begun;
   its refund is paid at completion.
 
 ---
