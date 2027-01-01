@@ -264,6 +264,7 @@ namespace ecs {
 		constexpr float kSettleMeters = 0.002F;
 
 		struct BuiltBand {
+			construction::SegmentId				 segment = construction::kInvalidSegment;
 			// Its ends in a search's frame once read into it (bandsIn); as resolved, in the frame at its first end.
 			construction::WallBand				 shape;
 			world::WorldPoint					 start;
@@ -273,6 +274,8 @@ namespace ecs {
 			using Spans = std::shared_ptr<const std::vector<std::pair<float, float>>>;
 			Spans doorSpans;
 			Spans reachSpans;
+			// The door of each of doorSpans.
+			std::shared_ptr<const std::vector<construction::OpeningId>> doors;
 		};
 
 		float closestParam(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
@@ -308,13 +311,16 @@ namespace ecs {
 					continue;
 				}
 				BuiltBand band{
+					.segment		  = seg.id,
 					.shape			  = *wallBand,
 					.start			  = first->point,
 					.end			  = second->point,
 					.doorSpans		  = nullptr,
 					.reachSpans		  = nullptr,
+					.doors			  = nullptr,
 				};
 				std::vector<std::pair<float, float>> doors;
+				std::vector<cons::OpeningId>		 doorIds;
 				std::vector<std::pair<float, float>> reach;
 
 				const float dx			= (band.shape.end.x - band.shape.start.x) * kMmPerM;
@@ -334,6 +340,7 @@ namespace ecs {
 						const bool isWayThrough = type->pathable && !nav::holds(locked, op.id);
 						if (isWayThrough) {
 							doors.push_back(span);
+							doorIds.push_back(op.id);
 						}
 						if (isWayThrough || (type->transparentToSight && !type->pathable)) {
 							reach.push_back(span);
@@ -345,6 +352,9 @@ namespace ecs {
 				};
 				band.doorSpans	= shared(doors);
 				band.reachSpans = shared(reach);
+				if (!doorIds.empty()) {
+					band.doors = std::make_shared<const std::vector<cons::OpeningId>>(std::move(doorIds));
+				}
 				bands.push_back(std::move(band));
 			}
 			return bands;
@@ -526,69 +536,82 @@ namespace ecs {
 			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), kAnyFace, [](glm::vec2) { return true; });
 		}
 
-		// Whether the straight line from `a` to `b` passes through a built band's solid body: within its half
-		// thickness of the centreline, square across at the edges of its `open` spans and at its free ends, round
-		// past its joined ends. The body is taken kSolidInsetMeters thin so a line that only touches its face does not count.
+		// How far along the straight line from `a` to `b`, as a share of it, one may go and still be `clearance` short of the solid
+		// body of `band` the line runs into: negative when `a` is nearer than that already, none when the line misses the body.
+		// The body is within the band's half thickness of the centreline, square across at the edges of its `open` spans and at its
+		// free ends, round past its joined ends. It is taken kSolidInsetMeters thin so a line that only touches its face does not count.
 		constexpr float kSolidInsetMeters = 1e-4F;
-		bool lineMeetsBand(glm::vec2 a, glm::vec2 b, const std::vector<BuiltBand>& bands, BuiltBand::Spans BuiltBand::*open) {
-			for (const BuiltBand& band : bands) {
-				const glm::vec2 along  = band.shape.end - band.shape.start;
-				const float     length = std::sqrt(along.x * along.x + along.y * along.y);
-				const float     half   = band.shape.halfThicknessMeters - kSolidInsetMeters;
-				if (length <= 1e-6F || half <= 0.0F) {
-					continue;
+		std::optional<float> shareClearOf(const BuiltBand& band, glm::vec2 a, glm::vec2 b, BuiltBand::Spans BuiltBand::*open, float clearance) {
+			std::optional<float> nearest;
+			const auto			 meets = [&nearest](float share) { nearest = std::min(share, nearest.value_or(share)); };
+			const glm::vec2 along  = band.shape.end - band.shape.start;
+			const float     length = std::sqrt(along.x * along.x + along.y * along.y);
+			const float     half   = band.shape.halfThicknessMeters - kSolidInsetMeters;
+			if (length <= 1e-6F || half <= 0.0F) {
+				return std::nullopt;
+			}
+			const glm::vec2 axis = along / length;
+			const glm::vec2 normal{-axis.y, axis.x};
+			// The line in the wall's frame: s along the centreline from v0, d across it.
+			const float alongA  = glm::dot(a - band.shape.start, axis);
+			const float acrossA = glm::dot(a - band.shape.start, normal);
+			const float alongB  = glm::dot(b - band.shape.start, axis);
+			const float acrossB = glm::dot(b - band.shape.start, normal);
+			// The stretches of centreline with no open span, in metres along it.
+			std::vector<std::pair<float, float>> spans = band.*open != nullptr ? *(band.*open) : std::vector<std::pair<float, float>>{};
+			std::sort(spans.begin(), spans.end());
+			std::vector<std::pair<float, float>> solid;
+			float                                reached = 0.0F;
+			for (const auto& [first, second] : spans) {
+				if (first * length > reached) {
+					solid.emplace_back(reached, first * length);
 				}
-				const glm::vec2 axis = along / length;
-				const glm::vec2 normal{-axis.y, axis.x};
-				// The line in the wall's frame: s along the centreline from v0, d across it.
-				const float alongA  = glm::dot(a - band.shape.start, axis);
-				const float acrossA = glm::dot(a - band.shape.start, normal);
-				const float alongB  = glm::dot(b - band.shape.start, axis);
-				const float acrossB = glm::dot(b - band.shape.start, normal);
-				// The stretches of centreline with no open span, in metres along it.
-				std::vector<std::pair<float, float>> spans = band.*open != nullptr ? *(band.*open) : std::vector<std::pair<float, float>>{};
-				std::sort(spans.begin(), spans.end());
-				std::vector<std::pair<float, float>> solid;
-				float                                reached = 0.0F;
-				for (const auto& [first, second] : spans) {
-					if (first * length > reached) {
-						solid.emplace_back(reached, first * length);
+				reached = std::max(reached, second * length);
+			}
+			if (reached < length) {
+				solid.emplace_back(reached, length);
+			}
+			for (const auto& [from, to] : solid) {
+				// Liang-Barsky: the part of the line inside from <= s <= to and |d| <= half.
+				float      enter = 0.0F;
+				float      leave = 1.0F;
+				float      clear = 0.0F;
+				const auto clip  = [&](float start, float delta, float low, float high) {
+					if (std::abs(delta) < 1e-12F) {
+						return start >= low && start <= high;
 					}
-					reached = std::max(reached, second * length);
-				}
-				if (reached < length) {
-					solid.emplace_back(reached, length);
-				}
-				for (const auto& [from, to] : solid) {
-					// Liang-Barsky: the part of the line inside from <= s <= to and |d| <= half.
-					float      enter = 0.0F;
-					float      leave = 1.0F;
-					const auto clip  = [&](float start, float delta, float low, float high) {
-						if (std::abs(delta) < 1e-12F) {
-							return start >= low && start <= high;
-						}
-						float atLow  = (low - start) / delta;
-						float atHigh = (high - start) / delta;
-						if (atLow > atHigh) {
-							std::swap(atLow, atHigh);
-						}
-						enter = std::max(enter, atLow);
-						leave = std::min(leave, atHigh);
-						return enter <= leave;
-					};
-					if (clip(alongA, alongB - alongA, from, to) && clip(acrossA, acrossB - acrossA, -half, half)) {
-						return true;
+					float atLow  = (low - start) / delta;
+					float atHigh = (high - start) / delta;
+					if (atLow > atHigh) {
+						std::swap(atLow, atHigh);
 					}
-					// A joined end of the wall is round: its cap is the disc of the half thickness there.
-					for (const auto& [cap, atEnd] :
-						 {std::pair{band.shape.start, from <= 0.0F && !band.shape.freeStart}, std::pair{band.shape.end, to >= length && !band.shape.freeEnd}}) {
-						if (atEnd && dist2(cap, closestOnSegment(cap, a, b)) < half * half) {
-							return true;
-						}
+					if (atLow > enter) {
+						enter = atLow;
+						clear = atLow - clearance / std::abs(delta);
+					}
+					leave = std::min(leave, atHigh);
+					return enter <= leave;
+				};
+				if (clip(alongA, alongB - alongA, from, to) && clip(acrossA, acrossB - acrossA, -half, half)) {
+					meets(clear);
+				}
+				// A joined end of the wall is round: its cap is the disc of the half thickness there.
+				for (const auto& [cap, atEnd] :
+					 {std::pair{band.shape.start, from <= 0.0F && !band.shape.freeStart}, std::pair{band.shape.end, to >= length && !band.shape.freeEnd}}) {
+					if (atEnd && dist2(cap, closestOnSegment(cap, a, b)) < half * half) {
+						const float     clearOfCap = half + clearance;
+						const glm::vec2 line	   = b - a;
+						const float     closest	   = glm::dot(cap - a, line) / glm::dot(line, line);
+						meets(closest - std::sqrt(std::max(0.0F, clearOfCap * clearOfCap - dist2(cap, a + line * closest))) / glm::length(line));
 					}
 				}
 			}
-			return false;
+			return nearest;
+		}
+
+		// Whether the straight line from `a` to `b` passes through a built band's solid body (shareClearOf).
+		bool lineMeetsBand(glm::vec2 a, glm::vec2 b, const std::vector<BuiltBand>& bands, BuiltBand::Spans BuiltBand::*open) {
+			return std::ranges::any_of(bands, [&](const BuiltBand& band) { return shareClearOf(band, a, b, open, 0.0F).has_value(); });
 		}
 
 		// The built bands in `mesh`'s frame whose solid part comes within `reachMeters` of what was asked about: all a
@@ -1988,18 +2011,54 @@ namespace ecs {
 	}
 
 	namespace {
-		bool wallBetween(const Anchored& around, world::WorldPoint second, const std::vector<BuiltBand>& built, BuiltBand::Spans BuiltBand::*open) {
-			const glm::vec2 to = around.meters(second);
-			return lineMeetsBand(kAsked, to, bandsNear(around, built, glm::length(to)), open);
+		// The bands within `reachMeters` (bandsNear) of the walls `belief` knows, with the doors it doesn't know walled up.
+		std::vector<BuiltBand> knownBandsNear(const Anchored& around, const std::vector<BuiltBand>& built, float reachMeters, const gnav::BeliefFilter& belief) {
+			std::vector<BuiltBand> bands = bandsNear(around, built, reachMeters);
+			std::erase_if(bands, [&belief](const BuiltBand& band) {
+				return belief.knownSegments != nullptr && !belief.knownSegments->contains(band.segment);
+			});
+			for (BuiltBand& band : bands) {
+				if (belief.knownSegments != nullptr && band.doorSpans != nullptr) {
+					std::vector<std::pair<float, float>> known;
+					for (std::size_t index = 0; index < band.doors->size(); ++index) {
+						if (belief.knownOpenings != nullptr && belief.knownOpenings->contains((*band.doors)[index])) {
+							known.push_back((*band.doorSpans)[index]);
+						}
+					}
+					band.doorSpans = std::make_shared<const std::vector<std::pair<float, float>>>(std::move(known));
+				}
+			}
+			return bands;
 		}
 	} // namespace
 
 	bool NavigationSystem::wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::reachSpans);
+		const Anchored	around{mesh, first};
+		const glm::vec2 to = around.meters(second);
+		return lineMeetsBand(kAsked, to, bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), glm::length(to)), &BuiltBand::reachSpans);
 	}
 
-	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::doorSpans);
+	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const gnav::BeliefFilter& belief) const {
+		const Anchored	around{mesh, first};
+		const glm::vec2 to = around.meters(second);
+		return lineMeetsBand(
+			kAsked, to, knownBandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), glm::length(to), belief), &BuiltBand::doorSpans
+		);
+	}
+
+	std::function<float(world::WorldPoint)> NavigationSystem::clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
+																			const gnav::BeliefFilter& belief) const {
+		const Anchored		   around{mesh, from};
+		std::vector<BuiltBand> bands =
+			knownBandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), reachMeters + agentRadiusMeters, belief);
+		return [around, bands = std::move(bands), clearance = agentRadiusMeters + kClearMarginMeters](world::WorldPoint toward) {
+			const glm::vec2 to	  = around.meters(toward);
+			float			share = 1.0F;
+			for (const BuiltBand& band : bands) {
+				share = std::min(share, shareClearOf(band, kAsked, to, &BuiltBand::doorSpans, clearance).value_or(share));
+			}
+			return std::max(share, 0.0F) * glm::length(to);
+		};
 	}
 
 	std::vector<geometry::globe::SpaceBox> NavigationSystem::takeLandedPatchBoxes() {
@@ -2076,6 +2135,16 @@ namespace ecs {
 		return around.answer(
 			nearestStandable(around, kAsked, agentRadiusMeters, bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), kEveryBandMeters))
 		);
+	}
+
+	std::optional<geometry::globe::GroundExtent>
+	NavigationSystem::extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief, EntityID mover) const {
+		join();
+		geometry::globe::ReachFrom reach(
+			mesh.view(), from.place(), from.place(), radiusMm(agentRadiusMeters), beliefFrom(from, belief, mover).belief
+		);
+		constexpr std::size_t kMostExtentSteps = 2000;
+		return reach.extent(kMostExtentSteps);
 	}
 
 	std::optional<world::WorldPoint>

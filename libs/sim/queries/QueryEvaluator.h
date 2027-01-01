@@ -312,8 +312,8 @@ namespace queries {
 		/// Asked in a decision: a `place="around"` row draws its points once a decision for this creature, query, and spot,
 		/// and the query asked again in the decision answers from the same points, so sibling chains asking one query tie.
 		bool decisionDraws = false;
-		/// A drawn point past a built wall is skipped: for a creature found shut in, as its ground is labelled as if every wall
-		/// were open.
+		/// A point is drawn short of the first built wall that way the creature knows: for one found shut in, as its ground is
+		/// labelled as if every wall were open.
 		bool drawsInsideWalls = false;
 	};
 
@@ -757,14 +757,15 @@ namespace queries {
 			std::vector<std::pair<uint32_t, uint32_t>> byDefinition;
 		};
 
-		/// The points one `place="around"` row drew in this decision for one creature standing at one spot. The points are
-		/// kept and cleared, never freed, so a warm decision allocates nothing.
+		/// The points one `place="around"` row drew in this decision for one creature standing at one spot, none for a try
+		/// whose way was too short. The points are kept and cleared, never freed, so a warm decision allocates nothing.
 		struct DrawnPoints {
 			ecs::EntityID		   creature = ecs::kInvalidEntity;
 			std::size_t			   query = 0;
 			uint16_t			   row = 0;
+			bool				   insideWalls = false;
 			world::WorldPoint	   position;
-			std::vector<world::WorldPoint> points;
+			std::vector<std::optional<world::WorldPoint>> points;
 		};
 
 		class Evaluation;

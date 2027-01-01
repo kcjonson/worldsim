@@ -873,27 +873,32 @@ namespace construction {
 			return {wall.splitFrom, lengthOf(wall) / all};
 		}
 
-		// Takes `gone` out of the graph, `into` standing for it: what it cost goes with it, and any opening on it to the same
-		// place on the ground, in `into` or in whichever wall of `beside` is there.
-		void replace(SegmentId gone, SegmentId into, WallHandover::Reason reason, const Run* beside = nullptr) {
-			const WallSegment&	  wall = *world.getSegment(gone);
-			const WallSegment&	  stands = *world.getSegment(into);
-			const Vec2i64		  start = positionOf(wall.v0);
-			const Line			  from(start, positionOf(wall.v1));
-			const double		  length = lengthOf(wall);
+		// What `wall`, about to go, holds goes to the wall `stands`, or for one put in afresh to whichever that proves to be.
+		void handOver(const WallSegment& wall, const WallSegment* stands, WallHandover::Reason reason) {
 			const auto [entity, share] = materialsOf(wall);
-			const ecs::EntityID keeper = materialsOf(stands).first;
+			const ecs::EntityID keeper = stands != nullptr ? materialsOf(*stands).first : ecs::kInvalidEntity;
 			if (entity != keeper && entity != ecs::kInvalidEntity) {
 				changes.handovers.push_back(
 					{.reason = reason,
+					 .gone = wall.id,
 					 .from = entity,
 					 .into = keeper,
 					 .share = share,
 					 .fromBuilt = isBuilt(wall),
-					 .intoBuilt = isBuilt(stands),
-					 .middle = world.structureFrame(wall.structure).point(from.at(length * 0.5))}
+					 .intoBuilt = stands != nullptr && isBuilt(*stands),
+					 .middle = world.structureFrame(wall.structure).point(middleOf(wall.id))}
 				);
 			}
+		}
+
+		// Takes `gone` out of the graph, `into` standing for it: what it cost goes with it, and any opening on it to the same
+		// place on the ground, in `into` or in whichever wall of `beside` is there.
+		void replace(SegmentId gone, SegmentId into, WallHandover::Reason reason, const Run* beside = nullptr) {
+			const WallSegment&	  wall = *world.getSegment(gone);
+			const Vec2i64		  start = positionOf(wall.v0);
+			const Line			  from(start, positionOf(wall.v1));
+			const double		  length = lengthOf(wall);
+			handOver(wall, world.getSegment(into), reason);
 			replaced[gone] = {middleOf(gone), {into}};
 			for (Opening& opening : world.openings_) {
 				if (opening.segment == gone) {
@@ -978,6 +983,7 @@ namespace construction {
 				if (std::ranges::find(linked, otherEnd(*world.getSegment(id), from)) == linked.end()) {
 					return false;
 				}
+				handOver(*world.getSegment(id), nullptr, WallHandover::Reason::PutInAfresh);
 				replaced[id] = {middleOf(id), {}};
 				afresh[id] = otherEnd(*world.getSegment(id), from);
 				erase(id);
@@ -1672,6 +1678,16 @@ namespace construction {
 				changes.replacedWalls.emplace_back(gone, stands);
 			}
 		}
+		// Only now: a later join may have moved or split the one put in, or built it.
+		for (WallHandover& handover : changes.handovers) {
+			if (handover.reason == WallHandover::Reason::PutInAfresh) {
+				handover.afresh = standsFor(handover.gone, replaced.at(handover.gone).middle, replaced, [&changes](const WallSegment& wall) {
+					return std::ranges::find(changes.links, wall.id) != changes.links.end();
+				});
+				const WallSegment* afresh = getSegment(handover.afresh);
+				handover.intoBuilt = afresh != nullptr && isBuilt(*afresh);
+			}
+		}
 		return changes;
 	}
 
@@ -1888,7 +1904,9 @@ namespace construction {
 		return built.mergeTouching({}).keptApart.empty();
 	}
 
-	SegmentId ConstructionWorld::standsFor(SegmentId wall, const Vec2i64& place, const ReplacedWalls& replaced) const {
+	SegmentId ConstructionWorld::standsFor(
+		SegmentId wall, const Vec2i64& place, const ReplacedWalls& replaced, const std::function<bool(const WallSegment&)>& counts
+	) const {
 		std::vector<SegmentId> named{wall};
 		SegmentId			   nearest = kInvalidSegment;
 		double				   least = std::numeric_limits<double>::max();
@@ -1897,7 +1915,7 @@ namespace construction {
 			named.pop_back();
 			if (const auto further = replaced.find(id); further != replaced.end()) {
 				named.insert(named.end(), further->second.by.begin(), further->second.by.end());
-			} else if (const WallSegment* standing = getSegment(id)) {
+			} else if (const WallSegment* standing = getSegment(id); standing != nullptr && counts(*standing)) {
 				const Vec2i64& start = getVertex(standing->v0)->millimeters;
 				const Vec2i64& end = getVertex(standing->v1)->millimeters;
 				const Line	   line(start, end);

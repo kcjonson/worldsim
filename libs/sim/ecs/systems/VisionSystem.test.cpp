@@ -10,6 +10,7 @@
 #include "../AnimalKeys.test.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Location.h"
@@ -259,6 +260,42 @@ TEST_F(VisionSystemTest, OutdoorTargetRememberedNoWorld) {
 	EXPECT_TRUE(remembers(world, observer, targetPos));
 	// No occluders anywhere => no polygon ever built (pure fast path).
 	EXPECT_EQ(sys.polygonBuildCount(), 0u);
+}
+
+// Asleep he takes nothing in and misses nothing that goes, and what he knew he keeps; awake, he sees what has changed.
+TEST_F(VisionSystemTest, ASleeperSeesNothingUntilHeWakes) {
+	World				world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem&		sys = world.registerSystem<VisionSystem>();
+	PlacementExecutor	executor(AssetRegistry::Get());
+	const glm::vec2		known{3.0F, 0.0F};
+	const glm::vec2		later{0.0F, 3.0F};
+	placeTargets(executor, {{20.0F, 20.0F}});
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	const EntityID thing = spawnTarget(world, known);
+	tick(sys);
+	ASSERT_TRUE(remembers(world, observer, known));
+	ASSERT_TRUE(sys.sightShape(observer).has_value());
+
+	const ActionValues sleep{.asleep = true};
+	Action			   sleeping;
+	sleeping.values = &sleep;
+	world.addComponent<Action>(observer, sleeping);
+	world.destroyEntity(thing);
+	spawnTarget(world, later);
+	tick(sys);
+	EXPECT_FALSE(sys.sightShape(observer).has_value());
+	EXPECT_FALSE(sys.sightBodies(observer).has_value());
+	EXPECT_TRUE(remembers(world, observer, known));
+	EXPECT_FALSE(remembers(world, observer, later));
+
+	world.getComponent<Action>(observer)->clear();
+	tick(sys);
+	EXPECT_TRUE(sys.sightShape(observer).has_value());
+	EXPECT_FALSE(remembers(world, observer, known));
+	EXPECT_TRUE(remembers(world, observer, later));
 }
 
 // A construction world with no walls is still the fast path: empty occluder set.

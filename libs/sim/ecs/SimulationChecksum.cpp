@@ -54,6 +54,7 @@
 #include <fields/FieldStore.h>
 #include <fields/WorkedGround.h>
 
+#include <algorithm>
 #include <ranges>
 #include <utility>
 #include <variant>
@@ -230,6 +231,14 @@ namespace ecs {
 					   hash.add(shutIn.has_value());
 					   if (shutIn.has_value()) {
 						   hash.addAll(shutIn->at, shutIn->tick, shutIn->key.beliefVersion);
+					   }
+					   const std::optional<SourceReachMemo::Ground>& ground = memo.hisGround();
+					   hash.addAll(memo.refusalsInARow(), ground.has_value());
+					   if (ground.has_value()) {
+						   hash.addAll(ground->at, ground->tick, ground->radius, ground->extent.has_value());
+						   if (ground->extent.has_value()) {
+							   std::ranges::for_each(ground->extent->millimeters(), [&hash](std::int64_t reach) { hash.add(reach); });
+						   }
 					   }
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
