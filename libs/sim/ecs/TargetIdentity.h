@@ -9,6 +9,8 @@
 #include "EntityID.h"
 #include "PlaceKey.h"
 
+#include <fields/StripKey.h>
+
 #include <compare>
 #include <cstdint>
 #include <type_traits>
@@ -73,8 +75,8 @@ namespace ecs {
 	using MarkTarget = std::variant<PlaceKey, AnimalKey>;
 
 	/// None for an unresolved target; a remembered thing by its place key; then the kinds above.
-	using TargetIdentity =
-		std::variant<std::monostate, PlaceKey, StorageContainerKey, MoverKey, EntityKey, SpotIndex, GoalStand, DrawIndex, PointPlace>;
+	using TargetIdentity = std::variant<
+		std::monostate, PlaceKey, StorageContainerKey, MoverKey, EntityKey, SpotIndex, GoalStand, DrawIndex, PointPlace, fields::StripKey>;
 
 	static_assert(sizeof(MarkTarget) == sizeof(std::variant<PlaceKey>), "a creature's name makes no mark's target larger");
 	static_assert(sizeof(TargetIdentity) == sizeof(std::variant<StorageContainerKey>), "a storage container's key is the largest");

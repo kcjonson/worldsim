@@ -1,5 +1,7 @@
 #include "StripSystem.h"
 
+#include "AIDecisionSystem.h"
+
 #include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
 #include "../UniqueItems.h"
@@ -7,6 +9,7 @@
 #include "../components/Location.h"
 #include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Task.h"
 #include "../components/WorkQueue.h"
 
 #include <fields/FieldStore.h>
@@ -152,8 +155,7 @@ namespace ecs {
 				++each;
 				continue;
 			}
-			each->second.open.clear();
-			keepGoal(each->first, each->second);
+			endGoal(each->second); // whoever has a claim on a strip of it too
 			forgetQueued(each->first);
 			each = stripsOf.erase(each);
 		}
@@ -304,10 +306,9 @@ namespace ecs {
 		auto&	   registry = GoalTaskRegistry::Get();
 		const bool isHeld = strips.goalId != 0 && registry.getGoal(strips.goalId) != nullptr; // it goes with the field's own
 		if (strips.open.empty()) {
-			if (isHeld) {
-				registry.removeGoal(strips.goalId);
+			if (isHeld && !isAnyClaimed(field, strips.rows.rowMillidegrees)) {
+				endGoal(strips);
 			}
-			strips.goalId = 0;
 			return;
 		}
 		const GoalTask* root = registry.getGoalByDestination(field);
@@ -322,6 +323,30 @@ namespace ecs {
 		goal.parentGoalId = root->id;
 		goal.status = GoalStatus::Available;
 		strips.goalId = registry.createGoal(std::move(goal));
+	}
+
+	void StripSystem::endGoal(FieldStrips& strips) {
+		GoalTaskRegistry::Get().removeGoal(strips.goalId);
+		strips.goalId = 0;
+	}
+
+	bool StripSystem::isAnyClaimed(EntityID field, std::int32_t rowMillidegrees) const {
+		const auto claimsOne = [&](const Task& task) {
+			return std::ranges::any_of(task.claims, [&](const Claim& claim) {
+				const StripKey* strip = claim.target().stripKey();
+				return strip != nullptr && strip->field == field && strip->rowMillidegrees == rowMillidegrees;
+			});
+		};
+		bool isAny = false;
+		world->visitEach<Task>([&](EntityID, const Task& task) {
+			isAny = claimsOne(task);
+			return !isAny;
+		});
+		// A job waiting for its colonist to dress is claimed by nobody's task.
+		if (const auto* decisions = world->tryGetSystem<AIDecisionSystem>()) {
+			decisions->visitHeldJobs([&](EntityID, const Task& job) { isAny = isAny || claimsOne(job); });
+		}
+		return isAny;
 	}
 
 	const fields::StripCutter& StripSystem::cutterOf(const fields::Field& field, FieldStrips& strips) {

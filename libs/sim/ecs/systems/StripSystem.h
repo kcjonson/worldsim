@@ -2,8 +2,8 @@
 
 // StripSystem - the strips of each field a colonist could work now (docs/technical/ground-state-and-strips.md, Keeping
 // them). It hears what lies on a field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts
-// again only the strips under what changed, a fixed number an update. While a field has one open it has a Till goal, under
-// its Field goal.
+// again only the strips under what changed, a fixed number an update. While a field has one open or claimed it has a Till
+// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it.
 //
 // Priority 59: after ConstructionSystem (58), which reads the tiles, and before the decision (60). RoomDetectionSystem has
 // 59 too, and systems of one priority run in no set order; neither reads anything of the other's.
@@ -92,6 +92,9 @@ namespace ecs {
 		void cutNext();
 		void lookAtStorage();
 		void keepGoal(EntityID field, FieldStrips& strips);
+		static void endGoal(FieldStrips& strips);
+		/// Whether anybody has a claim on a strip of that field, as its rows lie now.
+		[[nodiscard]] bool isAnyClaimed(EntityID field, std::int32_t rowMillidegrees) const;
 
 		const fields::StripCutter&				 cutterOf(const fields::Field& field, FieldStrips& strips);
 		[[nodiscard]] const fields::Field*		 fieldOf(EntityID entity) const;

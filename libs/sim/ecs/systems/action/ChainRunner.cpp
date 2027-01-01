@@ -105,7 +105,8 @@ namespace ecs {
 				[&](const PlaceKey& place) { return claimed(place); },
 				[&](EntityID entity) { return claimed(entity); },
 				[](const GoalId&) -> std::optional<Claim> { return std::nullopt; },
-				[](const AnimalKey& animal) -> std::optional<Claim> { return Claim::use(animal); }
+				[](const AnimalKey& animal) -> std::optional<Claim> { return Claim::use(animal); },
+				[](const fields::StripKey& strip) -> std::optional<Claim> { return Claim::use(strip); }
 			);
 		}
 
@@ -2051,6 +2052,7 @@ namespace ecs {
 						return true;
 					}
 					break;
+				case ChainTarget::Kind::Strip: // his work ends with its goal
 				case ChainTarget::Kind::Place:
 				case ChainTarget::Kind::None:
 					break;

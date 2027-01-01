@@ -6,6 +6,7 @@
 #include "../World.h"
 #include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Task.h"
 
 #include <construction/ConstructionPoints.test.h>
 #include <core/Vec2i64.h>
@@ -227,6 +228,34 @@ namespace ecs::test {
 		EXPECT_TRUE(strips->openStrips(field).empty());
 		EXPECT_EQ(tillGoal(), nullptr);
 		EXPECT_NE(GoalTaskRegistry::Get().getGoal(root), nullptr);
+	}
+
+	// Without it whoever takes the last strip loses it on getting there, or a claim on rows since turned keeps work going.
+	TEST_F(StripSystemTest, AGoalLastsWhileAStripOfItIsClaimed) {
+		for (const bool isTurned : {false, true}) {
+			SCOPED_TRACE(isTurned);
+			const EntityID field = drawField();
+			const auto	   id = store.all().back().id;
+			settle();
+			ASSERT_NE(tillGoal(), nullptr);
+			const std::uint64_t goal = tillGoal()->id;
+			const EntityID		worker = world->createEntity();
+			ASSERT_TRUE(world->addComponent<Task>(worker).claims.push(Claim::use(keyOf(field, 0, 1))));
+			tiles[field][0].known = false;
+			tiles[field][1].known = false;
+			settle();
+			ASSERT_TRUE(strips->openStrips(field).empty());
+			ASSERT_NE(tillGoal(), nullptr);
+			EXPECT_EQ(tillGoal()->id, goal);
+			if (isTurned) {
+				ASSERT_EQ(store.setRows(id, 90'000), "");
+			} else {
+				world->getComponent<Task>(worker)->claims.clear();
+			}
+			step(1);
+			EXPECT_EQ(tillGoal(), nullptr);
+			ASSERT_EQ(store.remove(id), "");
+		}
 	}
 
 	// Without it work goes on in rows, or on a field, that is no longer there.

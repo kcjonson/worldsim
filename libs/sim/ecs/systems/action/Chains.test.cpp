@@ -3292,6 +3292,39 @@ namespace ecs::test {
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "its creature destroyed";
 	}
 
+	// Without it two colonists till one strip, or nobody may take one whose worker the player called away.
+	TEST_F(ChainsTest, AStripIsOneColonistsUntilHeLetsGo) {
+		const EntityID first = createColonist();
+		const EntityID second = createColonist({0.0F, 2.0F});
+		const auto	   strip = [](std::int32_t band) {
+			ChainTarget target = placeTarget({8.0F, static_cast<float>(band)});
+			target.identity = fields::StripKey{.field = 7, .band = band};
+			return target;
+		};
+		const auto holder = [&](std::int32_t band) {
+			return ai->claimIndex().useHolder(ClaimTarget::strip({.field = 7, .band = band}), {});
+		};
+		ASSERT_TRUE(startChainAt(first, "dawdle_claimed", 0, strip(0)));
+		ASSERT_TRUE(startChainAt(second, "dawdle_claimed", 0, strip(1)));
+		world->update(kTick);
+		world->update(kTick);
+		EXPECT_TRUE(running(first, "dawdle_claimed") && running(second, "dawdle_claimed")) << "a strip each";
+		ASSERT_TRUE(holder(0).has_value() && holder(1).has_value());
+		EXPECT_EQ(holder(0)->colonist, first);
+		EXPECT_EQ(holder(1)->colonist, second);
+
+		(void)startChainAt(second, "dawdle_claimed", 0, strip(0));
+		world->update(kTick);
+		world->update(kTick);
+		EXPECT_TRUE(running(first, "dawdle_claimed"));
+		EXPECT_FALSE(running(second, "dawdle_claimed")) << "the first has it";
+		EXPECT_FALSE(holder(1).has_value());
+
+		ai->enterControl(first);
+		world->update(kTick);
+		EXPECT_FALSE(holder(0).has_value());
+	}
+
 	TEST_F(ChainsTest, AHaulClaimsItsAmountAtTheSourceAndItsAmountWithTheCargoForTheGoods) {
 		const EntityID colonist = createColonist();
 		const Root	   root = buildRoot("Stick", 10, {8.0F, 0.0F});

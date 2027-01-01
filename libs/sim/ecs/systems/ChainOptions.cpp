@@ -129,6 +129,7 @@ namespace ecs {
 				case ChainTarget::Kind::Thing:
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
+				case ChainTarget::Kind::Strip:
 					return {.identity = target.identity};
 				case ChainTarget::Kind::StorageContainer:
 					return {.identity = target.identity, .item = target.item};
@@ -375,6 +376,7 @@ namespace ecs {
 			switch (first.kind()) {
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
+				case ChainTarget::Kind::Strip:
 					return first.identity == second.identity;
 				case ChainTarget::Kind::Thing:
 				case ChainTarget::Kind::StorageContainer:
@@ -1642,7 +1644,7 @@ namespace ecs {
 			};
 			on->match(
 				[&](const PlaceKey& place) { holdPlace(place); }, [&](EntityID entity) { holdPlace(entity); }, [](const GoalId&) {},
-				[&](const AnimalKey& animal) { hold(Claim::use(animal)); }
+				[&](const AnimalKey& animal) { hold(Claim::use(animal)); }, [&](const fields::StripKey& strip) { hold(Claim::use(strip)); }
 			);
 		};
 		// What he carries nobody can take.

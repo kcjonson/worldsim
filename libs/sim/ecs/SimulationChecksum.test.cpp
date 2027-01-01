@@ -43,6 +43,7 @@
 
 #include <array>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -243,7 +244,9 @@ namespace ecs {
 				{[](Task& task) { task.load.push_back({.itemDefNameId = 7}); },
 				 [](Task& task) { task.load.push_back({.itemDefNameId = 8}); },
 				 [](Task& task) { std::swap(task.load[0], task.load[1]); },
-				 [](Task& task) { task.load[1].letGo = true; }}
+				 [](Task& task) { task.load[1].letGo = true; },
+				 [](Task& task) { (void)task.claims.push(Claim::use(fields::StripKey{.field = 7, .segment = 1})); },
+				 [](Task& task) { *std::prev(task.claims.end()) = Claim::use(fields::StripKey{.field = 7, .segment = 2}); }}
 			);
 			edits.operator()<Action>(
 				ChecksumPart::Tasks,
