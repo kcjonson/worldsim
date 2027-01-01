@@ -17,7 +17,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 
 1. `time?speed=0`, then `reveal?on=1`.
 2. `ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildable` true at all four. If not, shift every x (or y) below by the same amount.
-3. `field?pts=-46,0;-30,0;-30,12;-46,12&rows=17` answers the field's `id`.
+3. `field?pts=-46,0;-30,0;-30,12;-46,12&rows=17` answers the field's `id`. It needs no crop: the `till` verb asks for none.
 4. `/api/control?action=camera&x=-38&y=6&zoom=3`.
 
 ---

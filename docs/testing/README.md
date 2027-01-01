@@ -382,6 +382,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 63 | Paint a field | [scenarios/63-paint-a-field.md](./scenarios/63-paint-a-field.md) |
 | 64 | The look of tilled ground | [scenarios/64-the-look-of-tilled-ground.md](./scenarios/64-the-look-of-tilled-ground.md) |
 | 65 | Till a field | [scenarios/65-till-a-field.md](./scenarios/65-till-a-field.md) |
+| 66 | Seed for a field | [scenarios/66-seed-for-a-field.md](./scenarios/66-seed-for-a-field.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
