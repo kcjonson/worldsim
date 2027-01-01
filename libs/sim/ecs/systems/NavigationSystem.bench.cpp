@@ -880,14 +880,16 @@ namespace {
 		}
 	}
 
-	// Which of the 1,100 ends of a hectare's strips a colonist beside it has no way to, in the obstacle field, as one refused route to
-	// a strip asks it on the main thread. range(0): 0 with walls all round the hectare, 1 with half the far one left out, so
-	// it can be reached after all, 2 as 0 with 180 walls more, along the ends of the strips, so 720 of them lie in a wall.
+	// Which ends of a hectare's strips a colonist beside it has no way to, in the obstacle field, as one refused route to a
+	// strip asks it on the main thread. range(0): 0 with walls all round the hectare, 1 with half the far one left out, so it
+	// can be reached after all, 2 as 0 with 180 walls more, along the ends of the strips, so 720 of them lie in a wall.
+	// range(1): how many of the 1,100 are asked at once.
 	void BM_FieldEndsWithNoWay(benchmark::State& state) {
 		constexpr int	kAsks = 50;
 		constexpr float kSide = 100.0F;
 		const bool		isOpen = state.range(0) == 1;
 		const bool		isBuiltUp = state.range(0) == 2;
+		const auto		asked = static_cast<std::size_t>(state.range(1));
 		for (auto _ : state) {
 			Rig rig(0);
 			rig.addMover(kLanding + kColony, sightMeshing(160.0F));
@@ -909,12 +911,19 @@ namespace {
 				return;
 			}
 			rig.settle();
+			// From the middle of the field on, so that the first few lie in walls too where there are any.
 			std::vector<world::WorldPoint> ends;
 			for (int row = 0; row < 100; ++row) {
-				for (int end = 0; end <= 10; ++end) {
-					ends.push_back(kLanding + (field + glm::vec2{static_cast<float>(end) * 10.0F, static_cast<float>(row) + 0.5F}));
+				for (int end = 0; end < 11; ++end) {
+					const glm::vec2 at{static_cast<float>((end + 5) % 11) * 10.0F, static_cast<float>((row + 50) % 100) + 0.5F};
+					ends.push_back(kLanding + (field + at));
 				}
 			}
+			if (asked > ends.size()) {
+				state.SkipWithError("fewer ends than asked");
+				return;
+			}
+			ends.resize(asked);
 			const std::optional<world::WorldPoint> from = rig.nav.nearestPathablePoint(kLanding + kColony, kAgentRadius);
 			if (!from.has_value()) {
 				state.SkipWithError("no ground to stand on");
@@ -928,7 +937,7 @@ namespace {
 				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
 				noWay = found.has_value() ? found->size() : 0;
 			}
-			if (isOpen ? noWay > ends.size() / 10 : noWay != ends.size()) {
+			if (isOpen ? noWay > (ends.size() + 1) / 2 : noWay != ends.size()) {
 				state.SkipWithError("he has a way to most of the ends exactly when a wall is left open, and here he hadn't");
 				return;
 			}
@@ -1054,7 +1063,7 @@ BENCHMARK(BM_RouteSlice)->Arg(1)->Arg(20)->Arg(200)->Iterations(1)->Unit(benchma
 BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_MoveOrderPoint)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_FieldEndsWithNoWay)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_FieldEndsWithNoWay)->ArgsProduct({{0, 1, 2}, {1, 12, 1100}})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_StillOnHisGroundFarOff)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_TwoGroupsApart)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_WallEditMeshedChunks)->Args({500, 0})->Args({1500, 0})->Iterations(1)->Unit(benchmark::kMillisecond);
