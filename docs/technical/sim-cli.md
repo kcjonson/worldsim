@@ -586,8 +586,7 @@ latest evaluation. This epic adds:
   newly takes from him what he acts at or strolls for, `AIDecisionSystem::workLosses`; checked every tick,
   asked once), `work-table-changed` (the player forbade or allowed him a row meanwhile), `cant-find-way`
   (nav stopped the colonist; once, and a pick that fails again waits for the timer, `Task::routeFailureDecided`),
-  `timer` (the 0.5 s re-evaluation interval, `AIDecisionSystem::kReEvalInterval`, in real seconds, in a pause for
-  those who act or stroll too; also how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
+  `timer` (the 0.5 s re-evaluation interval, `AIDecisionSystem::kReEvalInterval`, in real seconds; also how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
   `critical-need` (a need that became critical since the last decision, `Task::criticalNeedsAtDecision`,
   while the colonist isn't serving a critical need; one that stays critical waits for the timer). A
   wander with movement off waits for the timer. Crossing a need's seek threshold is not a trigger; a non-critical need is

@@ -372,9 +372,8 @@ struct Task {
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
 
-	/// Seconds of play since he last decided: none in a pause, ten a second at 10x. While he acts or strolls he looks for
-	/// better work by it (AIDecisionSystem::kLookPlaySeconds); in a pause by timeSinceEvaluation, and this keeps what it had.
-	/// Survives clear(), like the timer.
+	/// Seconds of play since he last decided: ten a second at 10x. While he acts or strolls he looks for better work
+	/// by it (AIDecisionSystem::kLookPlaySeconds). Survives clear(), like the timer.
 	float playSinceDecision = 0.0F;
 
 	/// What the last requestDecision was for.

@@ -16,7 +16,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Bob, the one
 colonist a Quick Start lands, does all the work; read his `id` from `/api/state?what=colonists` and
 note it as `<BOB>`. Read every dev reply: a refusal answers HTTP 400 with
-the reason. Nothing moves at `time?speed=0`, though dev verbs still run; the waits below are wall-clock
+the reason. Nothing moves at `time?speed=0`, though dev verbs still run (what they leave to the simulation shows once time runs); the waits below are wall-clock
 seconds at `time?speed=3`. The log is read with `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`.
 
 ---

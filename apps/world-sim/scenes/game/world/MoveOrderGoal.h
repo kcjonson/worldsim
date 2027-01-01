@@ -29,6 +29,9 @@ namespace world_sim {
 		/// Where he was sent: his own place when nothing is nearer, so an earlier walk ends. Nullopt when he can't be ordered.
 		std::optional<world::WorldPoint> give(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clickedAt);
 
+		/// Where `give` would send him, with nothing given.
+		[[nodiscard]] std::optional<world::WorldPoint> placeFor(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clickedAt) const;
+
 		/// Each frame, after the world's update.
 		void follow(ecs::World& world);
 

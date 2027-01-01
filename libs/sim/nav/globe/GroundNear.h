@@ -24,6 +24,11 @@ namespace nav::globe {
 	// A triangle's tags as if nothing placed stood there: what is left once it is cleared.
 	geometry::nav::NavTriangle groundBeneath(const geometry::globe::PatchableMesh& mesh, std::int32_t triangle);
 
+	// Its tags as if the outlines `isLeftOut` names were gone.
+	geometry::nav::NavTriangle groundWithout(
+		const geometry::globe::PatchableMesh& mesh, std::int32_t triangle, const std::function<bool(geometry::nav::RingId)>& isLeftOut
+	);
+
 	struct GroundNearAsk {
 		// The box asked about is in this frame, and so is the answer.
 		const geometry::globe::Frame& frame;

@@ -2161,9 +2161,8 @@ TEST_F(NavigationSystemTest, WallRunCutsItsExactShadowAmongTreesAndAStubNothing)
 	}
 }
 
-// A ring's arrival advances only with the clock. While the game is paused a ring still arriving keeps
-// no build due; once it runs again, the arriving ring rebuilds him at each pass.
-TEST_F(NavigationSystemTest, ArrivalWithoutARunningClockKeepsNoBuildDue) {
+// A ring still arriving rebuilds him at each pass, until a build records it whole.
+TEST_F(NavigationSystemTest, AnArrivingRingRebuildsHimAtEachPassUntilItIsWhole) {
 	registerSightBodies();
 	PlacementExecutor					executor(AssetRegistry::Get());
 	placeMixed(executor, {{kSightTrunk, {3.0F, 4.0F}}});
@@ -2182,16 +2181,11 @@ TEST_F(NavigationSystemTest, ArrivalWithoutARunningClockKeepsNoBuildDue) {
 	meshingMover(world, {0.0F, 0.0F});
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
-	time.pause();
-	for (int i = 0; i < 5; ++i) {
+	for (int i = 0; i < 3; ++i) {
 		world.update(0.016F);
 	}
-	EXPECT_EQ(vision.polygonBuildCount(), 1U) << "paused";
-	EXPECT_EQ(vision.sightBodies(observer)->all().back().arrival, 0);
-	time.resume();
-	world.update(0.016F);
-	world.update(0.016F);
 	EXPECT_EQ(vision.polygonBuildCount(), 3U) << "an arriving ring rebuilds at each pass";
+	EXPECT_LT(vision.sightBodies(observer)->all().back().arrival, geometry::kFractionOne);
 	// Past the arrival's end one build records the ring whole, and the builds stop.
 	for (int i = 0; i < 6; ++i) {
 		world.update(0.5F);
@@ -4540,7 +4534,7 @@ TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
 }
 
 // A mover nobody can shift stands in the only doorway, and the colonist knows the room: collision keeps him from the waypoint
-// past the door and there is nothing to learn. Paused he only waits. Walking, he asks for his route again and, held again,
+// past the door and there is nothing to learn. He asks for his route again and, held again,
 // gives it up as one with no known way, which is not held against the goal: the mover may go. Once the doorway is free the
 // same order is walked.
 TEST_F(NavigationSystemTest, HeldFromAWaypointWithNothingToLearnHeGivesTheRouteUp) {
@@ -4573,11 +4567,6 @@ TEST_F(NavigationSystemTest, HeldFromAWaypointWithNothingToLearnHeGivesTheRouteU
 
 	tick(120, never); // up against the blocker
 	ASSERT_TRUE(walks());
-	rig.clock.setSpeed(GameSpeed::Paused);
-	tick(1200, never);
-	EXPECT_TRUE(walks()) << "a pause counted as being held";
-	EXPECT_EQ(task.navState, NavState::Traveling);
-	rig.clock.setSpeed(GameSpeed::Normal);
 
 	const std::uint64_t asked = rig.nav.routeStats().requests;
 	tick(1200, [&] { return task.navState == NavState::CantFindWayTo; });
@@ -5364,7 +5353,7 @@ namespace {
 } // namespace
 
 // A lock stops whoever is walking through the door and nobody else, and moves no wall, no mesh, and no label; the unlocking
-// lets every "no known way" lapse. A lock waits out a pause.
+// lets every "no known way" lapse.
 TEST_F(NavigationSystemTest, ALockStopsOnlyThoseWhoseRouteGoesThroughTheDoor) {
 	DoorRig		   rig;
 	const EntityID through = rig.walking({2.0F, -4.0F}, kInside);
@@ -5388,16 +5377,9 @@ TEST_F(NavigationSystemTest, ALockStopsOnlyThoseWhoseRouteGoesThroughTheDoor) {
 	const std::uint64_t connectivity = rig.nav.connectivityEpoch();
 	const std::uint64_t generation = rig.nav.generation();
 
-	rig.clock.setSpeed(GameSpeed::Paused);
-	for (int tick = 0; tick < 5; ++tick) {
-		rig.set(DoorSetting::LockedClosed);
-	}
-	EXPECT_TRUE(rig.isWalking(through)) << "in a pause";
-	EXPECT_EQ(rig.nav.generation(), generation);
 	EXPECT_FALSE(rig.nav.wallBlocksReach(kLanding + glm::vec2{2.0F, -0.5F}, kLanding + glm::vec2{2.0F, 0.5F}));
 
-	rig.clock.setSpeed(GameSpeed::Normal);
-	step(rig.world, rig.nav);
+	rig.set(DoorSetting::LockedClosed);
 	EXPECT_FALSE(rig.world.getComponent<NavPath>(through)->valid);
 	EXPECT_FALSE(rig.world.getComponent<MovementTarget>(through)->active) << "he would walk straight at his goal";
 	EXPECT_EQ(rig.world.getComponent<Task>(through)->navState, NavState::AwaitingRoute);
@@ -5689,8 +5671,8 @@ TEST_F(NavigationSystemTest, WhoeverStandsInADoorwayAsItLocksStepsOutOfIt) {
 	}
 }
 
-// Nothing moves him while time stands still, and unlocking the door lets him stay where he has got to.
-TEST_F(NavigationSystemTest, HeStaysInADoorwayWhilePausedAndOnceItIsUnlocked) {
+// Unlocking the door lets him stay in the doorway where he has got to on his way out.
+TEST_F(NavigationSystemTest, HeStaysInADoorwayOnceItIsUnlocked) {
 	LockRig		   rig;
 	const EntityID mover = rig.sent({2.0F, -3.0F}, {2.0F, -3.0F});
 	for (int tick = 0; tick < 60; ++tick) {
@@ -5698,14 +5680,8 @@ TEST_F(NavigationSystemTest, HeStaysInADoorwayWhilePausedAndOnceItIsUnlocked) {
 	}
 	ecs::setPosition(rig.world, mover, kLanding + glm::vec2{2.0F, -0.05F});
 	rig.tick({mover});
-	rig.clock.setSpeed(GameSpeed::Paused);
 	ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
 	const glm::vec2 stood = rig.at(mover);
-	for (int tick = 0; tick < 30; ++tick) {
-		rig.tick({mover});
-	}
-	EXPECT_EQ(rig.at(mover), stood) << "moved while paused";
-	rig.clock.setSpeed(GameSpeed::Normal);
 	for (int tick = 0; tick < 3; ++tick) {
 		rig.tick({mover});
 	}

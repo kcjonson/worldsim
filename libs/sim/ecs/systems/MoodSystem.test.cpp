@@ -393,12 +393,6 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 80.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).value, 100.0F);
 
-		time->pause();
-		for (int frame = 0; frame < 10; ++frame) {
-			world.update(1.0F);
-		}
-		EXPECT_FLOAT_EQ(moodOf(colonist).value, 100.0F) << "paused, no game time passes";
-
 		time->setSpeed(GameSpeed::VeryFast);
 		world.update(6.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).value, 95.0F) << "6 real seconds at 10x is one game hour";

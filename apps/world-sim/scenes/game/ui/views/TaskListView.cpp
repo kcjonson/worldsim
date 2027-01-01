@@ -8,6 +8,7 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/DecisionTrace.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/Task.h>
 
 #include <assets/PriorityConfig.h>
@@ -141,7 +142,7 @@ namespace world_sim {
 			if (action == nullptr) {
 				return std::nullopt;
 			}
-			if (!action->isActive()) {
+			if (!action->isActive() || ecs::shownAsControlled(world, colonistId)) {
 				return status(kCurrentActionKey, "Idle", LineStatus::Idle);
 			}
 			const float progress = adapters::actionProgress(world, *action);
@@ -153,17 +154,20 @@ namespace world_sim {
 		}
 
 		std::vector<Line> linesOf(const ecs::World& world, ecs::EntityID colonistId) {
+			// Taking control ends his task and empties his trace. Taken in a pause, that waits, and he is shown without them
+			// already.
+			const bool				  controlled = ecs::shownAsControlled(world, colonistId);
 			std::vector<Line>		  lines;
-			const ecs::DecisionTrace* trace = world.getComponent<ecs::DecisionTrace>(colonistId);
+			const ecs::DecisionTrace* trace = controlled ? nullptr : world.getComponent<ecs::DecisionTrace>(colonistId);
 			if (const ecs::EvaluatedOption* selected = trace != nullptr ? trace->getSelected() : nullptr) {
 				lines.push_back(status("selection_summary", "Selected: " + ecs::describeOption(world, *selected), LineStatus::Active));
 			}
 
 			lines.push_back(header("current_header", "Current"));
 			if (const auto* task = world.getComponent<ecs::Task>(colonistId)) {
-				const std::string text = adapters::taskText(world, colonistId, *task);
+				const std::string text = controlled ? std::string() : adapters::taskText(world, colonistId, *task);
 				lines.push_back(
-					task->isActive() ? status("current_task", text, LineStatus::Active)
+					task->isActive() && !controlled ? status("current_task", text, LineStatus::Active)
 					: !text.empty()	 ? status("current_task", text, LineStatus::Idle)
 									 : status("current_task", "(No active task)", LineStatus::Idle)
 				);
@@ -272,7 +276,8 @@ namespace world_sim {
 		if (const auto* trace = world.getComponent<ecs::DecisionTrace>(colonistId)) {
 			traceTime = trace->lastEvaluationTime;
 		}
-		if (built && lastColonistId == colonistId && traceTime <= lastEvaluationTime) {
+		const bool controlled = ecs::shownAsControlled(world, colonistId);
+		if (built && lastColonistId == colonistId && controlled == lastControlled && traceTime <= lastEvaluationTime) {
 			const std::optional<Line> action = currentActionLine(world, colonistId);
 			if (StatusTextLine* shown = actionLine.get(); shown != nullptr && action.has_value()) {
 				shown->setStatus(action->status, action->text);
@@ -280,6 +285,7 @@ namespace world_sim {
 			return;
 		}
 		lastColonistId = colonistId;
+		lastControlled = controlled;
 		lastEvaluationTime = traceTime;
 		built = true;
 		rebuild(world, colonistId);

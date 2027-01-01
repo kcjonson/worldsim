@@ -13054,8 +13054,7 @@ namespace ecs::test {
 		}
 	);
 
-	// At work he looks for better every half second of play, at any speed, and in a pause every half second of real time.
-	// The look keeps its time over the pause: it is due as soon after it as it was before.
+	// At work he looks for better every half second of play, at any speed.
 	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
 		const EntityID colonist = crafter();
 		struct Pace {
@@ -13075,31 +13074,6 @@ namespace ecs::test {
 			EXPECT_EQ(decisionsFor(DecisionCause::Look), pace.looks);
 			EXPECT_EQ(decisions(), pace.looks) << "and decides for nothing else";
 		}
-
-		setSpeed(GameSpeed::Normal);
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		const auto updatesUntilHeDecides = [&] {
-			const uint64_t before = decisions();
-			int			   updates = 0;
-			while (updates < 100 && decisions() == before) {
-				world->update(kUpdate);
-				++updates;
-			}
-			return updates;
-		};
-		for (int update = 0; update < 10; ++update) {
-			world->update(kUpdate);
-		}
-		setSpeed(GameSpeed::Paused);
-		ai->resetDecisionCounts();
-		EXPECT_LE(updatesUntilHeDecides(), 11) << "half a second since his last look, a quarter of it before the pause";
-		EXPECT_NEAR(updatesUntilHeDecides(), 21, 1);
-		EXPECT_NEAR(updatesUntilHeDecides(), 21, 1);
-		EXPECT_EQ(decisionsFor(DecisionCause::Timer), 3U);
-		EXPECT_EQ(decisions(), 3U);
-		setSpeed(GameSpeed::Normal);
-		EXPECT_EQ(updatesUntilHeDecides(), 10);
-		EXPECT_EQ(decisionsFor(DecisionCause::Look), 1U);
 	}
 
 	// The decision that finds an action begun is made in the next update, once for each action.
@@ -13113,12 +13087,11 @@ namespace ecs::test {
 		EXPECT_EQ(decisionsFor(DecisionCause::ActionStarted), 1U);
 	}
 
-	// What the player forbids or allows him is looked at once as it changes, also in a pause, and a priority of what he may do
-	// anyway waits for the look.
+	// What the player forbids or allows him is looked at once as it changes, and a priority of what he may do anyway
+	// waits for the look.
 	TEST_F(WhileHeActsTest, AChangeToWhatHeMayDoIsLookedAtOnce) {
 		const EntityID colonist = crafter();
 		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		setSpeed(GameSpeed::Paused);
 		const auto decisionsOver = [&](int updates) {
 			ai->resetDecisionCounts();
 			for (int update = 0; update < updates; ++update) {
@@ -13133,37 +13106,20 @@ namespace ecs::test {
 		set(colonist, "fell_trees", workPriorityOn());
 		EXPECT_EQ(decisionsOver(10), 1U);
 		set(colonist, "fell_trees", workPriorityAt(1));
-		EXPECT_EQ(decisionsOver(10), 0U);
+		EXPECT_EQ(decisionsOver(5), 0U);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
 	}
 
-	// Canceled in a pause, his work is over by the first update after it.
-	TEST_F(WhileHeActsTest, WorkCanceledInAPauseStopsAsItEnds) {
+	// Control taken ends his work, and given back he has work again, each in the next update.
+	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackIsCaughtInTheNextUpdate) {
 		const EntityID colonist = crafter();
 		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		setSpeed(GameSpeed::Paused);
-		world->update(kUpdate);
-		set(colonist, "crafting", kWorkForbidden);
-		setSpeed(GameSpeed::Normal);
-		EXPECT_EQ(updatesUntilHeStops(colonist, 20), 1);
-	}
-
-	// Control taken in a pause ends his work there, and given back in one he has work in the first update after it.
-	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackInAPauseIsCaughtAsItEnds) {
-		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		setSpeed(GameSpeed::Paused);
-		world->update(kUpdate);
 		ASSERT_EQ(ai->enterControl(colonist), AIDecisionSystem::OrderRefusal::None);
-		setSpeed(GameSpeed::Normal);
 		world->update(kUpdate);
 		EXPECT_FALSE(getTask(colonist)->isActive());
 		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 
-		setSpeed(GameSpeed::Paused);
-		world->update(kUpdate);
 		ai->releaseControl(colonist);
-		setSpeed(GameSpeed::Normal);
 		world->update(kUpdate);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
 	}

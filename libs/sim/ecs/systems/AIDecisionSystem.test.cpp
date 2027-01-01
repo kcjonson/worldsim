@@ -1075,7 +1075,7 @@ namespace ecs::test {
 		EXPECT_EQ(task->state, TaskState::Moving);
 	}
 
-	// Strolling, he looks for better every half second of play at any speed, and in a pause every half second of real time.
+	// Strolling, he looks for better every half second of play at any speed.
 	TEST_F(AIDecisionSystemTest, AStrollerLooksForBetterEveryHalfSecondOfPlay) {
 		const EntityID colonist = createHuman({0.0F, 0.0F});
 		for (Need& need : getNeeds(colonist)->all()) {
@@ -1097,16 +1097,6 @@ namespace ecs::test {
 			EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Look).made, looks);
 			EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, looks);
 		}
-
-		time.setSpeed(GameSpeed::Paused);
-		requestDecision(*getTask(colonist));
-		world->update(0.025F);
-		decisions.resetDecisionCounts();
-		for (int update = 0; update < 45; ++update) {
-			world->update(0.025F);
-		}
-		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Timer).made, 2U);
-		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 2U);
 	}
 
 	// =============================================================================
@@ -6434,19 +6424,16 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kSpot), 1.0F) << "back at the spot he was sent to";
 	}
 
-	// An order given in a pause while he acts is taken up in the first update after it, and one dropped mid-work stops him in
-	// the next, at 1x and at 10x.
-	TEST_F(LongOrderTest, AnOrderGivenInAPauseOrDroppedIsCaughtInTheNextUpdate) {
+	// An order given while he acts is taken up in the next update, and one dropped mid-work stops him in the next, at 1x and
+	// at 10x.
+	TEST_F(LongOrderTest, AnOrderGivenOrDroppedIsCaughtInTheNextUpdate) {
 		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
 			auto& time = world->getSystem<TimeSystem>();
 			time.setSpeed(speed);
 			const EntityID colonist = humanAtHisOrder();
 			world->update(kTick);
 			const uint64_t first = getTask(colonist)->instanceId;
-			time.setSpeed(GameSpeed::Paused);
-			world->update(kTick);
 			orderToDawdle(colonist, kStart);
-			time.setSpeed(speed);
 			world->update(kTick);
 			EXPECT_NE(getTask(colonist)->instanceId, first) << "he went on with the order it replaced";
 			EXPECT_TRUE(running(colonist, "dawdle_at_target"));

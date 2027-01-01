@@ -111,7 +111,7 @@ The setup runs hours of game time at speed 3 (the bed is 50 game minutes of work
 70. Two more nights the same way, the other needs set to 95 before each: A's and B's owners sleep in their own beds, the third in C, and nothing about the beds changes.
 71. `time?speed=0`. Click A: the panel's Owner row names its owner. Its menu lists Shared, Communal, and the three colonists. Pick Communal: the row reads "Communal", and in `what=placement` A has no owner.
 72. Pick B's owner in A's menu: A is theirs, and B is shared.
-73. Pick Cy in B's menu, then press Move: the crate's Owner row still reads "Cy". Place it 40 m south (north is over the river); when it is set up it is still Cy's.
+73. Pick Cy in B's menu, then press Move: the crate's Owner row still reads "Cy". Place it 40 m south (north is over the river) and set `time?speed=1`; when it is set up it is still Cy's.
 74. Set Cy's Energy to 25 and run: Cy walks past C to B, 40 m off.
 75. Put a pack on Cy (`/api/dev/wear?colonist=<Cy>&garment=Backpack`), set Cy's Energy to 25 again, and at `time?speed=1` give B to Bob while Cy walks to it or reads `lay_gear_by` beside it (`/api/dev/owner?thing=<B>&colonist=<Bob>`): Cy sleeps in C, and B is Bob's.
 76. Give B back to Cy, then `/api/dev/kill?colonist=<Cy>`: B is shared.

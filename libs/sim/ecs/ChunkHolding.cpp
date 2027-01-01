@@ -9,6 +9,7 @@
 #include "components/Structure.h"
 #include "components/StructureBlueprint.h"
 #include "components/Transform.h"
+#include "systems/PlacedItemSystem.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -108,6 +109,17 @@ namespace ecs {
 			world.addComponent<Packaged>(entity, packaged);
 		}
 		holdAsItem(world, entity);
+		auto* items = world.tryGetSystem<PlacedItemSystem>();
+		if (items == nullptr) {
+			return;
+		}
+		items->items().takeOut(entity);
+		const Appearance* appearance = world.getComponent<Appearance>(entity);
+		if (packaged.targetPosition.has_value() && appearance != nullptr) {
+			const Rotation* rotation = world.getComponent<Rotation>(entity);
+			const float		turnRadians = packaged.targetRotation.value_or(rotation != nullptr ? rotation->radians : 0.0F);
+			items->items().setTarget(entity, appearance->defName, *packaged.targetPosition, turnRadians, assets::AssetRegistry::Get());
+		}
 	}
 
 	void install(World& world, EntityID entity, world::WorldPoint at, std::optional<float> turnRadians) {

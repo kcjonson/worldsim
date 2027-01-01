@@ -261,7 +261,8 @@ class NavigationSystem : public ISystem {
 	// is built in a stream a mover could wade. Read exactly: every mesh triangle it meets is checked,
 	// one it only touches included, and a polygon that reaches the mesh's edge is off it. A ring of
 	// fewer than 3 points validates it as a line, one point as that point. The gate for furniture's
-	// footprint (the placement tool and the /api/dev/spawn verb).
+	// footprint (the placement tool and the /api/dev/spawn verb). An item packed up since the last update, which a pause
+	// puts off, is gone from the ground already, here and for groundNear.
 	[[nodiscard]] bool isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const;
 
 	// Whole-footprint buildability once the site is cleared: isAreaBuildableNow's exact check with
@@ -475,7 +476,7 @@ class NavigationSystem : public ISystem {
 	// The mesh's reports since the last slice to the route queue, its answers out, and the next slice
 	// on the route worker.
 	void startRouteSlice();
-	// The door settings the player has changed since time last ran. Between slices only.
+	// The door settings the player has changed since the last slice. Between slices only.
 	void takeUpDoorSettings();
 	// The routes current before those changes are stamped current, but for the ones through a door that closed: whoever walks
 	// one stands where he is until he has another. Somebody in the doorway as it closes walks on.
@@ -609,6 +610,10 @@ class NavigationSystem : public ISystem {
 	// The feed's name for each ring of an ECS entity with a collider. Their kinds are below zero and used once; the
 	// placement executor's are the ids of their defs.
 	std::unordered_map<EntityID, std::vector<nav::globe::ObstacleKey>> colliderKeys;
+	// Adds those of `entity` in the mesh to `rings`.
+	void appendRingsOf(EntityID entity, std::vector<geometry::nav::RingId>& rings) const;
+	// Those of the items packed up since the last update, which takes them out.
+	[[nodiscard]] std::vector<geometry::nav::RingId> packedUpRings() const;
 	std::int64_t														nextColliderKind = -1;
 	// What takeSolidChanges has yet to tell. Kept from when each was gathered, since its chunk's placement data may be gone, or
 	// on its way back, by the time it is asked for.
