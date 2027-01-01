@@ -7154,6 +7154,52 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(getNeeds(colonist)->get("bladder").value, 100.0F);
 	}
 
+	// The shipped relieve_here aimed at the spot where a latrine stands, with somebody using it: the order reads the spot as
+	// ground, so he relieves himself there beside the one using it, who carries on. Neither leaves a pile.
+	TEST_F(PlayerOrderTest, RelieveHereAtALatrineInUseLeavesItsUserAloneAndNoPile) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition latrineDefinition;
+		latrineDefinition.defName = "Test_Latrine";
+		latrineDefinition.capabilities.toilet = assets::ToiletCapability{};
+		registry.registerTestDefinition(std::move(latrineDefinition));
+		const uint32_t latrine = registry.getDefNameId("Test_Latrine");
+		const auto	   user = createActingColonist(kSpot);
+		const auto	   ordered = createActingColonist(kSpot + glm::vec2(0.0F, 1.5F));
+		addKnownEntity(user, kSpot, latrine, assets::CapabilityType::Toilet);
+		addKnownEntity(ordered, kSpot, latrine, assets::CapabilityType::Toilet);
+		getNeeds(user)->get("digestion").value = 20.0F;
+		getNeeds(ordered)->get("bladder").value = 60.0F;
+		ASSERT_EQ(relieveAt(ordered, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(performing(user, "human/defecate"));
+		ASSERT_EQ(getTask(user)->chain.stepTarget.defNameId, latrine);
+		ASSERT_TRUE(running(ordered, "relieve_at_target"));
+		const uint64_t		  use = getTask(user)->instanceId;
+		const glm::vec2		  userAt = world::offset(kLanding, world->getComponent<ecs::Location>(user)->point);
+		const NeedsComponent& userNeeds = *getNeeds(user);
+		const NeedsComponent& orderedNeeds = *getNeeds(ordered);
+
+		bool together = false;
+		for (int tick = 0; tick < 400 && (userNeeds.get("digestion").value < 100.0F || orderedNeeds.get("bladder").value < 100.0F); ++tick) {
+			if (userNeeds.get("digestion").value < 100.0F) {
+				ASSERT_TRUE(performing(user, "human/defecate")) << "disturbed at tick " << tick;
+				ASSERT_EQ(getTask(user)->instanceId, use);
+				ASSERT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(user)->point), userAt), 1e-4F);
+			}
+			if (performing(ordered, "human/urinate")) {
+				together = together || performing(user, "human/defecate");
+				ASSERT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(ordered)->point), kSpot), 1.0F);
+			}
+			world->update(kTick);
+		}
+		EXPECT_TRUE(together) << "test setup: the latrine was no longer in use when he got there";
+		EXPECT_FLOAT_EQ(userNeeds.get("digestion").value, 100.0F);
+		EXPECT_FLOAT_EQ(orderedNeeds.get("bladder").value, 100.0F);
+		for (auto [entity, appearance] : world->view<Appearance>()) {
+			EXPECT_NE(appearance.defName, "Misc_BioPile");
+		}
+	}
+
 	// No queue of player commands: a second order replaces the first, mid-walk.
 	TEST_F(PlayerOrderTest, ASecondOrderReplacesTheFirst) {
 		const auto colonist = createActingColonist(kStart);
