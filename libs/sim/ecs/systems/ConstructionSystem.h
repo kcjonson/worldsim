@@ -140,6 +140,8 @@ namespace ecs {
 	  public:
 		/// The updates from one pass over the sites to the next.
 		static constexpr std::uint32_t kPassUpdates = ticks::updatesFor(0.5);
+		/// The most tiles of the fields looked over in one update: with one alone a large field takes seconds to get round.
+		static constexpr int kTilesPerUpdate = 3;
 
 		ConstructionSystem() = default;
 
@@ -272,6 +274,9 @@ namespace ecs {
 	  private:
 		/// Bring the goals of the site `entity` up to date; false when it is to have none.
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
+		/// Look over the round's next tiles, up to kTilesPerUpdate and none after one that had to be read from the ground or
+		/// had set-down spots looked for, so that no update has two of the dear ones.
+		void lookOverTiles();
 		/// Keep the root goal of the field the round is at, and its marks to what lies on its next tile.
 		void lookOverNextTile();
 		/// The goal of the field's crop's seed, under its root; none with no crop.

@@ -2911,7 +2911,7 @@ namespace ecs::test {
 
 	// Without it a wide field is read in one update, a thing on the line between two tiles is missed or counted twice, or the
 	// panel tells the count of half a field.
-	TEST_F(FieldClearingTest, AWideFieldIsLookedOverATileAnUpdate) {
+	TEST_F(FieldClearingTest, AWideFieldIsReadATileAnUpdate) {
 		std::vector<Placed> trees;
 		for (const glm::vec2 at : {glm::vec2{13.0F, 1.0F}, {31.999F, 5.0F}, {32.0F, 6.0F}, {32.001F, 7.0F}, {40.0F, 20.0F}, {52.0F, 19.999F}, {71.0F, 29.0F}}) {
 			trees.push_back(placed(kTree, at));
@@ -2931,6 +2931,44 @@ namespace ecs::test {
 		EXPECT_TRUE(left.isKnown);
 		ASSERT_EQ(left.standing.size(), 1U);
 		EXPECT_EQ(left.standing.front().count, trees.size());
+	}
+
+	// Without it a large field takes three times as long to get round, or one update has two of the dear tiles.
+	TEST_F(FieldClearingTest, ThreeTilesAnUpdateAreLookedOverButNoneAfterADearOne) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
+		const std::array<glm::vec2, 4> trees{{{22.0F, 5.0F}, {42.0F, 5.0F}, {62.0F, 5.0F}, {82.0F, 5.0F}}}; // one on each tile
+		std::vector<Placed>			   standing;
+		for (const glm::vec2 at : trees) {
+			standing.push_back(placed(kTree, at));
+		}
+		placeAroundTheSite(standing, {52.0F, 5.0F}, 45.0F);
+		const EntityID field = drawField({{12'000, 0}, {92'000, 0}, {92'000, 10'000}, {12'000, 10'000}});
+		// With the marks let go, a tile's tree is marked again once the tile is looked over.
+		const auto markedAfterOneMore = [&] {
+			step(1);
+			std::vector<bool> marked;
+			std::ranges::transform(trees, std::back_inserter(marked), [&](glm::vec2 at) { return fieldMark(field, at) != nullptr; });
+			return marked;
+		};
+		using Marked = std::vector<bool>;
+		step(kPoll + 4); // each is read for the first time
+		step(kPoll - 4);
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, true, true, false}));
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, true, true, true}));
+
+		step(kPoll - 2);
+		ASSERT_TRUE(executor.removeEntity((kLanding + trees[1]).chunk(), kLanding + trees[1], kTree));
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, false, false})) << "the second was read";
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, true, true}));
+
+		pileAt({24.0F, 5.0F}, "Pebble");
+		step(kPoll - 2);
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, false, false})) << "ground was looked for to set the stones down on";
 	}
 
 	// Without it a thing gone since its field's round began is marked where it was, or one that came to a tile already read
