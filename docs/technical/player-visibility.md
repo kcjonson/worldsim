@@ -87,7 +87,7 @@ An entity reveals when it has the `Colonist` tag and `Memory`. The rule is writt
 
 **The polygon reaches a rebuild step past sight.** Vision rebuilds an observer's polygon once he is more than `VisionSystem::kSightRebuildStepMm` (0.5 m) from where it was built, the walls change, or a door that polygon met opens or shuts. It builds it with radius sight plus that step, and takes walls within that radius as being in sight, so the one polygon holds his sight from anywhere in the stretch before the next build. One build a rebuild, as before; the radius is 0.5 m longer. Everything vision decides with it is also held to the true radius round where he stands: a thing is seen when it is within his sight radius of his position, in the polygon, and in the forest shape of his sight placed where he stands, and a wall or opening is seen when it bounds or crosses the polygon cut to the sight polygon round the build (`geometry::starClippedToConvex`). Nothing is discovered beyond sight. The forest shape placed where he stands is the test on every path, the sight polygon where nothing is in sight, so a change of path moves nothing (sight-softening.md 5.2). `isVisible` applies the same test (`VisionSystem::SightShape::holds`), and `VisionOverlay` draws the polygon cut to the sight polygon round where he stands.
 
-A sleeping colonist still sees, because vision does not skip one. Whether sleep should close a colonist's eyes is a vision question (section 9).
+A sleeping colonist sees nothing (`Action::asleep`): he has no sight shape, takes in nothing new, and keeps what he knew. The ground he lies in stays seen, and is visible only while somebody awake sees it. His first vision pass awake builds his sight anew.
 
 ### 3.3 The seen record
 
@@ -805,9 +805,8 @@ Each step was its own PR with its own done line. All are built: step 7 is PR 378
 
 None blocks the build.
 
-1. Does a sleeping colonist see? Today he does, for memory and so for player visibility. It is a vision rule, and changing it changes what colonists learn while asleep.
-2. Should a move order into the black carry on as ground opens? Today's answer is no (3.7); it waits on route planning past meshed ground.
-3. Does a tall thing on seen ground show whole where it reaches over unseen ground? Today it is cut at the edge. A style-pass question.
+1. Should a move order into the black carry on as ground opens? Today's answer is no (3.7); it waits on route planning past meshed ground.
+2. Does a tall thing on seen ground show whole where it reaches over unseen ground? Today it is cut at the edge. A style-pass question.
 
 ## 10. Decisions log
 

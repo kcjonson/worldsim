@@ -12,7 +12,8 @@
 // Design notes:
 //   - materialsComplete() is the gate for build-task emission: all required items
 //     must be on site (delivered >= required for every defName) before builders
-//     are sent. Over-delivery is accepted and ignored.
+//     are sent. recordDelivery caps each material at its requirement and leaves the
+//     surplus with the caller.
 //   - remaining(defName) is used by haul-goal generation to know how many more
 //     units of a given material need to be hauled.
 //   - progress() is clamped to [0, 1]. workTotal == 0 returns 0 (not 1) because
@@ -100,7 +101,7 @@ namespace ecs {
 		// =========================================================================
 
 		/// True when every required defName has been delivered in sufficient quantity.
-		/// Over-delivery (delivered > required) is accepted.
+		/// recordDelivery never takes delivered past required; what a cut leaves over it counts as enough.
 		[[nodiscard]] bool materialsComplete() const {
 			for (const auto& [defName, qty] : required) {
 				uint32_t have = deliveredQuantity(defName);

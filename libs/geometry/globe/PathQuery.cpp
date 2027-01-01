@@ -1,6 +1,7 @@
 #include "PathQuery.h"
 
 #include "ApexView.h"
+#include "Frame.h"
 #include "PathSurface.h"
 #include "PlainVector.h"
 #include "SnappedOutline.h"
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <queue>
 #include <unordered_set>
 #include <utility>
@@ -158,7 +160,8 @@ namespace geometry::globe {
 		std::int64_t			 agentRadiusMillimeters,
 		const nav::BeliefFilter& belief
 	)
-		: impl(std::make_unique<Impl>()) {
+		: impl(std::make_unique<Impl>()),
+		  from(start) {
 		assert(mesh.widthsCurrent());
 		impl->mesh = mesh.resolved();
 		impl->toward = spotOf(impl->mesh.mesh->globe(), toward);
@@ -178,6 +181,33 @@ namespace geometry::globe {
 
 	bool ReachFrom::reachesTriangle(std::int32_t triangle) {
 		return impl->reachesTriangle(triangle);
+	}
+
+	std::optional<GroundExtent> ReachFrom::extent(std::size_t mostSteps) {
+		if (impl->startTriangle < 0) {
+			return std::nullopt;
+		}
+		for (std::size_t steps = 0; !impl->his.open.empty(); ++steps) {
+			if (steps == mostSteps) {
+				return std::nullopt;
+			}
+			impl->step(impl->his, {});
+		}
+		const Frame	 frame(impl->mesh.mesh->globe(), from);
+		GroundExtent extent;
+		bool		 isAtEdge = false;
+		const auto	 addTriangle = [&](std::int32_t at) {
+			const nav::NavTriangle& triangle = impl->mesh.triangle(at);
+			isAtEdge = isAtEdge || std::ranges::any_of(triangle.neighbor, [](std::int32_t across) { return across < 0; });
+			for (const auto corner : triangle.v) {
+				extent.add(frame.toMeters(impl->mesh.vertex(corner)));
+			}
+		};
+		addTriangle(impl->startTriangle);
+		for (const std::int64_t state : impl->his.states) {
+			addTriangle(static_cast<std::int32_t>(state / 3));
+		}
+		return isAtEdge ? std::nullopt : std::optional(extent);
 	}
 
 	bool passesWithin(const Planet& planet, std::span<const Place> path, const std::vector<Place>& outline, double meters) {

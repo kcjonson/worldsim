@@ -191,6 +191,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/DevCoordinate.cpp
     scenes/game/dev/DoorCommand.cpp
     scenes/game/dev/TestBase.cpp
+    scenes/game/dev/TillCommand.cpp
     scenes/game/dev/ViewConfigCommand.cpp
     scenes/game/dev/WallViewCommand.cpp
     scenes/game/dev/WorkPriorityCommand.cpp
@@ -304,6 +305,7 @@ if(BUILD_TESTING)
         scenes/game/dev/SightJson.test.cpp
         scenes/game/dev/SimulationJson.test.cpp
         scenes/game/dev/TestBase.test.cpp
+        scenes/game/dev/TillCommand.test.cpp
         scenes/game/dev/UnmadeGround.test.cpp
         scenes/game/dev/ViewConfigCommand.test.cpp
         scenes/game/dev/WallViewCommand.test.cpp

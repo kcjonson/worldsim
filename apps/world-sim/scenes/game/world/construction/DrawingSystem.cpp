@@ -1520,12 +1520,9 @@ namespace world_sim {
 			for (const ec::FloorMerge& floors : merged.floors) {
 				takeOverFloor(floors);
 			}
-			for (const ec::WallHandover& handover : merged.handovers) {
-				takeOverWall(handover);
-			}
-			reconcileSegmentEntities();
-			// A short piece the merge put in cost nobody anything, so it gives nothing back.
+			// A short piece the merge put in cost nobody anything, so it gives nothing back but what it takes over.
 			for (const ec::SegmentId id : merged.links) {
+				spawnWallSegmentEntity(id);
 				const ec::WallSegment* link = constructionWorld_.getSegment(id);
 				if (link != nullptr && ec::isBuilt(*link)) {
 					auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(link->entity);
@@ -1533,6 +1530,10 @@ namespace world_sim {
 					blueprint->delivered.clear();
 				}
 			}
+			for (const ec::WallHandover& handover : merged.handovers) {
+				takeOverWall(handover);
+			}
+			reconcileSegmentEntities();
 			for (const ec::WallSegment& wall : constructionWorld_.segments()) {
 				placeWallEntity(wall);
 			}
@@ -1596,7 +1597,9 @@ namespace world_sim {
 
 	void DrawingSystem::takeOverWall(const ec::WallHandover& handover) {
 		auto* from = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.from);
-		auto* into = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.into);
+		const ec::WallSegment* afresh = constructionWorld_.getSegment(handover.afresh);
+		const ecs::EntityID	   keeper = afresh != nullptr ? afresh->entity : handover.into;
+		auto*				   into = ecsWorld_->getComponent<ecs::StructureBlueprint>(keeper);
 		if (from == nullptr) {
 			return;
 		}
@@ -1617,6 +1620,21 @@ namespace world_sim {
 			constructionSystem->withdrawDemolition(handover.into);
 		}
 		const Manifest required = takeShare(from->required);
+		// One put in afresh is as strong, and as much work, as its own length: only the goods of one that stood add to a
+		// standing one's.
+		if (afresh != nullptr && (handover.fromBuilt || !handover.intoBuilt)) {
+			if (handover.intoBuilt) {
+				addManifest(into->required, required);
+			}
+			addManifest(into->delivered, takeShare(from->delivered));
+			const float work = from->workDone * static_cast<float>(handover.share);
+			from->workDone -= work;
+			into->workDone = std::min(into->workDone + work, into->workTotal);
+			if (constructionSystem != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(keeper, handover.middle);
+			}
+			return;
+		}
 		const bool	   added = into != nullptr && handover.fromBuilt == handover.intoBuilt &&
 						   (handover.fromBuilt || handover.reason == ec::WallHandover::Reason::RunsOn);
 		if (!added) {

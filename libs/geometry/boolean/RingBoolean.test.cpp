@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <random>
 #include <set>
+#include <utility>
 #include <vector>
 #include <gtest/gtest.h>
 
@@ -425,6 +426,79 @@ TEST(UnionOfFills, SameInputSameRingsInTheSameOrder) {
 	}
 }
 
+namespace {
+
+	// snapRounded by its definition, every edge against every other and every cell, for corners small enough that the
+	// sums fit 64 bits.
+	std::vector<std::vector<Ring>> snappedOneByOne(std::vector<std::vector<Ring>> groups) {
+		const auto crossed = [](const Vec2i64& a, const Vec2i64& b) {
+			return a.x * b.y - a.y * b.x;
+		};
+		const auto halfUp = [](std::int64_t numerator, std::int64_t denominator) {
+			const std::int64_t twice = 2 * numerator + denominator;
+			const std::int64_t whole = twice / (2 * denominator);
+			return whole - (twice % (2 * denominator) < 0 ? 1 : 0);
+		};
+		std::vector<std::pair<Vec2i64, Vec2i64>> edges;
+		std::set<Vec2i64>						  cells;
+		for (const std::vector<Ring>& rings : groups) {
+			for (const Ring& ring : rings) {
+				for (std::size_t i = 0; i < ring.size(); ++i) {
+					edges.emplace_back(ring[i], ring[(i + 1) % ring.size()]);
+					cells.insert(ring[i]);
+				}
+			}
+		}
+		for (const auto& [from, to] : edges) {
+			for (const auto& [otherFrom, otherTo] : edges) {
+				const Vec2i64	   run = to - from;
+				const Vec2i64	   otherRun = otherTo - otherFrom;
+				const std::int64_t whole = crossed(run, otherRun);
+				const std::int64_t sign = whole < 0 ? -1 : 1;
+				const std::int64_t along = sign * crossed(otherFrom - from, otherRun);
+				const std::int64_t alongOther = sign * crossed(otherFrom - from, run);
+				if (along > 0 && along < sign * whole && alongOther > 0 && alongOther < sign * whole) {
+					cells.insert(from + Vec2i64{halfUp(along * run.x, sign * whole), halfUp(along * run.y, sign * whole)});
+				}
+			}
+		}
+		// The square's low sides are in it and its high sides aren't, so of its corners a line may touch the low one alone.
+		const auto passesThrough = [&](const Vec2i64& from, const Vec2i64& to, const Vec2i64& cell) {
+			if (cell.x < std::min(from.x, to.x) || cell.x > std::max(from.x, to.x) || cell.y < std::min(from.y, to.y) ||
+				cell.y > std::max(from.y, to.y)) {
+				return false;
+			}
+			const auto side = [&](std::int64_t x, std::int64_t y) {
+				return crossed(to - from, (cell - from) * 2 + Vec2i64{x, y});
+			};
+			const auto [least, most] = std::minmax({side(-1, -1), side(1, -1), side(1, 1), side(-1, 1)});
+			return side(-1, -1) == 0 || (least < 0 && most > 0);
+		};
+		std::size_t edge = 0;
+		for (std::vector<Ring>& rings : groups) {
+			for (Ring& ring : rings) {
+				Ring snapped;
+				for (std::size_t i = 0; i < ring.size(); ++i, ++edge) {
+					const auto& [from, to] = edges[edge];
+					Ring passed;
+					for (const Vec2i64& cell : cells) {
+						if (cell != to && passesThrough(from, to, cell)) {
+							passed.push_back(cell);
+						}
+					}
+					std::sort(passed.begin(), passed.end(), [&from, run = to - from](const Vec2i64& left, const Vec2i64& right) {
+						return dot(left - from, run) < dot(right - from, run);
+					});
+					snapped.insert(snapped.end(), passed.begin(), passed.end());
+				}
+				ring = std::move(snapped);
+			}
+		}
+		return groups;
+	}
+
+} // namespace
+
 TEST(SnapRounded, NearlyCoincidentEdgesCrossOnlyAtVertices) {
 	// WOR-1544: a wall's band, the same band cut shorter, whose long edges are the same lines rounded elsewhere, and a
 	// second wall from its start up to 3 degrees off. As they are, the arrangement of one such set (the walls to
@@ -441,7 +515,7 @@ TEST(SnapRounded, NearlyCoincidentEdgesCrossOnlyAtVertices) {
 		ASSERT_TRUE(trimmedBand({0, 0}, other, half, 0, 1 + static_cast<std::int64_t>(rng() % 900), shorter));
 		const std::vector<std::vector<Ring>> groups{{band({0, 0}, end, 150)}, {band({0, 0}, other, half)}, {shorter}};
 		const std::vector<std::vector<Ring>> snapped = snapRounded(groups);
-		ASSERT_EQ(snapped.size(), groups.size());
+		ASSERT_EQ(snapped, snappedOneByOne(groups)) << "draw " << draw;
 
 		std::vector<InputSegment> segments;
 		std::set<Vec2i64>		  corners;

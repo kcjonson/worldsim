@@ -141,6 +141,9 @@ add_library(sim
     fields/FieldEntity.cpp
     fields/FieldGround.cpp
     fields/FieldStore.cpp
+    fields/RowAxes.cpp
+    fields/StripCutter.cpp
+    fields/WorkedGround.cpp
     nav/ClosedDoors.cpp
     nav/NavInputBuilder.cpp
     nav/globe/GroundNear.cpp
