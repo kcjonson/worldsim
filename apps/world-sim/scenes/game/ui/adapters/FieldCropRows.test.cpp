@@ -108,7 +108,7 @@ namespace world_sim::test {
 		world.getComponent<ecs::Memory>(somebody)->rememberWorldEntity(
 			kLanding + glm::vec2{20.0F, 0.0F}, crop, registry.getCapabilityMask(crop)
 		);
-		EXPECT_EQ(seed(), "No seed in storage");
+		EXPECT_EQ(seed(), "none in storage");
 		const ecs::EntityID container = ecs::test::seedStoreAt(world, kLanding, 11);
 		EXPECT_EQ(seed(), "covers about 22 of 80 m\xC2\xB2");
 		ecs::test::setSeedIn(world, container, 1000);

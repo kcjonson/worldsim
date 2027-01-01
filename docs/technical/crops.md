@@ -148,7 +148,7 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 - **Which plant.** The trip is priced as a cut's for a container is, the walk from the plant to the goal included, though nobody walks to the field: of two plants as near a colonist, the one nearer the field wins.
 - **Who knows.** `wild_seed` reads `<from yields="goal"/>`, so each colonist looks among the plants they remember. The goal is open all year and doesn't wait for warmth. A Harvest mark and a storage container's minimum bring in the same grain through the work that exists.
 
-**With no storage container that takes the grain,** it lies where it was cut. Gathering stops once stored and remembered lying grain covers what is wanted. On hand is 0, so nothing is tilled or sown, and the panel says `No seed in storage`. When a container that takes it is placed, its own Haul goal brings the piles in. On hand rises with the first load, the Till goals open, and sowing follows. Nothing waits on a message or a count kept from before: each figure is read from the world. A pile that is eaten or is forgotten by everybody stops counting, and gathering goes on.
+**With no storage container that takes the grain,** it lies where it was cut. Gathering stops once stored and remembered lying grain covers what is wanted. On hand is 0, so nothing is tilled or sown, and the panel says `none in storage`. When a container that takes it is placed, its own Haul goal brings the piles in. On hand rises with the first load, the Till goals open, and sowing follows. Nothing waits on a message or a count kept from before: each figure is read from the world. A pile that is eaten or is forgotten by everybody stops counting, and gathering goes on.
 
 ## Strip work
 
@@ -205,7 +205,7 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 | Row in the panel | Says |
 |---|---|
 | Crop | The picker |
-| Seed | `covers about 45 of 120 m²`. With none on hand, `No seed in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
+| Seed | `covers about 45 of 120 m²`. With none on hand, `none in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
 | Sowing | `Too cold to sow` while that is what holds it up |
 | Growth | The stage of each planting and its share of the field: `Growing, 60%`. When it is losing grain, `Past ripe, losing grain` |
 

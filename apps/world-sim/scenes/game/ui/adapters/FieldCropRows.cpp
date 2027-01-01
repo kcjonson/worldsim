@@ -52,7 +52,7 @@ namespace world_sim {
 		}
 		const std::uint32_t onHand = ecs::unitsInStorage(world, seed->item);
 		if (onHand == 0) {
-			return ecs::isSourceKnown(world, seed->item) ? "No seed in storage" : "No known source";
+			return ecs::isSourceKnown(world, seed->item) ? "none in storage" : "No known source";
 		}
 		const double whole = std::round(std::abs(geometry::signedAreaSquareMeters(field.ring)));
 		const double covered = std::min(std::floor(seed->squareMetersCovered(onHand)), whole);
