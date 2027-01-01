@@ -165,14 +165,14 @@ namespace ecs {
 		/// Its open ground, which `strips.open` has from then on.
 		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
 		void lookAtStorage();
-		void		lookAtGround();
-		void								 lookAtSeed();
+		void lookAtGround();
+		void lookAtSeed();
 		void keepGoal(EntityID field, FieldStrips& strips);
 		static void endGoal(FieldStrips& strips);
-		static void							 setUnworked(FieldStrips& strips, const fields::StripKey& key, std::int64_t squareMillimeters);
+		static void setUnworked(FieldStrips& strips, const fields::StripKey& key, std::int64_t squareMillimeters);
 		/// What somebody is at work on is counted as far as they have come, and a field not cut once yet as nothing tilled: a
 		/// moment after its ground or its rows change, in which at most a strip a worker is begun too many.
-		[[nodiscard]] double				 squareMetersWorked(const fields::Field& field, const FieldStrips& strips) const;
+		[[nodiscard]] double squareMetersWorked(const fields::Field& field, const FieldStrips& strips) const;
 		[[nodiscard]] bool					 claims(EntityID worker, const fields::StripKey& key) const;
 		/// Whether anybody has a claim on a strip of that field, as its rows lie now, or a stretch on one is still to be joined.
 		[[nodiscard]] bool isAnyHeld(EntityID field, std::int32_t rowMillidegrees) const;

@@ -2342,6 +2342,8 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"build"}, {.root = WorkRoot::Build}, "raise_structures"},
 		{{"deconstruct"}, {}, "deconstruct"},
 		{{"till"}, {.root = WorkRoot::Field}, "plant"},
+		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::Food, .cut = harvest}, "foraging"},
+		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::RawMaterial, .cut = harvest}, "foraging"},
 		{{"place_packaged"}, {}, "furniture_install"},
 		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},

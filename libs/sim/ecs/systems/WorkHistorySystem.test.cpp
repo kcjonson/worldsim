@@ -12,9 +12,11 @@
 #include "CraftingGoalSystem.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 
 #include "../ColonyMembership.h"
+#include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
 #include "../ItemCounts.test.h"
 #include "../MarkRegistry.h"
@@ -43,6 +45,10 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <construction/ConstructionPoints.test.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 
 #include <gtest/gtest.h>
 
@@ -856,6 +862,45 @@ namespace ecs::test {
 			till.parentGoalId = goals.createGoal(std::move(field));
 			goals.createGoal(std::move(till));
 			EXPECT_EQ(openIn(history->table()), (std::map<std::string, uint32_t>{{"food", 1}, {"farming", 1}, {"plant", 1}}));
+		}
+
+		// Without it the table says there is no work while a field waits for its first seed.
+		TEST_F(WorkHistoryTest, AFieldShortOfSeedIsOnePieceOfWorkUnderForaging) {
+			fields::FieldStore				store{fields::test::kRules};
+			fields::WorkedGround			worked;
+			const fields::FieldStore::Added added =
+				store.add(construction::test::landingFrame(), {{0, 0}, {10'000, 0}, {10'000, 8000}, {0, 8000}}, 0); // wants 40
+			ASSERT_EQ(added.refusal, "");
+			ASSERT_EQ(store.setCrop(added.id, defineCrop()), "");
+			store.setEntity(added.id, world.createEntity());
+			world.registerSystem<StripSystem>().setFields(&store, &worked);
+			auto&	 goals = GoalTaskRegistry::Get();
+			GoalTask field;
+			field.type = GoalType::Field;
+			field.owner = GoalOwner::ConstructionGoalSystem;
+			field.destinationEntity = store.get(added.id)->entity;
+			field.destinationPosition = kLanding;
+			field.status = GoalStatus::Blocked;
+			GoalTask seed;
+			seed.type = GoalType::Seed;
+			seed.owner = GoalOwner::ConstructionGoalSystem;
+			seed.destinationEntity = field.destinationEntity;
+			seed.destinationPosition = kLanding;
+			seed.acceptedDefNameIds = {definitions.getDefNameId(kSeed)};
+			seed.yieldDefNameId = definitions.getDefNameId(kSeed);
+			seed.status = GoalStatus::Available;
+			seed.parentGoalId = goals.createGoal(std::move(field));
+			goals.createGoal(std::move(seed));
+
+			const EntityID ann = colonist();
+			EXPECT_TRUE(openIn(history->table()).empty()) << "nobody knows a plant that gives it";
+			knows(ann, kCrop, {20.0F, 0.0F});
+			EXPECT_EQ(openIn(history->table()), (std::map<std::string, uint32_t>{{"food", 1}, {"foraging", 1}}));
+			const EntityID lying = pile(kSeed, {5.0F, -5.0F}, 39);
+			knows(ann, kSeed, {5.0F, -5.0F});
+			EXPECT_TRUE(openIn(history->table()).contains("foraging")) << "one short";
+			world.getComponent<ResourceStack>(lying)->quantity = 40;
+			EXPECT_FALSE(openIn(history->table()).contains("foraging")) << "enough lies about";
 		}
 
 		// A feller carrying in what he cut is still on the one cut, whether it is for a bench or a container's minimum; what a

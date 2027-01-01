@@ -339,6 +339,7 @@ if(BUILD_TESTING)
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
+        scenes/game/ui/adapters/FieldCropRows.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/clothing/ClothingTypes.test.cpp
         scenes/game/ui/adapters/ResourcesAdapter.test.cpp

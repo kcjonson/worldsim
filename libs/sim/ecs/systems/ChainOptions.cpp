@@ -1015,8 +1015,7 @@ namespace ecs {
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
 				.walksToDestination = walksTo(entries, work.chain.handle, assets::StepTarget::Destination, 0),
 				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
-				.holdsDestinationSlot =
-					(claimsOn(entries, work.chain.handle, assets::StepTarget::Destination, 0) & kSlotClaim) != 0 && works == nullptr,
+				.holdsDestinationSlot = (claimsOn(entries, work.chain.handle, assets::StepTarget::Destination, 0) & kSlotClaim) != 0 && works == nullptr,
 				.crafts = acting.has_value() && performs<assets::CraftEffect>(entries, acting->action),
 				.installs = installsIn(entries, work.chain.handle),
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},

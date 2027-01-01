@@ -81,7 +81,7 @@ namespace fields {
 			EXPECT_EQ(store.get(addSquare())->name, "Field 3");
 		}
 
-		TEST_F(FieldStoreTest, RowsAndNamesHaveTheirRulesAndOnlyAChangeMovesTheVersion) {
+		TEST_F(FieldStoreTest, RowsCropsAndNamesHaveTheirRulesAndOnlyAChangeMovesTheVersion) {
 			EXPECT_NE(store.add(landingFrame(), rectangle(10'000, 10'000), kHalfTurnMillidegrees).refusal, "");
 			const FieldId		field = addSquare();
 			const std::uint64_t made = store.version();
@@ -97,6 +97,13 @@ namespace fields {
 			EXPECT_EQ(store.version(), made + 1);
 			EXPECT_EQ(store.rename(field, "By the creek"), "");
 			EXPECT_EQ(store.version(), made + 2);
+			EXPECT_EQ(store.get(field)->crop, 0U);
+			EXPECT_EQ(store.setCrop(field, 0), "");
+			EXPECT_EQ(store.version(), made + 2);
+			EXPECT_EQ(store.setCrop(field, 7), "");
+			EXPECT_EQ(store.version(), made + 3);
+			EXPECT_EQ(store.get(field)->crop, 7U);
+			EXPECT_NE(store.setCrop(field + 1, 7), "");
 			EXPECT_EQ(store.get(field)->rowMillidegrees, 179'999);
 			EXPECT_EQ(store.get(field)->name, "By the creek");
 			EXPECT_EQ(store.outlinesVersion(), outlines) << "every spot goods go down at would be looked for again";
