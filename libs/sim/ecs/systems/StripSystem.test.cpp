@@ -8,19 +8,24 @@
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 
+#include <boolean/RingBoolean.h>
 #include <construction/ConstructionPoints.test.h>
 #include <core/Vec2i64.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
 #include <fields/WorkedGround.h>
+#include <polygon/Region.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <random>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -36,6 +41,30 @@ namespace ecs::test {
 
 		geometry::Ring rectangle(std::int64_t lowX, std::int64_t lowY, std::int64_t highX, std::int64_t highY) {
 			return {{lowX, lowY}, {highX, lowY}, {highX, highY}, {lowX, highY}};
+		}
+
+		std::vector<geometry::Ring> ringsOf(const geometry::RegionPolygon& polygon) {
+			const geometry::RegionRings rings(polygon);
+			return {rings.begin(), rings.end()};
+		}
+
+		double areaOf(const std::vector<geometry::RegionPolygon>& ground) {
+			double area = 0.0;
+			for (const geometry::RegionPolygon& polygon : ground) {
+				area += geometry::regionAreaSquareMeters(polygon);
+			}
+			return area;
+		}
+
+		/// What was worked of it, by the ground it began with and how far it came.
+		double areaWorked(const fields::Stretch& stretch) {
+			const auto [low, high] = std::minmax({stretch.from, stretch.reached()});
+			if (low == high) {
+				return 0.0;
+			}
+			const std::int64_t	 near = stretch.strip.band * fields::StripSize{}.widthMm;
+			const geometry::Ring done = rectangle(low, near, high, near + fields::StripSize{}.widthMm);
+			return areaOf(geometry::regionOfFills(geometry::snapRounded({ringsOf(stretch.ground), {done}}), {}));
 		}
 
 		/// A field whose ground taken is the test's to set. Its rows run east from the landing, so millimetres in the
@@ -55,7 +84,11 @@ namespace ecs::test {
 
 			/// 40 m along the rows and 4 m across, on two tiles that meet 25 m along: the third segment lies on both.
 			EntityID drawField() {
-				const fields::FieldStore::Added added = store.add(frame, rectangle(0, 0, 40'000, 4000), 0);
+				return drawField(rectangle(0, 0, 40'000, 4000), 0, {rectangle(0, 0, 25'000, 4000), rectangle(25'000, 0, 40'000, 4000)});
+			}
+
+			EntityID drawField(geometry::Ring ring, std::int32_t rowMillidegrees, const std::array<geometry::Ring, 2>& onTiles) {
+				const fields::FieldStore::Added added = store.add(frame, std::move(ring), rowMillidegrees);
 				EXPECT_EQ(added.refusal, "");
 				const EntityID entity = world->createEntity();
 				store.setEntity(added.id, entity);
@@ -67,8 +100,8 @@ namespace ecs::test {
 				goal.status = GoalStatus::Blocked;
 				root = GoalTaskRegistry::Get().createGoal(std::move(goal));
 				tiles[entity] = {
-					{.corners = frame.ring(rectangle(0, 0, 25'000, 4000)), .known = true},
-					{.corners = frame.ring(rectangle(25'000, 0, 40'000, 4000)), .known = true},
+					{.corners = frame.ring(onTiles[0]), .known = true},
+					{.corners = frame.ring(onTiles[1]), .known = true},
 				};
 				return entity;
 			}
@@ -92,6 +125,24 @@ namespace ecs::test {
 			}
 
 			[[nodiscard]] float metersAlong(const world::WorldPoint& place) const { return frame.meters(place).x; }
+
+			/// Somebody who claims that strip and works it from the end nearer `from`.
+			EntityID workerOn(const StripKey& key, const world::WorldPoint& from) {
+				const EntityID worker = world->createEntity();
+				EXPECT_TRUE(world->addComponent<Task>(worker).claims.push(Claim::use(key)));
+				EXPECT_TRUE(strips->beginStretch(worker, key, from));
+				return worker;
+			}
+
+			void letGo(EntityID worker) { world->getComponent<Task>(worker)->claims.clear(); }
+
+			[[nodiscard]] double squareMetersWorked() const {
+				double area = 0.0;
+				for (const fields::GroundPatch& patch : worked.patches()) {
+					area += areaOf(patch.ground);
+				}
+				return area;
+			}
 
 			static const GoalTask* tillGoal() {
 				const std::vector<const GoalTask*> goals = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till);
@@ -215,6 +266,279 @@ namespace ecs::test {
 		EXPECT_EQ(strips->stripsCut(), cut + 1);
 		EXPECT_EQ(strips->find(keyOf(field, 1, 1)), nullptr);
 		EXPECT_EQ(strips->openStrips(field).size(), 15U);
+	}
+
+	// Without it what somebody did is lost when he is called away, dies, or has his field changed under him.
+	TEST_F(StripSystemTest, WhatIsDoneOfAStretchIsKeptHoweverItEnds) {
+		enum class Ending : std::uint8_t { LetGo, Death, RowsTurned, FieldRemoved };
+		for (const Ending ending : {Ending::LetGo, Ending::Death, Ending::RowsTurned, Ending::FieldRemoved}) {
+			SCOPED_TRACE(static_cast<int>(ending));
+			const EntityID field = drawField();
+			const auto	   id = store.all().back().id;
+			settle();
+			const fields::RowAxes rows = fields::axesOf(store.all().back());
+			const StripKey		  key = keyOf(field, 1, 1);
+			const EntityID		  worker = workerOn(key, kLanding);
+			EXPECT_FALSE(strips->beginStretch(worker, key, kLanding)) << "it is being worked";
+			worked.moveOn(key, 4000.0);
+			settle();
+			ASSERT_EQ(worked.stretches().size(), 1U);
+			EXPECT_TRUE(worked.patches().empty());
+			ASSERT_NE(strips->find(key), nullptr) << "he would be sent elsewhere";
+
+			switch (ending) {
+				case Ending::LetGo:
+					letGo(worker);
+					break;
+				case Ending::Death:
+					world->destroyEntity(worker);
+					break;
+				case Ending::RowsTurned:
+					ASSERT_EQ(store.setRows(id, 90'000), "");
+					break;
+				case Ending::FieldRemoved:
+					ASSERT_EQ(store.remove(id), "");
+					break;
+			}
+			step(1);
+			EXPECT_TRUE(worked.stretches().empty());
+			ASSERT_EQ(worked.patches().size(), 1U);
+			EXPECT_EQ(worked.patches().front().rows, rows);
+			EXPECT_NEAR(squareMetersWorked(), 4.0, kRounding);
+			if (ending == Ending::LetGo || ending == Ending::Death) {
+				ASSERT_NE(strips->find(key), nullptr);
+				EXPECT_NEAR(metersAlong(strips->find(key)->firstEnd), 14.0F, kRounding) << "where he stopped";
+			}
+			if (ending != Ending::FieldRemoved) {
+				ASSERT_EQ(store.remove(id), "");
+				step(1);
+			}
+			worked = {};
+		}
+	}
+
+	// Without it he is sent off his strip when the ground beside it goes unknown, or what changed there meanwhile is never seen.
+	TEST_F(StripSystemTest, AStripBeingWorkedStaysAsItIsUntilItIsLetGo) {
+		const EntityID field = drawField();
+		settle();
+		const StripKey key = keyOf(field, 0, 3);
+		const EntityID worker = workerOn(key, kLanding);
+		worked.moveOn(key, 4000.0);
+		take(field, 1, {{.position = frame.point(geometry::Vec2i64{39'700, 500})}});
+		settle();
+		ASSERT_NE(strips->find(key), nullptr);
+		EXPECT_NEAR(metersAlong(strips->find(key)->lastEnd), 40.0F, kRounding);
+		tiles[field][1].known = false;
+		settle();
+		EXPECT_NE(strips->find(key), nullptr);
+		EXPECT_EQ(strips->find(keyOf(field, 1, 3)), nullptr);
+
+		letGo(worker);
+		step(1);
+		EXPECT_EQ(strips->find(key), nullptr);
+		EXPECT_NEAR(squareMetersWorked(), 4.0, kRounding);
+		tiles[field][1].known = true;
+		settle();
+		ASSERT_NE(strips->find(key), nullptr);
+		EXPECT_NEAR(metersAlong(strips->find(key)->firstEnd), 34.0F, kRounding);
+		EXPECT_NEAR(metersAlong(strips->find(key)->lastEnd), 39.5F, kRounding);
+	}
+
+	// Without it all who stop at once are joined in one update, others are given the ground they did, or the field's goal goes.
+	TEST_F(StripSystemTest, StretchesEndedAtOnceAreJoinedOneAnUpdate) {
+		const EntityID field = drawField();
+		worked.join(
+			fields::axesOf(store.all().front()), {{rectangle(10'000, 0, 40'000, 4000), {}}, {rectangle(0, 3000, 10'000, 4000), {}}}
+		);
+		settle();
+		ASSERT_EQ(strips->openStrips(field).size(), 3U);
+		ASSERT_NE(tillGoal(), nullptr);
+		const std::uint64_t	  goal = tillGoal()->id;
+		const double		  before = squareMetersWorked();
+		std::vector<EntityID> workers;
+		for (std::int32_t band = 0; band < 3; ++band) {
+			workers.push_back(workerOn(keyOf(field, band, 0), kLanding));
+			worked.moveOn(keyOf(field, band, 0), band == 0 ? 1.0e9 : 4000.0);
+		}
+		std::ranges::for_each(workers, [this](EntityID worker) { letGo(worker); });
+		const std::array<double, 3> joined{10.0, 14.0, 18.0};
+		for (std::size_t update = 0; update < joined.size(); ++update) {
+			step(1);
+			EXPECT_NEAR(squareMetersWorked() - before, joined[update], kRounding);
+			EXPECT_EQ(strips->openStrips(field).size(), update);
+			ASSERT_NE(tillGoal(), nullptr);
+			EXPECT_EQ(tillGoal()->id, goal);
+			EXPECT_EQ(worked.stretches().size(), 2U - update);
+			if (update < 2) {
+				EXPECT_FALSE(strips->beginStretch(workers[0], keyOf(field, 2, 0), kLanding)) << "what was done there is not joined yet";
+			}
+		}
+	}
+
+	// Without it ground is lost, worked twice, or shut for good after some order of events nobody thought of.
+	TEST_F(StripSystemTest, EveryBitOfAFieldIsWorkedOnceHoweverWorkIsBrokenOff) {
+		const std::array<geometry::Ring, 2> outlines{{
+			{{0, 0}, {23'700, 0}, {23'700, 5200}, {11'300, 5200}, {11'300, 11'400}, {0, 11'400}},
+			{{1500, 700}, {22'000, 1900}, {21'400, 10'900}, {2600, 9800}},
+		}};
+		const std::array<geometry::Ring, 2> onTiles{rectangle(0, 0, 12'000, 12'000), rectangle(12'000, 0, 24'000, 12'000)};
+		for (std::uint32_t round = 0; round < 6; ++round) {
+			SCOPED_TRACE(round);
+			std::mt19937 random(round);
+			const auto	 below = [&random](std::uint32_t end) {
+				  return static_cast<std::uint32_t>(random() % end);
+			};
+			const auto draw = [&] {
+				const geometry::Ring& outline = outlines[below(2)];
+				return drawField(outline, static_cast<std::int32_t>(below(180'000)), onTiles);
+			};
+			const auto addWorker = [&] {
+				const EntityID worker = world->createEntity();
+				world->addComponent<Task>(worker);
+				return worker;
+			};
+			const auto stretchOf = [&](EntityID worker) -> const fields::Stretch* {
+				const auto found = std::ranges::find_if(worked.stretches(), [worker](const fields::Stretch& stretch) {
+					return stretch.worker == worker && !stretch.isEnded;
+				});
+				return found != worked.stretches().end() ? &*found : nullptr;
+			};
+			EntityID				field = draw();
+			std::array<EntityID, 4> workers{addWorker(), addWorker(), addWorker(), addWorker()};
+			int						begun = 0;
+			const auto				takeOne = [&](EntityID worker) {
+				 const std::span<const OpenStrip> open = strips->openStrips(field);
+				 if (open.empty()) {
+					 return;
+				 }
+				 const OpenStrip strip = open[below(static_cast<std::uint32_t>(open.size()))];
+				 if (worked.stretchOn(strip.key) != nullptr) {
+					 return;
+				 }
+				 ASSERT_TRUE(world->getComponent<Task>(worker)->claims.push(Claim::use(strip.key)));
+				 if (strips->beginStretch(worker, strip.key, below(2) == 0 ? strip.firstEnd : strip.lastEnd)) {
+					 ++begun;
+				 } else {
+					 letGo(worker);
+				 }
+			};
+			const auto stepAndCheck = [&] {
+				const std::vector<fields::Stretch> before = worked.stretches();
+				const double					   areaBefore = squareMetersWorked();
+				step(1);
+				double joined = 0.0;
+				int	   gone = 0;
+				for (const fields::Stretch& stretch : before) {
+					if (worked.stretchOn(stretch.strip) == nullptr) {
+						joined += areaWorked(stretch);
+						++gone;
+					}
+				}
+				EXPECT_LE(gone, 1);
+				// Less by a stop moved to a corner and the rounding of the edges, more by what was too small to leave.
+				const double added = squareMetersWorked() - areaBefore;
+				EXPECT_GT(added, joined - 0.1);
+				EXPECT_LT(added, joined + 0.3);
+				for (const fields::Stretch& stretch : worked.stretches()) {
+					EXPECT_EQ(strips->find(stretch.strip) == nullptr, stretch.isEnded);
+				}
+			};
+
+			for (int update = 0; update < 300; ++update) {
+				for (EntityID& worker : workers) {
+					const fields::Stretch* stretch = stretchOf(worker);
+					if (stretch == nullptr) {
+						letGo(worker); // his field is gone or turned
+						takeOne(worker);
+						continue;
+					}
+					if (below(100) == 0) {
+						world->destroyEntity(worker);
+						worker = addWorker();
+						continue;
+					}
+					worked.moveOn(stretch->strip, 0.37 + below(400));
+					if (stretch->reached() == stretch->to || below(12) == 0) {
+						letGo(worker);
+					}
+				}
+				if (below(6) == 0) {
+					std::vector<GroundTaken> piles(below(4));
+					for (GroundTaken& pile : piles) {
+						const auto along = static_cast<std::int64_t>(below(24'000));
+						pile.position = frame.point(geometry::Vec2i64{along, static_cast<std::int64_t>(below(12'000))});
+					}
+					take(field, below(2), std::move(piles));
+				}
+				if (below(15) == 0) {
+					TileGround& tile = tiles[field][below(2)];
+					tile.known = !tile.known;
+				}
+				if (below(50) == 0) {
+					ASSERT_EQ(store.setRows(store.all().front().id, static_cast<std::int32_t>(below(180'000))), "");
+				}
+				if (below(70) == 0) {
+					ASSERT_EQ(store.remove(store.all().front().id), "");
+					field = draw();
+				}
+				stepAndCheck();
+			}
+			EXPECT_GT(begun, 30);
+
+			std::ranges::for_each(workers, [this](EntityID worker) { letGo(worker); });
+			for (std::size_t tile = 0; tile < onTiles.size(); ++tile) {
+				tiles[field][tile].known = true;
+				take(field, tile, {});
+			}
+			for (int update = 0; update < 2000; ++update) {
+				stepAndCheck();
+				if (strips->openStrips(field).empty() && worked.stretches().empty()) {
+					settle();
+					if (strips->openStrips(field).empty()) {
+						break;
+					}
+				}
+				takeOne(workers[0]);
+				if (const fields::Stretch* stretch = stretchOf(workers[0]); stretch != nullptr) {
+					worked.moveOn(stretch->strip, 1.0e9);
+				}
+				letGo(workers[0]);
+			}
+			EXPECT_TRUE(worked.stretches().empty());
+			EXPECT_EQ(tillGoal(), nullptr);
+
+			const fields::Field&					 drawn = store.all().front();
+			const fields::RowAxes					 rows = fields::axesOf(drawn);
+			std::vector<std::vector<geometry::Ring>> byPatch;
+			double									 perimeterMeters = 0.0;
+			for (const fields::GroundPatch& patch : worked.patches()) {
+				byPatch.emplace_back();
+				for (const geometry::RegionPolygon& polygon : patch.ground) {
+					for (const geometry::Ring& ring : ringsOf(fields::movedToRows(patch.rows, rows, polygon).value())) {
+						for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+							const geometry::Vec2i64 run = ring[(corner + 1) % ring.size()] - ring[corner];
+							perimeterMeters += std::hypot(static_cast<double>(run.x), static_cast<double>(run.y)) / 1000.0;
+						}
+						byPatch.back().push_back(ring);
+					}
+				}
+			}
+			const std::vector<geometry::Ring> outline =
+				ringsOf(fields::movedToRows({.frame = drawn.frame, .origin = {}, .rowMillidegrees = 0}, rows, drawn.ring).value());
+			const double once = areaOf(geometry::unionOfFills(geometry::snapRounded(byPatch), geometry::OutlineDetail::Exact));
+			EXPECT_NEAR(squareMetersWorked(), once, 0.002 * perimeterMeters) << "worked twice";
+			byPatch.push_back(outline);
+			byPatch = geometry::snapRounded(std::move(byPatch));
+			const std::vector<geometry::Ring> whole = std::move(byPatch.back());
+			byPatch.pop_back();
+			// Each strip may leave a crumb; a strip left out is 10 square metres.
+			EXPECT_LT(areaOf(geometry::regionOfFills({whole}, byPatch)), 4.0) << "never worked";
+
+			ASSERT_EQ(store.remove(drawn.id), "");
+			std::ranges::for_each(workers, [this](EntityID worker) { world->destroyEntity(worker); });
+			step(1);
+			worked = {};
+		}
 	}
 
 	// Without it there is no work to offer on a field, or some is left where nothing is to be done.

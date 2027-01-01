@@ -81,7 +81,9 @@ All of it is worked ground, so a patch has no state until there are two: step 4 
 
 The work moves on every tick, as a blueprint's `workDone` does, so no code has to save progress when a task ends, however it ends. A tick's work is 0.56 mm at 2 m2 an hour and normal speed, so the fraction of a millimetre is kept: rounded each time it would never move, or its pace would hang on the tick. Where work has come to, `reached()`, is the nearest whole millimetre.
 
-When nobody works the stretch any more it is ended, and the ground from `from` to `reached()` joins the patch with those axes (`WorkedGround::joinEnded`). Each call joins one, the first begun of those ended, so many who stop at once are not all joined in one update. With [Crops](./crops.md), the ground also leaves the patch it was cut from.
+Nothing reports the end of it either. `StripSystem` looks at the start of each update, and a stretch is ended once its worker is dead or no longer claims the strip, or the field is gone or has other rows. Hunger, an order, and work switched off all take the claim away, and so does coming to the end.
+
+The ground from `from` to `reached()` of a stretch that is ended joins the patch with those axes, and the stretch goes. One is joined an update, the first begun of those ended, so twenty who stop at once take twenty updates. Until then its strip is offered to nobody, and no work begins on a strip that lies over it: the field may have been turned, or removed and another drawn there. With [Crops](./crops.md), the ground also leaves the patch it was cut from.
 
 ### Growth
 
@@ -127,21 +129,23 @@ The key names a place in the field's layout and not a piece of ground, so cuttin
 
 At 2 m2 an hour a strip of new ground is five hours' work, so it is a few sittings.
 
-A stretch closes its strip to everyone **but its worker**. A colonist at work decides again every half second of play, and must be offered the strip they are on, at the place the work has reached, or the decision would send them elsewhere.
+A stretch closes its strip to everyone **but its worker**, by the claim. A colonist at work decides again every half second of play, and must be offered the strip they are on, or the decision would send them elsewhere. So while a strip has a stretch it stays as it was offered: it isn't cut again, and it doesn't close when a tile under it is unknown for a moment. What changed meanwhile counts once the stretch is joined. The action (WOR-1890's second part) has it offered at the place the work has reached.
+
+Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it starts from the ground as it is then, whoever stopped there since the strip was chosen.
 
 ### Keeping them
 
 `StripSystem` (`libs/sim/ecs/systems/`, priority 59, after `ConstructionSystem` at 58, which reads the fields' tiles, and before the decision at 60) keeps each field's open strips, and cuts again only the ones under what changed:
 
 - **Something came or went.** `RegionClearing` leaves the ground taken on each 20 m tile of a field as its round looks at it, and reads what is placed there again only when it may have changed ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)). When a tile's revision moves, the half metres closed on the strips under it are worked out again, and a strip whose half metres changed is cut. A strip is offered once every tile its box touches has been read with its chunks placed.
-- **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut.
+- **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut. The strip of the stretch just joined is cut in the same update, before any that wait, so the next to come is sent to where the work stopped.
 - **Rows turned, or the field removed.** Its strips and its goal go. Turned rows make all its strips others, which open as new ones do.
 
-At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order. Both are counts and never timers, so every machine cuts the same strips at the same update.
+At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update.
 
 It keeps the strips of each ten bands in one segment together as a block, for choosing among them, and what ground each strip's ends are on (`OpenStrips`), so both are worked out once for everybody and again only for what changed. An end is asked about when somebody first needs it, and 200 ends an update for the whole colony (`GroundAsks`). What the decisions leave of those goes to the fields somebody is waiting on, one after another, so a hectare of new ground takes some 10 updates. How far that has come is in the checksum of the simulation.
 
-The system also keeps the goal: it is there while a strip is open or claimed. With stretches (item 5), one that nobody is working is joined to its patch here.
+The system also keeps the goal: it is there while a strip is open or claimed, or a stretch is still to be joined.
 
 ## The work
 
@@ -332,7 +336,7 @@ Each item merges alone and leaves the game working.
 
 ### 4. Strips as something to choose
 
-**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`. **Not yet:** no work entry ships, so nobody is offered a strip. `Stretch` is item 5's, which has its first user.
+**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`. **Not yet:** no work entry ships, so nobody is offered a strip. `Stretch` is item 5's.
 
 - **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `systems/RegionClearing.h/.cpp`, `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
 - **Tests:** ground taken by bodies on, over, and past an edge, its revision moving with every change to the list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
@@ -341,7 +345,7 @@ Each item merges alone and leaves the game working.
 
 ### 5. Colonists till
 
-The `<till>` effect, the moving action, the shipped work, the Plant row, and the panel's share.
+The `<till>` effect, the moving action, the shipped work, the Plant row, and the panel's share. **Built:** the stretches, from beginning to joining (`WorkedGround`, `StripSystem`). Nothing in the game begins one yet.
 
 - **Files:** new `libs/sim/ecs/systems/action/FieldActions.cpp`, `assets/config/actions/farming.xml`, and `assets/config/work/farming.xml`; `ActionEntries`, `components/Action.h`, `ActionSystem`, `action/ChainRunnerActions.cpp`, `AIDecisionSystem::workRefused`, `CreaturePose.cpp`, `WorkRowStats.cpp`, `SimulationChecksum.cpp` (the action's target), `libs/assets/assets/Entries.h` (`EffectRow`), `EntryActionReading.cpp`, `tree.xml`, `ui/adapters/SelectionAdapter`, `docs/technical/queries-and-chains.md`, `docs/technical/task-claims.md`, and `docs/public/data/`.
 - **Tests:** a strip takes the time its area says, at every game speed; a worker who decides again as he works stays on their strip to its end, the field's last one included, with other work near; a walk that ends 0.4 m short, beside a trunk and beside a wall, still starts; hunger mid-strip, then another colonist finishing it; a pile, a controlled colonist, and an animal in the way; rows turned and a field removed mid-strip; tilling at one end while trees fall at the other; the row off; grass gone up to the worker and still gone after a reload; a replay to the same checksum. A scenario, "Till a field".
