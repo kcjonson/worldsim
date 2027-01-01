@@ -38,6 +38,116 @@ namespace fields {
 			geometry::simplifyRing(ring, geometry::kBooleanSimplifyEpsMm, ends);
 		}
 
+		std::vector<Ring> ringsOf(const std::vector<RegionPolygon>& ground) {
+			std::vector<Ring> rings;
+			for (const RegionPolygon& polygon : ground) {
+				rings.push_back(polygon.outer);
+				rings.insert(rings.end(), polygon.holes.begin(), polygon.holes.end());
+			}
+			return rings;
+		}
+
+		std::vector<geometry::TreeBox> boxesOf(const std::vector<RegionPolygon>& ground) {
+			std::vector<geometry::TreeBox> boxes;
+			boxes.reserve(ground.size());
+			for (const RegionPolygon& polygon : ground) {
+				boxes.push_back(boxOf(polygon.outer));
+			}
+			return boxes;
+		}
+
+		// Ground by which of its rings come near some boxes. A ring clear of them stays as it is. A hole of a polygon that isn't
+		// clear goes back into whichever holds it afterwards (putBack).
+		struct PartedGround {
+			std::vector<Ring>		   met;
+			std::vector<Ring>		   clearHoles;
+			std::vector<RegionPolygon> clear;
+		};
+
+		PartedGround partedBy(const std::vector<geometry::TreeBox>& boxes, std::vector<RegionPolygon> ground) {
+			const auto isMet = [&boxes](const Ring& ring) {
+				return std::ranges::any_of(boxes, [box = boxOf(ring)](const geometry::TreeBox& other) { return box.meets(other); });
+			};
+			PartedGround parted;
+			for (RegionPolygon& polygon : ground) {
+				if (!isMet(polygon.outer)) {
+					parted.clear.push_back(std::move(polygon));
+					continue;
+				}
+				parted.met.push_back(std::move(polygon.outer));
+				for (Ring& hole : polygon.holes) {
+					(isMet(hole) ? parted.met : parted.clearHoles).push_back(std::move(hole));
+				}
+			}
+			return parted;
+		}
+
+		void putBack(std::vector<Ring> holes, std::vector<RegionPolygon>& ground) {
+			for (Ring& hole : holes) {
+				RegionPolygon* holder = nullptr;
+				for (RegionPolygon& polygon : ground) {
+					// A corner of the hole may be on the outline, but never all of them.
+					const bool holds = std::ranges::any_of(hole, [&polygon](const geometry::Vec2i64& corner) {
+						return geometry::pointInPolygon(corner, polygon.outer) == geometry::PointInPolygon::Inside;
+					});
+					if (holds &&
+						(holder == nullptr || geometry::signedAreaDoubled(polygon.outer) < geometry::signedAreaDoubled(holder->outer))) {
+						holder = &polygon;
+					}
+				}
+				if (holder != nullptr) {
+					holder->holes.push_back(std::move(hole));
+				}
+			}
+		}
+
+		// Takes out of the patch what it has under `ground`, which is in `rows`, and so is what it gives. Each side of the cut is
+		// cut in the axes it is kept in: what goes keeps to the lines its strip was cut on, and what stays isn't rounded again
+		// at every cut.
+		std::vector<RegionPolygon> takeUnder(GroundPatch& patch, const RowAxes& rows, const std::vector<RegionPolygon>& ground) {
+			using geometry::FillRule;
+			using geometry::OutlineDetail;
+			std::vector<RegionPolygon> under;
+			for (const RegionPolygon& polygon : ground) {
+				if (auto moved = movedToRows(rows, patch.rows, polygon)) {
+					under.push_back(std::move(*moved));
+				}
+			}
+			PartedGround parted = partedBy(boxesOf(under), patch.ground);
+			if (parted.met.empty()) {
+				return {};
+			}
+			std::vector<Ring> metInRows;
+			for (const Ring& ring : parted.met) {
+				if (auto moved = movedToRows(patch.rows, rows, ring)) {
+					metInRows.push_back(std::move(moved->outer));
+				}
+			}
+			const std::vector<std::vector<Ring>> goes = geometry::snapRounded({std::move(metInRows), ringsOf(ground)});
+			std::vector<RegionPolygon> taken = geometry::regionOfFills({goes[0], goes[1]}, {}, FillRule::NonZero, OutlineDetail::Exact);
+			if (taken.empty()) {
+				return taken;
+			}
+
+			const std::vector<std::vector<Ring>> stays =
+				patch.rows == rows ? goes : geometry::snapRounded({std::move(parted.met), ringsOf(under)});
+			std::vector<RegionPolygon> rest = geometry::regionOfFills({stays[0]}, {stays[1]}, FillRule::NonZero, OutlineDetail::Exact);
+			simplifyWorked(rest);
+			putBack(std::move(parted.clearHoles), rest);
+			const auto crumbs =
+				std::stable_partition(rest.begin(), rest.end(), [](const RegionPolygon& polygon) { return !tooSmallToWork(polygon); });
+			for (auto crumb = crumbs; crumb != rest.end(); ++crumb) {
+				if (auto moved = movedToRows(patch.rows, rows, *crumb)) {
+					taken.push_back(std::move(*moved));
+				}
+			}
+			rest.erase(crumbs, rest.end());
+			std::ranges::move(parted.clear, std::back_inserter(rest));
+			patch.ground = std::move(rest);
+			++patch.revision;
+			return taken;
+		}
+
 	} // namespace
 
 	void simplifyWorked(std::vector<RegionPolygon>& ground) {
@@ -153,65 +263,57 @@ namespace fields {
 	}
 
 	void WorkedGround::join(const RowAxes& rows, const std::vector<RegionPolygon>& ground) {
+		add(rows, {.state = GroundState::Tilled}, ground);
+	}
+
+	void WorkedGround::move(const RowAxes& rows, const std::vector<RegionPolygon>& ground, const GroundUse& from, const GroundUse& to) {
+		std::vector<RegionPolygon> moved;
+		for (GroundPatch& patch : records) {
+			if (patch.use == from && canMeet(rows.frame, patch.rows.frame)) {
+				std::ranges::move(takeUnder(patch, rows, ground), std::back_inserter(moved));
+			}
+		}
+		add(rows, to, moved);
+	}
+
+	void WorkedGround::endPlanting(PlantingId planting) {
+		const GroundUse sown{.state = GroundState::Sown, .planting = planting};
+		for (std::size_t index = 0; index < records.size(); ++index) { // adding may begin a patch
+			GroundPatch& patch = records[index];
+			if (patch.use != sown || patch.ground.empty()) {
+				continue;
+			}
+			const RowAxes					 rows = patch.rows;
+			const std::vector<RegionPolygon> ground = std::exchange(patch.ground, {});
+			++patch.revision;
+			add(rows, {.state = GroundState::Worked}, ground);
+		}
+	}
+
+	void WorkedGround::add(const RowAxes& rows, const GroundUse& use, const std::vector<RegionPolygon>& ground) {
+		assert((use.state == GroundState::Sown) == (use.planting != kInvalidPlanting) && "a planting stands in Sown ground alone");
 		if (ground.empty()) {
 			return;
 		}
-		auto patch = std::ranges::find(records, rows, &GroundPatch::rows);
+		auto patch = std::ranges::find_if(records, [&](const GroundPatch& each) { return each.use == use && each.rows == rows; });
 		if (patch == records.end()) {
-			records.push_back({.rows = rows, .ground = {}});
+			records.push_back({.rows = rows, .use = use, .ground = {}});
 			patch = std::prev(records.end());
 		}
 
-		std::vector<geometry::TreeBox> addedBoxes;
-		std::vector<Ring>			   added;
-		for (const RegionPolygon& polygon : ground) {
-			addedBoxes.push_back(boxOf(polygon.outer));
-			joins.push_back({.patch = static_cast<std::size_t>(std::distance(records.begin(), patch)), .box = addedBoxes.back()});
-			added.push_back(polygon.outer);
-			added.insert(added.end(), polygon.holes.begin(), polygon.holes.end());
+		const std::vector<geometry::TreeBox> boxes = boxesOf(ground);
+		for (const geometry::TreeBox& box : boxes) {
+			joins.push_back({.patch = static_cast<std::size_t>(std::distance(records.begin(), patch)), .box = box});
 		}
-		// A ring clear of the new ground stays as it is. A hole of a polygon that isn't clear goes back into whichever holds
-		// it afterwards.
-		const auto isMet = [&addedBoxes](const Ring& ring) {
-			return std::ranges::any_of(addedBoxes, [box = boxOf(ring)](const geometry::TreeBox& other) { return box.meets(other); });
-		};
-		std::vector<Ring>		   standing;
-		std::vector<Ring>		   clearHoles;
-		std::vector<RegionPolygon> clear;
-		for (RegionPolygon& polygon : patch->ground) {
-			if (!isMet(polygon.outer)) {
-				clear.push_back(std::move(polygon));
-				continue;
-			}
-			standing.push_back(std::move(polygon.outer));
-			for (Ring& hole : polygon.holes) {
-				(isMet(hole) ? standing : clearHoles).push_back(std::move(hole));
-			}
-		}
-
+		PartedGround			   parted = partedBy(boxes, std::move(patch->ground));
 		std::vector<RegionPolygon> joined =
-			geometry::unionOfFills(geometry::snapRounded({std::move(standing), std::move(added)}), geometry::OutlineDetail::Exact);
+			geometry::unionOfFills(geometry::snapRounded({std::move(parted.met), ringsOf(ground)}), geometry::OutlineDetail::Exact);
 		simplifyWorked(joined);
 		for (RegionPolygon& polygon : joined) {
 			std::erase_if(polygon.holes, [](const Ring& hole) { return tooSmallToWork(hole); });
 		}
-		for (Ring& hole : clearHoles) {
-			RegionPolygon* holder = nullptr;
-			for (RegionPolygon& polygon : joined) {
-				// A corner of the hole may be on the outline, but never all of them.
-				const bool holds = std::ranges::any_of(hole, [&polygon](const geometry::Vec2i64& corner) {
-					return geometry::pointInPolygon(corner, polygon.outer) == geometry::PointInPolygon::Inside;
-				});
-				if (holds &&
-					(holder == nullptr || geometry::signedAreaDoubled(polygon.outer) < geometry::signedAreaDoubled(holder->outer))) {
-					holder = &polygon;
-				}
-			}
-			if (holder != nullptr) {
-				holder->holes.push_back(std::move(hole));
-			}
-		}
-		std::ranges::move(clear, std::back_inserter(joined));
+		putBack(std::move(parted.clearHoles), joined);
+		std::ranges::move(parted.clear, std::back_inserter(joined));
 		patch->ground = std::move(joined);
 		++patch->revision;
 	}

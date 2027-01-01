@@ -51,8 +51,14 @@ struct RowAxes {                     // x along the rows, y across them
     std::int32_t      rowMillidegrees;  // what the furrows follow
 };
 
-struct GroundPatch {                 // ground worked in one field's axes
+struct GroundUse {
+    GroundState                          state;            // Tilled, Sown, or Worked
+    PlantingId                           planting;         // of Sown ground, and none of any other
+};
+
+struct GroundPatch {                 // ground of one use, worked in one field's axes
     RowAxes                              rows;
+    GroundUse                            use;
     std::vector<geometry::RegionPolygon> ground;           // whole millimetres in `rows`
 };
 
@@ -69,7 +75,7 @@ struct Stretch {                     // one open length of a strip, with somebod
 };
 ```
 
-All of it is worked ground, so a patch has no state until there are two: step 4 adds Tilled, Sown, and Worked. A patch also has a `revision`, which moves with every join, so that its mesh can follow it. Patches are never taken away, so one is known by its place among them.
+Ground joins a patch of its own use and axes alone. `join` adds what nobody had worked, as Tilled. `move` takes what one use has under a shape and gives it another, kept in the axes of whoever worked it last, and `endPlanting` makes all of a planting's ground Worked. Each side of a cut is cut in the axes it is kept in, so what goes keeps to its strip's lines, and what stays isn't rounded again at every cut. A patch also has a `revision`, which moves with every change, so that its mesh can follow it. Patches are never taken away, though all of one's ground may have moved on, so one is known by its place among them.
 
 - **Row axes.** Shapes are kept and cut in millimetres along the rows and across them. A band's lines and the place work stops are then whole numbers, so two bands, or two halves of a strip, share an edge exactly. In the frame's own axes every line of a turned field is slanted, and every stop on one rounds.
 - **Uncleared and Cleared** are never stored. They come from `RegionClearing`.
@@ -104,7 +110,7 @@ Cuts and joins drop a corner within a millimetre of the edge without it, but nev
 
 The rounded corners on a slanted edge are nearly all simplified away as the ground beside them is joined. What stays is about one corner for every 40 m of outline: 301 on 90 fields, 53 to 298 m round, worked in random stretches. Seven in ten lie within 2 mm of the outline. Nearly all the rest are the points of notches up to 10 cm deep, where ground too small to offer was never worked: a strip that only clips the outline, or the tip past a stop. Working such a tip along with the rest took away only 38% of the extra corners, so it is left.
 
-Once ground moves from one state to another, a state has to drop what it is left with that is too small to work. A field 160 m round, worked back and forth between two states 120 times in three orders, then swung between 3 and 14 extra corners, with no trend, and the state being left kept at most 0.022 m2 in crumbs. Without that rule slivers of about 5 cm2 stay behind, more of them each time: the state being left had up to 27 corners in crumbs by the hundredth.
+When ground moves from one state to another, what the state is left with that is too small to work goes along with it. That rule was tried in a script before it was built: a field 160 m round, worked back and forth between two states 120 times in three orders, then swung between 3 and 14 extra corners, with no trend, and the state being left kept at most 0.022 m2 in crumbs. Without that rule slivers of about 5 cm2 stay behind, more of them each time: the state being left had up to 27 corners in crumbs by the hundredth.
 
 ## Strips
 

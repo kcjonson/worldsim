@@ -2,6 +2,7 @@
 
 #include "FieldConfig.h"
 
+#include <boolean/RingBoolean.h>
 #include <construction/ConstructionPoints.test.h>
 
 #include <gtest/gtest.h>
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace fields {
@@ -28,6 +30,39 @@ namespace fields {
 		double areaOf(const GroundPatch& patch) {
 			double area = 0.0;
 			for (const RegionPolygon& polygon : patch.ground) {
+				area += geometry::regionAreaSquareMeters(polygon);
+			}
+			return area;
+		}
+
+		constexpr GroundUse kTilled{.state = GroundState::Tilled};
+		constexpr GroundUse kWorked{.state = GroundState::Worked};
+
+		constexpr GroundUse sown(PlantingId planting) {
+			return {.state = GroundState::Sown, .planting = planting};
+		}
+
+		double areaOf(const WorkedGround& worked, const GroundUse& use) {
+			double area = 0.0;
+			for (const GroundPatch& patch : worked.patches()) {
+				area += patch.use == use ? areaOf(patch) : 0.0;
+			}
+			return area;
+		}
+
+		// Of all the patches as one, in the axes of the first. Less than they have between them where two share ground.
+		double areaCovered(const WorkedGround& worked) {
+			std::vector<std::vector<Ring>> fills;
+			for (const GroundPatch& patch : worked.patches()) {
+				std::vector<Ring>& rings = fills.emplace_back();
+				for (const RegionPolygon& polygon : patch.ground) {
+					const RegionPolygon moved = movedToRows(patch.rows, worked.patches().front().rows, polygon).value();
+					rings.push_back(moved.outer);
+					rings.insert(rings.end(), moved.holes.begin(), moved.holes.end());
+				}
+			}
+			double area = 0.0;
+			for (const RegionPolygon& polygon : geometry::unionOfFills(geometry::snapRounded(std::move(fills)))) {
 				area += geometry::regionAreaSquareMeters(polygon);
 			}
 			return area;
@@ -108,6 +143,105 @@ namespace fields {
 			worked.join(first, {{rectangle(1000, 0, 2000, 1000), {}}});
 			EXPECT_NE(worked.patches()[0].revision, firstBefore);
 			EXPECT_EQ(worked.patches()[1].revision, turnedBefore);
+		}
+
+		// Without it a field loses ground each time round, or a corner of it is sown and bare at once, and is sown again. The rows
+		// it is sown in may be the ones it was tilled in, others, or those of a field drawn from somewhere else.
+		TEST(WorkedGroundTest, GroundMovesBetweenUsesWithNoneLostOrDoubled) {
+			constexpr double	kWhole = 200.0 - 4.0;
+			const world::Frame& frame = construction::test::drawing::landingFrame();
+			const world::Frame	other = world::Frame::at(frame.point(geometry::Vec2i64{900'000, -400'000}));
+			const RowAxes		tilledIn{.frame = frame, .origin = {3000, 1000}, .rowMillidegrees = 20'000};
+			const RegionPolygon tilled{rectangle(0, 0, 20'000, 10'000), {hole(4000, 4000, 6000, 6000)}};
+			struct Case {
+				RowAxes rows;
+				double	rounding; // square metres, of some 400 m of edges cut
+			};
+			for (const Case& each :
+				 {Case{tilledIn, 1.0e-6},
+				  Case{{.frame = frame, .origin = {-2000, 500}, .rowMillidegrees = 53'000}, 0.5},
+				  Case{{.frame = other, .origin = {100, 200}, .rowMillidegrees = 117'000}, 0.5}}) {
+				SCOPED_TRACE(each.rows.rowMillidegrees);
+				WorkedGround worked;
+				worked.join(tilledIn, {tilled});
+				const auto expectWhole = [&] {
+					double between = 0.0;
+					for (const GroundPatch& patch : worked.patches()) {
+						between += areaOf(patch);
+					}
+					EXPECT_NEAR(between, kWhole, each.rounding);
+					EXPECT_NEAR(areaCovered(worked), kWhole, each.rounding);
+				};
+
+				// A band at a time, each to its own stop, and then the rest of each on another day.
+				const geometry::TreeBox box = boxOf(movedToRows(tilledIn, each.rows, tilled).value().outer);
+				const auto				west = static_cast<std::int64_t>(box.lowX) - 100;
+				const auto				east = static_cast<std::int64_t>(box.highX) + 100;
+				const auto				north = static_cast<std::int64_t>(box.lowY) - 100;
+				const auto				south = static_cast<std::int64_t>(box.highY) + 100;
+				for (const PlantingId planting : {PlantingId{1}, PlantingId{2}}) {
+					std::int64_t share = 1;
+					for (std::int64_t band = north; band < south; band += 1000, share = share % 3 + 1) {
+						const std::int64_t stop = planting == 1 ? west + (east - west) * share / 4 : east;
+						worked.move(each.rows, {{rectangle(west, band, stop, band + 1000), {}}}, kTilled, sown(planting));
+					}
+					expectWhole();
+				}
+				EXPECT_EQ(areaOf(worked, kTilled), 0.0) << "what is too small to work is left behind";
+				EXPECT_GT(areaOf(worked, sown(1)), 50.0);
+				EXPECT_GT(areaOf(worked, sown(2)), 50.0);
+
+				// Half of one is cut, and the other dies back.
+				const double second = areaOf(worked, sown(2));
+				worked.move(each.rows, {{rectangle(west, north, east, (north + south) / 2), {}}}, sown(1), kWorked);
+				expectWhole();
+				EXPECT_EQ(areaOf(worked, sown(2)), second) << "the cut went over it too";
+				worked.endPlanting(2);
+				expectWhole();
+				EXPECT_EQ(areaOf(worked, sown(2)), 0.0);
+				EXPECT_NEAR(areaOf(worked, sown(1)) + areaOf(worked, kWorked), kWhole, each.rounding);
+			}
+		}
+
+		// Without it two days' sowings ripen as one, or what is drawn and cut from a patch is not made again where it changed.
+		TEST(WorkedGroundTest, OnlyGroundOfOneUseAndPlantingJoins) {
+			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+			WorkedGround  worked;
+			worked.join(rows, {{rectangle(0, 0, 10'000, 4000), {}}});
+			worked.move(rows, {{rectangle(0, 0, 10'000, 1000), {}}}, kTilled, sown(1));
+			worked.move(rows, {{rectangle(0, 1000, 10'000, 2000), {}}}, kTilled, sown(2));
+			ASSERT_EQ(worked.patches().size(), 3U);
+			const std::vector<GroundPatch> before = worked.patches();
+			static_cast<void>(worked.takeJoined());
+
+			worked.move(rows, {{rectangle(0, 2000, 10'000, 3000), {}}}, kTilled, sown(1));
+			ASSERT_EQ(worked.patches().size(), 3U);
+			EXPECT_NE(worked.patches()[0].revision, before[0].revision);
+			EXPECT_NE(worked.patches()[1].revision, before[1].revision);
+			EXPECT_EQ(worked.patches()[2].revision, before[2].revision);
+			EXPECT_DOUBLE_EQ(areaOf(worked, kTilled), 10.0);
+			EXPECT_DOUBLE_EQ(areaOf(worked, sown(1)), 20.0);
+			EXPECT_DOUBLE_EQ(areaOf(worked, sown(2)), 10.0);
+			const std::vector<WorkedGround::Joined> since = worked.takeJoined();
+			ASSERT_EQ(since.size(), 1U);
+			EXPECT_EQ(since.front().patch, 1U);
+			EXPECT_EQ(since.front().box.lowY, 2000.0);
+
+			worked.move(rows, {{rectangle(0, 0, 10'000, 4000), {}}}, sown(3), kWorked);
+			EXPECT_EQ(worked.patches().size(), 3U) << "there is none of it to move";
+			EXPECT_TRUE(worked.takeJoined().empty());
+		}
+
+		// Without it a rim nobody is ever sent to stays Tilled round a field that is sown, more of it each year.
+		TEST(WorkedGroundTest, WhatIsLeftTooSmallToWorkGoesWithTheRest) {
+			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+			WorkedGround  worked;
+			worked.join(rows, {{rectangle(0, 0, 10'000, 1015), {}}, {rectangle(0, 5000, 10'000, 6000), {}}});
+			worked.move(rows, {{rectangle(0, 0, 10'000, 1000), {}}}, kTilled, sown(1));
+			EXPECT_DOUBLE_EQ(areaOf(worked, sown(1)), 10.15);
+			EXPECT_DOUBLE_EQ(areaOf(worked, kTilled), 10.0);
+			ASSERT_EQ(worked.patches().size(), 2U);
+			EXPECT_EQ(worked.patches()[1].ground.size(), 1U);
 		}
 
 		// The first strip of a band, in a field of 20 by 5 m.
