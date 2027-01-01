@@ -40,6 +40,7 @@ namespace world::globe {
 
 	enum class GroundScope : std::uint8_t {
 		Simulation, // held by anything but a view
+		Movers,		// held by a mover, which for now is a colonist, whatever else holds it
 		View,		// held by a view
 		All,
 	};
@@ -143,6 +144,7 @@ namespace world::globe {
 			std::uint64_t					  version = 0;
 			bool							  isPlaced = false;
 			bool							  isSimulated = false;
+			bool							  isNearMover = false;
 			bool							  isViewed = false;
 
 			bool isIn(GroundScope scope) const;

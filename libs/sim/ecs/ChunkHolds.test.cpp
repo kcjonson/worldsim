@@ -155,6 +155,52 @@ namespace ecs {
 		EXPECT_EQ(countOf(changes->take(), kHome, GroundChangeKind::Dropped), 1U);
 	}
 
+	// Who follows the colonists' chunks hears of one when the first colonist comes near and when the last has gone, though a
+	// building and the camera hold it all along.
+	TEST_F(ChunkHoldsTest, AChunkIsTheColonistsFromTheFirstToComeToTheLastToGo) {
+		const auto	   colonists = keeper().subscribe(GroundScope::Movers);
+		const auto	   simulated = keeper().subscribe(GroundScope::Simulation);
+		const EntityID building = world->createEntity();
+		setChunkHolder(*world, building, kMiddle, {.kind = HoldKind::Building, .footprint = {.lower = {-1.0F, -1.0F}, .upper = {1.0F, 1.0F}}});
+		keeper().hold({.kind = HoldKind::View, .outline = {kMiddle.place()}, .takeMeters = 1.0, .keepMeters = 1.0});
+		keeper().finish();
+		ASSERT_TRUE(keeper().markPlaced(kHome, keeper().version(kHome)));
+		ASSERT_TRUE(isThere(kHome));
+		EXPECT_TRUE(colonists->take().empty()) << "nobody has come";
+		EXPECT_EQ(keeper().ground(kHome, GroundScope::Movers), nullptr);
+
+		const world::WorldPoint faroff = kMiddle + glm::dvec2(5000.0, 0.0);
+		const EntityID			first = addMover(faroff);
+		const EntityID			second = addMover(faroff);
+		keeper().finish();
+		EXPECT_EQ(countOf(colonists->take(), kHome, GroundChangeKind::Ready), 0U);
+
+		setPosition(*world, first, kMiddle);
+		keeper().finish();
+		const std::vector<GroundChange> come = colonists->take();
+		EXPECT_EQ(countOf(come, kHome, GroundChangeKind::Ready), 1U);
+		EXPECT_EQ(countOf(come, kHome, GroundChangeKind::Placed), 1U);
+		EXPECT_NE(keeper().ground(kHome, GroundScope::Movers), nullptr);
+
+		setPosition(*world, second, kMiddle);
+		keeper().finish();
+		setPosition(*world, first, faroff);
+		keeper().finish();
+		for (const GroundChange& change : colonists->take()) {
+			EXPECT_NE(change.name, kHome) << "one of them was there throughout";
+		}
+
+		world->destroyEntity(second);
+		keeper().finish();
+		EXPECT_EQ(countOf(colonists->take(), kHome, GroundChangeKind::Dropped), 1U);
+		EXPECT_EQ(keeper().ground(kHome, GroundScope::Movers), nullptr);
+		EXPECT_TRUE(isHeld(kHome, HoldKind::Building));
+		EXPECT_TRUE(isThere(kHome));
+		const std::vector<GroundChange> all = simulated->take();
+		EXPECT_EQ(countOf(all, kHome, GroundChangeKind::Ready), 1U);
+		EXPECT_EQ(countOf(all, kHome, GroundChangeKind::Dropped), 0U) << "the building keeps it";
+	}
+
 	// A colonist holds every chunk that meets at a corner it stands near, and keeps each out to its far range. It takes some
 	// a little early, up to the step it may go before its chunks are looked for again.
 	TEST_F(ChunkHoldsTest, AColonistNearACornerHoldsTheChunksThatMeetThere) {
