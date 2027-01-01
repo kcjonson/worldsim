@@ -1264,6 +1264,7 @@ namespace {
 	}
 
 	void BM_FieldSeedDecision(benchmark::State& state) {
+		const ecs::testing::QuietLogs quiet;
 		runWorkDecision(state, BenchChains::Gathering, 0, {}, {}, /*timesTheCheck=*/false, static_cast<int>(state.range(2)));
 	}
 
