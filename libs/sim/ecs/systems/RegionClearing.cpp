@@ -373,6 +373,69 @@ namespace ecs {
 		return field != followedFields.end() ? std::span<const TileGround>(field->second.tiles) : std::span<const TileGround>{};
 	}
 
+	std::vector<GroundTaken> RegionClearing::takenNow(World& world, EntityID owner, const world::PointRing& about) {
+		const auto field = followedFields.find(owner);
+		if (field == followedFields.end()) {
+			return {};
+		}
+		const FootprintBounds&	outline = field->second.region.outline;
+		const geometry::TreeBox box = fields::boxOf(outline.frame.millimeters(about));
+		const Tile tile{
+			.low = {std::llround(box.lowX), std::llround(box.lowY)}, .end = {std::llround(box.highX) + 1, std::llround(box.highY) + 1}
+		};
+		Region region{
+							 .owner = owner,
+							 .outline = outline,
+							 .purpose = MarkedFor::Field,
+							 .tile = tile,
+							 .standing = {},
+							 .loose = {}
+		 };
+		const geometry::globe::SpaceBox around = boxOf(boxCorners(outline.frame, tile.low, tile.end, 0.0F));
+		const geometry::globe::Planet&	planet = world::WorldGrid::active().planet();
+		const auto						holds = [&](const world::WorldPoint& point) {
+			 return geometry::globe::boxAt(planet, geometry::globe::directionOf(point.place())).meets(around) && region.holds(point);
+		};
+		// Not by findLoose: whoever is to carry a thing off, it is in the way.
+		for (const auto& [pile, stack, location, appearance] : world.view<ResourceStack, Location, Appearance>()) {
+			if (stack.quantity > 0 && holds(location.point)) {
+				region.taken.push_back({.position = location.point, .outline = {}});
+			}
+		}
+		for (const auto& [crate, packaged, location, appearance] : world.view<Packaged, Location, Appearance>()) {
+			if (!packaged.beingCarried && holds(location.point)) {
+				region.taken.push_back({.position = location.point, .outline = {}});
+			}
+		}
+		findSpawned(world, region, around);
+		std::ranges::move(findPlaced(world, region).taken, std::back_inserter(region.taken));
+		return std::move(region.taken);
+	}
+
+	void RegionClearing::turnUnder(const world::PointRing& about, const std::function<bool(const world::WorldPoint&)>& isWorked) {
+		if (placementExecutor == nullptr) {
+			return;
+		}
+		struct Growing {
+			world::ChunkCoordinate chunk;
+			world::WorldPoint	   point;
+			std::string			   defName;
+		};
+		// Copied out first: a removal moves the entities the query points at.
+		std::vector<Growing>   growing;
+		const auto&			   assetRegistry = assets::AssetRegistry::Get();
+		const world::CornerBox box = world::boxRound(about);
+		for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedIn(box.low, glm::vec2(box.size))) {
+			const assets::AssetDefinition* const definition = assetRegistry.getDefinition(hit.entity->defName);
+			if (definition != nullptr && definition->role == assets::AssetRole::Groundcover && isWorked(hit.point)) {
+				growing.push_back({.chunk = hit.chunk, .point = hit.point, .defName = hit.entity->defName});
+			}
+		}
+		for (const Growing& each : growing) {
+			placementExecutor->removeEntity(each.chunk, each.point, each.defName);
+		}
+	}
+
 	FieldLeft RegionClearing::wouldClear(World& world, const world::PointRing& outline) {
 		Region region{.outline = FootprintBounds{outline}, .purpose = MarkedFor::Field, .standing = {}, .loose = {}};
 		read(world, region, lookAtLoose(world));

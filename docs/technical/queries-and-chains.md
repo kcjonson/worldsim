@@ -40,8 +40,8 @@ The code that hard-wires what a creature can do and how each thing is done:
   `startHarvestAction`, `startHaulAction`, `startCraftAction`, `startBuildAction`,
   `startPlacePackagedAction`) and the `Action` factories. The `ActionRowTarget` variant stays, with one
   struct per kind of thing a row acts on (`TakeSource`, `PutReceiver`, `WorkedBlueprint`, `CraftAtStation`,
-  `PackagedThing`): it holds the target of the one row of a `do`'s action that acts on one (`take`, `put`,
-  `work`, `craft`, or `install`). A row names no target and the `do` fills it, so the variant is not a list
+  `PackagedThing`, `WorkedStrip`): it holds the target of the one row of a `do`'s action that acts on one (`take`, `put`,
+  `work`, `craft`, `install`, or `till`). A row names no target and the `do` fills it, so the variant is not a list
   a modder's data extends.
 - The hand-written leg sequencing: `Task::chainStep`, `ActionSystem::headToDeposit`,
   `ActionSystem::carryHarvestIn`, and the PlacePackaged legs.
@@ -750,8 +750,10 @@ down is not his food (Scatter's packful is the episode's, never his meal): the `
 does `carried_food`, a condition term for the number of edible units in the creature's pack and hands. The `eat` action's
 Digestion effect is why `human/relieving` brings Digestion.
 
-A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack and the hands, `(harvest)`
-for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
+An option to eat that can be done reads as what the creature does, with no level and no reason: "Eating carried food" for the
+pack and the hands, "Eating harvested food (12m away)" for a cut, and "Eating from a pile (12m away)", "Eating from storage (12m away)",
+or "Eating from the pack (12m away)" for a pack laid down to sleep, by the action the step performs and its target. One that
+can't be done, and every other need's, reads the need's level and why it waits or how far its source is. An idle row may give
 its option's text for each status: `label` while it can be done, `noRoom`, `reserved` (the holder is named after
 it), `regrowing`, and `noSource`; and `card`, the short text the colonist card reads while its chain runs (left out,
 the card reads "Idling"). An idle row whose first `go`'s query draws nothing from the generator is resolved
@@ -834,6 +836,7 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
 | `<wear>` | puts on the garment the creature holds, for the reason its change of clothes gives; what it clashes with comes off and goes where it goes ([Changing clothes](#changing-clothes)). A garment no longer held takes nothing |
 | `<undress what>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing. With `what="gear"` it takes off every pack and piece of armour the creature has on instead, whatever the step's target, and lays them down beside it ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
+| `<till squareMetersPerHour skill>` | tills the strip of a field the step acts on, from the end the creature was offered or from where its work there stopped, walking along with it ([The moving action](./ground-state-and-strips.md#the-moving-action)). The rate is that of level 10 in `skill`. The action is open-ended and ends at the end of the strip |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
@@ -854,7 +857,7 @@ finish.
   [Game clock](../design/features/game-clock.md)); `workFrom="durability" skill="Harvesting"`, the target's
   durability over the work rate that skill gives, 10 a game minute untrained; `workFrom="job"`, the station's current job's work amount
   at the fixed rate of 100 work ticks a game minute, with no `skill`; or nothing, with an open-ended effect
-  (`<work>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
+  (`<work>`, `<till>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
 - An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
   changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. One with
@@ -1641,7 +1644,8 @@ The loader refuses, besides the rules above:
   kind, such as a harvest after a query of piles;
 - `held_gone` on a `go`;
 - `inbound` without `in_flight` on a `do`, or `in_flight` without `inbound`;
-- a `do` whose action's rows act on two kinds of target (a take, a put, a work, a craft, an install), a take
+- a `do` whose action's rows act on two kinds of target (a take, a put, a work, a craft, an install, a
+  kill, a garment put on or taken off, a strip tilled), a take
   with an install on one packaged thing excepted;
 - `run` and unmet `have` chains nested more than four deep.
 
@@ -1897,7 +1901,7 @@ with any number of `<match>` elements, whether or not it holds rows. What a matc
 | `station` | the definition of the station the work is for |
 | `item` | the item carried, that a cut gives, or that a placing puts down |
 | `skill` | that recipe's `<skill>` |
-| `root` | what the work is for: a build site (`build`), a crafting station (`craft`), or a storage container (`storage`) |
+| `root` | what the work is for: a build site (`build`), a crafting station (`craft`), a storage container (`storage`), or a field (`field`) |
 | `itemCategory` | the item's category |
 | `cut` | the kind of cut: a mark's id, which the harvestable names with `order` |
 | `chain`, `need` | a need's chain, or any chain of that need. Such a match names no work |

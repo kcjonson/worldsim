@@ -151,7 +151,7 @@ There are three ways to get or get rid of goods that aren't a move:
 
 - `makeGoods(world, defName, quantity, material)` is the only place items come into being: craft outputs, harvests, a thing picked up from the placed world, a kill's yield, a torn-down structure's salvage, a new colonist's clothes, a behavior's spawn into the hands, and the dev give verb, which asks what fits (`giveRoom`) and makes no more. It creates the entities.
 - `spend(world, goods)` is the only place they end by being used: craft inputs, food, and what a building site takes, which it keeps as totals. Goods with nowhere to go end there too: no drop callback, or drops still queued as the scene exits. It destroys the entities.
-- A destroy observer ends what a destroyed holder still has, so nothing is left behind.
+- A destroy observer ends what a destroyed holder still has, so nothing is left behind. The crate a killed colonist carried is the exception: it is furniture of its own, so it is set down by where they stood (`setDownPackage`), with its placement still to do.
 
 Two things look like items and aren't. While someone carries a crate both hands show the furniture's name (`liftPackaged`, `setDownPackage`, `applyInstall`), and the dev give verb writes a building site's deliveries straight onto its totals. Neither passes `makeGoods`. The validator refuses furniture that has an `<item>` with a `stackSize` of 1, so a crate's name never stands for a unique item.
 

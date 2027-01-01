@@ -9,10 +9,15 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <tuple>
 #include <utility>
 
 namespace world_sim {
+
+	std::uint32_t ContentsCategory::count() const {
+		return std::accumulate(rows.begin(), rows.end(), 0U, [](std::uint32_t sum, const ContentsRow& row) { return sum + row.count; });
+	}
 
 	bool StorageContents::refresh(
 		const ecs::World&			 world,

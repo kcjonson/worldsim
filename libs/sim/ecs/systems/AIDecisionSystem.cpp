@@ -25,6 +25,7 @@
 #include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
+#include "../components/MinimumsBeingMet.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
 #include "../components/Needs.h"
@@ -214,8 +215,8 @@ namespace ecs {
 			// Work stocking a storage container (a pile pickup, a pull from another storage container, a carry-in, or a cut toward
 			// a storage root) is weighed by its DESTINATION storage container's level for the item (Low=0..Critical=3), by how
 			// short of its minimum that is, by whether the pile was cut for that, by how long it has lain there, and by
-			// whether it is more of what he carries (hauling-priority.md). Tier is compared first, so this never lets stocking preempt an ordinary need or committed
-			// work. 0 for every non-stocking option.
+			// whether it is more of what he carries (hauling-priority.md). Tier is compared first, so this lets no stocking preempt an
+			// ordinary need or committed work but a refill that goes up (weighRefillsAgainstWork). 0 for every non-stocking option.
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
@@ -816,8 +817,10 @@ namespace ecs {
 				const bool mayHoldArmful = shouldSwitch && !leftColonyWork && !keepsArmful && task.navState != NavState::CantFindWayTo &&
 										   carryingTwoHandLoad && selected != nullptr;
 				const auto wanted = mayHoldArmful ? std::ranges::find_if(trace->options, stillWantedCarryIn) : trace->options.end();
-				// With no leg under way the armful ranks as its carry-in does.
-				const uint8_t armfulTier = task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
+				// With no leg under way the armful ranks as its carry-in does, and never below it: a refill's may have gone up since.
+				const uint8_t legTier =
+					task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
+				const uint8_t armfulTier = wanted != trace->options.end() ? std::min(legTier, wanted->tier) : legTier;
 				const bool outranksArmful = selected != nullptr && selected->tier < armfulTier && selected->tier != m_rungs.urgentNeed &&
 											selected->tier != m_rungs.ordinaryNeed && !cutsYield(*selected, armful);
 				if (wanted != trace->options.end() && !outranksArmful) {
@@ -907,7 +910,7 @@ namespace ecs {
 				// Work the player switched off ends the same way.
 				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && !switchedOffNow && hasActiveAction &&
 					previousState == TaskState::Arrived) {
-					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
+					// Work under way (a craft at its station, a strip tilled, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).
 					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
@@ -2094,6 +2097,17 @@ namespace ecs {
 				  pointText(task.targetPosition).c_str());
 	}
 
+	void AIDecisionSystem::recordNoWayTo(EntityID colonist, world::WorldPoint place) {
+		auto*		memo = world->getComponent<SourceReachMemo>(colonist);
+		const auto* memory = world->getComponent<Memory>(colonist);
+		if (memo == nullptr || memory == nullptr || m_navSystem == nullptr) {
+			return;
+		}
+		memo->recordVerdict(
+			verdictKeyOf({}, place), {.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory->beliefVersion}, m_tick
+		);
+	}
+
 	void AIDecisionSystem::dropRoute(Task& task) {
 		if (task.routeTicket != 0 && m_navSystem != nullptr) {
 			m_navSystem->cancelRoute(task.routeTicket);
@@ -2154,8 +2168,74 @@ namespace ecs {
 			}
 			rankChainOption(option, decision.currentTask);
 		}
+		weighRefillsAgainstWork(decision, options);
 		rankWhatGoesFirst(options, chainOffers, decision.inventory);
 		weighTopUps(decision, options);
+	}
+
+	void AIDecisionSystem::weighRefillsAgainstWork(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {
+		const Task& task = decision.currentTask;
+		const auto	refillOf = [&](const EvaluatedOption& option) -> const ChainOffer* {
+			 const ChainOffer* offer = option.chainOffer < chainOffers.size() ? &chainOffers[option.chainOffer] : nullptr;
+			 return offer != nullptr && offer->goal.stocks && offer->goal.refills ? offer : nullptr;
+		};
+		std::optional<float>  best;
+		bool				  mayCraft = false;
+		std::vector<uint32_t> fetched; // the items he could fetch for a site
+		for (const EvaluatedOption& option : options) {
+			if (option.status != OptionStatus::Available || option.tier != m_rungs.committedWork ||
+				option.chainOffer >= chainOffers.size() || refillOf(option) != nullptr) {
+				continue;
+			}
+			const GoalTask* root = GoalTaskRegistry::Get().getGoal(chainOffers[option.chainOffer].goal.rootGoalId);
+			mayCraft = mayCraft || (root != nullptr && root->type == GoalType::Craft);
+			if (root != nullptr && root->type == GoalType::Build && chainOffers[option.chainOffer].goal.item != 0) {
+				fetched.push_back(chainOffers[option.chainOffer].goal.item);
+			}
+			best = std::max(best.value_or(option.score), option.score);
+		}
+		const bool					  holdsCrate = decision.inventory.carryingPackagedEntity.has_value();
+		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+		// Of a container's sources the one that costs him least is ranked before the rest, so where any of them is worth leaving work
+		// for, that one goes up too.
+		std::vector<EntityID> worthIt;
+		const auto			  missingOf = [&](const ChainOffer& refill) {
+			   const auto* met = world->getComponent<MinimumsBeingMet>(refill.destination.entity());
+			   const auto* definition = m_registry.getDefinitionById(refill.goal.item);
+			   const float since = met != nullptr && definition != nullptr ? met->mostMissing(refill.goal.item, definition->category) : 0.0F;
+			   return refill.missingShare >= tuning.getRefillStartsAt() ? std::max(since, refill.missingShare) : since;
+		};
+		const auto mayGoUp = [&](const ChainOffer& refill) {
+			return std::ranges::find(fetched, refill.goal.item) == fetched.end() && missingOf(refill) > 0.0F;
+		};
+		for (EvaluatedOption& option : options) {
+			const ChainOffer* refill = refillOf(option);
+			if (refill == nullptr) {
+				continue;
+			}
+			// The options are scored more than once a decision, so one that went up before may have to come down.
+			option.tier = library->work[refill->work.index].rung;
+			if (!best.has_value() || mayCraft || holdsCrate || option.status != OptionStatus::Available ||
+				option.tier <= m_rungs.committedWork) {
+				continue;
+			}
+			const float score = option.score - option.belowMinimumBonus - static_cast<float>(option.boundGoodsBonus) +
+								tuning.calculateRefillAgainstWork(missingOf(*refill));
+			const bool bringsIn = (refill->carriesIn || chainMatches(*refill, task)) &&
+								  containerBoundFor(task, refill->goal.item) == refill->destination.entity();
+			if (bringsIn) {
+				option.tier = m_rungs.committedWork;
+			} else if (score > *best && mayGoUp(*refill)) {
+				worthIt.push_back(refill->destination.entity());
+			}
+		}
+		for (EvaluatedOption& option : options) {
+			const ChainOffer* refill = worthIt.empty() ? nullptr : refillOf(option);
+			if (refill != nullptr && option.status == OptionStatus::Available && option.tier > m_rungs.committedWork &&
+				std::ranges::find(worthIt, refill->destination.entity()) != worthIt.end() && mayGoUp(*refill)) {
+				option.tier = m_rungs.committedWork;
+			}
+		}
 	}
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {

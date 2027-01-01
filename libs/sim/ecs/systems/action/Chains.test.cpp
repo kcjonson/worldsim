@@ -3,14 +3,14 @@
 // One test per requirement on the chain runner (queries-and-chains.md, Requirements on the chain runner), numbered
 // R01 to R22, then every step kind, every way a step ends, every primitive started from a `do`, and the claims.
 
+#include "../../ColonyMembership.h"
+#include "../../Goods.h"
 #include "../AIDecisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "../ActionSystem.h"
 #include "../ChainClaims.h"
 #include "../ChainWiring.test.h"
+#include "../CollisionSystem.h"
 #include "../DeliveryStands.h"
-#include "../../ColonyMembership.h"
-#include "../../Goods.h"
 #include "../FootprintRectangle.test.h"
 #include "../MarkSystem.h"
 #include "../MeshBand.test.h"
@@ -20,9 +20,12 @@
 #include "../PhysicsSystem.h"
 #include "../PlacedNothing.test.h"
 #include "../ShippedPriorityConfig.test.h"
+#include "../StorageGoalSystem.h"
 #include "../StripSystem.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
+#include "../WallCollisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "../../ChainEntries.h"
 #include "../../ClothesChange.h"
@@ -72,6 +75,7 @@
 #include <fields/FieldTestSupport.h>
 #include <fields/StripKey.h>
 #include <fields/WorkedGround.h>
+#include <polygon/Region.h>
 #include <ecs/EntityPosition.h>
 #include <queries/QueryEvaluator.h>
 #include <ticks/Tick.h>
@@ -91,8 +95,10 @@
 #include <cmath>
 #include <functional>
 #include <filesystem>
+#include <initializer_list>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -438,6 +444,25 @@ namespace ecs::test {
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
   <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+</colonyWork>)";
+		/// A whole strip is 1,000 game seconds' work to somebody of level 10, and 1,800 to one who never did any.
+		constexpr const char* kRealTillWork = R"(<colonyWork>
+  <row id="tilling" label="Tilling"/>
+  <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
+</colonyWork>)";
+		/// Tilling at the real rate beside stocking on its own rung, as shipped.
+		constexpr const char* kTillAndStockWork = R"(<colonyWork>
+  <row id="tilling" label="Tilling"/>
+  <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <work id="stock_pile" goal="haul" category="tilling" rung="opportunistic_work" gathers="true"><source query="pile_by_trip"/><chain id="haul_from_pile"/></work>
+  <work id="stock_in" goal="root" source="carried" category="tilling" rung="opportunistic_work" gathers="true"><chain id="test/deliver_carried"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <query id="pile_by_trip"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
 </colonyWork>)";
 		constexpr const char* kDoomedTillWork = R"(<colonyWork>
   <row id="tilling" label="Tilling"/>
@@ -6584,10 +6609,7 @@ namespace ecs::test {
 		/// ChainEntryMeshTest whose colony's goals offer kGatheringWork.
 		class ChainMeshGatheringTest : public ChainEntryMeshTest {
 		  protected:
-			void SetUp() override {
-				gatheringWork = true;
-				ChainEntryMeshTest::SetUp();
-			}
+			ChainMeshGatheringTest() { gatheringWork = true; }
 		};
 
 		/// Deliveries to real blueprints, in metres from the landing.
@@ -8001,7 +8023,9 @@ namespace ecs::test {
 
 			/// `length` metres along the rows and `width` across, its strips cut. Returns its till goal.
 			uint64_t drawField(std::int64_t length, std::int64_t width) {
-				const geometry::Ring			outline = metersRectangle(0, 0, length, width);
+				return drawOutline(metersRectangle(0, 0, length, width), static_cast<std::size_t>(length / 10 * width));
+			}
+			uint64_t drawOutline(const geometry::Ring& outline, std::size_t stripCount) {
 				const fields::FieldStore::Added added = store->add(frame, outline, 0);
 				EXPECT_EQ(added.refusal, "");
 				const EntityID field = world->createEntity();
@@ -8014,7 +8038,7 @@ namespace ecs::test {
 				root.status = GoalStatus::Blocked;
 				GoalTaskRegistry::Get().createGoal(std::move(root));
 				ground = {{.corners = frame.ring(outline), .known = true}};
-				EXPECT_TRUE(runUntil([&] { return strips->openStrips(field).size() == static_cast<std::size_t>(length / 10 * width); }, 10.0F));
+				EXPECT_TRUE(runUntil([&] { return strips->openStrips(field).size() == stripCount; }, 10.0F));
 				const std::vector<const GoalTask*> goals = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till);
 				EXPECT_EQ(goals.size(), 1U);
 				return goals.empty() ? 0 : goals.front()->id;
@@ -8184,7 +8208,107 @@ namespace ecs::test {
 			}
 		};
 
+		/// The strips are tilled, by the action itself.
+		class ChainTillingTest : public ChainStripTest {
+		  protected:
+			ChainTillingTest() { tillWork = kRealTillWork; }
+			void SetUp() override {
+				worked = {};
+				construction = {};
+				ChainStripTest::SetUp();
+			}
+
+			[[nodiscard]] const fields::Stretch* stretchOf(EntityID colonist) {
+				const std::optional<fields::StripKey> strip = stripOf(colonist);
+				return strip.has_value() ? strips->stretchOf(colonist, *strip) : nullptr;
+			}
+			/// He has got to the start, and the work goes on.
+			[[nodiscard]] bool isTilling(EntityID colonist) {
+				const WorkedStrip* till = action(colonist).workedStrip();
+				return action(colonist).isActive() && till != nullptr && till->isAtStart && stretchOf(colonist) != nullptr;
+			}
+			/// Whether his work on a strip has come to `millimeters` along the row.
+			[[nodiscard]] bool hasReached(EntityID colonist, std::int64_t millimeters) {
+				return isTilling(colonist) && stretchOf(colonist)->reached() >= millimeters;
+			}
+			/// Movers are pushed apart, and out of walls, as in the game.
+			void registerCollisions() {
+				world->registerSystem<CollisionSystem>();
+				world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+			}
+			/// A trunk 0.4 m across, `at` its middle.
+			void trunkAt(glm::vec2 at) {
+				assets::AssetDefinition trunk;
+				trunk.defName = "Test_Trunk";
+				trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(trunk));
+				const EntityID standing = world->createEntity();
+				ecs::setPosition(*world, standing, kLanding + at);
+				world->addComponent<Appearance>(standing, Appearance{"Test_Trunk"});
+			}
+			/// The ground tilled, but for what is still being worked.
+			[[nodiscard]] double tilledSquareMeters() const {
+				double squareMeters = 0.0;
+				for (const fields::GroundPatch& patch : worked.patches()) {
+					for (const geometry::RegionPolygon& polygon : patch.ground) {
+						squareMeters += geometry::regionAreaSquareMeters(polygon);
+					}
+				}
+				return squareMeters;
+			}
+		};
+
+		/// One who tills a long field, a storage container and a pile for it near by.
+		class ChainFieldAndBoxTest : public ChainTillingTest {
+		  protected:
+			ChainFieldAndBoxTest() {
+				gatheringWork = false;
+				tillWork = kTillAndStockWork;
+			}
+			void SetUp() override {
+				ChainTillingTest::SetUp();
+				world->registerSystem<StorageGoalSystem>();
+			}
+			[[nodiscard]] uint32_t stored(EntityID box) { return ecs::availableQuantity(inventory(box), "Pebble"); }
+		};
+
 	} // namespace
+
+	// A big field takes one person very long, and nobody would fill the container until it was done.
+	TEST_F(ChainFieldAndBoxTest, AShortContainerIsFilledFromTheFieldAndHeGoesBackToIt) {
+		drawField(40, 2);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+		const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, "Pebble", 0, StoragePriority::Medium, 4);
+		pileAt(colonist, {-3.0F, 3.0F}, "Pebble", 12, 12);
+		ASSERT_TRUE(runUntil([&] { return stored(box) >= 4; }, 60.0F));
+		ASSERT_FALSE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till).empty()) << "the field was done first";
+		ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }, 60.0F));
+
+		// One taken out is less than a quarter of what it is to keep.
+		ASSERT_GT(stored(box), 4U);
+		pileAt(colonist, {-3.0F, 4.0F}, "Pebble", 12, 12);
+		world->getComponent<StorageConfiguration>(box)->rules[0].minAmount = stored(box);
+		removeItem(inventory(box), "Pebble", 1);
+		storageChanged(*world);
+		const uint32_t left = stored(box);
+		run(3.0F);
+		EXPECT_TRUE(isTilling(colonist));
+		EXPECT_EQ(stored(box), left);
+	}
+
+	TEST_F(ChainFieldAndBoxTest, OrdinaryStockingWaitsForTheField) {
+		drawField(40, 2);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+		const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, "Pebble", 0, StoragePriority::Critical);
+		pileAt(colonist, {-3.0F, 3.0F}, "Pebble", 12, 12);
+		run(5.0F);
+		EXPECT_EQ(stored(box), 0U);
+		EXPECT_TRUE(stripOf(colonist).has_value());
+	}
 
 	// Without it two colonists walk to one strip, or the second stands by while others are open.
 	TEST_F(ChainStripTest, OneStripGoesToOneOfTwoColonistsAndTwoStripsToBoth) {
@@ -8327,6 +8451,307 @@ namespace ecs::test {
 		EXPECT_FALSE(task(colonist).isActive()) << "it began";
 		EXPECT_TRUE(runUntil([&] { return isOfferedAt(1.5F); }, 3.0F));
 		EXPECT_TRUE(runUntil([&] { return !till().has_value() || till()->status != OptionStatus::Selected; }, 3.0F));
+	}
+
+	// Without it a narrow strip takes as long as a whole one, skill does nothing, or work goes at another pace in long updates.
+	TEST_F(ChainTillingTest, AStripTakesTheTimeItsAreaSays) {
+		struct Case {
+			std::int64_t widthMm;
+			float		 level;
+			int			 updates; // for the same 300 game seconds
+			double		 millimeters;
+		};
+		for (const Case& each : std::initializer_list<Case>{
+				 {1000, 10.0F, 50, 3000.0}, {1000, 10.0F, 1, 3000.0}, {600, 10.0F, 50, 5000.0}, {1000, 0.0F, 50, 3000.0 / 1.8}
+			 }) {
+			SCOPED_TRACE(each.millimeters);
+			TearDown();
+			SetUp();
+			drawOutline({{0, 0}, {10'000, 0}, {10'000, each.widthMm}, {0, each.widthMm}}, 1);
+			const EntityID colonist = createFieldhand({-3.0F, 0.3F});
+			world->addComponent<Skills>(colonist).setLevel("Farming", each.level);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+			const double before = stretchOf(colonist)->workedMm;
+			for (int update = 0; update < each.updates; ++update) {
+				world->update(5.0F / static_cast<float>(each.updates));
+			}
+			ASSERT_TRUE(isTilling(colonist));
+			EXPECT_NEAR(stretchOf(colonist)->workedMm - before, each.millimeters, 1.0);
+			EXPECT_NEAR(position(colonist).x, static_cast<float>(stretchOf(colonist)->reached()) / 1000.0F, 0.3F)
+				<< "he goes along with it";
+		}
+	}
+
+	// Without it he tills under what lies there when an update is long, or the grass goes before he comes to it.
+	TEST_F(ChainTillingTest, NoHalfMetreIsPassedUnlookedAtHoweverLongTheUpdate) {
+		drawField(10, 1);
+		std::vector<std::int64_t> looked;
+		std::int64_t			  bareTo = 0;
+		strips->setTakenNow([&](EntityID, const world::PointRing& about) {
+			looked.push_back(std::llround(static_cast<double>(frame.millimeters(about).front().x) / 500.0));
+			return std::vector<GroundTaken>{};
+		});
+		strips->setTurnUnder([&](const world::PointRing& about, const auto& /*isWorked*/) {
+			for (const geometry::Vec2i64& corner : frame.millimeters(about)) {
+				bareTo = std::max(bareTo, corner.x);
+			}
+		});
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] {
+			if (const fields::Stretch* stretch = stretchOf(colonist); stretch != nullptr && isTilling(colonist)) {
+				EXPECT_GE(bareTo + 2, stretch->reached()); // what is measured back from a place may be a millimetre off
+				EXPECT_LE(bareTo, stretch->reached() + 502);
+			}
+			return hasReached(colonist, 1200);
+		}));
+		world->update(40.0F);
+		run(1.0F);
+		std::vector<std::int64_t> all(20);
+		std::iota(all.begin(), all.end(), 0);
+		EXPECT_EQ(looked, all);
+		EXPECT_NEAR(tilledSquareMeters(), 10.0, 0.01);
+	}
+
+	// Without it he leaves his strip for the next one, or for a pile beside him, at one of the decisions he makes as he works.
+	TEST_F(ChainTillingTest, HeStaysOnHisStripToItsEndWithNearerWorkAbout) {
+		for (const std::int64_t width : {1, 3}) { // the one strip is the field's last
+			SCOPED_TRACE(width);
+			TearDown();
+			SetUp();
+			drawField(10, width);
+			gatheringSite("Stick", 20, {5.0F, 6.0F});
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			settle();
+			ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 3000); }));
+			pileAt(colonist, {3.0F, static_cast<float>(width) + 0.5F}, "Stick", 6, 2);
+			const std::uint64_t instance = task(colonist).instanceId;
+			ASSERT_TRUE(runUntil([&] { return task(colonist).instanceId != instance || stretchOf(colonist) == nullptr; }, 60.0F));
+			run(0.3F);
+			EXPECT_NEAR(tilledSquareMeters(), 10.0, 0.01) << "he left before its end";
+		}
+	}
+
+	// Without it what somebody called away has done is lost, or the next begins at the other end, which is nearer to him.
+	TEST_F(ChainTillingTest, AnotherGoesOnFromWhereSomebodyCalledAwayStopped) {
+		drawField(10, 1);
+		const EntityID first = createFieldhand({-3.0F, 0.5F});
+		remember(first, {-12.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return hasReached(first, 3000); }));
+		setNeed(first, "thirst", 5.0F);
+		decideAtOnce(first);
+		ASSERT_TRUE(runUntil([&] { return !stripOf(first).has_value(); }, 1.0F));
+		run(0.3F);
+		ASSERT_EQ(worked.patches().size(), 1U);
+		const auto stoppedAt = std::llround(fields::boxOf(worked.patches().front().ground.front().outer).highX);
+		EXPECT_GE(stoppedAt, 3000);
+
+		const EntityID second = createFieldhand({9.0F, 3.0F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return isTilling(second); }, 10.0F));
+		EXPECT_EQ(stretchOf(second)->from, stoppedAt);
+		EXPECT_EQ(stretchOf(second)->to, 10'000);
+	}
+
+	// Without it he is sent to a pile laid in his way over and over, or its ground is never tilled once it is gone.
+	TEST_F(ChainTillingTest, APileLaidInHisWayIsWorkedRoundAndItsGroundOnceItIsGone) {
+		drawField(10, 1);
+		std::vector<GroundTaken> lying{{.position = kLanding + glm::vec2{5.2F, 0.5F}, .outline = {}}};
+		strips->setTakenNow([&lying](EntityID, const world::PointRing&) { return lying; });
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		std::set<std::uint64_t> tries;
+		ASSERT_TRUE(runUntil(
+			[&] {
+				if (action(colonist).workedStrip() != nullptr) {
+					tries.insert(task(colonist).instanceId);
+				}
+				return tilledSquareMeters() > 9.49;
+			},
+			60.0F
+		));
+		EXPECT_EQ(tries.size(), 2U) << "up to it, and past it";
+		run(3.0F);
+		EXPECT_NEAR(tilledSquareMeters(), 9.5, 0.01);
+		EXPECT_FALSE(stripOf(colonist).has_value());
+
+		lying.clear();
+		EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 9.99; }));
+	}
+
+	// Without it he stops where he arrives beside a strip's end that he can't stand on, over and over.
+	TEST_F(ChainTillingTest, HeBeginsBesideAWallAndBesideATrunk) {
+		for (const bool isWall : {false, true}) {
+			SCOPED_TRACE(isWall);
+			TearDown();
+			SetUp();
+			drawField(10, 1);
+			if (isWall) {
+				wall({-0.2F, -2.0F}, {-0.2F, 3.0F}, construction::FoundationState::Built);
+			} else {
+				trunkAt({-0.25F, 0.5F});
+			}
+			run(1.0F);
+			const EntityID colonist = createFieldhand({3.0F, 3.0F});
+			knowTheBuiltWalls(colonist);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return action(colonist).workedStrip() != nullptr; }));
+			ASSERT_EQ(stretchOf(colonist)->from, 0);
+			const std::uint64_t instance = task(colonist).instanceId;
+			EXPECT_TRUE(runUntil([&] { return hasReached(colonist, 2000); }));
+			EXPECT_EQ(task(colonist).instanceId, instance);
+		}
+	}
+
+	// Without it he is set down in a trunk or a pond, or on the far side of a wall, by one long step or by many short ones.
+	TEST_F(ChainTillingTest, HeNeverStandsInATrunkOrInWaterNorGoesThroughAWall) {
+		static world::globe::test_support::MadeUpGround land(world::WorldGrid::active().planet());
+		static const bool isLaid = [] {
+			// Over the near third of the field's one band, from a metre before it to a metre past it.
+			land.addLake({.shore = fromLanding(5.0F, 0.35F).place(), .shoreMeters = 12.0, .acrossMeters = 4.0});
+			land.stand(kLanding.place(), 250.0);
+			placeEveryChunk(land.keeper());
+			return true;
+		}();
+		ASSERT_TRUE(isLaid);
+		for (const float longUpdate : {0.0F, 20.0F}) {
+			SCOPED_TRACE(longUpdate);
+			TearDown();
+			SetUp();
+			registerCollisions();
+			nav->setGround(&land.keeper());
+			drawField(10, 1);
+			trunkAt({5.25F, 0.5F});
+			wall({-0.5F, -2.0F}, {-0.5F, 3.0F}, construction::FoundationState::Built);
+			const std::vector<GroundTaken> trunk{{.position = kLanding + glm::vec2{5.25F, 0.5F}, .outline = {}}};
+			strips->setTakenNow([&trunk](EntityID, const world::PointRing&) { return trunk; });
+			const EntityID colonist = createFieldhand({3.0F, 3.0F});
+			knowTheBuiltWalls(colonist);
+			settle();
+			const auto expectHeStandsClear = [&] {
+				ASSERT_TRUE(nav->isValidPosition(world->getComponent<Location>(colonist)->point))
+					<< position(colonist).x << ", " << position(colonist).y;
+				ASSERT_GT(position(colonist).x, -0.5F);
+			};
+			ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+			ASSERT_EQ(stretchOf(colonist)->from, 0);
+			if (longUpdate > 0.0F) {
+				world->update(longUpdate); // more than takes him to the trunk
+				ASSERT_NO_FATAL_FAILURE(expectHeStandsClear());
+				EXPECT_LT(position(colonist).x, 5.05F);
+			}
+			EXPECT_TRUE(runUntil(
+				[&] {
+					expectHeStandsClear();
+					return HasFatalFailure() || tilledSquareMeters() > 9.49;
+				},
+				90.0F
+			));
+		}
+	}
+
+	// Without it he begins a strip he can't get near to, works a little of it from afar, and is sent back to it for good.
+	TEST_F(ChainTillingTest, AnEndHeCannotGetNearToIsPassedByForTheOther) {
+		registerCollisions();
+		drawField(10, 1);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] {
+			const WorkedStrip* till = action(colonist).workedStrip();
+			return till != nullptr && !till->isAtStart;
+		}));
+		const std::uint64_t first = task(colonist).instanceId;
+		wall({-0.9F, -1.0F}, {-0.9F, 2.0F}, construction::FoundationState::Built);
+		knowTheBuiltWalls(colonist);
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2{-1.5F, 0.5F});
+		// Each is a step past the wall, so he can't take it; a short one only brings him up against the wall.
+		world->update(2.0F);
+		world->update(2.0F);
+
+		std::set<std::uint64_t> begun{first};
+		ASSERT_TRUE(runUntil([&] {
+			if (action(colonist).workedStrip() != nullptr) {
+				begun.insert(task(colonist).instanceId);
+			}
+			return hasReached(colonist, 0) && task(colonist).instanceId != first;
+		}));
+		EXPECT_EQ(begun.size(), 2U);
+		EXPECT_EQ(stretchOf(colonist)->from, 10'000);
+		EXPECT_TRUE(worked.patches().empty()) << "he worked at the end he couldn't get to";
+	}
+
+	// Without it two side by side push each other off their work, or a second run of it goes another way.
+	TEST_F(ChainTillingTest, TwoOnNeighbouringStripsFinishBothAndTheSameWayEachRun) {
+		const auto tillBoth = [this] {
+			TearDown();
+			SetUp();
+			registerCollisions();
+			drawField(10, 2);
+			createFieldhand({-3.0F, 0.5F});
+			createFieldhand({-3.0F, 1.5F});
+			settle();
+			EXPECT_TRUE(runUntil([&] { return worked.stretches().size() == 2; }));
+			run(10.0F);
+			const SimulationChecksum midway = checksumOf(*world, &construction, &*store, &worked);
+			EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 19.99; }, 40.0F));
+			return std::pair(midway, checksumOf(*world, &construction, &*store, &worked));
+		};
+		const auto first = tillBoth();
+		const auto second = tillBoth();
+		EXPECT_EQ(first.first.partsUnlike(second.first), std::vector<ChecksumPart>{});
+		EXPECT_EQ(first.second.partsUnlike(second.second), std::vector<ChecksumPart>{});
+	}
+
+	// Without it work goes on in a field that is gone or whose rows run another way, or what was done of it is lost.
+	TEST_F(ChainTillingTest, WhatIsDoneStaysWhenTheFieldGoesOrItsRowsAreTurned) {
+		for (const bool isRemoved : {true, false}) {
+			SCOPED_TRACE(isRemoved);
+			TearDown();
+			SetUp();
+			drawField(10, 1);
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			settle();
+			ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 2000); }));
+			const double		  done = static_cast<double>(stretchOf(colonist)->reached()) / 1000.0;
+			const fields::FieldId field = store->all().front().id;
+			ASSERT_EQ(isRemoved ? store->remove(field) : store->setRows(field, 90'000), "");
+			world->update(kTick);
+			EXPECT_EQ(action(colonist).workedStrip(), nullptr);
+			run(0.3F);
+			EXPECT_NEAR(tilledSquareMeters(), done, 0.01);
+			if (!isRemoved) {
+				EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 9.95; }, 90.0F)) << "the rest, along the new rows";
+			}
+		}
+	}
+
+	// Without it he works over the feet of somebody the player has put there, or keeps the strip when the player takes him.
+	TEST_F(ChainTillingTest, HeWaitsForSomebodyThePlayerControlsAndTakenOverLetsGo) {
+		drawField(10, 1);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 1000); }));
+		const EntityID inTheWay = createFieldhand({5.45F, 0.5F});
+		ai->enterControl(inTheWay);
+		ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 4999); }));
+		run(2.0F);
+		ASSERT_TRUE(isTilling(colonist));
+		EXPECT_EQ(stretchOf(colonist)->reached(), 5000);
+		const glm::vec2 waitsAt = position(colonist);
+		run(1.0F);
+		EXPECT_EQ(position(colonist), waitsAt);
+		ecs::setPosition(*world, inTheWay, kLanding + glm::vec2{5.45F, 3.0F});
+		EXPECT_TRUE(runUntil([&] { return hasReached(colonist, 5300); }, 5.0F));
+
+		const double done = static_cast<double>(stretchOf(colonist)->reached()) / 1000.0;
+		ai->enterControl(colonist);
+		run(0.3F);
+		EXPECT_FALSE(stripOf(colonist).has_value());
+		EXPECT_FALSE(action(colonist).isActive());
+		EXPECT_TRUE(worked.stretches().empty());
+		EXPECT_NEAR(tilledSquareMeters(), done, 0.01);
 	}
 
 	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the

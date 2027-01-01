@@ -979,6 +979,9 @@ namespace queries {
 		}
 
 		[[nodiscard]] const ecs::OpenStrip* openStrip(const fields::StripKey& key) const {
+			if (stripAtWork.has_value() && stripAtWork->key == key) {
+				return &*stripAtWork;
+			}
 			return request.goal != nullptr && request.goal->strips != nullptr ? request.goal->strips->find(key) : nullptr;
 		}
 
@@ -1527,6 +1530,10 @@ namespace queries {
 				return claimed;
 			}
 			const ecs::OpenStrip& strip = *stripOf(candidate);
+			if (stripAtWork.has_value() && &strip == &*stripAtWork) {
+				candidate.goal = request.position;
+				return PassOverReason::None;
+			}
 			const std::array<world::WorldPoint, 2> ends{
 				candidate.position, candidate.position == strip.firstEnd ? strip.lastEnd : strip.firstEnd
 			};
@@ -1828,6 +1835,12 @@ namespace queries {
 			});
 			if (strip == nullptr || source == plan.sources.end()) {
 				return false;
+			}
+			if (request.keepStripAt.has_value()) {
+				stripAtWork = *strip;
+				stripAtWork->firstEnd = *request.keepStripAt;
+				stripAtWork->lastEnd = *request.keepStripAt;
+				strip = &*stripAtWork;
 			}
 			consider(stripCandidate(*source, false, *strip), nullptr);
 			keptConsidered = KeptTarget{.kind = CandidateKind::Strip, .identity = strip->key};
@@ -3326,6 +3339,7 @@ namespace queries {
 		const KnownStorageContainer*  consideredStorage = nullptr;
 		/// The strip candidate being scored or considered, so its facts need no search for it.
 		const ecs::OpenStrip*		  consideredStrip = nullptr;
+		std::optional<ecs::OpenStrip> stripAtWork; // the kept one, both its ends where his work has come to
 		/// Those whose ends this evaluation was the first to ask about, and that were on no ground joined to his.
 		std::size_t					  stripsShut = 0;
 		std::optional<QueryCandidate> waitingOn;

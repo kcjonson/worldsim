@@ -163,6 +163,7 @@ namespace ecs {
 				countGoals(GoalType::Build, assets::WorkGoal::Build);
 				countGoals(GoalType::Deconstruct, assets::WorkGoal::Deconstruct);
 				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
+				countTilling();
 				// What a craft or a build needs of the stock is theirs before a storage container's.
 				stockContainers();
 				countOwnedHauls();
@@ -529,6 +530,15 @@ namespace ecs {
 						supply(*goal);
 					}
 				}
+			}
+
+			void countTilling() {
+				const WorkHandle work = kinds.forGoal(assets::WorkGoal::Till);
+				goals.forEachGoalOfType(GoalType::Till, [&](const GoalTask& goal) {
+					++count.reads.goals;
+					const GoalTask* field = goal.parentGoalId.has_value() ? goals.getGoal(*goal.parentGoalId) : nullptr;
+					open(work, goal, field != nullptr ? *field : goal);
+				});
 			}
 
 			/// What `root`, a station's craft or a build site, is still short of.

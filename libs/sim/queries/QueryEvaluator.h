@@ -313,6 +313,9 @@ namespace queries {
 		std::optional<uint16_t> keepSpot;
 		/// The strip of the goal's field the creature holds, asked first and kept the same way.
 		std::optional<fields::StripKey> keepStrip;
+		/// Where his work on that strip has come to, once it has begun: it is offered there, and as he is at work on it, nothing
+		/// is asked of the way.
+		std::optional<world::WorldPoint> keepStripAt;
 		DefinitionGate			gate{};
 		/// What the asker refuses gives way to the next it does not refuse, of the prefer class of the best it refused or a
 		/// better one: with none there, there is no pick (QueryResult::refused).

@@ -25,6 +25,7 @@
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -42,11 +43,13 @@
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/MarkSystem.h>
+#include <ecs/systems/StripSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -916,12 +919,16 @@ namespace world_sim {
 		ASSERT_EQ(added.refusal, "");
 		store.setEntity(added.id, world.createEntity());
 		const fields::Field& field = *store.get(added.id);
-		const auto			 state = [&](const ecs::FieldLeft& left) { return textOf(adaptField(world, field, left, 0, {}), "State"); };
+		const auto			 state = [&](const ecs::FieldLeft& left) {
+			  return textOf(adaptField(world, field, left, std::nullopt, 0, {}), "State");
+		};
 
 		EXPECT_EQ(state({}), "(none)") << "not looked over yet";
 		EXPECT_EQ(state({.standing = {{tree, 2}, {bush, 12}}, .loose = 4, .isKnown = true}), "Clearing: 12 berry bushes, 2 trees, 4 loose items");
 		EXPECT_EQ(state({.standing = {}, .loose = 1, .isKnown = true}), "Clearing: 1 loose item");
 		EXPECT_EQ(state({.standing = {}, .loose = 0, .isKnown = true}), "Clear");
+		EXPECT_EQ(textOf(adaptField(world, field, {}, std::nullopt, 0, {}), "Tilled"), "(none)");
+		EXPECT_EQ(textOf(adaptField(world, field, {}, 45, 0, {}), "Tilled"), "45%");
 
 		auto&				   marks = world.registerSystem<ecs::MarkSystem>().registry();
 		const ecs::RegionThing thing{.kind = {.index = 0}, .defNameId = tree, .position = ecs::test::fromLanding(22.0F, 2.0F)};
@@ -929,8 +936,23 @@ namespace world_sim {
 			{.owner = field.entity, .rootGoalId = 0, .footprint = ecs::FootprintBounds{field.outline}}, std::span(&thing, 1), 0.0
 		);
 		marks.setWait(ecs::placeKey(thing.position, thing.defNameId), ecs::MarkWait::NeedsTool);
-		EXPECT_EQ(toolsNeeded(adaptField(world, field, {}, 0, {})), std::vector<std::string>{"Oak Tree: Axe"});
+		EXPECT_EQ(toolsNeeded(adaptField(world, field, {}, std::nullopt, 0, {})), std::vector<std::string>{"Oak Tree: Axe"});
 		registry.clearDefinitions();
+	}
+
+	// Without it a tiller's card reads the clock of an action that has none, and its meter never moves.
+	TEST_F(StructurePanelTest, ATillersProgressIsHowFarAlongHisStripHeIs) {
+		fields::FieldStore	 store{fields::test::kRules};
+		fields::WorkedGround worked;
+		world.registerSystem<ecs::StripSystem>().setFields(&store, &worked);
+		const ecs::EntityID	   tiller = world.createEntity();
+		const fields::StripKey strip{.field = 7};
+		worked.begin({.strip = strip, .worker = tiller, .from = 10'000, .to = 2000, .workedMm = 2000.0});
+		ecs::Action till;
+		till.rowTarget = ecs::WorkedStrip{.strip = strip};
+		EXPECT_FLOAT_EQ(adapters::actionProgress(world, tiller, till), 0.25F);
+		worked.end(strip);
+		EXPECT_LT(adapters::actionProgress(world, tiller, till), 0.0F) << "his work there is over";
 	}
 
 	// The rooms on a foundation, and a room's floor, are the built floor under the room's area, whichever foundation its

@@ -748,7 +748,12 @@ namespace world_sim {
 	}
 
 	PanelContent adaptField(
-		ecs::World& world, const fields::Field& field, const ecs::FieldLeft& left, std::int32_t rowMillidegrees, const FieldActions& actions
+		ecs::World&			  world,
+		const fields::Field&  field,
+		const ecs::FieldLeft& left,
+		std::optional<int>	  percentTilled,
+		std::int32_t		  rowMillidegrees,
+		const FieldActions&	  actions
 	) {
 		PanelContent content;
 		content.title = field.name;
@@ -756,6 +761,9 @@ namespace world_sim {
 		if (left.isKnown) {
 			const std::string text = leftText(left);
 			content.slots.push_back(TextSlot{"State", text.empty() ? std::string{"Clear"} : "Clearing: " + text});
+		}
+		if (percentTilled) {
+			content.slots.push_back(TextSlot{"Tilled", std::to_string(*percentTilled) + "%"});
 		}
 		pushMissingTools(content, world, field.entity);
 		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(rowMillidegrees)});

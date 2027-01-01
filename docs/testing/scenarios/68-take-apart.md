@@ -1,4 +1,4 @@
-# Scenario 66: Take placed items apart
+# Scenario 68: Take placed items apart
 
 **Status:** ready  
 **Last verified:** 2027-01-01

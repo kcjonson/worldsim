@@ -268,6 +268,35 @@ namespace ecs::test {
 		EXPECT_EQ(strips->openStrips(field).size(), 15U);
 	}
 
+	// Without it the player reads a share before it is known, 100% with ground left, or nothing of the work going on.
+	TEST_F(StripSystemTest, TheShareWorkedCountsWhatIsClosedAsLeftAndWhatIsBeingWorkedAsDone) {
+		const EntityID field = drawField(); // 160 square metres
+		take(field, 0, {{.position = frame.point(geometry::Vec2i64{200, 500})}});
+		step(1);
+		EXPECT_EQ(strips->percentWorked(field), std::nullopt) << "it isn't all cut yet";
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 0);
+
+		const fields::RowAxes rows = fields::axesOf(store.all().front());
+		worked.join(rows, {{rectangle(20'000, 0, 40'000, 4000), {}}});
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 50);
+		const StripKey key = keyOf(field, 3, 1);
+		const EntityID worker = workerOn(key, strips->find(key)->firstEnd);
+		ASSERT_TRUE(strips->moveOn(worker, key, 5000.0)); // 5 of the 160
+		EXPECT_EQ(strips->percentWorked(field), 53);
+
+		letGo(worker);
+		settle();
+		worked.join(rows, {{rectangle(500, 0, 20'000, 4000), {}}, {rectangle(0, 1000, 500, 4000), {}}});
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 99) << "all but what lies there";
+		take(field, 0, {});
+		worked.join(rows, {{rectangle(0, 0, 500, 1000), {}}});
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 100);
+	}
+
 	// Without it nobody can tell where to go on with a strip somebody left, or the next strip's work is taken for its own.
 	TEST_F(StripSystemTest, AStripKnowsAtWhichEndItsWorkStopped) {
 		const EntityID field = drawField();

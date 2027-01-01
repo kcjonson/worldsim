@@ -690,6 +690,12 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(held).identity, ecs::TargetIdentity{keyOfBand(1)}) << "his own, whatever else is open";
 		EXPECT_EQ(pickOf(held).position, strips[1].lastEnd) << "by its nearer end";
 		EXPECT_EQ(held.visits, 1U);
+		const world::WorldPoint reached = fromLanding(9.0F, 1.0F);
+		asked.keepStripAt = reached;
+		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(1)}) << "at work on it, and both its ends are nearer";
+		EXPECT_EQ(pickOf(run(asked)).position, reached);
+		EXPECT_EQ(pickOf(run(asked)).goal, asked.position) << "he goes nowhere for it";
+		asked.keepStripAt.reset();
 		asked.keepStrip = keyOfBand(9);
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
