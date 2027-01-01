@@ -1,8 +1,8 @@
 # Air temperature at a place and time
 
-**Status:** The day's mean is built (item 1 of the build order). The simulation's reading of it (item 2, WOR-1885) and the daily swing are not.
+**Status:** The day's mean is built, and the simulation's reading of it (both items of the build order). The daily swing is not.
 **Created:** 2026-12-27
-**Tracks:** WOR-1884 (air temperature at a place and date), under WOR-1219 (weather)
+**Tracks:** WOR-1884 (air temperature at a place and date) and WOR-1885 (the simulation reads it), under WOR-1219 (weather)
 **Related:** [Weather](../design/game-systems/world/weather.md) (what this is the first slice of), [Farming, The first build](../design/game-systems/world/farming.md#the-first-build) (its first reader), [Planet orbit and rotation](./planet-orbit-and-rotation.md) (the sun it reads), [Worldgen seasonal climate](./worldgen-seasonal-climate.md) (WOR-1003, which replaces its yearly term)
 
 One pure function of a place and a planet time gives the mean air temperature of the day round that moment, in degrees C. The first farm's plant, Crop One, grows by it and reads nothing else, so it is all that gets built now. The swing between day and night comes with the rest of weather, because frost needs a day's minimum. Its design is settled below, so that it goes on top of this function and not beside it.
@@ -13,7 +13,7 @@ Not here: rain, spells, differences between years, soil temperature, frost event
 
 Each planet cell has `temperatureMean` and `temperatureRange` (0.1 C steps, the range a half-range) and `precipitation` (mm a year). `AtmosphereStage` has already cooled the mean for the cell's height, by 6.5 C a km. `GlacierStage` takes a year as `mean + halfRange * cos(...)` over 12 even steps to decide where land ice lasts, which depends on the spread of temperatures over the year and not on when they fall. `SnowStage` reads the mean alone.
 
-The sun is known for any tilt, eccentricity, and spin (`orbit/`). `PlanetBiomes::at` blends biomes near the line between two cells, but nothing blends a number across a whole cell. `GameSimulation::Args` has the planet's orbit and not the planet, though both callers (`GameScene`, `HeadlessGame`) hold the whole planet.
+The sun is known for any tilt, eccentricity, and spin (`orbit/`). `PlanetBiomes::at` blends biomes near the line between two cells, but nothing blends a number across a whole cell. `GameSimulation::Args` has the planet, which both callers (`GameScene`, `HeadlessGame`) hold.
 
 ## The day's mean
 
@@ -84,7 +84,7 @@ The three cells and their weights come from `cellsAround(grid, direction)`, a fu
 
 ### sim: how a system asks
 
-New `libs/sim/ecs/systems/WeatherSystem.h/.cpp`. It owns the `AirTemperature` and takes the time from `TimeSystem::planetTime()`:
+`libs/sim/ecs/systems/WeatherSystem.h/.cpp` owns the `AirTemperature` and takes the time from `TimeSystem::planetTime()`:
 
 ```cpp
 explicit WeatherSystem(std::shared_ptr<const worldgen::GeneratedWorld> planet);
@@ -93,7 +93,7 @@ double dailyMeanTemperature(world::WorldPoint point) const; // now
 double dailyMeanTemperature(world::WorldPoint point, PlanetTime time) const; // with crops
 ```
 
-It is a system only so others can find it through the world. Its `update` does nothing, and it holds no state. `GameSimulation::Args::orbit` becomes `planet`, a `std::shared_ptr<const worldgen::GeneratedWorld>`, and `TimeSystem` gets its orbit as a pointer into it, which removes the copy both callers make now. `sim` already includes worldgen's headers, so no library gains a dependency.
+It is a system only so others can find it through the world. Its `update` does nothing, and it holds no state. `GameSimulation::Args::planet` is a `std::shared_ptr<const worldgen::GeneratedWorld>`, and `TimeSystem` gets its orbit as a pointer into it, so nobody copies it. `sim` already includes worldgen's headers, so no library gains a dependency.
 
 **When a crop ticks.** Once a game day. Where the sun stands still no day ever ends, so crops there tick every 24 hours of game time.
 
@@ -109,7 +109,7 @@ A field asks once a game day. Later, 10,000 plants would ask 10,000 times a day.
 
 ### Seeing it
 
-`/api/state?what=time` gains `dailyMeanTemperatureC` in its `view` block, for the centre of the view. The `camera` control picks the place and the `time` verb's `skip` moves the date, so no new verb is needed. Nothing goes in the HUD.
+`/api/state?what=time` has `dailyMeanTemperatureC` in its `view` block, for the centre of the view. The `camera` control picks the place and the `time` verb's `skip` moves the date, so no new verb is needed. Nothing goes in the HUD.
 
 ## The daily swing, with the rest of weather
 
@@ -194,5 +194,5 @@ The yearly harmonic and `kYearResponseDays` are deleted. The yearly term becomes
 
 ### 2. The simulation and the dev view, after item 1
 
-- **Files:** new `ecs/systems/WeatherSystem.h/.cpp` and `WeatherSystem.test.cpp` in `libs/sim/`, and `libs/sim/CMakeLists.txt`; `world/GameSimulation.h/.cpp`, `GameScene.cpp`, and `dev/DevCommandHandler.cpp` in `apps/world-sim/scenes/game/`; `apps/world-sim/headless/HeadlessGame.cpp`; `docs/testing/README.md` and `docs/testing/scenarios/35-day-and-night.md`.
+- **Files:** new `ecs/systems/WeatherSystem.h/.cpp` and `WeatherSystem.test.cpp` in `libs/sim/`, and `libs/sim/CMakeLists.txt`; `world/GameSimulation.h/.cpp`, `GameScene.cpp`, and `dev/DevCommandHandler.cpp` in `apps/world-sim/scenes/game/`; `apps/world-sim/headless/HeadlessGame.cpp` and `HeadlessGame.test.cpp`, whose planet needs a climate; `docs/testing/README.md` and `docs/testing/scenarios/35-day-and-night.md`.
 - **Tests:** the system gives the function's answer at the clock's time, before and after a skip. Two headless runs of one game still have equal checksums. Scenario 35 gains a line: the view's daily mean is there, and differs after a skip of 60 days.
