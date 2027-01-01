@@ -128,8 +128,9 @@ namespace ecs {
 			return {};
 		}
 		if (const WorkedStrip* till = action->workedStrip()) {
-			CreaturePose pose{.motion = action->values->motion};
-			if (!pose.motion.empty()) {
+			CreaturePose pose;
+			if (till->isAtStart && !action->values->motion.empty()) {
+				pose.motion = action->values->motion;
 				pose.turnRadians = turnToward(till->ahead);
 			}
 			return pose;

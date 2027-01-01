@@ -163,6 +163,8 @@ TEST_F(CreaturePoseTest, AWorkTargetWithNoUsePoseTurnsHimTowardIt) {
 TEST_F(CreaturePoseTest, TillingHeFacesAlongTheRow) {
 	doing(working, TaskState::Arrived);
 	world.getComponent<Action>(creature)->rowTarget = WorkedStrip{.strip = {.field = 7}, .ahead = {-10.0F, 0.0F}};
+	EXPECT_EQ(pose().motion, "") << "he is walking to where it begins";
+	world.getComponent<Action>(creature)->workedStrip()->isAtStart = true;
 	EXPECT_EQ(pose().motion, "work");
 	ASSERT_TRUE(pose().turnRadians.has_value());
 	EXPECT_FLOAT_EQ(*pose().turnRadians, kQuarterTurn) << "the row runs to the screen's left";
