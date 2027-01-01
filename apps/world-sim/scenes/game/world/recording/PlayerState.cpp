@@ -85,7 +85,6 @@ namespace world_sim {
 				  entries(entries) {}
 
 			std::vector<RecordedLine> lines() {
-				time();
 				fieldsRemoved(); // first, since what is drawn next may lie there
 				construction();
 				things();
@@ -121,12 +120,6 @@ namespace world_sim {
 			}
 			[[nodiscard]] static std::string ends(const PlayerState::Wall& wall) {
 				return pointValue(wall.from) + ';' + pointValue(wall.to);
-			}
-
-			void time() {
-				if (after.speed != before.speed) {
-					write("speed", {{"to", std::to_string(static_cast<int>(after.speed))}});
-				}
 			}
 
 			[[nodiscard]] static bool isExtension(const PlayerState::Floor& floor) {
@@ -507,7 +500,6 @@ namespace world_sim {
 	playerStateOf(const ecs::World& world, const construction::ConstructionWorld& construction, const fields::FieldStore& fields) {
 		PlayerState					 state;
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		state.speed = world.getSystem<ecs::TimeSystem>().speed();
 
 		for (const auto& [target, mark] : world.getSystem<ecs::MarkSystem>().registry().all()) {
 			if (mark.byPlayer) {

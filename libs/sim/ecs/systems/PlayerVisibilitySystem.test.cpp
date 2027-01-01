@@ -52,6 +52,7 @@
 #include <test-support/RepoRoot.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
@@ -926,18 +927,14 @@ TEST(PlayerVisibilitySystem, SeenNeverShrinksTowardAWideningShadow) {
 
 namespace {
 
-	// A colony among placed rings with vision every 5th frame, as the game runs it: each frame's time
-	// jitters up to 5% either way about `framesPerSecond`, and a colonist walks 2 m/s with an active
-	// MovementTarget, each frame's walk that frame's time at the game's speed.
+	// A colony among placed rings, updated as the game runs it, and a colonist walking with an active MovementTarget.
 	struct ForestColony {
 		World					world;
-		TimeSystem&				time	   = world.registerSystem<TimeSystem>(testPlanetClock());
+		TimeSystem&				clock	   = world.registerSystem<TimeSystem>(testPlanetClock());
 		VisionSystem&			vision	   = world.registerSystem<VisionSystem>();
 		NavigationSystem&		navigation = world.registerSystem<NavigationSystem>();
 		PlayerVisibilitySystem& visibility = world.registerSystem<PlayerVisibilitySystem>();
 		std::int64_t			nextKind   = 1;
-		std::mt19937			jitter{3};
-		float					framesPerSecond = 60.0F;
 
 		static constexpr const char* kTrunkDefName = "Test_Trunk";
 
@@ -991,21 +988,18 @@ namespace {
 			return colonist;
 		}
 
-		float frameSeconds() { return std::uniform_real_distribution<float>(0.95F, 1.05F)(jitter) / framesPerSecond; }
-
-		// One frame: he walks east that frame's walk, `sideways` his offset from the line y = 0.
+		// One update: he walks east its stride, `sideways` his offset from the line y = 0.
 		void step(EntityID colonist, float sideways) {
-			const float seconds = frameSeconds();
 			const glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(colonist)->point);
-			ecs::setPosition(world, colonist, kLanding + glm::vec2{at.x + world.getComponent<MovementTarget>(colonist)->speed * seconds * time.speedScale(), sideways});
-			world.update(seconds);
+			ecs::setPosition(world, colonist, kLanding + glm::vec2{at.x + world.getComponent<MovementTarget>(colonist)->speed * ticks::kSeconds, sideways});
+			world.update(ticks::kSeconds);
 		}
 
 		void remove(EntityID colonist) {
 			world.destroyEntity(colonist);
-			world.update(1.0F / 60.0F);
+			world.update(ticks::kSeconds);
 			for (int frame = 0; frame < 5000 && visibility.seenArea().shapesPending() > 0; ++frame) {
-				world.update(1.0F / 60.0F);
+				world.update(ticks::kSeconds);
 			}
 			ASSERT_EQ(visibility.seenArea().shapesPending(), 0U);
 		}
@@ -1147,26 +1141,16 @@ namespace {
 		return false;
 	}
 
-	struct ForestWalkCase {
-		GameSpeed speed;
-		float	  framesPerSecond;
-	};
-
 } // namespace
 
-// Walking a stand with a sideways wobble at 1x and 10x, at 60 and at 20 frames a second with jittery
-// frames (sight-softening.md 6.2, 6.3): legs end by the spread and by turns; every frame the bright
-// shape is in the record or a pending shape; the eased rim moves no side more in a frame than his walk
+// Walking a stand with a sideways wobble (sight-softening.md 6.2, 6.3): legs end by the spread and by turns; every update
+// the bright
+// shape is in the record or a pending shape; the eased rim moves no side more in an update than his walk
 // over rimEaseMm of the ease's span, and nothing at a restart; and once he is gone no seen point lies
 // farther from a shape a leg held (its build's ranges at the slack radius, where he stood) than 6.2's
-// bounds in the landing's forest, 1.16 m at 1x and 3.6 m at 10x as a distance, 1.58 m and 4.9 m
-// radially from where he stood.
-class ForestLegs : public ::testing::TestWithParam<ForestWalkCase> {};
-
-TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
+// bounds in the landing's forest, 1.16 m as a distance and 1.58 m radially from where he stood.
+TEST(PlayerVisibilitySystem, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 	ForestColony colony;
-	colony.time.setSpeed(GetParam().speed);
-	colony.framesPerSecond = GetParam().framesPerSecond;
 	colony.plant({-40.0F, -40.0F}, {80.0F, 40.0F}, 4.0F, 0.65F, 5);
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 
@@ -1220,9 +1204,8 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 	colony.remove(colonist);
 
 	// Seen points away from the walk, where the record's edge is, against every shape a leg held.
-	const bool	 tenTimes		= GetParam().speed == GameSpeed::VeryFast;
-	const double distanceBound	= tenTimes ? 3600.0 : 1160.0;
-	const double radialBound	= tenTimes ? 4900.0 : 1580.0;
+	constexpr double distanceBound = 1160.0;
+	constexpr double radialBound = 1580.0;
 	double		 farthest		= 0.0;
 	double		 farthestRadial = 0.0;
 	int			 tested			= 0;
@@ -1253,34 +1236,19 @@ TEST_P(ForestLegs, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHeld) {
 	std::printf("[ ForestLegs ] %zu legs, the record at most %.0f mm past the shapes held, %.0f mm radially\n", legs, farthest, farthestRadial);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-	SpeedsAndFrameRates,
-	ForestLegs,
-	::testing::Values(
-		ForestWalkCase{GameSpeed::Normal, 60.0F}, ForestWalkCase{GameSpeed::VeryFast, 60.0F}, ForestWalkCase{GameSpeed::Normal, 20.0F},
-		ForestWalkCase{GameSpeed::VeryFast, 20.0F}
-	),
-	[](const ::testing::TestParamInfo<ForestWalkCase>& info) {
-		return std::string(info.param.speed == GameSpeed::VeryFast ? "TenTimes" : "OneTimes") + "At" + std::to_string(static_cast<int>(info.param.framesPerSecond));
-	}
-);
-
 // The spread past softLegToleranceMm ends a leg, the tolerance scaled by the distance between builds
-// at his pace and the game's speed: 500 mm at 2 m/s, 1,667 mm at ten times that, at any frame rate (sight-softening.md 6.6).
-// Walking straight past a clump, a leg whose ranges spread 600 to 1,600 mm ends by the spread at 1x
-// and not at 10x, at 60 and at 20 frames a second with jittery frames; past a denser clump, spreading
-// more than 1,700 mm, it ends by the spread at 10x too. A colonist ten times as quick at 1x is as one at 10x.
+// at his pace : 500 mm at 2 m/s and 2,500 mm at ten times that (sight-softening.md 6.6).
+// Walking straight past a clump, a leg whose ranges spread 600 to 1,600 mm ends by the spread at 2 m/s
+// and not at 20; past a denser clump, spreading more than 2,500 mm, it ends by the spread at 20 too.
 TEST(PlayerVisibilitySystem, TheSpreadEndsALegByHisPacesTolerance) {
 	EXPECT_EQ(vision::legToleranceMm(500, 2.0), 500);
-	EXPECT_EQ(vision::legToleranceMm(500, 20.0), 1667);
-	EXPECT_EQ(vision::legToleranceMm(500, 23.0), 1917) << "10x on a floor of 1.15";
+	EXPECT_EQ(vision::legToleranceMm(500, 20.0), 2500);
+	EXPECT_EQ(vision::legToleranceMm(500, 23.0), 2875) << "on a floor of 1.15";
 	EXPECT_EQ(vision::legToleranceMm(500, 0.0), 500) << "never walked";
 
 	// The most any side's range spread over the walk, and the legs the spread ended.
-	const auto walkPast = [](GameSpeed speed, int trunks, float framesPerSecond, float metersPerSecond = 2.0F) {
+	const auto walkPast = [](int trunks, float metersPerSecond) {
 		ForestColony colony;
-		colony.time.setSpeed(speed);
-		colony.framesPerSecond = framesPerSecond;
 		for (int trunk = 0; trunk < trunks; ++trunk) {
 			colony.place({9.0F + 0.9F * static_cast<float>(trunk % 4), 6.0F + 0.9F * static_cast<float>(trunk / 4)}, 0.6F);
 		}
@@ -1305,20 +1273,16 @@ TEST(PlayerVisibilitySystem, TheSpreadEndsALegByHisPacesTolerance) {
 		EXPECT_EQ(feed.legsEndedBy(vision::LegEnd::Turn) + feed.legsEndedBy(vision::LegEnd::Jump), 0U) << "a straight walk";
 		return std::pair{spread, feed.legsEndedBy(vision::LegEnd::Spread)};
 	};
-	for (const float framesPerSecond : {60.0F, 20.0F}) {
-		const auto [spreadAtOne, endedAtOne] = walkPast(GameSpeed::Normal, 2, framesPerSecond);
-		const auto [spreadAtTen, endedAtTen] = walkPast(GameSpeed::VeryFast, 2, framesPerSecond);
-		ASSERT_GT(spreadAtOne, 600) << framesPerSecond << " frames a second";
-		ASSERT_LT(spreadAtTen, 1600) << framesPerSecond << " frames a second";
-		EXPECT_GT(endedAtOne, 0U) << "a " << spreadAtOne << " mm spread ends the leg at 1x, " << framesPerSecond << " frames a second";
-		EXPECT_EQ(endedAtTen, 0U) << "a " << spreadAtTen << " mm spread does not at 10x, " << framesPerSecond << " frames a second";
-	}
-	const auto [spreadQuick, endedQuick] = walkPast(GameSpeed::Normal, 2, 60.0F, 20.0F);
+	const auto [spreadAtAWalk, endedAtAWalk] = walkPast(2, 2.0F);
+	ASSERT_GT(spreadAtAWalk, 600);
+	EXPECT_GT(endedAtAWalk, 0U) << "a " << spreadAtAWalk << " mm spread ends the leg at 2 m/s";
+	const auto [spreadQuick, endedQuick] = walkPast(2, 20.0F);
 	ASSERT_GT(spreadQuick, 600);
-	EXPECT_EQ(endedQuick, 0U) << "a " << spreadQuick << " mm spread does not at 20 m/s at 1x";
-	const auto [spreadDense, endedDense] = walkPast(GameSpeed::VeryFast, 8, 60.0F);
-	ASSERT_GT(spreadDense, 1700);
-	EXPECT_GT(endedDense, 0U) << "a " << spreadDense << " mm spread ends it at 10x";
+	ASSERT_LT(spreadQuick, 1600);
+	EXPECT_EQ(endedQuick, 0U) << "a " << spreadQuick << " mm spread does not at 20 m/s";
+	const auto [spreadDense, endedDense] = walkPast(8, 20.0F);
+	ASSERT_GT(spreadDense, 2500);
+	EXPECT_GT(endedDense, 0U) << "a " << spreadDense << " mm spread ends it at 20 m/s";
 }
 
 // From open ground into a stand and up to a tall opaque body and past it (sight-softening.md 5.1, 6.1, 6.3): he
@@ -1371,16 +1335,17 @@ TEST(PlayerVisibilitySystem, StandingStillTheRimHoldsWhileARingArrives) {
 	ForestColony colony;
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.world.getComponent<MovementTarget>(colonist)->active = false;
-	for (int frame = 0; frame < 10; ++frame) {
-		colony.world.update(1.0F / 60.0F);
+	for (std::uint32_t update = 0; update < 4 * vision::kSightPassUpdates; ++update) {
+		colony.world.update(ticks::kSeconds);
 	}
-	colony.place({10.0F, 0.0F}, 0.8F, std::llround(colony.time.simulationSeconds() * 1000.0));
-	colony.world.update(1.0F / 60.0F);
+	// The next is a pass.
+	colony.place({10.0F, 0.0F}, 0.8F, std::llround(colony.clock.simulationSeconds() * 1000.0));
+	colony.world.update(ticks::kSeconds);
 	const std::optional<std::vector<Vec2i64>> first = outlineOf(drawnNow(colony, colonist));
 	ASSERT_TRUE(first.has_value());
 	const std::uint64_t builds = colony.vision.buildCount();
 	for (int frame = 0; frame < 120; ++frame) {
-		colony.world.update(1.0F / 60.0F);
+		colony.world.update(ticks::kSeconds);
 		EXPECT_EQ(outlineOf(drawnNow(colony, colonist)), first) << "frame " << frame;
 	}
 	EXPECT_GT(colony.vision.buildCount(), builds + 10) << "the arriving ring rebuilt his shape";
@@ -1441,29 +1406,27 @@ TEST(PlayerVisibilitySystem, OnlyAnOpaqueWallInReachSweepsThePolygonPath) {
 TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 	assets::ConstructionRegistry::Get().clear();
 	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+	for (const float metersPerSecond : {2.0F, 20.0F}) {
 		construction::ConstructionWorld walls;
 		buildWall(walls, {-60000, 6000}, {220000, 6000});
 		ForestColony colony;
 		colony.vision.setConstructionWorld(&walls);
 		colony.visibility.setConstructionWorld(&walls);
-		colony.time.setSpeed(speed);
 		std::vector<EntityID> colonists;
 		for (int walker = 0; walker < 12; ++walker) {
-			colonists.push_back(colony.addColonist({-4.0F * static_cast<float>(walker), -1.0F - 0.3F * static_cast<float>(walker % 5)}));
+			colonists.push_back(colony.addColonist({-4.0F * static_cast<float>(walker), -1.0F - 0.3F * static_cast<float>(walker % 5)}, metersPerSecond));
 		}
 		const vision::globe::SeenArea& seen		= colony.visibility.seenArea();
 		std::size_t				mostSweeps	= 0;
 		std::size_t				mostWaiting = 0;
 		std::size_t				waitingRun	= 0;
 		std::size_t				longestRun	= 0;
-		for (int frame = 0; frame < 480; ++frame) {
-			const float seconds = colony.frameSeconds();
+		for (int update = 0; update < 160; ++update) {
 			for (const EntityID colonist : colonists) {
 				const glm::vec2 at = world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point);
-				ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{at.x + 2.0F * seconds * colony.time.speedScale(), at.y});
+				ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{at.x + metersPerSecond * ticks::kSeconds, at.y});
 			}
-			colony.world.update(seconds);
+			colony.world.update(ticks::kSeconds);
 			mostSweeps				 = std::max(mostSweeps, seen.sweepsWaiting());
 			const std::size_t queued = seen.pending().shapesWaiting + seen.pending().piecesWaiting;
 			mostWaiting				 = std::max(mostWaiting, queued);
@@ -1474,13 +1437,13 @@ TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 			colony.world.destroyEntity(colonist);
 		}
 		for (int frame = 0; frame < 4000 && (seen.shapesPending() > 0 || seen.sweepsWaiting() > 0); ++frame) {
-			colony.world.update(1.0F / 60.0F);
+			colony.world.update(ticks::kSeconds);
 		}
-		const bool tenTimes = speed == GameSpeed::VeryFast;
+		const bool isQuick = metersPerSecond > 2.0F;
 		std::printf(
-			"[ SweepBesideAWall ] %s: sweep points waiting at most %zu, built %zu, dropped %zu (runs whole %zu); shapes and pieces waiting at most "
+			"[ SweepBesideAWall ] %.0f m/s: sweep points waiting at most %zu, built %zu, dropped %zu (runs whole %zu); shapes and pieces waiting at most "
 			"%zu, the longest run %zu ticks\n",
-			tenTimes ? "10x" : "1x",
+			static_cast<double>(metersPerSecond),
 			mostSweeps,
 			seen.sweepsBuilt(),
 			seen.sweepPointsDropped(),
@@ -1492,10 +1455,10 @@ TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 		EXPECT_LE(longestRun, 30U) << "the sweep holds no shape back";
 		EXPECT_EQ(seen.shapesPending(), 0U);
 		EXPECT_EQ(seen.sweepsWaiting(), 0U);
-		if (tenTimes) {
+		if (isQuick) {
 			EXPECT_GT(seen.sweepPointsDropped(), 0U) << "the walls queue more than the budget builds";
 		} else {
-			EXPECT_EQ(seen.sweepPointsDropped(), 0U) << "at 1x the budget keeps up";
+			EXPECT_EQ(seen.sweepPointsDropped(), 0U) << "at a walk the budget keeps up";
 		}
 	}
 	assets::ConstructionRegistry::Get().clear();
@@ -1526,7 +1489,7 @@ TEST(PlayerVisibilitySystem, AJumpOnABuildFrameKeepsTheBrightShapeSeen) {
 			const float	  landedAt = before.x + 5.0F;
 			world::WorldPoint behind = ecs::placeOf(colony.world, colonist);
 			ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{landedAt, before.y});
-			colony.world.update(1.0F / 60.0F);
+			colony.world.update(ticks::kSeconds);
 			bool drawnSince = false;
 			int	 drawnBehind = 0;
 			for (int after = 0; after < 30; ++after) {
@@ -1575,7 +1538,7 @@ TEST(PlayerVisibilitySystem, OnThePolygonPathInForestTheRimSidesAreRim) {
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.world.getComponent<MovementTarget>(colonist)->active = false;
 	for (int frame = 0; frame < 10; ++frame) {
-		colony.world.update(1.0F / 60.0F);
+		colony.world.update(ticks::kSeconds);
 	}
 	const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 	ASSERT_TRUE(shape.has_value());
@@ -1608,7 +1571,7 @@ TEST(PlayerVisibilitySystem, ASeenTallBodyIsDrawnLitWhole) {
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.world.getComponent<MovementTarget>(colonist)->active = false;
 	for (int frame = 0; frame < 10; ++frame) {
-		colony.world.update(1.0F / 60.0F);
+		colony.world.update(ticks::kSeconds);
 	}
 	const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
 	ASSERT_NE(drawn, nullptr);
@@ -1629,7 +1592,7 @@ TEST(PlayerVisibilitySystem, ATallBodyPastTheForestRimIsNotSeenGround) {
 	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
 	colony.world.getComponent<MovementTarget>(colonist)->active = false;
 	for (int frame = 0; frame < 10; ++frame) {
-		colony.world.update(1.0F / 60.0F);
+		colony.world.update(ticks::kSeconds);
 	}
 	const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 	ASSERT_TRUE(shape.has_value());
@@ -1662,7 +1625,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 	for (int place = 0; place < 30; ++place) {
 		ecs::setPosition(colony.world, colonist, kLanding + glm::vec2{-2.0F + 0.1F * static_cast<float>(place), 0.0F});
 		for (int frame = 0; frame < 6; ++frame) {
-			colony.world.update(1.0F / 60.0F);
+			colony.world.update(ticks::kSeconds);
 		}
 		const std::optional<VisionSystem::SightShape> shape = colony.vision.sightShape(colonist);
 		ASSERT_TRUE(shape.has_value());

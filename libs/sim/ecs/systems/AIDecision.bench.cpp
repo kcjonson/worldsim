@@ -112,6 +112,7 @@
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -154,7 +155,7 @@ namespace {
 
 	using Clock = std::chrono::steady_clock;
 
-	constexpr float kTickSeconds = 1.0F / 60.0F;
+	constexpr float kTickSeconds = ticks::kSeconds;
 
 	std::uint32_t hashU32(std::uint32_t x) {
 		x ^= x >> 16U;
@@ -924,7 +925,7 @@ namespace {
 						);
 					}
 				}
-				for (int frame = 0; frame < 60; ++frame) {
+				for (std::uint32_t update = 0; update < ecs::StorageGoalSystem::kPassUpdates; ++update) {
 					world.getSystem<ecs::StorageGoalSystem>().update(kTickSeconds);
 				}
 				if (ecs::GoalTaskRegistry::Get().goalCount(ecs::GoalType::Harvest) <= (stock.hauling ? 0U : 3U) && *rawMinimum > 0) {

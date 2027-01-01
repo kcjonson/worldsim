@@ -43,7 +43,7 @@ using ecs::test::kLanding;
 namespace ecs::test {
 
 // The updates from one pass over the stations to the next.
-constexpr std::uint32_t kPass = CraftingGoalSystem::updateFrameInterval;
+constexpr std::uint32_t kPass = CraftingGoalSystem::kPassUpdates;
 
 class CraftingGoalSystemTest : public ::testing::Test {
   protected:

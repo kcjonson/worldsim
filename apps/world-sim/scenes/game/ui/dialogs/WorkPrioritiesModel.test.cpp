@@ -539,7 +539,7 @@ namespace world_sim {
 		constexpr float kFrame = 1.0F / 64.0F;
 		EXPECT_EQ(readIn(640, kFrame), 10U) << "ten seconds of play, a game minute each";
 		world.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
-		EXPECT_EQ(readIn(640, kFrame), 10U) << "ten game minutes each";
+		EXPECT_EQ(readIn(640, 10.0F * kFrame), 10U) << "ten game minutes each";
 		world.getSystem<ecs::TimeSystem>().pause();
 		EXPECT_EQ(readIn(640, kFrame), 0U);
 		press(ann, "mine");

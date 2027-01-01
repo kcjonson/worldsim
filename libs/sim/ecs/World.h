@@ -236,8 +236,7 @@ public:
         sortSystemsIfNeeded();
 
 #if ECS_ENABLE_SYSTEM_TIMING
-        systemTimings.clear();
-        // Note: capacity is retained from previous frames, no allocation after first frame
+        systemTimings.resize(systems.size());
 
         for (size_t index = 0; index < systems.size(); ++index) {
             SystemCost& cost = costs[index];
@@ -250,7 +249,8 @@ public:
             ++cost.updates;
             cost.updateMilliseconds += milliseconds;
             cost.longestUpdateMilliseconds = std::max(cost.longestUpdateMilliseconds, milliseconds);
-            systemTimings.push_back({cost.name, static_cast<float>(milliseconds)});
+            systemTimings[index].name = cost.name;
+            systemTimings[index].durationMs += static_cast<float>(milliseconds);
         }
         for (size_t index = 0; index < systems.size(); ++index) {
             const auto start = std::chrono::steady_clock::now();
@@ -287,10 +287,11 @@ public:
         return entityDraws(seed, entity, updates, purpose, index);
     }
 
-    /// Get timing information from last update (for profiling)
+    /// What each system has taken since clearSystemTimings, in the order they run.
     [[nodiscard]] const std::vector<SystemTiming>& getSystemTimings() const {
         return systemTimings;
     }
+    void clearSystemTimings() { systemTimings.clear(); }
 
     /// What each system has cost since resetSystemCosts, in the order they run.
     [[nodiscard]] const std::vector<SystemCost>& systemCosts() const { return costs; }

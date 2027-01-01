@@ -458,12 +458,14 @@ namespace ecs::test {
 				return ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "cut_marked");
 			}
 
+			float playedAFrame = 0.016F; // longer to hurry a long run
+
 			/// Run frames, arriving each colonist at its task target at once (unless `held`, who stays on the way), until
 			/// `done` holds.
 			template <typename Done>
 			bool runUntil(Done done, int maxFrames = 3000, EntityID held = kInvalidEntity) {
 				for (int frame = 0; frame < maxFrames; ++frame) {
-					world->update(0.016F);
+					world->update(playedAFrame);
 					for (const EntityID taken : pendingRemoval) {
 						world->destroyEntity(taken);
 					}
@@ -1783,7 +1785,7 @@ namespace ecs::test {
 			oak.capabilities.harvestable = cap;
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
 			plantTrees({kBegun, kFresh}, kOak);
-			world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+			playedAFrame = 0.16F;
 		}
 
 		/// A colonist with needs to meet, who knows both oaks.
@@ -1847,22 +1849,18 @@ namespace ecs::test {
 		EXPECT_EQ(wood, 6U) << "a tree felled in two goes gives what one felled at once does";
 	}
 
-	// A mark taken off stops the felling in the next update, at 1x and at 10x.
+	// A mark taken off stops the felling in the next update.
 	TEST_F(PutDownCutTest, AMarkTakenOffStopsTheFellingInTheNextUpdate) {
 		const EntityID colonist = createChopper({0.0F, 0.0F});
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-			SCOPED_TRACE(static_cast<int>(speed));
-			world->getSystem<TimeSystem>().setSpeed(speed);
-			markTree(kBegun, "chop", kOak);
-			ASSERT_TRUE(runUntil([&] { return cuttingBegun(colonist); }));
-			world->update(0.016F);
-			world->update(0.016F);
-			ASSERT_TRUE(chopping(colonist));
-			marks->registry().unmark(keyOf(kBegun, kOak));
-			world->update(0.016F);
-			EXPECT_FALSE(chopping(colonist));
-			EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
-		}
+		markTree(kBegun, "chop", kOak);
+		ASSERT_TRUE(runUntil([&] { return cuttingBegun(colonist); }));
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(chopping(colonist));
+		marks->registry().unmark(keyOf(kBegun, kOak));
+		world->update(0.016F);
+		EXPECT_FALSE(chopping(colonist));
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	}
 
 	// The work is the tree's: it outlives the colonist who did it and its chunk unloading, whoever cuts next does only what
@@ -1963,28 +1961,25 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !hunting(colonist); }, 10));
 	}
 
-	// A deer decides as a graze starts and as it ends, and not between, at 1x and at 10x.
+	// A deer decides as a graze starts and as it ends, and not between.
 	TEST_F(MarkedWorkTest, ADeerDecidesAsItsActionStartsAndEndsAndNotBetween) {
 		const EntityID deer = spawnDeer({6.0F, 0.0F});
 		const Action&  action = *world->getComponent<Action>(deer);
 		auto&		   decisions = world->getSystem<AIDecisionSystem>();
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-			world->getSystem<TimeSystem>().setSpeed(speed);
-			decisions.resetDecisionCounts();
-			uint64_t acts = 0;
-			bool	 acting = action.isActive();
-			ASSERT_TRUE(runUntil([&] {
-				acts += action.isActive() && !acting ? 1U : 0U;
-				acting = action.isActive();
-				return acts >= 5;
-			}));
-			world->update(0.001F);
-			const DecisionCounts& counts = decisions.decisionCounts();
-			EXPECT_LE(counts.of(MoverKind::Animal, DecisionCause::ActionStarted).made, acts + 1U);
-			EXPECT_GE(counts.of(MoverKind::Animal, DecisionCause::ActionStarted).made, acts - 1U);
-			EXPECT_EQ(counts.of(MoverKind::Animal, DecisionCause::Look).made, 0U);
-			EXPECT_EQ(counts.of(MoverKind::Animal, DecisionCause::WorkLost).made, 0U);
-		}
+		decisions.resetDecisionCounts();
+		uint64_t acts = 0;
+		bool	 acting = action.isActive();
+		ASSERT_TRUE(runUntil([&] {
+			acts += action.isActive() && !acting ? 1U : 0U;
+			acting = action.isActive();
+			return acts >= 5;
+		}));
+		world->update(0.001F);
+		const DecisionCounts& counts = decisions.decisionCounts();
+		EXPECT_LE(counts.of(MoverKind::Animal, DecisionCause::ActionStarted).made, acts + 1U);
+		EXPECT_GE(counts.of(MoverKind::Animal, DecisionCause::ActionStarted).made, acts - 1U);
+		EXPECT_EQ(counts.of(MoverKind::Animal, DecisionCause::Look).made, 0U);
+		EXPECT_EQ(counts.of(MoverKind::Animal, DecisionCause::WorkLost).made, 0U);
 	}
 
 	// While the hunter's kill runs the deer stands still: it drops what it was doing and takes up nothing new, across

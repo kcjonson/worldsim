@@ -106,6 +106,7 @@
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 #include <world/rendering/DrawnMovers.h>
+#include <world/rendering/PictureTime.h>
 #include <world/rendering/DynamicEntityRenderSystem.h>
 
 #include <cstdlib>
@@ -129,6 +130,7 @@ namespace {
 
 	constexpr const char* kSceneName = "game";
 	constexpr float		  kPixelsPerMeter = world::kBasePixelsPerMeter;
+	constexpr double	  kMostUpdateMilliseconds = 12.0; // of a frame's 16.7, the rest for drawing
 	/// How long a toast about a colonist stays, seconds: long enough to press it and go to him.
 	constexpr float kColonistToastSeconds = 8.0F;
 	// The registry prewarms, and reads non-drawing template data at, the default view's density.
@@ -432,11 +434,12 @@ namespace {
 				.simulation = *simulation,
 				.drawing = *m_drawingSystem,
 				.recorder = recorder.get(),
+				.mostMilliseconds = kMostUpdateMilliseconds,
 				.placeHerds = [this] { placeHerds(); },
 				.giveHeldOrders = [this] { giveHeldOrders(); },
 				.letGoOfLanding = [this] { ground->letGoOfLanding(); },
 				.followWalks = [this] { moveOrder.follow(*ecsWorld); },
-				.recordMovers = [this](double secondsOfPlay) { recordMovers(secondsOfPlay); },
+				.recordMovers = [this] { recordMovers(static_cast<double>(ticks::kSeconds)); },
 			});
 
 			// Initialize SelectionSystem (after ECS, PlacementExecutor, and DrawingSystem)
@@ -484,6 +487,7 @@ namespace {
 				.roomFills = &roomFills,
 				.roomShade = &roomShade,
 				.entries = &entries,
+				.ticks = &*ticks,
 				.collectCost = &collectCost,
 				.movers = &drawnMovers,
 				.wildAnimals = &wildAnimals,
@@ -1087,10 +1091,11 @@ namespace {
 
 			// Paused, the simulation isn't updated at all; the player still looks round and gives orders, and what the
 			// simulation makes of them comes after.
-			if (!ticks->frame(dt)) {
-				recordMovers(0.0);
+			recordMoversMs = 0.0;
+			if (ticks->frame(static_cast<double>(dt)) == 0) {
+				recordMovers(0.0); // what the player put there or took away
 			}
-			collectEntities(viewportWidth, viewportHeight);
+			collectEntities(dt, viewportWidth, viewportHeight);
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(
@@ -1405,6 +1410,7 @@ namespace {
 			gameUI.reset();
 			entityRender.reset();
 			drawnMovers = {};
+			pictureTime = {};
 			ecsWorld = nullptr;
 			rowHandle.reset();
 			simulation.reset();
@@ -1658,13 +1664,18 @@ namespace {
 		void recordMovers(double secondsOfPlay) {
 			const auto start = std::chrono::steady_clock::now();
 			drawnMovers.record(*ecsWorld, secondsOfPlay);
-			recordMoversMs = ecs::millisecondsSince(start);
+			recordMoversMs += ecs::millisecondsSince(start);
 		}
 
 		/// Makes this frame's records of the entities.
-		void collectEntities(int viewportWidth, int viewportHeight) {
+		void collectEntities(float realSeconds, int viewportWidth, int viewportHeight) {
 			const auto start = std::chrono::steady_clock::now();
-			drawnMovers.showAt(drawnMovers.latest());
+			drawnMovers.showAt(pictureTime.advance({
+				.realSeconds = static_cast<double>(realSeconds),
+				.timesNormal = ecs::timesNormal(ecsWorld->getSystem<ecs::TimeSystem>().speed()),
+				.played = drawnMovers.latest() + ticks->owed(),
+				.latest = drawnMovers.latest(),
+			}));
 
 			// The entities are drawn from the camera's chunk, so their floats are small where it looks.
 			entityRender->setOrigin(m_camera->currentChunk(), m_camera->ground());
@@ -2372,6 +2383,7 @@ namespace {
 		ecs::World* ecsWorld = nullptr;
 		// Where the movers are drawn, and the frame's records of them and of every other entity.
 		worldview::DrawnMovers									drawnMovers;
+		worldview::PictureTime									pictureTime; // what drawnMovers shows
 		std::unique_ptr<worldview::DynamicEntityRenderSystem> entityRender;
 
 		// Async chunk processor (shared implementation with GameLoadingScene)

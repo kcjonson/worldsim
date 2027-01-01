@@ -278,10 +278,10 @@ namespace ecs::test {
 				return containers;
 			}
 
-			/// Run the goal systems, which look every sixtieth frame, over one game minute.
+			/// Runs the goal systems over one pass of theirs, a game minute.
 			void raiseGoals() {
-				for (int frame = 0; frame < 60; ++frame) {
-					world.update(1.0F / 60.0F);
+				for (std::uint32_t update = 0; update < StorageGoalSystem::kPassUpdates; ++update) {
+					world.update(ticks::kSeconds);
 				}
 			}
 

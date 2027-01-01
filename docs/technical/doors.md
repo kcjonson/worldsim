@@ -50,13 +50,13 @@ Nav never reads the state. An ordinary door is a way through whether or not it's
 A door is needed while either holds:
 
 - a person's disc meets the doorway's footprint, or an animal's does while the door is already open: an animal opens no door by touching it, and no door closes on one
-- a mover's route crosses it, the crossing is ahead of them, and they are within `openAheadMeters` of its near face, or their body's radius and one tick's walk if that is longer. That matters at 10x, where a colonist covers a third of a metre a tick and would otherwise have an edge in a shut door
+- a mover's route crosses it, the crossing is ahead of them, and they are within `openAheadMeters` of its near face, or their body's radius and one update's walk if that is longer, so that nobody fast has an edge in a shut door
 
 A locked door counts the first only, and only while it's still open: a body in the doorway when the lock is put on holds it open until they are out, and once shut, nobody who touches it opens it. An animal's route is listed as anybody's is, so that a change of setting can find who is on the way, but opens nothing. An always-open one is always needed.
 
 To an animal's body every door that isn't always open is wall, even one standing open for a person. When a door stops being always open, or is finished with an animal in it, it stays clear to animals until none is left in the doorway, so that nothing standing there is pushed out.
 
-A door opens in the tick it's first needed. It closes once it hasn't been needed for `holdOpenSeconds`, counted tick by tick at the speed people walk (ten times as fast at 10x, so the walk it covers is the same at every speed), and not on the clock that runs the days, **and** vision has taken a pass since it was last needed, so a door used at a fast speed is seen open by the look that ends the walk. Vision's passes come every 5 frames, so at a low frame rate the hold can run longer than its second. Both numbers go in the construction config, starting at 0.5 m and 1.0 s.
+A door opens in the tick it's first needed. It closes once it hasn't been needed for `holdOpenSeconds`, in seconds of play, in which people walk, and not on the clock that runs the days, **and** vision has taken a pass since it was last needed, so a door is seen open by the look that ends the walk. Vision's passes come every 3 updates (0.15 s of play), well inside the hold. Both numbers go in the construction config, starting at 0.5 m and 1.0 s.
 
 A route that lands is given the list of doors it crosses, each with its leg. A mover then checks the distance to the next door on their list, once a tick, and never searches for doors. Built doorways stand in a `SpaceGrid` that changes only when a door is built or taken out, and each body asks it once a tick, so a person pushed into a doorway opens it too. Nothing here depends on the camera.
 
@@ -68,7 +68,7 @@ Under [Simulation threading](./simulation-threading.md) the counts are its 50 ms
 
 **Only those who see it look again.** `VisionSystem` now rebuilds every observer when `wallSight.generation()` moves. A leaf doesn't move it. Instead each build records the doors that its polygon meets, taken before forest thins it, with each one's revision. On a pass, an observer is due if any of those revisions has moved. That covers every case: a door opening was a face they could see, and a door closing was a gap they could see into. A door out of their sight can't change what they see.
 
-**Many at once are spread.** Looks that only a door asks for are taken 2 a frame, nearest to the door first. A big crowd's go on past the next pass: those an earlier pass asked for come before any newer ones, so a door that never rests leaves nobody waiting. A door shuts only once everybody who was to see it open has looked, and the pass after has taken in what they saw. Any other reason to rebuild is served at once, as now.
+**Many at once are spread.** Looks that only a door asks for are taken 6 an update, nearest to the door first. A big crowd's go on past the next pass: those an earlier pass asked for come before any newer ones, so a door that never rests leaves nobody waiting. A door shuts only once everybody who was to see it open has looked, and the pass after has taken in what they saw. Any other reason to rebuild is served at once, as now.
 
 **The sweep of a walk.** Player visibility fills in what was seen between two looks by building sight at points along the walk, some ticks after the look (`SeenArea::queueSweep`). By then the door they walked through may have closed, and a point in the doorway would be inside the leaf. So a sweep carries the ids of the doors he saw open at his looks, and builds with those leaves left out. A door that was open for only part of the walk counts as open for all of it, which can add ground a few ticks early and never takes any away.
 
@@ -120,8 +120,8 @@ A look costs a few tenths of a millisecond by houses, by how many walls are in r
 | Event | Work |
 |---|---|
 | A door opens or closes, nobody in sight of it | one body in or out of a grid |
-| The same, seen by `n` observers | the above and `n` looks, 2 a frame |
-| 50 observers all in sight of one door | 50 looks, which is why section 4 spreads them, over 25 frames |
+| The same, seen by `n` observers | the above and `n` looks, 6 an update |
+| 50 observers all in sight of one door | 50 looks, which is why section 4 spreads them, over 9 updates |
 | The player changes a setting | the locked list, and new routes for those walking through that door |
 | A door at rest | nothing |
 
@@ -129,13 +129,13 @@ Neither state nor setting costs a nav patch, a room detection, or a wall view.
 
 ### 7.1 How it's measured
 
-On an idle machine, 2026-12-27: with 50 colonists in the street in sight of a door that opens or shuts each tick, the worst frame is 1.06 ms, under the limit of 2. The tick in which a wall is finished takes 1.93 ms, against 1.63 on `main` before it.
+On an idle machine, 2026-12-27: with 50 colonists in the street in sight of a door that opens or shuts each tick, the worst frame is 1.06 ms, under the limit of 2. The tick in which a wall is finished takes 1.93 ms, against 1.63 on `main` before it. That was with 2 looks a frame, and a frame was an update.
 
 **By count**, in unit tests, so that a slow machine can't fail them: over a colonist walking through a door and it closing behind them, `ConstructionWorld::version()` and the count of nav patches don't move, `viewBuilds` doesn't move, and `polygonBuildCount()` rises only for observers who see the door.
 
 **By time**, in the benches, on `main` and the branch, on a machine that `machine-load.mjs` calls idle or mostly idle:
 
-- `BM_SightTickDoor`, beside `BM_SightTickWallBuilt`: a house's front door opened or shut each iteration, with 0, 1, 10, and 50 colonists in the street in sight of it, timing the whole pass and its slowest frame. The first should be too small to matter, and the last should stay under 2 ms in any one tick
+- `BM_SightTickDoor`, beside `BM_SightTickWallBuilt`: a house's front door opened or shut each iteration, with 0, 1, 10, and 50 colonists in the street in sight of it, timing the whole pass and its slowest update. The first should be too small to matter, and the last should stay under 2 ms in any one tick
 - `BM_PlayerVisibilityRooms`, whose colonists already walk from room to room through doors, with `DoorSystem` running. Closed doors shorten what most looks see, so its mean should not rise
 
 **In the game**, `node scripts/perf.mjs capture --view town`, 60 buildings with a door each and colonists walking in and out, against `main`, by the rules in the [testing README](../testing/README.md#performance). It needs a fresh launch each time. The nightly batch leaves `town` out unless it's named, so the sight and drawing tasks name it.
@@ -144,7 +144,7 @@ On an idle machine, 2026-12-27: with 50 colonists in the street in sight of a do
 
 **Unit tests**, merged into the suites that already cover each path:
 
-- `DoorSystem`: opens for a route through it and not for one past it; stays open for a body in it, two passing, or a stray; closes after its hold; always open; locked with someone in it; a setting changed while paused; the same at 1x and 10x
+- `DoorSystem`: opens for a route through it and not for one past it; stays open for a body in it, two passing, or a stray; closes after its hold; always open; locked with someone in it; a setting changed while paused
 - `VisionSystem`: a target behind a closed door isn't seen, and is once it opens; an observer in the doorway sees both rooms; a closed door is learned from its own face and not from its wall; an observer with no sight of the door doesn't rebuild
 - `WallSight`: no line passes between leaf and jamb, for each wall thickness and angle, and at every place in `WORLD_TEST_PLACE`
 - `PlayerVisibilitySystem`: a walk through a door that closes behind the walker leaves no gap in the seen ground

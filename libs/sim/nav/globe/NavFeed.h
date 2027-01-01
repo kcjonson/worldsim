@@ -51,9 +51,9 @@ namespace nav::globe {
 
 	// How much goes in or out in a tick. What a mover can't wait for is outside all of it.
 	struct NavFeedBudget {
-		std::size_t grounds = 1;
-		std::size_t obstacles = 32;
-		std::size_t removals = 128;
+		std::size_t grounds = 2;
+		std::size_t obstacles = 64;
+		std::size_t removals = 256;
 		// While a search runs over ticks (RouteQueue::holdsGrounds), ground a mover can wait for waits, so that the search needn't
 		// start again for it.
 		bool holdGrounds = false;

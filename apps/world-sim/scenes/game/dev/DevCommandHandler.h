@@ -78,6 +78,7 @@ namespace world_sim {
 
 	class DrawingSystem;
 	class GameSimulation;
+	class GameTicks;
 	class PlacementSystem;
 	class SelectionSystem;
 	class GameUI;
@@ -103,6 +104,7 @@ namespace world_sim {
 		const worldview::RoomFillCache*			  roomFills = nullptr; // the rooms' areas, for the rooms view
 		const worldview::RoomShadeRenderer*		  roomShade = nullptr; // the enclosed shade, for the rooms view
 		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
+		const GameTicks*						  ticks = nullptr; // the speed reached, for the time view
 		ecs::SystemCost*						  collectCost = nullptr; // collecting the entities for drawing, for the cost view
 		const worldview::DrawnMovers*			  movers = nullptr; // where the animals the mark verb finds are drawn
 		const ecs::WildAnimals*					  wildAnimals = nullptr; // the wild creatures, which spawn= spawns as animals

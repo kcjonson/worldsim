@@ -59,7 +59,6 @@ namespace world_sim {
 			std::string give() {
 				using Verb = std::string (Giving::*)();
 				static constexpr std::array<std::pair<std::string_view, Verb>, 23> kVerbs = {{
-					{"speed", &Giving::speed},
 					{"mark", &Giving::mark},
 					{"unmark", &Giving::unmark},
 					{"craft", &Giving::craft},
@@ -187,15 +186,6 @@ namespace world_sim {
 			}
 
 			[[nodiscard]] double now() { return world.getSystem<ecs::TimeSystem>().simulationSeconds(); }
-
-			std::string speed() {
-				const auto speed = readNumber(line.value("to"));
-				if (!speed) {
-					return kUnreadable;
-				}
-				world.getSystem<ecs::TimeSystem>().setSpeed(static_cast<ecs::GameSpeed>(static_cast<int>(*speed)));
-				return {};
-			}
 
 			std::string mark() {
 				const auto			kind = to.entries.findMark(line.value("kind"));
@@ -555,8 +545,9 @@ namespace world_sim {
 
 	} // namespace
 
-	void OrderReplay::giveUntil(double seconds) {
-		for (; next < with.orders.size() && with.orders[next].seconds <= seconds; ++next) {
+	void OrderReplay::giveDue() {
+		const std::uint64_t updates = with.simulation.entities().updateNumber();
+		for (; next < with.orders.size() && with.orders[next].updates <= updates; ++next) {
 			const RecordedOrder& order = with.orders[next];
 			if (std::string why = Giving(order.line, with).give(); !why.empty()) {
 				std::string text = textOf(order);

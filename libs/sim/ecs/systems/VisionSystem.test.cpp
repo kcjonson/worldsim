@@ -62,6 +62,7 @@
 #include <test-support/TempFolder.h>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -564,7 +565,7 @@ TEST_F(SolidDoorTest, FromInTheDoorwayBothSidesAreSeen) {
 TEST_F(SolidDoorTest, ASleeperInACrowdTakesNoLook) {
 	constexpr std::uint32_t kInterval = 5;
 	std::vector<EntityID>	observers;
-	for (std::size_t index = 0; index <= VisionSystem::kDoorLooksPerFrame; ++index) {
+	for (std::size_t index = 0; index <= VisionSystem::kDoorLooksPerUpdate; ++index) {
 		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
 	}
 	world.update(kFrame);
@@ -771,7 +772,7 @@ TEST_F(SolidDoorTest, ADoorIsMetThroughAnother) {
 // it first, and no pass is over until all of them are.
 TEST_F(SolidDoorTest, ACrowdLooksAgainAFewAFrame) {
 	constexpr std::uint32_t kInterval = 5;
-	constexpr std::size_t	kShare = VisionSystem::kDoorLooksPerFrame;
+	constexpr std::size_t	kShare = VisionSystem::kDoorLooksPerUpdate;
 	for (const std::size_t crowd : {kShare, (2 * kShare) + 3, 25 * kShare}) {
 		SCOPED_TRACE(crowd);
 		vision.setUpdateInterval(1);
@@ -836,7 +837,7 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainAFewAFrame) {
 // A door that never rests keeps asking looks of those near it, and the farthest of the crowd still has his in his turn.
 TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 	constexpr std::uint32_t kInterval = 5;
-	constexpr std::size_t	kCrowd = 20 * VisionSystem::kDoorLooksPerFrame;
+	constexpr std::size_t	kCrowd = 20 * VisionSystem::kDoorLooksPerUpdate;
 	vision.setUpdateInterval(1);
 	std::vector<EntityID> observers;
 	for (std::size_t index = 0; index < kCrowd; ++index) {
@@ -851,7 +852,7 @@ TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 	vision.setUpdateInterval(kInterval);
 	double		 lastPass = vision.lastPassAt().value_or(0.0);
 	const double firstPass = lastPass;
-	for (std::uint32_t frame = 0; frame < kInterval + (kCrowd / VisionSystem::kDoorLooksPerFrame); ++frame) {
+	for (std::uint32_t frame = 0; frame < kInterval + (kCrowd / VisionSystem::kDoorLooksPerUpdate); ++frame) {
 		const bool opens = frame / kInterval % 2 == 0;
 		if (frame % kInterval == 0) {
 			ASSERT_TRUE(walls.setDoorSetting(door, opens ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed));
@@ -872,7 +873,7 @@ TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
 	constexpr std::uint32_t kInterval = 5;
 	std::vector<EntityID>	observers;
-	for (std::size_t index = 0; index < 15 * VisionSystem::kDoorLooksPerFrame; ++index) {
+	for (std::size_t index = 0; index < 15 * VisionSystem::kDoorLooksPerUpdate; ++index) {
 		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
 	}
 	spawnTarget(world, kEast);
@@ -892,7 +893,7 @@ TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
 		world.update(kFrame);
 	}
 	EXPECT_EQ(howManyKnow(kBeside), observers.size()) << "all of them at the first pass";
-	EXPECT_EQ(howManyKnow(kEast), VisionSystem::kDoorLooksPerFrame) << "those who have had their turn";
+	EXPECT_EQ(howManyKnow(kEast), VisionSystem::kDoorLooksPerUpdate) << "those who have had their turn";
 	for (std::uint32_t frame = 0; frame < 4 * kInterval; ++frame) {
 		world.update(kFrame);
 	}
@@ -903,7 +904,7 @@ TEST_F(SolidDoorTest, ACrowdWaitingItsTurnStillTakesThingsIn) {
 // in what is behind it.
 TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
 	std::vector<EntityID> observers;
-	for (std::size_t index = 0; index < 87 * VisionSystem::kDoorLooksPerFrame; ++index) {
+	for (std::size_t index = 0; index < 87 * VisionSystem::kDoorLooksPerUpdate; ++index) {
 		observers.push_back(spawnObserver(world, {1.0F - (0.02F * static_cast<float>(index)), 1.5F}));
 	}
 	spawnTarget(world, kEast);
@@ -925,7 +926,7 @@ TEST_F(SolidDoorTest, ShutsThoughACrowdLooksForManyPasses) {
 // Somebody leaves a doorway in front of a crowd: the door waits until every one of them has had the look that saw it open.
 TEST_F(SolidDoorTest, ShutsOnlyOnceACrowdHasSeenItOpen) {
 	std::vector<EntityID> observers;
-	for (std::size_t index = 0; index < 4 * VisionSystem::kDoorLooksPerFrame; ++index) {
+	for (std::size_t index = 0; index < 4 * VisionSystem::kDoorLooksPerUpdate; ++index) {
 		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
 	}
 	world.update(kFrame);
@@ -1224,33 +1225,7 @@ TEST_F(VisionSystemTest, HitchFrameLeadIsGoneAtTheNextStepBuild) {
 	EXPECT_EQ(leads, (std::vector<std::int64_t>{kWalkingLeadMm, kWalkingLeadMm, 1200, kWalkingLeadMm, kWalkingLeadMm, kWalkingLeadMm}));
 }
 
-// At 10x a pass walks 326 mm, a lead of 900 that rebuilds once; back at 1x the 10x lead stays only
-// until the next step build, which stores the 1x lead. Walking 0.11 m a pass at 2 m/s, 10x from pass
-// 6 to 9: builds at passes 0, 5, 6 (10x), and 11.
-TEST_F(VisionSystemTest, TenTimesLeadIsGoneAtTheNextStepBuildAtOneTimes) {
-	World		  world;
-	TimeSystem&	  time = world.registerSystem<TimeSystem>(testPlanetClock());
-	VisionSystem& sys  = world.registerSystem<VisionSystem>();
-	sys.setUpdateInterval(1);
-	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
-	world.addComponent<MovementTarget>(observer, MovementTarget{.target = fromLanding(50.0F, 0.0F), .speed = 2.0F, .active = true});
-	const float		 oneTimes = time.speedScale();
-	std::vector<int> builtAt;
-	for (int pass = 0; pass < 14; ++pass) {
-		time.setSpeed(pass >= 6 && pass <= 9 ? GameSpeed::VeryFast : GameSpeed::Normal);
-		if (walkPass(world, sys, observer, 0.11F * static_cast<float>(pass), 0.0163F / oneTimes)) {
-			builtAt.push_back(pass);
-			if (pass == 6) {
-				EXPECT_EQ(sys.sightBodies(observer)->reachLeadMm, 1000);
-				EXPECT_EQ(sys.sightBodies(observer)->leadMm, 826) << "the step and the pass's walk as it is, 2 m/s for 0.163 s at 10x";
-			}
-		}
-	}
-	EXPECT_EQ(builtAt, (std::vector<int>{0, 5, 6, 11}));
-	EXPECT_EQ(sys.sightBodies(observer)->reachLeadMm, kWalkingLeadMm);
-}
-
-// A lead holds the walk to the next pass whatever the ground does to his pace on the way (WOR-1436): at 10x he walks off a
+// A lead holds the walk to the next pass whatever the ground does to his pace on the way (WOR-1436): at 12 m/s he walks off a
 // slow floor onto bare ground, and round a corner onto a quick one, from starts that put the edges anywhere between passes.
 TEST_F(VisionSystemTest, LeadHoldsTheWalkOntoAndOffFloors) {
 	const test_support::TempFolder temporary("vision-floors");
@@ -1276,15 +1251,14 @@ TEST_F(VisionSystemTest, LeadHoldsTheWalkOntoAndOffFloors) {
 	double farthest = 0.0;
 	for (float start = 0.0F; start < 2.0F; start += 0.25F) {
 		World		world;
-		TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-		time.setSpeed(GameSpeed::VeryFast);
+		world.registerSystem<TimeSystem>(testPlanetClock());
 		VisionSystem& vision = world.registerSystem<VisionSystem>();
 		world.registerSystem<MovementSystem>().setConstructionWorld(&floors);
 		world.registerSystem<PhysicsSystem>();
 		const EntityID walker = spawnObserver(world, {start, 0.0F});
 		const auto	   end	  = fromLanding(10.0F, 14.0F);
 		world.addComponent<Velocity>(walker, Velocity{});
-		world.addComponent<MovementTarget>(walker, MovementTarget{.target = end, .speed = 2.0F, .active = true});
+		world.addComponent<MovementTarget>(walker, MovementTarget{.target = end, .speed = 12.0F, .active = true});
 		world.addComponent<NavPath>(walker, NavPath{.waypoints = {fromLanding(10.0F, 0.0F), end}, .valid = true});
 
 		std::optional<world::WorldPoint> passAt;
@@ -1292,7 +1266,7 @@ TEST_F(VisionSystemTest, LeadHoldsTheWalkOntoAndOffFloors) {
 		for (int frame = 0; frame < 300 && world.getComponent<MovementTarget>(walker)->active; ++frame) {
 			const world::WorldPoint		before	 = world.getComponent<Location>(walker)->point;
 			const std::optional<double> lastPass = vision.lastPassAt();
-			world.update(1.0F / 60.0F);
+			world.update(ticks::kSeconds);
 			if (vision.lastPassAt() == lastPass) {
 				continue;
 			}

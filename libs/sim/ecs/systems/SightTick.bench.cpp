@@ -2,7 +2,7 @@
 // PlayerVisibilitySystem's together, where sight costs most, and what the seen record holds after hours of walking.
 //
 // Colonists walk at 2 m/s, `paces` times that where a run would take too long, on headings that change every few seconds,
-// turned back at the edge. Vision looks every fifth tick, as in the game.
+// turned back at the edge. Vision looks as often as in the game.
 
 #include "DoorSystem.h"
 #include "PlayerVisibilitySystem.h"
@@ -42,6 +42,7 @@
 
 #ifdef _WIN32
 #include <malloc.h>
+#include <ticks/Tick.h>
 #endif
 
 using ecs::test::kLanding;
@@ -52,7 +53,6 @@ namespace {
 	using Clock = std::chrono::steady_clock;
 
 	constexpr const char* kTreeDefName = "Bench_Tree";
-	constexpr float		  kTick = 1.0F / 60.0F;
 
 	double millisecondsSince(Clock::time_point start) {
 		return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -194,13 +194,13 @@ namespace {
 					if (glm::length(walker.at) > crew.turnBackMeters) {
 						walker.heading = std::atan2(-walker.at.y, -walker.at.x) + 0.5 * share(random);
 					}
-					walker.at += glm::dvec2(std::cos(walker.heading), std::sin(walker.heading)) * (2.0 * crew.paces * kTick);
+					walker.at += glm::dvec2(std::cos(walker.heading), std::sin(walker.heading)) * (2.0 * crew.paces * ticks::kSeconds);
 					setPosition(colony.world, walker.colonist, kLanding + walker.at);
 				}
 				const Clock::time_point start = Clock::now();
-				colony.vision.update(kTick);
+				colony.vision.update(ticks::kSeconds);
 				looking += millisecondsSince(start);
-				colony.visibility.update(kTick);
+				colony.visibility.update(ticks::kSeconds);
 				ticks.push_back(millisecondsSince(start));
 			}
 			double whole = 0.0;
@@ -251,16 +251,15 @@ namespace {
 				);
 			}
 			const Clock::time_point start = Clock::now();
-			colony.vision.update(kTick);
+			colony.vision.update(ticks::kSeconds);
 			state.SetIterationTime(millisecondsSince(start) / 1'000.0);
 		}
 	}
 
-	// The frames of a pass in which a house's front door has just opened or shut, with some colonists in the street before it,
+	// The ticks of a pass in which a house's front door has just opened or shut, with some colonists in the street before it,
 	// all of them in sight of it, and one in the back room who isn't. The time is the whole pass's; `worstMs` is its slowest
-	// frame, on average, and `mostMs` the slowest of all.
+	// tick, on average, and `mostMs` the slowest of all.
 	void BM_SightTickDoor(benchmark::State& state) {
-		constexpr int kFramesOfAPass = 5;
 		constexpr int kAbreast = 10;
 		Colony		  colony;
 		colony.addTown();
@@ -272,36 +271,35 @@ namespace {
 		for (int index = 0; index < static_cast<int>(state.range(0)); ++index) {
 			colony.addColonist({1.75 + (0.5 * (index % kAbreast)), -6.3 - (0.9 * (index / kAbreast))});
 		}
-		colony.vision.setUpdateInterval(kFramesOfAPass);
 		const auto pass = [&](bool isOpen) {
 			colony.walls.setDoorSetting(door, isOpen ? construction::DoorSetting::AlwaysOpen : construction::DoorSetting::LockedClosed);
 			double whole = 0.0;
 			double worst = 0.0;
-			for (int frame = 0; frame < kFramesOfAPass; ++frame) {
+			for (std::uint32_t tick = 0; tick < vision::kSightPassUpdates; ++tick) {
 				const Clock::time_point start = Clock::now();
-				doors.update(kTick);
-				colony.vision.update(kTick);
-				const double frameMs = millisecondsSince(start);
-				whole += frameMs;
-				worst = std::max(worst, frameMs);
+				doors.update(ticks::kSeconds);
+				colony.vision.update(ticks::kSeconds);
+				const double tickMs = millisecondsSince(start);
+				whole += tickMs;
+				worst = std::max(worst, tickMs);
 			}
 			return std::pair(whole, worst);
 		};
 		bool isOpen = false;
 		pass(isOpen);
 		const std::uint64_t buildsBefore = colony.vision.polygonBuildCount();
-		double				worstFrames = 0.0;
+		double				worstTicks = 0.0;
 		double				most = 0.0;
 		for ([[maybe_unused]] auto iteration : state) {
 			isOpen = !isOpen;
 			const auto [whole, worst] = pass(isOpen);
 			state.SetIterationTime(whole / 1'000.0);
-			worstFrames += worst;
+			worstTicks += worst;
 			most = std::max(most, worst);
 		}
 		state.counters["looks"] =
 			benchmark::Counter(static_cast<double>(colony.vision.polygonBuildCount() - buildsBefore), benchmark::Counter::kAvgIterations);
-		state.counters["worstMs"] = benchmark::Counter(worstFrames, benchmark::Counter::kAvgIterations);
+		state.counters["worstMs"] = benchmark::Counter(worstTicks, benchmark::Counter::kAvgIterations);
 		state.counters["mostMs"] = most;
 	}
 
@@ -319,11 +317,11 @@ namespace {
 		colony.vision.setUpdateInterval(1);
 		const auto tickAt = [&](const glm::dvec2& at) {
 			setPosition(colony.world, colonist, kLanding + at);
-			colony.time.update(kTick);
+			colony.time.update(ticks::kSeconds);
 			const Clock::time_point start = Clock::now();
-			doors.update(kTick);
-			colony.vision.update(kTick);
-			colony.visibility.update(kTick);
+			doors.update(ticks::kSeconds);
+			colony.vision.update(ticks::kSeconds);
+			colony.visibility.update(ticks::kSeconds);
 			return millisecondsSince(start);
 		};
 		const glm::dvec2 inTheDoorway{4.0, -5.5};
@@ -359,7 +357,7 @@ namespace {
 		walk(
 			state,
 			colony,
-			{.colonists = 3, .ticks = static_cast<int>(state.range(0)) * 60 * 60 * 60 / 10, .paces = 10.0, .turnBackMeters = 2'000.0}
+			{.colonists = 3, .ticks = static_cast<int>(state.range(0)) * 60 * 60 * static_cast<int>(ticks::kUpdatesPerSecond) / 10, .paces = 10.0, .turnBackMeters = 2'000.0}
 		);
 	}
 

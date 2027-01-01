@@ -6,8 +6,8 @@
 // trees and berry bushes (both harvestable, so memory keeps them) and ground flora (no capability, so
 // memory drops it), on a jittered grid. 80 is the landing's measured tree density (tree-variety.md, D27);
 // 400 adds the understory of a dense forest, about 1,100 placed things in a 30 m sight. range(0)
-// colonists, 2 m apart across the stand's middle, walk east at 2 m/s with vision passing every 5 frames
-// at 60 fps (interval 1 here, 1/12 s a pass), for 600 passes (100 m). Ahead of the first colonist, every
+// colonists, 2 m apart across the stand's middle, walk east at 2 m/s with vision passing every update
+// (interval 1 here, a pass's 0.15 s each), for 400 passes (120 m). Ahead of the first colonist, every
 // second tree within 10 m of his line is taken from the placement index once it is 20 m ahead of him, as
 // felling one does, so the next pass sees it gone and forgets it. Bushes regrow in place (their harvest
 // leaves them in the index) and ground flora is never remembered, so neither is taken.
@@ -82,9 +82,9 @@ namespace {
 		std::array<cedar::LogLevel, static_cast<std::size_t>(cedar::LogCategory::Count)> saved{};
 	};
 
-	constexpr float kPassSeconds = 5.0F / 60.0F;
+	constexpr float kPassSeconds = static_cast<float>(vision::kSightPassUpdates) * ticks::kSeconds;
 	constexpr float kWalkMps = 2.0F;
-	constexpr int	kPasses = 600;
+	constexpr int	kPasses = 400;
 	constexpr float kStandWestM = -50.0F;
 	constexpr float kStandEastM = 150.0F;
 	constexpr float kStandHalfDepthM = 50.0F;

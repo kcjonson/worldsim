@@ -90,7 +90,6 @@ namespace world_sim {
 		};
 		using Queue = std::vector<Job>;
 
-		ecs::GameSpeed										   speed = ecs::GameSpeed::Normal;
 		std::map<ecs::MarkTarget, PlayersMark>				   marks;
 		std::map<ecs::EntityID, Queue>						   queues;
 		std::map<ecs::EntityID, ecs::StorageConfiguration>	   storage;

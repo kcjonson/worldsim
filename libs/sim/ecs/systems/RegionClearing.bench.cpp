@@ -69,6 +69,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <ticks/Tick.h>
 
 namespace {
 
@@ -88,7 +89,7 @@ namespace {
 	constexpr float			kPlacedMeters = 45.0F;
 	constexpr int			kCrates = 50;
 	constexpr glm::vec2		kDoorAt{4.0F, -8.0F};
-	constexpr std::uint32_t	kUpdatesAPoll = ConstructionSystem::kUpdateFrameInterval;
+	constexpr std::uint32_t	kUpdatesAPoll = ConstructionSystem::kPassUpdates;
 	constexpr std::size_t	kPolls = 200;
 	constexpr std::size_t	kTreesFelled = 12; // fewer than stand on one site
 
@@ -205,7 +206,7 @@ namespace {
 				world.addComponent<Appearance>(crate, Appearance{kShelf});
 				world.addComponent<Packaged>(crate, Packaged{});
 			}
-			doors->update(1.0F / 60.0F);
+			doors->update(ticks::kSeconds);
 			poll();
 		}
 

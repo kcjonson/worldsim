@@ -461,8 +461,11 @@ TEST_F(NavFeedRuleTests, OnlyAMoverMakesMesh) {
 
 TEST_F(NavFeedRuleTests, ATickTakesNoMoreThanItsBudget) {
 	walk.settle();
-	for (int i = 0; i < 100; ++i) {
-		walk.placed.push_back(postAt(planet, spot(48.0 + 0.8 * (i % 10), i / 10 - 5.0), 0.2));
+	constexpr std::size_t kPosts = 250;
+	constexpr std::size_t kMost = NavFeedBudget{}.obstacles;
+	static_assert(kPosts > 3 * kMost && kPosts < 4 * kMost);
+	for (int i = 0; i < static_cast<int>(kPosts); ++i) {
+		walk.placed.push_back(postAt(planet, spot(48.0 + 0.5 * (i % 15), (0.6 * (i / 15)) - 4.8), 0.2));
 	}
 	// Far enough for new ground, and not so far that he can't wait for it.
 	walk.at = {.place = spot(9.0)};
@@ -471,14 +474,14 @@ TEST_F(NavFeedRuleTests, ATickTakesNoMoreThanItsBudget) {
 	do {
 		const PatchEdits edits = walk.tick();
 		const auto		 posts = static_cast<std::size_t>(std::ranges::count(edits.adds, true, &NavOutline::blocked));
-		EXPECT_LE(posts, 32U);
-		EXPECT_EQ(edits.adds.size() > posts, posts + total == 100U);
+		EXPECT_LE(posts, kMost);
+		EXPECT_EQ(edits.adds.size() > posts, posts + total == kPosts);
 		total += posts;
 		++ticks;
 	} while (walk.feed.hasWork());
-	EXPECT_EQ(total, 100U);
+	EXPECT_EQ(total, kPosts);
 	EXPECT_EQ(ticks, 4);
-	EXPECT_EQ(walk.outlinesMade, 103); // one that didn't fit in each of three ticks
+	EXPECT_EQ(walk.outlinesMade, static_cast<int>(kPosts) + 3); // one that didn't fit in each of three ticks
 
 	// They go as they came, and one that moves leaves its old place in the same patch.
 	const auto moved = postAt(planet, spot(5.0, 5.0), 0.3);

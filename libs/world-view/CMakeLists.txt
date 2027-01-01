@@ -35,6 +35,7 @@ add_library(world-view
     world/rendering/WallView.cpp
     world/rendering/WallViews.cpp
     world/rendering/DrawnMovers.cpp
+    world/rendering/PictureTime.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
     world/rendering/FigureBuilder.cpp
     world/rendering/FigureDrawing.cpp

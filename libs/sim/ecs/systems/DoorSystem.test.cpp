@@ -45,6 +45,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <ticks/Tick.h>
 
 namespace ecs {
 	namespace {
@@ -56,7 +57,7 @@ namespace ecs {
 		using construction::SegmentId;
 		using test::kLanding;
 
-		constexpr float		kTick = 1.0F / 60.0F;
+		constexpr float		kTick = ticks::kSeconds;
 		constexpr float		kRadius = 0.3F;
 		constexpr float		kNearFace = 0.1F;
 		constexpr float		kBesideWall = kNearFace + kRadius - 0.01F; // off the centreline, less what rounding a place can take
@@ -125,21 +126,18 @@ namespace ecs {
 				world.getComponent<MovementTarget>(walker)->active = true;
 			}
 
-			void setSpeed(GameSpeed speed) { world.getSystem<TimeSystem>().setSpeed(speed); }
-
 			[[nodiscard]] glm::vec2 placeOf(EntityID body) const {
 				return test::metersFromLanding(world.getComponent<Location>(body)->point);
 			}
 			[[nodiscard]] bool isOpen() const { return doors->stateOf(door).value().isOpen; }
 			[[nodiscard]] std::uint64_t revision() const { return doors->stateOf(door).value().revision; }
 
-			// Seconds at the player's speed until the door is shut, or none within `limit`.
+			// Seconds of play until the door is shut, or none within `limit`.
 			std::optional<double> secondsUntilShut(double limit) {
-				const double perTick = static_cast<double>(kTick * world.getSystem<TimeSystem>().speedScale());
-				for (int ticks = 1; ticks * perTick <= limit; ++ticks) {
+				for (int tick = 1; tick * static_cast<double>(kTick) <= limit; ++tick) {
 					world.update(kTick);
 					if (!isOpen()) {
-						return ticks * perTick;
+						return tick * static_cast<double>(kTick);
 					}
 				}
 				return std::nullopt;
@@ -153,9 +151,9 @@ namespace ecs {
 			std::uint64_t	  routesSent = 0;
 		};
 
-		// At every speed it opens as he comes within reach of it along his route, before any of him is in the doorway, and shuts
+		// It opens as he comes within reach of it along his route, before any of him is in the doorway, and shuts
 		// the hold after he is out of it.
-		TEST_F(DoorSystemTest, OpensForAWalkThroughItAndShutsBehindAlikeAtEverySpeed) {
+		TEST_F(DoorSystemTest, OpensForAWalkThroughItAndShutsBehind) {
 			struct Walk {
 				const char*			   name;
 				glm::vec2			   from;
@@ -172,50 +170,46 @@ namespace ecs {
 				{.name = "a corner in the doorway", .from = {4.0F, -0.9F}, .way = {kDoorway, kInside}, .metersPerSecond = 0.1F, .radius = 0.0F},
 			};
 			constexpr float kSlack = 0.01F;
-			for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-				setSpeed(speed);
-				const float tickSeconds = kTick * world.getSystem<TimeSystem>().speedScale();
-				for (const Walk& walked : walks) {
-					SCOPED_TRACE(::testing::Message() << walked.name << " at " << static_cast<int>(speed));
-					const float			reach = std::max(kOpenAhead, walked.radius + (walked.metersPerSecond * tickSeconds));
-					const float			clear = kNearFace + walked.radius;
-					const std::uint64_t before = doors->stateOf(door).value_or(DoorSystem::DoorState{}).revision;
-					const EntityID		walker = walk(walked.from, walked.way);
-					world.getComponent<MovementTarget>(walker)->speed = walked.metersPerSecond;
-					world.getComponent<AgentRadius>(walker)->radiusMeters = walked.radius;
-					bool  wasOpen = false;
-					float sinceOut = 0.0F;
-					bool  shut = false;
-					for (int tick = 0; tick < 1500 && !shut; ++tick) {
-						// Where the door finds him this tick, and how far his route has him from its near face.
-						glm::vec2		from = placeOf(walker);
-						const float		y = from.y;
-						float			ahead = 0.0F;
-						for (std::size_t turn = world.getComponent<NavPath>(walker)->current; turn < walked.turns; ++turn) {
-							ahead += glm::distance(from, walked.way[turn]);
-							from = walked.way[turn];
-						}
-						ahead += -kNearFace - from.y;
-						world.update(kTick);
-						if (ahead > reach + kSlack) {
-							EXPECT_FALSE(isOpen()) << ahead << " m off";
-						} else if (ahead < reach - kSlack && y < clear - kSlack) {
-							EXPECT_TRUE(isOpen()) << ahead << " m off";
-							wasOpen = true;
-						} else if (y > clear + kSlack) {
-							sinceOut += tickSeconds;
-							shut = !isOpen();
-						}
-						if (std::abs(placeOf(walker).y) < clear - kSlack) {
-							EXPECT_TRUE(isOpen()) << "he walked into a shut door at " << placeOf(walker).y;
-						}
+			for (const Walk& walked : walks) {
+				SCOPED_TRACE(::testing::Message() << walked.name);
+				const float			reach = std::max(kOpenAhead, walked.radius + (walked.metersPerSecond * kTick));
+				const float			clear = kNearFace + walked.radius;
+				const std::uint64_t before = doors->stateOf(door).value_or(DoorSystem::DoorState{}).revision;
+				const EntityID		walker = walk(walked.from, walked.way);
+				world.getComponent<MovementTarget>(walker)->speed = walked.metersPerSecond;
+				world.getComponent<AgentRadius>(walker)->radiusMeters = walked.radius;
+				bool  wasOpen = false;
+				float sinceOut = 0.0F;
+				bool  shut = false;
+				for (int tick = 0; tick < 1500 && !shut; ++tick) {
+					// Where the door finds him this tick, and how far his route has him from its near face.
+					glm::vec2		from = placeOf(walker);
+					const float		y = from.y;
+					float			ahead = 0.0F;
+					for (std::size_t turn = world.getComponent<NavPath>(walker)->current; turn < walked.turns; ++turn) {
+						ahead += glm::distance(from, walked.way[turn]);
+						from = walked.way[turn];
 					}
-					EXPECT_TRUE(wasOpen);
-					EXPECT_TRUE(shut);
-					EXPECT_NEAR(sinceOut, kHoldOpen, (2.0F * tickSeconds) + (2.0F * kSlack / walked.metersPerSecond));
-					EXPECT_EQ(revision(), before + 2) << "once open, once shut";
-					world.destroyEntity(walker);
+					ahead += -kNearFace - from.y;
+					world.update(kTick);
+					if (ahead > reach + kSlack) {
+						EXPECT_FALSE(isOpen()) << ahead << " m off";
+					} else if (ahead < reach - kSlack && y < clear - kSlack) {
+						EXPECT_TRUE(isOpen()) << ahead << " m off";
+						wasOpen = true;
+					} else if (y > clear + kSlack) {
+						sinceOut += kTick;
+						shut = !isOpen();
+					}
+					if (std::abs(placeOf(walker).y) < clear - kSlack) {
+						EXPECT_TRUE(isOpen()) << "he walked into a shut door at " << placeOf(walker).y;
+					}
 				}
+				EXPECT_TRUE(wasOpen);
+				EXPECT_TRUE(shut);
+				EXPECT_NEAR(sinceOut, kHoldOpen, (2.0F * kTick) + (2.0F * kSlack / walked.metersPerSecond));
+				EXPECT_EQ(revision(), before + 2) << "once open, once shut";
+				world.destroyEntity(walker);
 			}
 		}
 
@@ -580,12 +574,11 @@ namespace ecs {
 			EXPECT_EQ(left[1].door, slanted);
 		}
 
-		// A stride at the fastest speed can cover two doorways: both open for it.
+		// A stride can cover two doorways: both open for it.
 		TEST_F(DoorSystemTest, OneStrideThroughTwoDoorsOpensBoth) {
 			const OpeningId second = buildDoor(buildWall({0, 800}, {8000, 800}), 0.5F);
-			setSpeed(GameSpeed::VeryFast);
 			const EntityID walker = walk({4.0F, -0.45F}, {kInside});
-			world.getComponent<MovementTarget>(walker)->speed = 9.0F;
+			world.getComponent<MovementTarget>(walker)->speed = 30.0F;
 			world.update(kTick);
 			EXPECT_TRUE(isOpen());
 			EXPECT_TRUE(doors->stateOf(second).value().isOpen);

@@ -98,8 +98,8 @@ namespace ecs {
 
 		refreshWallStands();
 
-		m_frameCounter++;
-		if (m_frameCounter < kUpdateFrameInterval) {
+		m_updatesSincePass++;
+		if (m_updatesSincePass < kPassUpdates) {
 			if (structureCompleted) {
 				structureCompleted = false;
 				openHostedSites();
@@ -110,7 +110,7 @@ namespace ecs {
 			lookOverNextTile();
 			return;
 		}
-		m_frameCounter = 0;
+		m_updatesSincePass = 0;
 		structureCompleted = false;
 		suppliedSites.clear();
 		sitesAwaitingHost.clear();

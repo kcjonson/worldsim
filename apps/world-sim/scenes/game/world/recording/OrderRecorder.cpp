@@ -1,6 +1,7 @@
 #include "OrderRecorder.h"
 
 #include <cedar/utils/Log.h>
+#include <ecs/World.h>
 
 #include <algorithm>
 #include <array>
@@ -23,7 +24,6 @@ namespace world_sim {
 
 		/// The parts of the simulation each order changes before the next update.
 		const std::array kReaches = {
-			Reach{"speed", {ChecksumPart::Clock}},
 			Reach{"mark", {ChecksumPart::Goals}},
 			Reach{"unmark", {ChecksumPart::Goals}},
 			Reach{"craft", {ChecksumPart::Goals}},
@@ -91,8 +91,7 @@ namespace world_sim {
 		}
 	}
 
-	void OrderRecorder::afterUpdate(double seconds) {
-		secondsRun += seconds;
+	void OrderRecorder::afterUpdate() {
 		before = playerStateOf(world, construction, fields);
 		sumBefore = ecs::checksumOf(world, &construction, &fields, &worked);
 	}
@@ -102,7 +101,7 @@ namespace world_sim {
 			return;
 		}
 		const bool		  unrecorded = line.verb == kUnrecordedVerb;
-		const std::string text = textOf(RecordedOrder{.seconds = secondsRun, .line = std::move(line)});
+		const std::string text = textOf(RecordedOrder{.updates = world.updateNumber(), .line = std::move(line)});
 		out << text << std::flush;
 		if (!out) {
 			LOG_ERROR(Game, "The orders are recorded no further: the file can't be written");

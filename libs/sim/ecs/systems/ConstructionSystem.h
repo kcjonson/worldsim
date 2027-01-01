@@ -64,7 +64,7 @@
 // cross-layer signal on the same callback pattern ActionSystem already uses.
 //
 // Priority 58: after BuildGoalSystem (57), before AIDecisionSystem (60), so a
-// freshly emitted goal is visible the same frame the AI evaluates.
+// freshly emitted goal is visible in the same update the AI evaluates in.
 
 #include "../DropResourceCallback.h"
 #include "../EntityID.h"
@@ -139,7 +139,7 @@ namespace ecs {
 	class ConstructionSystem : public ISystem {
 	  public:
 		/// The updates from one pass over the sites to the next.
-		static constexpr std::uint32_t kUpdateFrameInterval = ticks::updatesFor(0.5);
+		static constexpr std::uint32_t kPassUpdates = ticks::updatesFor(0.5);
 
 		ConstructionSystem() = default;
 
@@ -210,7 +210,7 @@ namespace ecs {
 		void setPackagedSetDownCallback(SetDownSpotCallback callback) { m_packagedSetDown = std::move(callback); }
 
 		/// A structure was built: what waited on it (a foundation's walls, a wall's openings) is on offer at the next update,
-		/// before anyone decides. The rest wait for the poll, which keeps its frame.
+		/// before anyone decides. The rest wait for the poll, which keeps its update.
 		void structureBuilt() { structureCompleted = true; }
 
 		/// The last of `site`'s materials is in: at the next update, before anyone decides, its building is on offer, a
@@ -234,7 +234,7 @@ namespace ecs {
 		/// the smaller ring no longer has picks afresh at his next decision.
 		void followReshapedFoundation(EntityID blueprintEntity);
 
-		/// Cancel blueprint `blueprintEntity` now, in the caller's frame, the way a cancel order with no work
+		/// Cancel blueprint `blueprintEntity` now, in the caller's update, the way a cancel order with no work
 		/// to undo is carried out on a tick (removeCancelled): marked demolishing, everything delivered to it
 		/// dropped at its site, its goals dropped, and the deconstructed callback taking it out of the
 		/// topology, a wall's openings with it. Work done on it is lost, as for any cancelled blueprint. A
@@ -309,8 +309,8 @@ namespace ecs {
 		wallStandsFor(const Structure& structure, const construction::BuiltSeamClosures& builtClosures) const;
 
 		/// Work out every Available wall umbrella's sides again when what they depend on has changed (a
-		/// segment or an opening built, added, or removed, or a door locked or unlocked), checked every frame rather than every
-		/// kUpdateFrameInterval: a wall completing beside one being built can close its loop.
+		/// segment or an opening built, added, or removed, or a door locked or unlocked), checked every update rather than every
+		/// kPassUpdates: a wall completing beside one being built can close its loop.
 		void refreshWallStands();
 		/// The segments and openings by id and built state, and the doors locked, hashed: what a wall's sides depend on.
 		[[nodiscard]] std::uint64_t wallSidesInputs() const;
@@ -447,8 +447,8 @@ namespace ecs {
 		std::vector<EntityID> sitesAwaitingHost;
 		std::vector<EntityID> suppliedSites;
 
-		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
-		std::uint32_t m_frameCounter = 0;
+		// Throttle like the other goal systems: lifecycle changes are slow relative to updates.
+		std::uint32_t m_updatesSincePass = 0;
 	};
 
 	/// The footprint of every foundation that is not built yet (a blueprint being cleared, awaiting

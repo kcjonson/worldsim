@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,13 +26,14 @@ namespace {
 	/// A recorded game with a field, whose name is the order given here, and two built floors that touch, not yet merged.
 	class GameTicksTest : public ::testing::Test {
 	  protected:
-		static constexpr float kSeconds = 0.05F;
+		static constexpr double kTick = 0.05; // of play
+		static constexpr std::uint64_t kUpdatesBefore = 10;
 
 		void SetUp() override {
 			ASSERT_EQ(data.errors(), std::vector<std::string>{});
 			const HeadlessGame::Args args = world_sim::testing::forestGame(data);
 			game = std::make_unique<HeadlessGame>(args);
-			for (int step = 0; step < 10; ++step) {
+			for (int step = 0; step < static_cast<int>(kUpdatesBefore); ++step) {
 				game->step();
 			}
 			makeField();
@@ -46,20 +48,21 @@ namespace {
 				 .entries = data.rules().entries}
 			);
 			ASSERT_NE(recorder, nullptr);
-			ticks = std::make_unique<GameTicks>(GameTicks::Args{
+			ticks = std::make_unique<GameTicks>(argsOf());
+		}
+
+		[[nodiscard]] GameTicks::Args argsOf(double mostMilliseconds = std::numeric_limits<double>::infinity()) {
+			return {
 				.simulation = game->running(),
 				.drawing = game->plans(),
 				.recorder = recorder.get(),
+				.mostMilliseconds = mostMilliseconds,
 				.placeHerds = [this] { called("herds"); },
 				.giveHeldOrders = [this] { called("held orders"); },
 				.letGoOfLanding = [this] { called("landing"); },
 				.followWalks = [this] { called("walks"); },
-				.recordMovers =
-					[this](double secondsOfPlay) {
-						note("movers");
-						played += secondsOfPlay;
-					},
-			});
+				.recordMovers = [this] { note("movers"); },
+			};
 		}
 
 		void nameField(const std::string& name) {
@@ -78,8 +81,7 @@ namespace {
 			}
 			std::vector<std::string> lines;
 			for (const RecordedOrder& order : recording.game->orders) {
-				const std::string when = order.seconds == 0.0 ? "at first" : order.seconds == static_cast<double>(kSeconds) ? "after one" : "later";
-				lines.push_back(when + " " + order.line.verb + (order.line.verb == "field_name" ? " " + std::string(order.line.value("name")) : ""));
+				lines.push_back("after " + std::to_string(order.updates - kUpdatesBefore) + " " + order.line.verb + (order.line.verb == "field_name" ? " " + std::string(order.line.value("name")) : ""));
 			}
 			return lines;
 		}
@@ -91,7 +93,6 @@ namespace {
 		std::unique_ptr<GameTicks>		ticks;
 		std::vector<std::string>		calls;		///< each with the updates and the floors there were
 		bool							isNaming = false; ///< each hook but the last names the field after itself
-		double							played = 0.0;
 
 	  private:
 		[[nodiscard]] std::filesystem::path file() const { return folder.path() / "orders.txt"; }
@@ -134,23 +135,51 @@ namespace {
 	// An order given before the update is written before it, one given after the recorder's second look before the next, and
 	// what the update itself does, or a merge after it, is no order.
 	TEST_F(GameTicksTest, EachPartOfAnUpdateComesInItsOrder) {
-		clock().setSpeed(ecs::GameSpeed::Fast);
 		const std::uint64_t updates = game->entities().updateNumber();
 		const std::string	before = ", update " + std::to_string(updates);
 		const std::string	after = ", update " + std::to_string(updates + 1);
 		isNaming = true;
-		EXPECT_TRUE(ticks->frame(kSeconds));
+		EXPECT_EQ(ticks->frame(kTick), 1);
 		EXPECT_EQ(
 			calls, (Lines{
 					   "herds" + before + ", floors 2", "held orders" + before + ", floors 2", "landing" + after + ", floors 2",
 					   "walks" + after + ", floors 1", "movers" + after + ", floors 1"
 				   })
 		);
-		EXPECT_EQ(played, static_cast<double>(kSeconds) * clock().speedScale());
 
 		isNaming = false;
-		EXPECT_TRUE(ticks->frame(kSeconds));
-		EXPECT_EQ(written(), (Lines{"at first speed", "at first field_name held orders", "after one field_name walks"}));
+		EXPECT_EQ(ticks->frame(kTick), 1);
+		EXPECT_EQ(written(), (Lines{"after 0 field_name held orders", "after 1 field_name walks"}));
+	}
+
+	// A frame has the updates that are due at the speed chosen, and keeps what is left of one for the next.
+	TEST_F(GameTicksTest, TheSpeedAndTheFrameOnlyDecideHowManyUpdatesRun) {
+		const double before = clock().walkingSeconds();
+		EXPECT_EQ(ticks->frame(0.0), 0);
+		int updates = 0;
+		for (int frame = 0; frame < 60; ++frame) {
+			updates += ticks->frame(1.0 / 60.0);
+		}
+		EXPECT_EQ(updates, 20);
+		EXPECT_NEAR(ticks->timesNormalReached(), 1.0, 1e-9);
+		clock().setSpeed(ecs::GameSpeed::VeryFast);
+		EXPECT_EQ(ticks->frame(0.012), 2);
+		EXPECT_NEAR(ticks->owed(), 0.02, 1e-9);
+		EXPECT_EQ(ticks->frame(0.003), 1);
+		clock().setSpeed(ecs::GameSpeed::Fast);
+		EXPECT_EQ(ticks->frame(0.05), 3);
+		EXPECT_DOUBLE_EQ(clock().walkingSeconds() - before, 26 * kTick);
+	}
+
+	// Out of time, a frame runs one update and drops the rest of the play it was due, but for what is no whole update.
+	TEST_F(GameTicksTest, AFrameOutOfTimeRunsFewerUpdates) {
+		ticks = std::make_unique<GameTicks>(argsOf(0.0));
+		clock().setSpeed(ecs::GameSpeed::VeryFast);
+		EXPECT_EQ(ticks->frame(0.022), 1);
+		EXPECT_NEAR(ticks->owed(), 0.02, 1e-9);
+		EXPECT_EQ(ticks->frame(0.002), 0);
+		EXPECT_EQ(ticks->frame(1.0), 1);
+		EXPECT_LT(ticks->timesNormalReached(), 0.2);
 	}
 
 	TEST_F(GameTicksTest, APauseOnlyWritesDownWhatIsOrdered) {
@@ -158,12 +187,12 @@ namespace {
 		const std::uint64_t updates = game->entities().updateNumber();
 		for (const char* name : {"North", "South"}) {
 			nameField(name);
-			EXPECT_FALSE(ticks->frame(kSeconds));
+			EXPECT_EQ(ticks->frame(kTick), 0);
 		}
 		EXPECT_EQ(calls, Lines{});
 		EXPECT_EQ(game->entities().updateNumber(), updates);
 		EXPECT_EQ(floors(), 2U);
-		EXPECT_EQ(written(), (Lines{"at first speed", "at first field_name North", "at first field_name South"}));
+		EXPECT_EQ(written(), (Lines{"after 0 field_name North", "after 0 field_name South"}));
 	}
 
 } // namespace

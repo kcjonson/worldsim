@@ -495,7 +495,6 @@ namespace ecs {
 		walkOverSharedGround();
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
-		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
 		workTableRevision = workPrioritiesRevision(*world);
 
 		// Process all entities with the required components
@@ -636,7 +635,7 @@ namespace ecs {
 				continue;
 			}
 
-			task.playSinceDecision += playSeconds;
+			task.playSinceDecision += deltaTime;
 
 			// Check if we should re-evaluate (uses current timer value)
 			const bool						   wild = world->hasComponent<WildAnimal>(entity);

@@ -16,6 +16,7 @@
 
 #include <assets/placement/RemovalCursor.h>
 #include <construction/ConstructionWorld.h>
+#include <vision/SeenRules.h>
 #include <vision/SightBody.h>
 #include <vision/SightTunables.h>
 #include <vision/globe/PlacedSight.h>
@@ -85,8 +86,8 @@ class VisionSystem : public ISystem {
 	static constexpr std::int64_t kSightRebuildStepMm = 500;
 	/// A colonist's walk until the next pass is taken up to whole steps of this in `lead`.
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
-	/// The most looks that only a door asks for in one frame.
-	static constexpr std::size_t kDoorLooksPerFrame = 2;
+	/// The most looks that only a door asks for in one update.
+	static constexpr std::size_t kDoorLooksPerUpdate = 6;
 	/// How far an observer walks before the plants and shore points near him are gathered again: a longer way gathers more
 	/// at once and less often.
 	static constexpr float kGatherStepMeters = 4.0F;
@@ -487,10 +488,8 @@ class VisionSystem : public ISystem {
 	uint64_t m_polygonBuildCount = 0;
 	uint64_t builds = 0;
 
-	// Throttling: only update every N frames to reduce CPU overhead
-	// Initialize to interval so first update() call executes immediately
-	uint32_t m_frameCounter = 5;
-	uint32_t m_updateInterval = 5; // Every 5 frames: 12 passes a second at 60 fps, 24 at 120
+	uint32_t m_frameCounter = vision::kSightPassUpdates; // so that the first update is a pass
+	uint32_t m_updateInterval = vision::kSightPassUpdates;
 };
 
 } // namespace ecs

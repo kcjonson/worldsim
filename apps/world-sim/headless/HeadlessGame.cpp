@@ -135,6 +135,13 @@ namespace world_sim {
 		ticks.emplace(GameTicks::Args{
 			.simulation = *simulation,
 			.drawing = *drawing,
+			.giveHeldOrders =
+				[this] {
+					replay->giveDue();
+					if (this->args.workers == Workers::WaitedFor) {
+						takeInGround(); // at every update, or how long a frame is would change the game
+					}
+				},
 			.letGoOfLanding =
 				[this] {
 					if (landingHold) {
@@ -163,23 +170,29 @@ namespace world_sim {
 		};
 	}
 
-	void HeadlessGame::finishWorkers() {
-		keeper->finish();
-		plantPlacing->update(assets::AsyncChunkProcessor::kAll);
-		plantPlacing->waitAll();
-		simulation->entities().getSystem<ecs::NavigationSystem>().finishPendingBuilds();
-	}
-
-	void HeadlessGame::step() {
-		replay->giveUntil(secondsRun);
+	void HeadlessGame::takeInGround() {
 		keeper->update();
 		plantPlacing->update();
 		if (args.workers == Workers::WaitedFor) {
-			finishWorkers();
+			keeper->finish();
+			plantPlacing->update(assets::AsyncChunkProcessor::kAll);
+			plantPlacing->waitAll();
+			simulation->entities().getSystem<ecs::NavigationSystem>().finishPendingBuilds();
 		}
-		// Paused, time still runs on for the recording, or its next order would never come.
-		secondsRun += static_cast<double>(args.stepSeconds); // added up as OrderRecorder adds it, so an order falls on its step
-		ticks->frame(args.stepSeconds);
+	}
+
+	void HeadlessGame::step() {
+		if (args.workers == Workers::LandWhenDone || simulation->entities().getSystem<ecs::TimeSystem>().isPaused()) {
+			takeInGround();
+		}
+		ticks->tick();
+	}
+
+	int HeadlessGame::frame(double realSeconds) {
+		if (args.workers == Workers::LandWhenDone || simulation->entities().getSystem<ecs::TimeSystem>().isPaused()) {
+			takeInGround();
+		}
+		return ticks->frame(realSeconds);
 	}
 
 	Playthrough playThrough(HeadlessGame::Args args, std::size_t steps, const std::function<void(HeadlessGame&)>& prepare) {

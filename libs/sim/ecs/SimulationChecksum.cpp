@@ -184,7 +184,7 @@ namespace ecs {
 		[[nodiscard]] uint64_t clock(const World& world) {
 			StateHash hash;
 			if (const auto* time = world.tryGetSystem<TimeSystem>()) {
-				hash.addAll(time->simulationSeconds(), time->speed());
+				hash.add(time->simulationSeconds());
 			}
 			return hash.value();
 		}

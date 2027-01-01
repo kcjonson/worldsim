@@ -3749,13 +3749,9 @@ TEST_F(UniqueItemActionTest, APutNothingTakesLeavesEachItemWhereItIs) {
 }
 
 // =============================================================================
-// Game-speed scaling (ActionSystem reads TimeSystem::gameTimeScale)
+// The game clock
 // =============================================================================
 
-// Fixture that registers BOTH TimeSystem and ActionSystem so action timing can be
-// driven at different game speeds. World::update sorts systems by priority, so
-// TimeSystem (10) always runs before ActionSystem (350) regardless of registration
-// order - gameTimeScale() is up to date when the action system reads it.
 class ActionSystemTimeTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -3769,7 +3765,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
 
-		timeSystem = &world->registerSystem<TimeSystem>(testPlanetClock());
+		world->registerSystem<TimeSystem>(testPlanetClock());
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
 		shippedChains = ecs::testing::WiredChains::of(
 			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), &ecs::testing::shippedThoughtTypes(), ecs::testing::shippedVocabulary()
@@ -3817,50 +3813,20 @@ class ActionSystemTimeTest : public ::testing::Test {
 	ecs::testing::WiredChains shippedChains;
 
 	std::unique_ptr<World> world;
-	TimeSystem*			   timeSystem = nullptr;
 };
 
-// A faster game speed completes the same action in proportionally fewer real seconds.
-// The eat takes a berry each 120 game seconds; three take hunger from 30 past its bound of 95, so the meal lasts 360
-// game seconds, and the real seconds needed scale by 1/gameTimeScale.
-// We assert the boundary on both sides of the threshold rather than a fixed frame count, and
-// confirm the faster tier needs strictly less real time than Normal.
-TEST_F(ActionSystemTimeTest, FasterSpeedCompletesActionInLessRealTime) {
-	constexpr float kEatDuration = 360.0F; // three of the shipped eat's 120-second rounds (game seconds)
+// An action runs in game seconds, kClockRate of them in a second of play. The eat takes a berry each 120; three take hunger
+// from 30 past its bound of 95, so the meal lasts 360.
+TEST_F(ActionSystemTimeTest, AnActionRunsOnTheGameClock) {
+	constexpr float kMealSeconds = 360.0F / kClockRate; // of play
 	constexpr float kEps = 0.01F;
-
-	// --- Normal (1x): needs ~kEatDuration real seconds ---
-	timeSystem->setSpeed(GameSpeed::Normal);
-	const float normalScale = timeSystem->gameTimeScale();
-	ASSERT_GT(normalScale, 0.0F);
-	const float normalRealSeconds = kEatDuration / normalScale;
-
-	{
-		auto  colonist = createHungryEater(30.0F);
-		auto* action = world->getComponent<Action>(colonist);
-		world->update(0.0F);							 // start the action (no progress)
-		world->update(normalRealSeconds - kEps);		 // just shy of completion
-		EXPECT_TRUE(action->isActive()) << "Not done before its (scaled) duration at Normal";
-		world->update(2.0F * kEps);						 // cross the threshold
-		EXPECT_FALSE(action->isActive()) << "Completed once scaled elapsed reached duration";
-	}
-
-	// --- Fastest tier: needs strictly fewer real seconds ---
-	timeSystem->setSpeed(GameSpeed::VeryFast);
-	const float fastScale = timeSystem->gameTimeScale();
-	ASSERT_GT(fastScale, normalScale) << "VeryFast must be a higher multiplier than Normal";
-	const float fastRealSeconds = kEatDuration / fastScale;
-	EXPECT_LT(fastRealSeconds, normalRealSeconds) << "Faster speed => fewer real seconds to finish";
-
-	{
-		auto  colonist = createHungryEater(30.0F);
-		auto* action = world->getComponent<Action>(colonist);
-		world->update(0.0F);						   // start
-		world->update(fastRealSeconds - kEps);		   // just shy
-		EXPECT_TRUE(action->isActive()) << "Not done before its (scaled) duration at VeryFast";
-		world->update(2.0F * kEps);					   // cross
-		EXPECT_FALSE(action->isActive()) << "Completed at the faster speed too";
-	}
+	const EntityID	colonist = createHungryEater(30.0F);
+	const Action&	action = *world->getComponent<Action>(colonist);
+	world->update(0.0F); // starts it
+	world->update(kMealSeconds - kEps);
+	EXPECT_TRUE(action.isActive());
+	world->update(2.0F * kEps);
+	EXPECT_FALSE(action.isActive());
 }
 
 // =============================================================================

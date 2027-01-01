@@ -466,7 +466,7 @@ namespace ecs {
 				} else {
 					tellAda({on(coat)});
 				}
-				runFrames(60);
+				runFrames(20);
 				EXPECT_EQ(isChanging(*world, ada), laidBy);
 				EXPECT_FALSE(isRunning(ada, "human/put_on"));
 				++world->getComponent<Memory>(ada)->beliefVersion;
@@ -990,7 +990,7 @@ namespace ecs {
 			setNeed(ada, "energy", 22.0F);
 			fallAsleep();
 			stoneWanted(wantedFor);
-			world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+			playedAFrame = 10.0F * kFrame;
 			const auto energy = [this] { return world->getComponent<NeedsComponent>(ada)->get("energy").value; };
 			int		   lyingDown = 0;
 			bool	   dressing = false;
@@ -1559,7 +1559,6 @@ namespace ecs {
 			world->registerSystem<CraftingGoalSystem>();
 			world->registerSystem<NeedsDecaySystem>().setRates(testing::shippedEntries(), testing::shippedRowConditions());
 			auto& clock = world->getSystem<TimeSystem>();
-			clock.setSpeed(GameSpeed::VeryFast);
 
 			struct Settler {
 				EntityID			  id = kInvalidEntity;
@@ -1633,7 +1632,7 @@ namespace ecs {
 			for (int frame = 0; day < lastDay; ++frame) {
 				SCOPED_TRACE("frame " + std::to_string(frame) + ", day " + std::to_string(day));
 				ASSERT_LT(frame, 40000);
-				world->update(0.1F); // a game minute
+				world->update(1.0F); // a game minute
 				// Everybody sees the loose stone land, and sees it gone.
 				for (auto& [goods, at] : std::exchange(drops, {})) {
 					const bool				stone = goods.defName() == "Stone";

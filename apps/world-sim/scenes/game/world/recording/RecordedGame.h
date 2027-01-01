@@ -1,7 +1,7 @@
 #pragma once
 
 // What a player did in one game, in the order and at the times he did it, and what that game began from: enough to run it
-// again without him. A recording is lines of text, `<seconds of play> <verb> name=value ...`, after a header of the same
+// again without him. A recording is lines of text, `<updates run> <verb> name=value ...`, after a header of the same
 // kind. OrderRecorder.h writes one and OrderReplay.h gives its orders again.
 //
 // Nothing in it goes by an entity's id, which another run may give to something else. A colonist is his place among the
@@ -34,9 +34,8 @@ namespace world_sim {
 	};
 
 	struct RecordedOrder {
-		/// How long the game had run, in the seconds its updates were given and not in seconds of play at the chosen speed.
-		double		 seconds = 0.0;
-		RecordedLine line;
+		std::uint64_t updates = 0; ///< how many the game had run when it was given (World::updateNumber)
+		RecordedLine  line;
 	};
 
 	struct RecordedStart {

@@ -510,8 +510,6 @@ namespace ecs {
 		}
 		clock.charge(SightPart::Walls);
 
-		// Throttle: only run every N frames to reduce CPU overhead
-		// Colonists walk 2 m/s, so a pass every 5 frames (12 a second at 60 fps, 24 at 120) is plenty
 		m_frameCounter++;
 		const bool isPass = m_frameCounter >= m_updateInterval;
 		if (!isPass && waitingLooks.empty()) {
@@ -521,12 +519,10 @@ namespace ecs {
 		placesInUse.emplace(*world);
 		const TimeSystem& time = world->getSystem<TimeSystem>();
 
-		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
-		// measured frame interval times the interval's frames times the player's speed, never the clock rate.
-		const double	timeScale = static_cast<double>(time.speedScale());
+		// The walking clock arrivals are read against, and how long until the next pass.
 		const PassTerms terms{
 			.clockMs		 = walkingMilliseconds(*world),
-			.intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale,
+			.intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval),
 			.forest			 = tunables.forest(),
 			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
 		};
@@ -602,7 +598,7 @@ namespace ecs {
 	}
 
 	void VisionSystem::takeWaitingLooks(const PassTerms& terms, bool isPass, SightClock& clock) {
-		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerFrame, waitingLooks.size()));
+		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerUpdate, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
 			const auto* location = world->getComponent<Location>(look.observer);
 			auto*		memory	 = world->getComponent<Memory>(look.observer);

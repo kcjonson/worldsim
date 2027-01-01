@@ -5,6 +5,7 @@
 #include "SightTurn.h"
 
 #include <predicates/Predicates.h>
+#include <vision/SeenRules.h>
 #include <visibility/ForestShape.h>
 #include <visibility/SightClip.h>
 #include <visibility/SightPolygon.h>
@@ -139,12 +140,14 @@ TEST_P(RoundSeenArea, WhatWaitsIsSeenButNotInTheRecord) {
 	EXPECT_EQ(seen.shapesDropped(), 1U);
 }
 
-// A shape that adds six pieces registers four and then two, and nothing is cut while four wait; the tests go on meanwhile.
-TEST_P(RoundSeenArea, FourPiecesATickAndTestsWhileTheyWait) {
+// A shape that adds sixteen pieces registers twelve and then four, and nothing is cut while twelve wait; the tests go on
+// meanwhile.
+TEST_P(RoundSeenArea, TwelvePiecesATickAndTestsWhileTheyWait) {
+	constexpr int kSpokes = 16;
 	commit({0, 0}, 5'000);
 	const Frame middle = ground.eyeAt({0, 0});
-	for (int spoke = 0; spoke < 6; ++spoke) {
-		const double angle = spoke * std::numbers::pi / 3.0;
+	for (int spoke = 0; spoke < kSpokes; ++spoke) {
+		const double angle = spoke * 2.0 * std::numbers::pi / kSpokes;
 		const auto	 corner = [&](double along, double across) {
 			  return metres(along * std::cos(angle) - across * std::sin(angle), along * std::sin(angle) + across * std::cos(angle));
 		};
@@ -158,8 +161,8 @@ TEST_P(RoundSeenArea, FourPiecesATickAndTestsWhileTheyWait) {
 	seen.update();
 	EXPECT_EQ(seen.lastTickWork().shapesTested, 2U);
 	EXPECT_EQ(seen.lastTickWork().shapesCut, 1U);
-	EXPECT_EQ(seen.lastTickWork().piecesRegistered, 4U);
-	EXPECT_EQ(seen.pending().piecesWaiting, 2U);
+	EXPECT_EQ(seen.lastTickWork().piecesRegistered, vision::kSeenPiecesRegisteredPerTick);
+	EXPECT_EQ(seen.pending().piecesWaiting, kSpokes - vision::kSeenPiecesRegisteredPerTick);
 	EXPECT_EQ(seen.pending().shapesWaiting, 1U);
 	const std::size_t droppedBefore = seen.shapesDropped();
 	for (int covered = 0; covered < 10; ++covered) {
@@ -167,10 +170,10 @@ TEST_P(RoundSeenArea, FourPiecesATickAndTestsWhileTheyWait) {
 	}
 	seen.update();
 	EXPECT_EQ(seen.shapesDropped(), droppedBefore + 10);
-	EXPECT_EQ(seen.ringsRegistered(), landed + 7);
+	EXPECT_EQ(seen.ringsRegistered(), landed + kSpokes + 1);
 	EXPECT_EQ(seen.shapesPending(), 0U);
-	for (int between = 0; between < 6; ++between) {
-		const double angle = (between + 0.5) * std::numbers::pi / 3.0;
+	for (int between = 0; between < kSpokes; ++between) {
+		const double angle = (between + 0.5) * 2.0 * std::numbers::pi / kSpokes;
 		EXPECT_TRUE(isSeen(metres(25.0 * std::cos(angle), 25.0 * std::sin(angle))));
 	}
 }

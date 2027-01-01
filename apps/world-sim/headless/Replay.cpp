@@ -1,4 +1,4 @@
-// world-sim-replay: plays one game twice, headless and by a fixed step, and says where the two first differ. With a
+// world-sim-replay: plays one game twice, headless, and says where the two first differ. With a
 // recording it is that game (world-sim --record-orders makes one), and without one a Quick Start with work made up for it.
 
 #include "HeadlessGame.h"
@@ -8,7 +8,7 @@
 
 #include <ecs/SimulationChecksum.h>
 #include <ecs/World.h>
-#include <ecs/systems/TimeSystem.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <algorithm>
@@ -32,10 +32,8 @@ namespace {
 	struct Asked {
 		std::string	   recording;
 		double		   seconds = 0.0; // 0: the recording and a little more, or kDefaultSeconds
-		double		   stepsASecond = 60.0;
 		MadeUpWork	   work{.colonists = 3};
 		Workers		   workers = Workers::LandWhenDone;
-		ecs::GameSpeed speed = ecs::GameSpeed::Normal;
 		bool		   help = false;
 	};
 
@@ -46,11 +44,9 @@ namespace {
 			const auto		  number = index + 1 < arguments.size() ? readNumber(arguments[index + 1]) : std::nullopt;
 			if (word == "--wait-for-workers") {
 				asked.workers = Workers::WaitedFor;
-			} else if (word == "--ten-times") {
-				asked.speed = ecs::GameSpeed::VeryFast;
 			} else if (word == "--help") {
 				asked.help = true;
-			} else if (word == "--seconds" || word == "--steps-a-second" || word == "--colonists" || word == "--deer") {
+			} else if (word == "--seconds" || word == "--colonists" || word == "--deer") {
 				if (!number || *number < 0.0) {
 					std::fprintf(stderr, "%s takes a number\n", word.c_str());
 					return std::nullopt;
@@ -58,8 +54,6 @@ namespace {
 				++index;
 				if (word == "--seconds") {
 					asked.seconds = *number;
-				} else if (word == "--steps-a-second") {
-					asked.stepsASecond = std::max(*number, 1.0);
 				} else if (word == "--colonists") {
 					asked.work.colonists = static_cast<std::size_t>(*number);
 				} else {
@@ -75,22 +69,22 @@ namespace {
 		return asked;
 	}
 
-	void tell(const std::vector<ecs::SimulationChecksum>& one, const std::vector<ecs::SimulationChecksum>& other, double stepsASecond) {
+	void tell(const std::vector<ecs::SimulationChecksum>& one, const std::vector<ecs::SimulationChecksum>& other) {
 		std::set<ecs::ChecksumPart> known;
 		for (std::size_t step = 0; step < one.size(); ++step) {
 			for (const ecs::ChecksumPart part : one[step].partsUnlike(other[step])) {
 				if (known.insert(part).second) {
 					std::printf(
-						"%-12s first differs at step %zu, %.2f s\n",
+						"%-12s first differs at update %zu, %.2f s\n",
 						ecs::checksumPartName(part),
 						step + 1,
-						static_cast<double>(step + 1) / stepsASecond
+						static_cast<double>(step + 1) / ticks::kUpdatesPerSecond
 					);
 				}
 			}
 		}
 		if (known.empty()) {
-			std::printf("the same in all %zu steps\n", one.size());
+			std::printf("the same in all %zu updates\n", one.size());
 		}
 	}
 
@@ -99,8 +93,8 @@ namespace {
 int main(int argc, char* argv[]) {
 	const std::optional<Asked> asked = read(std::span(argv, static_cast<std::size_t>(argc)));
 	if (!asked || asked->help) {
-		std::printf("world-sim-replay [recording] [--seconds n] [--steps-a-second n] [--wait-for-workers]\n"
-					"                 [--colonists n] [--deer n] [--ten-times]   the made-up game's, without a recording\n"
+		std::printf("world-sim-replay [recording] [--seconds n] [--wait-for-workers]\n"
+					"                 [--colonists n] [--deer n]   the made-up game's, without a recording\n"
 					"The planet is planets/quickstart.wsplanet, or the one WORLDSIM_PLANET names.\n"
 					"Exit code: 0 the two were the same, 1 they weren't, 2 there was nothing to play.\n");
 		return asked ? 0 : 2;
@@ -145,22 +139,20 @@ int main(int argc, char* argv[]) {
 			return 2;
 		}
 	}
-	const double recorded = game.orders.empty() ? 0.0 : game.orders.back().seconds;
+	const double recorded = game.orders.empty() ? 0.0 : static_cast<double>(game.orders.back().updates) / ticks::kUpdatesPerSecond;
 	const double seconds = asked->seconds > 0.0 ? asked->seconds : std::max(kDefaultSeconds, recorded + 10.0);
-	const auto	 steps = static_cast<std::size_t>(seconds * asked->stepsASecond);
+	const auto	 steps = static_cast<std::size_t>(seconds * ticks::kUpdatesPerSecond);
 
 	const HeadlessGame::Args args{
 		.data = data,
 		.planet = planet,
 		.game = game,
-		.stepSeconds = static_cast<float>(1.0 / asked->stepsASecond),
 		.workers = asked->workers,
 	};
 	std::string problem;
 	const auto	prepare = [&](HeadlessGame& begun) {
 		 if (asked->recording.empty()) {
 			 problem = giveWork(begun, asked->work);
-			 begun.entities().getSystem<ecs::TimeSystem>().setSpeed(asked->speed);
 		 }
 	};
 	const Playthrough first = playThrough(args, steps, prepare);
@@ -172,7 +164,7 @@ int main(int argc, char* argv[]) {
 	for (const std::string& refusal : first.refusals) {
 		std::printf("not given: %s\n", refusal.c_str());
 	}
-	tell(first.sums, second.sums, asked->stepsASecond);
+	tell(first.sums, second.sums);
 	if (!first.sums.empty()) {
 		std::printf("the first ended at %s\n", checksumJson(first.sums.back()).c_str()); // to set beside another run of this program
 	}
