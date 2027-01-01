@@ -4539,6 +4539,42 @@ TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
 	}
 }
 
+// Shoved back out of a corridor he was walking into, to beside its mouth, he still makes for the far end and is held on the
+// flat end of a wall he knows. He asks for his route again and walks in by the mouth.
+TEST_F(NavigationSystemTest, ShovedOntoAKnownWallsEndHeAsksForHisRouteAgainAndWalksOn) {
+	const glm::vec2 before{20.0F, 15.5F};
+	const glm::vec2 goal{20.0F, 22.3F};
+	WalkRig			rig({20.0F, 20.0F});
+	const std::array walls{buildWall(rig.cw, {19550, 18000}, {19550, 22000}), buildWall(rig.cw, {20450, 18000}, {20450, 22000})};
+	rig.start();
+	rig.addWallCollision();
+	int held = 0;
+	for (int x = 19380; x <= 19440; x += 5) {
+		SCOPED_TRACE(x);
+		const EntityID colonist = rig.walker(before, goal);
+		for (const SegmentId wall : walls) {
+			rig.world.getComponent<Memory>(colonist)->rememberSegment(wall);
+		}
+		const Task& task = *rig.world.getComponent<Task>(colonist);
+		const auto	tick = [&](int count, auto&& until) {
+			 for (int i = 0; i < count && !until(); ++i) {
+				 rig.world.update(1.0F / 60.0F);
+			 }
+			 return until();
+		};
+		const auto at = [&] { return world::offset(kLanding, rig.world.getComponent<Location>(colonist)->point); };
+		ASSERT_TRUE(tick(600, [&] { return rig.world.getComponent<MovementTarget>(colonist)->active; }));
+		tick(60, [] { return false; }); // by the route he was given once he knew the walls
+		ecs::setPosition(rig.world, colonist, kLanding + glm::vec2{static_cast<float>(x) / 1000.0F, 17.68F});
+		const bool wasHeld = tick(360, [&] { return rig.world.getComponent<MovementTarget>(colonist)->progress.askedAgain; });
+		held += wasHeld ? 1 : 0;
+		EXPECT_TRUE(!wasHeld || at().y < 17.8F) << "held at (" << at().x << ", " << at().y << "), not at the wall's end";
+		EXPECT_TRUE(tick(1200, [&] { return task.state == TaskState::Arrived; })) << (wasHeld ? "held" : "not held") << ", stands at (" << at().x << ", " << at().y << ")";
+		rig.world.destroyEntity(colonist);
+	}
+	EXPECT_GT(held, 0) << "he was held from none of them, which shows nothing";
+}
+
 // A mover nobody can shift stands in the only doorway, and the colonist knows the room: collision keeps him from the waypoint
 // past the door and there is nothing to learn. Paused he only waits. Walking, he asks for his route again and, held again,
 // gives it up as one with no known way, which is not held against the goal: the mover may go. Once the doorway is free the

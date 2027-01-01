@@ -756,14 +756,22 @@ namespace construction {
 			std::vector<SegmentId>	 walls{of};
 			std::set<VertexId>		 seen{wall.v0, wall.v1};
 			std::array<VertexId, 2> ends{wall.v0, wall.v1};
+			// Each wall is set against the one before it, and the whole against the line from end to end: a wall a few centimetres
+			// long is in line with both of two that bend there.
+			const auto straightTo = [&](VertexId far, VertexId start) {
+				const Line line(positionOf(start), positionOf(far));
+				return std::ranges::all_of(seen, [&](VertexId vertex) { return line.off(positionOf(vertex)) <= kMostOffLineMm; });
+			};
 			for (VertexId& end : ends) {
-				SegmentId last = of;
+				const VertexId& start = &end == &ends[0] ? ends[1] : ends[0];
+				SegmentId		last = of;
 				for (bool further = true; further;) {
 					further = false;
 					for (const SegmentId id : world.getVertex(end)->segments) {
 						const WallSegment& next = *world.getSegment(id);
 						const VertexId	   far = otherEnd(next, end);
-						if (next.hostFoundation != wall.hostFoundation || seen.contains(far) || !inOneLine(*world.getSegment(last), next, end)) {
+						if (next.hostFoundation != wall.hostFoundation || seen.contains(far) || !inOneLine(*world.getSegment(last), next, end) ||
+							!straightTo(far, start)) {
 							continue;
 						}
 						seen.insert(far);
