@@ -494,6 +494,7 @@ namespace ecs {
 			keepRouteVerdicts(sourceReach, memory, location.point);
 		}
 		walkOverSharedGround();
+		lookForWaysDue();
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
@@ -1682,36 +1683,78 @@ namespace ecs {
 			walkOverHisGround(entity, *memo, position, memory);
 		}
 		const auto* strip = task.chain.active() ? std::get_if<fields::StripKey>(&task.chain.stepTarget.identity) : nullptr;
-		if (strip != nullptr) {
+		if (strip == nullptr) {
+			return;
+		}
+		if (const std::uint64_t from = memo->looksForFieldFrom(strip->field); walkedForWaysAt == m_tick || from > m_tick) {
+			memo->putOffField(strip->field, std::max(from, m_tick + 1));
+		} else {
 			lookForWaysTo(strip->field, entity, *memo, position, memory);
 		}
 	}
 
 	void AIDecisionSystem::lookForWaysTo(EntityID field, EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
-		const auto* strips = world->tryGetSystem<StripSystem>();
-		if (strips == nullptr || fieldLookedOverAt == m_tick || !memo.mayLookForWaysTo(field, m_tick)) {
-			memo.putOffField(field, m_tick);
-			return;
-		}
-		fieldLookedOverAt = m_tick;
 		std::vector<world::WorldPoint> ends;
-		for (const OpenStrip& strip : strips->openStrips(field)) {
-			ends.push_back(strip.firstEnd);
-			ends.push_back(strip.lastEnd);
+		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
+			for (const OpenStrip& strip : strips->openStrips(field)) {
+				ends.push_back(strip.firstEnd);
+				ends.push_back(strip.lastEnd);
+			}
 		}
 		// Two strips of a row meet in one end.
 		std::ranges::sort(ends);
 		const auto repeated = std::ranges::unique(ends);
 		ends.erase(repeated.begin(), repeated.end());
-		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
-		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
-		std::optional<std::vector<world::WorldPoint>> noWayTo =
-			m_navSystem->placesWithNoWay(ends, position, radius, {&memory.knownSegments, &memory.knownOpenings}, entity);
-		if (noWayTo.has_value()) {
+		if (std::optional<std::vector<world::WorldPoint>> noWayTo = walkForWaysTo(ends, entity, position, memory)) {
 			memo.recordFieldEnds(field, position, m_tick, std::move(*noWayTo));
 		} else {
-			memo.putOffField(field, m_tick);
+			memo.putOffField(field, m_tick + SourceReachMemo::kVerdictMinTicks);
 		}
+	}
+
+	void AIDecisionSystem::lookForWaysDue() {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
+			return;
+		}
+		struct Due {
+			EntityID						   entity = kInvalidEntity;
+			SourceReachMemo*				   memo = nullptr;
+			const Memory*					   memory = nullptr;
+			world::WorldPoint				   stand;
+			const SourceReachMemo::FieldEnds* field = nullptr;
+		};
+		Due longest;
+		for (auto [entity, location, memo, memory] : world->view<Location, SourceReachMemo, Memory>()) {
+			for (const SourceReachMemo::FieldEnds& field : memo.fieldsLookedOver()) {
+				if (field.isDue(location.point, m_tick) && (longest.field == nullptr || field.dueAt < longest.field->dueAt)) {
+					longest = {.entity = entity, .memo = &memo, .memory = &memory, .stand = location.point, .field = &field};
+				}
+			}
+		}
+		if (longest.field == nullptr) {
+			return;
+		}
+		const EntityID field = longest.field->field;
+		if (longest.field->isPutOff) {
+			lookForWaysTo(field, longest.entity, *longest.memo, longest.stand, *longest.memory);
+			return;
+		}
+		const std::optional<std::vector<world::WorldPoint>> noWayTo =
+			walkForWaysTo(std::span(&longest.stand, 1), longest.entity, longest.field->at, *longest.memory);
+		if (noWayTo.has_value() && noWayTo->empty()) {
+			longest.memo->noteOnFieldsGround(field, longest.stand, m_tick);
+		} else {
+			longest.memo->forgetField(field);
+		}
+	}
+
+	std::optional<std::vector<world::WorldPoint>> AIDecisionSystem::walkForWaysTo(
+		std::span<const world::WorldPoint> places, EntityID entity, world::WorldPoint from, const Memory& memory
+	) {
+		walkedForWaysAt = m_tick;
+		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
+		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+		return m_navSystem->placesWithNoWay(places, from, radius, {&memory.knownSegments, &memory.knownOpenings}, entity);
 	}
 
 	void AIDecisionSystem::walkOverSharedGround() {

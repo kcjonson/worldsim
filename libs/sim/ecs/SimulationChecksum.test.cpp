@@ -202,11 +202,13 @@ namespace ecs {
 					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = extent});
 				 },
 				 [](SourceReachMemo& memo) { memo.putOffField(7, 0); },
+				 [](SourceReachMemo& memo) { memo.putOffField(7, 1); },
 				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 0, {}); },
 				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {}); },
 				 [](SourceReachMemo& memo) {
 					 memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {pointFromLanding(kPlaces[0])});
-				 }}
+				 },
+				 [](SourceReachMemo& memo) { memo.noteOnFieldsGround(7, pointFromLanding(kPlaces[1]), 7); }}
 			);
 			edits.operator()<StorageConfiguration>(
 				ChecksumPart::Goals,

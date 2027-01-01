@@ -657,7 +657,7 @@ namespace queries {
 		struct Wait {
 			uint64_t memoryVersion = 0;
 			double	 readyAt = 0.0;
-			uint64_t verdictGeneration = 0;
+			uint64_t rulingsVersion = 0;
 			uint64_t storageContainersStamp = 0;
 			uint64_t ownPackStamp = 0;
 			uint64_t givenToolsStamp = 0;

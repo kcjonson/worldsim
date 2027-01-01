@@ -72,7 +72,9 @@ namespace ecs {
 			if (ground.has_value() && ground->tick < staleBefore && tick - ground->tick >= kVerdictMinTicks) {
 				forgetGround();
 			}
-			forgetFields([&](const FieldEnds& field) { return isOld(field, tick) && (field.isPutOff || field.tick < staleBefore); });
+			forgetFields([&](const FieldEnds& field) {
+				return !field.isPutOff && field.tick < staleBefore && tick - field.tick >= kVerdictMinTicks;
+			});
 			if (!sweepPending) {
 				return;
 			}
@@ -179,45 +181,55 @@ namespace ecs {
 			if (isOffHisGround(stand)) {
 				forgetGround();
 			}
-			forgetFields([&](const FieldEnds& field) {
-				return field.roundThem.has_value() && !field.roundThem->isPast(world::offsetExact(field.noWayTo.front(), stand), 0.0);
-			});
 		}
 
 		/// The ends of a field's open strips he has no way to. They are one record and no verdicts: a field can have more than
 		/// kMaxVerdicts of them.
 		struct FieldEnds {
 			EntityID					   field = kInvalidEntity;
-			std::uint64_t				   tick = 0; ///< the AI update they were looked for in
-			bool						   isPutOff = false; ///< not looked for yet: none of its ends is asked about for kVerdictMinTicks
-			std::vector<world::WorldPoint> noWayTo;			 ///< sorted
-			/// How far they reach from the first of them, when he stood outside that: coming inside it, he may have been let in.
-			std::optional<geometry::globe::GroundExtent> roundThem;
+			world::WorldPoint			   at;		  ///< where they were looked for from
+			std::uint64_t				   tick = 0;  ///< the AI update they were looked for in
+			std::vector<world::WorldPoint> noWayTo;	  ///< sorted
+			bool						   isPutOff = false; ///< refused again since: he passes by every end until they are looked for at `dueAt`
+			std::uint64_t				   dueAt = 0; ///< from when on they are looked for, or whether he still stands on that ground
+			world::WorldPoint			   stoodAt;	  ///< where he last was seen to stand on it
+
+			[[nodiscard]] bool isDue(world::WorldPoint stand, std::uint64_t now) const { return now >= dueAt && (isPutOff || stand != stoodAt); }
 		};
 
-		/// Whether the ends he has no way to may be looked for now: not twice in kVerdictMinTicks, however many open meanwhile.
-		[[nodiscard]] bool mayLookForWaysTo(EntityID field, std::uint64_t tick) const {
+		/// The first AI update the field's ends may be looked for in: not twice in kVerdictMinTicks, however many open meanwhile.
+		[[nodiscard]] std::uint64_t looksForFieldFrom(EntityID field) const {
 			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
-			return found == fields.end() || isOld(*found, tick);
+			if (found == fields.end()) {
+				return 0;
+			}
+			return found->isPutOff ? found->dueAt : found->tick + kVerdictMinTicks;
 		}
 
 		/// He has no way to `ends` of the field's, sorted, looked for from `at`. Held as a verdict is.
 		void recordFieldEnds(EntityID field, world::WorldPoint at, std::uint64_t tick, std::vector<world::WorldPoint> ends) {
-			FieldEnds found{.field = field, .tick = tick, .noWayTo = std::move(ends)};
-			if (!found.noWayTo.empty()) {
-				geometry::globe::GroundExtent extent;
-				for (const world::WorldPoint& end : found.noWayTo) {
-					extent.add(world::offsetExact(found.noWayTo.front(), end));
-				}
-				if (extent.isPast(world::offsetExact(found.noWayTo.front(), at), 0.0)) {
-					found.roundThem = extent;
-				}
-			}
-			replaceField(std::move(found));
+			recordOf(field) = {.field = field, .at = at, .tick = tick, .noWayTo = std::move(ends), .dueAt = tick + kVerdictMinTicks, .stoodAt = at};
+			++fieldChanges;
 		}
 
-		/// He was refused a way to the field, and the ends can't be looked for now.
-		void putOffField(EntityID field, std::uint64_t tick) { replaceField({.field = field, .tick = tick, .isPutOff = true}); }
+		/// He was refused a way to the field, and the ends can't be looked for before AI update `dueAt`.
+		void putOffField(EntityID field, std::uint64_t dueAt) {
+			FieldEnds& record = recordOf(field);
+			record.isPutOff = true;
+			record.dueAt = dueAt;
+			++fieldChanges;
+		}
+
+		/// At `stand` he is on the ground its ends were looked for from.
+		void noteOnFieldsGround(EntityID field, world::WorldPoint stand, std::uint64_t tick) {
+			FieldEnds& record = recordOf(field);
+			record.stoodAt = stand;
+			record.dueAt = tick + kVerdictMinTicks;
+		}
+
+		void forgetField(EntityID field) {
+			forgetFields([field](const FieldEnds& record) { return record.field == field; });
+		}
 
 		/// Whether `end`, of a strip of `field`, is one he has no way to, as of the last keep.
 		[[nodiscard]] bool hasNoWayToEnd(EntityID field, world::WorldPoint end) const {
@@ -234,10 +246,13 @@ namespace ecs {
 				   ground->extent->isPast(world::offsetExact(ground->at, target), beside + 2.0 * ground->radius + kArmMeters);
 		}
 
-		/// The changes to the set of verdicts and to what his ground and the fields rule out: its version moves with each, so a query's
-		/// recorded wait can tell by one compare, and a reader that keeps its log (MarkSystem) is told which.
+		/// The changes to the set of verdicts and to what his ground rules out: a reader that keeps its log (MarkSystem) is told
+		/// which. Not to the fields' ends, which only a field's strips are asked about by.
 		[[nodiscard]] const PlaceKeyChangeLog& verdictChanges() const { return changes; }
 		void								   keepVerdictChanges() { changes.keep(); }
+
+		/// Moves with each of those changes and each to the fields' ends, so a query's recorded wait can tell by one compare.
+		[[nodiscard]] std::uint64_t rulingsVersion() const { return changes.version() + fieldChanges; }
 
 		/// A route found no known way to `target`, and the verdict still holds as of the last keep. Ask knowsNoWayTo (UseRoom.h)
 		/// for whether he has a way to it.
@@ -309,7 +324,7 @@ namespace ecs {
 		/// to go.
 		[[nodiscard]] std::optional<std::uint64_t> forgetsBefore() const {
 			const bool isAnyStale = sweepPending || (ground.has_value() && ground->tick < staleBefore) ||
-									std::ranges::any_of(fields, [this](const FieldEnds& field) { return field.tick < staleBefore; });
+									std::ranges::any_of(fields, [this](const FieldEnds& field) { return !field.isPutOff && field.tick < staleBefore; });
 			return isAnyStale ? std::optional(staleBefore) : std::nullopt;
 		}
 
@@ -325,23 +340,15 @@ namespace ecs {
 			ground.reset();
 		}
 
-		[[nodiscard]] static bool isOld(const FieldEnds& field, std::uint64_t tick) { return tick - field.tick >= kVerdictMinTicks; }
-
 		template <typename IsToGo>
 		void forgetFields(const IsToGo& isToGo) {
-			if (std::erase_if(fields, isToGo) > 0) {
-				changes.recordAll();
-			}
+			fieldChanges += std::erase_if(fields, isToGo) > 0 ? 1 : 0;
 		}
 
-		void replaceField(FieldEnds found) {
-			const auto at = std::ranges::lower_bound(fields, found.field, {}, &FieldEnds::field);
-			if (at != fields.end() && at->field == found.field) {
-				*at = std::move(found);
-			} else {
-				fields.insert(at, std::move(found));
-			}
-			changes.recordAll();
+		/// Made when there is none.
+		[[nodiscard]] FieldEnds& recordOf(EntityID field) {
+			const auto at = std::ranges::lower_bound(fields, field, {}, &FieldEnds::field);
+			return at != fields.end() && at->field == field ? *at : *fields.insert(at, FieldEnds{.field = field});
 		}
 
 		void forgetAll() {
@@ -371,6 +378,7 @@ namespace ecs {
 		std::optional<Ground> ground;
 		std::uint8_t		  refusals = 0; // in a row, up to kRefusalsToMeasure
 		std::vector<FieldEnds> fields;		// by field
+		std::uint64_t		  fieldChanges = 0;
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target
 		PlaceKeyChangeLog	 changes;

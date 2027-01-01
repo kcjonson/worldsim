@@ -886,10 +886,18 @@ private:
 	/// (SourceReachMemo::noteRefusal), so what lies past all of it is not asked about.
 	void noteRefusal(EntityID entity, const struct Task& task, world::WorldPoint position, const struct Memory& memory);
 
-	/// He was refused a way to a strip of `field`: the ends of its open strips he has no way to are looked for, all in one walk
-	/// over the ground, or the whole field is put off for him (SourceReachMemo::putOffField) when that was done for somebody
-	/// this update already, or for him lately.
+	/// The ends of `field`'s open strips he has no way to, from where he stands, all looked for in one walk over the ground.
 	void lookForWaysTo(EntityID field, EntityID entity, struct SourceReachMemo& memo, world::WorldPoint position, const struct Memory& memory);
+
+	/// The one walk of this update for a field's ends somebody waits to have looked for, whoever has been due longest, or to see
+	/// that he still stands on the ground they were looked for from: through a locked door held open, or set down by the
+	/// player, he comes to other ground with neither his belief nor the mesh moving.
+	void lookForWaysDue();
+
+	/// The places `entity` has no way to from `from` (NavigationSystem::placesWithNoWay), with his width and belief. Takes this
+	/// update's walk.
+	[[nodiscard]] std::optional<std::vector<world::WorldPoint>>
+	walkForWaysTo(std::span<const world::WorldPoint> places, EntityID entity, world::WorldPoint from, const struct Memory& memory);
 
 	/// Each colonist who seems to stand on the ground another was found shut in on has his own walked over, once for as long as
 	/// a verdict lasts: one who never looks for a way himself learns it too, and one outside its bounds' corner is found free.
@@ -2298,7 +2306,7 @@ private:
 
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
-	std::uint64_t fieldLookedOverAt = 0; // the update lookForWaysTo last walked over the ground in
+	std::uint64_t walkedForWaysAt = 0; // the update walkForWaysTo was last asked in
 
 	/// The number of the last route to land (NavPath::routeNumber)
 	std::uint64_t m_routesLanded = 0;

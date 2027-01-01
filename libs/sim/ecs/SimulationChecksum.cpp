@@ -242,7 +242,7 @@ namespace ecs {
 						   }
 					   }
 					   addEach(hash, memo.fieldsLookedOver(), [](StateHash& into, const SourceReachMemo::FieldEnds& field) {
-						   into.addAll(field.field, field.tick, field.isPutOff, field.noWayTo, field.roundThem.has_value());
+						   into.addAll(field.field, field.at, field.tick, field.noWayTo, field.isPutOff, field.dueAt, field.stoodAt);
 					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);

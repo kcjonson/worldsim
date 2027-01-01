@@ -3164,7 +3164,7 @@ namespace queries {
 			Wait wait{
 				.memoryVersion = memory.worldEntityChanges.version(),
 				.readyAt = firstReadyAt,
-				.verdictGeneration = request.reach != nullptr ? request.reach->verdictChanges().version() : 0,
+				.rulingsVersion = request.reach != nullptr ? request.reach->rulingsVersion() : 0,
 				.storageContainersStamp = world.storageContainersStamp,
 				.ownPackStamp = world.ownPackStamp,
 				.givenToolsStamp = world.givenToolsStamp,
@@ -3190,7 +3190,7 @@ namespace queries {
 			const bool claimsHold = !wait.claimsFingerprint.has_value() || claimsNow() == *wait.claimsFingerprint;
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
 			return memory.worldEntityChanges.version() == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
-				   (request.reach != nullptr ? request.reach->verdictChanges().version() : 0) == wait.verdictGeneration &&
+				   (request.reach != nullptr ? request.reach->rulingsVersion() : 0) == wait.rulingsVersion &&
 				   world.storageContainersStamp == wait.storageContainersStamp && world.ownPackStamp == wait.ownPackStamp &&
 				   world.givenToolsStamp == wait.givenToolsStamp && requestStamp == wait.requestStamp && epochHolds && placeHolds;
 		}
