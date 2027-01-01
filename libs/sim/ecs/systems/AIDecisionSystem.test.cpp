@@ -7983,6 +7983,42 @@ namespace ecs::test {
 		static constexpr float kBeside = 0.94F;
 	};
 
+	// He sees nothing in his sleep, so it is not his eyes that tell him.
+	TEST_F(BedOwnerTest, ASleepEndsWhenTheBedGoesFromUnderHim) {
+		const std::vector<std::function<void(EntityID)>> ways{
+			[this](EntityID bed) { world->destroyEntity(bed); }, [this](EntityID bed) { package(*world, bed, Packaged{}); }
+		};
+		for (const auto& takeAway : ways) {
+			const EntityID bed = placeBed(kFar);
+			const EntityID bo = sleeper("Bo", kFar + glm::vec2{3.0F, 0.0F}, {bed});
+			tire(bo);
+			untilAsleep({bo});
+			ASSERT_EQ(bedOf(bo), bed);
+			getNeeds(bo)->get("energy").value = 55.0F;
+			world->update(kTick);
+			ASSERT_TRUE(performing(bo, "human/sleep")) << "while the bed stands";
+
+			takeAway(bed);
+			for (int tick = 0; tick < 5; ++tick) {
+				world->update(kTick);
+			}
+			EXPECT_FALSE(running(bo, "human/sleep"));
+			EXPECT_TRUE(getTask(bo)->claims.empty());
+			EXPECT_GE(need(bo, "energy"), 54.9F) << "he keeps what the sleep paid";
+			EXPECT_EQ(
+				world->getComponent<Memory>(bo)->getWorldEntity(
+					placeKey(kLanding + kFar, assets::AssetRegistry::Get().getDefNameId("Test_PlacedBed"))
+				),
+				nullptr
+			);
+			world->destroyEntity(bo);
+			if (world->isAlive(bed)) {
+				world->destroyEntity(bed);
+			}
+			world->update(kTick);
+		}
+	}
+
 	TEST_F(BedOwnerTest, ASharedBedIsHisFromWhenHeFallsAsleepInIt) {
 		const EntityID bed = placeBed(kFar);
 		const EntityID bo = sleeper("Bo", kStart, {bed});

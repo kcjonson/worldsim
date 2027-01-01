@@ -980,6 +980,7 @@ namespace ecs {
 
 		const assets::ChainStep& step = currentStep(task);
 		const auto*				 go = std::get_if<assets::GoStep>(&step.step);
+		feelBedGone(actor);
 		if (step.ends != 0 && stepEndEvent(actor, step.ends)) {
 			// The step's target gone or left: a `go` cannot reach it, so the chain ends; a `do` ends its step and goes on.
 			if (go != nullptr) {
@@ -2030,6 +2031,21 @@ namespace ecs {
 	bool ActionSystem::gathers(const Task& task) {
 		const AIDecisionSystem* ai = decisionSystem();
 		return ai != nullptr && ai->runsGathering(task);
+	}
+
+	void ActionSystem::feelBedGone(const ChainActor& actor) const {
+		const auto* doStep = std::get_if<assets::DoStep>(&currentStep(actor.task).step);
+		if (doStep == nullptr || !actor.action.asleep() || world->tryGetSystem<PlacedItemSystem>() == nullptr) {
+			return;
+		}
+		const ChainTarget& bed = doTarget(actor.task, *doStep);
+		if (bed.kind() != ChainTarget::Kind::Thing || placedItemAt(bed) != kInvalidEntity) {
+			return;
+		}
+		const auto* definition = assets::AssetRegistry::Get().getDefinition(assets::AssetRegistry::Get().getDefName(bed.defNameId));
+		if (definition != nullptr && definition->parts != nullptr) {
+			actor.memory.forgetWorldEntity(bed.position, bed.defNameId);
+		}
 	}
 
 	bool ActionSystem::stepEndEvent(const ChainActor& actor, uint8_t ends) const {
