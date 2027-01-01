@@ -70,16 +70,17 @@ namespace world_sim {
 		: world(args.world),
 		  construction(args.construction),
 		  fields(args.fields),
+		  worked(args.worked),
 		  entries(args.entries),
 		  out(std::move(file)),
 		  before(playerStateOf(world, construction, fields)),
-		  sumBefore(ecs::checksumOf(world, &construction, &fields)) {}
+		  sumBefore(ecs::checksumOf(world, &construction, &fields, &worked)) {}
 
 	void OrderRecorder::beforeUpdate() {
 		std::vector<RecordedLine> lines = ordersBetween(before, playerStateOf(world, construction, fields), entries);
 		// Something with no words for it is known to have changed, whatever parts it reached.
 		if (std::ranges::find(lines, kUnrecordedVerb, &RecordedLine::verb) == lines.end()) {
-			for (const ChecksumPart part : sumBefore.partsUnlike(ecs::checksumOf(world, &construction, &fields))) {
+			for (const ChecksumPart part : sumBefore.partsUnlike(ecs::checksumOf(world, &construction, &fields, &worked))) {
 				if (std::ranges::none_of(lines, [part](const RecordedLine& line) { return reaches(line, part); })) {
 					lines.push_back({.verb = kUnrecordedVerb, .values = {{"what", ecs::checksumPartName(part)}}});
 				}
@@ -93,7 +94,7 @@ namespace world_sim {
 	void OrderRecorder::afterUpdate(double seconds) {
 		secondsRun += seconds;
 		before = playerStateOf(world, construction, fields);
-		sumBefore = ecs::checksumOf(world, &construction, &fields);
+		sumBefore = ecs::checksumOf(world, &construction, &fields, &worked);
 	}
 
 	void OrderRecorder::write(RecordedLine line) {

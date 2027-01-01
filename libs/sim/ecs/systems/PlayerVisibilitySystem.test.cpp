@@ -7,6 +7,7 @@
 
 #include "../World.h"
 #include "../ColonyMembership.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Colonist.h"
 #include "../components/Location.h"
@@ -219,6 +220,30 @@ TEST(PlayerVisibilitySystem, StraightWalkIsOneRing) {
 	EXPECT_TRUE(colony.visibility.isSeen(kLanding + glm::vec2{200.0F + kSight - 0.1F, 0.0F}));
 	EXPECT_FALSE(colony.visibility.isSeen(kLanding + glm::vec2{200.0F + kSight + 0.1F, 0.0F}));
 	EXPECT_FALSE(colony.visibility.isSeen(kLanding + glm::vec2{100.0F, kSight + 0.1F}));
+}
+
+// What a sleeper lies in stays seen, and isn't in the player's sight until he wakes.
+TEST(PlayerVisibilitySystem, ASleeperHoldsNothingInSight) {
+	Colony					colony;
+	const EntityID			colonist = colony.addColonist({0.0F, 0.0F});
+	const world::WorldPoint near = fromLanding(5.0F, 0.0F);
+	colony.tick();
+	ASSERT_TRUE(colony.visibility.isVisible(near));
+	ASSERT_NE(colony.visibility.drawnVisible(colonist, kLanding), nullptr);
+
+	const ActionValues sleep{.asleep = true};
+	Action			   sleeping;
+	sleeping.values = &sleep;
+	colony.world.addComponent<Action>(colonist, sleeping);
+	colony.tick();
+	EXPECT_FALSE(colony.visibility.isVisible(near));
+	EXPECT_TRUE(colony.visibility.isSeen(near));
+	EXPECT_EQ(colony.visibility.drawnVisible(colonist, kLanding), nullptr);
+
+	colony.world.getComponent<Action>(colonist)->clear();
+	colony.tick();
+	EXPECT_TRUE(colony.visibility.isVisible(near));
+	EXPECT_NE(colony.visibility.drawnVisible(colonist, kLanding), nullptr);
 }
 
 // A human who left the colony is no colonist: what he sees is not in the player's sight, and his walk adds nothing to

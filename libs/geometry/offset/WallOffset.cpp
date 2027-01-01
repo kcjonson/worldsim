@@ -10,8 +10,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -522,13 +524,13 @@ namespace geometry {
 
 	} // namespace
 
-	void simplifyRing(Ring& ring, std::int64_t epsilonMm) {
+	void simplifyRing(Ring& ring, std::int64_t epsilonMm, std::span<const std::size_t> fixed) {
 		const std::size_t n = ring.size();
 		if (n <= 3) {
 			return;
 		}
 
-		// Two runs, between the first vertex and the one farthest from it.
+		// Runs between the first vertex, the one farthest from it, and the fixed ones.
 		std::size_t farthestFromFirst = 0;
 		Int128		best(0);
 		for (std::size_t i = 0; i < n; ++i) {
@@ -542,6 +544,8 @@ namespace geometry {
 			return; // every vertex coincides
 		}
 		const std::array<std::size_t, 2> anchors = {0, farthestFromFirst};
+		std::vector<std::size_t>		 splits;
+		std::ranges::set_union(anchors, fixed, std::back_inserter(splits));
 
 		// Douglas-Peucker per run: a span keeps its interior only where some vertex
 		// lies farther than epsilon from the span's chord (exact test), splitting at
@@ -549,9 +553,9 @@ namespace geometry {
 		// the kept polyline, so the error never accumulates along a gentle curve.
 		std::vector<std::uint8_t>							keep(n, 0);
 		std::vector<std::pair<std::size_t, std::size_t>> spans; // (first vertex, edge count)
-		for (std::size_t r = 0; r < anchors.size(); ++r) {
-			keep[anchors[r]] = 1;
-			spans.emplace_back(anchors[r], (anchors[(r + 1) % anchors.size()] + n - anchors[r]) % n);
+		for (std::size_t r = 0; r < splits.size(); ++r) {
+			keep[splits[r]] = 1;
+			spans.emplace_back(splits[r], (splits[(r + 1) % splits.size()] + n - splits[r]) % n);
 		}
 		while (!spans.empty()) {
 			const auto [first, edges] = spans.back();
@@ -589,7 +593,7 @@ namespace geometry {
 		// An anchor only splits the ring, so it may go too, under the same tolerance: when every vertex between its kept neighbors lies within
 		// epsilon of their chord.
 		for (const std::size_t c : anchors) {
-			if (kept <= 3) {
+			if (kept <= 3 || std::ranges::binary_search(fixed, c)) {
 				continue;
 			}
 			std::size_t p = (c + n - 1) % n;

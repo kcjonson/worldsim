@@ -359,8 +359,8 @@ namespace geometry {
 	// rounding at small epsilon, bank-detail thinning at terrain scale). Every
 	// removed vertex lies within epsilonMm of the kept ring, so the error does not
 	// accumulate along a gentle curve (Douglas-Peucker, never below a triangle).
-	// In place.
-	void simplifyRing(Ring& ring, std::int64_t epsilonMm);
+	// The vertices at the indices `fixed`, in ascending order, all stay. In place.
+	void simplifyRing(Ring& ring, std::int64_t epsilonMm, std::span<const std::size_t> fixed = {});
 
 	constexpr double	   kDefaultMiterLimit	 = 4.0;
 	constexpr std::int64_t kDefaultSimplifyEpsMm = 1;

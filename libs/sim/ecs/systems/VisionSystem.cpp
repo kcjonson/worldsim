@@ -11,6 +11,7 @@
 #include "../MoverNames.h"
 #include "../StateHash.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Knowledge.h"
@@ -68,6 +69,11 @@ namespace ecs {
 				rangeMm[side] = std::max(geometry::kForestShapeLeastRangeMm, radiusMm - depthMm[side]);
 			}
 			return rangeMm;
+		}
+
+		bool isAsleep(const World& world, EntityID observer) {
+			const auto* doing = world.getComponent<Action>(observer);
+			return doing != nullptr && doing->asleep();
 		}
 
 		bool forestTakenFor(std::int64_t radiusMm) { return radiusMm > 0 && radiusMm <= kForestSightMostMm; }
@@ -465,7 +471,7 @@ namespace ecs {
 
 	std::optional<VisionSystem::SightShape> VisionSystem::sightShape(EntityID observer) const {
 		const auto found = m_visibilityCache.find(observer);
-		return found != m_visibilityCache.end() ? std::optional(shapeOf(found->second)) : std::nullopt;
+		return found != m_visibilityCache.end() && found->second.built ? std::optional(shapeOf(found->second)) : std::nullopt;
 	}
 
 	std::optional<VisionSystem::SightBodies> VisionSystem::sightBodies(EntityID observer) const {
@@ -536,6 +542,11 @@ namespace ecs {
 				const MoverTimer timer = world->moverTimer(entity);
 				VisibilityCache& entry = m_visibilityCache[entity];
 				entry.seenThisTick	   = true;
+				if (isAsleep(*world, entity)) {
+					// Nothing holds him to what his last build met, which may be gone when he wakes.
+					entry.built = false;
+					continue;
+				}
 				const Stride stride	   = strideOf(entity, location.point, memory.sightRadius, terms, entry);
 				if (isDue(location.point, memory.sightRadius, stride, terms, entry)) {
 					buildSight(location.point, stride, terms, memory, entry);
@@ -587,6 +598,10 @@ namespace ecs {
 			const auto	found	 = m_visibilityCache.find(look.observer);
 			if (location == nullptr || memory == nullptr || found == m_visibilityCache.end()) {
 				continue; // gone since the pass began
+			}
+			if (isAsleep(*world, look.observer)) {
+				found->second.built = false;
+				continue;
 			}
 			const MoverTimer timer = world->moverTimer(look.observer);
 			VisibilityCache& entry = found->second;
