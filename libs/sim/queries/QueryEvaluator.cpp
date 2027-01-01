@@ -39,6 +39,7 @@
 
 #include <construction/BuilderSpots.h>
 #include <construction/PlannedGround.h>
+#include <core/IntegerDivision.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/globe/GroundKeeper.h>
@@ -58,6 +59,9 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <numeric>
+#include <ranges>
+#include <span>
 #include <string_view>
 #include <tuple>
 
@@ -2719,8 +2723,9 @@ namespace queries {
 			return directCandidate(strip.key, source, fallbackPhase, lastIsNearer ? strip.lastEnd : strip.firstEnd);
 		}
 
-		/// The goal's open strips, each scored by its nearer end and then asked best first, until none left could do better
-		/// than what is found. One on ground he can't get to is passed by before its claim or a stand point is asked.
+		/// The goal's open strips, each scored by its nearer end and asked best first, until none left could do better than what
+		/// is found. A block is scored first, and its strips only once it is the best left: the order they are asked in is the
+		/// one scoring them all would give. One on ground he can't get to is passed by before its claim or a stand point is asked.
 		void considerStrips(const SourcePlan& source, bool fallbackPhase) {
 			const std::span<const ecs::OpenStrip> strips = request.goal->strips;
 			if (strips.empty()) {
@@ -2735,34 +2740,61 @@ namespace queries {
 			anyCandidate = true;
 			std::vector<StripStep>& steps = evaluator.stripSteps;
 			steps.clear();
-			const float	   reach = fallbackPhase ? request.withinMeters : distanceAbove;
-			QueryCandidate asked = directCandidate(strips.front().key, source, fallbackPhase, strips.front().firstEnd);
-			for (uint32_t index = 0; index < strips.size(); ++index) {
-				const ecs::OpenStrip& strip = strips[index];
-				const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
-				const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
+			const float		   reach = fallbackPhase ? request.withinMeters : distanceAbove;
+			const StripBlocks& inBlocks = stripBlocksNow();
+			const bool		   isBounded = fartherStripsScoreNoBetter();
+			QueryCandidate	   asked = directCandidate(strips.front().key, source, fallbackPhase, strips.front().firstEnd);
+			const auto		   scoreAt = [&](const ecs::OpenStrip& strip, world::WorldPoint end, float meters) {
+				consideredStrip = &strip;
 				asked.identity = strip.key;
-				asked.position = toLast < toFirst ? strip.lastEnd : strip.firstEnd;
-				asked.distance = std::min(toFirst, toLast);
-				if (asked.distance > reach) {
-					pastReach = pastReach || asked.distance > request.withinMeters;
+				asked.position = end;
+				asked.distance = meters;
+				return itemScore(asked);
+			};
+			for (uint32_t index = 0; index < inBlocks.blocks.size(); ++index) {
+				const StripBlock& block = inBlocks.blocks[index];
+				const double	  toMiddle = world::distanceMeters(request.position, block.atBest.firstEnd);
+				const auto		  nearest = static_cast<float>(std::max(toMiddle - block.radiusMeters, 0.0));
+				if (nearest > reach) {
+					pastReach = pastReach || toMiddle + block.radiusMeters > request.withinMeters;
 					continue;
 				}
-				consideredStrip = &strip;
-				steps.push_back({.score = itemScore(asked), .strip = index});
+				const float atMost = isBounded ? scoreAt(block.atBest, block.atBest.firstEnd, nearest) : kInfinity;
+				steps.push_back({.score = atMost, .index = index, .isBlock = true});
 			}
+			// A block goes before a strip of the same score, as it may hold one of a lower index.
 			const auto ranksLater = [](const StripStep& first, const StripStep& second) {
-				return first.score != second.score ? first.score < second.score : first.strip > second.strip;
+				if (first.score != second.score) {
+					return first.score < second.score;
+				}
+				return first.isBlock != second.isBlock ? second.isBlock : first.index > second.index;
 			};
 			std::ranges::make_heap(steps, ranksLater);
 			while (!steps.empty() && steps.front().score >= thresholdFor(fallbackPhase, false)) {
 				const StripStep step = steps.front();
 				std::ranges::pop_heap(steps, ranksLater);
 				steps.pop_back();
-				const ecs::OpenStrip& strip = strips[step.strip];
+				if (step.isBlock) {
+					const StripBlock& block = inBlocks.blocks[step.index];
+					for (const uint32_t index : std::span(inBlocks.strips).subspan(block.first, block.end - block.first)) {
+						const ecs::OpenStrip& strip = strips[index];
+						const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
+						const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
+						const float			  meters = std::min(toFirst, toLast);
+						if (meters > reach) {
+							pastReach = pastReach || meters > request.withinMeters;
+							continue;
+						}
+						const float score = scoreAt(strip, toLast < toFirst ? strip.lastEnd : strip.firstEnd, meters);
+						steps.push_back({.score = score, .index = index});
+						std::ranges::push_heap(steps, ranksLater);
+					}
+					continue;
+				}
+				const ecs::OpenStrip& strip = strips[step.index];
 				consideredStrip = &strip;
 				QueryCandidate candidate = stripCandidate(source, fallbackPhase, strip);
-				if (const PassOverReason noWay = noWayToEitherEnd(strip, step.strip); noWay != PassOverReason::None) {
+				if (const PassOverReason noWay = noWayToEitherEnd(strip, step.index); noWay != PassOverReason::None) {
 					candidate.score = step.score;
 					notePassedOver(candidate, noWay, std::nullopt);
 					continue;
@@ -2770,6 +2802,71 @@ namespace queries {
 				consider(candidate, nullptr);
 			}
 			consideredStrip = nullptr;
+		}
+
+		/// Whether a strip farther off, farther from storage, or with less ground never scores better, whatever else it is: only
+		/// then is StripBlock::atBest the best of its block.
+		[[nodiscard]] bool fartherStripsScoreNoBetter() const {
+			for (std::size_t index = 0; index < rows.size(); ++index) {
+				const uint16_t factIndex = rows[index].fact;
+				if (rows[index].kind != assets::FactRowKind::Weigh || kFactSpecs[factIndex].scope != FactScope::Item) {
+					continue;
+				}
+				const bool isOfStrips = factIndex == fact::kDistance || factIndex == fact::kTripSeconds || factIndex == fact::kStorageDistance;
+				if (!isOfStrips || evaluator.rowWeights[index] > 0.0F) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		[[nodiscard]] const StripBlocks& stripBlocksNow() const {
+			// Strips are some 1 m across and 10 m long, so these are about as wide as they are long.
+			constexpr std::int64_t kBandsInBlock = 10;
+			// Past what rounding can take off a distance across the planet.
+			constexpr double kRoundingMeters = 0.001;
+
+			const QueryGoal& goal = *request.goal;
+			auto			 kept = std::ranges::find(evaluator.stripBlocks, goal.goalId, &StripBlocks::goal);
+			if (kept == evaluator.stripBlocks.end()) {
+				kept = evaluator.stripBlocks.insert(kept, StripBlocks{.goal = goal.goalId});
+			} else if (kept->stripsVersion == goal.stripsVersion) {
+				return *kept;
+			}
+			kept->stripsVersion = goal.stripsVersion;
+			kept->blocks.clear();
+			kept->strips.resize(goal.strips.size());
+			std::iota(kept->strips.begin(), kept->strips.end(), 0U);
+			const auto blockOf = [&strips = goal.strips](uint32_t index) {
+				const fields::StripKey& key = strips[index].key;
+				return std::pair(geometry::floorDiv(key.band, kBandsInBlock), key.segment);
+			};
+			std::ranges::sort(kept->strips, [&blockOf](uint32_t first, uint32_t second) {
+				return std::pair(blockOf(first), first) < std::pair(blockOf(second), second);
+			});
+			for (auto first = kept->strips.begin(); first != kept->strips.end();) {
+				const auto end = std::find_if(first, kept->strips.end(), [&](uint32_t index) { return blockOf(index) != blockOf(*first); });
+				const world::WorldPoint middle = world::lerp(goal.strips[*first].firstEnd, goal.strips[*(end - 1)].lastEnd, 0.5);
+				StripBlock				block{
+								 .atBest = goal.strips[*first],
+								 .first = static_cast<uint32_t>(first - kept->strips.begin()),
+								 .end = static_cast<uint32_t>(end - kept->strips.begin()),
+				};
+				block.atBest.firstEnd = middle;
+				block.atBest.lastEnd = middle;
+				for (const uint32_t index : std::ranges::subrange(first, end)) {
+					const ecs::OpenStrip& strip = goal.strips[index];
+					block.radiusMeters = std::max(
+						{block.radiusMeters, world::distanceMeters(middle, strip.firstEnd), world::distanceMeters(middle, strip.lastEnd)}
+					);
+					block.atBest.squareMeters = std::max(block.atBest.squareMeters, strip.squareMeters);
+					block.atBest.storageMeters = std::min(block.atBest.storageMeters, strip.storageMeters);
+				}
+				block.radiusMeters += kRoundingMeters;
+				kept->blocks.push_back(block);
+				first = end;
+			}
+			return *kept;
 		}
 
 		/// What the rows that weigh a fact of the one candidate add to its score.

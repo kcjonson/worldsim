@@ -63,6 +63,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <new>
@@ -686,6 +687,114 @@ namespace queries::test {
 		EXPECT_EQ(held.visits, 1U);
 		asked.keepStrip = keyOfBand(9);
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
+	}
+
+	// Strips are scored a block at a time, which must never pass by the one that scoring them all would choose.
+	TEST_F(QueriesTest, TheStripsAskedFirstAreTheBestOfThemAll) {
+		behaviorQuery = false;
+		load("", R"(<query id="shipped"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+			<query id="far_from_storage"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="20"/></query>
+			<query id="farthest"><from goal="strips"/><weigh fact="distance" by="1"/></query>
+			<query id="by_destination"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="destination_distance" by="-40"/></query>)");
+		struct Weights {
+			std::string_view query;
+			float			 trip = 0.0F;
+			float			 storage = 0.0F;
+			float			 distance = 0.0F;
+			float			 destination = 0.0F;
+		};
+		constexpr std::array<Weights, 4> kAsked{{
+			{.query = "shipped", .trip = -1.0F, .storage = -6.0F},
+			{.query = "far_from_storage", .trip = -1.0F, .storage = 20.0F},
+			{.query = "farthest", .distance = 1.0F},
+			{.query = "by_destination", .trip = -1.0F, .destination = -40.0F},
+		}};
+		constexpr SupplyReading kTilling{.secondsPerMeter = 30.0F, .wanted = 10};
+		constexpr std::size_t	kCompared = 6;
+		constexpr std::size_t	kHeldByOthers = 3;
+
+		std::mt19937 generator(1969);
+		const auto	 between = [&generator](float least, float most) {
+			  return least + (static_cast<float>(generator() % 10000) / 10000.0F * (most - least));
+		};
+		ecs::EntityID field = 1000;
+		uint64_t	  version = 0;
+		for (int layout = 0; layout < 24; ++layout) {
+			for (const Weights& weights : kAsked) {
+				SCOPED_TRACE("layout " + std::to_string(layout) + ", " + std::string(weights.query));
+				++field;
+				const float						 turned = between(0.0F, std::numbers::pi_v<float>);
+				const glm::vec2					 along{std::cos(turned), std::sin(turned)};
+				const glm::vec2					 across{-along.y, along.x};
+				const glm::vec2					 storage{between(-60.0F, 60.0F), between(-60.0F, 60.0F)};
+				std::vector<ecs::OpenStrip>		 strips;
+				for (std::int32_t band = -25; band < 25; ++band) {
+					for (std::int32_t segment = -3; segment < 3; ++segment) {
+						if (generator() % 5 == 0) {
+							continue;
+						}
+						const float		open = between(1.0F, 10.0F);
+						const float		start = (static_cast<float>(segment) * 10.0F) + between(0.0F, 10.0F - open);
+						const glm::vec2 first = across * static_cast<float>(band) + along * start;
+						const glm::vec2 last = first + along * open;
+						strips.push_back(
+							{.key = {.field = field, .band = band, .segment = segment},
+							 .firstEnd = kLanding + first,
+							 .lastEnd = kLanding + last,
+							 .squareMeters = generator() % 3 == 0 ? open : 10.0F,
+							 .storageMeters = std::min(glm::distance(first, storage), glm::distance(last, storage))}
+						);
+					}
+				}
+				const QueryGoal goal{
+					.goalId = 4, .destination = field, .destinationPosition = kLanding, .strips = strips, .stripsVersion = ++version
+				};
+				QueryRequest asked = request(weights.query);
+				asked.goal = &goal;
+				asked.supply = kTilling;
+				asked.claims.kinds = kUseClaim;
+				asked.position = kLanding + glm::vec2{between(-50.0F, 50.0F), between(-50.0F, 50.0F)};
+				if (layout % 2 == 1) {
+					asked.withinMeters = 60.0F;
+				}
+
+				std::vector<std::pair<float, fields::StripKey>> bestFirst;
+				for (const ecs::OpenStrip& strip : strips) {
+					const float toFirst = ecs::metersApart(asked.position, strip.firstEnd);
+					const float toLast = ecs::metersApart(asked.position, strip.lastEnd);
+					const float meters = std::min(toFirst, toLast);
+					if (meters > asked.withinMeters) {
+						continue;
+					}
+					const SupplyTrip trip{
+						.source = {.holds = strip.squareMeters, .harvested = false},
+						.walkToSourceSeconds = meters * kTilling.secondsPerMeter,
+						.wanted = static_cast<float>(kTilling.wanted),
+					};
+					const float toDestination = ecs::metersApart(kLanding, toLast < toFirst ? strip.lastEnd : strip.firstEnd);
+					bestFirst.emplace_back(
+						(weights.trip * tripCostSeconds(trip)) + (weights.storage * strip.storageMeters) + (weights.distance * meters) +
+							(weights.destination * toDestination),
+						strip.key
+					);
+				}
+				std::ranges::stable_sort(bestFirst, std::ranges::greater{}, &std::pair<float, fields::StripKey>::first);
+				ASSERT_GE(bestFirst.size(), kCompared);
+
+				EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{bestFirst.front().second});
+				asked.alternates = kCompared - 1;
+				const QueryResult several = run(asked);
+				ASSERT_EQ(several.ranked.size(), kCompared);
+				for (std::size_t rank = 0; rank < kCompared; ++rank) {
+					EXPECT_EQ(several.ranked[rank].identity, ecs::TargetIdentity{bestFirst[rank].second}) << "rank " << rank;
+				}
+				asked.alternates = 0;
+				for (std::size_t rank = 0; rank < kHeldByOthers; ++rank) {
+					holdClaim(ecs::Claim::use(bestFirst[rank].second), Holding::Work, "committed_work");
+				}
+				EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{bestFirst[kHeldByOthers].second}) << "others hold those before it";
+			}
+		}
 	}
 
 	// Without it a colonist sets out for a field on the far side of the world, or never learns he has come near enough to one.
