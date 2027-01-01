@@ -314,7 +314,7 @@ namespace ecs {
 				});
 				continue;
 			}
-			if (*type == GoalType::Harvest) {
+			if (*type == GoalType::Harvest || *type == GoalType::Seed) {
 				// What is still to be cut for each goal, wherever its goods go, from what they know of near by that gives it.
 				// What a storage container lacks of a category's minimum is one amount, whichever of its items are cut for it.
 				struct CategoryLeft {

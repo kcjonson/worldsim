@@ -24,6 +24,7 @@
     </row>
     <row id="foraging" label="Foraging" doing="foraging">
       <match work="cut_for_goal harvest_marked" cut="harvest" itemCategory="Food"/>
+      <match work="gather_seed"/>
     </row>
     <row id="hunting" label="Hunting" doing="hunting">
       <match work="hunt_marked"/>
