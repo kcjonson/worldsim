@@ -38,4 +38,7 @@ namespace worldview {
 	/// `ground` in the rows, in whole millimetres. Nullopt, and logged, when a polygon of it has too many corners to fill.
 	[[nodiscard]] std::optional<TilledGroundMesh> buildTilledGroundMesh(std::span<const geometry::RegionPolygon> ground);
 
+	/// What of `whole` lies from `low` to `high` along the rows, in millimetres, from the same origin.
+	[[nodiscard]] TilledGroundMesh partBetween(const TilledGroundMesh& whole, std::int64_t low, std::int64_t high);
+
 } // namespace worldview

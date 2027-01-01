@@ -133,6 +133,45 @@ namespace worldview {
 			EXPECT_NEAR(areaOf(trianglesOf(mesh, mesh.furrows)), areaOf(ground), 1.0);
 		}
 
+		TEST(TilledGroundMeshTest, APartHasTheGroundBetweenTwoPlacesAndNoMore) {
+			const auto liesBetween = [](const TilledGroundMesh& part, double low, double high) {
+				for (const std::vector<cedar::TessellatedMesh>* chunks : {&part.soil, &part.furrows}) {
+					for (const cedar::TessellatedMesh& chunk : *chunks) {
+						for (const cedar::Vec2& vertex : chunk.vertices) {
+							const double along = static_cast<double>(vertex.x) + static_cast<double>(part.origin.x) / 1000.0;
+							EXPECT_GT(along, low - 1e-4);
+							EXPECT_LT(along, high + 1e-4);
+						}
+					}
+				}
+			};
+			// A strip round a trunk.
+			const Ring			   trunk{{1500, 250}, {1500, 750}, {2500, 750}, {2500, 250}};
+			const TilledGroundMesh strip =
+				buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, 0, 4000, 1000), {trunk}}}).value();
+			const TilledGroundMesh begun = partBetween(strip, 0, 2000);
+			EXPECT_NEAR(areaOf(trianglesOf(begun, begun.soil)), 1.75, 1e-4);
+			EXPECT_NEAR(areaOf(trianglesOf(begun, begun.furrows)), 1.75, 1e-4);
+			liesBetween(begun, 0.0, 2.0);
+			for (const cedar::TessellatedMesh& chunk : begun.furrows) {
+				for (std::size_t vertex = 0; vertex < chunk.vertices.size(); ++vertex) {
+					const double across = static_cast<double>(chunk.vertices[vertex].y) + static_cast<double>(begun.origin.y) / 1000.0;
+					EXPECT_NEAR(chunk.colors[vertex].r, 2.0 * std::abs(std::remainder(across, 0.25)) / 0.125, 1e-3) << "at " << across;
+				}
+			}
+			EXPECT_TRUE(partBetween(strip, 0, 0).soil.empty());
+
+			// Slanted sides: two parts make the whole.
+			const std::vector<RegionPolygon> slanted{{{{0, 0}, {9000, 300}, {7000, 1000}, {1200, 900}}, {}}};
+			const TilledGroundMesh			 whole = buildTilledGroundMesh(slanted).value();
+			const TilledGroundMesh			 west = partBetween(whole, 0, 777);
+			const TilledGroundMesh			 east = partBetween(whole, 777, 9000);
+			liesBetween(west, 0.0, 0.777);
+			liesBetween(east, 0.777, 9.0);
+			EXPECT_NEAR(areaOf(trianglesOf(west, west.soil)) + areaOf(trianglesOf(east, east.soil)), areaOf(slanted), 1e-4);
+			EXPECT_NEAR(areaOf(trianglesOf(west, west.furrows)) + areaOf(trianglesOf(east, east.furrows)), areaOf(slanted), 1e-4);
+		}
+
 		// Furrows with no soil under them would look like a fault in the ground.
 		TEST(TilledGroundMeshTest, APolygonWithTooManyCornersToFillMakesNoMesh) {
 			Ring comb{{0, 2000}};
