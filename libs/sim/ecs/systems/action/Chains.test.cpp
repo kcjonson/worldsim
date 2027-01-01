@@ -8437,7 +8437,9 @@ namespace ecs::test {
 					look(colonists[index], tries[index]);
 				}
 				most = std::max(most, total(&Tries::searches) - before);
-				return std::ranges::all_of(colonists, [&](EntityID colonist) {
+				// Past when what the first of them found goes again, the ground having changed.
+				const bool isLater = update > static_cast<int>(SourceReachMemo::kVerdictMinTicks) + 20;
+				return isLater && std::ranges::all_of(colonists, [&](EntityID colonist) {
 					return walksToAStrip(colonist) && world::offset(kLanding, task(colonist).targetPosition).x > 22.0F;
 				});
 			},
