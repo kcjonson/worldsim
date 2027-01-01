@@ -149,6 +149,7 @@ namespace ecs {
 				// A placed item's order to be taken apart, which has no Structure.
 				{ChecksumPart::Construction, [&] { world.addComponent<StructureBlueprint>(mover, StructureBlueprint{}).workDone = 5.0F; }},
 				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->demolishing = true; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->teardownBegun = true; }},
 				{ChecksumPart::Construction, [&] { world.removeComponent<StructureBlueprint>(mover); }},
 				{ChecksumPart::Fields,
 				 [&] {

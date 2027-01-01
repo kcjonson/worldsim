@@ -1083,7 +1083,6 @@ TEST_F(MultiSystemGoalTest, ACategoryShortOfItsMinimumAsksForWhatOtherStorageHol
 	EXPECT_EQ(asked(), 0) << "at its minimum";
 }
 
-// Once the storage container already holds at least minAmount, no stocking Harvest is emitted.
 TEST_F(MultiSystemGoalTest, AContainerOrderedApartAsksForNothingUntilItIsTakenBack) {
 	const EntityID container = createStorage({0.0F, 0.0F});
 	auto&		   registry = GoalTaskRegistry::Get();
@@ -1092,11 +1091,25 @@ TEST_F(MultiSystemGoalTest, AContainerOrderedApartAsksForNothingUntilItIsTakenBa
 	world->addComponent<StructureBlueprint>(container, StructureBlueprint{}).demolishing = true;
 	runUpdates(StorageGoalSystem::updateFrameInterval);
 	EXPECT_EQ(registry.goalCount(), 0U);
+
+	GoalTask deconstruct;
+	deconstruct.type = GoalType::Deconstruct;
+	deconstruct.owner = GoalOwner::ConstructionGoalSystem;
+	deconstruct.destinationEntity = container;
+	deconstruct.destinationPosition = kLanding;
+	const uint64_t deconstructId = registry.createGoal(std::move(deconstruct));
+	runUpdates(StorageGoalSystem::updateFrameInterval);
+	ASSERT_NE(registry.getGoal(deconstructId), nullptr) << "another system's goal";
+	EXPECT_EQ(registry.getGoal(deconstructId)->type, GoalType::Deconstruct);
+	EXPECT_EQ(registry.goalCount(), 1U);
+
+	registry.removeGoal(deconstructId);
 	world->removeComponent<StructureBlueprint>(container);
 	runUpdates(StorageGoalSystem::updateFrameInterval);
 	EXPECT_NE(registry.getGoalByDestination(container), nullptr);
 }
 
+// Once the storage container already holds at least minAmount, no stocking Harvest is emitted.
 TEST_F(MultiSystemGoalTest, MetMinimumEmitsNoHarvest) {
 	registerWoodAndTree();
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
