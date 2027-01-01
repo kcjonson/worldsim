@@ -267,6 +267,8 @@ struct ChainOffer {
 	std::optional<queries::SupplyTrip>	  trip;
 	/// The ground its source must lie on, for goods that only stock a storage container; none for anywhere in reach.
 	std::optional<queries::GroundNear> sourcesNear;
+	/// The pile he is on his way to for this very haul, which he may take wherever it lies.
+	std::optional<PlaceKey> pileSetOutFor;
 	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
 	std::optional<std::size_t> awaitingRoomAt;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
@@ -1807,7 +1809,7 @@ private:
 		uint32_t			   item = 0;
 		double				   longestWait = 0.0;
 		std::vector<BoundPile> bound;
-		std::vector<PlaceKey>  fromAfar; // isAwaitedInStorage, and the one he is on his way to, in order
+		std::vector<PlaceKey>  awaited; // isAwaitedInStorage, in order
 
 		/// The pile nearest him of those cut for `container`, less those all spoken for or with no way to.
 		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;

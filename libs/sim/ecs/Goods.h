@@ -54,8 +54,8 @@ namespace ecs {
 		/// The storage container whose minimum they were cut or fetched for (ResourceStack::boundFor), if any.
 		EntityID boundFor = kInvalidEntity;
 
-		/// They come of what the player marked, had crafted, or had taken apart, and aren't stored yet, so hauling fetches them from as far as any
-		/// work goes. Goods any of which are count as such.
+		/// They come of what the player marked, had crafted, or had taken apart, and aren't stored or used yet, so hauling
+		/// fetches them from as far as any work goes. Goods any of which are count as such.
 		bool askedFor = false;
 
 		/// Up to `quantity` units taken off these.

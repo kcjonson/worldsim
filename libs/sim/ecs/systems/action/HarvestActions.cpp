@@ -390,6 +390,7 @@ namespace ecs {
 			}
 			// Off the live component, so the pile tracks what is left, and back on it what he can't hold.
 			Goods		   goods = liftFromPile(*pile.stack, source.itemDefName, twoHandPile ? requested : std::min(requested, room));
+			goods.askedFor = goods.askedFor && !source.asEquipment;
 			const uint32_t lifted = goods.quantity();
 			goods = twoHandPile ? ecs::addArmful(inventory, harvestRegistry, std::move(goods)) : seat(std::move(goods));
 			added = lifted - goods.quantity();

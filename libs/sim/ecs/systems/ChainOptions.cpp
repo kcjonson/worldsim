@@ -4127,6 +4127,10 @@ namespace ecs {
 			// What only stocks a storage container comes from about it. Goods on him already are brought in from anywhere.
 			if (toContainer && !resolved.cutsSource && !offer.goal.refills) {
 				offer.sourcesNear = {.at = root.destinationPosition, .meters = assets::PriorityConfig::Get().getStockingMeters()};
+				// He finishes a trip he set out on, though what waited for the goods has them meanwhile.
+				if (onHisWay && running.source.kind() == ChainTarget::Kind::Thing && running.source.defNameId == item) {
+					offer.pileSetOutFor = placeKey(running.source.position, item);
+				}
 			}
 			// To food and tools he adds more food and tools by the cost of the trip alone.
 			const auto asOwn = [this](uint32_t kind) { return carriedAsOwn(m_registry.getDefinitionById(kind)); };
@@ -4332,17 +4336,12 @@ namespace ecs {
 			return *known;
 		}
 		PilesKnown piles{.item = item};
-		// He finishes a trip he set out on, though what waited for the goods has them meanwhile.
-		const ChainTarget&			  source = decision.currentTask.chain.source;
-		const std::optional<PlaceKey> setOutFor = decision.currentTask.chain.goal.item == item && source.kind() == ChainTarget::Kind::Thing
-													  ? std::optional(placeKey(source.position, source.defNameId))
-													  : std::nullopt;
 		for (const PlaceKey& key : decision.memory.worldEntitiesOfDef(item)) {
 			const KnownWorldEntity* remembered = decision.memory.getWorldEntity(key);
 			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
-			if (pile != nullptr && (key == setOutFor || isAwaitedInStorage(*world, *pile, item))) {
-				piles.fromAfar.push_back(key);
+			if (pile != nullptr && isAwaitedInStorage(*world, *pile, item)) {
+				piles.awaited.push_back(key);
 			}
 			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
 				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, {.colonist = decision.entity}) < pile->quantity &&
@@ -4350,7 +4349,7 @@ namespace ecs {
 				piles.bound.push_back({.container = pile->boundFor, .key = key, .meters = metersApart(decision.position, remembered->position)});
 			}
 		}
-		std::ranges::sort(piles.fromAfar);
+		std::ranges::sort(piles.awaited);
 		knownPiles.push_back(std::move(piles));
 		return knownPiles.back();
 	}
@@ -4566,7 +4565,7 @@ namespace ecs {
 		if (!offer.sourcesNear.has_value() || !knowsPileOf(decision, item)) {
 			return knowsPileOf(decision, item);
 		}
-		return !pilesKnown(decision, item).fromAfar.empty() ||
+		return !pilesKnown(decision, item).awaited.empty() ||
 			   std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
 				   const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
 				   return known != nullptr && metersApart(known->position, offer.sourcesNear->at) <= offer.sourcesNear->meters &&
@@ -5028,7 +5027,8 @@ namespace ecs {
 			request.withinMeters = kWorkDistanceLimitMeters;
 			request.sourcesNear = offer.sourcesNear;
 			if (offer.sourcesNear.has_value()) {
-				request.neededFromAfar = pilesKnown(decision, offer.goal.item).fromAfar;
+				request.neededFromAfar = pilesKnown(decision, offer.goal.item).awaited;
+				request.setOutFor = offer.pileSetOutFor;
 			}
 		}
 		// The source a work entry's take cuts is none of a creature's that may not cut it (mayCut), nor is one whose cut his

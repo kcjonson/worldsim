@@ -5357,6 +5357,31 @@ namespace ecs::test {
 		}
 	}
 
+	// Without it he is shown as having no room for goods nobody would fetch.
+	TEST_F(RefillFirstTest, OnlyAPileHeMayHaulIsOneHeHasNoRoomFor) {
+		for (const float pastBox : {30.0F, 70.0F}) {
+			for (const bool askedFor : {false, true}) {
+				SCOPED_TRACE(::testing::Message() << pastBox << " m from the container, asked for " << askedFor);
+				startOver();
+				registerItem("Log", 2, 2.5F);
+				const uint32_t logId = assets::AssetRegistry::Get().getDefNameId("Log");
+				boxFor({0.0F, 10.0F}, "Wood", 0);
+				boxFor({10.0F, 0.0F}, "Log", 0);
+				const EntityID hauler = createHauler({0.0F, 0.0F});
+				scatterWood(std::array{hauler}, 3);
+				ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
+				const EntityID logs = makePile({10.0F + pastBox, 0.0F}, logId, 4);
+				world->getComponent<ResourceStack>(logs)->askedFor = askedFor;
+				remember(hauler, {10.0F + pastBox, 0.0F}, "Log", assets::CapabilityType::Carryable);
+				letEverybodyDecide();
+				const DecisionTrace& trace = *world->getComponent<DecisionTrace>(hauler);
+				EXPECT_EQ(std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+					return option.chainItem == logId && option.status == OptionStatus::NoRoom;
+				}), pastBox < 50.0F || askedFor);
+			}
+		}
+	}
+
 	// The box that falls short takes the very armful he is gathering for another: he brings it there, and drops none of it.
 	TEST_F(RefillFirstTest, AnArmfulForOneBoxGoesToTheOneThatFallsShortOfIt) {
 		const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
@@ -13357,6 +13382,20 @@ namespace ecs::test {
 		setMinimum(box, "Stone", 8);
 		letHimDecide();
 		EXPECT_TRUE(running(hauler, "haul_from_pile"));
+	}
+
+	// Without it a trip for one container's minimum goes on for another that is short of nothing.
+	TEST_F(StockingDistanceTest, ATripGoesOnForTheContainerItBeganForAlone) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 8);
+		boxOf({kBoxAt, 5.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		letHimDecide();
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		world->getComponent<StorageConfiguration>(box)->refuseItem("Stone", assets::ItemCategory::RawMaterial);
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
 	}
 
 	// Without it the Work table tells of hauling that nobody will do.

@@ -683,9 +683,13 @@ namespace queries {
 			if (request.sourcesNear.has_value()) {
 				const float toMiddle = ecs::metersApart(request.position, request.sourcesNear->at);
 				sourceReach = toMiddle + request.sourcesNear->meters;
-				for (const ecs::PlaceKey& key : request.neededFromAfar) {
+				const auto reachTo = [&](const ecs::PlaceKey& key) {
 					const float meters = ecs::metersApart(request.position, ecs::placeKeyCentre(key));
 					sourceReach = std::max(sourceReach, meters + ecs::kPlaceKeyCentreReachMeters);
+				};
+				std::ranges::for_each(request.neededFromAfar, reachTo);
+				if (request.setOutFor.has_value()) {
+					reachTo(*request.setOutFor);
 				}
 				sourceReach = std::min(sourceReach, request.withinMeters);
 			} else {
@@ -753,6 +757,7 @@ namespace queries {
 				for (const ecs::PlaceKey& key : request.neededFromAfar) {
 					stamp = combined(stamp, std::hash<ecs::PlaceKey>{}(key));
 				}
+				stamp = combined(stamp, request.setOutFor.has_value() ? std::hash<ecs::PlaceKey>{}(*request.setOutFor) : 0U);
 			}
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
@@ -1932,7 +1937,7 @@ namespace queries {
 
 		[[nodiscard]] bool isNeededFromAfar(const QueryCandidate& candidate) const {
 			const ecs::PlaceKey* key = candidate.thing();
-			return key != nullptr && std::ranges::binary_search(request.neededFromAfar, *key);
+			return key != nullptr && (*key == request.setOutFor || std::ranges::binary_search(request.neededFromAfar, *key));
 		}
 
 		/// Whether `candidate` is a source past the request's reach, or off its ground. Which of them is past its reach depends on
