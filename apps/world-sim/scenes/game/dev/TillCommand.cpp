@@ -74,7 +74,7 @@ namespace world_sim {
 		const fields::RowAxes rows = fields::axesOf(field);
 		Tilled				  tilled{.squareMeters = work(field, worked, strips, squareMeters)};
 		for (const fields::GroundPatch& patch : worked.patches()) {
-			if (patch.rows == rows) {
+			if (patch.rows == rows && patch.use.state == fields::GroundState::Tilled) {
 				for (const geometry::RegionPolygon& polygon : patch.ground) {
 					for (const geometry::Ring& ring : geometry::RegionRings(polygon)) {
 						tilled.corners += ring.size();

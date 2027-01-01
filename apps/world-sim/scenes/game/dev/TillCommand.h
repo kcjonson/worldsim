@@ -14,7 +14,7 @@ namespace world_sim {
 
 	struct Tilled {
 		double		squareMeters = 0.0;
-		std::size_t corners = 0; // of all the ground worked in the field's rows
+		std::size_t corners = 0; // of all that is Tilled in the field's rows, which grow with every seam left in it
 	};
 
 	/// Works the field's open strips by their keys' order until so much is done, the last one from its low end to partway.
