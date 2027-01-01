@@ -2,6 +2,7 @@
 
 #include "ActionEntries.h"
 #include "EntityPosition.h"
+#include "FieldSeed.test.h"
 #include "GoalTaskRegistry.h"
 #include "LandingPoints.test.h"
 #include "ShippedConfig.test.h"
@@ -45,6 +46,7 @@
 #include <array>
 #include <functional>
 #include <iterator>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -97,6 +99,34 @@ namespace ecs {
 			build(one, {0, 1, 2});
 			build(other, {2, 0, 1});
 			EXPECT_TRUE(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr, nullptr)).empty());
+		}
+
+		// Without it two games that count seed at different updates, or have counted other amounts, read as one.
+		TEST_F(SimulationChecksumTest, TheSeedLastCountedIsPartOfIt) {
+			World				 world;
+			fields::FieldStore	 store(fields::test::kRules);
+			fields::WorkedGround worked;
+			const auto			 added = store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, 0);
+			ASSERT_EQ(added.refusal, "");
+			ASSERT_EQ(store.setCrop(added.id, test::defineCrop()), "");
+			store.setEntity(added.id, world.createEntity());
+			const EntityID container = test::seedStoreAt(world, pointFromLanding({0.0F, -5.0F}), 5);
+			auto&		   strips = world.registerSystem<StripSystem>();
+			strips.setFields(&store, &worked);
+			strips.setGroundTaken([](EntityID) { return std::span<const TileGround>(); });
+			const auto after = [&](int updates) {
+				for (int update = 0; update < updates; ++update) {
+					strips.update(0.0F);
+				}
+				return checksumOf(world, nullptr, &store, &worked).of(ChecksumPart::Fields);
+			};
+			constexpr int kRound = StripSystem::SeedCount::kUpdatesBetweenCounts;
+			const auto	  counted = after(1);
+			EXPECT_NE(after(1), counted) << "nearer the next count";
+			EXPECT_EQ(after(kRound - 1), counted);
+			test::setSeedIn(world, container, 6);
+			EXPECT_NE(after(kRound), counted);
+			assets::AssetRegistry::Get().clearDefinitions();
 		}
 
 		TEST_F(SimulationChecksumTest, EachChangeShowsInItsOwnPart) {
