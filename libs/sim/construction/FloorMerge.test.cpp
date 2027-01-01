@@ -1853,6 +1853,16 @@ namespace {
 			}
 		}
 		ASSERT_TRUE(store.joinsWhole(floors));
+		const auto wallBetween = [&](const Vec2d& from, const Vec2d& to) {
+			const auto isNear = [&](VertexId end, const Vec2d& place) {
+				const Vec2i64 at = construction::test::drawing::landingFrame().millimeters(store.getVertex(end)->point);
+				return std::hypot(static_cast<double>(at.x) - place.x, static_cast<double>(at.y) - place.y) < 5.0;
+			};
+			const auto wall = std::ranges::find_if(store.segments(), [&](const WallSegment& each) {
+				return (isNear(each.v0, from) && isNear(each.v1, to)) || (isNear(each.v1, from) && isNear(each.v0, to));
+			});
+			return wall != store.segments().end() ? wall->id : kInvalidSegment;
+		};
 		SiteStates sites;
 		sites.wallProgress = [](const WallSegment& wall) { return wall.madeByMerge ? 0.5 : 0.0; };
 		for (std::size_t count = 1; count <= floors.size(); ++count) {
@@ -1862,17 +1872,14 @@ namespace {
 				continue;
 			}
 			for (const auto& [from, to] : builtAfter.at(count)) {
-				const auto isNear = [&](VertexId end, const Vec2d& place) {
-					const Vec2i64 at = construction::test::drawing::landingFrame().millimeters(store.getVertex(end)->point);
-					return std::hypot(static_cast<double>(at.x) - place.x, static_cast<double>(at.y) - place.y) < 5.0;
-				};
-				const auto wall = std::ranges::find_if(store.segments(), [&](const WallSegment& each) {
-					return (isNear(each.v0, from) && isNear(each.v1, to)) || (isNear(each.v1, from) && isNear(each.v0, to));
-				});
-				ASSERT_NE(wall, store.segments().end()) << from.x << "," << from.y << " after " << count << describe(store);
-				store.setSegmentState(wall->id, FoundationState::Built);
+				const SegmentId wall = wallBetween(from, to);
+				ASSERT_NE(wall, kInvalidSegment) << from.x << "," << from.y << " after " << count << describe(store);
+				store.setSegmentState(wall, FoundationState::Built);
 			}
 			(void)store.mergeTouching(sites);
+		}
+		for (const auto& [from, to] : std::vector<Ends>{{{5091, 5105}, {5090, 180}}, {{5090, 180}, {5090, 104}}, {{5090, 104}, {5305, -5073}}}) {
+			EXPECT_NE(wallBetween(from, to), kInvalidSegment) << from.y << " to " << to.y << describe(store);
 		}
 		expectOneSoundFloor(store);
 	}
