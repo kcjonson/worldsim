@@ -1,5 +1,7 @@
 #include "UseRoom.h"
 
+#include "../components/SourceReachMemo.h"
+#include "ActionSystem.h"
 #include "NavigationSystem.h"
 #include "PlayerVisibilitySystem.h"
 
@@ -141,6 +143,23 @@ namespace ecs {
 		}
 		const std::optional<world::WorldPoint> stand = navigation.standPointsBeside(target, from, radius).nearest();
 		return stand.has_value() && navigation.componentAt(*stand) == his ? stand : std::nullopt;
+	}
+
+	static_assert(static_cast<float>(SourceReachMemo::kArmMeters) == ActionSystem::kActionReachMeters);
+
+	bool knowsNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target) {
+		if (memo.hasVerdict(target)) {
+			return true;
+		}
+		if (!memo.isShutIn() || navigation == nullptr || target.defNameId == 0) {
+			return false;
+		}
+		const world::WorldPoint at = placeKeyCentre(target);
+		if (!memo.isPastHisGround(at, kPlaceKeyCentreReachMeters)) {
+			return false;
+		}
+		const std::optional<world::WorldPoint> stand = navigation->standPointsBeside(at, memo.hisGround()->at, memo.hisGround()->radius).nearest();
+		return stand.has_value() && memo.isPastHisGround(at, kPlaceKeyCentreReachMeters + world::distanceMeters(at, *stand));
 	}
 
 	bool isRouteEndUnknown(

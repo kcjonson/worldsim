@@ -7,6 +7,7 @@
 // blueprint walls. Ground the player has not seen, or not meshed, is never stood on.
 
 #include "../EntityID.h"
+#include "../PlaceKey.h"
 #include "../PlacedItemIndex.h"
 
 #include <nav/MeshComponents.h>
@@ -22,6 +23,7 @@ namespace ecs {
 
 	class NavigationSystem;
 	class PlayerVisibilitySystem;
+	struct SourceReachMemo;
 
 	struct UseVerdict {
 		UseState			   use = UseState::Usable;
@@ -66,6 +68,11 @@ namespace ecs {
 	[[nodiscard]] std::optional<world::WorldPoint> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem,
 															  world::WorldPoint from, geometry::nav::ComponentLabel his, float radius,
 															  world::WorldPoint target);
+
+	/// Whether one whose routes found what `memo` holds knows no way to what is filed under `target` (a route verdict's key): a
+	/// route found none, or it is a thing or a storage container past all the ground he can get to, by more than he would stand
+	/// from it. A creature moves, and a site, filed under its point alone, is worked from all round: a route alone tells there.
+	[[nodiscard]] bool knowsNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target);
 
 	/// Whether that says nothing yet of the way to `target`: he is joined to nothing himself, as inside a placed obstacle, or
 	/// the ground to stand on there isn't meshed.

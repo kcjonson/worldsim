@@ -91,6 +91,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -5875,6 +5876,131 @@ namespace ecs::test {
 		}
 	}
 
+	/// One hauler who walks a frame's walk a frame, and the storage container his goods are for, which would sooner have Sticks.
+	class HaulerOnHisWayTest : public HaulingScoreTest {
+	  protected:
+		struct Pile {
+			glm::vec2	at;
+			const char* item;
+			uint32_t	units;
+		};
+
+		EntityID haulerAmong(glm::vec2 at, const std::vector<Pile>& piles) {
+			startOver();
+			registerGoods("Stick", 0.5F, 100);
+			registerGoods("SmallStone", 1.5F, 10);
+			registerGoods("PlantFiber", 0.1F, 20);
+			constexpr glm::vec2 kContainer{0.0F, 0.0F};
+			const StorageRule	sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High};
+			std::vector<StorageRule> rules = storageBoxRules();
+			rules.push_back(sticks);
+			ruledStorageContainer(kContainer, rules);
+			const EntityID hauler = createColonist(at);
+			remember(hauler, kContainer, "StorageContainer", assets::CapabilityType::Storage);
+			for (const Pile& each : piles) {
+				lay({&hauler, 1}, each.at, idOf(each.item), each.units);
+			}
+			return hauler;
+		}
+
+		/// Walk him till he starts to lift something, `seen` coming into his sight once he is two metres on: its item, or nothing
+		/// if what he does first is no pickup.
+		std::string liftsNext(EntityID hauler, std::optional<Pile> seen) {
+			const world::WorldPoint from = world->getComponent<Location>(hauler)->point;
+			const Task&				task = *getTask(hauler);
+			for (int frame = 0; frame < 3000 && !world->getComponent<Action>(hauler)->isActive(); ++frame) {
+				if (seen.has_value() && metersApart(from, world->getComponent<Location>(hauler)->point) > 2.0F) {
+					lay({&hauler, 1}, seen->at, idOf(seen->item), seen->units);
+					seen.reset();
+				}
+				world->update(kFrame);
+				walkAFrame(hauler);
+			}
+			const bool lifts = world->getComponent<Action>(hauler)->isActive() && !task.chain.goal.carried && !task.chain.goodsTaken;
+			return lifts ? assets::AssetRegistry::Get().getDefName(task.chain.goal.item) : "";
+		}
+
+		static uint32_t idOf(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
+
+	  private:
+		static constexpr float kFrame = 1.0F / 60.0F;
+
+		void walkAFrame(EntityID hauler) {
+			Task&					task = *getTask(hauler);
+			const world::WorldPoint at = world->getComponent<Location>(hauler)->point;
+			const glm::dvec2		left = world::offsetExact(at, task.targetPosition);
+			const double			step = static_cast<double>(world->getComponent<MovementTarget>(hauler)->speed * kFrame);
+			if (task.state != TaskState::Moving) {
+				return;
+			}
+			const bool there = glm::length(left) <= step;
+			ecs::setPosition(*world, hauler, there ? task.targetPosition : at + left * (step / glm::length(left)));
+			task.state = there ? TaskState::Arrived : task.state;
+		}
+
+		static void registerGoods(const char* name, float massKg, uint32_t stack) {
+			assets::AssetDefinition goods;
+			goods.defName = name;
+			goods.label = name;
+			goods.handsRequired = 1;
+			goods.category = assets::ItemCategory::RawMaterial;
+			goods.capabilities.carryable = assets::CarryableCapability{1};
+			goods.itemProperties = assets::ItemProperties{.stackSize = stack, .massKg = massKg};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(goods));
+		}
+	};
+
+	// With Sticks in hand he sets out for a pile of something else beside him, as the Sticks he knows of are cheaper to come back
+	// for. A step toward the pile is one toward them as well, and must not turn him; a pile well worth more does.
+	TEST_F(HaulerOnHisWayTest, OnlyARealGainTurnsAHaulerFromThePileHeWalksTo) {
+		struct Case {
+			const char*								  name;
+			glm::vec2								  at;
+			std::vector<std::pair<const char*, uint32_t>> load;
+			Pile									  beside;
+			std::vector<Pile>						  sticks;
+			std::optional<Pile>						  seenOnHisWay;
+			const char*								  lifts;
+		};
+		const Pile	fiber{{-26.37F, 6.45F}, "PlantFiber", 5};
+		const Pile	farSticks{{-19.07F, -20.05F}, "Stick", 4};
+		const std::vector<std::pair<const char*, uint32_t>> sticksAndFiber{{"Stick", 15}, {"PlantFiber", 10}};
+		const std::vector<Case> cases{
+			{"Sticks on either side, one pile nearer than the other",
+			 {-15.93F, -5.81F},
+			 {{"Stick", 6}},
+			 {{-14.67F, -8.51F}, "SmallStone", 5},
+			 {{{-7.80F, 3.40F}, "Stick", 5}, {{-4.13F, -14.23F}, "Stick", 6}},
+			 std::nullopt,
+			 "SmallStone"},
+			{"far Sticks", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, std::nullopt, "PlantFiber"},
+			{"Sticks a hair past the most he walks to add to his load",
+			 {30.0F, 0.0F},
+			 {{"Stick", 6}},
+			 {{34.0F, 0.0F}, "SmallStone", 5},
+			 {{{80.2F, 0.0F}, "Stick", 20}},
+			 std::nullopt,
+			 "SmallStone"},
+			{"many Sticks near by", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, Pile{{-19.0F, 6.0F}, "Stick", 40}, "Stick"},
+		};
+		for (const Case& each : cases) {
+			SCOPED_TRACE(each.name);
+			std::vector<Pile> piles = each.sticks;
+			piles.push_back(each.beside);
+			for (const auto& [item, units] : each.load) {
+				piles.push_back({each.at, item, units});
+			}
+			const EntityID hauler = haulerAmong(each.at, piles);
+			ASSERT_TRUE(lift({&hauler, 1}, each.load.back().first, each.load.back().second));
+			for (int frame = 0; frame < 5 && getTask(hauler)->chain.goodsTaken; ++frame) {
+				world->update(0.016F);
+			}
+			ASSERT_EQ(getTask(hauler)->chain.goal.item, idOf(each.beside.item));
+
+			EXPECT_EQ(liftsNext(hauler, each.seenOnHisWay), each.lifts);
+		}
+	}
+
 	/// Haulers on ground with a small island nobody can get to, and nobody has tried to.
 	class HaulingOnRealGroundTest : public HaulingScoreTest {
 	  protected:
@@ -8322,6 +8448,9 @@ namespace ecs::test {
 	}
 
 	TEST_F(SiteFromStorageTest, AKnownBushDoesNotCloseTheHaulHeIsCarryingFor) {
+		if (construction::tooCloseToPole(ecs::test::kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});
@@ -8382,6 +8511,212 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return stored(container, "Stone") == 5; }));
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 	}
+
+	enum class SiteTaken : std::uint8_t { InThePass, BetweenUpdates, BeforeThePass, WithItsWall, WithWorkDone };
+	struct SiteTakenAway {
+		const char* name;
+		SiteTaken	how;
+		uint32_t	sticksLeft;		// of the 2 the site held
+		uint32_t	wallLeft = 0;	// of the 4 Wood in a door's wall
+		const char* item = "Stone";
+	};
+	std::ostream& operator<<(std::ostream& out, const SiteTakenAway& taken) { return out << taken.name; }
+
+	class SiteTakenAwayTest : public SiteFromStorageTest, public ::testing::WithParamInterface<SiteTakenAway> {
+	  protected:
+		static constexpr float kUpdate = 0.016F;
+
+		void SetUp() override {
+			SiteFromStorageTest::SetUp();
+			sites = &world->getSystem<ConstructionSystem>();
+			const auto land = [this](Goods goods, world::WorldPoint at, world::WorldPoint) { landings.emplace_back(std::move(goods), at); };
+			ai->setDropResourceCallback(land);
+			actions->setDropResourceCallback(land);
+			sites->setDropResourceCallback(land);
+			// As the game's: half of what a torn-down structure is made of, its record at once, and its entity with the
+			// deferred removals.
+			const auto takenDown = [this](EntityID entity) {
+				const world::WorldPoint at = placeOf(*world, entity);
+				for (const auto& [defName, quantity] : world->getComponent<StructureBlueprint>(entity)->salvage(50.0F)) {
+					landings.emplace_back(makeGoods(*world, defName, quantity), at);
+				}
+				if (const Structure& structure = *world->getComponent<Structure>(entity); structure.kind == StructureKind::Opening) {
+					topology.removeOpening(structure.graphId);
+				} else if (structure.kind == StructureKind::Wall) {
+					topology.removeSegment(structure.graphId);
+				}
+				removals.push_back(entity);
+			};
+			sites->setStructureDeconstructedCallback(takenDown);
+			actions->setStructureDeconstructedCallback(takenDown);
+		}
+
+		/// One update, and the game's deferred edits at its end: removals, then drops.
+		void update() {
+			world->update(kUpdate);
+			++updates;
+			for (const EntityID entity : std::exchange(removals, {})) {
+				world->destroyEntity(entity);
+			}
+			for (auto& [goods, at] : std::exchange(landings, {})) {
+				const std::string defName = goods.defName();
+				const EntityID	  pile = world->createEntity();
+				world->addComponent<Appearance>(pile, Appearance{defName});
+				makeLoosePile(*world, pile, at, std::move(goods));
+			}
+		}
+
+		/// Lying loose, in an inventory, or on a site's manifest.
+		[[nodiscard]] uint32_t everywhere(const char* item) {
+			uint32_t total = 0;
+			for (auto [entity, inventory] : world->view<Inventory>()) {
+				total += availableQuantity(inventory, item);
+			}
+			for (auto [entity, pile, appearance] : world->view<ResourceStack, Appearance>()) {
+				total += appearance.defName == item ? pile.quantity : 0U;
+			}
+			for (auto [entity, blueprint] : world->view<StructureBlueprint>()) {
+				total += delivered(entity, item);
+			}
+			return total;
+		}
+
+		/// A built wall of 4 Wood.
+		EntityID builtWall() {
+			const auto segment = topology.commitSegment(
+				construction::test::landingFrame(), {-2000, 6000}, {2000, 6000}, "Wood", "Standard", construction::kInvalidFoundation, topology.version()
+			);
+			EXPECT_TRUE(segment.ok());
+			topology.setSegmentState(segment.id, construction::FoundationState::Built);
+			const EntityID wall = world->createEntity();
+			ecs::setPosition(*world, wall, fromLanding(0.0F, 6.0F));
+			world->addComponent<Structure>(wall, Structure{StructureKind::Wall, segment.id});
+			StructureBlueprint built;
+			built.phase = StructureBlueprint::BuildPhase::Complete;
+			built.required = built.delivered = {{"Wood", 4}};
+			built.workTotal = built.workDone = 1.0F;
+			world->addComponent<StructureBlueprint>(wall, std::move(built));
+			topology.setSegmentEntity(segment.id, wall);
+			sites->setConstructionWorld(&topology);
+			return wall;
+		}
+
+		void makeDoorIn(EntityID wall, EntityID site) {
+			const construction::OpeningId door =
+				topology.addOpening(world->getComponent<Structure>(wall)->graphId, 0.5F, "Door", "Wood", "Regular");
+			*world->getComponent<Structure>(site) = Structure{StructureKind::Opening, door};
+			topology.setOpeningEntity(door, site);
+		}
+
+		construction::ConstructionWorld					 topology;
+		ConstructionSystem*								 sites = nullptr;
+		std::vector<std::pair<Goods, world::WorldPoint>> landings;
+		std::vector<EntityID>							 removals;
+		std::uint32_t									 updates = 0;
+	};
+
+	// The site is taken from him in the update his put on it ends in, or just before that update, and takes none of what he
+	// brought: all of it goes back to storage. What was built gives back half of what is in it. He tries no second put on it,
+	// but where the order comes just after a pass over the sites: its goal stands until the next one, so he may try again.
+	TEST_P(SiteTakenAwayTest, WhatHeBroughtGoesBackToStorageWhole) {
+		const SiteTaken how = GetParam().how;
+		const char*		item = GetParam().item;
+		const EntityID	wall = how == SiteTaken::WithItsWall ? builtWall() : kInvalidEntity;
+		const EntityID	site = foundationWanting({0.0F, 6.0F}, item, 3);
+		const EntityID	ordered = wall != kInvalidEntity ? wall : site;
+		if (wall != kInvalidEntity) {
+			makeDoorIn(wall, site);
+		}
+		auto&			manifest = *world->getComponent<StructureBlueprint>(site);
+		manifest.required.emplace_back("Stick", 2);
+		ASSERT_EQ(manifest.recordDelivery("Stick", 2), 2U);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID container = storageHolding({3.0F, 0.0F}, item, 5, {colonist});
+		const uint32_t inWall = wall != kInvalidEntity ? 4U : 0U;
+		const auto	   ofWall = [&] { return item == std::string_view("Wood") ? 0U : everywhere("Wood"); };
+
+		Action&	   action = *world->getComponent<Action>(colonist);
+		const auto putting = [&] {
+			return action.isActive() && std::holds_alternative<PutReceiver>(action.rowTarget) &&
+				   std::get<PutReceiver>(action.rowTarget).receiverEntityId == static_cast<uint64_t>(site);
+		};
+		for (int frame = 0; frame < 6000 && !putting(); ++frame) {
+			update();
+			arriveEveryone();
+		}
+		ASSERT_TRUE(putting());
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(5);
+		while (putting() && action.elapsed < action.duration - (kUpdate * kClockRate)) {
+			ASSERT_LT(std::chrono::steady_clock::now(), giveUp) << "the put never neared its end: " << action.elapsed << " of " << action.duration << " s";
+			update();
+		}
+		ASSERT_TRUE(putting());
+		ASSERT_EQ(carried(colonist, item), 3U);
+		ASSERT_EQ(everywhere(item), 5U);
+		ASSERT_EQ(everywhere("Stick"), 2U);
+		ASSERT_EQ(ofWall(), inWall);
+
+		if (how == SiteTaken::BetweenUpdates) {
+			sites->cancelBlueprint(site);
+		} else {
+			// An order only marks what it takes until the pass, so the put is kept short of its end until the pass is next,
+			// or has just run.
+			const float			elapsed = action.elapsed;
+			const std::uint32_t toPass = how == SiteTaken::BeforeThePass ? 0U : 1U;
+			while ((updates + toPass) % ConstructionSystem::kUpdateFrameInterval != 0) {
+				action.elapsed = 0.0F;
+				update();
+			}
+			action.elapsed = elapsed;
+			StructureBlueprint& down = *world->getComponent<StructureBlueprint>(ordered);
+			down.workDone = how == SiteTaken::WithWorkDone ? 1.0F : down.workDone;
+			down.demolishing = true;
+		}
+		update();
+		ASSERT_FALSE(putting()) << "the put ended in this update";
+		if (how == SiteTaken::BeforeThePass) {
+			ASSERT_TRUE(world->isAlive(site)) << "the pass is still to come";
+		} else if (how == SiteTaken::WithWorkDone) {
+			const GoalTask* teardown = GoalTaskRegistry::Get().getGoalByDestination(site);
+			ASSERT_NE(teardown, nullptr);
+			ASSERT_EQ(teardown->type, GoalType::Deconstruct) << "the pass ran in this update";
+		} else {
+			ASSERT_FALSE(world->isAlive(site)) << "the site went in this update";
+		}
+		EXPECT_EQ(carried(colonist, item), 3U);
+		EXPECT_EQ(everywhere(item), 5U);
+		EXPECT_EQ(everywhere("Stick"), 2U);
+		EXPECT_EQ(ofWall(), inWall);
+
+		bool putAgain = false;
+		for (int frame = 0; frame < 6000 && (stored(container, item) < 5 || world->isAlive(site) || world->isAlive(ordered)); ++frame) {
+			arriveEveryone();
+			update();
+			putAgain = putAgain || putting();
+		}
+		EXPECT_TRUE(!putAgain || how == SiteTaken::BeforeThePass);
+		EXPECT_FALSE(world->isAlive(site));
+		EXPECT_FALSE(world->isAlive(ordered));
+		EXPECT_EQ(carried(colonist, item), 0U);
+		EXPECT_EQ(stored(container, item), 5U);
+		EXPECT_EQ(everywhere(item), 5U);
+		EXPECT_EQ(everywhere("Stick"), GetParam().sticksLeft);
+		EXPECT_EQ(ofWall(), GetParam().wallLeft);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		EachWay,
+		SiteTakenAwayTest,
+		::testing::Values(
+			SiteTakenAway{"cancelled_in_the_update_it_ends_in", SiteTaken::InThePass, 2},
+			SiteTakenAway{"cancelled_in_the_update_it_ends_in_two_hands", SiteTaken::InThePass, 2, 0, "Wood"},
+			SiteTakenAway{"cancelled_between_updates", SiteTaken::BetweenUpdates, 2},
+			SiteTakenAway{"ordered_just_after_a_pass", SiteTaken::BeforeThePass, 2},
+			SiteTakenAway{"a_door_with_its_wall", SiteTaken::WithItsWall, 2, 2},
+			SiteTakenAway{"ordered_down_with_work_done", SiteTaken::WithWorkDone, 1}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
 
 	/// A colonist between two cuts of a gathering for `site`: its task is the next cut, toward a tree it
 	/// has not reached, and it holds an armful of three wood under that cut's cargo claims.

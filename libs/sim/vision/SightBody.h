@@ -77,6 +77,16 @@ namespace vision {
 		std::int64_t arrival = geometry::kFractionOne;
 	};
 
+	// A placed soft ring as a build has it: all that sight reads of one. Its outline is worked out only for whoever draws it
+	// (PlacedSight::outlineOf), since a wood has hundreds in reach at every build.
+	struct SoftRing {
+		std::uint64_t	  serial = 0;
+		std::int32_t	  slot = 0; // where PlacedSight keeps it
+		geometry::Vec2i64 centre{0, 0};
+		std::int64_t	  diameterMm = 0;
+		std::int64_t	  arrival = geometry::kFractionOne; // as SightBody::arrival
+	};
+
 	// The edge that starts where `edge` ends: the next one round its loop.
 	[[nodiscard]] std::uint32_t nextEdgeOf(const SightBody& body, std::uint32_t edge);
 

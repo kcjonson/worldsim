@@ -1,0 +1,138 @@
+#include "WorkedGround.h"
+
+#include <boolean/RingBoolean.h>
+#include <offset/WallOffset.h>
+#include <polygon/Polygon.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <utility>
+
+namespace fields {
+
+	using geometry::RegionPolygon;
+	using geometry::Ring;
+
+	namespace {
+
+		// Whether an edge is on a line that strips and stops are cut on, and long enough for a slit beside it to matter.
+		bool isAlongACut(const geometry::Vec2i64& run) {
+			return (run.x == 0 || run.y == 0) && std::max(std::abs(run.x), std::abs(run.y)) >= kLeastWorkedMm;
+		}
+
+		void simplifyWorkedRing(Ring& ring) {
+			geometry::simplifyRing(ring, 0); // so that each straight run is one edge
+			std::vector<std::size_t> ends;
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				const geometry::Vec2i64& before = ring[(corner + ring.size() - 1) % ring.size()];
+				const geometry::Vec2i64& after = ring[(corner + 1) % ring.size()];
+				if (isAlongACut(ring[corner] - before) || isAlongACut(after - ring[corner])) {
+					ends.push_back(corner);
+				}
+			}
+			geometry::simplifyRing(ring, geometry::kBooleanSimplifyEpsMm, ends);
+		}
+
+	} // namespace
+
+	void simplifyWorked(std::vector<RegionPolygon>& ground) {
+		const auto hasNoWidth = [](const Ring& ring) { return geometry::signedAreaDoubled(ring).sign() == 0; };
+		for (RegionPolygon& polygon : ground) {
+			simplifyWorkedRing(polygon.outer);
+			std::ranges::for_each(polygon.holes, simplifyWorkedRing);
+			std::erase_if(polygon.holes, hasNoWidth);
+		}
+		std::erase_if(ground, [&hasNoWidth](const RegionPolygon& polygon) { return hasNoWidth(polygon.outer); });
+	}
+
+	bool tooSmallToWork(const geometry::RegionRings& ground) {
+		constexpr double kLeastAreaSquareMm = 10'000.0;
+		geometry::Int128 doubledArea(0);
+		double			 perimeter = 0.0;
+		for (const Ring& ring : ground) {
+			doubledArea = doubledArea + geometry::signedAreaDoubled(ring);
+			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+				const geometry::Vec2i64 run = ring[(corner + 1) % ring.size()] - ring[corner];
+				perimeter += std::sqrt(geometry::dot(run, run).toDouble());
+			}
+		}
+		const double doubled = std::abs(doubledArea.toDouble()); // a hole by itself winds the other way
+		return doubled < 2.0 * kLeastAreaSquareMm || doubled < static_cast<double>(kLeastWorkedMm) * perimeter;
+	}
+
+	geometry::TreeBox boxOf(const Ring& ring) {
+		const auto [west, east] = std::ranges::minmax(ring, {}, &geometry::Vec2i64::x);
+		const auto [north, south] = std::ranges::minmax(ring, {}, &geometry::Vec2i64::y);
+		return {
+			.lowX = static_cast<double>(west.x),
+			.lowY = static_cast<double>(north.y),
+			.highX = static_cast<double>(east.x),
+			.highY = static_cast<double>(south.y),
+		};
+	}
+
+	void WorkedGround::join(const RowAxes& rows, const std::vector<RegionPolygon>& ground) {
+		if (ground.empty()) {
+			return;
+		}
+		auto patch = std::ranges::find(records, rows, &GroundPatch::rows);
+		if (patch == records.end()) {
+			records.push_back({.rows = rows, .ground = {}});
+			patch = std::prev(records.end());
+		}
+
+		std::vector<geometry::TreeBox> addedBoxes;
+		std::vector<Ring>			   added;
+		for (const RegionPolygon& polygon : ground) {
+			addedBoxes.push_back(boxOf(polygon.outer));
+			added.push_back(polygon.outer);
+			added.insert(added.end(), polygon.holes.begin(), polygon.holes.end());
+		}
+		// A ring clear of the new ground stays as it is. A hole of a polygon that isn't clear goes back into whichever holds
+		// it afterwards.
+		const auto isMet = [&addedBoxes](const Ring& ring) {
+			return std::ranges::any_of(addedBoxes, [box = boxOf(ring)](const geometry::TreeBox& other) { return box.meets(other); });
+		};
+		std::vector<Ring>		   standing;
+		std::vector<Ring>		   clearHoles;
+		std::vector<RegionPolygon> clear;
+		for (RegionPolygon& polygon : patch->ground) {
+			if (!isMet(polygon.outer)) {
+				clear.push_back(std::move(polygon));
+				continue;
+			}
+			standing.push_back(std::move(polygon.outer));
+			for (Ring& hole : polygon.holes) {
+				(isMet(hole) ? standing : clearHoles).push_back(std::move(hole));
+			}
+		}
+
+		std::vector<RegionPolygon> joined =
+			geometry::unionOfFills(geometry::snapRounded({std::move(standing), std::move(added)}), geometry::OutlineDetail::Exact);
+		simplifyWorked(joined);
+		for (RegionPolygon& polygon : joined) {
+			std::erase_if(polygon.holes, [](const Ring& hole) { return tooSmallToWork(hole); });
+		}
+		for (Ring& hole : clearHoles) {
+			RegionPolygon* holder = nullptr;
+			for (RegionPolygon& polygon : joined) {
+				// A corner of the hole may be on the outline, but never all of them.
+				const bool holds = std::ranges::any_of(hole, [&polygon](const geometry::Vec2i64& corner) {
+					return geometry::pointInPolygon(corner, polygon.outer) == geometry::PointInPolygon::Inside;
+				});
+				if (holds &&
+					(holder == nullptr || geometry::signedAreaDoubled(polygon.outer) < geometry::signedAreaDoubled(holder->outer))) {
+					holder = &polygon;
+				}
+			}
+			if (holder != nullptr) {
+				holder->holes.push_back(std::move(hole));
+			}
+		}
+		std::ranges::move(clear, std::back_inserter(joined));
+		patch->ground = std::move(joined);
+	}
+
+} // namespace fields

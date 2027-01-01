@@ -693,10 +693,7 @@ namespace construction {
 
 		// The short walls that join others stand where they join two that do.
 		void buildLinks() {
-			const auto isShort = [this](SegmentId id) {
-				const WallSegment* piece = world.getSegment(id);
-				return piece != nullptr && lengthOf(*piece) <= 2.0 * joinRoom(halfThicknessMm(*piece), halfThicknessMm(*piece));
-			};
+			leaveOutNeedless();
 			// A plan cut to no more than a join's length is one of them.
 			for (const auto& [gone, by] : replaced) {
 				std::ranges::copy_if(by.by, std::inserter(joining, joining.end()), [&](SegmentId id) { return isShort(id) && !isBuilt(*world.getSegment(id)); });
@@ -707,39 +704,23 @@ namespace construction {
 					joining.insert(wall.id);
 				}
 			}
-			std::set<SegmentId> waiting = std::move(joining);
-			while (!waiting.empty()) {
-				std::vector<SegmentId> chain{*waiting.begin()};
-				std::set<VertexId>	   standing;
-				waiting.erase(waiting.begin());
-				for (std::size_t index = 0; index < chain.size(); ++index) {
-					const WallSegment* piece = world.getSegment(chain[index]);
-					if (piece == nullptr) {
-						if (const auto gone = replaced.find(chain[index]); gone != replaced.end()) {
-							std::ranges::copy_if(gone->second.by, std::back_inserter(chain), [&](SegmentId id) { return isShort(id) || world.getSegment(id) == nullptr; });
-						}
-						continue;
+			// What a wall put in since gave way to stands for it.
+			std::vector<SegmentId> pieces(joining.begin(), joining.end());
+			joining.clear();
+			std::set<SegmentId> links;
+			for (std::size_t index = 0; index < pieces.size(); ++index) {
+				if (const WallSegment* piece = world.getSegment(pieces[index]); piece != nullptr) {
+					if (!isBuilt(*piece)) {
+						links.insert(piece->id);
 					}
-					for (const VertexId end : {piece->v0, piece->v1}) {
-						for (const SegmentId id : world.getVertex(end)->segments) {
-							if (waiting.erase(id) > 0) {
-								chain.push_back(id);
-							} else if (std::ranges::find(chain, id) == chain.end() && isBuilt(*world.getSegment(id))) {
-								standing.insert(end);
-							}
-						}
-					}
-				}
-				for (const SegmentId id : chain) {
-					if (WallSegment* piece = world.findSegment(id); piece != nullptr && standing.size() > 1 && !isBuilt(*piece)) {
-						piece->state = FoundationState::Built;
-						world.piecesChanged();
-						if (std::ranges::find(changes.links, id) == changes.links.end()) {
-							changes.finished.push_back(id);
-						}
-					}
+				} else if (const auto gone = replaced.find(pieces[index]); gone != replaced.end()) {
+					std::ranges::copy_if(gone->second.by, std::back_inserter(pieces), [&](SegmentId id) { return isShort(id) || world.getSegment(id) == nullptr; });
 				}
 			}
+			// Those between walls that stand first. One that leads to a plan waits for it, unless two that stand would be
+			// left apart until then.
+			standBetween(links, false);
+			standBetween(links, true);
 		}
 
 	  private:
@@ -833,6 +814,129 @@ namespace construction {
 			return Line(positionOf(wall.v0), positionOf(wall.v1)).at(lengthOf(wall) * 0.5);
 		}
 
+		// Whether the wall is no longer than a join.
+		[[nodiscard]] bool isShort(SegmentId id) const {
+			const WallSegment* piece = world.getSegment(id);
+			return piece != nullptr && lengthOf(*piece) <= 2.0 * joinRoom(halfThicknessMm(*piece), halfThicknessMm(*piece));
+		}
+
+		// Takes out again what this merge put in to a corner no other wall is at any longer, where short walls join all it
+		// leads to without it. One that takes the place of a wall that stood stays, or that wall would be taken back.
+		void leaveOutNeedless() {
+			// What stands for those, through walls put in and replaced again since.
+			std::vector<SegmentId> takesOver;
+			for (const WallHandover& handover : changes.handovers) {
+				if (handover.reason == WallHandover::Reason::PutInAfresh && handover.fromBuilt) {
+					takesOver.push_back(handover.gone);
+				}
+			}
+			for (std::size_t index = 0; index < takesOver.size(); ++index) {
+				if (const auto gone = replaced.find(takesOver[index]); gone != replaced.end()) {
+					for (const SegmentId id : gone->second.by) {
+						if (std::ranges::find(takesOver, id) == takesOver.end()) {
+							takesOver.push_back(id);
+						}
+					}
+				}
+			}
+			const auto takesOverBuilt = [&takesOver](SegmentId id) { return std::ranges::find(takesOver, id) != takesOver.end(); };
+			for (const SegmentId link : std::vector<SegmentId>(changes.links)) {
+				const WallSegment* wall = world.getSegment(link);
+				if (wall == nullptr) {
+					continue;
+				}
+				for (const VertexId corner : {wall->v0, wall->v1}) {
+					const std::vector<SegmentId> here = world.segmentsOfVertex(corner);
+					const VertexId				 first = otherEnd(*world.getSegment(here.front()), corner);
+					if (!std::ranges::all_of(here, [&](SegmentId id) {
+							const WallSegment& other = *world.getSegment(id);
+							return std::ranges::find(changes.links, id) != changes.links.end() && !isBuilt(other) && !takesOverBuilt(id) &&
+								   joinedByShort(first, otherEnd(other, corner), [corner](const WallSegment& way) {
+									   return way.v0 != corner && way.v1 != corner && (way.madeByMerge || isBuilt(way));
+								   });
+						})) {
+						continue;
+					}
+					for (const SegmentId id : here) {
+						std::erase(changes.links, id);
+						joining.erase(id);
+						erase(id);
+					}
+					world.piecesChanged();
+					break;
+				}
+			}
+		}
+
+		// Whether short walls that `by` takes run from one corner to the other.
+		[[nodiscard]] bool joinedByShort(VertexId from, VertexId to, const auto& by) const {
+			std::vector<VertexId> reached{from};
+			for (std::size_t index = 0; index < reached.size(); ++index) {
+				for (const SegmentId id : world.getVertex(reached[index])->segments) {
+					const WallSegment& wall = *world.getSegment(id);
+					const VertexId	   end = otherEnd(wall, reached[index]);
+					if (isShort(id) && by(wall) && std::ranges::find(reached, end) == reached.end()) {
+						reached.push_back(end);
+					}
+				}
+			}
+			return std::ranges::find(reached, to) != reached.end();
+		}
+
+		// Finishes the chains of `links` that join two corners where a wall stands, without what leads off them to one where
+		// none does. `pastPlans`, a chain runs on past the corners other walls are at, and only joins what no short wall does.
+		void standBetween(std::set<SegmentId>& links, bool pastPlans) {
+			const auto wallAtEnd = [&](VertexId end, bool standing) {
+				return std::ranges::any_of(world.getVertex(end)->segments, [&](SegmentId id) {
+					return !links.contains(id) && (!standing || isBuilt(*world.getSegment(id)));
+				});
+			};
+			std::set<SegmentId>	   waiting = links;
+			std::vector<SegmentId> finished;
+			while (!waiting.empty()) {
+				std::vector<SegmentId> chain{*waiting.begin()};
+				waiting.erase(waiting.begin());
+				for (std::size_t index = 0; index < chain.size(); ++index) {
+					for (const VertexId end : {world.getSegment(chain[index])->v0, world.getSegment(chain[index])->v1}) {
+						if (pastPlans || !wallAtEnd(end, false)) {
+							std::ranges::copy_if(world.getVertex(end)->segments, std::back_inserter(chain), [&](SegmentId id) { return waiting.erase(id) > 0; });
+						}
+					}
+				}
+				const auto leadsNowhere = [&](SegmentId id) {
+					const WallSegment& piece = *world.getSegment(id);
+					return std::ranges::any_of(std::array{piece.v0, piece.v1}, [&](VertexId end) {
+						return !wallAtEnd(end, true) && std::ranges::none_of(world.getVertex(end)->segments, [&](SegmentId other) {
+							return other != id && std::ranges::find(chain, other) != chain.end();
+						});
+					});
+				};
+				for (auto loose = std::ranges::find_if(chain, leadsNowhere); loose != chain.end(); loose = std::ranges::find_if(chain, leadsNowhere)) {
+					chain.erase(loose);
+				}
+				std::vector<VertexId> standing;
+				for (const SegmentId id : chain) {
+					for (const VertexId end : {world.getSegment(id)->v0, world.getSegment(id)->v1}) {
+						if (wallAtEnd(end, true) && std::ranges::find(standing, end) == standing.end()) {
+							standing.push_back(end);
+						}
+					}
+				}
+				const auto apart = [&](VertexId end) { return end != standing.front() && !(pastPlans && joinedByShort(standing.front(), end, &isBuilt)); };
+				if (std::ranges::any_of(standing, apart)) {
+					std::ranges::copy(chain, std::back_inserter(finished));
+				}
+			}
+			for (const SegmentId id : finished) {
+				links.erase(id);
+				world.findSegment(id)->state = FoundationState::Built;
+				world.piecesChanged();
+				if (std::ranges::find(changes.links, id) == changes.links.end()) {
+					changes.finished.push_back(id);
+				}
+			}
+		}
+
 		// The corner at `at` on a wall, its end where that is as near as rounding puts it.
 		VertexId split(SegmentId wall, const Vec2i64& at) {
 			for (const VertexId end : {world.getSegment(wall)->v0, world.getSegment(wall)->v1}) {
@@ -845,6 +949,11 @@ namespace construction {
 			const VertexId		   vertex = world.splitSegmentAt(wall, at, pieces);
 			for (const SegmentId piece : pieces) {
 				pieceOf[piece] = wall;
+			}
+			// The pieces of one put in cost nobody anything either.
+			if (const auto link = std::ranges::find(changes.links, wall); link != changes.links.end()) {
+				changes.links.erase(link);
+				changes.links.insert(changes.links.end(), pieces.begin(), pieces.end());
 			}
 			replaced[wall] = {middle, std::move(pieces)};
 			return vertex;
@@ -873,27 +982,32 @@ namespace construction {
 			return {wall.splitFrom, lengthOf(wall) / all};
 		}
 
-		// Takes `gone` out of the graph, `into` standing for it: what it cost goes with it, and any opening on it to the same
-		// place on the ground, in `into` or in whichever wall of `beside` is there.
-		void replace(SegmentId gone, SegmentId into, WallHandover::Reason reason, const Run* beside = nullptr) {
-			const WallSegment&	  wall = *world.getSegment(gone);
-			const WallSegment&	  stands = *world.getSegment(into);
-			const Vec2i64		  start = positionOf(wall.v0);
-			const Line			  from(start, positionOf(wall.v1));
-			const double		  length = lengthOf(wall);
+		// What `wall`, about to go, holds goes to the wall `stands`, or for one put in afresh to whichever that proves to be.
+		void handOver(const WallSegment& wall, const WallSegment* stands, WallHandover::Reason reason) {
 			const auto [entity, share] = materialsOf(wall);
-			const ecs::EntityID keeper = materialsOf(stands).first;
+			const ecs::EntityID keeper = stands != nullptr ? materialsOf(*stands).first : ecs::kInvalidEntity;
 			if (entity != keeper && entity != ecs::kInvalidEntity) {
 				changes.handovers.push_back(
 					{.reason = reason,
+					 .gone = wall.id,
 					 .from = entity,
 					 .into = keeper,
 					 .share = share,
 					 .fromBuilt = isBuilt(wall),
-					 .intoBuilt = isBuilt(stands),
-					 .middle = world.structureFrame(wall.structure).point(from.at(length * 0.5))}
+					 .intoBuilt = stands != nullptr && isBuilt(*stands),
+					 .middle = world.structureFrame(wall.structure).point(middleOf(wall.id))}
 				);
 			}
+		}
+
+		// Takes `gone` out of the graph, `into` standing for it: what it cost goes with it, and any opening on it to the same
+		// place on the ground, in `into` or in whichever wall of `beside` is there.
+		void replace(SegmentId gone, SegmentId into, WallHandover::Reason reason, const Run* beside = nullptr) {
+			const WallSegment&	  wall = *world.getSegment(gone);
+			const Vec2i64		  start = positionOf(wall.v0);
+			const Line			  from(start, positionOf(wall.v1));
+			const double		  length = lengthOf(wall);
+			handOver(wall, world.getSegment(into), reason);
 			replaced[gone] = {middleOf(gone), {into}};
 			for (Opening& opening : world.openings_) {
 				if (opening.segment == gone) {
@@ -978,6 +1092,7 @@ namespace construction {
 				if (std::ranges::find(linked, otherEnd(*world.getSegment(id), from)) == linked.end()) {
 					return false;
 				}
+				handOver(*world.getSegment(id), nullptr, WallHandover::Reason::PutInAfresh);
 				replaced[id] = {middleOf(id), {}};
 				afresh[id] = otherEnd(*world.getSegment(id), from);
 				erase(id);
@@ -1672,6 +1787,16 @@ namespace construction {
 				changes.replacedWalls.emplace_back(gone, stands);
 			}
 		}
+		// Only now: a later join may have moved or split the one put in, or built it.
+		for (WallHandover& handover : changes.handovers) {
+			if (handover.reason == WallHandover::Reason::PutInAfresh) {
+				handover.afresh = standsFor(handover.gone, replaced.at(handover.gone).middle, replaced, [&changes](const WallSegment& wall) {
+					return std::ranges::find(changes.links, wall.id) != changes.links.end();
+				});
+				const WallSegment* afresh = getSegment(handover.afresh);
+				handover.intoBuilt = afresh != nullptr && isBuilt(*afresh);
+			}
+		}
 		return changes;
 	}
 
@@ -1888,7 +2013,9 @@ namespace construction {
 		return built.mergeTouching({}).keptApart.empty();
 	}
 
-	SegmentId ConstructionWorld::standsFor(SegmentId wall, const Vec2i64& place, const ReplacedWalls& replaced) const {
+	SegmentId ConstructionWorld::standsFor(
+		SegmentId wall, const Vec2i64& place, const ReplacedWalls& replaced, const std::function<bool(const WallSegment&)>& counts
+	) const {
 		std::vector<SegmentId> named{wall};
 		SegmentId			   nearest = kInvalidSegment;
 		double				   least = std::numeric_limits<double>::max();
@@ -1897,7 +2024,7 @@ namespace construction {
 			named.pop_back();
 			if (const auto further = replaced.find(id); further != replaced.end()) {
 				named.insert(named.end(), further->second.by.begin(), further->second.by.end());
-			} else if (const WallSegment* standing = getSegment(id)) {
+			} else if (const WallSegment* standing = getSegment(id); standing != nullptr && counts(*standing)) {
 				const Vec2i64& start = getVertex(standing->v0)->millimeters;
 				const Vec2i64& end = getVertex(standing->v1)->millimeters;
 				const Line	   line(start, end);

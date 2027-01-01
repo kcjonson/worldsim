@@ -160,12 +160,12 @@ namespace world_sim {
 	}
 
 	void HeadlessGame::step() {
+		replay->giveUntil(secondsRun);
 		keeper->update();
 		plantPlacing->update();
 		if (args.workers == Workers::WaitedFor) {
 			finishWorkers();
 		}
-		replay->giveUntil(secondsRun);
 		simulation->entities().update(args.stepSeconds);
 		if (landingHold) {
 			keeper->release(*std::exchange(landingHold, std::nullopt));

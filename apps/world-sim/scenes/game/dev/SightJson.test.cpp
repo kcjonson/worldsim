@@ -44,7 +44,7 @@ TEST(SightJson, ListsEachColonistsBodiesAndShadowEdges) {
 		 .reachMm		= 30667,
 		 .path			= "polygon",
 		 .ranges		= &ranges,
-		 .bodies		= &bodies,
+		 .bodies		= bodies,
 		 .shadowEdges	= &shadows},
 	};
 	const std::string json = world_sim::sightBodiesJson(colonists);

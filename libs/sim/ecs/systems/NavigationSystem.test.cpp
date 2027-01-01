@@ -1196,8 +1196,8 @@ TEST_F(NavigationSystemTest, PlacedObstaclesOccludeByKindAndNothingElseDoes) {
 	EXPECT_TRUE(inShape(vision, observer, {17.0F, -17.0F})) << "over the pond";
 	const std::optional<VisionSystem::SightBodies> bodies = vision.sightBodies(observer);
 	ASSERT_TRUE(bodies.has_value());
-	ASSERT_EQ(bodies->bodies->size(), 2U);
-	for (const vision::SightBody& body : *bodies->bodies) {
+	ASSERT_EQ(bodies->all().size(), 2U);
+	for (const vision::SightBody& body : bodies->all()) {
 		EXPECT_EQ(body.kind, body.defName == kSightTallBody ? vision::BodyKind::Opaque : vision::BodyKind::Soft) << body.defName;
 	}
 	EXPECT_EQ(bodies->shadowEdges->size(), 2U) << "one shadow edge each side of the tall body";
@@ -1229,7 +1229,7 @@ TEST_F(NavigationSystemTest, FellingATreeRebuildsSightAndNewGroundDoesNot) {
 	time.skipTime(600.0); // ten walking seconds: every ring he was told of has arrived
 	world.update(0.016F);
 	ASSERT_NE(vision.sightShape(observer)->polygon, nullptr) << "the wall puts him on the polygon path";
-	ASSERT_EQ(vision.sightBodies(observer)->bodies->size(), 2U) << "the wall and the tree";
+	ASSERT_EQ(vision.sightBodies(observer)->all().size(), 2U) << "the wall and the tree";
 	const std::uint64_t built = vision.polygonBuildCount();
 
 	meshDisc(world, {200.0F, 200.0F}, kColonistRange);
@@ -1245,7 +1245,7 @@ TEST_F(NavigationSystemTest, FellingATreeRebuildsSightAndNewGroundDoesNot) {
 	}
 	// Two observers stand there: he and the still mover that meshed the ground, each rebuilt once.
 	EXPECT_EQ(vision.polygonBuildCount(), built + 2) << "the felled tree rebuilds each shape once";
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->size(), 1U);
+	EXPECT_EQ(vision.sightBodies(observer)->all().size(), 1U);
 }
 
 // --- ECS entities with a collider (ColliderEntityIndex) ------------------------------------------------
@@ -1289,7 +1289,7 @@ namespace {
 	};
 
 	std::ptrdiff_t bodiesOf(const VisionSystem& vision, EntityID observer, vision::BodyKind kind) {
-		return std::ranges::count(*vision.sightBodies(observer)->bodies, kind, &vision::SightBody::kind);
+		return std::ranges::count(vision.sightBodies(observer)->all(), kind, &vision::SightBody::kind);
 	}
 } // namespace
 
@@ -1392,7 +1392,7 @@ TEST_F(NavigationSystemTest, MovedOrRemovedColliderEntityMovesOrLeavesNavAndSigh
 	EXPECT_FALSE(meshClear(sys, to + glm::vec2{1.0F, 0.0F})) << "the larger ring";
 	world.update(0.016F);
 	ASSERT_EQ(bodiesOf(vision, observer, vision::BodyKind::Opaque), 1) << "the box once, not the old and the new";
-	for (const vision::SightBody& body : *vision.sightBodies(observer)->bodies) {
+	for (const vision::SightBody& body : vision.sightBodies(observer)->all()) {
 		if (body.defName == kSpawnedBox) {
 			EXPECT_NEAR(static_cast<double>(body.diameterMm), 3111.0, 1.0) << "2.2 m square";
 		}
@@ -1560,7 +1560,7 @@ TEST_F(NavigationSystemTest, ALowBodyIsNoSightBodyAndStillBlocksWalking) {
 	time.skipTime(600.0);
 	world.update(0.016F);
 
-	EXPECT_TRUE(vision.sightBodies(observer)->bodies->empty()) << "neither low rock is a sight body";
+	EXPECT_TRUE(vision.sightBodies(observer)->all().empty()) << "neither low rock is a sight body";
 	EXPECT_FALSE(meshClear(sys, {5.0F, 0.0F})) << "the placed low rock still blocks walking";
 	EXPECT_TRUE(sys.placedObstacleInNavMesh(spawnedRock));
 	EXPECT_FALSE(meshClear(sys, {-5.0F, 0.0F})) << "the spawned low rock still blocks walking";
@@ -1606,7 +1606,7 @@ TEST_F(NavigationSystemTest, ALowBodyIsNoSightBodyAndStillBlocksWalking) {
 	ASSERT_TRUE(sys.placedObstacleInNavMesh(thirdRock));
 	EXPECT_FALSE(meshClear(sys, {4.5F, 4.5F})) << "the low L is carved";
 	const auto expectTallBodies = [&] {
-		const std::vector<vision::SightBody>& bodies = *vision.sightBodies(observer)->bodies;
+		const std::vector<vision::SightBody>& bodies = vision.sightBodies(observer)->all();
 		ASSERT_EQ(bodies.size(), 4U) << "the tall box, the trunk, the post, and the box at eye height";
 		for (const vision::SightBody& body : bodies) {
 			const bool opaque = body.defName == kSightTallBox || body.defName == kEyeHighBox;
@@ -1750,16 +1750,16 @@ TEST_F(NavigationSystemTest, VisionNeverJoinsThePatchJob) {
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
 	vision.update(0.016F);
-	ASSERT_EQ(vision.sightBodies(observer)->bodies->size(), 2U);
+	ASSERT_EQ(vision.sightBodies(observer)->all().size(), 2U);
 
 	spawnThing(world, kSpawnedBox, {8.0F, 4.0F});
 	sys.update(0.016F);
 	sys.endTick(); // its job goes to the worker
 	vision.update(0.016F);
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->size(), 2U) << "vision joined the patch job";
+	EXPECT_EQ(vision.sightBodies(observer)->all().size(), 2U) << "vision joined the patch job";
 	sys.update(0.016F);
 	vision.update(0.016F);
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->size(), 3U);
+	EXPECT_EQ(vision.sightBodies(observer)->all().size(), 3U);
 }
 
 namespace {
@@ -1795,7 +1795,7 @@ TEST_F(NavigationSystemTest, PlainDiscKeepsItsBuildAmongSoftTrees) {
 	time.skipTime(600.0);
 	world.update(0.016F);
 	ASSERT_EQ(vision.sightShape(observer)->polygon, nullptr) << "soft trees alone leave the plain disc";
-	ASSERT_EQ(vision.sightBodies(observer)->bodies->size(), 2U);
+	ASSERT_EQ(vision.sightBodies(observer)->all().size(), 2U);
 	const std::uint64_t built = vision.buildCount();
 
 	for (int i = 0; i < 5; ++i) {
@@ -1879,7 +1879,7 @@ TEST_F(NavigationSystemTest, ForestShapeAmongSoftTreesPullsTheRimInTowardThem) {
 	EXPECT_EQ(shape->path, VisionSystem::SightPath::Leg);
 	EXPECT_EQ(shape->polygon, nullptr) << "soft trees cast no shadow";
 	ASSERT_NE(shape->forest, nullptr);
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->size(), 16U);
+	EXPECT_EQ(vision.sightBodies(observer)->all().size(), 16U);
 	EXPECT_EQ(*shape->ranges, vision.forestRangesAt(shape->eye->globe(), 30000));
 	EXPECT_LT((*shape->ranges)[east], 26000) << "the clump pulls the rim in toward it";
 	EXPECT_GE((*shape->ranges)[east], 20100) << "never past the floor";
@@ -1951,8 +1951,8 @@ TEST_F(NavigationSystemTest, RingArrivingPastSightKeepsTheBuild) {
 	const EntityID observer = sightObserver(world, {0.0F, 0.0F});
 	settle(sys);
 	world.update(0.016F);
-	ASSERT_EQ(vision.sightBodies(observer)->bodies->size(), 1U) << "the trunk's ring is in his reach";
-	ASSERT_LT(vision.sightBodies(observer)->bodies->front().arrival, geometry::kFractionOne);
+	ASSERT_EQ(vision.sightBodies(observer)->all().size(), 1U) << "the trunk's ring is in his reach";
+	ASSERT_LT(vision.sightBodies(observer)->all().front().arrival, geometry::kFractionOne);
 	const std::uint64_t built = vision.buildCount();
 	for (int pass = 0; pass < 5; ++pass) {
 		world.update(0.016F);
@@ -2105,10 +2105,10 @@ TEST_F(NavigationSystemTest, TallBodyShapeIsItsVisibilityPolygonCutByTheForestSh
 	);
 	EXPECT_EQ(*shape->polygon, expected);
 	EXPECT_LT((*shape->ranges)[sideToward(180.0)], 26000) << "the clump pulls the west rim in";
-	EXPECT_EQ(bodies->bodies->size(), 18U) << "16 trunks and both tall bodies";
+	EXPECT_EQ(bodies->all().size(), 18U) << "16 trunks and both tall bodies";
 	ASSERT_EQ(bodies->shadowEdges->size(), 2U) << "the near tall body's two, none for the tall body past the rim";
 	for (const vision::ShadowEdge& edge : *bodies->shadowEdges) {
-		EXPECT_TRUE(isNear(bodies->eye->point((*bodies->bodies)[edge.body].centre), {5.0F, 0.0F}));
+		EXPECT_TRUE(isNear(bodies->eye->point(bodies->all()[edge.body].centre), {5.0F, 0.0F}));
 	}
 	EXPECT_FALSE(shape->holds(fromLanding(0.0F, 0.0F), fromLanding(9.0F, 0.0F))) << "behind the near tall body";
 	EXPECT_TRUE(shape->holds(fromLanding(0.0F, 0.0F), fromLanding(4.0F, 0.0F))) << "short of the near tall body";
@@ -2187,7 +2187,7 @@ TEST_F(NavigationSystemTest, ArrivalWithoutARunningClockKeepsNoBuildDue) {
 		world.update(0.016F);
 	}
 	EXPECT_EQ(vision.polygonBuildCount(), 1U) << "paused";
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->back().arrival, 0);
+	EXPECT_EQ(vision.sightBodies(observer)->all().back().arrival, 0);
 	time.resume();
 	world.update(0.016F);
 	world.update(0.016F);
@@ -2196,7 +2196,7 @@ TEST_F(NavigationSystemTest, ArrivalWithoutARunningClockKeepsNoBuildDue) {
 	for (int i = 0; i < 6; ++i) {
 		world.update(0.5F);
 	}
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->back().arrival, geometry::kFractionOne);
+	EXPECT_EQ(vision.sightBodies(observer)->all().back().arrival, geometry::kFractionOne);
 	const std::uint64_t whole = vision.polygonBuildCount();
 	world.update(0.016F);
 	world.update(0.016F);
@@ -2230,13 +2230,13 @@ TEST_F(NavigationSystemTest, ArrivalReadsTheWalkingClock) {
 
 	time.skipTime(10.0);
 	world.update(0.016F);
-	const vision::SightBody& arriving = vision.sightBodies(observer)->bodies->back();
+	const vision::SightBody arriving = vision.sightBodies(observer)->all().back();
 	EXPECT_GT(arriving.arrival, 0);
 	EXPECT_LT(arriving.arrival, geometry::kFractionOne) << "a sixth of a walking second in, the ring is still arriving";
 
 	time.skipTime(static_cast<double>(vision.sightTunables().forestArrivalMs) / 1000.0 * kClockRate);
 	world.update(0.016F);
-	EXPECT_EQ(vision.sightBodies(observer)->bodies->back().arrival, geometry::kFractionOne) << "forestArrivalMs of walking time later";
+	EXPECT_EQ(vision.sightBodies(observer)->all().back().arrival, geometry::kFractionOne) << "forestArrivalMs of walking time later";
 }
 
 // Many placed obstacles leaving the world at once (felled) queue for removal. That backlog drains
@@ -5478,6 +5478,56 @@ TEST_F(NavigationSystemTest, AnAnimalIsStoppedByADoorNoLongerAlwaysOpen) {
 	EXPECT_TRUE(rig.isWalking(person));
 }
 
+// A straight walk is clear up to where his disc is against the first wall he knows: square on, aslant, at a joined corner, and
+// at a wall's free end. One that starts with him against a wall is clear away from it and along it. It goes through a door only
+// if he knows it and it isn't locked.
+TEST_F(NavigationSystemTest, AStraightWalkIsClearUpToTheFirstWallHeKnows) {
+	DoorRig rig;
+	buildWall(rig.cw, {6000, -4000}, {8000, -4000});
+	const std::unordered_set<std::uint64_t> walls = allSegmentIds(rig.cw);
+	const std::unordered_set<std::uint64_t> none;
+	const std::unordered_set<std::uint64_t> doors{rig.door};
+	const auto clear = [&](glm::vec2 from, glm::vec2 way, const std::unordered_set<std::uint64_t>& knownWalls,
+						   const std::unordered_set<std::uint64_t>& knownDoors) {
+		const geometry::nav::BeliefFilter belief{.knownSegments = &knownWalls, .knownOpenings = &knownDoors};
+		const world::WorldPoint start = kLanding + from;
+		const world::WorldPoint end = kLanding + (from + way);
+		const float meters = rig.nav.clearWalkFrom(start, glm::length(way), kAgentRadius, belief)(end);
+		EXPECT_EQ(rig.nav.wallBlocksWalking(start, end, belief), meters < glm::length(way) - 0.01F);
+		return meters;
+	};
+	constexpr glm::vec2 kMiddle{2.0F, 2.0F};
+	constexpr glm::vec2 kThroughTheDoor{0.0F, -8.0F};
+	constexpr float		kWhole = 8.0F;
+	constexpr float		kNear = 1e-3F;
+	constexpr float		kClearance = kAgentRadius + NavigationSystem::kStandMarginMeters;
+	constexpr float		kToWall = 2.0F - 0.1F - kClearance;
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, walls, none), kToWall, kNear) << "a door he doesn't know is wall";
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, walls, doors), kWhole, kNear);
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, none, none), kWhole, kNear) << "a wall he doesn't know shortened his walk";
+	EXPECT_NEAR(clear(kMiddle, {8.0F, 0.0F}, walls, doors), kToWall, kNear);
+	EXPECT_NEAR(clear(kMiddle, {8.0F, -2.0F}, walls, doors), kToWall * std::sqrt(1.0625F), kNear) << "aslant";
+	EXPECT_NEAR(clear(kMiddle, {1.0F, 0.0F}, walls, doors), 1.0F, kNear) << "short of the wall";
+
+	// Across the room's corner at the landing from outside, 3 m from where it passes nearest: through the round of the joint
+	// alone, past the faces of both walls.
+	const glm::vec2 acrossTheCorner = glm::vec2{1.0F, -1.0F} / std::sqrt(2.0F);
+	const glm::vec2 nearestTheCorner{-0.06F, -0.06F};
+	const float		halfAcross = std::sqrt((0.1F + kClearance) * (0.1F + kClearance) - glm::dot(nearestTheCorner, nearestTheCorner));
+	EXPECT_NEAR(clear(nearestTheCorner - 3.0F * acrossTheCorner, 8.0F * acrossTheCorner, walls, doors), 3.0F - halfAcross, kNear) << "a joined corner";
+
+	EXPECT_NEAR(clear({3.0F, -4.0F}, {8.0F, 0.0F}, walls, doors), 3.0F - kClearance, kNear) << "a free end";
+	EXPECT_NEAR(clear({5.8F, -6.0F}, {0.0F, 4.0F}, walls, doors), 4.0F, kNear) << "past a free end";
+
+	constexpr glm::vec2 kAgainstTheWall{2.0F, 2.7F};
+	EXPECT_EQ(clear(kAgainstTheWall, {0.0F, 2.0F}, walls, doors), 0.0F);
+	EXPECT_NEAR(clear(kAgainstTheWall, {0.0F, -1.0F}, walls, doors), 1.0F, kNear) << "away from it";
+	EXPECT_NEAR(clear(kAgainstTheWall, {1.0F, 0.0F}, walls, doors), 1.0F, kNear) << "along it";
+
+	rig.set(DoorSetting::LockedClosed);
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, walls, doors), kToWall, kNear);
+}
+
 // With another construction world, whose door has the same id and isn't locked, no lock of the old one holds, nor any search
 // asked under it.
 TEST_F(NavigationSystemTest, AnotherConstructionWorldHasNoneOfTheLocksOfTheLast) {
@@ -8268,19 +8318,32 @@ TEST_F(NavigationSystemTest, AMoveOrderGoesAsNearAsTheMoverHimselfCanWalk) {
 TEST_F(NavigationSystemTest, AMoveOrderStopsAtTheNearestPointOfTheGroundHeMayGoTo) {
 	DoorRig rig;
 	rig.set(DoorSetting::LockedClosed);
-	const world::WorldPoint clicked = fromLanding(1.0F, 1.0F);
-	const world::WorldPoint from = fromLanding(12.0F, -5.0F);
-	constexpr float			kEdgeMeters = 10.0F;
-	for (const float slant : {0.0F, 0.6F}) {
-		SCOPED_TRACE(slant);
-		const glm::vec2 inward{std::cos(slant), std::sin(slant)};
-		const auto		isMayGo = [&](world::WorldPoint point) {
-			 return glm::dot(world::offset(clicked, point), inward) > kEdgeMeters;
-		};
-		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(clicked, from, kAgentRadius, {}, kInvalidEntity, isMayGo);
-		ASSERT_TRUE(goal.has_value());
-		EXPECT_TRUE(isMayGo(*goal));
-		EXPECT_LT(world::distanceMeters(clicked, *goal), kEdgeMeters + 0.1);
+	struct Edge {
+		glm::vec2 clicked;
+		glm::vec2 from;
+		float	  meters; // of the edge from the click
+		float	  heading; // from the click square to the edge, before the slant
+		float	  deep; // how far past the edge he may go
+	};
+	constexpr float kAnyDepth = 1000.0F;
+	for (const Edge& edge : {
+			 Edge{{1.0F, 1.0F}, {12.0F, -5.0F}, 10.0F, 0.0F, kAnyDepth}, Edge{{1.0F, 1.0F}, {12.0F, -5.0F}, 10.0F, 0.0F, 0.2F},
+			 Edge{{0.25F, 1.0F}, {-8.0F, 1.0F}, 0.9F, std::numbers::pi_v<float>, kAnyDepth}
+		 }) {
+		for (const float slant : {0.0F, 0.2F, 0.4F, 0.6F}) {
+			SCOPED_TRACE(std::to_string(edge.meters) + " m off, " + std::to_string(edge.deep) + " m deep, slant " + std::to_string(slant));
+			const world::WorldPoint clicked = kLanding + edge.clicked;
+			const glm::vec2			inward{std::cos(edge.heading + slant), std::sin(edge.heading + slant)};
+			const auto				isMayGo = [&](world::WorldPoint point) {
+				 const float past = glm::dot(world::offset(clicked, point), inward) - edge.meters;
+				 return past > 0.0F && past < edge.deep;
+			};
+			const std::optional<world::WorldPoint> goal =
+				rig.nav.moveOrderPoint(clicked, kLanding + edge.from, kAgentRadius, {}, kInvalidEntity, isMayGo);
+			ASSERT_TRUE(goal.has_value());
+			EXPECT_TRUE(isMayGo(*goal));
+			EXPECT_LT(world::distanceMeters(clicked, *goal), edge.meters + 0.1);
+		}
 	}
 }
 

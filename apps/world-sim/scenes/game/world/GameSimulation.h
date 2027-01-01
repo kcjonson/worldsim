@@ -25,6 +25,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <fields/FieldConfig.h>
 #include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
 #include <outfits/ClothingConditions.h>
 #include <outfits/OutfitWeights.h>
 #include <queries/QueryEvaluator.h>
@@ -107,6 +108,8 @@ namespace world_sim {
 
 		[[nodiscard]] fields::FieldStore&		fields() { return fieldStore; }
 		[[nodiscard]] const fields::FieldStore& fields() const { return fieldStore; }
+		[[nodiscard]] fields::WorkedGround&		  workedGround() { return worked; }
+		[[nodiscard]] const fields::WorkedGround& workedGround() const { return worked; }
 		/// Once connected: the foundations drawn, and the fields.
 		[[nodiscard]] const construction::DrawnAreas& drawnAreas() const { return *areas; }
 
@@ -154,6 +157,7 @@ namespace world_sim {
 		PlacementSystem* placing = nullptr;
 
 		fields::FieldStore						fieldStore;
+		fields::WorkedGround					worked;
 		std::optional<construction::DrawnAreas> areas; // reads the drawing system's foundations
 
 		// Queued so nothing is destroyed or made while a view of the pools is being walked; drainDeferredEdits lands both.

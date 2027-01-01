@@ -10,6 +10,7 @@
 #include "../AnimalKeys.test.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Location.h"
@@ -259,6 +260,42 @@ TEST_F(VisionSystemTest, OutdoorTargetRememberedNoWorld) {
 	EXPECT_TRUE(remembers(world, observer, targetPos));
 	// No occluders anywhere => no polygon ever built (pure fast path).
 	EXPECT_EQ(sys.polygonBuildCount(), 0u);
+}
+
+// Asleep he takes nothing in and misses nothing that goes, and what he knew he keeps; awake, he sees what has changed.
+TEST_F(VisionSystemTest, ASleeperSeesNothingUntilHeWakes) {
+	World				world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem&		sys = world.registerSystem<VisionSystem>();
+	PlacementExecutor	executor(AssetRegistry::Get());
+	const glm::vec2		known{3.0F, 0.0F};
+	const glm::vec2		later{0.0F, 3.0F};
+	placeTargets(executor, {{20.0F, 20.0F}});
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	const EntityID thing = spawnTarget(world, known);
+	tick(sys);
+	ASSERT_TRUE(remembers(world, observer, known));
+	ASSERT_TRUE(sys.sightShape(observer).has_value());
+
+	const ActionValues sleep{.asleep = true};
+	Action			   sleeping;
+	sleeping.values = &sleep;
+	world.addComponent<Action>(observer, sleeping);
+	world.destroyEntity(thing);
+	spawnTarget(world, later);
+	tick(sys);
+	EXPECT_FALSE(sys.sightShape(observer).has_value());
+	EXPECT_FALSE(sys.sightBodies(observer).has_value());
+	EXPECT_TRUE(remembers(world, observer, known));
+	EXPECT_FALSE(remembers(world, observer, later));
+
+	world.getComponent<Action>(observer)->clear();
+	tick(sys);
+	EXPECT_TRUE(sys.sightShape(observer).has_value());
+	EXPECT_FALSE(remembers(world, observer, known));
+	EXPECT_TRUE(remembers(world, observer, later));
 }
 
 // A construction world with no walls is still the fast path: empty occluder set.
@@ -523,6 +560,31 @@ TEST_F(SolidDoorTest, FromInTheDoorwayBothSidesAreSeen) {
 	EXPECT_TRUE(remembers(world, observer, kEast));
 }
 
+// One who falls asleep while his look at a door waits its turn doesn't take it.
+TEST_F(SolidDoorTest, ASleeperInACrowdTakesNoLook) {
+	constexpr std::uint32_t kInterval = 5;
+	std::vector<EntityID>	observers;
+	for (std::size_t index = 0; index <= VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	world.update(kFrame);
+	world.update(kFrame);
+	vision.setUpdateInterval(kInterval);
+	ASSERT_TRUE(walls.setDoorSetting(door, construction::DoorSetting::AlwaysOpen));
+	for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	const std::uint64_t builds = vision.polygonBuildCount();
+	const ActionValues	sleep{.asleep = true};
+	Action				sleeping;
+	sleeping.values = &sleep;
+	world.addComponent<Action>(observers.back(), sleeping);
+	world.update(kFrame);
+	EXPECT_EQ(vision.polygonBuildCount(), builds);
+	EXPECT_FALSE(vision.sightShape(observers.back()).has_value());
+	EXPECT_TRUE(vision.sightShape(observers.front()).has_value());
+}
+
 // A door that turns asks a look of those whose look met it, and of nobody else; the walls are as they were.
 TEST_F(SolidDoorTest, OnlyThoseWhoseLookMetItLookAgain) {
 	// Behind a wall of his own, within reach of the door.
@@ -590,6 +652,86 @@ TEST_F(SolidDoorTest, ADoorPastHisSightButWithinHisLookIsMet) {
 			EXPECT_EQ(vision.sightShape(observer)->buildRevision, ++before) << (open ? "opened" : "shut");
 		}
 	}
+}
+
+// A trunk felled between two passes keeps its outline in the look that saw it until the next pass, the game running or paused,
+// and is in no look after it.
+TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
+	constexpr float			kFrame = 1.0F / 60.0F;
+	constexpr const char*	kTrunkDefName = "Test_Trunk";
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunkDefName;
+	AssetRegistry::Get().registerTestDefinition(trunk);
+	World		  world;
+	TimeSystem&	  time = world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& vision = world.registerSystem<VisionSystem>();
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	vision.setUpdateInterval(3);
+	const NavigationSystem::SolidChange standing{
+		.key = {(kLanding + glm::vec2(4.0F, 1.0F)).place(), 1},
+		.isIn = true,
+		.defName = kTrunkDefName,
+		.outlines = {{{-200, -200}, {200, -200}, {200, 200}, {-200, 200}}}
+	};
+	const NavigationSystem::SolidChange felled{.key = standing.key, .isIn = false};
+	for (const bool isPaused : {false, true}) {
+		SCOPED_TRACE(isPaused ? "paused" : "running");
+		vision.takeSolids({&standing, 1}, -1'000'000'000);
+		for (int frame = 0; frame < 3; ++frame) {
+			world.update(kFrame);
+		}
+		if (isPaused) {
+			time.pause();
+		}
+		const std::uint64_t build = vision.buildCount();
+		for (int frame = 0; frame < 3 && vision.buildCount() == build; ++frame) {
+			ASSERT_EQ(vision.sightBodies(observer)->all().size(), 1U);
+			const geometry::OccluderSegment before = vision.sightBodies(observer)->all().front().edges.at(2);
+			vision.takeSolids({&felled, 1}, 0);
+			const vision::SightBody after = vision.sightBodies(observer)->all().front();
+			ASSERT_EQ(after.edges.size(), 4U);
+			EXPECT_EQ(after.edges[2].a, before.a);
+			EXPECT_EQ(after.edges[2].b, before.b);
+			EXPECT_EQ(after.defName, kTrunkDefName);
+			world.update(kFrame);
+		}
+		EXPECT_GT(vision.buildCount(), build);
+		EXPECT_TRUE(vision.sightBodies(observer)->all().empty());
+	}
+}
+
+// The search for a build's rings goes a step past its reach, and a ring found there is none of the build's: he keeps it.
+TEST_F(VisionSystemTest, ARingJustPastReachKeepsTheBuild) {
+	assets::AssetDefinition trunk;
+	trunk.defName = "Test_Trunk";
+	AssetRegistry::Get().registerTestDefinition(trunk);
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem&  vision = world.registerSystem<VisionSystem>();
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	vision.setUpdateInterval(1);
+	world.update(1.0F / 60.0F);
+	const float reachMeters = static_cast<float>(vision.sightBodies(observer)->reachMm) / 1'000.0F;
+	const auto standAt = [&](float meters) {
+		vision.takeSolids(
+			std::vector<NavigationSystem::SolidChange>{
+				{.key = {(kLanding + glm::vec2(meters, 0.0F)).place(), 1},
+				 .isIn = true,
+				 .defName = "Test_Trunk",
+				 .outlines = {{{-100, -100}, {100, -100}, {100, 100}, {-100, 100}}}}
+			},
+			-1'000'000'000
+		);
+	};
+	standAt(reachMeters + 0.3F);
+	const std::uint64_t build = vision.buildCount();
+	for (int pass = 0; pass < 3; ++pass) {
+		world.update(1.0F / 60.0F);
+	}
+	EXPECT_EQ(vision.buildCount(), build);
+	standAt(reachMeters - 0.3F);
+	world.update(1.0F / 60.0F);
+	EXPECT_EQ(vision.buildCount(), build + 1);
 }
 
 // Of two doors in line, the far one asks him to look only while the near one is open.

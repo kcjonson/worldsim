@@ -489,9 +489,10 @@ namespace ecs {
 			setDownAbandonedCargo(entity, task, inventory);
 		}
 
-		for (auto [entity, sourceReach, memory] : world->view<SourceReachMemo, Memory>()) {
-			keepRouteVerdicts(sourceReach, memory);
+		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
+			keepRouteVerdicts(sourceReach, memory, location.point);
 		}
+		walkOverSharedGround();
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
@@ -1093,10 +1094,11 @@ namespace ecs {
 		return hold;
 	}
 
-	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {
+	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory, world::WorldPoint position) {
 		if (m_navSystem != nullptr && m_navSystem->hasMesh()) {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
+		sourceReach.noteStand(position);
 		// A creature that has walked out of the place there was no way to may be reached again.
 		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
 			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
@@ -1337,7 +1339,7 @@ namespace ecs {
 		// target (SourceReachMemo), held as SourceReachMemo::keep says (keepRouteVerdicts), and a target with one is
 		// not asked about again. With no mesh nothing is known unreachable.
 		// His own are kept up once more: a route's answer since the update began may have left one that no longer holds.
-		keepRouteVerdicts(sourceReach, memory);
+		keepRouteVerdicts(sourceReach, memory, position);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		forgetLastDecision();
@@ -1456,7 +1458,7 @@ namespace ecs {
 		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position) {
 			const world::WorldPoint target = *option.targetPosition;
 			// A verdict settles it before any route end is asked.
-			const bool takeable = !(decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target))) &&
+			const bool takeable = !(decision.haveMesh && knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKey(option.sourceKey, target))) &&
 								  (!decision.haveMesh ||
 								   routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target).has_value());
 			if (!takeable) {
@@ -1610,6 +1612,10 @@ namespace ecs {
 					task.targetPosition	  = answer->waypoints.back();
 					movementTarget.target = task.targetPosition;
 				}
+				auto* memo = world->getComponent<SourceReachMemo>(entity);
+				if (memo != nullptr && !answer->waypoints.empty()) {
+					memo->noteWay(answer->waypoints.back(), !walksToADrawnPlace(task));
+				}
 				NavPath route;
 				route.waypoints			 = joinRoute(std::move(answer->waypoints), position);
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
@@ -1630,10 +1636,8 @@ namespace ecs {
 				if (task.chain.searches()) {
 					task.searchMisses = 0;
 				}
-				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr) {
-					if (std::uint8_t* widening = roundWideningOf(*memo, task)) {
-						*widening = 0;
-					}
+				if (std::uint8_t* widening = memo != nullptr ? roundWideningOf(*memo, task) : nullptr) {
+					*widening = 0;
 				}
 				setNavState(entity, task, NavState::Traveling);
 				return;
@@ -1661,7 +1665,52 @@ namespace ecs {
 			setNavState(entity, task, NavState::AwaitingRoute);
 			return;
 		}
+		// One refused with no search is a mover something holds fast (NavigationSystem::refusedRoute), or has no ground at an end.
+		if (answer->expansions > 0) {
+			noteRefusal(entity, task, position, memory);
+		}
 		failRoute(entity, task, memory, movementTarget, RouteFailure::NoKnownWay);
+	}
+
+	void AIDecisionSystem::noteRefusal(EntityID entity, const Task& task, world::WorldPoint position, const Memory& memory) {
+		auto* memo = world->getComponent<SourceReachMemo>(entity);
+		if (memo == nullptr || walksToADrawnPlace(task) || task.routeBeliefVersion != memory.beliefVersion ||
+			!memo->noteRefusal({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick)) {
+			return;
+		}
+		walkOverHisGround(entity, *memo, position, memory);
+	}
+
+	void AIDecisionSystem::walkOverSharedGround() {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
+			return;
+		}
+		std::vector<const SourceReachMemo*> shutIn;
+		for (auto [entity, memo, member] : world->view<SourceReachMemo, ColonyMember>()) {
+			if (memo.isShutIn()) {
+				shutIn.push_back(&memo);
+			}
+		}
+		if (shutIn.empty()) {
+			return;
+		}
+		for (auto [entity, location, memo, memory, member] : world->view<Location, SourceReachMemo, Memory, ColonyMember>()) {
+			const auto seemsToHoldHim = [&at = location.point](const SourceReachMemo* other) { return !other->isOffHisGround(at); };
+			if (!memo.hisGround().has_value() && std::ranges::any_of(shutIn, seemsToHoldHim)) {
+				walkOverHisGround(entity, memo, location.point, memory);
+			}
+		}
+	}
+
+	void AIDecisionSystem::walkOverHisGround(EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
+		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
+		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+		memo.recordGround(
+			{.at = position,
+			 .tick = m_tick,
+			 .radius = radius,
+			 .extent = m_navSystem->extentWalkedFrom(position, radius, {&memory.knownSegments, &memory.knownOpenings}, entity)}
+		);
 	}
 
 	bool AIDecisionSystem::awaitedGroundDue(const Task& task) const {
@@ -1704,7 +1753,7 @@ namespace ecs {
 			return true;
 		}
 		const auto* memo = world->getComponent<SourceReachMemo>(entity);
-		if (memo != nullptr && memo->hasVerdict(key)) {
+		if (memo != nullptr && knowsNoWayTo(*memo, m_navSystem, key)) {
 			return false;
 		}
 		const auto ask = [&] {
@@ -1756,7 +1805,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::knowsNoWay(const ChainDecision& decision, const ChainTarget& target) {
-		if (decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+		if (knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
 			return true;
 		}
 		return !routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target.position).has_value() &&
