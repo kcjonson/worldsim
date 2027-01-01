@@ -54,14 +54,15 @@
 // updatesToSettle how many it took until everybody had his strip or had passed by every shut field for good. The run fails
 // if somebody holds no strip, or in case 2 if somebody does, or if they never settle.
 //
-// BM_Tilling: twenty colonists tilling five such fields in long grass, with 200 loose piles elsewhere, on a nav mesh. The
-// whole World::update is timed, of deciding, walking, working, the strips, and the clearing of the fields, and
-// dearestUpdateUs is the one that counts. range(0) is what they do:
+// BM_Tilling: twenty colonists tilling five such fields in long grass with 500 trees on them, and 1,000 loose piles
+// elsewhere, on a nav mesh. The whole World::update is timed, of deciding, walking, working, the strips, and the clearing of
+// the fields, and dearestUpdateUs is the one that counts. range(0) is what they do:
 // - 0: work, for 600 updates.
 // - 1: all come to the ends of their strips in one update, which is timed with the 60 after it, in which what they did is
 //   joined and each chooses again. Five times.
 // - 2: all come to another half metre in one update, and it alone is timed. Ten times.
-// The run fails if somebody doesn't get to work, or in case 2 if not all twenty looked at their ground.
+// Each round begins with everybody at his work and where he stands for it. The run fails if somebody doesn't get there, or in
+// case 2 if not all twenty looked at their ground.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -1174,7 +1175,7 @@ namespace {
 		std::map<ecs::EntityID, std::vector<ecs::TileGround>> ground;
 		std::vector<ecs::EntityID>							entities;
 
-		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away, std::int64_t thirdAway) {
+		void place(ecs::World& world, int count, std::int64_t away, std::int64_t thirdAway) {
 			constexpr std::int64_t kSideMm = 100'000;
 			const world::Frame&	   frame = construction::test::landingFrame();
 			for (int index = 0; index < count; ++index) {
@@ -1194,6 +1195,10 @@ namespace {
 				ground[entity] = {{.corners = frame.ring(outline), .known = true}};
 				entities.push_back(entity);
 			}
+		}
+
+		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away, std::int64_t thirdAway) {
+			place(world, count, away, thirdAway);
 			strips.setFields(&store, &worked);
 			strips.setGroundTaken([this](ecs::EntityID field) { return std::span<const ecs::TileGround>(ground[field]); });
 			strips.setStripsCutPerUpdate(100'000);
@@ -1319,25 +1324,39 @@ namespace {
 	}
 
 	constexpr const char* kGrassDef = "BenchGrass";
+	constexpr const char* kTrunkDef = "BenchTrunk";
 
-	/// Grass 0.7 m apart over `fieldCount` of HectareFields' fields, 5 m north of the landing, and nothing anywhere else.
-	void growGrass(assets::PlacementExecutor& executor, int fieldCount) {
+	/// Grass 0.7 m apart over `fieldCount` of HectareFields' fields, 5 m from the landing, a tree to every 100 square metres in
+	/// the eighth strip across of each ten, and nothing anywhere else.
+	void growOnFields(assets::PlacementExecutor& executor, int fieldCount) {
 		assets::AssetDefinition grass;
 		grass.defName = kGrassDef;
 		grass.role = assets::AssetRole::Groundcover;
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(grass));
+		assets::AssetDefinition trunk;
+		trunk.defName = kTrunkDef;
+		trunk.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(trunk));
 		constexpr float								   kApart = 0.7F;
 		std::vector<assets::AsyncChunkPlacementResult> chunks;
+
+		const auto put = [&chunks](const char* defName, float x, float y) {
+			const world::WorldPoint at = fromLanding(x, y);
+			auto					chunk = std::ranges::find(chunks, at.chunk(), &assets::AsyncChunkPlacementResult::coord);
+			if (chunk == chunks.end()) {
+				chunk = chunks.emplace(chunks.end());
+				chunk->coord = at.chunk();
+			}
+			chunk->spatialIndex.insert({.defName = defName, .offset = assets::ChunkOffset::of(at)});
+		};
 		for (float y = 5.3F; y < 105.0F; y += kApart) {
 			for (float x = 0.3F; x < static_cast<float>(fieldCount) * 101.0F; x += kApart) {
-				const world::WorldPoint at = fromLanding(x, y);
-				auto					chunk = std::ranges::find(chunks, at.chunk(), &assets::AsyncChunkPlacementResult::coord);
-				if (chunk == chunks.end()) {
-					chunk = chunks.emplace(chunks.end());
-					chunk->coord = at.chunk();
-				}
-				chunk->spatialIndex.insert({.defName = kGrassDef, .offset = assets::ChunkOffset::of(at)});
+				put(kGrassDef, x, y);
 			}
+		}
+		for (int tree = 0; tree < fieldCount * 100; ++tree) {
+			const float x = (static_cast<float>(tree / 100) * 101.0F) + (static_cast<float>(tree % 10) * 10.0F) + 5.25F;
+			put(kTrunkDef, x, 12.5F + (static_cast<float>(tree / 10 % 10) * 10.0F));
 		}
 		for (assets::AsyncChunkPlacementResult& chunk : chunks) {
 			executor.storeChunkResult(std::move(chunk));
@@ -1350,7 +1369,7 @@ namespace {
 	void BM_Tilling(benchmark::State& state) {
 		constexpr int kColonists = 20;
 		constexpr int kFields = 5;
-		constexpr int kUpdatesToGetToWork = 2000;
+		constexpr int kMostUpdates = 2000;
 		const auto	  atOnce = static_cast<AtOnce>(state.range(0));
 		registerWorkDefs();
 		if (!ecs::loadShippedPriorityConfig()) {
@@ -1365,7 +1384,7 @@ namespace {
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
 			assets::PlacementExecutor placement{assets::AssetRegistry::Get()};
-			growGrass(placement, kFields);
+			growOnFields(placement, kFields);
 			construction::ConstructionWorld construction;
 			HectareFields					hectares;
 			ecs::World						world;
@@ -1377,12 +1396,13 @@ namespace {
 			world.registerSystem<ecs::ActionSystem>(chains->actions);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
-			hectares.draw(world, strips, kFields, 5, 5);
-			strips.setStripsCutPerUpdate(ecs::StripSystem::kStripsCutPerUpdate);
+			hectares.place(world, kFields, 5, 5);
+			strips.setFields(&hectares.store, &hectares.worked);
 			ecs::ConstructionSystem& clearing = world.registerSystem<ecs::ConstructionSystem>();
 			clearing.setConstructionWorld(&construction);
 			clearing.setFields(&hectares.store);
 			clearing.setPlacementData(&placement, ecs::testing::openLand());
+			strips.setGroundTaken([&clearing](ecs::EntityID field) { return clearing.groundTaken(field); });
 			std::size_t looks = 0;
 			strips.setTakenNow([&](ecs::EntityID field, const world::PointRing& about) {
 				++looks;
@@ -1390,13 +1410,27 @@ namespace {
 			});
 			strips.setTurnUnder([&](const world::PointRing& about, const auto& isWorked) { clearing.turnUnder(about, isWorked); });
 
-			for (int pile = 0; pile < 200; ++pile) {
+			for (int pile = 0; pile < 1000; ++pile) {
 				const ecs::EntityID		e = world.createEntity();
 				const world::WorldPoint at = fromLanding(static_cast<float>(pile % 50) * 3.0F, -40.0F - static_cast<float>(pile / 50) * 3.0F);
 				ecs::setPosition(world, e, at);
 				world.addComponent<ecs::Appearance>(e, ecs::Appearance{kWoodDef});
 				ecs::makeLoosePile(world, e, assets::AssetRegistry::Get().getDefNameId(kWoodDef), at, 5);
 			}
+			// The fields are looked over and cut before anybody comes.
+			strips.setStripsCutPerUpdate(100'000);
+			const auto isCut = [&] {
+				return std::ranges::all_of(hectares.entities, [&](ecs::EntityID field) { return strips.openStrips(field).size() == 1000U; });
+			};
+			for (int update = 0; update < kMostUpdates && !isCut(); ++update) {
+				world.update(kTickSeconds);
+			}
+			if (!isCut()) {
+				state.SkipWithError("a field has strips that aren't open");
+				break;
+			}
+			strips.setStripsCutPerUpdate(ecs::StripSystem::kStripsCutPerUpdate);
+
 			std::vector<ecs::EntityID> colonists;
 			for (int c = 0; c < kColonists; ++c) {
 				colonists.push_back(addWorker(world, {(static_cast<float>(c) * 25.0F) + 5.0F, 0.0F}, ecs::Memory{}));
@@ -1412,9 +1446,13 @@ namespace {
 				const ecs::WorkedStrip* till = world.getComponent<ecs::Action>(e)->workedStrip();
 				return till != nullptr && till->isAtStart ? strips.stretchOf(e, till->strip) : nullptr;
 			};
+			const auto isAtHisWork = [&](ecs::EntityID e) {
+				const ecs::WorkedStrip* till = world.getComponent<ecs::Action>(e)->workedStrip();
+				return stretchOf(e) != nullptr && ecs::metersApart(ecs::placeOf(world, e), till->stand) < 0.05F;
+			};
 			const auto getToWork = [&] {
-				for (int update = 0; update < kUpdatesToGetToWork; ++update) {
-					if (std::ranges::all_of(colonists, [&](ecs::EntityID e) { return stretchOf(e) != nullptr; })) {
+				for (int update = 0; update < kMostUpdates; ++update) {
+					if (std::ranges::all_of(colonists, isAtHisWork)) {
 						return true;
 					}
 					world.update(kTickSeconds);
@@ -1440,17 +1478,13 @@ namespace {
 				}
 			};
 
-			// A round over the five fields, so that the clearing knows them all.
-			for (int update = 0; update < 300; ++update) {
-				world.update(kTickSeconds);
-			}
 			const int			rounds = atOnce == AtOnce::Nothing ? 1 : atOnce == AtOnce::Stop ? 5 : 10;
 			const int			updates = atOnce == AtOnce::Nothing ? 600 : atOnce == AtOnce::Stop ? 61 : 1;
 			std::vector<double> updateUs;
 			const char*			problem = nullptr;
 			for (int round = 0; round < rounds && problem == nullptr; ++round) {
 				if (!getToWork()) {
-					problem = "somebody doesn't get to work";
+					problem = "somebody doesn't get to his work";
 					break;
 				}
 				if (atOnce != AtOnce::Nothing) {
