@@ -320,16 +320,20 @@ namespace ecs::test {
 
 	// From places halfway across a slanted strip a metre wide, the spots on both sides are now and then at the very same distance.
 	TEST_F(GroundOffSitesTest, OfTwoSpotsAsNearItIsTheOneThePlainMethodTakes) {
-		const std::vector	 sites{footprint({{0, 0}, {800, 600}, {-23'200, 32'600}, {-24'000, 32'000}})};
-		const GroundOffSites offSites(sites, topology, kMargin, true);
-		int					 ties = 0;
-		for (std::int64_t step = 400; step < 7'600; ++step) {
-			const geometry::Vec2i64 middle{400 - 3 * step, 300 + 4 * step};
-			const geometry::Vec2i64 across{800, 600};
-			const world::WorldPoint from = construction::test::at(middle);
-			if (metersApart(from, construction::test::at(middle - across)) == metersApart(from, construction::test::at(middle + across))) {
-				++ties;
-				ASSERT_EQ(offSites.nearest(from, nullptr), plainNearest(sites, topology, from, nullptr)) << "at step " << step;
+		int ties = 0;
+		// Which slants give any goes by how the place's numbers round.
+		for (const geometry::Vec2i64 across : {geometry::Vec2i64{800, 600}, {600, 800}, {960, 280}, {280, 960}}) {
+			SCOPED_TRACE(testing::Message() << across.x << ", " << across.y << " across");
+			const geometry::Vec2i64 along{-across.y * 40, across.x * 40};
+			const std::vector		sites{footprint({{0, 0}, across, across + along, along})};
+			const GroundOffSites	offSites(sites, topology, kMargin, true);
+			for (std::int64_t step = 400; step < 7'600; ++step) {
+				const geometry::Vec2i64 middle{across.x / 2 - across.y * step / 200, across.y / 2 + across.x * step / 200};
+				const world::WorldPoint from = construction::test::at(middle);
+				if (metersApart(from, construction::test::at(middle - across)) == metersApart(from, construction::test::at(middle + across))) {
+					++ties;
+					ASSERT_EQ(offSites.nearest(from, nullptr), plainNearest(sites, topology, from, nullptr)) << "at step " << step;
+				}
 			}
 		}
 		EXPECT_GT(ties, 0);

@@ -31,6 +31,7 @@ namespace ecs {
 
 namespace fields {
 	class FieldStore;
+	class WorkedGround;
 }
 
 namespace world_sim {
@@ -42,6 +43,7 @@ namespace world_sim {
 			const ecs::World&					   world;
 			const construction::ConstructionWorld& construction;
 			const fields::FieldStore&			   fields;
+			const fields::WorkedGround&			   worked;
 			const assets::EntryLibrary&			   entries;
 		};
 		/// Writes the start to `file`, which it begins anew; null when it can't. The world, landed and not yet updated, must
@@ -59,6 +61,7 @@ namespace world_sim {
 		const ecs::World&					   world;
 		const construction::ConstructionWorld& construction;
 		const fields::FieldStore&			   fields;
+		const fields::WorkedGround&			   worked;
 		const assets::EntryLibrary&			   entries;
 		std::ofstream						   out;
 		double								   secondsRun = 0.0;

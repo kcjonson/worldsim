@@ -10,6 +10,7 @@
 #include "../AnimalKeys.test.h"
 #include "../ColonyMembership.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Location.h"
@@ -259,6 +260,42 @@ TEST_F(VisionSystemTest, OutdoorTargetRememberedNoWorld) {
 	EXPECT_TRUE(remembers(world, observer, targetPos));
 	// No occluders anywhere => no polygon ever built (pure fast path).
 	EXPECT_EQ(sys.polygonBuildCount(), 0u);
+}
+
+// Asleep he takes nothing in and misses nothing that goes, and what he knew he keeps; awake, he sees what has changed.
+TEST_F(VisionSystemTest, ASleeperSeesNothingUntilHeWakes) {
+	World				world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem&		sys = world.registerSystem<VisionSystem>();
+	PlacementExecutor	executor(AssetRegistry::Get());
+	const glm::vec2		known{3.0F, 0.0F};
+	const glm::vec2		later{0.0F, 3.0F};
+	placeTargets(executor, {{20.0F, 20.0F}});
+	sys.setGround(ecs::testing::openLand());
+	sys.setPlacementData(&executor);
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	const EntityID thing = spawnTarget(world, known);
+	tick(sys);
+	ASSERT_TRUE(remembers(world, observer, known));
+	ASSERT_TRUE(sys.sightShape(observer).has_value());
+
+	const ActionValues sleep{.asleep = true};
+	Action			   sleeping;
+	sleeping.values = &sleep;
+	world.addComponent<Action>(observer, sleeping);
+	world.destroyEntity(thing);
+	spawnTarget(world, later);
+	tick(sys);
+	EXPECT_FALSE(sys.sightShape(observer).has_value());
+	EXPECT_FALSE(sys.sightBodies(observer).has_value());
+	EXPECT_TRUE(remembers(world, observer, known));
+	EXPECT_FALSE(remembers(world, observer, later));
+
+	world.getComponent<Action>(observer)->clear();
+	tick(sys);
+	EXPECT_TRUE(sys.sightShape(observer).has_value());
+	EXPECT_FALSE(remembers(world, observer, known));
+	EXPECT_TRUE(remembers(world, observer, later));
 }
 
 // A construction world with no walls is still the fast path: empty occluder set.
@@ -521,6 +558,31 @@ TEST_F(SolidDoorTest, FromInTheDoorwayBothSidesAreSeen) {
 	ASSERT_TRUE(isOpen(door));
 	EXPECT_TRUE(remembers(world, observer, kWest));
 	EXPECT_TRUE(remembers(world, observer, kEast));
+}
+
+// One who falls asleep while his look at a door waits its turn doesn't take it.
+TEST_F(SolidDoorTest, ASleeperInACrowdTakesNoLook) {
+	constexpr std::uint32_t kInterval = 5;
+	std::vector<EntityID>	observers;
+	for (std::size_t index = 0; index <= VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	world.update(kFrame);
+	world.update(kFrame);
+	vision.setUpdateInterval(kInterval);
+	ASSERT_TRUE(walls.setDoorSetting(door, construction::DoorSetting::AlwaysOpen));
+	for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	const std::uint64_t builds = vision.polygonBuildCount();
+	const ActionValues	sleep{.asleep = true};
+	Action				sleeping;
+	sleeping.values = &sleep;
+	world.addComponent<Action>(observers.back(), sleeping);
+	world.update(kFrame);
+	EXPECT_EQ(vision.polygonBuildCount(), builds);
+	EXPECT_FALSE(vision.sightShape(observers.back()).has_value());
+	EXPECT_TRUE(vision.sightShape(observers.front()).has_value());
 }
 
 // A door that turns asks a look of those whose look met it, and of nobody else; the walls are as they were.

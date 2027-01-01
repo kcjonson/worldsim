@@ -84,7 +84,7 @@ struct Planting {                      // what was sown in one field on one game
 };
 ```
 
-`fields::Plantings` (`libs/sim/fields/`) holds them by id. Their ground is in `WorkedGround`: `GroundState` gains `Sown` and `Worked`, and a `Sown` patch carries its `PlantingId`. Only patches of the same planting join. The ground exists once, and a planting with none left is gone.
+`fields::Plantings` (`libs/sim/fields/`) holds them by id. Their ground is in `WorkedGround`: a patch gains a state, `Tilled`, `Sown`, or `Worked`, and a `Sown` one carries its `PlantingId`. Only patches of the same planting join. The ground exists once, and a planting with none left is gone.
 
 A stretch that finishes sowing joins the planting of its field, crop, and day, or starts one. A field sown over five days has five plantings, each a little behind the one before.
 
@@ -92,7 +92,7 @@ A stretch that finishes sowing joins the planting of its field, crop, and day, o
 
 A stand has nothing of its own in this build. Water, soil, weeds, and frost will give it something, and they come later. So a stand is worked out from its planting's ground:
 
-- Slots lie end to end along each row, counted from the patch's frame origin. A stand is there when the middle of its slot is in the patch's ground. That counts each stand once, leaves a row's end bare when under half a stand fits, and takes stands away as harvest passes.
+- Slots lie end to end along each row, counted from the origin of the patch's row axes ([Ground state and strips](./ground-state-and-strips.md#the-store)). A stand is there when the middle of its slot is in the patch's ground. That counts each stand once, leaves a row's end bare when under half a stand fits, and takes stands away as harvest passes.
 - A hash of the planting, the row, and the slot gives its variant, a small offset, a size within a few percent, and how far it runs ahead of or behind the planting (up to 4%). A field changes stage in a scatter over a few days and not all at once.
 
 | Stands as | Against it |
@@ -222,7 +222,7 @@ Nothing is said of where the plant grows, what temperature it wants, when it wil
 
 ## Recorder, checksum, and later a save
 
-The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` gains each field's crop and seed credit, the plantings in id order, the planting on a patch, and the last day ticked. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
+The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` gains each field's crop and seed credit, the plantings in id order, and the last day ticked; `ChecksumPart::Ground` gains the planting on a patch. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
 
 ## Cost
 
@@ -247,7 +247,7 @@ The recorder gains `field_crop` (field, crop). All else is colonists' work, and 
 
 | Document | Change |
 |---|---|
-| [Ground state and strips](./ground-state-and-strips.md) | Two more ground states, and a planting on a Sown patch. Ground can leave a patch. `StripKey` names its work, and what is open depends on it. Till waits for a crop and for seed in storage. The panel's `Tilled` counts Sown ground too. Worked ground has its rate, two rows join the work table, and Sown and Worked ground have looks. The sowing rate is the action's and not the crop's |
+| [Ground state and strips](./ground-state-and-strips.md) | A state on each patch, and a planting on a Sown one. Ground can leave a patch. `StripKey` names its work, and what is open depends on it. Till waits for a crop and for seed in storage. The panel's `Tilled` counts Sown ground too. Worked ground has its rate, two rows join the work table, and Sown and Worked ground have looks. The sowing rate is the action's and not the crop's |
 | [Fields](./fields-architecture.md) | The record gains the crop and the seed credit, the panel four rows, and the recorder `field_crop`. A field's `rootNeed` answers for seed |
 | [Air temperature](./air-temperature.md) | `dailyMeanTemperature` takes a time, and `planetTimeAt` comes now and not with the daily swing |
 

@@ -230,8 +230,8 @@ class VisionSystem : public ISystem {
 		[[nodiscard]] bool holds(const world::WorldPoint& standing, const world::WorldPoint& point) const;
 	};
 
-	/// The sight shape vision used for `observer` on its last pass. Empty for an entity vision has not
-	/// observed.
+	/// The sight shape vision used for `observer` on its last pass. Empty for one who was asleep at it, and
+	/// for an entity vision has not observed.
 	[[nodiscard]] std::optional<SightShape> sightShape(EntityID observer) const;
 
 	/// Takes what has come in the way of sight, or gone, `arrivedMs` on the walking clock.

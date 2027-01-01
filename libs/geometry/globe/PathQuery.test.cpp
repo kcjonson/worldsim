@@ -17,6 +17,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <random>
 #include <string>
 #include <unordered_set>
@@ -516,6 +517,52 @@ TEST(GlobePathQuery, ReachFromPassesTheSearchsSqueezes) {
 					EXPECT_EQ(reach.reaches(goal), isReachable) << from.x << ", " << from.y << " to " << to.x << ", " << to.y;
 				}
 			}
+		}
+	}
+}
+
+// How far the ground a disc can walk to reaches in a walled room 4 m by 2 m, a pond or an obstacle in it or not: to the wall
+// across it, or past that by a gap wide enough. A walk stopped short tells nothing, nor does one from inside a wall, or one
+// that comes to the edge of the mesh.
+TEST(GlobePathQuery, ReachFromTellsHowFarTheGroundReaches) {
+	constexpr double kRounded = 2.0; // millimetres
+	for (const Planet& planet : planets()) {
+		for (const auto& [gap, south] : {std::pair{0, 600.0}, std::pair{1000, 1700.0}}) {
+			const nav::NavMeshInput noOuterWalls = nav::testing::buildWallGap(gap);
+			nav::NavMeshInput		input = noOuterWalls;
+			input.polygons.front() = nav::testing::border({{-1000, -1000}, {5000, -1000}, {5000, 3000}, {-1000, 3000}});
+			for (const auto& ring : std::vector<std::vector<Vec2i64>>{
+					 {{-200, -200}, {4200, -200}, {4200, 0}, {-200, 0}},
+					 {{-200, 2000}, {4200, 2000}, {4200, 2200}, {-200, 2200}},
+					 {{-200, -100}, {0, -100}, {0, 2100}, {-200, 2100}},
+					 {{4000, -100}, {4200, -100}, {4200, 2100}, {4000, 2100}}
+				 }) {
+				input.polygons.push_back(nav::testing::blocked(ring, 50 + static_cast<std::int64_t>(input.polygons.size())));
+			}
+			// Common knowledge to all, as water and a placed thing are.
+			input.polygons.push_back(nav::testing::blocked({{1100, 750}, {1200, 750}, {1200, 850}, {1100, 850}}, -11));
+			const Laid	laid(planet, placeAtLatitudeLongitude(planet, 35.0, 20.0), input);
+			const Place start = laid.frame.toPlace(Vec2i64{300, 300});
+			const Laid	bare(planet, placeAtLatitudeLongitude(planet, 35.0, 20.0), noOuterWalls);
+			ReachFrom	toTheEdge(bare.round.view(), start, start, 300);
+			EXPECT_FALSE(toTheEdge.extent(1000).has_value());
+			ReachFrom	stopped(laid.round.view(), start, start, 300);
+			EXPECT_FALSE(stopped.extent(0).has_value());
+
+			ReachFrom						  reach(laid.round.view(), start, start, 300);
+			const std::optional<GroundExtent> extent = reach.extent(1000);
+			ASSERT_TRUE(extent.has_value()) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[0]), 3700.0, kRounded) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[4]), south, kRounded) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[8]), 300.0, kRounded) << gap;
+			EXPECT_NEAR(static_cast<double>(extent->millimeters()[12]), 300.0, kRounded) << gap;
+			EXPECT_FALSE(extent->isPast({3.6, 0.5}, 0.0));
+			EXPECT_FALSE(extent->isPast({0.0, 2.0}, 1.5));
+			EXPECT_EQ(extent->isPast({0.0, 2.0}, 1.0), gap == 0);
+
+			const Place inWall = laid.frame.toPlace(Vec2i64{500, 1000});
+			ReachFrom	fromWall(laid.round.view(), inWall, inWall, 300);
+			EXPECT_FALSE(fromWall.extent(1000).has_value());
 		}
 	}
 }

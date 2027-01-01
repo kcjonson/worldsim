@@ -6537,10 +6537,10 @@ namespace ecs::test {
 					construction.version()
 				);
 				EXPECT_TRUE(commit.ok());
-				// Its own, not a half of one it splits.
-				const std::array<geometry::Vec2i64, 2> line{geometry::quantize(from), geometry::quantize(to)};
+				// Its own, not a half of one it splits. Its line is a structure's, so read back here it can be a hair off.
 				for (const construction::SegmentId created : commit.createdSegments) {
-					if (construction::test::drawnLine(construction, *construction.getSegment(created)) == line) {
+					const auto [start, end] = construction::test::drawnLine(construction, *construction.getSegment(created));
+					if (glm::distance(geometry::dequantize(start), from) < 0.01F && glm::distance(geometry::dequantize(end), to) < 0.01F) {
 						construction.setSegmentState(created, state);
 						return created;
 					}
