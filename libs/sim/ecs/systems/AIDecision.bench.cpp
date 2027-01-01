@@ -63,7 +63,8 @@
 // - 2: all come to another half metre in one update, and it alone is timed. Ten times, at the shipped pace, so that
 //   nobody is through his 10 m strip before the last has come to his.
 // Each round begins with everybody at his work and where he stands for it. The run fails if somebody doesn't get there, or in
-// case 2 if not all twenty looked at their ground.
+// case 2 if not all twenty looked at their ground. Logging is silenced (QuietLogs): an unquieted run prints a line for every
+// tuft turned under and every action begun, inside what is timed.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -76,6 +77,7 @@
 #include "OpenLand.test.h"
 #include "PhysicsSystem.h"
 #include "PlacedNothing.test.h"
+#include "QuietLogs.bench.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
 #include "StripSystem.h"
@@ -1396,6 +1398,7 @@ namespace {
 	enum class AtOnce : std::uint8_t { Nothing, Stop, EnterHalfMetre };
 
 	void BM_Tilling(benchmark::State& state) {
+		const ecs::testing::QuietLogs quiet;
 		constexpr int kColonists = 20;
 		constexpr int kFields = 5;
 		constexpr int kMostUpdates = 2000;
