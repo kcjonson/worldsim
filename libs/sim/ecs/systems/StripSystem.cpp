@@ -1,6 +1,7 @@
 #include "StripSystem.h"
 
 #include "AIDecisionSystem.h"
+#include "NavigationSystem.h"
 
 #include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
@@ -150,22 +151,22 @@ namespace ecs {
 			}
 			keepGoal(field, strips);
 		}
+		lookAtGround();
 	}
 
 	std::span<const OpenStrip> StripSystem::openStrips(EntityID field) const {
 		const auto found = stripsOf.find(field);
-		return found != stripsOf.end() ? std::span<const OpenStrip>(found->second.open) : std::span<const OpenStrip>{};
+		return found != stripsOf.end() ? found->second.open.all() : std::span<const OpenStrip>{};
+	}
+
+	OpenStrips* StripSystem::stripsToChoose(EntityID field) {
+		const auto found = stripsOf.find(field);
+		return found != stripsOf.end() ? &found->second.open : nullptr;
 	}
 
 	const OpenStrip* StripSystem::find(const StripKey& key) const {
-		const std::span<const OpenStrip> open = openStrips(key.field);
-		const auto						 found = std::ranges::lower_bound(open, key, {}, &OpenStrip::key);
-		return found != open.end() && found->key == key ? &*found : nullptr;
-	}
-
-	std::uint64_t StripSystem::openVersion(EntityID field) const {
-		const auto found = stripsOf.find(field);
-		return found != stripsOf.end() ? found->second.openVersion : 0;
+		const auto found = stripsOf.find(key.field);
+		return found != stripsOf.end() ? found->second.open.find(key) : nullptr;
 	}
 
 	float StripSystem::wholeStripSquareMeters() const {
@@ -221,7 +222,6 @@ namespace ecs {
 			strips.tiles.clear();
 			strips.closed.clear();
 			strips.open.clear();
-			++strips.openVersion;
 			forgetQueued(field.entity);
 			for (const TileGround& each : ground) {
 				strips.tiles.push_back({.box = fields::boxOf(fields::inRows(strips.rows, each.corners))});
@@ -274,11 +274,7 @@ namespace ecs {
 			if (!isKnown) {
 				strips.closed.erase(key);
 				queue.erase(key);
-				const auto open = std::ranges::lower_bound(strips.open, key, {}, &OpenStrip::key);
-				if (open != strips.open.end() && open->key == key) {
-					strips.open.erase(open);
-					++strips.openVersion;
-				}
+				strips.open.erase(key);
 				continue;
 			}
 			const auto [known, isNew] = strips.closed.try_emplace(key, closed);
@@ -296,24 +292,19 @@ namespace ecs {
 			++stripsCutCount;
 			const std::vector<geometry::RegionPolygon> ground = cutterOf(*fieldOf(key.field), strips).open(key, strips.closed.at(key));
 
-			auto	   place = std::ranges::lower_bound(strips.open, key, {}, &OpenStrip::key);
-			const bool wasOpen = place != strips.open.end() && place->key == key;
 			if (ground.empty()) {
-				if (wasOpen) {
-					strips.open.erase(place);
-					++strips.openVersion;
-				}
+				strips.open.erase(key);
 				continue;
 			}
-			++strips.openVersion;
-			if (!wasOpen) {
-				place = strips.open.insert(place, OpenStrip{.key = key});
-			}
 			const auto [first, last] = endsOf(ground);
-			place->firstEnd = fields::placeOf(strips.rows, first);
-			place->lastEnd = fields::placeOf(strips.rows, last);
-			place->squareMeters = squareMetersOf(ground);
-			place->storageMeters = storageMetersFrom(*place);
+			OpenStrip strip{
+				.key = key,
+				.firstEnd = fields::placeOf(strips.rows, first),
+				.lastEnd = fields::placeOf(strips.rows, last),
+				.squareMeters = squareMetersOf(ground),
+			};
+			strip.storageMeters = storageMetersFrom(strip);
+			strips.open.put(strip);
 		}
 	}
 
@@ -330,17 +321,45 @@ namespace ecs {
 			std::ranges::find_if(stripsOf, [this](const auto& each) { return each.second.storageVersion != storageVersion; });
 		if (behind != stripsOf.end()) {
 			behind->second.storageVersion = storageVersion;
-			++behind->second.openVersion;
-			for (OpenStrip& strip : behind->second.open) {
-				strip.storageMeters = storageMetersFrom(strip);
+			behind->second.open.measureStorage([this](const OpenStrip& strip) { return storageMetersFrom(strip); });
+		}
+	}
+
+	// With what the decisions since the last update left over. The fields take turns by entity. A turn lasts until the field is
+	// looked over, or the ground changes and its look has to begin anew: else one too large to be looked over between two
+	// changes would hold up all the others.
+	void StripSystem::lookAtGround() {
+		const auto* navigation = world->tryGetSystem<NavigationSystem>();
+		if (navigation != nullptr && navigation->hasMesh()) {
+			const std::uint64_t epoch = navigation->labelsEpoch();
+			if (isTurnBegun && epoch != turnEpoch) {
+				++nextLookedAt;
+			}
+			isTurnBegun = false;
+			turnEpoch = epoch;
+			const auto isAwaited = [](const auto& each) {
+				return each.second.open.isAwaited();
+			};
+			while (asks.left > 0) {
+				const auto from = stripsOf.lower_bound(nextLookedAt);
+				auto	   next = std::find_if(from, stripsOf.end(), isAwaited);
+				if (next == stripsOf.end()) {
+					next = std::find_if(stripsOf.begin(), from, isAwaited);
+					if (next == from) {
+						break;
+					}
+				}
+				isTurnBegun = !next->second.open.lookOver(*navigation, asks);
+				nextLookedAt = next->first + (isTurnBegun ? 0 : 1);
 			}
 		}
+		asks.left = std::min(asks.left, 0) + GroundAsks::kAnUpdate;
 	}
 
 	void StripSystem::keepGoal(EntityID field, FieldStrips& strips) {
 		auto&	   registry = GoalTaskRegistry::Get();
 		const bool isHeld = strips.goalId != 0 && registry.getGoal(strips.goalId) != nullptr; // it goes with the field's own
-		if (strips.open.empty()) {
+		if (strips.open.all().empty()) {
 			if (isHeld && !isAnyClaimed(field, strips.rows.rowMillidegrees)) {
 				endGoal(strips);
 			}

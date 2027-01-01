@@ -12,13 +12,13 @@
 #include <conditions/RowConditions.h>
 
 #include <construction/WallStand.h>
-#include <polygon/Polygon.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
-#include <ecs/OpenStrip.h>
+#include <ecs/OpenStrips.h>
 #include <ecs/PlaceKey.h>
 #include <ecs/StorageLevels.h>
 #include <ecs/TargetIdentity.h>
+#include <polygon/Polygon.h>
 
 #include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
@@ -118,9 +118,10 @@ namespace queries {
 		/// A region owns the mark: its work removes the thing whatever it gives and whoever owns it, so it is never passed over
 		/// for regrowing, nor as somebody's own.
 		bool markedClears = false;
-		/// A Till goal's open strips in key order, and what moves whenever they do; none for any other goal.
-		std::span<const ecs::OpenStrip> strips;
-		uint64_t						stripsVersion = 0;
+		/// A Till goal's open strips, and how much more of the ground at their ends may be asked about, which on a mesh must be
+		/// given with them; none for any other goal.
+		ecs::OpenStrips* strips = nullptr;
+		ecs::GroundAsks* groundAsks = nullptr;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
 	};
@@ -586,7 +587,6 @@ namespace queries {
 		template <typename Gone>
 		void forgetGoals(const Gone& gone) {
 			std::erase_if(records, [&gone](const Record& record) { return record.goal != 0 && gone(record.goal); });
-			std::erase_if(stripEnds, [&gone](const StripEnds& kept) { return gone(kept.goal); });
 		}
 
 	  private:
@@ -785,25 +785,12 @@ namespace queries {
 			std::vector<std::optional<world::WorldPoint>> points;
 		};
 
-		/// A strip by the best it could score, which the way to its nearer end gives.
+		/// A strip by the best it could score, which the way to its nearer end gives, or a block by no less than any of its
+		/// strips could.
 		struct StripStep {
 			float	 score = 0.0F;
-			uint32_t strip = 0; // its index in QueryGoal::strips
-		};
-
-		/// What the mesh has at the ends of one goal's strips, each asked when somebody first needs it and kept for everybody
-		/// until the strips or what ground is joined up changes.
-		struct StripEnds {
-			struct Ground {
-				geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
-				bool						  isOnMesh = false;
-			};
-			using OfStrip = std::array<std::optional<Ground>, 2>; // at its first end and its last
-
-			uint64_t			 goal = 0;
-			uint64_t			 stripsVersion = 0;
-			uint64_t			 connectivityEpoch = 0;
-			std::vector<OfStrip> strips; // as QueryGoal::strips are
+			uint32_t index = 0; // in OpenStrips::all(), or in OpenStrips::blocks()
+			bool	 isBlock = false;
 		};
 
 		class Evaluation;
@@ -828,7 +815,6 @@ namespace queries {
 		std::vector<ResolvedKind> kinds;
 		std::vector<Plan>		  plans;
 		std::vector<Record>		  records; // sorted by (creature, query, goal)
-		std::vector<StripEnds>	  stripEnds; // one a goal
 
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;

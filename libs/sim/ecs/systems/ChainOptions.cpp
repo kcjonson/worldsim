@@ -591,9 +591,9 @@ namespace ecs {
 		if (config != nullptr) {
 			query.destinationRank = itemDef != nullptr ? destinationRank(config->getPriorityFor(itemDef->defName, itemDef->category), refills) : uint8_t{0};
 		}
-		if (const auto* strips = goal.type == GoalType::Till ? world.tryGetSystem<StripSystem>() : nullptr) {
-			query.strips = strips->openStrips(goal.destinationEntity);
-			query.stripsVersion = strips->openVersion(goal.destinationEntity);
+		if (auto* strips = goal.type == GoalType::Till ? world.tryGetSystem<StripSystem>() : nullptr) {
+			query.strips = strips->stripsToChoose(goal.destinationEntity);
+			query.groundAsks = &strips->groundAsks();
 		}
 		return query;
 	}

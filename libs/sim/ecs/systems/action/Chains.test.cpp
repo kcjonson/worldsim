@@ -30,6 +30,7 @@
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
 #include "../../ShippedConfig.test.h"
+#include "../../SimulationChecksum.h"
 #include "../../StorageChanges.h"
 #include "../../SyntheticEntries.test.h"
 #include "../../ThoughtTesting.test.h"
@@ -8141,6 +8142,22 @@ namespace ecs::test {
 				return std::nullopt;
 			}
 
+			/// One field of 1,000 strips, and ground beside it that somebody could stand on.
+			EntityID drawLargeField() {
+				strips->setStripsCutPerUpdate(100'000);
+				drawField(100, 100);
+				settle();
+				return store->all().front().entity;
+			}
+			/// How many ends of the field's strips have been asked about.
+			[[nodiscard]] std::size_t endsAsked(EntityID field) {
+				std::size_t asked = 0;
+				for (const OpenStrips::Ends& ends : strips->stripsToChoose(field)->grounds()) {
+					asked += static_cast<std::size_t>(std::ranges::count_if(ends, [](const auto& ground) { return ground.has_value(); }));
+				}
+				return asked;
+			}
+
 			[[nodiscard]] std::size_t jobsHeld() const {
 				std::size_t held = 0;
 				ai->visitHeldJobs([&held](EntityID, const Task&) { ++held; });
@@ -8402,7 +8419,7 @@ namespace ecs::test {
 		));
 		EXPECT_GT(epochs.size(), 5U);
 		EXPECT_EQ(tries.strips, tries.searches) << "one refusal and he is past the field";
-		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(tries.putOffs, tries.searches) << "put off until he is looked for, and never again";
 		EXPECT_EQ(deliveredTo(site, "Stick"), 6U);
 	}
 
@@ -8429,6 +8446,7 @@ namespace ecs::test {
 			return sum;
 		};
 		std::size_t				most = 0;
+		std::ptrdiff_t			mostWaiting = 0;
 		int						update = 0;
 		std::set<std::uint64_t> epochs;
 		ASSERT_TRUE(runUntil(
@@ -8440,6 +8458,7 @@ namespace ecs::test {
 					look(colonists[index], tries[index]);
 				}
 				most = std::max(most, total(&Tries::searches) - before);
+				mostWaiting = std::max(mostWaiting, std::ranges::count_if(tries, &Tries::isPutOff));
 				// Past when what the first of them found goes again, the ground having changed.
 				const bool isLater = update > static_cast<int>(SourceReachMemo::kVerdictMinTicks) + 20;
 				return isLater && std::ranges::all_of(colonists, [&](EntityID colonist) {
@@ -8451,9 +8470,120 @@ namespace ecs::test {
 		));
 		EXPECT_EQ(most, 1U);
 		EXPECT_GT(epochs.size(), 1U);
-		EXPECT_GT(total(&Tries::putOffs), 0U) << "no two were refused in one update, so this showed nothing";
+		EXPECT_GT(mostWaiting, 1) << "no two waited at once, so this showed nothing";
 		for (const Tries& his : tries) {
 			EXPECT_EQ(his.strips, 2U) << "the one he was refused, and the one he works";
+		}
+	}
+
+	// Without it one who dies while ways are looked for him keeps everybody else waiting, or stays in the checksum.
+	TEST_F(ChainStripTest, WhoeverIsNextIsLookedForAtOnceWhenTheOneBeforeIsGone) {
+		drawField(50, 50);
+		meshAllRound();
+		ai->setLookStepsAnUpdate(100); // more ends than that, so no look is over in an update
+		const EntityID first = createFieldhand({-6.0F, -6.0F});
+		const EntityID second = createFieldhand({-6.0F, -4.0F});
+		knownRing(first, {25.0F, 25.0F}, 27.0F);
+		knowTheBuiltWalls(second);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 10.0F));
+		const EntityID gone = ai->fieldLook()->colonist;
+		const EntityID next = gone == first ? second : first;
+		world->getComponent<SourceReachMemo>(next)->putOffField(store->all().front().entity, 0);
+		world->destroyEntity(gone);
+		world->update(kTick);
+		ASSERT_TRUE(ai->fieldLook().has_value());
+		EXPECT_EQ(ai->fieldLook()->colonist, next);
+
+		const auto checksum = [&] {
+			return checksumOf(*world, &construction, &*store, &worked);
+		};
+		const SimulationChecksum looking = checksum();
+		ai->setNavigationSystem(nav);
+		EXPECT_FALSE(ai->fieldLook().has_value());
+		EXPECT_EQ(looking.partsUnlike(checksum()), std::vector{ChecksumPart::Routes});
+
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 1.0F));
+		world->destroyEntity(next);
+		world->update(kTick);
+		EXPECT_FALSE(ai->fieldLook().has_value());
+	}
+
+	// Without it a field whose look is begun again and again keeps him and everybody after him waiting for good.
+	TEST_F(ChainStripTest, ALookThatNeverEndsIsGivenUpForAWhile) {
+		drawField(50, 50);
+		meshAllRound();
+		ai->setLookStepsAnUpdate(100); // more ends than that, so no look is over in an update
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		knownRing(colonist, {25.0F, 25.0F}, 27.0F);
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		settle();
+		bool	   isLocked = true;
+		const auto turnTheKey = [&] {
+			isLocked = !isLocked;
+			EXPECT_TRUE(construction.setDoorSetting(
+				farDoor, isLocked ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary
+			));
+		};
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 10.0F));
+		EXPECT_TRUE(runUntil(
+			[&] {
+				turnTheKey();
+				return !ai->fieldLook().has_value();
+			},
+			static_cast<float>(AIDecisionSystem::kMostUpdatesAField + 10) * kTick
+		));
+		EXPECT_TRUE(noWayTo(colonist).empty()) << "it was done in spite of the key, which hides what this is for";
+		EXPECT_TRUE(world->getComponent<SourceReachMemo>(colonist)->isPutOff(store->all().front().entity));
+		ai->setLookStepsAnUpdate(AIDecisionSystem::kLookStepsAnUpdate);
+		EXPECT_TRUE(runUntil([&] { return !noWayTo(colonist).empty(); }, kFindingSeconds + 10.0F)) << "nor is it looked for again";
+	}
+
+	// Without it a field too large to be looked over in that many updates is passed by for good, its open part too.
+	TEST_F(ChainStripTest, ALookThatIsOnlyLongGoesOnToItsEnd) {
+		drawField(50, 50);
+		meshAllRound();
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		knownRing(colonist, {25.0F, 25.0F}, 27.0F);
+		ai->setLookStepsAnUpdate(1); // an end an update at the most, beside the walk, and there are 300 ends
+		settle();
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 10.0F));
+		for (std::uint64_t update = 0; update < AIDecisionSystem::kMostUpdatesAField + 10; ++update) {
+			world->update(kTick);
+			ASSERT_TRUE(ai->fieldLook().has_value()) << "after " << update << " updates";
+		}
+		ASSERT_TRUE(noWayTo(colonist).empty()) << "it was done already, which hides what this is for";
+		ai->setLookStepsAnUpdate(AIDecisionSystem::kLookStepsAnUpdate);
+		EXPECT_TRUE(runUntil([&] { return !noWayTo(colonist).empty(); }, 10.0F));
+	}
+
+	// Without it each of the fields he has behind him takes an update of its own, and many on the move wait for them all.
+	TEST_F(ChainStripTest, WhetherHeStillStandsThereIsAskedAtOnceForAllFieldsLookedOverFromOnePlace) {
+		const EntityID colonist = createFieldhand({-4.0F, -12.0F});
+		settle();
+		run(1.0F); // what he remembers is kept from his first decision on
+		const std::array<EntityID, 3> fields{world->createEntity(), world->createEntity(), world->createEntity()};
+		const auto					  lookedOverIn = [&](std::uint64_t tick) {
+			   for (const EntityID field : fields) {
+				   world->getComponent<SourceReachMemo>(colonist)->recordFieldEnds(
+					   field, fromLanding(0.0F, -12.0F), tick, {fromLanding(5.0F, 5.0F)}
+				   );
+			   }
+		};
+		lookedOverIn(0);
+		// Late enough not to be forgotten for what changed before.
+		lookedOverIn(world->getComponent<SourceReachMemo>(colonist)->forgetsBefore().value_or(0));
+		const auto dueAt = [&](EntityID field) {
+			const SourceReachMemo::FieldEnds* const record = world->getComponent<SourceReachMemo>(colonist)->fieldLookedOver(field);
+			return record != nullptr ? record->dueAt : 0;
+		};
+		const std::uint64_t before = dueAt(fields.front());
+		ASSERT_TRUE(runUntil(
+			[&] { return std::ranges::any_of(fields, [&](EntityID field) { return dueAt(field) != before; }); }, kFindingSeconds + 10.0F
+		));
+		EXPECT_GT(dueAt(fields.front()), before);
+		for (const EntityID field : fields) {
+			EXPECT_EQ(dueAt(field), dueAt(fields.front()));
 		}
 	}
 
@@ -8475,6 +8605,133 @@ namespace ecs::test {
 		decideAtOnce(colonist);
 		EXPECT_TRUE(runUntil([&] { return stripOf(colonist).has_value() && stripOf(colonist)->segment == 0; }, 3.0F));
 		EXPECT_EQ(nav->connectivityEpoch(), epoch) << "the ground changed too, which hides what this is for";
+	}
+
+	// Without it a field whose nearest strips nobody can get to is given up for good, more of them than one decision asks about.
+	TEST_F(ChainStripTest, AStripPastManyHeCannotGetToIsFoundAndWorked) {
+		if (world::test::isAtPlace({6})) {
+			GTEST_SKIP() << "this near the pole east turns so much over 35 m that the barriers do not meet";
+		}
+		drawField(10, 40);
+		meshAllRound();
+		shutOff({15.0F, 15.0F}, 17.5F);
+		run(1.0F);
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		settle();
+		ASSERT_FALSE(nav->connected(fromLanding(-6.0F, -6.0F), fromLanding(0.0F, 20.5F)));
+		ASSERT_TRUE(nav->connected(fromLanding(-6.0F, -6.0F), fromLanding(0.0F, 35.5F)));
+		ASSERT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }, 10.0F));
+		EXPECT_GE(stripOf(colonist)->band, 32);
+	}
+
+	// Without it one large field keeps every other from being looked at for as long as the ground keeps changing.
+	TEST_F(ChainStripTest, AFieldTooLargeToLookOverBetweenTwoChangesHoldsNoOtherUp) {
+		std::map<EntityID, std::vector<TileGround>> tiles;
+		strips->setGroundTaken([&tiles](EntityID field) { return std::span<const TileGround>(tiles[field]); });
+		strips->setStripsCutPerUpdate(100'000);
+		const auto draw = [&](const geometry::Ring& outline) {
+			const fields::FieldStore::Added added = store->add(frame, outline, 0);
+			EXPECT_EQ(added.refusal, "");
+			const EntityID field = world->createEntity();
+			store->setEntity(added.id, field);
+			tiles[field] = {{.corners = frame.ring(outline), .known = true}};
+			return field;
+		};
+		const EntityID large = draw(metersRectangle(0, 0, 100, 100));
+		const EntityID small = draw(metersRectangle(0, 101, 10, 105));
+		shutOff({20.0F, -12.0F}, 2.0F);
+		run(1.0F);
+		settle();
+		ASSERT_EQ(strips->openStrips(large).size(), 1000U);
+		ASSERT_EQ(strips->openStrips(small).size(), 4U);
+		const geometry::nav::ComponentLabel his = nav->componentAt(fromLanding(-5.0F, -12.0F));
+		ASSERT_NE(his, geometry::nav::kNoComponent);
+
+		strips->stripsToChoose(large)->awaitLook(his);
+		strips->stripsToChoose(small)->awaitLook(his);
+		EntityID				barrier = kInvalidEntity;
+		int						update = 0;
+		std::set<std::uint64_t> epochs;
+		EXPECT_TRUE(runUntil(
+			[&] {
+				epochs.insert(nav->labelsEpoch());
+				if (update % 6 == 0) {
+					barrier = world->createEntity();
+					ecs::setPosition(*world, barrier, kLanding + glm::vec2{5.0F, -12.0F});
+					world->addComponent<Appearance>(barrier, Appearance{"Test_BarrierAcross"});
+				} else if (update % 6 == 3) {
+					world->destroyEntity(barrier);
+				}
+				++update;
+				return !strips->stripsToChoose(small)->isAwaited();
+			},
+			10.0F
+		));
+		EXPECT_GT(epochs.size(), 1U);
+		EXPECT_TRUE(strips->stripsToChoose(large)->isAwaited()) << "the large one was looked over, which hides what this is for";
+	}
+
+	// Without it a field is never looked over in a colony where doors are locked and unlocked all the time.
+	TEST_F(ChainStripTest, ADoorUnlockedWhileAFieldIsLookedOverLeavesTheLookStanding) {
+		const EntityID				  field = drawLargeField();
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		run(1.0F);
+		settle();
+		const geometry::nav::ComponentLabel his = nav->componentAt(fromLanding(-5.0F, -12.0F));
+		ASSERT_NE(his, geometry::nav::kNoComponent);
+		strips->stripsToChoose(field)->awaitLook(his);
+		ASSERT_TRUE(runUntil([&] { return endsAsked(field) >= 400; }, 10.0F));
+		ASSERT_TRUE(strips->stripsToChoose(field)->isAwaited());
+
+		const std::size_t	asked = endsAsked(field);
+		const std::uint64_t labels = nav->labelsEpoch();
+		const std::uint64_t connectivity = nav->connectivityEpoch();
+		ASSERT_TRUE(construction.setDoorSetting(farDoor, construction::DoorSetting::Ordinary));
+		world->update(kTick);
+		ASSERT_NE(nav->connectivityEpoch(), connectivity) << "the lock hasn't turned yet, which hides what this is for";
+		EXPECT_EQ(nav->labelsEpoch(), labels);
+		EXPECT_GT(endsAsked(field), asked);
+		EXPECT_TRUE(runUntil([&] { return !strips->stripsToChoose(field)->isAwaited(); }, 10.0F));
+	}
+
+	// Without it an update takes as long as the largest field needs, or what one asked too many is never made up for.
+	TEST_F(ChainStripTest, AnUpdateAsksAboutNoMoreEndsThanItMay) {
+		const EntityID field = drawLargeField();
+		strips->stripsToChoose(field)->awaitLook(nav->componentAt(fromLanding(-5.0F, -12.0F)));
+		constexpr std::int32_t kOwed = 50;
+		strips->groundAsks().left = -kOwed;
+		std::vector<std::size_t> asked;
+		std::size_t				 before = endsAsked(field);
+		ASSERT_EQ(before, 0U);
+		for (int update = 0; update < 4; ++update) {
+			world->update(kTick);
+			const std::size_t now = endsAsked(field);
+			asked.push_back(now - before);
+			before = now;
+		}
+		constexpr auto kMost = static_cast<std::size_t>(GroundAsks::kAnUpdate);
+		EXPECT_EQ(asked, (std::vector<std::size_t>{0, kMost - kOwed, kMost, kMost}));
+	}
+
+	// Without it two runs that wait for different looks, or have come to different ends, read as alike until somebody chooses.
+	TEST_F(ChainStripTest, TheChecksumTellsWhichFieldsAreAwaitedAndWhichEndsAskedAbout) {
+		drawField(10, 4);
+		settle();
+		OpenStrips& open = *strips->stripsToChoose(store->all().front().entity);
+		const auto	checksum = [&] {
+			 return checksumOf(*world, &construction, &*store, &worked);
+		};
+		const auto expectFieldsAloneMove = [&](const auto& change) {
+			const SimulationChecksum before = checksum();
+			change();
+			EXPECT_EQ(before.partsUnlike(checksum()), std::vector{ChecksumPart::Fields});
+		};
+		const geometry::nav::ComponentLabel his = nav->componentAt(fromLanding(-5.0F, -12.0F));
+		expectFieldsAloneMove([&] { open.awaitLook(his); });
+		expectFieldsAloneMove([&] { open.awaitLook(his + 1); });
+		GroundAsks apart; // the system's own count is in the checksum as well
+		expectFieldsAloneMove([&] { open.askGround(1, 0, *nav, apart); });
+		expectFieldsAloneMove([&] { open.askGround(1, 1, *nav, apart); });
 	}
 
 #ifdef DEVELOPMENT_BUILD
@@ -8517,7 +8774,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil(
 			[&] {
 				look(colonist, tries);
-				return deliveredTo(site, "Stick") == 6U && wired.evaluator->waits(colonist);
+				return deliveredTo(site, "Stick") == 6U && !noWayTo(colonist).empty() && wired.evaluator->waits(colonist);
 			},
 			60.0F
 		));
@@ -8529,7 +8786,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(tries.strips, 1U);
 		EXPECT_EQ(tries.searches, 1U);
-		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(tries.putOffs, 1U);
 		EXPECT_EQ(wired.evaluator->recordCount(goal), 1U);
 
 		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));

@@ -31,6 +31,7 @@
 #include "components/WorkHistory.h"
 #include "components/WorkQueue.h"
 #include "systems/ActionSystem.h"
+#include "systems/StripSystem.h"
 #include "systems/TimeSystem.h"
 
 #include <construction/ConstructionPoints.test.h>
@@ -64,6 +65,7 @@ namespace ecs {
 			void build(World& world, const std::array<std::size_t, 3>& filled) {
 				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<ActionSystem>(actions);
+				world.registerSystem<StripSystem>();
 				std::array<EntityID, 3> movers{};
 				for (EntityID& mover : movers) {
 					mover = world.createEntity();
@@ -138,6 +140,7 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
+				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
 				{ChecksumPart::Ground, [&] { till(0); }},
 				{ChecksumPart::Ground,
 				 [&] {

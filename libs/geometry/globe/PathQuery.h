@@ -46,16 +46,22 @@ namespace geometry::globe {
 
 	// Which places a disc can walk to from one, by the search's own gates (belief, closed doors, widths), worked out only as
 	// far as it is asked. It walks from both ends at once, so a small room shut off from the rest costs what the room holds.
-	// The mesh may not change while it lives, and its widths must be current.
+	// The mesh's widths must be current.
 	class ReachFrom {
 	  public:
+		enum class Lives : std::uint8_t {
+			OnOneMesh,	 // the mesh may not change while it does
+			OverPatches, // it is told of each (patched), so a walk may be taken a few steps at a time
+		};
+
 		// Nothing is reached from a start this belief can't stand on. The walk heads for `toward` first.
 		ReachFrom(
 			const NavView&			 mesh,
 			const Place&			 start,
 			const Place&			 toward,
 			std::int64_t			 agentRadiusMillimeters,
-			const nav::BeliefFilter& belief = {}
+			const nav::BeliefFilter& belief = {},
+			Lives					 lives = Lives::OnOneMesh
 		);
 		~ReachFrom();
 		ReachFrom(const ReachFrom&) = delete;
@@ -65,11 +71,28 @@ namespace geometry::globe {
 		bool reaches(const Place& goal);
 		// The same for a goal standing in a triangle.
 		bool reachesTriangle(std::int32_t triangle);
+		// The same within `steps` steps of the walk, which those taken come off. None when that is too few to tell: asked again
+		// for the same goal, it goes on from there.
+		std::optional<bool> reaches(const Place& goal, std::size_t& steps);
 
 		// How far all the ground he can come to reaches from the start: every triangle he can enter, whole. None when it isn't
-		// known within `mostSteps` steps of the walk (a triangle is up to three, one for each edge it is entered by), when it runs
-		// to the edge of the mesh, past which more ground may come, or when he can't stand at the start.
+		// known within `mostSteps` steps of the walk from there, those that `reaches` took among them (a triangle is up to three,
+		// one for each edge it is entered by), when it runs to the edge of the mesh, past which more ground may come, or when he
+		// can't stand at the start.
 		std::optional<GroundExtent> extent(std::size_t mostSteps);
+
+		bool canStandAtStart() const;
+
+		enum class Kept : std::uint8_t {
+			All,
+			FromStart, // no answer given so far: each goal is to be asked again, of the walk from the start as it stands
+			Nothing,   // it is no use any more, as the walk from the start read what has changed
+		};
+		// The mesh was patched, and these changed. Called for each report of it, widths' too, before anything else is asked.
+		Kept patched(std::span<const nav::ChangedTriangle> changes);
+
+		// Taken from the start so far, for a checksum.
+		std::size_t stepsFromStart() const;
 
 	  private:
 		struct Impl;
