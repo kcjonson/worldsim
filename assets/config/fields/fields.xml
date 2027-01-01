@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  What the outline of a field may be (docs/technical/fields-architecture.md, Shape rules), the lines that
-  show its rows, and the strips it is worked by (docs/technical/ground-state-and-strips.md, Cutting).
+  What the outline of a field may be (docs/technical/fields-architecture.md, Shape rules), and the
+  strips it is worked by (docs/technical/ground-state-and-strips.md, Cutting).
 -->
 <Fields>
   <!-- More than a foundation's, since a field follows the ground's own shapes. -->
@@ -9,8 +9,7 @@
   <!-- Between two points in a row placed by hand. A painted outline follows its brush. -->
   <leastPointDistanceMeters>0.5</leastPointDistanceMeters>
   <leastAreaSquareMeters>4</leastAreaSquareMeters>
-  <rowLineSpacingMeters>1</rowLineSpacingMeters>
-  <!-- Across the rows, and along them. Neither under 0.1. -->
+  <!-- Across the rows, which is how far apart the lines that show them are, and along them. Neither under 0.1. -->
   <stripWidthMeters>1</stripWidthMeters>
   <stripLengthMeters>10</stripLengthMeters>
 </Fields>

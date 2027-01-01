@@ -68,7 +68,7 @@ namespace world_sim {
 		[[nodiscard]] std::int32_t directionOver(const geometry::Ring& ring) const override;
 		void					   turn(const geometry::Ring& ring, int direction, bool freeform) override;
 		void					   forgetTurn() override { turnedMillidegrees.reset(); }
-		[[nodiscard]] double	   lineSpacingMeters() const override;
+		[[nodiscard]] std::int64_t stripWidthMm() const override;
 
 	  private:
 		const construction::ConstructionWorld& constructionWorld;

@@ -104,8 +104,8 @@ namespace world_sim {
 		/// Q (`direction` -1) or E (+1) over `ring`.
 		virtual void turn(const geometry::Ring& ring, int direction, bool freeform) = 0;
 		/// The shape is placed or dropped, and the next one starts along its own length.
-		virtual void				 forgetTurn() = 0;
-		[[nodiscard]] virtual double lineSpacingMeters() const = 0;
+		virtual void					   forgetTurn() = 0;
+		[[nodiscard]] virtual std::int64_t stripWidthMm() const = 0;
 	};
 
 	/// The shape drawn so far, for the strip.

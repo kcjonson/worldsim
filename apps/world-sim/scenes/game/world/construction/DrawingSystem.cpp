@@ -3507,7 +3507,7 @@ namespace world_sim {
 	void DrawingSystem::drawRowLines(
 		const world::Frame&			frame,
 		std::span<const RowLine>	lines,
-		double						spacingMeters,
+		std::int64_t				stripWidthMm,
 		cedar::Color				color,
 		int							key,
 		const world::VisibleGround& visible,
@@ -3515,7 +3515,8 @@ namespace world_sim {
 		int							viewportH
 	) const {
 		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
-		if (static_cast<float>(spacingMeters) * pixelsPerWorldMeter() < style.rowLineMinGapPx) {
+		if (static_cast<float>(stripWidthMm) / static_cast<float>(geometry::kMillimetersPerMeter) * pixelsPerWorldMeter() <
+			style.rowLineMinGapPx) {
 			return;
 		}
 		const cedar::Rect shown = visibleIn(frame, visible, 0.0F);
@@ -3547,10 +3548,16 @@ namespace world_sim {
 		}
 		const std::int32_t direction = rows->directionOver(shape);
 		if (rowPreview_.shape != shape || rowPreview_.rowMillidegrees != direction) {
-			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->lineSpacingMeters())};
+			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->stripWidthMm())};
 		}
 		drawRowLines(
-			frame_, rowPreview_.lines, rows->lineSpacingMeters(), color, key, camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter), viewportW,
+			frame_,
+			rowPreview_.lines,
+			rows->stripWidthMm(),
+			color,
+			key,
+			camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter),
+			viewportW,
 			viewportH
 		);
 	}
@@ -3587,9 +3594,7 @@ namespace world_sim {
 				.key = 47,
 			});
 			if (drawingOne || shownRows.selected == field.id) {
-				drawRowLines(
-					field.frame, field.rowLines, fieldStore_->config().rowLineSpacingMeters, color, 48, visible, viewportW, viewportH
-				);
+				drawRowLines(field.frame, field.rowLines, fieldStore_->config().strips.widthMm, color, 48, visible, viewportW, viewportH);
 			}
 			for (std::size_t corner = 0; corner < field.outline.size(); ++corner) {
 				cedar::Primitives::drawLine({

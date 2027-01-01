@@ -152,8 +152,8 @@ namespace world_sim {
 		turnedMillidegrees = steppedRows(directionOver(ring), direction, assets::ConstructionRegistry::Get().snapping(), freeform);
 	}
 
-	double FieldTarget::lineSpacingMeters() const {
-		return store.config().rowLineSpacingMeters;
+	std::int64_t FieldTarget::stripWidthMm() const {
+		return store.config().strips.widthMm;
 	}
 
 } // namespace world_sim

@@ -499,7 +499,7 @@ TEST_F(FieldTargetTest, OnlyAChangedFieldIsWorkedOutAgain) {
 	world_sim::FieldGeometryCache cache;
 	cache.refresh(store, std::nullopt);
 	ASSERT_EQ(cache.all().size(), 2U);
-	EXPECT_EQ(cache.all().front().rowLines.size(), 4U);
+	EXPECT_EQ(cache.all().front().rowLines.size(), 3U);
 	EXPECT_EQ(cache.outlineBuilds(), 2U);
 	EXPECT_EQ(cache.rowBuilds(), 2U);
 
@@ -507,10 +507,10 @@ TEST_F(FieldTargetTest, OnlyAChangedFieldIsWorkedOutAgain) {
 	cache.refresh(store, std::nullopt);
 	EXPECT_EQ(cache.rowBuilds(), 2U) << "a name is not drawn on the ground";
 	cache.refresh(store, world_sim::FieldRowTurn{.field = first, .rowMillidegrees = 90'000});
-	EXPECT_EQ(cache.all().front().rowLines.size(), 6U);
+	EXPECT_EQ(cache.all().front().rowLines.size(), 5U);
 	EXPECT_EQ(cache.rowBuilds(), 3U);
 	cache.refresh(store, std::nullopt);
-	EXPECT_EQ(cache.all().front().rowLines.size(), 4U) << "let go of without being set";
+	EXPECT_EQ(cache.all().front().rowLines.size(), 3U) << "let go of without being set";
 	EXPECT_EQ(cache.outlineBuilds(), 2U);
 
 	ASSERT_EQ(fields::removeField(seen.world, store, first), "");

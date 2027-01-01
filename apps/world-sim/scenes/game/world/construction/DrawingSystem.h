@@ -420,12 +420,12 @@ namespace world_sim {
 		/// The row lines of the shape being drawn, over its fill; nothing for a use that has none.
 		void renderRowPreview(int viewportW, int viewportH, cedar::Color color, int key);
 
-		/// `lines`, metres in `frame` and `spacingMeters` apart, but for those off the screen, and none where they would be
+		/// `lines`, metres in `frame` and `stripWidthMm` apart, but for those off the screen, and none where they would be
 		/// closer together there than the Field style's least gap.
 		void drawRowLines(
 			const world::Frame&			frame,
 			std::span<const RowLine>	lines,
-			double						spacingMeters,
+			std::int64_t				stripWidthMm,
 			cedar::Color				color,
 			int							key,
 			const world::VisibleGround& visible,
