@@ -144,6 +144,7 @@ add_library(sim
     construction/WallShape.cpp
     construction/WallSides.cpp
     construction/WallStand.cpp
+    fields/CropGrowth.cpp
     fields/FieldConfig.cpp
     fields/FieldEntity.cpp
     fields/FieldGround.cpp
