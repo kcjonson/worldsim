@@ -60,6 +60,12 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Entry Index
 
+### 2027
+
+#### January 2027
+
+- [2027-01-01 - Strips a colonist can choose and claim](./entries/2027-01-01-field-strips.md)
+
 ### 2026
 
 #### December 2026
