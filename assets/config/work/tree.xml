@@ -47,7 +47,7 @@
       </row>
     </row>
     <row id="dig" label="Dig" doing="digging">
-      <match work="dig_marked"/>
+      <match work="cut_for_goal dig_marked" cut="dig"/>
     </row>
     <row id="deconstruct" label="Deconstruct" doing="deconstructing">
       <match work="deconstruct"/>
