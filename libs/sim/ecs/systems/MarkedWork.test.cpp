@@ -1847,62 +1847,22 @@ namespace ecs::test {
 		EXPECT_EQ(wood, 6U) << "a tree felled in two goes gives what one felled at once does";
 	}
 
-	// A mark taken off stops the felling in the next update, at 1x and at 10x, given in a pause or not.
+	// A mark taken off stops the felling in the next update, at 1x and at 10x.
 	TEST_F(PutDownCutTest, AMarkTakenOffStopsTheFellingInTheNextUpdate) {
 		const EntityID colonist = createChopper({0.0F, 0.0F});
-		for (const auto& [speed, inAPause] :
-			 {std::pair(GameSpeed::Normal, false), std::pair(GameSpeed::VeryFast, false), std::pair(GameSpeed::VeryFast, true)}) {
-			SCOPED_TRACE(::testing::Message() << static_cast<int>(speed) << inAPause);
-			auto& time = world->getSystem<TimeSystem>();
-			time.setSpeed(speed);
+		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
+			SCOPED_TRACE(static_cast<int>(speed));
+			world->getSystem<TimeSystem>().setSpeed(speed);
 			markTree(kBegun, "chop", kOak);
 			ASSERT_TRUE(runUntil([&] { return cuttingBegun(colonist); }));
 			world->update(0.016F);
 			world->update(0.016F);
 			ASSERT_TRUE(chopping(colonist));
-			if (inAPause) {
-				time.setSpeed(GameSpeed::Paused);
-				world->update(0.016F);
-			}
 			marks->registry().unmark(keyOf(kBegun, kOak));
-			time.setSpeed(speed);
 			world->update(0.016F);
 			EXPECT_FALSE(chopping(colonist));
 			EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 		}
-	}
-
-	// The player marks things in a pause and reads there who takes them up: whoever acts, and whoever strolls, has the mark
-	// among his options within half a second of real time.
-	TEST_F(PutDownCutTest, AMarkPlacedInAPauseIsOnOfferWithinHalfASecond) {
-		auto& time = world->getSystem<TimeSystem>();
-		time.setSpeed(GameSpeed::Normal);
-		const EntityID acting = createChopper({0.0F, 0.0F});
-		setBladder(acting, 19.0F);
-		const auto relieving = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(acting), "human/urinate"); };
-		ASSERT_TRUE(runUntil(relieving, 60));
-		const EntityID strolling = createChopper({30.0F, 0.0F});
-		world->update(0.016F);
-		world->update(0.016F);
-		ASSERT_TRUE(relieving());
-		const Task& stroll = *world->getComponent<Task>(strolling);
-		ASSERT_EQ(stroll.chain.entryKind, ChainEntryKind::Idle);
-		ASSERT_EQ(stroll.state, TaskState::Moving);
-
-		time.setSpeed(GameSpeed::Paused);
-		world->update(0.016F);
-		const uint64_t goal = markTree(kFresh, "chop", kOak).goalId;
-		const auto	   offered = [&](EntityID colonist) {
-			  const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
-			  return std::ranges::find(options, goal, &EvaluatedOption::chainGoalId) != options.end();
-		};
-		ASSERT_FALSE(offered(acting) || offered(strolling));
-		for (int update = 0; update < 33; ++update) {
-			world->update(0.016F);
-		}
-		EXPECT_TRUE(offered(acting));
-		EXPECT_TRUE(offered(strolling));
-		EXPECT_TRUE(relieving());
 	}
 
 	// The work is the tree's: it outlives the colonist who did it and its chunk unloading, whoever cuts next does only what

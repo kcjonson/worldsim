@@ -38,6 +38,8 @@ The shade alone can be taken off and put back: set `<RoomShade>`'s `<fillAlpha>`
 
 ## Steps
 
+Time is stopped. After each wall built and each teleport, run a second (`time?speed=1`, then `speed=0`) before reading.
+
 1. Blueprint a closed 5 x 5 m loop, `walls?pts=-46,-37;-41,-37;-41,-32;-46,-32&material=Wood&thickness=Standard&built=0&host=0&close=1`, and finish three of its walls with `complete?id=<entity>` (ids from `what=construction`): `what=rooms` lists no room. Screenshot.
 2. Finish the fourth: a "Room formed" toast shows, and `what=rooms` lists one room with `tessellated` true, `fillArea` 25, `drawn` true, and `shadeAlpha` 0.05. Screenshot.
 3. The floor in the room, round (-43.5, -34.5): step 2 over step 1 is about 0.95 in each channel. The floor outside it, round (-38.5, -34.5): 1.

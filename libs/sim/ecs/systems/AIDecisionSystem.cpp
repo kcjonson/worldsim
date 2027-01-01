@@ -498,7 +498,6 @@ namespace ecs {
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
-		playStandsStill = world->getSystem<TimeSystem>().isPaused();
 		workTableRevision = workPrioritiesRevision(*world);
 
 		// Process all entities with the required components
@@ -678,10 +677,7 @@ namespace ecs {
 			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeeds, &Need::isCritical);
 			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeeds, &Need::isUrgent);
 			task.decideAtInterval = false;
-			// The look keeps its time over a pause, however often he decides in it.
-			if (!playStandsStill) {
-				task.playSinceDecision = 0.0F;
-			}
+			task.playSinceDecision = 0.0F;
 			task.lossesAtDecision = workLosses(entity, task, inventory);
 			task.workTableSeen = workTableRevision;
 			if (action != nullptr && action->isActive()) {
@@ -1231,10 +1227,6 @@ namespace ecs {
 		}
 		if (workTableChangedFor(entity, task)) {
 			return DecisionCause::WorkTableChanged;
-		}
-		// Play time stands still in a pause, but the player gives orders in one and reads there who takes them up.
-		if (playStandsStill && task.timeSinceEvaluation >= kReEvalInterval) {
-			return DecisionCause::Timer;
 		}
 		// Updates' lengths summed fall a hair short of the half second they come to.
 		constexpr float kRoundingSeconds = 0.0001F;

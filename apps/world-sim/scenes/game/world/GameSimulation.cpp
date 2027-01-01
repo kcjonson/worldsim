@@ -424,10 +424,10 @@ namespace world_sim {
 	// destruction. This callback fires from inside ActionSystem::update's live view
 	// iteration; destroying here would swap-and-pop the shared component pools and corrupt
 	// that iteration, so entities go on the queue drainDeferredEdits empties (see
-	// DeferredEditsSystem). This is the SINGLE removal path: the demolish buttons only mark
-	// structures; the work-driven deconstruct lands here. The SAME lambda is wired to
-	// ConstructionSystem for the no-work edge case (a marked blueprint with workDone <= 0
-	// is removed immediately through here). Material return splits by path: a built teardown
+	// DeferredEditsSystem). This is the SINGLE removal path: a demolish button only marks a
+	// structure with work in it, whose worked teardown lands here. A blueprint with none
+	// (workDone <= 0) is removed through here as the button is pressed, outside the update
+	// (ConstructionSystem::cancelBlueprint). Material return splits by path: a built teardown
 	// salvages refundPercent% of its delivered[] HERE at completion (below); a no-work cancel
 	// dumps 100% at order-time inside ConstructionSystem and clears delivered[] (so the salvage
 	// below reads empty for it).

@@ -85,10 +85,10 @@ class DoorSystem : public ISystem {
 	/// The doors kept open by things in them, ascending.
 	[[nodiscard]] const std::vector<construction::OpeningId>& heldByThings() const { return doorsHeld; }
 
-	/// None as for stateOf. By the setting as last taken up, so one changed in a pause waits it out.
+	/// None as for stateOf. By the setting as of the last update.
 	[[nodiscard]] std::optional<Passage> passageOf(construction::OpeningId door) const;
 
-	/// Moves when any door opens or closes, or one comes or goes, and at nothing else. In a pause only the last two happen.
+	/// Moves when any door opens or closes, or one comes or goes, and at nothing else.
 	[[nodiscard]] std::uint64_t stateVersion() const { return stateChanges; }
 
 	/// The doors that opened or closed since stateVersion was `version`, oldest first, one for each time. None when any came or
@@ -104,7 +104,7 @@ class DoorSystem : public ISystem {
 	struct Door {
 		construction::OpeningId	  id = construction::kInvalidOpening;
 		Doorway					  doorway;
-		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up, which waits out a pause; AlwaysOpen while held by a thing
+		construction::DoorSetting setting = construction::DoorSetting::Ordinary; // as last taken up; AlwaysOpen while held by a thing
 		DoorState				  state;
 		bool					  isClearForAnimals = false;
 		std::uint64_t			  animalTick = 0; // when an animal was last in it

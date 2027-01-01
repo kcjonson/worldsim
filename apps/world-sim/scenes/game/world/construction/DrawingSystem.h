@@ -205,9 +205,10 @@ namespace world_sim {
 		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
 	);
 
-	/// Whether ordering the structure on `entity` down cancels it: a blueprint no build work has gone into is taken out
-	/// at once with everything delivered to it dropped at the site (ConstructionSystem::decideDeconstruct), so its
-	/// panel's button reads Cancel. A structure with work done is torn down as demolition work instead.
+	/// Whether ordering the structure on `entity` down cancels it: a blueprint no build work has gone into leaves the
+	/// topology as the order is given (ConstructionSystem::cancelBlueprint), so its panel's button reads Cancel. What was
+	/// delivered to it lands at the site, and its entity goes, in the next update. A structure with work done is torn down
+	/// as demolition work instead.
 	[[nodiscard]] bool orderDownCancels(const ecs::World& world, ecs::EntityID entity);
 
 	class DrawingSystem {
@@ -614,7 +615,7 @@ namespace world_sim {
 		ecs::EntityID cancelRemovalForPlayer(construction::RemovalId removal);
 
 		/// What one of the player's demolition orders did: whether it was given, the order entity of a removal it
-		/// cancelled for the caller to despawn (deferred), and what it marked.
+		/// cancelled for the caller to despawn (deferred), and how many walls and openings it marked or cancelled.
 		struct DemolitionOrder {
 			bool		  given = false;
 			bool		  wallsStand = false; ///< Demolish foundation refused: walls stand on it or its extension.
@@ -931,8 +932,11 @@ namespace world_sim {
 		/// outline), toast the outcome, and clear the points (the tool stays on).
 		void commitModify();
 
-		/// Mark the structure at `entity` for demolition; false when it has no blueprint.
+		/// Mark the structure at `entity` for demolition, or take it out of the topology now when that cancels it
+		/// (orderDownCancels), so never inside a loop over the topology. False when it has no blueprint.
 		bool orderDown(ecs::EntityID entity);
+		/// orderDown for every opening on `walls`, counted into `order`. Returns the openings there were.
+		std::vector<construction::OpeningId> orderOpeningsDown(const std::vector<construction::SegmentId>& walls, DemolitionOrder& order);
 		/// `foundation` plus its pending extension, if any: what demolishing that foundation takes down.
 		[[nodiscard]] std::vector<construction::FoundationId> foundationWithExtension(construction::FoundationId foundation) const;
 

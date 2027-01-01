@@ -210,7 +210,7 @@ his disc; a wander already under way keeps its point and probes nothing.
 
 ## When a colonist decides
 
-A colonist runs the selection above on an event, and otherwise every 0.5 s: of play while he acts or strolls (`AIDecisionSystem::kLookPlaySeconds`), so ten times as often at 10x, and of real time while he walks to work or waits, and in a pause, so that what the player orders there shows who takes it up (`kReEvalInterval`). `AIDecisionSystem::shouldReEvaluate` holds the triggers.
+A colonist runs the selection above on an event, and otherwise every 0.5 s: of play while he acts or strolls (`AIDecisionSystem::kLookPlaySeconds`), so ten times as often at 10x, and of real time while he walks to work or waits (`kReEvalInterval`). Nobody decides in a pause: what the player orders there is taken up once play goes on. `AIDecisionSystem::shouldReEvaluate` holds the triggers.
 
 He decides at once when:
 

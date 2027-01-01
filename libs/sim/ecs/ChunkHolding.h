@@ -38,7 +38,8 @@ namespace ecs {
 	/// Hold the chunks under an item's body at its turn where it stands: a Crate while Packaged, Furniture otherwise.
 	void holdAsItem(World& world, EntityID entity);
 
-	/// Crate an item where it stands: it holds as a Crate until it is installed.
+	/// Crate an item where it stands: it holds as a Crate until it is installed. The placed item index has it at its target,
+	/// or nowhere, at once.
 	void package(World& world, EntityID entity, Packaged packaged);
 
 	/// Install a crated item at `at`, turned to `turnRadians` when given: no longer Packaged, it holds as Furniture.
