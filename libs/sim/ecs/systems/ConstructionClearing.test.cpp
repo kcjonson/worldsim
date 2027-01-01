@@ -2330,6 +2330,161 @@ namespace ecs::test {
 			fields::FieldStore store{fields::test::kRules};
 		};
 
+		/// One field's clearing driven alone, so that its reads can be counted, and another begun anew can be set beside it.
+		class KeptClearingTest : public FieldClearingTest {
+		  protected:
+			void SetUp() override {
+				FieldClearingTest::SetUp();
+				auto&					registry = assets::AssetRegistry::Get();
+				assets::AssetDefinition table;
+				table.defName = kTable;
+				table.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.8F, 0.4F}});
+				registry.registerTestDefinition(std::move(table));
+				assets::AssetDefinition sapling = *registry.getDefinition(kTree);
+				sapling.defName = kSapling;
+				sapling.collisions = {assets::CollisionShape{}, registry.getDefinition(kTree)->collisions.front()};
+				registry.registerTestDefinition(std::move(sapling));
+				assets::AssetDefinition pebble = *registry.getDefinition("Pebble");
+				pebble.category = assets::ItemCategory::RawMaterial;
+				registry.registerTestDefinition(std::move(pebble));
+				navigation = &world->registerSystem<NavigationSystem>();
+				navigation->setConstructionWorld(&topology);
+				navigation->setGround(&land.keeper());
+				navigation->setPlacementData(&executor);
+				wire(kept);
+				field = follower();
+				anew = follower();
+			}
+
+			struct Follower {
+				EntityID entity = kInvalidEntity;
+				uint64_t root = 0;
+			};
+
+			void wire(RegionClearing& clearing) {
+				clearing.setConstructionWorld(&topology);
+				clearing.setPlacementData(&executor, &land.keeper());
+			}
+
+			Follower follower() {
+				Follower made{.entity = world->createEntity()};
+				GoalTask goal;
+				goal.type = GoalType::Field;
+				goal.owner = GoalOwner::ConstructionGoalSystem;
+				goal.destinationEntity = made.entity;
+				goal.destinationPosition = kLanding;
+				made.root = GoalTaskRegistry::Get().createGoal(std::move(goal));
+				return made;
+			}
+
+			/// A round over the field, with `midway` called once its first tile is read. Each tile's revision must move with
+			/// what is taken there and no other time.
+			void round(RegionClearing& clearing, const Follower& who, const std::function<void()>& midway = nullptr) {
+				clearing.beginFieldRound(*world);
+				bool isWhole = false;
+				for (bool isFirst = true; !isWhole; isFirst = false) {
+					const auto					  held = clearing.groundTaken(who.entity);
+					const std::vector<TileGround> before(held.begin(), held.end());
+					isWhole = clearing.followField(*world, who.entity, outline, who.root);
+					const auto after = clearing.groundTaken(who.entity);
+					for (std::size_t tile = 0; tile < std::min(before.size(), after.size()); ++tile) {
+						if (before[tile].corners == after[tile].corners) {
+							EXPECT_EQ(after[tile].revision - before[tile].revision, after[tile].taken != before[tile].taken ? 1U : 0U) << tile;
+						}
+					}
+					if (isFirst && midway) {
+						midway();
+					}
+				}
+			}
+
+			/// What the game's other systems do between two updates of the clearing.
+			void letSystemsSee() {
+				navigation->finishPendingBuilds();
+				marks->update(0.0F);
+			}
+
+			/// How often what is placed on a tile was read for a round after `change`, which must then find all that one begun
+			/// anew does.
+			std::uint64_t readsAfter(const std::function<void()>& change) {
+				change();
+				letSystemsSee();
+				const std::uint64_t before = kept.placedReads();
+				round(kept, field);
+				expectAsAnew();
+				return kept.placedReads() - before;
+			}
+
+			using Marked = std::map<MarkTarget, std::pair<uint32_t, EntityID>>;
+			[[nodiscard]] Marked markedFor(EntityID owner) const {
+				Marked marked;
+				for (const auto& [target, mark] : marks->registry().all()) {
+					if (std::ranges::find(mark.regions, owner) != mark.regions.end()) {
+						marked.emplace(target, std::pair{mark.kind.index, mark.crate});
+					}
+				}
+				return marked;
+			}
+
+			void expectAsAnew() {
+				const Marked   marked = markedFor(field.entity);
+				RegionClearing other;
+				wire(other);
+				round(other, anew);
+				EXPECT_EQ(marked, markedFor(anew.entity));
+				const auto tiles = kept.groundTaken(field.entity);
+				const auto tilesAnew = other.groundTaken(anew.entity);
+				ASSERT_EQ(tiles.size(), tilesAnew.size());
+				for (std::size_t tile = 0; tile < tiles.size(); ++tile) {
+					EXPECT_EQ(tiles[tile].known, tilesAnew[tile].known) << tile;
+					EXPECT_TRUE(tiles[tile].taken == tilesAnew[tile].taken)
+						<< "tile " << tile << ": " << tiles[tile].taken.size() << " and " << tilesAnew[tile].taken.size();
+				}
+				const FieldLeft left = kept.leftOn(field.entity);
+				const FieldLeft leftAnew = other.leftOn(anew.entity);
+				EXPECT_EQ(left.isKnown, leftAnew.isKnown);
+				EXPECT_EQ(left.loose, leftAnew.loose);
+				const auto counted = [](const FieldLeft& of) {
+					std::map<uint32_t, uint32_t> counts;
+					for (const FieldLeft::Kind& kind : of.standing) {
+						counts.emplace(kind.defNameId, kind.count);
+					}
+					return counts;
+				};
+				EXPECT_EQ(counted(left), counted(leftAnew));
+				other.drop(*world, anew.entity);
+			}
+
+			/// Have `change` alter what the chunk holds without a removal told of: it is taken out and put back.
+			void changeChunk(world::ChunkCoordinate coord, const std::function<void(assets::SpatialIndex&)>& change) {
+				assets::AsyncChunkPlacementResult result{};
+				result.coord = coord;
+				result.spatialIndex = executor.unloadChunk(coord);
+				change(result.spatialIndex);
+				executor.storeChunkResult(std::move(result));
+			}
+			void plant(const Placed& made) {
+				changeChunk(made.chunk, [&made](assets::SpatialIndex& index) { index.insert(made.thing); });
+			}
+
+			EntityID standAt(const char* defName, glm::vec2 at) {
+				const EntityID thing = world->createEntity();
+				ecs::setPosition(*world, thing, kLanding + at);
+				world->addComponent<Rotation>(thing, Rotation{0.0F});
+				world->addComponent<Appearance>(thing, Appearance{defName});
+				return thing;
+			}
+
+			static constexpr const char* kTable = "Table_ClearTest";
+			static constexpr const char* kSapling = "Flora_ClearTestSapling"; // in the way from age class 1 on
+
+			NavigationSystem* navigation = nullptr;
+			RegionClearing	  kept;
+			Follower		  field;
+			Follower		  anew;
+			world::PointRing  outline = construction::test::points({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
+		};
+
 		/// A colony of its own, for a test that needs two.
 		class FieldRun : public FieldClearingTest {
 		  public:
@@ -2987,6 +3142,60 @@ namespace ecs::test {
 			ASSERT_EQ(fields::removeField(*world, store, drawn.id), "");
 			worked = {};
 		}
+	}
+
+	// Without it a tile goes on showing what is gone or not what came, or is read through when nothing placed there could have changed.
+	TEST_F(KeptClearingTest, WhatIsPlacedOnATileIsReadAgainOnceItMayHaveChanged) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
+		placeAroundTheSite(
+			{placed(kTree, {20.0F, 5.0F}), placed(kTree, {32.1F, 5.0F}), placed("Pebble", {40.0F, 5.0F}), placed(kRock, {45.0F, 5.0F})},
+			{32.0F, 10.0F}
+		);
+		EXPECT_EQ(readsAfter([] {}), 2U) << "never read";
+		ASSERT_EQ(kept.groundTaken(field.entity).size(), 2U);
+		EXPECT_EQ(readsAfter([] {}), 0U);
+
+		EntityID lying = kInvalidEntity;
+		EXPECT_EQ(readsAfter([&] { lying = pileAt({25.0F, 5.0F}, "Pebble"); }), 0U);
+		EntityID container = kInvalidEntity;
+		EXPECT_EQ(readsAfter([&] { container = storageAt({30.0F, -5.0F}); }), 0U);
+		EXPECT_EQ(fieldMark(field.entity, {40.0F, 5.0F}, "Pebble"), nullptr) << "a stone left to hauling now";
+		EXPECT_EQ(readsAfter([&] { world->destroyEntity(container); }), 0U);
+		EXPECT_NE(fieldMark(field.entity, {40.0F, 5.0F}, "Pebble"), nullptr);
+		EXPECT_EQ(readsAfter([&] { world->destroyEntity(lying); }), 0U);
+
+		// A plant that is an entity grows in place, which nothing tells of.
+		EntityID growing = kInvalidEntity;
+		readsAfter([&] { growing = standAt(kSapling, {25.0F, 10.0F}); });
+		const std::uint32_t small = kept.groundTaken(field.entity)[0].revision;
+		readsAfter([&] { world->getComponent<Appearance>(growing)->traits.ageClass = 1; });
+		EXPECT_EQ(kept.groundTaken(field.entity)[0].revision, small + 1);
+
+		EXPECT_EQ(readsAfter([&] { standAt(kTable, {45.0F, 15.0F}); }), 2U) << "furniture has one version, wherever it stands";
+		const Placed seedling = placed(kSapling, {25.0F, 15.0F});
+		EXPECT_GE(readsAfter([&] { plant(seedling); }), 1U);
+		EXPECT_GE(
+			readsAfter([&] {
+				changeChunk(seedling.chunk, [&seedling](assets::SpatialIndex& index) {
+					ASSERT_TRUE(index.remove(seedling.thing.offset, kSapling));
+					assets::PlacedEntity grown = seedling.thing;
+					grown.traits.ageClass = 1;
+					index.insert(grown);
+				});
+			}),
+			1U
+		);
+
+		assets::AsyncChunkPlacementResult away{};
+		away.coord = seedling.chunk;
+		EXPECT_GE(readsAfter([&] { away.spatialIndex = executor.unloadChunk(away.coord); }), 1U);
+		EXPECT_FALSE(kept.groundTaken(field.entity)[0].known);
+		EXPECT_GE(readsAfter([&] { executor.storeChunkResult(std::move(away)); }), 1U);
+		EXPECT_TRUE(kept.groundTaken(field.entity)[0].known);
+		EXPECT_EQ(readsAfter([&] { kept.setPlacementData(&executor, &land.keeper()); }), 2U) << "other ground, for all it knows";
+		EXPECT_EQ(readsAfter([] {}), 0U);
 	}
 
 	// Without it a field given another outline halfway is read on from the middle, with marks outside it.
