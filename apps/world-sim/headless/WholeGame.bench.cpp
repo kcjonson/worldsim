@@ -35,6 +35,7 @@ namespace world_sim {
 		constexpr std::size_t kSettleSteps = 20 * 60;
 		constexpr std::size_t kCountedSteps = 30 * 60;
 		constexpr std::size_t kMoverSteps = 10 * 60;
+		constexpr double	  kBudgetMilliseconds = 12.0; // kMostUpdateMilliseconds in GameScene.cpp
 
 		struct Shared {
 			GameData										data;
@@ -100,9 +101,10 @@ namespace world_sim {
 				decisions.resetDecisionCounts();
 				std::vector<double> frames;
 				frames.reserve(kCountedSteps);
+				int updates = 0;
 				for (std::size_t step = 0; step < kCountedSteps; ++step) {
 					const auto start = std::chrono::steady_clock::now();
-					game.frame(kFrameSeconds);
+					updates += game.frame(kFrameSeconds);
 					frames.push_back(ecs::millisecondsSince(start));
 				}
 				double all = 0.0;
@@ -113,6 +115,10 @@ namespace world_sim {
 				std::ranges::sort(frames);
 				state.counters["frame_ms"] = all / static_cast<double>(kCountedSteps);
 				state.counters["frame_p99_ms"] = frames[frames.size() * 99 / 100];
+				state.counters["updates_a_second"] = updates / (static_cast<double>(kCountedSteps) * kFrameSeconds);
+				// Here every update due is run. In the game such a frame would leave some out, and play would slow down.
+				state.counters["frames_over_budget_%"] =
+					100.0 * static_cast<double>(frames.end() - std::ranges::upper_bound(frames, kBudgetMilliseconds)) / static_cast<double>(frames.size());
 				for (const ecs::SystemCost& cost : entities.systemCosts()) {
 					state.counters[std::string("ms/") + cost.name] =
 						(cost.updateMilliseconds + cost.endTickMilliseconds) / static_cast<double>(kCountedSteps);

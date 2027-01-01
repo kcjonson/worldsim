@@ -2347,7 +2347,7 @@ namespace ecs::test {
 				(void)drawField({{12'000, 20'000}, {60'000, 20'000}, {60'000, 30'000}, {12'000, 30'000}});
 				for (int update = 0; update < 3 * kPoll; ++update) {
 					step(1);
-					if (update == kPoll) {
+					if (update == kPoll + 1) {
 						pileAt({55.0F, 25.0F}, "Pebble");
 					}
 					if (isDrawing) {
@@ -2649,7 +2649,7 @@ namespace ecs::test {
 
 	// Without it a wide field is read in one update, a thing on the line between two tiles is missed or counted twice, or the
 	// panel tells the count of half a field.
-	TEST_F(FieldClearingTest, AWideFieldIsLookedOverThreeTilesAnUpdate) {
+	TEST_F(FieldClearingTest, AWideFieldIsLookedOverATileAnUpdate) {
 		std::vector<Placed> trees;
 		for (const glm::vec2 at : {glm::vec2{13.0F, 1.0F}, {31.999F, 5.0F}, {32.0F, 6.0F}, {32.001F, 7.0F}, {40.0F, 20.0F}, {52.0F, 19.999F}, {71.0F, 29.0F}}) {
 			trees.push_back(placed(kTree, at));
@@ -2660,7 +2660,8 @@ namespace ecs::test {
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U) << "never in the update the sites are polled in";
 		step(1);
 		EXPECT_GE(marks->registry().regionMarkCount(field), 1U);
-		EXPECT_LT(marks->registry().regionMarkCount(field), trees.size()) << "three tiles of six";
+		EXPECT_LE(marks->registry().regionMarkCount(field), 4U) << "one tile of six";
+		step(4);
 		EXPECT_FALSE(construction->leftOn(field).isKnown);
 		step(1);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), trees.size());
@@ -2677,10 +2678,10 @@ namespace ecs::test {
 			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
 		}
 		const glm::vec2 near{14.0F, 2.0F};
-		const glm::vec2 far{60.0F, 25.0F};
+		const glm::vec2 far{60.0F, 5.0F};
 		placeAroundTheSite({placed(kTree, near), placed(kTree, far)});
-		const EntityID	field = drawField({{12'000, 0}, {72'000, 0}, {72'000, 30'000}, {12'000, 30'000}});
-		const glm::vec2 before{62.0F, 25.0F};
+		const EntityID	field = drawField({{12'000, 0}, {72'000, 0}, {72'000, 20'000}, {12'000, 20'000}});
+		const glm::vec2 before{62.0F, 5.0F};
 		const glm::vec2 after{16.0F, 5.0F};
 		const EntityID	pile = pileAt(before, "Pebble");
 		step(kPoll + 1);
@@ -2767,8 +2768,8 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
 		}
-		const EntityID field = drawField({{12'000, 0}, {552'000, 0}, {552'000, 10'000}, {12'000, 10'000}}); // 27 tiles
-		ASSERT_EQ((kPoll - 1) * ConstructionSystem::kFieldTilesEachUpdate, 27) << "the tiles end just before the second poll";
+		const EntityID field = drawField({{12'000, 0}, {192'000, 0}, {192'000, 10'000}, {12'000, 10'000}});
+		ASSERT_EQ(kPoll, 10) << "the field's nine tiles end just before the second poll";
 		step(2 * kPoll - 2);
 		const glm::vec2 lying{14.0F, 5.0F};
 		pileAt(lying, "Pebble");
@@ -2779,12 +2780,12 @@ namespace ecs::test {
 	}
 
 	// Without it many small fields are read in one update, or one taken away has the round skip those after it or stop.
-	TEST_F(FieldClearingTest, ManyFieldsAreLookedOverInTurnThoughOneGoes) {
+	TEST_F(FieldClearingTest, ManyFieldsAreLookedOverOneByOneThoughOneGoes) {
 		std::vector<glm::vec2>	  trees;
 		std::vector<geometry::Ring> rings;
-		for (std::int64_t west = 12'000; west < 66'000; west += 9'000) {
-			trees.emplace_back(static_cast<float>(west) / 1000.0F + 4.0F, 5.0F);
-			rings.push_back({{west, 0}, {west + 8'000, 0}, {west + 8'000, 10'000}, {west, 10'000}});
+		for (std::int64_t west = 12'000; west < 72'000; west += 12'000) {
+			trees.emplace_back(static_cast<float>(west) / 1000.0F + 5.0F, 5.0F);
+			rings.push_back({{west, 0}, {west + 10'000, 0}, {west + 10'000, 10'000}, {west, 10'000}});
 		}
 		plantTrees(trees);
 		std::vector<EntityID> fields;
@@ -2792,16 +2793,18 @@ namespace ecs::test {
 			fields.push_back(drawField(ring));
 		}
 		step(kPoll);
-		ASSERT_EQ(fields.size(), 6U);
-		step(1);
 		for (std::size_t index = 0; index < fields.size(); ++index) {
-			EXPECT_EQ(fieldMark(fields[index], trees[index]) != nullptr, index < 3) << index;
+			if (index == 2) {
+				EXPECT_EQ(fields::removeField(*world, store, store.all()[index].id), "");
+				continue;
+			}
+			step(1);
+			EXPECT_NE(fieldMark(fields[index], trees[index]), nullptr) << index;
+			if (index + 1 < fields.size()) {
+				EXPECT_EQ(fieldMark(fields[index + 1], trees[index + 1]), nullptr) << index;
+			}
 		}
-		EXPECT_EQ(fields::removeField(*world, store, store.all()[3].id), "");
-		step(1);
-		for (std::size_t index = 0; index < fields.size(); ++index) {
-			EXPECT_EQ(fieldMark(fields[index], trees[index]) != nullptr, index != 3) << index;
-		}
+		EXPECT_EQ(fieldMark(fields[2], trees[2]), nullptr);
 	}
 
 	// Without it a field given another outline halfway is read on from the middle, with marks outside it.
