@@ -139,10 +139,6 @@ namespace worldview {
 		// The frame's second half: builds `ring` from where he stands now; the pieces it built.
 		std::size_t build(std::size_t ring);
 
-		// How far a soft body is from `eyeMm` for its ring and its reach: its centre's distance less half
-		// its diameter.
-		[[nodiscard]] static double distanceOf(const vision::SightBody& body, glm::dvec2 eyeMm);
-
 		// The frame at the last build's eye, which every piece, apex, and band is in.
 		[[nodiscard]] const world::Frame&				  frame() const { return eyeFrame; }
 		[[nodiscard]] const std::array<Ring, kSoftRings>& rings() const { return softRings; }
@@ -167,8 +163,23 @@ namespace worldview {
 			bool					  started = false;
 		};
 
+		// What the rings are kept by of one soft body of a build, a wall's or a placed ring.
+		struct SoftBody {
+			std::uint64_t			 key = 0;
+			Extent					 extent;
+			std::int64_t			 arrival = 0;
+			const vision::SightBody* outlined = nullptr; // a wall's
+			const vision::SoftRing*	 ring = nullptr;	 // a placed one's, whose outline is made when it is drawn
+		};
+		// Calls `visit(softBody)` for each, in the build's order.
+		template <typename Visit>
+		static void forEachSoft(const ecs::VisionSystem::SightBodies& bodies, const Visit& visit);
+
 		static std::uint64_t keyOf(const vision::SightBody& body);
 		static Extent		 extentOf(const vision::SightBody& body);
+		// How far a soft body is from `eyeMm` for its ring and its reach: its centre's distance less half
+		// its diameter.
+		static double distanceOf(const Extent& extent, glm::dvec2 eyeMm);
 		static bool			 isSame(const Extent& first, const Extent& second);
 		// The ring bands a body at `distanceMm` lies in, one bit a ring.
 		static std::uint32_t ringsAt(double distanceMm);
@@ -208,6 +219,7 @@ namespace worldview {
 		std::unordered_map<std::uint64_t, Extent>		 knownBodies; // the last build's soft bodies by key
 		std::unordered_map<std::uint64_t, Extent>		 buildBodies; // this build's, reused
 		std::unordered_set<std::uint64_t>				 heldKeys;		// a ring's members before its build, reused
+		vision::SightBody								 outlinedRing;	// reused
 		bool											 bandsBuilt = false;
 		glm::dvec2										 bandEye{0.0};
 		vision::SightTunables							 bandTunables;

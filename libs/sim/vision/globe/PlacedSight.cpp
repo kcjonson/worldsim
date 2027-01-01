@@ -5,6 +5,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <iterator>
 #include <ranges>
 #include <utility>
@@ -40,39 +41,69 @@ namespace vision::globe {
 			return false;
 		}
 
+		glm::dvec2 exactMillimeters(const Frame& eye, const Place& place) {
+			return eye.toMeters(place) * 1000.0;
+		}
+
+		void layOut(const std::vector<Place>& outline, const Frame& eye, SightBody& out) {
+			const auto many = static_cast<std::uint32_t>(outline.size());
+			out.edges.resize(many);
+			out.previousEdge.resize(many);
+			for (std::uint32_t corner = 0; corner < many; ++corner) {
+				const std::uint32_t previous = (corner + many - 1) % many;
+				out.edges[corner].a = eye.toMillimeters(outline[corner]);
+				out.edges[previous].b = out.edges[corner].a;
+				out.previousEdge[corner] = previous;
+			}
+		}
+
 	} // namespace
 
-	SightBody PlacedOccluder::sightBody(const Frame& eye, std::int64_t arrival) const {
-		SightBody out{
-			.source = SightBody::Source::Placed,
-			.kind = kind,
-			.id = serial,
-			.diameterMm = diameterMm,
-			.centre = eye.toMillimeters(centre),
-			.defName = defName,
-			.arrival = arrival,
-		};
-		const auto many = static_cast<std::uint32_t>(outline.size());
-		out.edges.resize(many);
-		out.previousEdge.resize(many);
-		for (std::uint32_t corner = 0; corner < many; ++corner) {
-			const std::uint32_t previous = (corner + many - 1) % many;
-			out.edges[corner].a = eye.toMillimeters(outline[corner]);
-			out.edges[previous].b = out.edges[corner].a;
-			out.previousEdge[corner] = previous;
-		}
-		if (kind == BodyKind::Opaque) {
+	SightBody PlacedSight::sightBody(const RingInReach& found, const Frame& eye, std::int64_t arrival) const {
+		const PlacedRing&  placed = ring(found.slot);
+		const PlacedShape& placedShape = shape(found.slot);
+		SightBody		   out{
+					 .source = SightBody::Source::Placed,
+					 .kind = placed.kind,
+					 .id = placed.serial,
+					 .diameterMm = placed.diameterMm,
+					 .centre = found.centre,
+					 .defName = placedShape.defName,
+					 .arrival = arrival,
+		 };
+		layOut(placedShape.outline, eye, out);
+		if (placed.kind == BodyKind::Opaque) {
 			out.faces = facesOf(out.edges, out.previousEdge);
 		}
 		return out;
 	}
 
-	geometry::ForestBody PlacedOccluder::forestBody(const Frame& eye, std::int64_t arrival, const geometry::ForestTunables& forest) const {
+	geometry::ForestBody PlacedSight::forestBody(const RingInReach& found, std::int64_t arrival, const geometry::ForestTunables& forest) const {
 		return {
-			.centre = eye.toMillimeters(centre),
-			.widthFactor = geometry::forestWidthFactor(perimeterMm, forest),
+			.centre = found.centre,
+			.widthFactor = geometry::forestWidthFactor(ring(found.slot).perimeterMm, forest),
 			.arrival = arrival,
 		};
+	}
+
+	void PlacedSight::outlineOf(const SoftRing& soft, const Frame& eye, SightBody& out) const {
+		out.source = SightBody::Source::Placed;
+		out.kind = BodyKind::Soft;
+		out.id = soft.serial;
+		out.faces.clear();
+		out.diameterMm = soft.diameterMm;
+		out.centre = soft.centre;
+		out.arrival = soft.arrival;
+		// Its slot may be another's by now.
+		if (ring(soft.slot).serial == soft.serial) {
+			out.defName = shape(soft.slot).defName;
+			layOut(shape(soft.slot).outline, eye, out);
+			return;
+		}
+		const auto found = std::ranges::find(gone, soft.serial, &GoneRing::serial);
+		assert(found != gone.end());
+		out.defName = found->defName;
+		layOut(found->outline, eye, out);
 	}
 
 	PlacedSight::PlacedSight(const geometry::globe::Planet& planet, geometry::globe::SightBodies& bodies)
@@ -81,23 +112,23 @@ namespace vision::globe {
 
 	void PlacedSight::add(const Key& key, std::span<const Ring> outlines, const std::string& defName, std::int64_t clockMs) {
 		remove(key);
-		std::vector<Ring>	 rings;
+		std::vector<Ring>	 wound;
 		std::vector<Vec2i64> corners;
 		bool				 isAnyConcave = false;
 		for (const Ring& outline : outlines) {
 			if (outline.size() < 3) {
 				continue;
 			}
-			const Ring& ring = rings.emplace_back(counterClockwise(outline));
+			const Ring& ring = wound.emplace_back(counterClockwise(outline));
 			corners.insert(corners.end(), ring.begin(), ring.end());
 			isAnyConcave = isAnyConcave || isConcave(ring);
 		}
-		if (rings.empty()) {
+		if (wound.empty()) {
 			return;
 		}
 		const geometry::Int128 bodyDiameterSquared = diameterSquared(corners);
 		const Frame			   frame(planet, key.place);
-		for (const Ring& ring : rings) {
+		for (const Ring& ring : wound) {
 			Vec2i64		 sum{0, 0};
 			std::int64_t perimeterMm = 0;
 			for (std::size_t corner = 0; corner < ring.size(); ++corner) {
@@ -105,33 +136,37 @@ namespace vision::globe {
 				sum = sum + ring[corner];
 				perimeterMm += wholeSquareRoot(geometry::dot(side, side));
 			}
-			const Vec2i64  centre = meanOf(sum, static_cast<std::int64_t>(ring.size()));
-			PlacedOccluder occluder{
-				.serial = nextSerial++,
+			const Vec2i64 centre = meanOf(sum, static_cast<std::int64_t>(ring.size()));
+			PlacedRing	  placed{
+				   .serial = nextSerial++,
+				   .centre = frame.toPlace(centre),
+				   .perimeterMm = perimeterMm,
+				   .diameterMm = wholeSquareRoot(diameterSquared(ring)),
+				   .arrivedMs = clockMs,
+			   };
+			PlacedShape placedShape{
 				.outline = {},
-				.centre = frame.toPlace(centre),
-				.perimeterMm = perimeterMm,
-				.diameterMm = wholeSquareRoot(diameterSquared(ring)),
 				.bodyDiameterSquared = bodyDiameterSquared,
 				.isBodyConcave = isAnyConcave,
-				.arrivedMs = clockMs,
 				.defName = defName,
 			};
 			for (const Vec2i64& corner : ring) {
 				// Two millimetres more, for what the places are rounded by.
-				occluder.reachMm = std::max(occluder.reachMm, wholeSquareRoot(geometry::dot(corner - centre, corner - centre)) + 3);
-				occluder.outline.push_back(frame.toPlace(corner));
+				placed.reachMm = std::max(placed.reachMm, wholeSquareRoot(geometry::dot(corner - centre, corner - centre)) + 3);
+				placedShape.outline.push_back(frame.toPlace(corner));
 			}
-			occluder.kind = kindFor(occluder);
-			stand(occluder);
+			placed.kind = kindFor(placedShape);
+			stand(placed.kind, placedShape);
 			if (freeSlots.empty()) {
-				freeSlots.push_back(static_cast<std::int32_t>(occluders.size()));
-				occluders.emplace_back();
+				freeSlots.push_back(static_cast<std::int32_t>(rings.size()));
+				rings.push_back(placed);
+				shapes.emplace_back();
 			}
 			const std::int32_t slot = freeSlots.back();
 			freeSlots.pop_back();
-			grid.insert(slot, geometry::globe::boxRound(planet, occluder.outline));
-			occluders[static_cast<std::size_t>(slot)] = std::move(occluder);
+			grid.insert(slot, geometry::globe::boxRound(planet, placedShape.outline));
+			rings[static_cast<std::size_t>(slot)] = placed;
+			shapes[static_cast<std::size_t>(slot)] = std::move(placedShape);
 			slotsOf[key].push_back(slot);
 			++count;
 		}
@@ -143,32 +178,36 @@ namespace vision::globe {
 			return;
 		}
 		for (const std::int32_t slot : found->second) {
-			std::optional<PlacedOccluder>& occluder = occluders[static_cast<std::size_t>(slot)];
-			if (occluder->kind == BodyKind::Opaque) {
-				bodies.remove(occluder->body);
+			PlacedRing&	 placed = rings[static_cast<std::size_t>(slot)];
+			PlacedShape& placedShape = shapes[static_cast<std::size_t>(slot)];
+			if (placed.kind == BodyKind::Opaque) {
+				bodies.remove(placedShape.body);
+			} else {
+				gone.push_back({placed.serial, std::move(placedShape.outline), std::move(placedShape.defName)});
 			}
 			grid.erase(slot);
-			occluder.reset();
+			placed.serial = 0;
+			placedShape = {};
 			freeSlots.push_back(slot);
 			--count;
 		}
 		slotsOf.erase(found);
 	}
 
-	BodyKind PlacedSight::kindFor(const PlacedOccluder& occluder) const {
-		return occluder.isBodyConcave ? BodyKind::Opaque : kindOf(occluder.bodyDiameterSquared, opaqueLeastMm);
+	BodyKind PlacedSight::kindFor(const PlacedShape& shape) const {
+		return shape.isBodyConcave ? BodyKind::Opaque : kindOf(shape.bodyDiameterSquared, opaqueLeastMm);
 	}
 
 	// Among the walls, when it is opaque.
-	void PlacedSight::stand(PlacedOccluder& occluder) {
-		if (occluder.kind != BodyKind::Opaque) {
+	void PlacedSight::stand(BodyKind kind, PlacedShape& shape) {
+		if (kind != BodyKind::Opaque) {
 			return;
 		}
 		geometry::globe::SightBody drawn;
-		for (std::size_t corner = 0; corner < occluder.outline.size(); ++corner) {
-			drawn.edges.push_back({occluder.outline[corner], occluder.outline[(corner + 1) % occluder.outline.size()]});
+		for (std::size_t corner = 0; corner < shape.outline.size(); ++corner) {
+			drawn.edges.push_back({shape.outline[corner], shape.outline[(corner + 1) % shape.outline.size()]});
 		}
-		occluder.body = bodies.add(std::move(drawn));
+		shape.body = bodies.add(std::move(drawn));
 	}
 
 	void PlacedSight::setOpaqueLeastDiameterMm(std::int64_t leastMm) {
@@ -176,53 +215,69 @@ namespace vision::globe {
 			return;
 		}
 		opaqueLeastMm = leastMm;
-		for (std::optional<PlacedOccluder>& occluder : occluders) {
-			if (!occluder.has_value() || occluder->kind == kindFor(*occluder)) {
+		for (std::size_t slot = 0; slot < rings.size(); ++slot) {
+			PlacedRing&	 placed = rings[slot];
+			PlacedShape& placedShape = shapes[slot];
+			if (placed.serial == 0) {
 				continue;
 			}
-			if (occluder->kind == BodyKind::Opaque) {
-				bodies.remove(occluder->body);
+			const BodyKind kind = kindFor(placedShape);
+			if (placed.kind == kind) {
+				continue;
 			}
-			occluder->kind = kindFor(*occluder);
-			stand(*occluder);
+			if (placed.kind == BodyKind::Opaque) {
+				bodies.remove(placedShape.body);
+			}
+			placed.kind = kind;
+			stand(kind, placedShape);
 		}
 	}
 
-	bool PlacedSight::isWithin(const PlacedOccluder& occluder, const Frame& eye, std::int64_t radiusMm) {
+	bool PlacedSight::isWithin(const RingInReach& found, const Frame& eye, std::int64_t radiusMm) const {
+		return isWithin(found.slot, found.distanceSquared, eye, radiusMm);
+	}
+
+	bool PlacedSight::isWithin(std::int32_t slot, const Frame& eye, std::int64_t radiusMm) const {
+		const glm::dvec2 middle = exactMillimeters(eye, ring(slot).centre);
+		return isWithin(slot, glm::dot(middle, middle), eye, radiusMm);
+	}
+
+	bool PlacedSight::isWithin(std::int32_t slot, double distanceSquared, const Frame& eye, std::int64_t radiusMm) const {
 		// Its corners are read only when its middle can't tell: a wood has hundreds in reach.
-		const glm::dvec2 middle = eye.toMeters(occluder.centre) * 1000.0;
-		const double	 squared = glm::dot(middle, middle);
-		const auto		 surely = static_cast<double>(radiusMm - occluder.reachMm);
-		const auto		 atMost = static_cast<double>(radiusMm + occluder.reachMm);
-		if (squared > atMost * atMost) {
+		const std::int64_t reachMm = ring(slot).reachMm;
+		const auto		   surely = static_cast<double>(radiusMm - reachMm);
+		const auto		   atMost = static_cast<double>(radiusMm + reachMm);
+		if (distanceSquared > atMost * atMost) {
 			return false;
 		}
-		if (surely > 0.0 && squared < surely * surely) {
+		if (surely > 0.0 && distanceSquared < surely * surely) {
 			return true;
 		}
-		Vec2i64 previous = eye.toMillimeters(occluder.outline.back());
-		return std::ranges::any_of(occluder.outline, [&](const Place& corner) {
+		const std::vector<Place>& outline = shape(slot).outline;
+		Vec2i64					  previous = eye.toMillimeters(outline.back());
+		return std::ranges::any_of(outline, [&](const Place& corner) {
 			const Vec2i64 from = std::exchange(previous, eye.toMillimeters(corner));
 			return geometry::withinDistanceOfSegment({0, 0}, from, previous, radiusMm);
 		});
 	}
 
-	void PlacedSight::within(const Frame& eye, std::int64_t radiusMm, std::vector<const PlacedOccluder*>& out) const {
+	void PlacedSight::within(const Frame& eye, std::int64_t radiusMm, std::vector<RingInReach>& out) const {
 		out.clear();
 		if (radiusMm < 0) {
 			return;
 		}
 		const geometry::globe::SpaceBox spot = geometry::globe::boxAt(planet, geometry::globe::directionOf(eye.origin()));
-		std::vector<std::int32_t>		near;
-		grid.find(spot.grown(radiusMm + 1), near);
-		for (const std::int32_t slot : near) {
-			const PlacedOccluder& occluder = *occluders[static_cast<std::size_t>(slot)];
-			if (isWithin(occluder, eye, radiusMm)) {
-				out.push_back(&occluder);
+		grid.any(spot.grown(radiusMm + 1), [&](std::int32_t slot) {
+			const glm::dvec2 middle = exactMillimeters(eye, ring(slot).centre);
+			const double	 distanceSquared = glm::dot(middle, middle);
+			if (isWithin(slot, distanceSquared, eye, radiusMm)) {
+				out.push_back({ring(slot).serial, slot, {geometry::roundHalfUp(middle.x), geometry::roundHalfUp(middle.y)}, distanceSquared});
 			}
-		}
-		std::ranges::sort(out, {}, &PlacedOccluder::serial);
-		out.erase(std::ranges::unique(out).begin(), out.end());
+			return false;
+		});
+		// The grid can give one twice.
+		std::ranges::sort(out, {}, &RingInReach::serial);
+		out.erase(std::ranges::unique(out, {}, &RingInReach::serial).begin(), out.end());
 	}
 
 } // namespace vision::globe

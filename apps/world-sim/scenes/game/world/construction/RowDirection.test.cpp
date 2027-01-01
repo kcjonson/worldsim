@@ -1,31 +1,51 @@
 #include "scenes/game/world/construction/RowDirection.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <boolean/PaintedArea.h>
 #include <polygon/Polygon.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <vector>
 
 namespace world_sim {
 	namespace {
 
 		TEST(RowDirectionTest, RowsRunAlongTheLongestEdge) {
-			EXPECT_EQ(rowsAlongLongestEdge({{0, 0}, {20'000, 0}, {20'000, 8000}, {0, 8000}}), 0);
-			EXPECT_EQ(rowsAlongLongestEdge({{0, 0}, {8000, 0}, {8000, 20'000}, {0, 20'000}}), 90'000);
-			EXPECT_EQ(rowsAlongLongestEdge({{0, 0}, {10'000, 10'000}, {0, 10'000}}), 45'000);
-			EXPECT_EQ(rowsAlongLongestEdge({{0, 0}, {10'000, -10'000}, {10'000, 0}}), 135'000) << "no front end, so never past half a turn";
-			EXPECT_EQ(rowsAlongLongestEdge({{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}), 0) << "of two as long, the first drawn";
-			EXPECT_EQ(rowsAlongLongestEdge({{0, 0}, {0, 8000}, {8000, 8000}, {8000, 0}}), 90'000);
+			EXPECT_EQ(rowsAlongLength({{0, 0}, {20'000, 0}, {20'000, 8000}, {0, 8000}}), 0);
+			EXPECT_EQ(rowsAlongLength({{0, 0}, {8000, 0}, {8000, 20'000}, {0, 20'000}}), 90'000);
+			EXPECT_EQ(rowsAlongLength({{0, 0}, {10'000, 10'000}, {0, 10'000}}), 45'000);
+			EXPECT_EQ(rowsAlongLength({{0, 0}, {10'000, -10'000}, {10'000, 0}}), 135'000) << "no front end, so never past half a turn";
+			EXPECT_EQ(rowsAlongLength({{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}), 0) << "of two as long, the first drawn";
+			EXPECT_EQ(rowsAlongLength({{0, 0}, {0, 8000}, {8000, 8000}, {8000, 0}}), 90'000);
 		}
 
 		TEST(RowDirectionTest, EdgesThatRunOnInOneLineCountAsOne) {
 			// The east side is 12 m in three pieces, one of them from the last corner to the first and on; the south 10 m.
 			const geometry::Ring ring{{10'000, 5000}, {10'000, 9000}, {10'000, 12'000}, {0, 12'000}, {3000, 0}, {10'000, 0}};
-			EXPECT_EQ(rowsAlongLongestEdge({{10'000, 5000}, {10'000, 9000}, {10'000, 12'000}, {0, 12'000}, {0, 6000}, {10'000, 0}}), 90'000);
-			EXPECT_EQ(rowsAlongLongestEdge(ring), 104'036) << "the slanted side is 12.369 m, a little longer";
+			EXPECT_EQ(rowsAlongLength({{10'000, 5000}, {10'000, 9000}, {10'000, 12'000}, {0, 12'000}, {0, 6000}, {10'000, 0}}), 90'000);
+			EXPECT_EQ(rowsAlongLength(ring), 104'036) << "the slanted side is 12.369 m, a little longer";
+		}
+
+		// Round a painted shape every edge is short, and the longest of them runs any way at all.
+		TEST(RowDirectionTest, RowsOfAShapeWithNoLongEdgeRunTheWayItLies) {
+			constexpr int  kCorners = 40;
+			geometry::Ring oval;
+			for (int corner = 0; corner < kCorners; ++corner) {
+				const double angle = 2.0 * std::numbers::pi * corner / kCorners;
+				const double along = 10'000.0 * std::cos(angle);
+				const double across = 5000.0 * std::sin(angle);
+				const double turn = std::numbers::pi / 6.0;
+				oval.push_back(
+					{30'000 + std::llround(along * std::cos(turn) - across * std::sin(turn)),
+					 -20'000 + std::llround(along * std::sin(turn) + across * std::cos(turn))}
+				);
+			}
+			EXPECT_NEAR(rowsAlongLength(oval), 30'000, 20);
+			EXPECT_EQ(rowsAlongLength(geometry::brushOutline(geometry::BrushShape::Circle, 4000)), 0) << "it lies no way";
 		}
 
 		TEST(RowDirectionTest, KeysGoToTheNextStopRoundHalfATurn) {

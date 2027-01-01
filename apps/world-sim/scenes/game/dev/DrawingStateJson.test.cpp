@@ -105,6 +105,17 @@ TEST(DrawingStateJson, TheRectangleToolReportsItsCornersUnderTheRectangleKey) {
 	EXPECT_TRUE(contains(json, "\"segmentLengthMeters\":null")) << json;
 }
 
+TEST(DrawingStateJson, ThePaintToolReportsTheStrokeItHolds) {
+	DrawingSnapshot shot = atLanding();
+	shot.tool = world_sim::ToolKind::Paint;
+	std::string json = render(shot);
+	EXPECT_TRUE(contains(json, "\"tool\":\"paint\"")) << json;
+	EXPECT_TRUE(contains(json, "\"paint\":{\"held\":false,\"points\":0,\"holes\":0}")) << json;
+	shot.stroke = DrawingSnapshot::Stroke{.points = 44, .holes = 1};
+	json = render(shot);
+	EXPECT_TRUE(contains(json, "\"paint\":{\"held\":true,\"points\":44,\"holes\":1}")) << json;
+}
+
 TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
 	DrawingSnapshot shot = atLanding();
 	shot.tool = world_sim::ToolKind::Opening;
@@ -144,7 +155,7 @@ TEST(DrawingStateJson, SettingsKeyGuideAndDialogAreThereWithOrWithoutATool) {
 	for (const DrawingSnapshot& shot : {DrawingSnapshot{}, withTool}) {
 		const auto parsed = nlohmann::json::parse(render(shot, context));
 		const auto& settings = parsed.at("settings");
-		EXPECT_EQ(settings.size(), 12U);
+		EXPECT_EQ(settings.size(), 14U);
 		EXPECT_TRUE(settings.at("angleSteps").get<bool>());
 		EXPECT_FALSE(settings.at("guidesFromShape").get<bool>());
 		EXPECT_TRUE(parsed.at("dialogOpen").get<bool>());
@@ -181,7 +192,7 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		return nlohmann::json::parse(render(DrawingSnapshot{}, context)).at("settings");
 	};
 	const auto baseline = settingsOf(DrawingSettings{});
-	EXPECT_EQ(baseline.size(), flags.size() + 2);
+	EXPECT_EQ(baseline.size(), flags.size() + 4);
 	for (const Flag& flag : flags) {
 		DrawingSettings changed;
 		changed.*flag.member = true;
@@ -196,6 +207,12 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 	EXPECT_EQ(settingsOf(freeform), expected);
 	freeform.fieldMode = assets::DrawingMode::Freeform;
 	expected["fieldMode"] = "Freeform";
+	EXPECT_EQ(settingsOf(freeform), expected);
+	freeform.brushShape = geometry::BrushShape::Square;
+	expected["brushShape"] = "Square";
+	EXPECT_EQ(settingsOf(freeform), expected);
+	freeform.brushWidthMeters = 7.5F;
+	expected["brushWidthMeters"] = 7.5;
 	EXPECT_EQ(settingsOf(freeform), expected);
 }
 
@@ -278,10 +295,8 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		{"freeform, invalid with no message", freeform(3, false, ""), "Ready", StatusHintTone::Ok},
 		{"field, no corner", field(assets::DrawingMode::Rectangle, 0, true, ""), "Ready", StatusHintTone::Ok},
 		{"field, two points", field(assets::DrawingMode::Freeform, 2, true, ""), "Ready", StatusHintTone::Ok},
-		{"field, refused",
-		 field(assets::DrawingMode::Freeform, 2, false, "overlaps Field 1"),
-		 "overlaps Field 1",
-		 StatusHintTone::Crit},
+		{"field, nothing painted", field(assets::DrawingMode::Paint, 0, true, ""), "Drag to paint", StatusHintTone::Ok},
+		{"field, refused", field(assets::DrawingMode::Freeform, 2, false, "overlaps Field 1"), "overlaps Field 1", StatusHintTone::Crit},
 		{"field, with things on it", clearingField(true, ""), "Clears 3 trees, 2 rocks", StatusHintTone::Warn},
 		{"field, with things on it and refused", clearingField(false, "overlaps Field 1"), "overlaps Field 1", StatusHintTone::Crit},
 		{"modify, no point", modify(0, false, true, ""), "Start on the foundation's edge", StatusHintTone::Ok},

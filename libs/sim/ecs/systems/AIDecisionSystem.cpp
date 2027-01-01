@@ -492,6 +492,7 @@ namespace ecs {
 		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
 			keepRouteVerdicts(sourceReach, memory, location.point);
 		}
+		walkOverSharedGround();
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
@@ -1677,9 +1678,34 @@ namespace ecs {
 			!memo->noteRefusal({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick)) {
 			return;
 		}
+		walkOverHisGround(entity, *memo, position, memory);
+	}
+
+	void AIDecisionSystem::walkOverSharedGround() {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
+			return;
+		}
+		std::vector<const SourceReachMemo*> shutIn;
+		for (auto [entity, memo, member] : world->view<SourceReachMemo, ColonyMember>()) {
+			if (memo.isShutIn()) {
+				shutIn.push_back(&memo);
+			}
+		}
+		if (shutIn.empty()) {
+			return;
+		}
+		for (auto [entity, location, memo, memory, member] : world->view<Location, SourceReachMemo, Memory, ColonyMember>()) {
+			const auto seemsToHoldHim = [&at = location.point](const SourceReachMemo* other) { return !other->isOffHisGround(at); };
+			if (!memo.hisGround().has_value() && std::ranges::any_of(shutIn, seemsToHoldHim)) {
+				walkOverHisGround(entity, memo, location.point, memory);
+			}
+		}
+	}
+
+	void AIDecisionSystem::walkOverHisGround(EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
 		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
 		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
-		memo->recordGround(
+		memo.recordGround(
 			{.at = position,
 			 .tick = m_tick,
 			 .radius = radius,

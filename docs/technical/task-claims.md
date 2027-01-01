@@ -712,8 +712,9 @@ A wall whose work reaches its total completes only on a tick in which time passe
 `construction::WallClosure`). Four things hold it, and while any does nobody is moved. In the region it
 would shut in (`WallClosure::shutsIn`: the side with no way out, when the other side has one; another
 sealed room elsewhere is not its): a builder of it (a colonist whose build chain raises it, at work or
-walking there; `ActionSystem::raisedBy`), whose action ends so that he decides again and goes to a side it
-allows; a colonist not under the player's control whose build chain raises another wall, his work left going (waited for until that work ends, his route
+walking there; `ActionSystem::raisedBy`), whose whole chain ends if he is at work, so that he decides again and
+goes to a side it allows (`ecs::wallStandPoint`, more than his reach from the wall's line where there is such a
+place, since a walk ends within reach of where it goes); a colonist not under the player's control whose build chain raises another wall, his work left going (waited for until that work ends, his route
 not found wanting); and anyone else not under the player's control who is on the way out. And a
 colonist under the player's control in its band (the band `WallCollisionSystem` pushes out of once it is
 built), which raises one "Wall waiting" toast naming them as the hold begins, and again only after a

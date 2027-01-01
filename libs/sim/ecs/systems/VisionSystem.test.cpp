@@ -654,6 +654,86 @@ TEST_F(SolidDoorTest, ADoorPastHisSightButWithinHisLookIsMet) {
 	}
 }
 
+// A trunk felled between two passes keeps its outline in the look that saw it until the next pass, the game running or paused,
+// and is in no look after it.
+TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
+	constexpr float			kFrame = 1.0F / 60.0F;
+	constexpr const char*	kTrunkDefName = "Test_Trunk";
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunkDefName;
+	AssetRegistry::Get().registerTestDefinition(trunk);
+	World		  world;
+	TimeSystem&	  time = world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem& vision = world.registerSystem<VisionSystem>();
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	vision.setUpdateInterval(3);
+	const NavigationSystem::SolidChange standing{
+		.key = {(kLanding + glm::vec2(4.0F, 1.0F)).place(), 1},
+		.isIn = true,
+		.defName = kTrunkDefName,
+		.outlines = {{{-200, -200}, {200, -200}, {200, 200}, {-200, 200}}}
+	};
+	const NavigationSystem::SolidChange felled{.key = standing.key, .isIn = false};
+	for (const bool isPaused : {false, true}) {
+		SCOPED_TRACE(isPaused ? "paused" : "running");
+		vision.takeSolids({&standing, 1}, -1'000'000'000);
+		for (int frame = 0; frame < 3; ++frame) {
+			world.update(kFrame);
+		}
+		if (isPaused) {
+			time.pause();
+		}
+		const std::uint64_t build = vision.buildCount();
+		for (int frame = 0; frame < 3 && vision.buildCount() == build; ++frame) {
+			ASSERT_EQ(vision.sightBodies(observer)->all().size(), 1U);
+			const geometry::OccluderSegment before = vision.sightBodies(observer)->all().front().edges.at(2);
+			vision.takeSolids({&felled, 1}, 0);
+			const vision::SightBody after = vision.sightBodies(observer)->all().front();
+			ASSERT_EQ(after.edges.size(), 4U);
+			EXPECT_EQ(after.edges[2].a, before.a);
+			EXPECT_EQ(after.edges[2].b, before.b);
+			EXPECT_EQ(after.defName, kTrunkDefName);
+			world.update(kFrame);
+		}
+		EXPECT_GT(vision.buildCount(), build);
+		EXPECT_TRUE(vision.sightBodies(observer)->all().empty());
+	}
+}
+
+// The search for a build's rings goes a step past its reach, and a ring found there is none of the build's: he keeps it.
+TEST_F(VisionSystemTest, ARingJustPastReachKeepsTheBuild) {
+	assets::AssetDefinition trunk;
+	trunk.defName = "Test_Trunk";
+	AssetRegistry::Get().registerTestDefinition(trunk);
+	World world;
+	world.registerSystem<TimeSystem>(testPlanetClock());
+	VisionSystem&  vision = world.registerSystem<VisionSystem>();
+	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
+	vision.setUpdateInterval(1);
+	world.update(1.0F / 60.0F);
+	const float reachMeters = static_cast<float>(vision.sightBodies(observer)->reachMm) / 1'000.0F;
+	const auto standAt = [&](float meters) {
+		vision.takeSolids(
+			std::vector<NavigationSystem::SolidChange>{
+				{.key = {(kLanding + glm::vec2(meters, 0.0F)).place(), 1},
+				 .isIn = true,
+				 .defName = "Test_Trunk",
+				 .outlines = {{{-100, -100}, {100, -100}, {100, 100}, {-100, 100}}}}
+			},
+			-1'000'000'000
+		);
+	};
+	standAt(reachMeters + 0.3F);
+	const std::uint64_t build = vision.buildCount();
+	for (int pass = 0; pass < 3; ++pass) {
+		world.update(1.0F / 60.0F);
+	}
+	EXPECT_EQ(vision.buildCount(), build);
+	standAt(reachMeters - 0.3F);
+	world.update(1.0F / 60.0F);
+	EXPECT_EQ(vision.buildCount(), build + 1);
+}
+
 // Of two doors in line, the far one asks him to look only while the near one is open.
 TEST_F(SolidDoorTest, ADoorIsMetThroughAnother) {
 	const SegmentId farWall = buildWall(walls, {4500, 0}, {4500, 3000});

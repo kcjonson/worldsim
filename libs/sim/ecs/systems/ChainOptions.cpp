@@ -2530,12 +2530,10 @@ namespace ecs {
 		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return true;
 		}
-		const auto toldNoWay = [&](const Fetcher& told) {
-			return std::ranges::any_of(listed, [&](const Fetcher& each) { return tellsOthersNoWayTo(*each.reach, m_navSystem, goods, told.position); });
-		};
+		const bool toldNoWay = std::ranges::any_of(listed, [&goods](const Fetcher& each) { return each.reach->hasVerdict(goods); });
 		return std::ranges::any_of(listed, [&](const Fetcher& fetcher) {
 			if (knowsNoWayTo(*fetcher.reach, m_navSystem, goods) ||
-				(!stored && fetcher.memory->getWorldEntity(goods) == nullptr && toldNoWay(fetcher))) {
+				(!stored && fetcher.memory->getWorldEntity(goods) == nullptr && toldNoWay)) {
 				return false;
 			}
 			return standsBesideGoods(fetcher.label, fetcher.radius, at, stored);
@@ -2651,7 +2649,7 @@ namespace ecs {
 				return false;
 			}
 			for (auto [colonist, reach, member] : world->view<SourceReachMemo, ColonyMember>()) {
-				if (tellsOthersNoWayTo(reach, m_navSystem, key, decision.position)) {
+				if (reach.hasVerdict(key)) {
 					return false;
 				}
 			}

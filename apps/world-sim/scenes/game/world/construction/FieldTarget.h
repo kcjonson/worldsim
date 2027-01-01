@@ -6,6 +6,7 @@
 #include "AreaTarget.h"
 #include "FieldClearing.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -48,16 +49,19 @@ namespace world_sim {
 		fittedRectangle(const world::Frame& frame, const construction::RectangleShape& drawn, bool turns) const override;
 		[[nodiscard]] std::int64_t leastPointDistanceMm() const override;
 		[[nodiscard]] float		   sideClearanceMeters() const override { return 0.0F; }
+		[[nodiscard]] std::optional<std::size_t> paintPointLimit() const override;
 		[[nodiscard]] construction::ValidationResult
 		judgePoint(const world::Frame& frame, const geometry::Ring& placed, geometry::Vec2i64 candidate) const override;
 		[[nodiscard]] std::string choiceRefusal() const override { return {}; }
+		[[nodiscard]] std::string handPlacedRefusal(const geometry::Ring& ring) const override;
 		[[nodiscard]] std::string shapeRefusal(const world::Frame& frame, const geometry::Ring& ring) const override;
+		[[nodiscard]] std::string paintedRefusal(const world::Frame& frame, const geometry::Ring& ring) const override;
 		[[nodiscard]] std::string groundRefusal(const world::PointRing& outline) const override;
 		[[nodiscard]] AreaNotice  refusedNotice(const std::string& reason) const override;
 		AreaCommit				  commit(const world::Frame& frame, const geometry::Ring& ring) override;
 		[[nodiscard]] AreaModify* modify() override { return nullptr; }
 		[[nodiscard]] AreaRows*	  rows() override { return this; }
-		void describe(const world::Frame& frame, const geometry::Ring& shape, DrawingStatus& status) const override;
+		void					  describe(const world::Frame& frame, const DrawnShape& shape, DrawingStatus& status) const override;
 
 		// --- AreaRows ---
 
@@ -72,7 +76,7 @@ namespace world_sim {
 		const ecs::NavigationSystem*		   navigation;
 		fields::FieldStore&					   store;
 		const construction::DrawnAreas&		   areas;
-		/// What the player has turned the rows of the shape in hand to; none while they follow its longest edge.
+		/// What the player has turned the rows of the shape in hand to; none while they follow its length.
 		std::optional<std::int32_t> turnedMillidegrees;
 		mutable KeptLook			lookedOver; // the shape in hand
 	};

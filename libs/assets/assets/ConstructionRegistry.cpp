@@ -128,6 +128,16 @@ namespace assets {
 				return found;
 			}
 
+			/// The one character a key types; a space when it was refused.
+			char character(const char* key) {
+				const std::string found = ConfigReader::textOf(node.child(value(key)));
+				if (found.size() == 1 && found.front() > ' ' && found.front() <= '~') {
+					return found.front();
+				}
+				refuse(key, "one character");
+				return ' ';
+			}
+
 			/// Text that may be left out: empty without it.
 			std::string optionalText(const char* key) { return ConfigReader::textOf(node.child(value(key))); }
 
@@ -813,6 +823,18 @@ namespace assets {
 		read.doubleClickSeconds = file.number("doubleClickSeconds");
 		read.doubleClickDistancePx = file.number("doubleClickDistancePx");
 
+		if (const pugi::xml_node brushNode = file.block("Brush")) {
+			ConfigBlock brush(reader, source, brushNode, "Brush");
+			read.brush.minimumWidthMeters = brush.number("minimumWidthMeters");
+			read.brush.maximumWidthMeters = brush.number("maximumWidthMeters");
+			read.brush.stepFraction = brush.number("stepFraction");
+			read.brush.widthRoundingMeters = brush.number("widthRoundingMeters");
+			read.brush.smallerKey = brush.character("smallerKey");
+			read.brush.largerKey = brush.character("largerKey");
+			read.brush.previousOutlineSeconds = brush.number("previousOutlineSeconds");
+			brush.refuseTheRest(snappingProblems);
+		}
+
 		if (const pugi::xml_node settingsNode = file.block("DrawingSettingsDefaults")) {
 			ConfigBlock				 settings(reader, source, settingsNode, "DrawingSettingsDefaults");
 			DrawingSettingsDefaults& defaults = read.drawingSettingsDefaults;
@@ -826,11 +848,16 @@ namespace assets {
 			defaults.angleReadout = settings.flag("angleReadout");
 			defaults.roundLengths = settings.flag("roundLengths");
 			defaults.showKeyGuide = settings.flag("showKeyGuide");
-			const auto mode = [&settings](const char* name) {
-				return settings.choice<DrawingMode>(name, {{"rectangle", DrawingMode::Rectangle}, {"freeform", DrawingMode::Freeform}});
-			};
-			defaults.foundationMode = mode("foundationMode");
-			defaults.fieldMode = mode("fieldMode");
+			defaults.foundationMode = settings.choice<DrawingMode>(
+				"foundationMode", {{"rectangle", DrawingMode::Rectangle}, {"freeform", DrawingMode::Freeform}}
+			);
+			defaults.fieldMode = settings.choice<DrawingMode>(
+				"fieldMode", {{"rectangle", DrawingMode::Rectangle}, {"paint", DrawingMode::Paint}, {"freeform", DrawingMode::Freeform}}
+			);
+			defaults.brushShape = settings.choice<geometry::BrushShape>(
+				"brushShape", {{"circle", geometry::BrushShape::Circle}, {"square", geometry::BrushShape::Square}}
+			);
+			defaults.brushWidthMeters = settings.number("brushWidthMeters");
 			settings.refuseTheRest(snappingProblems);
 		}
 		file.refuseTheRest(snappingProblems);
@@ -1164,6 +1191,13 @@ namespace assets {
 		scaled.commonLengthCatchMeters = snapping.commonLengthCatchPx * metersPerPixel;
 		scaled.lengthIncrementMeters = lengthIncrementAt(snapping, scale);
 		return scaled;
+	}
+
+	float steppedBrushWidth(const BrushConfig& brush, float widthMeters, bool larger) {
+		const float width = widthMeters / brush.widthRoundingMeters;
+		const float step = std::max(std::round(width * brush.stepFraction), 1.0F);
+		const float stepped = std::round(larger ? width + step : width - step) * brush.widthRoundingMeters;
+		return std::clamp(stepped, brush.minimumWidthMeters, brush.maximumWidthMeters);
 	}
 
 } // namespace assets

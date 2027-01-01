@@ -16,8 +16,9 @@
 namespace world_sim {
 
 	/// Along the longest straight run of `ring`: neighbouring edges that go on in one line count as one, and of two as
-	/// long the first round the ring wins. 0 for a ring of fewer than two corners.
-	[[nodiscard]] std::int32_t rowsAlongLongestEdge(const geometry::Ring& ring);
+	/// long the first round the ring wins. Where every run is short against the shape, as round a painted one, along the
+	/// way the shape itself is longest. 0 for a round shape, and for a ring of fewer than two corners.
+	[[nodiscard]] std::int32_t rowsAlongLength(const geometry::Ring& ring);
 
 	/// The next stop from `rowMillidegrees`: a multiple of the angle step, or one degree on under `freeform`. `direction`
 	/// is -1 for Q, counter-clockwise, and +1 for E.

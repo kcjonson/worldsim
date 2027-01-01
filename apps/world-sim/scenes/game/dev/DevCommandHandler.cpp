@@ -561,7 +561,7 @@ namespace world_sim {
 				.ranges		 = shape->ranges,
 				.rangeChangeMm		   = feed != nullptr ? feed->rangeChangeMm() : 0,
 				.greatestRangeChangeMm = feed != nullptr ? feed->greatestRangeChangeMm() : 0,
-				.bodies		 = bodies->bodies,
+				.bodies		 = bodies->all(),
 				.shadowEdges = bodies->shadowEdges,
 			});
 		}
