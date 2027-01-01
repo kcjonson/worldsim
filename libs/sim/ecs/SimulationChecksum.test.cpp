@@ -123,7 +123,7 @@ namespace ecs {
 				return checksumOf(world, nullptr, &store, &worked).of(ChecksumPart::Fields);
 			};
 			constexpr int kRound = StripSystem::SeedCount::kUpdatesBetweenCounts;
-			const auto	  counted = after(1);
+			const auto	  counted = after(2); // the second finds the container, and counts again for it
 			EXPECT_NE(after(1), counted) << "nearer the next count";
 			EXPECT_EQ(after(kRound - 1), counted);
 			test::setSeedIn(world, container, 6);
