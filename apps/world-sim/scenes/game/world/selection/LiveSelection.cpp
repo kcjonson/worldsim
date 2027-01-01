@@ -57,7 +57,17 @@ namespace world_sim {
 		if (entities.hasComponent<ecs::Packaged>(item)) {
 			return ItemState::Crated;
 		}
-		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+		return ecs::isInstalledStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+	}
+
+	ecs::EntityID placedItem(const ecs::World& entities, const Selection& selection) {
+		ecs::EntityID item = ecs::kInvalidEntity;
+		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
+			item = furniture->entityId;
+		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
+			item = station->entityId;
+		}
+		return itemState(entities, item) != ItemState::Gone ? item : ecs::kInvalidEntity;
 	}
 
 	std::optional<InstalledItem> installedItem(const ecs::World& entities, const Selection& selection) {

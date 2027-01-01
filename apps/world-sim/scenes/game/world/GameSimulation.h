@@ -130,6 +130,12 @@ namespace world_sim {
 		/// Destroyed inside the next update, with what the systems ask to have removed.
 		void removeLater(ecs::EntityID entity) { pendingRemovals.push_back(entity); }
 
+		/// The player's order to take a placed item or its crate apart (ecs/TakeApart.h). One made of nothing goes at once, in a
+		/// pause too, with what it held put down; anything else waits for a colonist. False when it can't be given.
+		bool takeApart(ecs::EntityID item);
+		/// Takes that order back before its first work; false when there is none, or work has begun.
+		bool cancelTakeApart(ecs::EntityID item);
+
 		/// The unique items on their way to the ground, which are in no place yet.
 		[[nodiscard]] std::vector<ecs::EntityID> queuedItems() const { return pendingSpawns.uniqueItems(); }
 
@@ -145,6 +151,7 @@ namespace world_sim {
 
 		void structureCompleted(ecs::EntityID blueprintEntity);
 		void structureDeconstructed(ecs::EntityID blueprintEntity);
+		void putDownContentsOf(ecs::EntityID item);
 		void dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback);
 		void drainDeferredEdits();
 

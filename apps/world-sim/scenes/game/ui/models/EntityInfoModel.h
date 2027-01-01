@@ -127,6 +127,8 @@ class EntityInfoModel {
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
 		std::function<void(construction::OpeningId, construction::DoorSetting)> onDoorSetting; // Set what a door does
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
+		std::function<void()>	   onTakeApart;		  // Order the selected placed item taken apart, or remove it
+		std::function<void()>	   onCancelTakeApart; // Take that order back
 		std::function<void(fields::FieldId)> onTurnFieldRows; // Put the handle that turns its rows on a field, or take it off
 		std::function<void(fields::FieldId field, const std::string& name)> onRenameField; // Ask for another name than the one it has
 		std::function<void(fields::FieldId)> onRemoveField; // Remove a field, once its button is pressed again
@@ -166,13 +168,13 @@ class EntityInfoModel {
 	[[nodiscard]] bool isVisible() const { return visible; }
 
   private:
-	/// Generate content for crafting station (status + "Open Crafting Menu" and "Move" buttons)
+	/// Generate content for crafting station (status + "Open Crafting Menu", "Move" and "Deconstruct" buttons, or how the order to
+	/// take it apart stands)
 	[[nodiscard]] PanelContent getCraftingStationContent(
 		ecs::World& world,
 		ecs::EntityID entityId,
 		const std::string& stationDefName,
-		const OpenCraftingDialogCallback& onOpenCraftingDialog,
-		const std::function<void()>& onMove
+		const Callbacks& callbacks
 	) const;
 
 	// State

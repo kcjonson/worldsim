@@ -45,6 +45,9 @@ namespace world_sim {
 	/// was opened on.
 	[[nodiscard]] ItemState itemState(const ecs::World& entities, ecs::EntityID item);
 
+	/// The selected furniture or station, installed or in its crate; kInvalidEntity when it is gone, or for any other selection.
+	[[nodiscard]] ecs::EntityID placedItem(const ecs::World& entities, const Selection& selection);
+
 	struct InstalledItem {
 		ecs::EntityID entityId;
 		std::string	  defName;

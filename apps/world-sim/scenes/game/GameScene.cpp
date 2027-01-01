@@ -87,8 +87,10 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/components/Location.h>
 #include <ecs/Goods.h>
+#include <ecs/TakeApart.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/EntityPosition.h>
@@ -261,6 +263,8 @@ namespace {
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.onTakeApart = [this]() { handleTakeApart(false); },
+				.onCancelTakeApart = [this]() { handleTakeApart(true); },
 				.onTurnFieldRows = [this](fields::FieldId field) { rowHandle->toggle(field); },
 				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
 				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
@@ -1822,6 +1826,10 @@ namespace {
 				LOG_WARNING(Game, "Cannot move item: no installed item selected");
 				return;
 			}
+			if (ecs::isOrderedApart(*ecsWorld, item->entityId)) {
+				LOG_WARNING(Game, "Cannot move '%s': it is to be taken apart", item->defName.c_str());
+				return;
+			}
 
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
 			ecs::package(*ecsWorld, item->entityId, ecs::Packaged{std::nullopt, false});
@@ -2173,6 +2181,38 @@ namespace {
 			despawnCancelledRemoval(order);
 			gameUI->pushNotification("Removal cancelled", "The floor stays", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
+		}
+
+		/// Handle Deconstruct, Remove, or the order's Cancel from a placed item's panel (GameSimulation::takeApart). An item
+		/// that waits for a colonist stays selected, so its Cancel is at hand.
+		void handleTakeApart(bool takesBack) {
+			const ecs::EntityID item = world_sim::placedItem(*ecsWorld, m_selectionSystem->current());
+			const auto*			appearance = ecsWorld->getComponent<ecs::Appearance>(item);
+			if (appearance == nullptr) {
+				LOG_WARNING(Game, "Cannot take apart: no placed item selected");
+				return;
+			}
+			const std::string defName = appearance->defName;
+			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
+			if (takesBack) {
+				if (simulation->cancelTakeApart(item)) {
+					gameUI->pushNotification("Order cancelled", label, sitka::ToastSeverity::Info);
+				}
+				return;
+			}
+			if (!ecs::canBeTakenApart(*ecsWorld, item) || ecs::isOrderedApart(*ecsWorld, item)) {
+				LOG_WARNING(Game, "Cannot take '%s' apart", defName.c_str());
+				return;
+			}
+			m_placementSystem->cancelInstall(item); // and the ghost picking a spot for it
+			if (ecs::isMadeOfNothing(defName)) {
+				m_selectionSystem->clearSelection();
+				simulation->takeApart(item);
+				gameUI->pushNotification("Removed", label, sitka::ToastSeverity::Info);
+				return;
+			}
+			simulation->takeApart(item);
+			gameUI->pushNotification("Marked to be taken apart", label, sitka::ToastSeverity::Info);
 		}
 
 		/// The spawned harvestables the marks are read against (MarkSystem::spawnedHarvestables), brought up to date.

@@ -287,10 +287,13 @@ namespace world_sim {
 				ASSERT_TRUE(item.has_value());
 				EXPECT_EQ(item->entityId, entity);
 				EXPECT_EQ(item->defName, kItem);
+				EXPECT_EQ(placedItem(entities, selection), entity);
 				ecs::package(entities, entity, ecs::Packaged{});
 				EXPECT_FALSE(installedItem(entities, selection).has_value()) << "in its crate it is placed, not moved";
+				EXPECT_EQ(placedItem(entities, selection), entity) << "a crate is taken apart where it lies";
 				entities.destroyEntity(entity);
 				EXPECT_FALSE(installedItem(entities, selection).has_value()) << "gone";
+				EXPECT_EQ(placedItem(entities, selection), ecs::kInvalidEntity);
 			}
 			EXPECT_FALSE(installedItem(entities, ColonistSelection{addEntity()}).has_value());
 			EXPECT_FALSE(installedItem(entities, NoSelection{}).has_value());

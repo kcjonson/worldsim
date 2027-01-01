@@ -145,6 +145,12 @@ namespace {
 				ASSERT_NE(
 					game.plans().devCommitOpening(built.segments().front().id, 0.5F, "Door", "Regular", false), construction::kInvalidOpening
 				);
+			} else if (step == 15) {
+				spot = put(game, "SleepingSpot");
+			} else if (step == 16) {
+				shelf = put(game, "Shelf");
+			} else if (step == 17) {
+				ASSERT_TRUE(spot != ecs::kInvalidEntity && shelf != ecs::kInvalidEntity);
 			}
 		}
 
@@ -189,6 +195,18 @@ namespace {
 					ecs::package(entities, bed, ecs::Packaged{.targetPosition = to, .targetRotation = 0.0F});
 				},
 				[&] { EXPECT_NE(put(game, "StorageBox"), ecs::kInvalidEntity); },
+				[&] { EXPECT_TRUE(game.running().takeApart(shelf)); },
+				[&] { EXPECT_TRUE(game.running().cancelTakeApart(shelf)); },
+				[&] { EXPECT_TRUE(game.running().takeApart(shelf)); },
+				[&] {
+					spotAt = entities.getComponent<ecs::Location>(spot)->point;
+					EXPECT_TRUE(game.running().takeApart(spot));
+					EXPECT_FALSE(entities.isAlive(spot)) << "at once";
+				},
+				[&] {
+					EXPECT_FALSE(game.items().refusalAt("SleepingSpot", spotAt, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev));
+					EXPECT_NE(game.items().spawnEntity("SleepingSpot", spotAt, 0), ecs::kInvalidEntity);
+				},
 			};
 		}
 
@@ -199,6 +217,9 @@ namespace {
 		ecs::EntityID			   first;
 		ecs::EntityID			   station = ecs::kInvalidEntity;
 		ecs::EntityID			   bed = ecs::kInvalidEntity;
+		ecs::EntityID			   spot = ecs::kInvalidEntity;
+		ecs::EntityID			   shelf = ecs::kInvalidEntity;
+		world::WorldPoint		   spotAt;
 		world::WorldPoint		   corner;
 		construction::FoundationId floor = construction::kInvalidFoundation;
 	};
@@ -691,7 +712,9 @@ namespace {
 			++given[order.line.verb];
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
-		for (const auto& [verb, times] : std::map<std::string, int>{{"speed", 2}, {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}}) {
+		for (const auto& [verb, times] : std::map<std::string, int>{
+				 {"speed", 2}, {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
+			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}
 		HeadlessGame::Args args = newGame();

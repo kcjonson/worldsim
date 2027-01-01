@@ -128,6 +128,8 @@ namespace world_sim {
 			  .onDemolishOpening = args.onDemolishOpening,
 			  .onDoorSetting = args.onDoorSetting,
 			  .onCancelRemoval = args.onCancelRemoval,
+			  .onTakeApart = args.onTakeApart,
+			  .onCancelTakeApart = args.onCancelTakeApart,
 			  .onTurnFieldRows = args.onTurnFieldRows,
 			  .onRenameField = args.onRenameField,
 			  .onRemoveField = args.onRemoveField,
