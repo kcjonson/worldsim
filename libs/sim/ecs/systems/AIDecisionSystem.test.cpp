@@ -10306,6 +10306,21 @@ namespace ecs::test {
 			closing = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, 20.0F);
 		}
 
+		// A rock 0.55 m outside its line, `halfLength` either way from its middle.
+		void rockOutside(float halfLength) {
+			assets::AssetDefinition rock;
+			rock.defName = "Test_RockByTheWall";
+			rock.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {halfLength, 0.4F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+			const world::WorldPoint			  rockAt = kLanding + glm::vec2{4.0F, kWallY - 0.55F - 0.4F};
+			assets::AsyncChunkPlacementResult placed;
+			placed.coord = rockAt.chunk();
+			placed.spatialIndex.insert({.defName = "Test_RockByTheWall", .offset = assets::ChunkOffset::of(rockAt)});
+			obstacles.storeChunkResult(std::move(placed));
+			placeNothingElsewhere(obstacles);
+			nav->setPlacementData(&obstacles);
+		}
+
 		[[nodiscard]] bool isWorking(EntityID builder) { return ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"); }
 		[[nodiscard]] glm::vec2 at(EntityID who) { return world::offset(kLanding, world->getComponent<ecs::Location>(who)->point); }
 		void					put(EntityID who, glm::vec2 where) { ecs::setPosition(*world, who, kLanding + where); }
@@ -10392,17 +10407,7 @@ namespace ecs::test {
 
 	// A rock just outside its middle leaves only ground close to its line there, within reach of somebody just inside.
 	TEST_F(ClosingWallTest, WithARockOutsideABuilderPushedOverItsLineGoesBackOut) {
-		assets::AssetDefinition rock;
-		rock.defName = "Test_RockByTheWall";
-		rock.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.4F, 0.4F}});
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
-		const world::WorldPoint			  rockAt = kLanding + glm::vec2{4.0F, kWallY - 0.55F - 0.4F};
-		assets::AsyncChunkPlacementResult placed;
-		placed.coord = rockAt.chunk();
-		placed.spatialIndex.insert({.defName = "Test_RockByTheWall", .offset = assets::ChunkOffset::of(rockAt)});
-		obstacles.storeChunkResult(std::move(placed));
-		placeNothingElsewhere(obstacles);
-		nav->setPlacementData(&obstacles);
+		ASSERT_NO_FATAL_FAILURE(rockOutside(0.4F));
 		const EntityID builder = idleColonist({4.0F, 0.2F});
 		ASSERT_NO_FATAL_FAILURE(startWork({builder}));
 
@@ -10410,6 +10415,14 @@ namespace ecs::test {
 		untilBuilt();
 		EXPECT_FALSE(insideSquare(at(builder))) << "(" << at(builder).x << ", " << at(builder).y << ")";
 		EXPECT_LE(begun[builder], 2);
+	}
+
+	// The same rock all along it leaves no place but the close ones: it is built from there.
+	TEST_F(ClosingWallTest, WithARockAllAlongItIsStillBuilt) {
+		ASSERT_NO_FATAL_FAILURE(rockOutside(2.5F));
+		const EntityID builder = idleColonist({4.0F, 0.2F});
+		ASSERT_NO_FATAL_FAILURE(startWork({builder}));
+		untilBuilt();
 	}
 
 	// Somebody inside who doesn't build it, asleep or with nothing to do, makes its builder start no more often.
