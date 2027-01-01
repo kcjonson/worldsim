@@ -10,6 +10,7 @@
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
 #include "../GroundOffSites.h"
+#include "../MarkRegistry.h"
 #include "../SpawnedThings.h"
 
 #include <globe/SpaceGrid.h>
@@ -41,6 +42,7 @@ namespace fields {
 
 namespace ecs {
 
+	class MarkSystem;
 	class World;
 	struct ResourceStack;
 
@@ -235,11 +237,23 @@ namespace ecs {
 			bool operator==(const ReadFrom&) const = default;
 		};
 
+		/// What the marks on a tile were last matched to, and all else that matching it again would go by: while none of it
+		/// differs, the marks are as they would be made.
+		struct Matched {
+			std::vector<RegionThing> things;
+			uint64_t				 rootGoalId = 0;
+			std::uint64_t			 marks = 0;		 // MarkRegistry::version
+			std::uint64_t			 otherTiles = 0; // FollowedField::changes: tiles share the mark of a place on their line
+
+			bool operator==(const Matched&) const = default;
+		};
+
 		struct KeptTile {
 			std::optional<ReadFrom>	 from; // none before the first read
 			Placed					 placed;
 			std::vector<GroundTaken> takenBesides; // Region::taken of its last look
 			SpotTriggers			 spotsFoundAt; // its own, since tiles are matched at different updates
+			std::optional<Matched>	 matched;
 		};
 
 		struct FollowedField {
@@ -249,6 +263,7 @@ namespace ecs {
 			FieldLeft				left;	   // on all of them, the last round
 			std::vector<TileGround> tiles;
 			std::vector<KeptTile>	kept; // for each of them
+			std::uint64_t			changes = 0; // times a tile was matched to other things than before
 		};
 
 		struct ClearedDoorway {
@@ -297,15 +312,12 @@ namespace ecs {
 		static void noteInstalled(World& world, const Region& region, std::vector<GroundTaken>& taken);
 
 		[[nodiscard]] SpotTriggers triggersNow(World& world) const;
-		/// Match the marks on `part` of `region` to what was found there. Its spots were last found at `foundAt`, and any
+		/// The mark system; null with none, which is warned of once.
+		MarkSystem* marksOf(World& world);
+		/// What was found on `region`, as its marks are to be matched to it. Its spots were last found at `foundAt`, and any
 		/// looked for now go by `offSites`, made when the first one is.
-		void matchMarks(
-			World&						   world,
-			const Region&				   region,
-			std::optional<uint64_t>		   rootGoalId,
-			std::size_t					   part,
-			const SpotTriggers&			   foundAt,
-			std::optional<GroundOffSites>& offSites
+		[[nodiscard]] std::vector<RegionThing> thingsToMark(
+			World& world, MarkSystem& marks, const Region& region, const SpotTriggers& foundAt, std::optional<GroundOffSites>& offSites
 		);
 
 		const construction::ConstructionWorld* constructionWorld = nullptr;

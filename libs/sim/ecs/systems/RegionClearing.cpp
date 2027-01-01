@@ -73,7 +73,8 @@ namespace ecs {
 			return frame.ring({low, {high.x, low.y}, high, {low.x, high.y}});
 		}
 
-		/// The corners of the ground that what is placed on `tile` is looked for on: as far as a body could lean in from.
+		/// The corners of the ground that what is placed on the tile from `low` to `end` is looked for on: as far as a body
+		/// could lean in from.
 		world::PointRing tileCorners(const world::Frame& frame, geometry::Vec2i64 low, geometry::Vec2i64 end) {
 			return boxCorners(frame, low, end, siteScanReachMeters());
 		}
@@ -254,7 +255,27 @@ namespace ecs {
 			offFields.reset();
 			offFieldsAt = now;
 		}
-		matchMarks(world, field.region, rootGoalId, field.nextTile, kept.spotsFoundAt, offFields);
+		if (MarkSystem* marks = marksOf(world)) {
+			MarkRegistry& registry = marks->registry();
+			Matched		  matched;
+			matched.things = thingsToMark(world, *marks, field.region, kept.spotsFoundAt, offFields);
+			matched.rootGoalId = rootGoalId;
+			matched.marks = registry.version();
+			matched.otherTiles = field.changes;
+			if (kept.matched != matched) {
+				if (!kept.matched.has_value() || kept.matched->things != matched.things) {
+					matched.otherTiles = ++field.changes;
+				}
+				registry.keepRegion(
+					MarkRegion{.owner = owner, .rootGoalId = rootGoalId, .footprint = field.region.outline},
+					matched.things,
+					simulationSeconds(world),
+					field.nextTile
+				);
+				matched.marks = registry.version();
+				kept.matched = std::move(matched);
+			}
+		}
 		kept.spotsFoundAt = now;
 
 		if (++field.nextTile < tileCount) {
@@ -648,37 +669,41 @@ namespace ecs {
 	}
 
 	void RegionClearing::mark(World& world, EntityID owner, std::optional<uint64_t> rootGoalId) {
-		std::optional<GroundOffSites> offSites;
-		matchMarks(world, regions.at(owner), rootGoalId, 0, spotsFoundAt, offSites);
-	}
-
-	void RegionClearing::matchMarks(
-		World&						   world,
-		const Region&				   region,
-		std::optional<uint64_t>		   rootGoalId,
-		std::size_t					   part,
-		const SpotTriggers&			   foundAt,
-		std::optional<GroundOffSites>& offSites
-	) {
-		auto* marks = world.tryGetSystem<MarkSystem>();
+		MarkSystem* marks = marksOf(world);
 		if (marks == nullptr) {
-			// What stands on the site still holds it, so with no mark system nothing would ever clear it.
-			if (!warnedNoMarks) {
-				LOG_WARNING(Engine, "[Construction] No mark system: a site's ground is never marked for clearing");
-				warnedNoMarks = true;
-			}
 			return;
 		}
+		const Region&				   region = regions.at(owner);
+		std::optional<GroundOffSites>  offSites;
+		const std::vector<RegionThing> things = thingsToMark(world, *marks, region, spotsFoundAt, offSites);
+		marks->registry().keepRegion(
+			MarkRegion{.owner = owner, .rootGoalId = rootGoalId, .footprint = region.outline}, things, simulationSeconds(world)
+		);
+	}
+
+	MarkSystem* RegionClearing::marksOf(World& world) {
+		auto* marks = world.tryGetSystem<MarkSystem>();
+		// What stands on the site still holds it, so with no mark system nothing would ever clear it.
+		if (marks == nullptr && !warnedNoMarks) {
+			LOG_WARNING(Engine, "[Construction] No mark system: a site's ground is never marked for clearing");
+			warnedNoMarks = true;
+		}
+		return marks;
+	}
+
+	std::vector<RegionThing> RegionClearing::thingsToMark(
+		World& world, MarkSystem& marks, const Region& region, const SpotTriggers& foundAt, std::optional<GroundOffSites>& offSites
+	) {
 		std::vector<RegionThing> things;
 		things.reserve(region.standing.size() + region.loose.size());
 		for (const OnRegion& thing : region.standing) {
-			things.push_back({.kind = marks->regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
+			things.push_back({.kind = marks.regionKindOf(thing.defNameId), .defNameId = thing.defNameId, .position = thing.position});
 		}
 		const SpotTriggers now = triggersNow(world);
 		const bool		   groundChanged = !now.isSameGround(foundAt);
 		const bool		   meshChanged = now.meshEpoch != foundAt.meshEpoch;
 		for (const OnRegion& thing : region.loose) {
-			const Mark*						 mark = marks->registry().find(placeKey(thing.position, thing.defNameId));
+			const Mark*						 mark = marks.registry().find(placeKey(thing.position, thing.defNameId));
 			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !groundChanged ? mark->setDownAt : std::nullopt;
 			const bool						 foundNone =
 				mark != nullptr && !groundChanged && !meshChanged && std::ranges::find(mark->regions, region.owner) != mark->regions.end();
@@ -692,16 +717,14 @@ namespace ecs {
 				setDownAt = offSites->nearest(thing.position, world.tryGetSystem<NavigationSystem>());
 			}
 			things.push_back({
-				.kind = thing.crate != kInvalidEntity ? marks->crateKind() : marks->regionKindOf(thing.defNameId),
+				.kind = thing.crate != kInvalidEntity ? marks.crateKind() : marks.regionKindOf(thing.defNameId),
 				.defNameId = thing.defNameId,
 				.position = thing.position,
 				.setDownAt = setDownAt,
 				.crate = thing.crate,
 			});
 		}
-		marks->registry().keepRegion(
-			MarkRegion{.owner = region.owner, .rootGoalId = rootGoalId, .footprint = region.outline}, things, simulationSeconds(world), part
-		);
+		return things;
 	}
 
 	void RegionClearing::drop(World& world, EntityID owner) {

@@ -3198,6 +3198,29 @@ namespace ecs::test {
 		EXPECT_EQ(readsAfter([] {}), 0U);
 	}
 
+	// Without it a mark that went while its thing stands is never made again, since nothing on its tile changed.
+	TEST_F(KeptClearingTest, AMarkThatWentIsMadeAgainWhereNothingElseChanged) {
+		const glm::vec2 tree{20.0F, 5.0F};
+		placeAroundTheSite({placed(kTree, tree)}, {32.0F, 10.0F});
+		readsAfter([] {});
+		readsAfter([] {});
+		ASSERT_NE(fieldMark(field.entity, tree), nullptr);
+		EXPECT_EQ(readsAfter([&] { ASSERT_TRUE(marks->registry().settle(keyOf(tree))); }), 0U);
+		EXPECT_NE(fieldMark(field.entity, tree), nullptr);
+		marks->registry().dropRegion(field.entity);
+		ASSERT_EQ(fieldMark(field.entity, tree), nullptr);
+		readsAfter([] {});
+		EXPECT_NE(fieldMark(field.entity, tree), nullptr);
+
+		const Follower other = follower();
+		GoalTaskRegistry::Get().removeGoalWithChildren(std::exchange(field.root, other.root));
+		readsAfter([] {});
+		ASSERT_NE(fieldMark(field.entity, tree), nullptr);
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(fieldMark(field.entity, tree)->goalId);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->parentGoalId, std::optional(other.root));
+	}
+
 	// Without it a field given another outline halfway is read on from the middle, with marks outside it.
 	TEST_F(FieldClearingTest, AnotherOutlineBeginsAFieldsRoundAgain) {
 		const glm::vec2 first{14.0F, 5.0F};

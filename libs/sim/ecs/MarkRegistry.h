@@ -90,6 +90,8 @@ namespace ecs {
 		/// The packaged thing it is; none for anything else. Its mark's goal names it, since a crate is known by
 		/// its entity (Memory::knownCrates), apart from the things remembered by place.
 		EntityID crate = kInvalidEntity;
+
+		bool operator==(const RegionThing&) const = default;
 	};
 
 	static_assert(
