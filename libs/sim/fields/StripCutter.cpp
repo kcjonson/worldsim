@@ -144,7 +144,9 @@ namespace fields {
 			return {};
 		}
 		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
-		return openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+		std::vector<RegionPolygon> ground = openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
+		return ground;
 	}
 
 	std::vector<RegionPolygon> StripCutter::openIn(const Vec2i64& low, const Vec2i64& high) const {
@@ -163,7 +165,6 @@ namespace fields {
 		std::vector<RegionPolygon>			 ground =
 			geometry::regionOfFills({snapped[0], snapped[1]}, {snapped[2]}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
 		simplifyWorked(ground);
-		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}
 
@@ -174,6 +175,9 @@ namespace fields {
 		for (const Ring& ring : geometry::RegionRings(piece)) {
 			for (const Vec2i64& corner : ring) {
 				const std::int64_t gap = std::abs(corner.x - to);
+				if (gap > kLeastWorkedMm) {
+					continue;
+				}
 				if (gap < nearest || (gap == nearest && corner.x < stop)) {
 					nearest = gap;
 					stop = corner.x;
@@ -185,15 +189,26 @@ namespace fields {
 		}
 		// An end of the piece is a rounded corner, so there the cut goes on to the strip's end, as open()'s did.
 		const geometry::TreeBox	   box = boxOf(piece.outer);
-		const std::int64_t		   low = std::min(from, stop);
-		const std::int64_t		   high = std::max(from, stop);
 		const std::int64_t		   start = key.segment * size.lengthMm;
 		const std::int64_t		   near = key.band * size.widthMm;
-		std::vector<RegionPolygon> ground = openIn(
-			{static_cast<double>(low) <= box.lowX ? start : low, near},
-			{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
-		);
-		std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+		const auto				   between = [&](std::int64_t low, std::int64_t high) {
+			std::vector<RegionPolygon> ground = openIn(
+				{static_cast<double>(low) <= box.lowX ? start : low, near},
+				{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
+			);
+			std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+			return ground;
+		};
+		std::vector<RegionPolygon> ground = between(std::min(from, stop), std::max(from, stop));
+		const std::int64_t		   farEnd = std::llround(to > from ? box.highX : box.lowX);
+		if (stop != farEnd) {
+			// Left alone it would never be offered, and could cut off a little ground worked from the other end.
+			for (RegionPolygon& rest : between(std::min(stop, farEnd), std::max(stop, farEnd))) {
+				if (tooSmallToWork(rest)) {
+					ground.push_back(std::move(rest));
+				}
+			}
+		}
 		return ground;
 	}
 

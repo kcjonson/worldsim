@@ -276,6 +276,38 @@ namespace fields {
 			}
 		}
 
+		TEST_F(StripCutterTest, AStopMovesToACornerNoFurtherThanTwoCentimetres) {
+			const Field		   field = fieldOf({{0, 0}, {5000, 0}, {5000, 1000}, {0, 1000}}, 0);
+			const WorkedGround nothing;
+			const StripCutter  cutter(field, nothing, kSize);
+			const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
+			const Ground	   open = cutter.open(key);
+			ASSERT_EQ(open.size(), 1U);
+			EXPECT_TRUE(cutter.openBetween(key, open.front(), 0, 20).empty());
+			EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), 0, 21)), 0.021, 1e-9);
+			EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), 0, 4979)), 4.979, 1e-9);
+			EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), 0, 4980)), 5.0, 1e-9);
+		}
+
+		// Two ends joined by a neck half a centimetre wide: on the neck, what is done is thin on average.
+		TEST_F(StripCutterTest, WorkNeverShrinksAsTheStopMovesOn) {
+			const Field field = fieldOf(
+				{{0, 0}, {200, 0}, {200, 500}, {9000, 500}, {9000, 0}, {10'000, 0}, {10'000, 1000}, {9000, 1000}, {9000, 505}, {200, 505}, {200, 1000}, {0, 1000}},
+				0
+			);
+			const WorkedGround nothing;
+			const StripCutter  cutter(field, nothing, kSize);
+			const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
+			const Ground	   open = cutter.open(key);
+			ASSERT_EQ(open.size(), 1U);
+			double before = 0.0;
+			for (std::int64_t stop = 100; stop <= 10'000; stop += 100) {
+				const double done = areaOf(cutter.openBetween(key, open.front(), 0, stop));
+				EXPECT_GT(done, before) << stop;
+				before = done;
+			}
+		}
+
 		TEST_F(StripCutterTest, WorkOnOnePieceLeavesTheOneBesideIt) {
 			// A slot along the rows, so that a strip has two pieces side by side.
 			const Field field = fieldOf({{0, 0}, {15'000, 0}, {15'000, 1000}, {0, 1000}, {0, 600}, {12'000, 600}, {12'000, 400}, {0, 400}}, 0);
@@ -331,6 +363,53 @@ namespace fields {
 						static_cast<double>(ground.front().outer.size()), static_cast<double>(shape.ring.size()) + perimeterMeters(ground) / 10.0
 					);
 					EXPECT_TRUE(allTooSmall(unworked(field, worked)));
+				}
+			}
+		}
+
+		// Star-shaped, with deep notches that leave thin necks, and every stretch a few centimetres to half a metre long.
+		TEST_F(StripCutterTest, StripsWorkedInManyShortStopsLeaveNothingOpenAndNoCrumbs) {
+			std::mt19937 random(1886);
+			for (int shape = 0; shape < 20; ++shape) {
+				const int	 corners = 6 + static_cast<int>(random() % 9);
+				Ring		 ring;
+				for (int corner = 0; corner < corners; ++corner) {
+					const double turn = 2.0 * std::numbers::pi * corner / corners;
+					const double radius = random() % 4 == 0 ? 40.0 + static_cast<double>(random() % 160) : 1000.0 + static_cast<double>(random() % 2500);
+					ring.push_back({std::llround(radius * std::cos(turn)), std::llround(radius * std::sin(turn))});
+				}
+				const Field	 field = fieldOf(ring, static_cast<std::int32_t>(random() % 180'000));
+				WorkedGround worked;
+				for (const StripKey& key : keysOf(field, StripCutter(field, worked, kSize))) {
+					SCOPED_TRACE("field " + std::to_string(shape) + ", band " + std::to_string(key.band) + ", segment " + std::to_string(key.segment));
+					while (true) {
+						const StripCutter cutter(field, worked, kSize);
+						const Ground	  open = cutter.open(key);
+						if (open.empty()) {
+							break;
+						}
+						const auto [low, high] = alongRow({open.front()});
+						const std::int64_t stretch = 45 + static_cast<std::int64_t>(random() % 450);
+						const bool		   forward = random() % 2 == 0;
+						// A tip less than a millimetre wide is no ground yet, and whoever works it goes on.
+						Ground done;
+						for (std::int64_t length = stretch; done.empty(); length += stretch) {
+							done = forward ? cutter.openBetween(key, open.front(), low, std::min(low + length, high))
+										   : cutter.openBetween(key, open.front(), high, std::max(high - length, low));
+							ASSERT_TRUE(!done.empty() || length < high - low) << "nothing for the whole of it";
+						}
+						worked.join(axesOf(field), done);
+					}
+				}
+				const StripCutter cutter(field, worked, kSize);
+				for (const StripKey& key : keysOf(field, cutter)) {
+					EXPECT_TRUE(cutter.open(key).empty()) << "field " << shape;
+				}
+				for (const GroundPatch& patch : worked.patches()) {
+					for (const RegionPolygon& polygon : patch.ground) {
+						EXPECT_FALSE(tooSmallToWork(polygon)) << "field " << shape;
+						EXPECT_TRUE(polygon.holes.empty()) << "field " << shape;
+					}
 				}
 			}
 		}

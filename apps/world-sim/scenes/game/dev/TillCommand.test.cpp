@@ -37,5 +37,16 @@ namespace world_sim {
 			EXPECT_NEAR(till(triangle, worked, {}, 2.5).squareMeters, 2.5, 0.05);
 		}
 
+		TEST(TillCommandTest, TillsUpToAThinNeck) {
+			const fields::Field necked{
+				.frame = construction::test::landingFrame(),
+				.ring = {{0, 0}, {200, 0}, {200, 500}, {9000, 500}, {9000, 0}, {10'000, 0}, {10'000, 1000}, {9000, 1000}, {9000, 505}, {200, 505}, {200, 1000}, {0, 1000}},
+				.rowMillidegrees = 0,
+				.entity = 7,
+			};
+			fields::WorkedGround worked;
+			EXPECT_NEAR(till(necked, worked, {}, 0.1).squareMeters, 0.1, 0.002);
+		}
+
 	} // namespace
 } // namespace world_sim

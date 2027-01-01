@@ -89,6 +89,7 @@ Joining does leave seams. Where a stretch stops against a slanted edge, its new 
 - A piece narrower than 2 cm on average (twice its area over the length of its outline), or smaller than 0.01 m2, counts as **done**: it is never offered, nor counted as still to do.
 - Joining fills any hole under that size.
 - A stop within 2 cm along the row of the stretch's end, or of a corner of its ground, moves to it. A stretch worked for less than 2 cm adds nothing.
+- What a stretch leaves past its stop, if that is under the size above, is worked with it. Otherwise a neck too thin to offer could stay between it and a little ground worked from the other end, which would then lie by itself.
 
 The finished part is cut on the field's own outline, as the strip was (`StripCutter::openBetween`), and not out of the strip's rounded shape. Otherwise the two round apart at the stop, and what is left keeps a tail a hair wide back over the worked ground, metres long on a shallow slant. A field can be removed or turned while someone works a strip of it, so a stretch keeps the outline it was cut on: the corners about its strip are enough.
 
@@ -237,7 +238,7 @@ The ground stays bare, with the field or without it: `PlacementExecutor` keeps w
 
 ## Recorder, checksum, and later a save
 
-The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Fields` has the patches, in the order they were begun, and gains the stretches, in key order. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
+The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Ground` has the patches, in the order they were begun, and gains the stretches, in key order. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
 
 A save is the patches and the stretches. The rest is made again.
 
