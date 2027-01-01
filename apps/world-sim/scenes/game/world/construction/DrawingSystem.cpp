@@ -129,6 +129,9 @@ namespace world_sim {
 		// A closed shape needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
 
+		/// How often a stroke held still is judged again.
+		constexpr std::chrono::milliseconds kStrokeJudgedAgainAfter{250};
+
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
 		constexpr float kModifyTargetWidthFactor = 1.5F;
 
@@ -883,7 +886,10 @@ namespace world_sim {
 	void DrawingSystem::cancelPress() {
 		rectangleGesture_.cancel();
 		rectanglePressPlacedCorner_ = false;
-		stroke_.reset();
+		if (stroke_) {
+			stroke_.reset();
+			forgetTurnedRows();
+		}
 	}
 
 	bool DrawingSystem::stepBrush(bool larger) {
@@ -941,17 +947,20 @@ namespace world_sim {
 		stroke_->hasMoved = true;
 	}
 
-	void DrawingSystem::refreshStroke() {
+	void DrawingSystem::refreshStroke(std::chrono::steady_clock::time_point now) {
 		if (!stroke_) {
 			return;
 		}
-		if (!stroke_->hasMoved && stroke_->areaVersion == area_->version()) {
+		// No version moves with what has been seen and where a colonist can walk.
+		const bool isDue = now - stroke_->judgedAt >= kStrokeJudgedAgainAfter;
+		if (!stroke_->hasMoved && stroke_->areaVersion == area_->version() && !isDue) {
 			return;
 		}
 		if (stroke_->hasMoved) {
 			outlineStroke();
 		}
 		stroke_->areaVersion = area_->version();
+		stroke_->judgedAt = now;
 		stroke_->verdict = strokeVerdict();
 	}
 
@@ -1003,7 +1012,7 @@ namespace world_sim {
 		if (stroke_->hasMoved) {
 			outlineStroke();
 		}
-		// Asked again now: no version moves with what has been seen and where a colonist can walk.
+		// Asked again now, as the ground may have changed since the preview last asked.
 		const CloseVerdict verdict = strokeVerdict();
 		if (stroke_->outline.tooManyPoints) {
 			const std::size_t limit = area_->paintPointLimit().value_or(0);

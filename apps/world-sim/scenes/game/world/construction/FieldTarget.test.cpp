@@ -248,6 +248,13 @@ TEST_F(FieldTargetTest, AReleaseAfterTheStrokeWasDroppedPlacesNothing) {
 		EXPECT_TRUE(toasts.empty()) << onTheWorld;
 	}
 	EXPECT_TRUE(drawing->isActive());
+
+	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+	drawing->turnRows(1, false);
+	EXPECT_NE(drawing->status().rowMillidegrees, 0);
+	drawing->cancelPress();
+	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+	EXPECT_EQ(drawing->status().rowMillidegrees, 0) << "a dropped stroke takes its turn with it";
 }
 
 // The button comes up over the interface or outside the window, where the tool is paused.
@@ -263,11 +270,18 @@ TEST_F(FieldTargetTest, AStrokeLetGoOffTheWorldIsPlacedAsShown) {
 }
 
 // What a colonist has seen since the last move counts, though nothing drawn on the ground has changed.
-TEST_F(FieldTargetTest, AStrokeIsJudgedAgainWhenItIsLetGo) {
+TEST_F(FieldTargetTest, AStrokeHeldStillIsJudgedAgainBeforeAndAsItIsLetGo) {
 	pickPaint(geometry::BrushShape::Circle, 4.0F);
 	hold({{35.0F, 0.0F}, {42.0F, 0.0F}});
 	ASSERT_EQ(drawing->status().message, "the area is unexplored");
 	seen.visibility.revealLanding(ecs::test::fromLanding(0.0, 0.0), 60.0F);
+	drawing->refreshStroke(std::chrono::steady_clock::now() + std::chrono::milliseconds{300});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	drawing->cancel();
+
+	hold({{95.0F, 0.0F}, {102.0F, 0.0F}});
+	ASSERT_EQ(drawing->status().message, "the area is unexplored");
+	seen.visibility.revealLanding(ecs::test::fromLanding(60.0, 0.0), 60.0F);
 	drawing->releaseStroke();
 	EXPECT_EQ(store.all().size(), 1U) << lastToast().second;
 }
