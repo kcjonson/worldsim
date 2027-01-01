@@ -22,6 +22,7 @@ How marks are stored, offered as work, ranked, drawn, and authored. Paths are un
   <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/>
   <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable"/>
   <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable"/>
+  <mark id="dig" label="Dig" icon="pick" colour="mark-dig" on="harvestable"/>
   <mark id="hunt" label="Hunt" icon="bow" colour="mark-hunt" on="huntable"/>
   <mark id="carry_off" label="Carry off" icon="hand" colour="mark-harvest" on="carryable" regionOnly="true"/>
 </orders>
@@ -29,7 +30,7 @@ How marks are stored, offered as work, ranked, drawn, and authored. Paths are un
 
 `on` names a capability the loader knows; hunt is the one kind on `huntable`. A `regionOnly` kind is placed only by a region clearing its ground: the Orders list and the selection panel leave it out. `label` and `icon` are required. The rows of the work table match a cut by its kind's id ([Queries and chains](./queries-and-chains.md#the-work-tables-rows)). The game's config load (`GameConfig.cpp`) refuses a harvestable whose `order` names no mark kind that takes harvestables.
 
-The `harvestable` capability gains a required `order` attribute (`chop`, `harvest`, `mine`) naming its kind; the game's config load fails a harvestable without one, or one naming a kind marks.xml lacks (`GameConfig.cpp`, its one check), and every shipped harvestable is given its kind in the same change. This is the same fact the priorities table needs (which row a harvest falls under), so it's data the work rows read too, not a separate setting. Icons the UI icon set lacks (axe, hand, pick, bow) are added to it.
+The `harvestable` capability gains a required `order` attribute (`chop`, `harvest`, `mine`, `dig`) naming its kind; the game's config load fails a harvestable without one, or one naming a kind marks.xml lacks (`GameConfig.cpp`, its one check), and every shipped harvestable is given its kind in the same change. This is the same fact the priorities table needs (which row a harvest falls under), so it's data the work rows read too, not a separate setting. Icons the UI icon set lacks (axe, hand, pick, bow) are added to it.
 
 ## The mark store
 
@@ -60,7 +61,7 @@ The `harvestable` capability gains a required `order` attribute (`chop`, `harves
 
 ## Offering and ranking
 
-Work entries in `assets/config/work/orders.xml`, one per kind (`chop_marked`, `harvest_marked`, `mine_marked`), each `goal="marked"` with a `mark=` naming its kind, on `committed_work`. An entry is offered only for marks of its kind. Its source query reads `<from goal="marked"/>` (`CandidateSource::GoalMarked`): the one thing the goal marks, when the colonist remembers it. The chain is the cut alone:
+Work entries in `assets/config/work/orders.xml`, one per kind (`chop_marked`, `harvest_marked`, `mine_marked`, `dig_marked`), each `goal="marked"` with a `mark=` naming its kind, on `committed_work`. An entry is offered only for marks of its kind. Its source query reads `<from goal="marked"/>` (`CandidateSource::GoalMarked`): the one thing the goal marks, when the colonist remembers it. The chain is the cut alone:
 
 ```xml
 <chain id="cut_marked">
@@ -110,6 +111,15 @@ A foundation clears its footprint by marking what stands on it, through `RegionC
 - **Player tools skip them.** `MarkRegistry::unmark` and `unmarkAll` take off only the player's marks; a region's mark stays until its region lets it go. The dev API's `/api/dev/mark` clear-all is `unmarkAll`, and its listing names each mark's `player` flag and `regions`.
 - **Deleted:** `clear_site` (clearing.xml), `GoalType::Clear`, `emitClearGoals`, the `<from goal="blockers"/>` source, `FootprintBounds::reachers` and `blockedBy`, and the `clear` action. The global task list (`GlobalTaskAdapter`) no longer has a Clear row; a site's marks show as marked work.
 - **A built floor blocks spread.** When wild plant spread is built, it refuses to place a plant on a foundation past `Clearing`/`AwaitingMaterials` (half-built or built). This is a requirement on the spread work, recorded here and in wild-plant-spread.md; spread before then lands on the footprint and the keep-clear scan marks it.
+
+## Sites: a thing that has to be dug
+
+The Hole In The Ground costs no material, only work where it is to stand, so its plan is a marked thing like any other. `HoleInTheGroundSite` is a harvestable with `order="dig"`, a shovel for its tool, no yield, and `becomes="HoleInTheGround"`, drawn as a wireframe of the hole. An asset whose harvestable has `becomes` is a site (`AssetDefinition::isSite`), and `AssetRegistry::siteOf` finds the one for a thing. The tool, the claim, the work kept when a colonist leaves it, the badge, and the cancel are those of every mark.
+
+- **Placing.** `PlacementSystem::place` is what the player's click and a replayed `place` both call. It sets up the thing's site when there is one, and the thing itself otherwise. `setUp` holds the place, and for a site puts the player's mark on it and has every colonist in the colony remember it, so the order never waits as not seen. The dev API's `spawn` calls `setUp`, so a spawned site has its order and a spawned hole is a finished one.
+- **Finishing.** When the source is taken for good, `GameSimulation` queues what it becomes at its point and turn. It is set up with the tick's other deferred spawns, after the site has gone.
+- **Cancelling.** `MarkRegistry::unmark` calls back with the mark it took off, and `GameSimulation` destroys the site there and then, in a pause too, with the work done on it and everyone's memory of it. Work that finishes settles its mark, which makes no such call.
+- **Recording.** A placed site is written as `place` with the site's name, and a cancelled one as `unmark`, which takes the site with it on replay.
 
 ## Cancel
 
