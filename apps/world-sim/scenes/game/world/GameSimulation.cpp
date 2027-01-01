@@ -239,6 +239,7 @@ namespace world_sim {
 		aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
+		constructionSystem.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 		const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
 			return ecs::worldSourceRegrowingUntil(placement, defNameId, at, now);
 		};

@@ -2123,8 +2123,7 @@ namespace ecs {
 			}
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
 				const auto* at = world.getComponent<Location>(packagedEntity);
-				return packaged->targetPosition.has_value() && at != nullptr &&
-					   world::distanceMeters(at->point, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
+				return at != nullptr && packaged->isAtTarget(at->point);
 			}
 		}
 		// What an episode he is in took to set down is the episode's, not his to have.

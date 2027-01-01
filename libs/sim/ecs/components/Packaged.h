@@ -43,6 +43,9 @@ struct Packaged {
 	/// The turn it is installed at (ecs::Rotation's meaning, a whole number of turn quanta), set with targetPosition.
 	/// Unset, the item is installed at the turn it has.
 	std::optional<float> targetRotation;
+
+	/// Lying at `at` it is where it goes, to the millimetre: it is set up with no lift. One any way off is picked up first.
+	[[nodiscard]] bool isAtTarget(const world::WorldPoint& at) const { return targetPosition == at; }
 };
 
 } // namespace ecs
