@@ -1264,6 +1264,7 @@ namespace ecs::test {
 		plantTrees(trees);
 		const EntityID colonist = createColonist({0.0F, 0.0F}, trees);
 		const EntityID container = wantWood();
+		world->getComponent<StorageConfiguration>(container)->rules[0].minAmount = 0; // short of one, it would get the wood first
 		for (const glm::vec2& tree : trees) {
 			markTree(tree);
 		}

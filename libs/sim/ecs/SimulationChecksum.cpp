@@ -19,6 +19,7 @@
 #include "components/Location.h"
 #include "components/LowMood.h"
 #include "components/Memory.h"
+#include "components/MinimumsBeingMet.h"
 #include "components/Mood.h"
 #include "components/Movement.h"
 #include "components/NavPath.h"
@@ -701,6 +702,11 @@ namespace ecs {
 				}
 				addEach(hash, storage.refusedItems, [](StateHash& into, const RefusedItem& refused) {
 					into.addAll(refused.defName, refused.category);
+				});
+			});
+			sum += sumOver<MinimumsBeingMet>(world, [](StateHash& hash, const MinimumsBeingMet& met) {
+				addEach(hash, met.minimums, [](StateHash& into, const MinimumsBeingMet::Minimum& minimum) {
+					into.addAll(minimum.item, minimum.category, minimum.units, minimum.mostMissing);
 				});
 			});
 			sum += sumOver<WorkPriorities>(world, [](StateHash& hash, const WorkPriorities& priorities) {

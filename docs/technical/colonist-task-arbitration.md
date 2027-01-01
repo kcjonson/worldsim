@@ -250,13 +250,25 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | Site clear (a foundation's marks, the marked work entries) | none | `committed_work` | its row is the build's, by the root goal |
 | Haul (its root goal a craft or a build) | 37 (floored at 20) | `committed_work` | the root's type classifies it, whatever rung its work entry names |
 | Harvest (its root goal a craft or a build) | 36 (floored at 20) | `committed_work` | the root's type classifies it, whatever rung its work entry names |
-| Haul (storage stocking) | 36 (floored at 15) | `opportunistic_work` | |
-| Harvest (storage stocking) | 35 (floored at 15) | `opportunistic_work` | |
+| Haul (storage stocking) | 36 (floored at 15) | `opportunistic_work` | a refill goes up, below |
+| Harvest (storage stocking) | 35 (floored at 15) | `opportunistic_work` | a refill goes up, below |
 | Haul (opportunistic) | 37 | `opportunistic_work` | |
 | Harvest (opportunistic) | 36 | `opportunistic_work` | |
 | Placing a packaged thing (the `place_packaged` work entry) | 38 | `committed_work` | its entry says `goesFirst`: before the rest of the rung, except work the player ranks above it |
 | An idle row's chain (gathering food) | 12 (flat) | `idle` | ranks by its place in the creature's idle rows ahead of the score |
 | An idle row's chain (strolling, `human/idling`) | 10 (flat) | `idle` | the human includes it after `human/eating`, whose idle row gathers food, so it ranks below gathering food; its score is 0 |
+
+### A refill goes up to committed work
+
+Stocking that fills a storage container short of its minimum is on `opportunistic_work`, and goes up to
+`committed_work` for a decision in which it wins over the best tilling, building, or marked work on offer
+(`AIDecisionSystem::weighRefillsAgainstWork`, once the options are scored). It is weighed by its score with
+`calculateRefillAgainstWork` in place of the below-minimum and cut-for-it terms; the score itself stays, so refills
+rank among themselves as ever. It isn't on `committed_work` for good because it would then come before all other
+stocking, however far off, and before ordinary needs with no other work to do. While work for a craft is on offer, or
+he holds goods for a craft or a site or a crate to install, none goes up, nor one of an item he could fetch for a site; one he already holds goods for always does. `MinimumsBeingMet` on the container remembers each minimum from when a quarter of it is missing until it is
+met, with the most that was missing. [Against other work](../design/game-systems/colonists/hauling-priority.md#against-other-work)
+has what the player sees.
 
 ### Within-tier score composition
 

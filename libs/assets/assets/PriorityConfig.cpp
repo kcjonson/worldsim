@@ -136,6 +136,7 @@ namespace assets {
 		inProgressConfig = InProgressBonusConfig{};
 		storagePriorityConfig = StoragePriorityConfig{};
 		belowMinimumConfig = BelowMinimumConfig{};
+		refillAgainstWorkConfig = RefillAgainstWorkConfig{};
 		sameGoodsConfig = SameGoodsConfig{};
 		boundGoodsConfig = BoundGoodsConfig{};
 		waitingConfig = WaitingConfig{};
@@ -181,6 +182,11 @@ namespace assets {
 		return static_cast<float>(belowMinimumConfig.bonus) + static_cast<float>(belowMinimumConfig.missing) * std::clamp(missingShare, 0.0F, 1.0F);
 	}
 
+	float PriorityConfig::calculateRefillAgainstWork(float missingShare) const {
+		return static_cast<float>(refillAgainstWorkConfig.bonus) +
+			   static_cast<float>(refillAgainstWorkConfig.missing) * std::clamp(missingShare, 0.0F, 1.0F);
+	}
+
 	float PriorityConfig::calculateWaitingBonus(double gameHours) const {
 		const double bonus = std::max(0.0, gameHours) * waitingConfig.bonusPerHour;
 		return static_cast<float>(std::min(bonus, static_cast<double>(waitingConfig.maxBonus)));
@@ -212,6 +218,14 @@ namespace assets {
 		const pugi::xml_node minimumNode = node.child("BelowMinimum");
 		belowMinimumConfig.bonus = static_cast<int16_t>(reader.childInteger(minimumNode, "BelowMinimum", "bonus", 0, kInt16Max));
 		belowMinimumConfig.missing = static_cast<int16_t>(reader.childInteger(minimumNode, "BelowMinimum", "missing", 0, kInt16Max));
+
+		const pugi::xml_node refillNode = node.child("RefillAgainstWork");
+		refillAgainstWorkConfig.bonus = static_cast<int16_t>(reader.childInteger(refillNode, "RefillAgainstWork", "bonus", 0, kInt16Max));
+		refillAgainstWorkConfig.missing = static_cast<int16_t>(reader.childInteger(refillNode, "RefillAgainstWork", "missing", 0, kInt16Max));
+		refillAgainstWorkConfig.startsAt = reader.childNumber(refillNode, "RefillAgainstWork", "startsAt");
+		if (refillAgainstWorkConfig.startsAt <= 0.0F || refillAgainstWorkConfig.startsAt > 1.0F) {
+			reader.refuseChild(refillNode, "RefillAgainstWork", "startsAt", "above 0 and at most 1");
+		}
 
 		sameGoodsConfig.bonus =
 			static_cast<int16_t>(reader.childInteger(node.child("SameGoods"), "SameGoods", "bonus", 0, kInt16Max));

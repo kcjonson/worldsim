@@ -27,7 +27,7 @@ Colonists always evaluate what to do in this fixed order. A higher rung interrup
 | `own_unfinished_work` | A craft whose part-done unit the colonist holds  | Back to the half-made axe          |
 | `committed_work`      | A queued craft, build, teardown, site clear, or placement carry, and its provisioning | Finish the house foundation        |
 | `ordinary_need`       | Need below its seek threshold                    | Slightly hungry, seeks food        |
-| `opportunistic_work`  | Needs satisfied; loose work available            | Haul items, stock storage, harvest |
+| `opportunistic_work`  | Needs satisfied; loose work available. Filling a container short of its minimum can go before committed work ([Against other work](./hauling-priority.md#against-other-work)) | Haul items, stock storage, harvest |
 | `idle`                | Nothing else to do                               | Gather food for larder, wander     |
 
 What a colonist does at each rung (a need's chain, a piece of work, an idle chain, a player's order, a low-mood behavior) is defined in data as chains of steps whose targets are picked by queries ([Queries and chains](../../../technical/queries-and-chains.md#rungs), which holds the ladder); the rungs say only what comes first. A low-mood behavior sits directly below critical needs and above the player's orders ([Mood](./mood.md#the-episode-cycle)), and [Interruptable crafts](../../../technical/interruptable-crafts.md#the-ladder) gives urgent needs and a crafter's own unfinished work their rungs.

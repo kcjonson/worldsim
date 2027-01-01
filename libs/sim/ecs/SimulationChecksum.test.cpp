@@ -16,6 +16,7 @@
 #include "components/Knowledge.h"
 #include "components/LowMood.h"
 #include "components/Memory.h"
+#include "components/MinimumsBeingMet.h"
 #include "components/Mood.h"
 #include "components/Movement.h"
 #include "components/NavPath.h"
@@ -266,6 +267,14 @@ namespace ecs {
 				 [](StorageConfiguration& storage) {
 					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
 				 }}
+			);
+			edits.operator()<MinimumsBeingMet>(
+				ChecksumPart::Goals,
+				{[](MinimumsBeingMet& met) { met.minimums.emplace_back(); },
+				 [](MinimumsBeingMet& met) { met.minimums[0].item = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].category = assets::ItemCategory::Food; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].units = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].mostMissing = 0.5F; }}
 			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
