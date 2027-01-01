@@ -190,7 +190,8 @@ namespace assets {
 		uint32_t	totalResourceMin = 0; // Min initial resource pool, in yield units (0 = single harvest)
 		uint32_t	totalResourceMax = 0; // Max initial resource pool, in yield units (0 = single harvest)
 		std::string requiredToolType;	 // Tool type a colonist must hold to harvest (empty = none, e.g. "Axe")
-		std::string orderKind;			 // The kind of mark that takes it (assets/config/orders/marks.xml: chop, harvest, mine); required
+		std::string orderKind;			 // The kind of mark that takes it (assets/config/orders/marks.xml: chop, harvest, mine, dig); required
+		std::string becomes;			 // What stands there once it is harvested (empty = nothing); its own def is that thing's site
 	};
 
 	/// Craftable capability - entity is a crafting station
@@ -771,6 +772,9 @@ namespace assets {
 		[[nodiscard]] bool isEdible() const {
 			return itemProperties.has_value() && itemProperties->isEdible();
 		}
+
+		/// Whether working it turns it into another thing, whose site it is.
+		[[nodiscard]] bool isSite() const { return capabilities.harvestable.has_value() && !capabilities.harvestable->becomes.empty(); }
 
 		/// The footprint of an instance of the given age class; None when the def has no footprint
 		/// or the class is out of range. A def without age classes answers for class 0.

@@ -93,6 +93,9 @@ namespace assets {
 		/// One vector read, for loops that hold ids.
 		[[nodiscard]] const AssetDefinition* getDefinitionById(uint32_t id) const;
 
+		/// The definition put down where `defName` is to be made, which becomes it once worked; null for a thing with no site.
+		[[nodiscard]] const AssetDefinition* siteOf(const std::string& defName) const;
+
 		/// The template id of a def's mesh for an instance with `traits`, building the template the
 		/// first time. One template per (def, age class, variant): a simple (SVG) asset is one
 		/// drawing, and groundcover renders its variants itself, so both map every traits value to

@@ -10,6 +10,7 @@
   <mark id="chop" label="Chop" icon="axe" colour="mark-chop" on="harvestable"/>
   <mark id="harvest" label="Harvest" icon="hand" colour="mark-harvest" on="harvestable"/>
   <mark id="mine" label="Mine" icon="pick" colour="mark-mine" on="harvestable"/>
+  <mark id="dig" label="Dig" icon="pick" colour="mark-dig" on="harvestable"/>
   <mark id="hunt" label="Hunt" icon="bow" colour="mark-hunt" on="huntable"/>
   <mark id="carry_off" label="Carry off" icon="hand" colour="mark-harvest" on="carryable" regionOnly="true"/>
 </orders>

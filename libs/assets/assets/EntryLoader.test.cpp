@@ -2253,7 +2253,7 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 	const EntryLibrary& library = loaded.library;
-	for (const std::string_view kind : {"chop", "harvest", "mine"}) {
+	for (const std::string_view kind : {"chop", "harvest", "mine", "dig"}) {
 		const EntryHandle<MarkEntry> mark = library.findMark(kind);
 		ASSERT_TRUE(mark.valid()) << kind;
 		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
@@ -2297,6 +2297,9 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		const EntryHandle<MarkEntry> mark = library.findMark(order);
 		EXPECT_TRUE(mark.valid() && library.marks[mark.index].on == CapabilityType::Harvestable) << name << " names \"" << order << "\"";
 		kindOf[name] = order;
+		if (definition->isSite()) {
+			continue; // it gives nothing, so nobody cuts it for its goods
+		}
 		const AssetDefinition* yield = registry.getDefinitionById(registry.harvestYieldId(registry.getDefNameId(name)));
 		ASSERT_NE(yield, nullptr) << name;
 		const EntryHandle<WorkRow> row = workRowOf(library, {.work = library.findWork("cut_for_goal"), .itemCategory = yield->category, .cut = mark});
@@ -2307,6 +2310,7 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 	EXPECT_EQ(kindOf["Flora_TreeOak"], "chop");
 	EXPECT_EQ(kindOf["Granite"], "mine");
 	EXPECT_EQ(kindOf["Flora_BerryBush"], "harvest");
+	EXPECT_EQ(kindOf["HoleInTheGroundSite"], "dig");
 	EXPECT_EQ(rowOf["Flora_TreeOak"], "fell_trees");
 	EXPECT_EQ(rowOf["Granite"], "mine");
 	EXPECT_EQ(rowOf["Flora_BerryBush"], "foraging");
@@ -2341,6 +2345,8 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"deconstruct"}, {}, "deconstruct"},
 		{{"place_packaged"}, {}, "furniture_install"},
 		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
+		{{"dig_marked"}, {.cut = library.findMark("dig")}, "dig"},
+		{{"dig_marked"}, {.root = WorkRoot::Build, .cut = library.findMark("dig")}, "clear_site"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &weaving}, "tailoring"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &unskilled}, "crafting"},
