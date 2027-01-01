@@ -77,10 +77,10 @@ namespace {
 	}
 
 	// One a step: the next is kept off it once an update has seen it.
-	ecs::EntityID put(HeadlessGame& game, const char* defName) {
+	ecs::EntityID put(HeadlessGame& game, const char* defName, float rowsFrom = 4.0F) {
 		for (int index = 0; index < 200; ++index) {
 			const world::WorldPoint at =
-				game.home() + glm::vec2(static_cast<float>(index % 15) * 2.0F - 14.0F, static_cast<float>(index / 15) * 2.0F + 4.0F);
+				game.home() + glm::vec2(static_cast<float>(index % 15) * 2.0F - 14.0F, static_cast<float>(index / 15) * 2.0F + rowsFrom);
 			if (!game.items().refusalAt(defName, at, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
 				return game.items().spawnEntity(defName, at, 0);
 			}
@@ -145,7 +145,7 @@ namespace {
 					game.plans().devCommitOpening(built.segments().front().id, 0.5F, "Door", "Regular", false), construction::kInvalidOpening
 				);
 			} else if (step == 15) {
-				spot = put(game, "SleepingSpot");
+				spot = put(game, "SleepingSpot", 12.0F); // clear of where the bed is sent
 			} else if (step == 16) {
 				shelf = put(game, "Shelf");
 			} else if (step == 17) {
