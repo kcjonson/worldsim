@@ -86,7 +86,8 @@ namespace vision::globe {
 		// The body of a soft ring that was found from this eye, whose storage `out` lends. One gone since still has its outline
 		// until forgetGone, so that whoever draws a look has all of it for as long as the look lasts.
 		void outlineOf(const SoftRing& soft, const geometry::globe::Frame& eye, SightBody& out) const;
-		void forgetGone() { gone.clear(); }
+		// Forgets those gone by version `seenTo`, once no look older than that is left.
+		void forgetGone(std::uint64_t seenTo);
 
 		std::size_t size() const { return count; }
 
@@ -96,6 +97,7 @@ namespace vision::globe {
 	  private:
 		struct GoneRing {
 			std::uint64_t						serial = 0;
+			std::uint64_t						goneAt = 0; // the version that no longer had it
 			std::vector<geometry::globe::Place> outline;
 			std::string							defName;
 		};
@@ -115,7 +117,7 @@ namespace vision::globe {
 		std::vector<PlacedRing>	   rings;
 		std::vector<PlacedShape>   shapes;
 		std::vector<std::int32_t>  freeSlots;
-		std::vector<GoneRing>	   gone; // the soft ones
+		std::vector<GoneRing>	   gone;
 		geometry::globe::SpaceGrid grid{16'000};
 	};
 

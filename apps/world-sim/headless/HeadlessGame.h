@@ -5,6 +5,7 @@
 // use it. Only what the game draws is left out, and the ground the camera would hold.
 
 #include "scenes/game/world/GameSimulation.h"
+#include "scenes/game/world/GameTicks.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/recording/OrderReplay.h"
@@ -61,7 +62,6 @@ namespace world_sim {
 			const GameData&									data;
 			std::shared_ptr<const worldgen::GeneratedWorld> planet;
 			RecordedGame									game;
-			float											stepSeconds = 1.0F / 60.0F;
 			Workers											workers = Workers::LandWhenDone;
 		};
 		/// Lands the crew. The planet's grid has to be installed first and to outlast this, and only one game may live at a
@@ -71,8 +71,11 @@ namespace world_sim {
 		HeadlessGame(const HeadlessGame&) = delete;
 		HeadlessGame& operator=(const HeadlessGame&) = delete;
 
-		/// One frame of the game scene: the player's orders, the ground, and, unless paused, the simulation.
+		/// The ground, and one update with the recorded orders due before it; only the ground while the game is paused.
 		void step();
+		/// The same in a frame of the game scene so long: as many updates as are due at the game's speed, however long they take.
+		/// How many there were.
+		int frame(double realSeconds);
 
 		[[nodiscard]] ecs::SimulationChecksum checksum() const {
 			return ecs::checksumOf(simulation->entities(), &drawing->world(), &simulation->fields(), &simulation->workedGround());
@@ -89,7 +92,7 @@ namespace world_sim {
 
 	  private:
 		[[nodiscard]] assets::AsyncChunkProcessor::Args placingArgs();
-		void											finishWorkers();
+		void											takeInGround();
 
 		Args											  args;
 		std::shared_ptr<const world::PlanetGround>		  planetGround;
@@ -101,9 +104,9 @@ namespace world_sim {
 		std::unique_ptr<DrawingSystem>					  drawing;
 		std::unique_ptr<PlacementSystem>				  placing;
 		std::unique_ptr<OrderReplay>					  replay;
+		std::optional<GameTicks>						  ticks;
 		std::unique_ptr<assets::AsyncChunkProcessor>	  plantPlacing; // last: its jobs read the rest
 		world::WorldPoint								  landed;
-		double											  secondsRun = 0.0;
 	};
 
 	/// The checksum after each of `steps` steps of a new game, which `prepare` sees first.

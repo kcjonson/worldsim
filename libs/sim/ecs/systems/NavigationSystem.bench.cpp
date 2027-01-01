@@ -88,6 +88,7 @@
 
 #include <ecs/LandingPoints.test.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -96,7 +97,7 @@ namespace {
 
 	using Clock = std::chrono::steady_clock;
 
-	constexpr float	 kTickSeconds  = 1.0F / 60.0F;
+	constexpr float	 kTickSeconds  = ticks::kSeconds;
 
 	// The obstacle field's layout, by WORLDSIM_BENCH_FOREST (see the file comment).
 	struct ObstacleLayout {
@@ -411,19 +412,17 @@ namespace {
 	}
 
 	// range(0) movers on a grid 100 m apart over the obstacle field, the ground round each settled, then every one walking
-	// 60 m east at 2 m/s and range(1) times game speed (a tick moves him that many times as far), into dense ground nobody
-	// has meshed. Each tick runs as a frame does: update(), every mover's stride through stepWithinSight as MovementSystem
+	// 60 m east at 2 m/s, into dense ground nobody has meshed. Each tick runs as the game's does: update(), every mover's stride through stepWithinSight as MovementSystem
 	// takes it, endTick(); the time is update()'s and endTick()'s. Strides that stepWithinSight cut short are counted.
-	// range(2): gap.
+	// range(1): gap.
 	void BM_WalkingMovers(benchmark::State& state) {
 		constexpr float kWalkSpeed	= 2.0F;
 		constexpr float kWalkMeters = 60.0F;
 		const auto		count		= static_cast<int>(state.range(0));
-		const auto		speed		= static_cast<float>(state.range(1));
-		const float		stride		= kWalkSpeed * kTickSeconds * speed;
+		constexpr float stride		= kWalkSpeed * kTickSeconds;
 		const int		tickCount	= static_cast<int>(std::ceil(kWalkMeters / stride));
 		for (auto _ : state) {
-			Rig		  rig(state.range(2));
+			Rig		  rig(state.range(1));
 			const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
 			for (int i = 0; i < count; ++i) {
 				rig.addMover(kLanding + glm::vec2{60.0F + static_cast<float>(i % side) * 100.0F, 60.0F + static_cast<float>(i / side) * 100.0F});
@@ -434,7 +433,7 @@ namespace {
 			std::uint64_t		stopped = 0;
 			for (int t = 0; t < tickCount; ++t) {
 				const Clock::time_point updateStart = Clock::now();
-				rig.nav.update(kTickSeconds * speed);
+				rig.nav.update(kTickSeconds);
 				const double updateUs = std::chrono::duration<double, std::micro>(Clock::now() - updateStart).count();
 				for (const ecs::EntityID mover : rig.movers) {
 					const world::WorldPoint at = rig.world.getComponent<ecs::Location>(mover)->point;
@@ -454,7 +453,6 @@ namespace {
 			}
 			stats.report(state);
 			state.counters["movers"]	   = static_cast<double>(count);
-			state.counters["speed"]		   = static_cast<double>(speed);
 			state.counters["stopped"]	   = static_cast<double>(stopped);
 			state.counters["stoppedShare"] = static_cast<double>(stopped) / static_cast<double>(strides);
 		}
@@ -1067,9 +1065,9 @@ BENCHMARK(BM_ColdSettle)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillis
 BENCHMARK(BM_Steady)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_FellObstacle)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_BuildWall)->Args({0, 0})->Args({0, 2})->Args({1, 0})->Args({1, 2})->Iterations(1)->Unit(benchmark::kMillisecond);
-// BM_WalkingMovers: movers, game speed, gap.
+// BM_WalkingMovers: movers, gap.
 BENCHMARK(BM_WalkingMovers)
-	->ArgsProduct({{1, 10, 50, 100}, {1, 10}, {0, 2}})
+	->ArgsProduct({{1, 10, 50, 100}, {0, 2}})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_Landing)->Iterations(1)->Unit(benchmark::kMillisecond);

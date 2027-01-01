@@ -4,6 +4,7 @@
 
 #include <cedar/utils/Log.h>
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
@@ -12,8 +13,7 @@
 namespace ecs {
 
 namespace {
-	// Number of valid GameSpeed enum values
-	constexpr int kSpeedMultiplierCount = 4;
+	constexpr std::array kTimesNormal{0.0, 1.0, 3.0, 10.0}; // by GameSpeed
 }  // namespace
 
 TimeSystem::TimeSystem(Args args)
@@ -23,7 +23,8 @@ TimeSystem::TimeSystem(Args args)
 }
 
 void TimeSystem::update(float deltaTime) {
-	elapsedSimulationSeconds += static_cast<double>(deltaTime) * static_cast<double>(gameTimeScale());
+	// The product as a float, which for a tick's 0.05F is three seconds to the last bit.
+	elapsedSimulationSeconds += static_cast<double>(deltaTime * kClockRate);
 }
 
 void TimeSystem::setSpeed(GameSpeed speed) {
@@ -102,10 +103,8 @@ bool TimeSystem::advanceToClock(double secondsSinceMidnight) {
 	return true;
 }
 
-float TimeSystem::speedScale() const {
-	int speedIndex = static_cast<int>(currentSpeed);
-	assert(speedIndex >= 0 && speedIndex < kSpeedMultiplierCount && "Invalid GameSpeed enum value");
-	return kSpeedMultipliers[speedIndex];
+double timesNormal(GameSpeed speed) {
+	return kTimesNormal.at(static_cast<std::size_t>(speed));
 }
 
 double simulationSeconds(World& world) {

@@ -252,7 +252,7 @@ namespace {
 	TEST(RecordedGameTest, ReadsBackAsItWasWritten) {
 		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
 		const RecordedStart									  start = startOfTwo(*planet);
-		const RecordedOrder order{.seconds = 0.1 + 0.2, .line = {.verb = "craft", .values = {{"thing", "A = 50% b"}, {"only", ""}}}};
+		const RecordedOrder order{.updates = 12'345, .line = {.verb = "craft", .values = {{"thing", "A = 50% b"}, {"only", ""}}}};
 
 		std::istringstream	text(textOf(start) + textOf(order));
 		const RecordingRead read = readRecording(text);
@@ -261,11 +261,13 @@ namespace {
 		EXPECT_EQ(read.game->start.party[0].name, "Ann = 1%");
 		EXPECT_EQ(read.game->start.clockStart.clockSecondsAtStart, start.clockStart.clockSecondsAtStart);
 		ASSERT_EQ(read.game->orders.size(), 1U);
-		EXPECT_EQ(read.game->orders[0].seconds, order.seconds);
+		EXPECT_EQ(read.game->orders[0].updates, order.updates);
 		EXPECT_EQ(read.game->orders[0].line.values, order.line.values);
 
-		std::istringstream noStart("1 speed to=2\n");
+		std::istringstream noStart("1 mark kind=hunt\n");
 		EXPECT_FALSE(readRecording(noStart).game.has_value());
+		std::istringstream old("game sessionSeed=7 worldSeed=1\n0.5 speed to=2\n");
+		EXPECT_EQ(readRecording(old).problem, "line 1: another version of the game recorded it, in a form this one can't play");
 	}
 
 	TEST(RecordedGameTest, WhoseAnItemIsHasNoOrder) {
@@ -304,9 +306,9 @@ namespace {
 		const RecordedStart									  start = startOfTwo(*planet);
 		const ecs::AnimalKey								  farDeer(start.drop.chunk(), 0, 0);
 		const ecs::AnimalKey								  nearDeer(start.drop.chunk(), 0, 1);
-		const auto											  order = [&](const char* verb, double seconds) {
+		const auto											  order = [&](const char* verb, std::uint64_t updates) {
 			   return RecordedOrder{
-				   .seconds = seconds,
+				   .updates = updates,
 				   .line = {
 					   .verb = verb,
 					   .values = {
@@ -318,7 +320,7 @@ namespace {
 		HeadlessGame game({
 			.data = data,
 			.planet = planet,
-			.game = {.start = start, .orders = {order("mark", 0.0), order("unmark", 0.5)}},
+			.game = {.start = start, .orders = {order("mark", 0), order("unmark", 10)}},
 			.workers = Workers::WaitedFor,
 		});
 		ecs::World&		   entities = game.entities();
@@ -377,7 +379,6 @@ namespace {
 		};
 		ASSERT_EQ(onTheField(), 8);
 
-		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 		const ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
 		const auto				 endWalksAtTheEdge = [&] {
 			int ended = 0;
@@ -660,8 +661,6 @@ namespace {
 					shows(ecs::ChecksumPart::Construction, [&] {
 						EXPECT_TRUE(game.plans().demolishBuilding(built.segments().front().hostFoundation).given);
 					});
-				} else if (step == 30) {
-					entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 				} else if (step == 60) {
 					ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
 					const auto chosen = std::ranges::find_if(marks.all(), [](const auto& each) { return each.second.byPlayer; });
@@ -676,7 +675,7 @@ namespace {
 				}
 				recorder->beforeUpdate();
 				game.step();
-				recorder->afterUpdate(1.0F / 60.0F);
+				recorder->afterUpdate();
 				played.push_back(game.checksum());
 			}
 
@@ -711,7 +710,7 @@ namespace {
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
-				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
+				 {"foundation", 2}, {"place", 5}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
 				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4},
 				 {"field", 2}, {"field_rows", 1}, {"field_crop", 2}, {"field_name", 2}, {"field_remove", 1}
 			 }) {
@@ -722,6 +721,37 @@ namespace {
 		const Playthrough again = playThrough(args(*recording.game), kSteps);
 		EXPECT_EQ(again.refusals, std::vector<std::string>{});
 		EXPECT_TRUE(sameSums(played, again.sums));
+
+		// However long the frames are and whatever the speed, each update is the one it was.
+		struct Pace {
+			const char*			name;
+			ecs::GameSpeed		speed;
+			std::vector<double> frames; // seconds, over and over
+		};
+		for (const Pace& pace : {
+				 Pace{"1x at 144 frames a second", ecs::GameSpeed::Normal, {1.0 / 144.0}},
+				 Pace{"10x in uneven frames", ecs::GameSpeed::VeryFast, {1.0 / 30.0, 1.0 / 144.0, 1.0 / 60.0, 0.09, 1.0 / 240.0}}
+			 }) {
+			SCOPED_TRACE(pace.name);
+			HeadlessGame game(args(*recording.game));
+			game.entities().getSystem<ecs::TimeSystem>().setSpeed(pace.speed);
+			const std::uint64_t began = game.entities().updateNumber();
+			std::size_t			most = 0;
+			std::size_t			done = 0;
+			for (std::size_t frame = 0; done < played.size(); ++frame) {
+				const int updates = game.frame(pace.frames[frame % pace.frames.size()]);
+				most = std::max(most, static_cast<std::size_t>(updates));
+				done = game.entities().updateNumber() - began;
+				if (updates == 0 || done > played.size()) {
+					continue;
+				}
+				for (const ecs::ChecksumPart part : game.checksum().partsUnlike(played[done - 1])) {
+					ADD_FAILURE() << ecs::checksumPartName(part) << " differs after update " << done;
+				}
+				ASSERT_FALSE(HasFailure());
+			}
+			EXPECT_EQ(most > 1, pace.speed == ecs::GameSpeed::VeryFast) << most << " updates in a frame";
+		}
 	}
 
 	// Nothing moves in a pause but what the player orders, and the game after it is the one where he gave the same orders
@@ -760,7 +790,7 @@ namespace {
 				const bool stands = clock.isPaused();
 				recorder->beforeUpdate();
 				game.step();
-				recorder->afterUpdate(stands ? 0.0 : static_cast<double>(1.0F / 60.0F));
+				recorder->afterUpdate();
 				if (!stands) {
 					paused.push_back(game.checksum());
 				}
@@ -833,7 +863,7 @@ namespace {
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
-				 {"speed", 2}, {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"field_crop", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
+				 {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"field_crop", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}

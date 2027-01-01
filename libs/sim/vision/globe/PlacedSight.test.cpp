@@ -248,11 +248,32 @@ TEST_P(RoundPlacedSight, ASoftRingGoneKeepsItsOutlineUntilItIsForgotten) {
 		 }
 	};
 	expectOutline("standing");
+	const std::uint64_t before = placed.version();
 	placed.remove(keyAt(at));
 	expectOutline("gone");
 	placed.add(keyAt({4'000, 0}), std::vector<Ring>{rectangle({-100, -300}, {100, 300})}, "Sapling", 0);
 	ASSERT_EQ(within({0, 0}, 9'000).front().slot, found.slot);
 	expectOutline("another in its place");
+	placed.forgetGone(before);
+	expectOutline("somebody hasn't looked since");
+}
+
+// So has whoever was built with it while it was soft, though it had turned opaque when it went.
+TEST_P(RoundPlacedSight, ASoftRingTurnedOpaqueKeepsItsOutlineOnceGone) {
+	const Vec2i64 at{3'000, -1'000};
+	placed.add(keyAt(at), std::vector<Ring>{kSquare}, "Bush", 0);
+	const Frame			   eye = ground.eyeAt({0, 0});
+	const RingInReach	   found = within({0, 0}, 5'000).front();
+	const vision::SoftRing soft{.serial = found.serial, .slot = found.slot, .centre = found.centre, .diameterMm = 565, .arrival = 77};
+	const std::size_t	   edges = placed.sightBody(found, eye, 77).edges.size();
+	ASSERT_EQ(placed.ring(found.slot).kind, BodyKind::Soft);
+	placed.setOpaqueLeastDiameterMm(500);
+	ASSERT_EQ(placed.ring(found.slot).kind, BodyKind::Opaque);
+	placed.remove(keyAt(at));
+	vision::SightBody out;
+	placed.outlineOf(soft, eye, out);
+	EXPECT_EQ(out.defName, "Bush");
+	EXPECT_EQ(out.edges.size(), edges);
 }
 
 INSTANTIATE_TEST_SUITE_P(Spots, RoundPlacedSight, ::testing::ValuesIn(kSpots), [](const auto& spot) {

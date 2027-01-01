@@ -498,7 +498,7 @@ namespace {
 
 		/// Runs the updates from one pass of ConstructionSystem to the next.
 		void refresh() {
-			for (std::uint32_t i = 0; i < ConstructionSystem::kUpdateFrameInterval; ++i) {
+			for (std::uint32_t i = 0; i < ConstructionSystem::kPassUpdates; ++i) {
 				world->update(0.016F);
 			}
 		}
@@ -937,7 +937,7 @@ namespace {
 		}
 
 		void refresh() {
-			for (std::uint32_t i = 0; i < ConstructionSystem::kUpdateFrameInterval; ++i) {
+			for (std::uint32_t i = 0; i < ConstructionSystem::kPassUpdates; ++i) {
 				world->update(0.016F);
 			}
 		}
@@ -1362,7 +1362,7 @@ TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
 	blueprint.phase = StructureBlueprint::BuildPhase::Complete;
 	blueprint.demolishing = true;
 	world.addComponent<StructureBlueprint>(order, blueprint);
-	for (std::uint32_t frame = 0; frame < ConstructionSystem::kUpdateFrameInterval; ++frame) {
+	for (std::uint32_t frame = 0; frame < ConstructionSystem::kPassUpdates; ++frame) {
 		world.update(0.016F);
 	}
 	ASSERT_EQ(completed.size(), 1U);

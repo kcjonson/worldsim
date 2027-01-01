@@ -84,6 +84,7 @@ namespace ecs::test {
 	class DressingTest : public ::testing::Test {
 	  protected:
 		static constexpr float	  kFrame = 0.016F;
+		float					  playedAFrame = kFrame; // longer to hurry a long run
 
 		void SetUp() override {
 			world = std::make_unique<World>();
@@ -295,7 +296,7 @@ namespace ecs::test {
 				if (done()) {
 					return true;
 				}
-				world->update(kFrame);
+				world->update(playedAFrame);
 				for (auto& [goods, at] : std::exchange(drops, {})) {
 					land(std::move(goods), at);
 				}

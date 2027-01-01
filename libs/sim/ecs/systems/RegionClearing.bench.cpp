@@ -13,9 +13,10 @@
 // loose piles, one in ten of them on it, range(2) the corners of its outline, range(3) the plants spawned as entities, one
 // in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
 // it, and 20 storage containers that take none of it. It tells how many of each stand or lie on the field, and fails
-// unless every one but the grass holds a mark. Each update of a round looks at one tile, and reads what is placed there and
-// matches its marks only where something changed; of each the best and the middle of 8 rounds are taken, and the dearest
-// update's told, in microseconds:
+// unless every one but the grass holds a mark. A look at a tile reads what is placed there and matches its marks only where
+// something changed; of each tile the best and the middle of 8 rounds are taken, and the dearest's told, in microseconds.
+// An update of the game looks at up to three (ConstructionSystem::kTilesPerUpdate), of which only the last may be read or
+// have spots found:
 // - still: with nothing changed.
 // - far: with a tree felled 30 m off the field before the round, as happens wherever anybody fells.
 // - near: with a tree on the field felled before it.
@@ -23,7 +24,7 @@
 // - first: with every mark made and every spot found, as when the field is new.
 // The run fails too if a tree far off has any of the field read again, or one on it none.
 // And of a round where nothing changed:
-// - whole: its updates together.
+// - whole: its tiles together.
 // - list: where every pile and crate lies noted down, which falls in the poll before the round.
 
 #include "ConstructionSystem.h"
@@ -73,6 +74,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <ticks/Tick.h>
 
 namespace {
 
@@ -92,7 +94,7 @@ namespace {
 	constexpr float			kPlacedMeters = 45.0F;
 	constexpr int			kCrates = 50;
 	constexpr glm::vec2		kDoorAt{4.0F, -8.0F};
-	constexpr std::uint32_t	kUpdatesAPoll = ConstructionSystem::kUpdateFrameInterval;
+	constexpr std::uint32_t	kUpdatesAPoll = ConstructionSystem::kPassUpdates;
 	constexpr std::size_t	kPolls = 200;
 	constexpr std::size_t	kTreesFelled = 12; // fewer than stand on one site
 
@@ -209,7 +211,7 @@ namespace {
 				world.addComponent<Appearance>(crate, Appearance{kShelf});
 				world.addComponent<Packaged>(crate, Packaged{});
 			}
-			doors->update(1.0F / 60.0F);
+			doors->update(ticks::kSeconds);
 			poll();
 		}
 
@@ -466,7 +468,7 @@ namespace {
 
 		struct Round {
 			double				listUs = 0.0;
-			std::vector<double> updateUs;
+			std::vector<double> tileUs;
 		};
 		Round round() {
 			using Clock = std::chrono::steady_clock;
@@ -480,7 +482,7 @@ namespace {
 			for (bool isWhole = false; !isWhole;) {
 				const auto start = Clock::now();
 				isWhole = clearing.followField(world, owner, outline, root);
-				round.updateUs.push_back(since(start));
+				round.tileUs.push_back(since(start));
 				// As MarkSystem does each update, or they pile up over the whole run.
 				(void)marks->registry().takeChanges();
 				(void)marks->registry().takeUnread();
@@ -589,8 +591,8 @@ namespace {
 			};
 			const auto dearest = [&costOf](const std::vector<LoneField::Round>& rounds) {
 				Cost most;
-				for (std::size_t update = 0; update < rounds.front().updateUs.size(); ++update) {
-					const Cost cost = costOf(rounds, [update](const LoneField::Round& round) { return round.updateUs[update]; });
+				for (std::size_t tile = 0; tile < rounds.front().tileUs.size(); ++tile) {
+					const Cost cost = costOf(rounds, [tile](const LoneField::Round& round) { return round.tileUs[tile]; });
 					most = {.best = std::max(most.best, cost.best), .middle = std::max(most.middle, cost.middle)};
 				}
 				return most;
@@ -601,10 +603,10 @@ namespace {
 			told("spots", dearest(spots));
 			told("first", dearest(first));
 			told("whole", costOf(still, [](const LoneField::Round& round) {
-					 return std::accumulate(round.updateUs.begin(), round.updateUs.end(), 0.0);
+					 return std::accumulate(round.tileUs.begin(), round.tileUs.end(), 0.0);
 				 }));
 			told("list", costOf(still, &LoneField::Round::listUs));
-			state.counters["updates"] = static_cast<double>(still.front().updateUs.size());
+			state.counters["tiles"] = static_cast<double>(still.front().tileUs.size());
 			state.counters["marks"] = static_cast<double>(field.marked());
 			state.counters["searches"] = static_cast<double>(searches);
 			benchmark::DoNotOptimize(iteration);

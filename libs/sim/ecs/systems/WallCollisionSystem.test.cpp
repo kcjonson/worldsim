@@ -33,6 +33,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <ticks/Tick.h>
 
 using ecs::test::kLanding;
 
@@ -105,8 +106,8 @@ namespace {
 		}
 
 		// Walking, pushing past each other, and held by the walls.
-		void addWalkingSystems(World& world, ConstructionWorld& cw, GameSpeed speed) {
-			world.registerSystem<TimeSystem>(testPlanetClock()).setSpeed(speed);
+		void addWalkingSystems(World& world, ConstructionWorld& cw) {
+			world.registerSystem<TimeSystem>(testPlanetClock());
 			world.registerSystem<MovementSystem>();
 			world.registerSystem<PhysicsSystem>();
 			world.registerSystem<CollisionSystem>();
@@ -130,18 +131,17 @@ namespace {
 			*world.getComponent<NavPath>(walker) = route;
 		}
 
-		// Runs until each has stopped, or for `frames`.
-		void runUntilAllStop(World& world, const std::vector<EntityID>& walkers, int frames) {
-			constexpr float kSecondsPerFrame = 1.0F / 144.0F;
+		// Runs until each has stopped, or for `updates`.
+		void runUntilAllStop(World& world, const std::vector<EntityID>& walkers, int updates) {
 			const auto		active = [&](EntityID walker) { return world.getComponent<MovementTarget>(walker)->active; };
-			for (int frame = 0; frame < frames && std::ranges::any_of(walkers, active); ++frame) {
-				world.update(kSecondsPerFrame);
+			for (int update = 0; update < updates && std::ranges::any_of(walkers, active); ++update) {
+				world.update(ticks::kSeconds);
 			}
 		}
 
 		// The same, and expects each to have stopped where he was going.
-		void expectAllArrive(World& world, const std::vector<EntityID>& walkers, int frames) {
-			runUntilAllStop(world, walkers, frames);
+		void expectAllArrive(World& world, const std::vector<EntityID>& walkers, int updates) {
+			runUntilAllStop(world, walkers, updates);
 			for (const EntityID walker : walkers) {
 				EXPECT_FALSE(world.getComponent<MovementTarget>(walker)->active);
 				EXPECT_LT(metersApart(placeOf(world, walker), world.getComponent<MovementTarget>(walker)->target), 2.0F * MovementSystem::kArrivalMeters);
@@ -487,30 +487,28 @@ TEST_F(WallCollisionSystemTest, RouteRoundAFreeEndArrives) {
 	}
 }
 
-// Two who meet in a doorway too narrow for both abreast get past each other at every speed, rather than pushing until
+// Two who meet in a doorway too narrow for both abreast get past each other, rather than pushing until
 // both give up: dead centre, a little off it, and both making for one corner of their routes in it.
 TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
-		for (const auto& [aside, sharedCorner] : {std::pair{0.0F, false}, std::pair{0.004F, false}, std::pair{0.1F, true}}) {
-			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << ", " << aside << " m off centre, "
-											  << (sharedCorner ? "one corner" : "straight"));
-			ConstructionWorld cw;
-			const OpeningId	  door = cw.addOpening(buildWall(cw, {0, 0}, {4000, 0}), 0.5F, "Door", "Wood", "Regular");
-			ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
+	for (const auto& [aside, sharedCorner] : {std::pair{0.0F, false}, std::pair{0.004F, false}, std::pair{0.1F, true}}) {
+		SCOPED_TRACE(::testing::Message() << aside << " m off centre, "
+										  << (sharedCorner ? "one corner" : "straight"));
+		ConstructionWorld cw;
+		const OpeningId	  door = cw.addOpening(buildWall(cw, {0, 0}, {4000, 0}), 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(cw.setOpeningState(door, FoundationState::Built));
 
-			World world;
-			addWalkingSystems(world, cw, speed);
-			const auto walk = [&](glm::vec2 from, glm::vec2 to) {
-				std::vector<glm::vec2> way(sharedCorner ? 1 : 0, glm::vec2{2.0F + aside, 0.0F});
-				way.push_back(to);
-				return spawnWalker(world, from, way);
-			};
-			const glm::vec2 north{2.0F, -3.0F};
-			const glm::vec2 south{2.0F + aside, 3.0F};
-			const EntityID	southward = walk(north, south);
-			const EntityID	northward = walk(south, north);
-			expectAllArrive(world, {southward, northward}, 1200);
-		}
+		World world;
+		addWalkingSystems(world, cw);
+		const auto walk = [&](glm::vec2 from, glm::vec2 to) {
+			std::vector<glm::vec2> way(sharedCorner ? 1 : 0, glm::vec2{2.0F + aside, 0.0F});
+			way.push_back(to);
+			return spawnWalker(world, from, way);
+		};
+		const glm::vec2 north{2.0F, -3.0F};
+		const glm::vec2 south{2.0F + aside, 3.0F};
+		const EntityID	southward = walk(north, south);
+		const EntityID	northward = walk(south, north);
+		expectAllArrive(world, {southward, northward}, ticks::updatesFor(8.5));
 	}
 }
 
@@ -518,27 +516,25 @@ TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
 // all arrive: he doesn't hold the three off until everyone gives up. Left outside, he may be held on the end of a wall between
 // him and where he was going, for which the game gives him a new route (NavigationSystemTest.ShovedOntoAKnownWallsEndHeAsksForHisRouteAgainAndWalksOn).
 TEST_F(WallCollisionSystemTest, OneMeetingThreeInANarrowCorridorIsPushedBackOut) {
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast}) {
-		for (const int wallAt : {550, 450}) { // mm each side of the middle: 0.9 m and 0.7 m between the faces
-			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << ", walls " << wallAt << " mm off");
-			ConstructionWorld cw;
-			buildWall(cw, {2000 - wallAt, -2000}, {2000 - wallAt, 2000});
-			buildWall(cw, {2000 + wallAt, -2000}, {2000 + wallAt, 2000});
+	for (const int wallAt : {550, 450}) { // mm each side of the middle: 0.9 m and 0.7 m between the faces
+		SCOPED_TRACE(::testing::Message() << "walls " << wallAt << " mm off");
+		ConstructionWorld cw;
+		buildWall(cw, {2000 - wallAt, -2000}, {2000 - wallAt, 2000});
+		buildWall(cw, {2000 + wallAt, -2000}, {2000 + wallAt, 2000});
 
-			World world;
-			addWalkingSystems(world, cw, speed);
-			std::vector<EntityID> walkers{spawnWalker(world, {2.0F, -2.5F}, {{2.0F, 2.3F}, {2.0F, 6.5F}})};
-			for (const float behind : {0.0F, 0.7F, 1.4F}) {
-				walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
-			}
-			runUntilAllStop(world, walkers, 3000);
-			const glm::vec2 stoodAt = world::offset(kLanding, placeOf(world, walkers.front()));
-			if (stoodAt.y < 6.0F) {
-				EXPECT_LT(stoodAt.y, -2.0F) << "held in the corridor";
-				walkOn(world, walkers.front(), {{2.0F, -2.5F}, {2.0F, 2.3F}, {2.0F, 6.5F}});
-			}
-			expectAllArrive(world, walkers, 3000);
+		World world;
+		addWalkingSystems(world, cw);
+		std::vector<EntityID> walkers{spawnWalker(world, {2.0F, -2.5F}, {{2.0F, 2.3F}, {2.0F, 6.5F}})};
+		for (const float behind : {0.0F, 0.7F, 1.4F}) {
+			walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
 		}
+		runUntilAllStop(world, walkers, ticks::updatesFor(21.0));
+		const glm::vec2 stoodAt = world::offset(kLanding, placeOf(world, walkers.front()));
+		if (stoodAt.y < 6.0F) {
+			EXPECT_LT(stoodAt.y, -2.0F) << "held in the corridor";
+			walkOn(world, walkers.front(), {{2.0F, -2.5F}, {2.0F, 2.3F}, {2.0F, 6.5F}});
+		}
+		expectAllArrive(world, walkers, ticks::updatesFor(21.0));
 	}
 }
 

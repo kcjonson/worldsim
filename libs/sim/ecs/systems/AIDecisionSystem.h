@@ -2341,7 +2341,7 @@ private:
 	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
 	static constexpr float kWildReEvalInterval = 4.0F;
 
-	/// The frame deltaTime this system was updated with, summed: unscaled by game speed, like the
+	/// The seconds of play this system was updated with, summed, like the
 	/// re-decide timer (Task::timeSinceEvaluation). Stamps DecisionTrace::lastEvaluationTime.
 	/// Regrowth waits, and how long a pile has lain, run on
 	/// TimeSystem::simulationSeconds instead, the clock both are stamped on.

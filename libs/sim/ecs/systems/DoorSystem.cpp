@@ -102,9 +102,8 @@ void DoorSystem::update(float deltaTime) {
 	const TimeSystem* time = world->tryGetSystem<TimeSystem>();
 	gameTime = time != nullptr ? time->simulationSeconds() : 0.0;
 	refreshDoors();
-	const float scaledDeltaTime = time != nullptr ? deltaTime * time->speedScale() : deltaTime;
 	++tick;
-	clock += static_cast<double>(scaledDeltaTime);
+	clock += static_cast<double>(deltaTime);
 	needWhereBodiesStand(); // by the settings as they were, so that a lock never shuts on somebody who got in before it
 	lookAtThings();
 	takeUpSettings();
@@ -112,7 +111,7 @@ void DoorSystem::update(float deltaTime) {
 		routes.clear();
 		return;
 	}
-	needWhereRoutesGo(scaledDeltaTime);
+	needWhereRoutesGo(deltaTime);
 	closeUnneeded();
 }
 
@@ -355,7 +354,7 @@ void DoorSystem::lookAtThings() {
 	}
 }
 
-void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
+void DoorSystem::needWhereRoutesGo(float deltaTime) {
 	const MovementSystem* movement = world->tryGetSystem<MovementSystem>();
 	const double		  openAhead = static_cast<double>(assets::ConstructionRegistry::Get().constraints().openAheadMeters);
 	std::size_t			  walking = 0;
@@ -379,7 +378,7 @@ void DoorSystem::needWhereRoutesGo(float scaledDeltaTime) {
 		const AgentRadius* body = world->getComponent<AgentRadius>(entity);
 		const float		   radius = body != nullptr ? body->radiusMeters : 0.0F;
 		const float		   ground = movement != nullptr ? movement->groundSpeedScale(location.point) : 1.0F;
-		needAhead(location.point, std::max(openAhead, static_cast<double>(radius + (target.speed * ground * scaledDeltaTime))), path, route);
+		needAhead(location.point, std::max(openAhead, static_cast<double>(radius + (target.speed * ground * deltaTime))), path, route);
 	}
 	if (routes.size() != walking) {
 		std::erase_if(routes, [this](const auto& entry) { return entry.second.lastTick != tick; });

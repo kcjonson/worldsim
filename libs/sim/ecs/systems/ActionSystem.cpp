@@ -25,8 +25,7 @@
 namespace ecs {
 
 	void ActionSystem::update(float deltaTime) {
-		// Actions advance in game seconds, so fast-forward (3x/10x) speeds up work.
-		const float scaledDt = deltaTime * world->getSystem<TimeSystem>().gameTimeScale();
+		const float gameSeconds = deltaTime * kClockRate;
 		forgetGoneWalls();
 		builderStands.clear();
 		held.clear();
@@ -48,7 +47,7 @@ namespace ecs {
 			if (task.chain.active()) {
 				foundation::Pcg32 draws = world->drawsFor(entity, DrawPurpose::Chain);
 				runChain(
-					scaledDt,
+					gameSeconds,
 					{.entity = entity,
 					 .position = location.point,
 					 .task = task,

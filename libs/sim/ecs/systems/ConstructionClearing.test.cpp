@@ -67,6 +67,7 @@
 #include <polygon/Region.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
+#include <ticks/Tick.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -107,6 +108,9 @@ namespace ecs::test {
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
 		constexpr const char* kRock = "Rock_ClearTestRock";
 		constexpr const char* kDigSite = "Misc_ClearTestDigSite";
+
+		/// Updates from one look at the sites to the next.
+		constexpr int kPoll = static_cast<int>(ConstructionSystem::kPassUpdates);
 
 		/// An 8 m square with its south-east quarter notched out: the floor is x 0-8 by y 0-4 and x 0-4 by y 4-8.
 		geometry::Ring lShapedRing() {
@@ -2682,10 +2686,10 @@ namespace ecs::test {
 			}
 
 			void poll(EntityID held = kInvalidEntity) {
-				runUntil([] { return false; }, 31, held);
+				runUntil([] { return false; }, kPoll + 1, held);
 			}
 
-			/// Updates of the construction system alone: its polls are the 30th, the 60th, and so on, and a round over the
+			/// Updates of the construction system alone: every `kPoll`th polls the sites, and a round over the
 			/// fields begins with the update after one.
 			void step(int updates) {
 				for (int update = 0; update < updates; ++update) {
@@ -2929,9 +2933,9 @@ namespace ecs::test {
 				placeAroundTheSite(things);
 				(void)drawField({{12'000, 0}, {60'000, 0}, {60'000, 10'000}, {12'000, 10'000}});
 				(void)drawField({{12'000, 20'000}, {60'000, 20'000}, {60'000, 30'000}, {12'000, 30'000}});
-				for (int update = 0; update < 70; ++update) {
+				for (int update = 0; update < 3 * kPoll; ++update) {
 					step(1);
-					if (update == 31) {
+					if (update == kPoll + 1) {
 						pileAt({55.0F, 25.0F}, "Pebble");
 					}
 					if (isDrawing) {
@@ -3231,16 +3235,16 @@ namespace ecs::test {
 		EXPECT_EQ(construction->setDownSearches(), searches);
 	}
 
-	// Without it a wide field is read in one frame, a thing on the line between two tiles is missed or counted twice, or the
+	// Without it a wide field is read in one update, a thing on the line between two tiles is missed or counted twice, or the
 	// panel tells the count of half a field.
-	TEST_F(FieldClearingTest, AWideFieldIsLookedOverATileAnUpdate) {
+	TEST_F(FieldClearingTest, AWideFieldIsReadATileAnUpdate) {
 		std::vector<Placed> trees;
 		for (const glm::vec2 at : {glm::vec2{13.0F, 1.0F}, {31.999F, 5.0F}, {32.0F, 6.0F}, {32.001F, 7.0F}, {40.0F, 20.0F}, {52.0F, 19.999F}, {71.0F, 29.0F}}) {
 			trees.push_back(placed(kTree, at));
 		}
 		placeAroundTheSite(trees, {40.0F, 15.0F});
 		const EntityID field = drawField({{12'000, 0}, {72'000, 0}, {72'000, 30'000}, {12'000, 30'000}});
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U) << "never in the update the sites are polled in";
 		step(1);
 		EXPECT_GE(marks->registry().regionMarkCount(field), 1U);
@@ -3253,6 +3257,44 @@ namespace ecs::test {
 		EXPECT_TRUE(left.isKnown);
 		ASSERT_EQ(left.standing.size(), 1U);
 		EXPECT_EQ(left.standing.front().count, trees.size());
+	}
+
+	// Without it a large field takes three times as long to get round, or one update has two of the dear tiles.
+	TEST_F(FieldClearingTest, ThreeTilesAnUpdateAreLookedOverButNoneAfterADearOne) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
+		const std::array<glm::vec2, 4> trees{{{22.0F, 5.0F}, {42.0F, 5.0F}, {62.0F, 5.0F}, {82.0F, 5.0F}}}; // one on each tile
+		std::vector<Placed>			   standing;
+		for (const glm::vec2 at : trees) {
+			standing.push_back(placed(kTree, at));
+		}
+		placeAroundTheSite(standing, {52.0F, 5.0F}, 45.0F);
+		const EntityID field = drawField({{12'000, 0}, {92'000, 0}, {92'000, 10'000}, {12'000, 10'000}});
+		// With the marks let go, a tile's tree is marked again once the tile is looked over.
+		const auto markedAfterOneMore = [&] {
+			step(1);
+			std::vector<bool> marked;
+			std::ranges::transform(trees, std::back_inserter(marked), [&](glm::vec2 at) { return fieldMark(field, at) != nullptr; });
+			return marked;
+		};
+		using Marked = std::vector<bool>;
+		step(kPoll + 4); // each is read for the first time
+		step(kPoll - 4);
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, true, true, false}));
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, true, true, true}));
+
+		step(kPoll - 2);
+		ASSERT_TRUE(executor.removeEntity((kLanding + trees[1]).chunk(), kLanding + trees[1], kTree));
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, false, false})) << "the second was read";
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, true, true}));
+
+		pileAt({24.0F, 5.0F}, "Pebble");
+		step(kPoll - 2);
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, false, false})) << "ground was looked for to set the stones down on";
 	}
 
 	// Without it a thing gone since its field's round began is marked where it was, or one that came to a tile already read
@@ -3268,7 +3310,7 @@ namespace ecs::test {
 		const glm::vec2 before{62.0F, 5.0F};
 		const glm::vec2 after{16.0F, 5.0F};
 		const EntityID	pile = pileAt(before, "Pebble");
-		step(31);
+		step(kPoll + 1);
 		ASSERT_NE(fieldMark(field, near), nullptr);
 		for (const glm::vec2 felled : {near, far}) {
 			ASSERT_TRUE(executor.removeEntity((kLanding + felled).chunk(), kLanding + felled, kTree));
@@ -3277,7 +3319,7 @@ namespace ecs::test {
 		step(2);
 		EXPECT_EQ(fieldMark(field, far), nullptr);
 		EXPECT_EQ(fieldMark(field, before, "Pebble"), nullptr);
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(fieldMark(field, near), nullptr) << "felled once its tile was read";
 		EXPECT_NE(fieldMark(field, after, "Pebble"), nullptr);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 1U);
@@ -3300,11 +3342,11 @@ namespace ecs::test {
 		placeAroundTheSite({placed(kTree, east)}, {border + 45.0F, 8.0F});
 		ASSERT_EQ(executor.getChunkIndex((kLanding + beyond).chunk()), nullptr);
 		const EntityID field = drawField({{middle - 15'000, 0}, {middle + 15'000, 0}, {middle + 15'000, 16'000}, {middle - 15'000, 16'000}});
-		step(32);
+		step(kPoll + 2);
 		EXPECT_NE(fieldMark(field, east), nullptr);
 		EXPECT_FALSE(construction->leftOn(field).isKnown);
 		placeAroundTheSite({placed(kTree, beyond)}, {border - 45.0F, 8.0F});
-		step(30);
+		step(kPoll);
 		EXPECT_NE(fieldMark(field, beyond), nullptr);
 		EXPECT_TRUE(construction->leftOn(field).isKnown);
 	}
@@ -3327,7 +3369,7 @@ namespace ecs::test {
 		const EntityID first = crateAt(west);
 		const EntityID second = crateAt(east);
 		const auto	   goalOnThem = [&] { return GoalTaskRegistry::Get().getGoal(fieldMark(field, west, kShelf)->goalId); };
-		step(31);
+		step(kPoll + 1);
 		ASSERT_NE(fieldMark(field, west, kShelf), nullptr);
 		const uint64_t goalId = goalOnThem()->id;
 		EXPECT_EQ(goalOnThem()->destinationEntity, first);
@@ -3339,11 +3381,11 @@ namespace ecs::test {
 		EXPECT_EQ(construction->leftOn(field).loose, 2U);
 
 		ecs::setPosition(*world, first, kLanding + glm::vec2{4.0F, -4.0F});
-		step(32);
+		step(kPoll + 2);
 		ASSERT_NE(fieldMark(field, west, kShelf), nullptr);
 		EXPECT_EQ(goalOnThem()->destinationEntity, second);
 		ecs::setPosition(*world, second, kLanding + glm::vec2{4.0F, -4.0F});
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
 	}
 
@@ -3352,8 +3394,9 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
 		}
-		const EntityID field = drawField({{12'000, 0}, {592'000, 0}, {592'000, 10'000}, {12'000, 10'000}}); // 29 tiles
-		step(58);
+		const EntityID field = drawField({{12'000, 0}, {192'000, 0}, {192'000, 10'000}, {12'000, 10'000}});
+		ASSERT_EQ(kPoll, 10) << "the field's nine tiles end just before the second poll";
+		step(2 * kPoll - 2);
 		const glm::vec2 lying{14.0F, 5.0F};
 		pileAt(lying, "Pebble");
 		step(2);
@@ -3362,7 +3405,7 @@ namespace ecs::test {
 		EXPECT_NE(fieldMark(field, lying, "Pebble"), nullptr);
 	}
 
-	// Without it many small fields are read in one frame, or one taken away has the round skip those after it or stop.
+	// Without it many small fields are read in one update, or one taken away has the round skip those after it or stop.
 	TEST_F(FieldClearingTest, ManyFieldsAreLookedOverOneByOneThoughOneGoes) {
 		std::vector<glm::vec2>	  trees;
 		std::vector<geometry::Ring> rings;
@@ -3375,7 +3418,7 @@ namespace ecs::test {
 		for (const geometry::Ring& ring : rings) {
 			fields.push_back(drawField(ring));
 		}
-		step(30);
+		step(kPoll);
 		for (std::size_t index = 0; index < fields.size(); ++index) {
 			if (index == 2) {
 				EXPECT_EQ(fields::removeField(*world, store, store.all()[index].id), "");
@@ -3699,11 +3742,11 @@ namespace ecs::test {
 			}
 		};
 		const EntityID field = drawField({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
-		stepBoth(32);
+		stepBoth(kPoll + 2);
 		ASSERT_EQ(construction->groundTaken(field).size(), 2U);
 		EXPECT_FALSE(construction->groundTaken(field)[0].known) << "its chunk isn't placed";
 		placeAroundTheSite({placed(kTree, {32.1F, 5.0F})}, {32.0F, 10.0F});
-		stepBoth(29);
+		stepBoth(kPoll - 1);
 		EXPECT_TRUE(construction->groundTaken(field)[0].known);
 		EXPECT_FALSE(construction->groundTaken(field)[1].known) << "not read since";
 		stepBoth(1);
@@ -4172,7 +4215,7 @@ namespace ecs::test {
 		const glm::vec2 stone{23.0F, 5.0F};
 		placeAroundTheSite({placed("Pebble", stone)});
 		const EntityID field = drawField();
-		step(31);
+		step(kPoll + 1);
 		ASSERT_NE(fieldMark(field, stone, "Pebble"), nullptr);
 		const std::optional<world::WorldPoint> before = fieldMark(field, stone, "Pebble")->setDownAt;
 		ASSERT_TRUE(before.has_value());
@@ -4181,12 +4224,12 @@ namespace ecs::test {
 		ASSERT_TRUE(over.ok());
 		const FootprintBounds covered{topology.get(over.id)->ring};
 		ASSERT_TRUE(covered.contains(*before));
-		step(30);
+		step(kPoll);
 		const std::optional<world::WorldPoint> after = fieldMark(field, stone, "Pebble")->setDownAt;
 		ASSERT_TRUE(after.has_value());
 		EXPECT_FALSE(covered.contains(*after));
 		const std::uint64_t searches = construction->setDownSearches();
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(construction->setDownSearches(), searches) << "looked for again with nothing changed";
 	}
 

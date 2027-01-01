@@ -16,6 +16,7 @@
 
 #include <assets/placement/RemovalCursor.h>
 #include <construction/ConstructionWorld.h>
+#include <vision/SeenRules.h>
 #include <vision/SightBody.h>
 #include <vision/SightTunables.h>
 #include <vision/globe/PlacedSight.h>
@@ -64,16 +65,17 @@ struct Memory;
 /// Needs a TimeSystem in the same world: a mover's sighting is stamped with the game clock, and a forest ring's
 /// arrival is read against the walking clock.
 ///
-/// Performance: Throttled to run every N frames (default 5) since colonists don't
-/// move fast enough to need per-frame vision updates.
+/// Each looks every third update (vision::kSightPassUpdates), since colonists don't move fast enough to need one in
+/// each, and they take turns, about as many in each update. One who comes, or wakes, looks at once, and from then on in
+/// the turn that had the fewest. A pass, below, is an observer's own turn.
 ///
 /// Sight reads bodies (sight-softening.md 2), its own: the walls, from the construction world, and the placed things that
 /// NavigationSystem's mesh holds, as it says they come and go. It never reads the mesh. Opaque bodies occlude; soft ones
 /// (a tree, a wall stub) do not, and a mover, water, a ford, or the mesh's edge never do. Every placed ring in sight, opaque
 /// or soft, shortens his range as forest depth (sight-softening.md 4).
 ///
-/// Doors are read from the world's DoorSystem at each pass; without one all are shut. One that opens or shuts asks a new
-/// look only of those whose last look met it, and when those are many they are spread over the frames that follow
+/// Doors are read from the world's DoorSystem at each update; without one all are shut. One that opens or shuts asks a new
+/// look only of those whose last look met it, and when those are many they are spread over the updates that follow
 /// (docs/technical/doors.md section 4).
 ///
 /// A look is worked out in whole millimetres of the frame at its eye, with the eye at zero.
@@ -85,8 +87,8 @@ class VisionSystem : public ISystem {
 	static constexpr std::int64_t kSightRebuildStepMm = 500;
 	/// A colonist's walk until the next pass is taken up to whole steps of this in `lead`.
 	static constexpr std::int64_t kLeadWalkStepMm = 100;
-	/// The most looks that only a door asks for in one frame.
-	static constexpr std::size_t kDoorLooksPerFrame = 2;
+	/// The most looks that only a door asks for in one update.
+	static constexpr std::size_t kDoorLooksPerUpdate = 6;
 	/// How far an observer walks before the plants and shore points near him are gathered again: a longer way gathers more
 	/// at once and less often.
 	static constexpr float kGatherStepMeters = 4.0F;
@@ -108,7 +110,7 @@ class VisionSystem : public ISystem {
 	/// and the soft placed ones in `softRings`, in the order they came, whose outlines outlineOf makes; the build's
 	/// shadow edges, indexing into `bodies`; the `lead` that pass computed, the step and the pass's walk, which the
 	/// drawing widens by; and the reach lead the shape was built to, that walk up to whole kLeadWalkStepMm and
-	/// one more, with `reach`. Valid until vision's next pass. Empty for an entity vision has not observed.
+	/// one more, with `reach`. Valid until vision's next update. Empty for an entity vision has not observed.
 	struct SightBodies {
 		const std::vector<vision::SightBody>*  bodies	   = nullptr;
 		const std::vector<vision::SoftRing>*   softRings   = nullptr;
@@ -139,15 +141,19 @@ class VisionSystem : public ISystem {
 	[[nodiscard]] int priority() const override { return 45; }
 	[[nodiscard]] const char* name() const override { return "Vision"; }
 
-	/// Set how often vision updates run (default: every 5 frames)
-	/// At 60fps, 5 frames = 12 vision updates/second, which is plenty
-	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
+	/// Sets how many updates there are from one turn of an observer to his next, kSightPassUpdates unless told.
+	void setUpdateInterval(uint32_t updates) { m_updateInterval = updates; }
 
-	/// The game time (TimeSystem::simulationSeconds) the last pass began at, once every look of it is over, those spread over
-	/// the frames after it too: each saw the doors as they stood then or later. A mover seen in a pass is stamped then or
-	/// later, so a sighting stamped no earlier is one an observer's sight holds now, or held a few passes ago while a crowd
-	/// looks again at a door. None before the first pass.
+	/// The game time (TimeSystem::simulationSeconds) by which everybody awake has looked since: the earliest of their last
+	/// looks, each of which saw the doors as they stood then or later. One waiting to look again at a door counts by the look
+	/// he had before it moved, until his new sight has been taken in. A sleeper doesn't count, and one who wakes or comes looks
+	/// in that same update, so this never goes back and never tells of a look nobody made. With nobody awake it is the last
+	/// update. A mover seen in a look is stamped with its time, so a sighting stamped no earlier than this is one an
+	/// observer's sight holds now, or held a few looks ago while a crowd looks again at a door. None before the first update.
 	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
+
+	/// The game time of an observer's last look. None for one who is asleep or hasn't been seen to.
+	[[nodiscard]] std::optional<double> lastLookAt(EntityID observer) const;
 
 	/// Set the placement executor for entity queries, read only in chunks whose things are placed
 	/// (GroundKeeper::isPlaced). Must be called, with the ground, before update() can function
@@ -199,7 +205,7 @@ class VisionSystem : public ISystem {
 		world::WorldPoint	  center;			   // that place, or on the other paths where he last stood
 		float				  radius = 0.0F;	   // meters
 		SightPath			  path	 = SightPath::Open;
-		// The pace his lead was taken for on his last pass walking, at 1x; 0 until he has walked.
+		// The pace his lead was taken for on his last pass walking; 0 until he has walked.
 		float				  walkMetersPerSecond = 0.0F;
 		const geometry::Ring* polygon = nullptr;  // set on the polygon path
 		// The part of the polygon within `ranges`: what is in sight, and not only in reach. Null without a polygon.
@@ -258,7 +264,7 @@ class VisionSystem : public ISystem {
 
 	struct VisibilityCache;
 
-	/// What every look of a frame is worked out from.
+	/// What every look of an update is worked out from.
 	struct PassTerms {
 		std::int64_t			 clockMs = 0; // the walking clock arrivals are read against
 		double					 intervalSeconds = 0.0; // walking time until the next pass
@@ -289,9 +295,9 @@ class VisionSystem : public ISystem {
 	void meetDoors(const geometry::Ring& hard, std::int64_t reachMm, VisibilityCache& entry) const;
 	/// How far the nearest door that has opened or shut since his shape met it was from its eye. None when none has.
 	[[nodiscard]] std::optional<std::int64_t> nearestMovedDoorMm(const VisibilityCache& entry) const;
-	/// This frame's share of the looks a door asked for. What is in sight is taken in on a pass, by everybody waiting, whether
-	/// his turn has come or not: going through all there is to see costs too much for the frames between.
-	void takeWaitingLooks(const PassTerms& terms, bool isPass, SightClock& clock);
+	/// This update's share of the looks a door asked for. Whoever waits takes in what is in sight in his own turn, whether
+	/// his new look has come or not: going through all there is to see costs too much for the updates between.
+	void takeWaitingLooks(const PassTerms& terms, double now, SightClock& clock);
 
 	/// The walls and openings that bound or cross the part of the entry's polygon within its rim, the forest shape of its
 	/// ranges that the seen record cuts it to (`radiusMm` the sight the structures are culled to), into memory
@@ -367,18 +373,15 @@ class VisionSystem : public ISystem {
 	std::optional<std::pair<std::uint64_t, std::uint64_t>>	   doorsTaken;
 	std::unordered_map<construction::OpeningId, std::uint64_t> doorRevisions; // as of then
 
-	// The observers with nothing but a door to look again for, until they have: those of an earlier pass first, and of one
-	// pass the nearest to their door.
+	// The observers with nothing but a door to look again for, until they have: those who found it at an earlier update
+	// first, and of one update the nearest to their door.
 	struct WaitingLook {
 		EntityID			  observer = kInvalidEntity;
 		std::int64_t		  doorMm = 0;
-		double				  askedAt = 0.0; // the game time of the pass that found it
-		std::optional<double> passBefore;	 // and of the one before that
+		double				  askedAt = 0.0; // the game time of the look that found it
 	};
 	std::vector<WaitingLook> waitingLooks;
-	// The first of those built since the last pass, until the next one takes in what they show.
-	std::optional<WaitingLook> oldestUntaken;
-	std::optional<double>	 passAt; // the game time of the last pass begun
+	std::vector<EntityID>	 waitersLooking; // those waiting whose turn it is in this update
 
 	// Reused across observers.
 	std::vector<vision::globe::RingInReach>			placedScratch;
@@ -398,7 +401,7 @@ class VisionSystem : public ISystem {
 		world::Frame	  eye;
 		world::WorldPoint center;				// where it was built, or off the polygon path where he stands now
 		float			  radius = 0.0F;		// meters, the sight radius of the last pass or build
-		float			  walkMetersPerSecond = 0.0F; // on the last pass he was walking, at 1x
+		float			  walkMetersPerSecond = 0.0F; // on the last pass he was walking
 		std::int64_t	  leadMm = 0;			// how far he can be from the eye before the next pass: the step and the pass's walk
 		std::int64_t	  reachLeadMm = 0;	// the lead the shape was built to: that walk up to whole kLeadWalkStepMm, and one more
 		std::uint64_t	  buildRevision = 0;	// bumps at every build
@@ -435,6 +438,10 @@ class VisionSystem : public ISystem {
 		std::vector<vision::SoftRing>		 softRings;
 		bool								 isArriving = false; // a ring in sight of the build hadn't come in whole
 		std::vector<vision::ShadowEdge>		 shadowEdges; // of the polygon, into bodies
+		std::optional<std::uint32_t> turn; // which of the updates he looks in, while he is awake
+		double						 lookedAt = 0.0;
+		double						 shapeAt = 0.0; // his shape met every door as it stood then
+		double						 sawAllAt = 0.0; // `shapeAt` at his last look: what he saw is as the world stood then or later
 		bool		   built = false;
 		bool		   hasPolygon = false;
 		bool		   hasForest = false; // `forest` holds the half-planes of `ranges`
@@ -476,6 +483,12 @@ class VisionSystem : public ISystem {
 		const Appearance* appearance = nullptr;
 	};
 	void				  gatherSeeables();
+	// What every look of an update reads, once in it.
+	void				  readyForLooks(SightClock& clock);
+	bool				  isReadyForLooks = false;
+	// The turn with the fewest observers awake, this update's first and then the soonest.
+	[[nodiscard]] std::uint32_t emptiestTurn();
+	std::vector<std::size_t>	turnScratch;
 	std::vector<Seeable>  seeables;
 	PointIndex			  seeableIndex{*world::CellSize::fromMillimeters(32'000)};
 	std::vector<std::uint64_t> nearSeeables;
@@ -495,10 +508,8 @@ class VisionSystem : public ISystem {
 	uint64_t m_polygonBuildCount = 0;
 	uint64_t builds = 0;
 
-	// Throttling: only update every N frames to reduce CPU overhead
-	// Initialize to interval so first update() call executes immediately
-	uint32_t m_frameCounter = 5;
-	uint32_t m_updateInterval = 5; // Every 5 frames: 12 passes a second at 60 fps, 24 at 120
+	uint32_t m_updateInterval = vision::kSightPassUpdates;
+	uint32_t turnNow = vision::kSightPassUpdates - 1; // so that the first update is turn 0
 };
 
 } // namespace ecs

@@ -65,7 +65,7 @@ namespace ecs::test {
 				weights = weighed.weights;
 				setUpColonyOutfits(*world, definitions);
 				ai->setClothesRules(testing::shippedVocabulary(), weights);
-				world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
+				playedAFrame = 10.0F * kFrame;
 			}
 
 			/// In underclothes, a shirt, trousers, and shoes.
@@ -1260,7 +1260,7 @@ namespace ecs::test {
 			for (int frame = 0; day < lastDay; ++frame) {
 				SCOPED_TRACE("frame " + std::to_string(frame) + ", day " + std::to_string(day));
 				ASSERT_LT(frame, 60000);
-				world->update(0.1F); // a game minute
+				world->update(1.0F); // a game minute
 				for (auto& [goods, at] : std::exchange(drops, {})) {
 					felled += goods.defName() == "Stone" ? 1 : 0;
 					land(std::move(goods), at);

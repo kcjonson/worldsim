@@ -33,7 +33,7 @@ namespace ecs {
 
 	/// Action state machine
 	enum class ActionState : uint8_t {
-		Starting,	// Action just began, initialization frame
+		Starting,	// Action just began, initialization update
 		InProgress, // Action is ongoing
 		Complete	// Action finished, ready for cleanup
 	};

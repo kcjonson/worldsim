@@ -2,7 +2,7 @@
 
 // NeedsDecaySystem - Decays colonist needs over time.
 //
-// Drains are per game minute, read from the frame's game seconds (TimeSystem::gameTimeScale()).
+// Drains are per game minute, read from the update's game seconds (kClockRate).
 
 #include "../ISystem.h"
 

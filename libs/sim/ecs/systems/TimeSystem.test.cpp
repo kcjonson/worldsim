@@ -12,6 +12,7 @@
 #include <limits>
 #include <numbers>
 #include <ecs/LandingPoints.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -34,14 +35,18 @@ namespace ecs {
 			EXPECT_DOUBLE_EQ(time.simulationSeconds(), (18.0 * kHour) + 60.0);
 		}
 
-		TEST(TimeSystemTest, ItRunsAtTheClockRateTimesTheSpeed) {
+		TEST(TimeSystemTest, ItRunsAtTheClockRateAtEverySpeed) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
 			time.update(1.0F);
-			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 60.0) << "a real second at 1x is a game minute";
+			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 60.0) << "a second of play is a game minute";
 			time.setSpeed(GameSpeed::VeryFast);
 			time.update(1.0F);
-			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 660.0);
+			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 120.0) << "the speed decides how many updates run, and is nothing to one";
+			EXPECT_EQ(timesNormal(GameSpeed::Paused), 0.0);
+			EXPECT_EQ(timesNormal(GameSpeed::VeryFast), 10.0);
+			time.update(ticks::kSeconds);
+			EXPECT_EQ(time.simulationSeconds(), 123.0) << "to the last bit";
 		}
 
 		// The test planet lands a quarter of the way through its day: 10:00 on a 40-hour day.

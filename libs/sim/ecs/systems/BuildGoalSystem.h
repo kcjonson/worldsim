@@ -12,7 +12,7 @@ namespace ecs {
 class World;
 
 /// BuildGoalSystem keeps one PlacePackaged goal per Packaged entity the player has given a spot, which the
-/// placing work entry is offered for (queries-and-chains.md, The other work). Every frame, before the decision:
+/// placing work entry is offered for (queries-and-chains.md, The other work). Every update, before the decision:
 /// 1. Scans for Packaged entities with targetPosition (awaiting placement)
 /// 2. Creates their PlacePackaged goals in GoalTaskRegistry, and moves a goal to the spot its thing was given since
 /// 3. Removes goals when placement is complete or the target is cleared
@@ -41,7 +41,7 @@ class BuildGoalSystem : public ISystem {
 
   private:
 	size_t activeGoalCount = 0;
-	/// The packaged things this system's goals name, kept between frames so its storage is reused.
+	/// The packaged things this system's goals name, kept between updates so its storage is reused.
 	std::unordered_set<EntityID> packagesWithGoals;
 	/// Those given a spot, or another, this update.
 	std::vector<EntityID> placed;

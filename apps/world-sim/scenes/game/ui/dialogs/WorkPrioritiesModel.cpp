@@ -195,7 +195,7 @@ namespace world_sim {
 	}
 
 	bool WorkPrioritiesModel::numbersDue(ecs::World& world) const {
-		const double speed = world.getSystem<ecs::TimeSystem>().speedScale();
+		const double speed = ecs::timesNormal(world.getSystem<ecs::TimeSystem>().speed());
 		return !readAt.has_value() || ecs::simulationSeconds(world) - *readAt >= ecs::kSimulationSecondsPerGameMinute * std::max(1.0, speed);
 	}
 
