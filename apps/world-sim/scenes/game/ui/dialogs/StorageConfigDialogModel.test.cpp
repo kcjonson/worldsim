@@ -728,6 +728,14 @@ namespace world_sim {
 			EXPECT_TRUE(reread());
 			EXPECT_EQ(listed(), (Words{std::string("Raw Materials: ") + kStone + " 60", "Tools: Axe 4", "Tools: Axe 1 of Wood"}));
 			EXPECT_EQ(headings(), Words{"Material"}) << "no Owner while nothing is anybody's";
+			model.setContainer(container, kStorageContainer); // test definitions are listed as it opens
+			(void)refresh();
+			ASSERT_EQ(contents.categories().size(), 2U);
+			EXPECT_EQ(contents.categories().front().count(), 60U);
+			EXPECT_EQ(contents.categories().back().count(), 5U) << "both rows of axes";
+			for (const ContentsCategory& category : contents.categories()) {
+				EXPECT_EQ(category.count(), row(ConfigurationKey{.category = category.category}).current) << "as Configuration has it";
+			}
 			EXPECT_FALSE(reread()) << "nothing has changed";
 
 			// A press on a tool's row opens the first of its stack, and the next once that one has gone.

@@ -49,6 +49,7 @@ namespace world_sim {
 	struct ContentsCategory {
 		assets::ItemCategory	 category = assets::ItemCategory::None;
 		std::vector<ContentsRow> rows; // by name, then by material and owner
+		[[nodiscard]] std::uint32_t count() const;
 		bool					 operator==(const ContentsCategory&) const = default;
 	};
 

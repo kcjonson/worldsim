@@ -74,7 +74,7 @@ Everything in the container, under its categories in the same order as Configura
 | Column | What it holds |
 |---|---|
 | Item | a garment's [picture](../../game-systems/colonists/clothing/garments.md#in-a-list), in that garment's own colours, and the thing's name |
-| Count | how many are in the stack |
+| Count | how many are in the stack, and for a category how many of everything under it, the number Configuration has under Current |
 | Material | what it was made of; a dash for a thing that isn't made of one material |
 | Quality | Terrible, Poor, Normal, Good, or Excellent; a dash for a thing that has none |
 | Durability | how much of it is left, as a percentage; a dash for a thing that doesn't wear |
