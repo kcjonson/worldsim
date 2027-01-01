@@ -2870,7 +2870,8 @@ namespace ecs::test {
 
 	// Without it strips are offered under what leans in or can't be cleared, or are never offered again once goods are gone.
 	TEST_F(FieldClearingTest, AFieldsStripsOpenRoundWhatIsInTheWay) {
-		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, {12.25F, 2.5F})});
+		// A square rock reaches further along the rows where north turns: kept within the first half metre whichever way it lies.
+		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, {12.15F, 2.5F})});
 		const EntityID		 lying = pileAt({12.2F, 7.5F}, "Pebble");
 		const EntityID		 field = drawField();
 		fields::WorkedGround worked;
