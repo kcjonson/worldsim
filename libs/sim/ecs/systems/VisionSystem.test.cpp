@@ -973,6 +973,34 @@ TEST_F(SolidDoorTest, ACrowdLooksAgainAFewAFrame) {
 	}
 }
 
+// Everybody looks in the update he comes in, and from then on each in his own turn, about as many in every update.
+TEST_F(SolidDoorTest, ObserversTakeTurns) {
+	constexpr std::uint32_t kInterval = 3;
+	vision.setUpdateInterval(kInterval);
+	std::vector<EntityID> observers;
+	for (int index = 0; index < 8; ++index) {
+		observers.push_back(spawnObserver(world, {-5.0F - static_cast<float>(index), 1.5F}));
+	}
+	const auto looked = [&] {
+		return std::ranges::count_if(observers, [&](EntityID observer) { return vision.lastLookAt(observer) == time.simulationSeconds(); });
+	};
+	world.update(kFrame);
+	EXPECT_EQ(looked(), 8);
+	for (std::uint32_t round = 0; round < 3; ++round) {
+		std::ptrdiff_t inRound = 0;
+		for (std::uint32_t update = 0; update < kInterval; ++update) {
+			world.update(kFrame);
+			EXPECT_GE(looked(), 2);
+			EXPECT_LE(looked(), 3);
+			inRound += looked();
+			for (const EntityID observer : observers) {
+				EXPECT_GE(*vision.lastLookAt(observer), *vision.lastPassAt());
+			}
+		}
+		EXPECT_EQ(inRound, 8);
+	}
+}
+
 // A door that never rests keeps asking looks of those near it, and the farthest of the crowd still has his in his turn.
 TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 	constexpr std::uint32_t kInterval = 5;
@@ -1006,6 +1034,27 @@ TEST_F(SolidDoorTest, ADoorThatKeepsMovingLeavesNobodyWaiting) {
 		EXPECT_GT(vision.sightShape(observers[index])->buildRevision, before[index]) << index;
 	}
 	EXPECT_GT(lastPass, firstPass) << "passes are over all the same";
+}
+
+// Nor does the time everybody has looked by stand still while it does: a look built between somebody's turns counts at his
+// next one, though the door has moved again since.
+TEST_F(SolidDoorTest, ADoorThatMovesEveryUpdateHoldsNoPassBack) {
+	constexpr std::uint32_t kInterval = 3;
+	constexpr std::size_t	kCrowd = 5 * VisionSystem::kDoorLooksPerUpdate;
+	vision.setUpdateInterval(kInterval);
+	for (std::size_t index = 0; index < kCrowd; ++index) {
+		spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F});
+	}
+	// He waits for his turn, for all before him, and for his turn again.
+	constexpr double kMostUpdates = (2.0 * kInterval) + (static_cast<double>(kCrowd) / VisionSystem::kDoorLooksPerUpdate);
+	world.update(kFrame);
+	const double began = time.simulationSeconds();
+	world.update(kFrame);
+	const double updateSeconds = time.simulationSeconds() - began;
+	for (int update = 0; update < 60; ++update) {
+		turn(door, update % 2 == 0);
+		EXPECT_LE(time.simulationSeconds() - *vision.lastPassAt(), (kMostUpdates + 0.5) * updateSeconds) << "update " << update;
+	}
 }
 
 // A crowd waiting its turn goes on taking in what it sees at every pass, and what a new look shows is taken in at the next one.

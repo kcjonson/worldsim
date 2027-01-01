@@ -16,6 +16,7 @@
 #include "../LandingPoints.test.h"
 #include "../TestPlanetClock.test.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
@@ -664,6 +665,7 @@ namespace ecs {
 			vision.setPlacementData(&placement.executor);
 			vision.setConstructionWorld(&walls);
 			vision.setUpdateInterval(1);
+			world.addComponent<Memory>(stand({0.0F, -5.0F}), Memory{});
 			const EntityID stray = stand(kDoorway);
 			world.update(kTick);
 			ASSERT_TRUE(vision.lastPassAt().has_value());
@@ -676,6 +678,74 @@ namespace ecs {
 			world.update(kTick); // looks after the doors have run
 			world.update(kTick);
 			EXPECT_FALSE(isOpen());
+		}
+
+		// Each looks in his own turn, and the door waits for the last of them: for one who wakes or comes meanwhile too, who
+		// looks at once, and not for a sleeper.
+		TEST_F(DoorSystemTest, WaitsForEverybodyAwakeToLookBeforeItShuts) {
+			EmptyPlacement placement;
+			auto&		   vision = world.registerSystem<VisionSystem>();
+			vision.setGround(testing::openLand());
+			vision.setPlacementData(&placement.executor);
+			vision.setConstructionWorld(&walls);
+			constexpr int kInterval = 60; // three seconds, past the one a door is held open
+			vision.setUpdateInterval(kInterval);
+			const auto observer = [&](float along) {
+				const EntityID who = stand({along, -5.0F});
+				world.addComponent<Memory>(who, Memory{});
+				return who;
+			};
+			const ActionValues sleep{.asleep = true};
+			Action			   sleeping;
+			sleeping.values = &sleep;
+			for (const int wakes : {-1, 3, 25, 50}) {
+				for (const int comes : {-1, 10, 45}) {
+					SCOPED_TRACE(::testing::Message() << "wakes at " << wakes << ", comes at " << comes);
+					std::vector<EntityID> observers{observer(0.0F), observer(1.0F), observer(2.0F)};
+					const EntityID		  sleeper = observers.back();
+					world.addComponent<Action>(sleeper, sleeping);
+					const EntityID stray = stand(kDoorway);
+					for (int update = 0; update < 20; ++update) { // so that the turns aren't the next ones
+						world.update(kTick);
+					}
+					ASSERT_TRUE(isOpen());
+					const double left = simulationSeconds(world);
+					world.destroyEntity(stray);
+					double lastPass = *vision.lastPassAt();
+					for (int update = 0; isOpen(); ++update) {
+						ASSERT_LT(update, 2 * kInterval);
+						if (update == wakes) {
+							world.getComponent<Action>(sleeper)->clear();
+						}
+						if (update == comes) {
+							observers.push_back(observer(3.0F));
+						}
+						const bool haveLooked = std::ranges::all_of(observers, [&](EntityID who) {
+							const std::optional<double> looked = vision.lastLookAt(who);
+							return looked.has_value() ? *looked > left : who == sleeper || update == comes;
+						});
+						world.update(kTick);
+						if (!isOpen()) {
+							EXPECT_TRUE(haveLooked);
+							EXPECT_GT(update, 25) << "one of them has his turn later than it would shut without";
+						}
+						if (update == wakes) {
+							EXPECT_EQ(vision.lastLookAt(sleeper), simulationSeconds(world));
+						}
+						if (update == comes) {
+							EXPECT_EQ(vision.lastLookAt(observers.back()), simulationSeconds(world));
+						}
+						EXPECT_GE(*vision.lastPassAt(), lastPass);
+						lastPass = *vision.lastPassAt();
+						for (const EntityID who : observers) {
+							EXPECT_GE(vision.lastLookAt(who).value_or(lastPass), lastPass);
+						}
+					}
+					for (const EntityID who : observers) {
+						world.destroyEntity(who);
+					}
+				}
+			}
 		}
 
 		// Somebody walks through a door and it shuts behind him: the walls, the nav mesh, and his route are as they were.

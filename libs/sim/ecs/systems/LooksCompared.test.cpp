@@ -325,23 +325,26 @@ namespace {
 
 		// --- The comparing ---
 
-		// One update, whose looks are taken only once every updatesPerPass.
+		// One update, and a search by whoever looked in it: each does once every updatesPerPass.
 		void tick() {
 			world.update(ticks::kSeconds);
 			++updates;
+			search();
 		}
-		// The first update there is is a pass.
+		// Everybody looks in the first update there is, and once more by the next of these.
 		[[nodiscard]] bool isPassOver() const { return updates % updatesPerPass == 1 % updatesPerPass; }
 
-		// Runs a pass and searches as he did.
+		// Updates until everybody has looked.
 		void pass() {
 			do {
 				tick();
 			} while (!isPassOver());
-			search();
 		}
 		void search() {
 			for (auto [colonist, location, memory] : world.view<Location, Memory>()) {
+				if (vision.lastLookAt(colonist) != time.simulationSeconds()) {
+					continue;
+				}
 				const std::optional<VisionSystem::SightShape> shape = vision.sightShape(colonist);
 				ASSERT_TRUE(shape.has_value());
 				look(colonist, expected.at(colonist), location.point, memory.sightRadius, &*shape);
@@ -730,7 +733,6 @@ TEST_P(LooksComparedBySeedTest, EverybodyKnowsWhatAPlainSearchFinds) {
 			}
 			field.tick();
 		} while (!field.isPassOver());
-		field.search();
 		field.compare();
 	}
 }
