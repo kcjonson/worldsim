@@ -141,6 +141,10 @@ namespace world_sim {
 								)
 							);
 						}
+						const std::string& becomes = def->capabilities.harvestable->becomes;
+						if (!becomes.empty() && definitions.getDefinition(becomes) == nullptr) {
+							load.errors.push_back(std::format("[assets] {}: its harvestable becomes \"{}\", which is no asset", name, becomes));
+						}
 					}
 					// The order tools count what they mark by it.
 					if ((def->capabilities.harvestable.has_value() || def->capabilities.huntable.has_value()) && def->noun.empty()) {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hole In The Ground - Innate recipe known by all colonists from start -->
+<RecipeDef>
+    <defName>HoleInTheGround</defName>
+    <label>Hole In The Ground</label>
+    <description>A hole dug in the earth to relieve yourself in. Needs a shovel.</description>
+
+    <!-- No inputs required -->
+    <inputs />
+
+    <!-- No station required - can be placed anywhere -->
+    <station>none</station>
+
+    <outputs>
+        <output thing="HoleInTheGround" count="1"/>
+    </outputs>
+
+    <!-- Placing it puts down its site, HoleInTheGroundSite, and the work is in digging that -->
+    <workAmount>0</workAmount>
+
+    <!-- All colonists know this from start -->
+    <innate>true</innate>
+</RecipeDef>

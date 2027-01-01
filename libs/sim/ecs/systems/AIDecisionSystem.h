@@ -307,7 +307,7 @@ struct ChainOffer {
 	int16_t markBonus = 0;
 	/// The work already done on the marked thing it cuts, as the metres he would walk in that time: it is that much nearer.
 	float metersSaved = 0.0F;
-	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
+	/// A cut whose goods he leaves where he cuts them: its work never brings them in, or he is forbidden to (WorkChains::leaving).
 	bool leavesGoods = false;
 	/// Its query knows a source, and a start on each it ranked failed a short while ago (chainRefused): no option now, but
 	/// none to look for either.
@@ -1168,7 +1168,8 @@ private:
 		std::optional<GatheringLeg> gatheringLeg;
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
-		/// The chain a cut runs for a colonist forbidden to carry its goods in; none for an entry that gives none.
+		/// The chain that leaves a cut's goods where they were cut: the work's own, where that is all it does, or the one it gives
+		/// a colonist forbidden to carry them in. None for an entry that gives neither.
 		assets::EntryHandle<assets::ChainEntry> leaving;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
 		/// and why it waits (the label of the row its category names).

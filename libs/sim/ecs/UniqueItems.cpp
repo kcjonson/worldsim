@@ -174,7 +174,7 @@ namespace ecs {
 		const bool his = std::ranges::any_of(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) {
 			return each.place == place && ownerOf(world, each.tool) == colonist;
 		});
-		return his && (piles == nullptr || piles->any(world, place.defNameId, placeKeyCentre(place)) == kInvalidEntity);
+		return his && (piles == nullptr || piles->any(world, place) == kInvalidEntity);
 	}
 
 	const Inventory* goodsAt(const World& world, EntityID place) {

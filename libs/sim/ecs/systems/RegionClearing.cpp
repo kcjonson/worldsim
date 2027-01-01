@@ -738,7 +738,10 @@ namespace ecs {
 				continue;
 			}
 			const assets::PlacedEntity now = spawnedPlacement(world, spawned.entity, spawned.point, *appearance);
-			if (isField ? region.holds(spawned.point) : region.outline.overlappedBy(assetRegistry, spawned.point, now)) {
+			// A site is the player's own plan, as a placed item is, so it stays with its order.
+			const assets::AssetDefinition* definition = assetRegistry.getDefinitionById(spawned.defNameId);
+			const bool					   isSite = definition != nullptr && definition->isSite();
+			if (!isSite && (isField ? region.holds(spawned.point) : region.outline.overlappedBy(assetRegistry, spawned.point, now))) {
 				region.standing.push_back({.defNameId = spawned.defNameId, .position = spawned.point});
 			}
 			if (isTile) {

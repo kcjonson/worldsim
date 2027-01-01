@@ -37,3 +37,5 @@ you read it.
 9. `/api/dev/time?set=23:30`: `view.phase` is `night` and `light.alpha` is 0.5 (view.xml's `<night darkestOpacity>`).
    The screenshot is dark blue over the world, yet the colonists, the trees and the ground under them are told apart
    by eye, inside and outside their sight. The top bar, the colonist list and the other panels are not darkened.
+10. `what=time` has a number of degrees C in `view.dailyMeanTemperatureC`. `/api/dev/time?skip=60d`: it is another
+    number.

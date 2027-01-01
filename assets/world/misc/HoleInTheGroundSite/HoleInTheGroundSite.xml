@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hole In The Ground Site - where a Hole In The Ground is to be dug, drawn as a wireframe of it. It is put down with its
+     Dig order and goes with it. 1200 work units are two game hours for an untrained colonist. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>HoleInTheGroundSite</defName>
+    <label>Hole In The Ground</label>
+    <noun one="hole" other="holes"/>
+    <assetType>parts</assetType>
+
+    <capabilities>
+      <harvestable order="dig" requiresTool="Shovel" durability="1200" destructive="true" becomes="HoleInTheGround"/>
+    </capabilities>
+
+    <parts>
+      <part name="outline" outline="none">
+        <footprint><rect minX="-0.5" minY="-0.5" maxX="0.5" maxY="0.5"/></footprint>
+        <height bottom="0" top="0"/>
+        <top drawing="outline-top.svg"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="outline"/>
+    </placements>
+
+    <!-- The ground the hole will keep clear. -->
+    <clearance>
+      <rect minX="-0.5" minY="-0.5" maxX="0.5" maxY="0.5"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>

@@ -57,8 +57,15 @@ namespace ecs {
 		[[nodiscard]] EntityID find(
 			const World& world, uint32_t defNameId, world::WorldPoint position, EntityID colonist = kInvalidEntity, const ItemsClaimed& claimed = {}
 		) const {
+			return find(world, placeKey(position, defNameId), colonist, claimed);
+		}
+
+		/// The same by the key itself, for whoever has only that: the middle of its cell may have another key (placeKeyCentre).
+		[[nodiscard]] EntityID find(
+			const World& world, const PlaceKey& key, EntityID colonist = kInvalidEntity, const ItemsClaimed& claimed = {}
+		) const {
 			EntityID	   own = kInvalidEntity;
-			const EntityID shared = lowest(world, defNameId, position, [&](EntityID pile, const ResourceStack& stack) {
+			const EntityID shared = lowest(world, key, [&](EntityID pile, const ResourceStack& stack) {
 				if (stack.uniqueItem == kInvalidEntity) {
 					return true;
 				}
@@ -82,12 +89,18 @@ namespace ecs {
 
 		/// The pile `item` lies in at `position`'s world key; kInvalidEntity when it isn't there.
 		[[nodiscard]] EntityID holding(const World& world, uint32_t defNameId, world::WorldPoint position, EntityID item) const {
-			return lowest(world, defNameId, position, [item](EntityID, const ResourceStack& stack) { return stack.uniqueItem == item; });
+			return holding(world, placeKey(position, defNameId), item);
+		}
+		[[nodiscard]] EntityID holding(const World& world, const PlaceKey& key, EntityID item) const {
+			return lowest(world, key, [item](EntityID, const ResourceStack& stack) { return stack.uniqueItem == item; });
 		}
 
 		/// A pile filed at `position`'s world key that still holds something, whoever's it is.
 		[[nodiscard]] EntityID any(const World& world, uint32_t defNameId, world::WorldPoint position) const {
-			return lowest(world, defNameId, position, [](EntityID, const ResourceStack&) { return true; });
+			return any(world, placeKey(position, defNameId));
+		}
+		[[nodiscard]] EntityID any(const World& world, const PlaceKey& key) const {
+			return lowest(world, key, [](EntityID, const ResourceStack&) { return true; });
 		}
 
 		/// The most units any pile filed at `position`'s world key holds, whoever's or claimed it is; 0 when there is none.
@@ -105,9 +118,9 @@ namespace ecs {
 
 	  private:
 		template <typename Accept>
-		[[nodiscard]] EntityID lowest(const World& world, uint32_t defNameId, world::WorldPoint position, Accept&& accept) const {
+		[[nodiscard]] EntityID lowest(const World& world, const PlaceKey& key, Accept&& accept) const {
 			EntityID found = kInvalidEntity;
-			auto [first, last] = m_byKey.equal_range(placeKey(position, defNameId));
+			auto [first, last] = m_byKey.equal_range(key);
 			for (; first != last; ++first) {
 				const ResourceStack* stack = world.getComponent<ResourceStack>(first->second);
 				if (stack != nullptr && stack->quantity > 0 && accept(first->second, *stack) && (found == kInvalidEntity || first->second < found)) {

@@ -126,6 +126,9 @@ namespace ecs::test {
 				text << "craft";
 			} else if (const auto* spawn = std::get_if<SpawnRow>(&row)) {
 				text << "spawn " << spawn->def << (spawn->intoHands ? " into hands" : "");
+				if (spawn->unlessAt.has_value()) {
+					text << " unless at " << assets::capabilityName(*spawn->unlessAt);
+				}
 			} else {
 				text << "install";
 			}
@@ -268,8 +271,8 @@ namespace ecs::test {
 		};
 		for (const Relief& relief : {
 				 Relief{"human/urinate", 120.0F, "bladder", {"restore Bladder 100"}},
-				 Relief{"human/defecate", 240.0F, "digestion", {"restore Digestion 100", "spawn Misc_BioPile"}},
-				 Relief{"human/relieve_both", 300.0F, "bladder", {"restore Bladder 100", "restore Digestion 100", "spawn Misc_BioPile"}},
+				 Relief{"human/defecate", 240.0F, "digestion", {"restore Digestion 100", "spawn Misc_BioPile unless at toilet"}},
+				 Relief{"human/relieve_both", 300.0F, "bladder", {"restore Bladder 100", "restore Digestion 100", "spawn Misc_BioPile unless at toilet"}},
 			 }) {
 			SCOPED_TRACE(relief.id);
 			const ActionValues& values = load.actions.of(loaded().findAction(relief.id));
@@ -433,7 +436,7 @@ namespace ecs::test {
 
 	TEST_F(ActionEntriesTest, ARelieveSpawnsTheDefinitionItsRowNames) {
 		// The spawn primitive reads its row's definition and where it goes, so a relief takes any.
-		change("behaviors/human/relieving.xml", R"(<spawn def="Misc_BioPile"/>)", R"(<spawn def="Berry" into="hands"/>)");
+		change("behaviors/human/relieving.xml", R"(<spawn def="Misc_BioPile" unlessAt="toilet"/>)", R"(<spawn def="Berry" into="hands"/>)");
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
 		const ActionValues& defecate = load.actions.of(loaded().findAction("human/defecate"));

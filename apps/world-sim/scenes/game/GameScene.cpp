@@ -265,6 +265,7 @@ namespace {
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
 				.onTakeApart = [this]() { handleTakeApart(false); },
 				.onCancelTakeApart = [this]() { handleTakeApart(true); },
+				.onCropChosen = [this](fields::FieldId field, std::uint32_t crop) { handleCropChosen(field, crop); },
 				.onTurnFieldRows = [this](fields::FieldId field) { rowHandle->toggle(field); },
 				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
 				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
@@ -1685,7 +1686,7 @@ namespace {
 					 .needLevels = needLevels},
 				.ground = ground->keeper(),
 				.placement = *m_placementExecutor,
-				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
+				.planet = m_planet,
 				.clockStart = clockStart,
 				.sessionSeed = sessionSeed,
 				.notices = {
@@ -1834,13 +1835,9 @@ namespace {
 		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it.
 		void handleMoveFurniture() {
 			// One already packaged uses the Place flow.
-			const std::optional<world_sim::InstalledItem> item = world_sim::installedItem(*ecsWorld, m_selectionSystem->current());
+			const std::optional<world_sim::MovableItem> item = world_sim::movableItem(*ecsWorld, m_selectionSystem->current());
 			if (!item.has_value()) {
-				LOG_WARNING(Game, "Cannot move item: no installed item selected");
-				return;
-			}
-			if (ecs::isOrderedApart(*ecsWorld, item->entityId)) {
-				LOG_WARNING(Game, "Cannot move '%s': it is to be taken apart", item->defName.c_str());
+				LOG_WARNING(Game, "Cannot move item: nothing that can be moved is selected");
 				return;
 			}
 
@@ -1991,6 +1988,12 @@ namespace {
 		void setFieldRows(const world_sim::FieldRowTurn& turned) {
 			if (const std::string refusal = simulation->fields().setRows(turned.field, turned.rowMillidegrees); !refusal.empty()) {
 				LOG_WARNING(Game, "Cannot turn the rows of field #%llu: %s", static_cast<unsigned long long>(turned.field), refusal.c_str());
+			}
+		}
+
+		void handleCropChosen(fields::FieldId field, std::uint32_t crop) {
+			if (const std::string refusal = simulation->fields().setCrop(field, crop); !refusal.empty()) {
+				LOG_WARNING(Game, "Cannot pick the crop of field #%llu: %s", static_cast<unsigned long long>(field), refusal.c_str());
 			}
 		}
 

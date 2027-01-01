@@ -44,6 +44,7 @@ add_library(world-sim-game STATIC
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
+    scenes/game/ui/adapters/FieldCropRows.cpp
     scenes/game/ui/adapters/GlobalTaskAdapter.cpp
     scenes/game/ui/adapters/OwnerChoice.cpp
     scenes/game/ui/adapters/ResourcesAdapter.cpp
@@ -287,6 +288,7 @@ if(BUILD_TESTING)
         WorldGround.test.cpp
         WorldSaver.test.cpp
         headless/HeadlessGame.test.cpp
+        headless/HoleInTheGround.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp
@@ -343,6 +345,7 @@ if(BUILD_TESTING)
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp
+        scenes/game/ui/adapters/FieldCropRows.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/clothing/ClothingTypes.test.cpp
         scenes/game/ui/adapters/ResourcesAdapter.test.cpp

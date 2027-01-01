@@ -800,8 +800,8 @@ private:
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
 	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped. A thing on the ground is an
-	/// entity, so it waits in `spawns` for makeSpawns.
-	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
+	/// entity, so it waits in `spawns` for makeSpawns. Nothing when `spawner` walked to a thing with the row's `unlessAt`.
+	bool applySpawn(const SpawnRow& row, EntityID spawner, world::WorldPoint standing, struct Inventory& inventory);
 
 	/// Makes the things spawned on the ground this update, once its view loop is over.
 	void makeSpawns();

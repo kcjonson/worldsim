@@ -281,7 +281,7 @@ TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindOrNoNounFailsTheLoad) {
 	assets::AssetDefinition unknown;
 	unknown.defName = "Test_Stump";
 	unknown.noun = rocks;
-	unknown.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig"};
+	unknown.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "fish"};
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(unknown));
 	assets::AssetDefinition uncounted;
 	uncounted.defName = "Test_Boulder";
@@ -294,9 +294,29 @@ TEST_F(GameConfigNamesTest, AHarvestableNamingNoMarkKindOrNoNounFailsTheLoad) {
 		(std::vector<std::string>{
 			"[assets] Test_Boulder: a harvestable or huntable needs a <noun one other>",
 			"[assets] Test_Bush: its harvestable order \"\" names no mark kind that takes harvestables",
-			"[assets] Test_Stump: its harvestable order \"dig\" names no mark kind that takes harvestables",
+			"[assets] Test_Stump: its harvestable order \"fish\" names no mark kind that takes harvestables",
 		})
 	);
+}
+
+// What a harvestable becomes stands in its place, so it has to be an asset.
+TEST_F(GameConfigNamesTest, AHarvestableBecomingNoAssetFailsTheLoad) {
+	const auto site = [](const char* becomes) {
+		assets::AssetDefinition definition;
+		definition.defName = "Test_Site";
+		definition.noun = {.one = "hole", .other = "holes"};
+		definition.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "mine", .becomes = becomes};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(definition));
+	};
+	assets::AssetDefinition hole;
+	hole.defName = "Test_Hole";
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(hole));
+	site("Test_Hole");
+	const world_sim::GameConfigLoad named = loadAll();
+	EXPECT_TRUE(named.errors.empty()) << ::testing::PrintToString(named.errors);
+
+	site("Test_Pit");
+	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[assets] Test_Site: its harvestable becomes \"Test_Pit\", which is no asset"});
 }
 
 // A hunt leaves its yield as an item (colony-orders.md, Animals and hunting), and the Hunt tool counts what it marks by

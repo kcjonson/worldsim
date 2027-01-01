@@ -10,6 +10,7 @@
 #include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/recording/PlayerState.h"
 
+#include <assets/AssetRegistry.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
@@ -186,6 +187,10 @@ namespace {
 				[&] { EXPECT_TRUE(game.plans().demolishWall(built.segments().back().id).given); },
 				[&] { EXPECT_TRUE(drawField(game, {20.0F, -30.0F}, placedByHand())); },
 				[&] { EXPECT_EQ(drawnFields.rename(drawnFields.all().front().id, "North"), ""); },
+				[&] {
+					const std::uint32_t crop = assets::AssetRegistry::Get().getDefNameId("CropOne");
+					EXPECT_EQ(drawnFields.setCrop(drawnFields.all().front().id, crop), "");
+				},
 				[&] {
 					ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
 					EXPECT_TRUE(marks.unmark(marks.all().begin()->first));
@@ -570,7 +575,12 @@ namespace {
 					});
 				} else if (step == 47) {
 					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.setRows(1, 90'000), ""); });
+					shows(ecs::ChecksumPart::Fields, [&] {
+						EXPECT_EQ(drawnFields.setCrop(1, assets::AssetRegistry::Get().getDefNameId("CropOne")), "");
+					});
 					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.rename(1, "North"), ""); });
+				} else if (step == 77) {
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.setCrop(1, 0), ""); });
 				} else if (step == 78) {
 					ASSERT_NE(drawnFields.get(2), nullptr);
 					EXPECT_GT(entities.getSystem<ecs::MarkSystem>().registry().regionMarkCount(drawnFields.get(2)->entity), 0U);
@@ -703,7 +713,7 @@ namespace {
 		for (const auto& [verb, times] : std::map<std::string, int>{
 				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
 				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4},
-				 {"field", 2}, {"field_rows", 1}, {"field_name", 2}, {"field_remove", 1}
+				 {"field", 2}, {"field_rows", 1}, {"field_crop", 2}, {"field_name", 2}, {"field_remove", 1}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}
@@ -823,7 +833,7 @@ namespace {
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
-				 {"speed", 2}, {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
+				 {"speed", 2}, {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"field_crop", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}

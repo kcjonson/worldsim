@@ -36,6 +36,7 @@ namespace fields {
 		/// outline exactly takes `frame` and `ring`.
 		world::PointRing outline;
 		std::int32_t	 rowMillidegrees = 0; // from `frame`'s east toward its south, 0 up to kHalfTurnMillidegrees
+		std::uint32_t	 crop = 0;			  // the definition of the plant to grow in it; 0 until the player picks one
 		ecs::EntityID	 entity = ecs::kInvalidEntity;
 	};
 
@@ -70,6 +71,8 @@ namespace fields {
 		Added					  add(const world::Frame& frame, geometry::Ring ring, std::int32_t rowMillidegrees);
 		[[nodiscard]] std::string setRows(FieldId id, std::int32_t rowMillidegrees);
 		[[nodiscard]] std::string rename(FieldId id, const std::string& name);
+		/// `crop` is a definition with a <cultivation>, or 0 for none.
+		[[nodiscard]] std::string setCrop(FieldId id, std::uint32_t crop);
 		[[nodiscard]] std::string remove(FieldId id);
 		/// The entity that stands for the field; makeField's to call.
 		void setEntity(FieldId id, ecs::EntityID entity);

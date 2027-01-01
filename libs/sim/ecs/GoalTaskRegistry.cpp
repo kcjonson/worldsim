@@ -7,6 +7,7 @@
 #include "components/Packaged.h"
 #include "components/StructureBlueprint.h"
 #include "components/WorkQueue.h"
+#include "systems/StripSystem.h"
 
 #include "nav/NavInputBuilder.h"
 #include <assets/AssetRegistry.h>
@@ -480,6 +481,10 @@ namespace ecs {
 			case GoalOwner::CraftingGoalSystem:
 				return {.units = root.type == GoalType::Craft ? craftStationNeed(world, root.destinationEntity, itemDefNameId) : 0U};
 			case GoalOwner::ConstructionGoalSystem: {
+				if (root.type == GoalType::Field) {
+					const auto* strips = world.tryGetSystem<StripSystem>();
+					return {.units = strips != nullptr ? strips->seedWanted(root.destinationEntity, itemDefNameId) : 0U};
+				}
 				const auto& accepted = root.acceptedDefNameIds;
 				const auto* blueprint = world.getComponent<StructureBlueprint>(root.destinationEntity);
 				if (root.type != GoalType::Build || blueprint == nullptr ||

@@ -1,5 +1,6 @@
 #include "OrderRecorder.h"
 
+#include <assets/AssetRegistry.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -35,7 +36,7 @@ namespace world_sim {
 			Reach{"control", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes, ChecksumPart::Memories}},
 			Reach{"release", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes}},
 			Reach{"move", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes}},
-			Reach{"place", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals}},
+			Reach{"place", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"pack", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"take_apart", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Construction, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"cancel_take_apart", {ChecksumPart::Construction, ChecksumPart::Goals}},
@@ -46,11 +47,26 @@ namespace world_sim {
 			Reach{"demolish", {ChecksumPart::Construction, ChecksumPart::Goals}},
 			Reach{"field", {ChecksumPart::Positions, ChecksumPart::Fields}},
 			Reach{"field_rows", {ChecksumPart::Fields}},
+			Reach{"field_crop", {ChecksumPart::Fields}},
 			Reach{"field_name", {ChecksumPart::Fields}},
 			Reach{"field_remove", {ChecksumPart::Positions, ChecksumPart::Goals, ChecksumPart::Fields}},
 		};
 
+		/// A site goes with its order, and the checksum counts every thing there is among the inventories.
+		const std::array kRemovedSiteReaches = {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Memories};
+
+		bool removesSite(const RecordedLine& line) {
+			if (line.verb != "unmark") {
+				return false;
+			}
+			const auto* definition = assets::AssetRegistry::Get().getDefinition(std::string(line.value("thing")));
+			return definition != nullptr && definition->isSite();
+		}
+
 		bool reaches(const RecordedLine& line, ChecksumPart part) {
+			if (removesSite(line) && std::ranges::find(kRemovedSiteReaches, part) != kRemovedSiteReaches.end()) {
+				return true;
+			}
 			const auto reach = std::ranges::find(kReaches, line.verb, &Reach::verb);
 			return reach != kReaches.end() && std::ranges::find(reach->parts, part) != reach->parts.end();
 		}
