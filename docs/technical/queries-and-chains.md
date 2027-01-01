@@ -995,7 +995,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it; for a step that sleeps, never a bed it may not use ([Ground beside a bed](#ground-beside-a-bed)) |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
-| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the creature's own draws (`World::drawsFor`), and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
+| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the creature's own draws (`World::drawsFor`), and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too (a wanderer shut in draws short of the walls he knows: [Idle and player orders](#idle-and-player-orders)); with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="slept"/>`, `"ate"`, `"worked"` | where the creature last slept, ate, or worked, as a place with no thing in it; no candidate while it has not, or when it can't get to it or stand there. `within="m"` leaves it out further than `m` from where the creature stands ([The place he idles about](#the-place-he-idles-about)) |
 | any row with `weight="w"` | multiplies its candidates' chances in a weighted draw ([Picking](#picking-the-best-or-a-weighted-draw)); a load error in a query that picks the best |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
@@ -1008,7 +1008,7 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 `quality` is the berry's.
 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
-with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
+he knows no way to, by a route verdict or by lying past all the ground he can get to ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
 a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
 packaged storage container as a source or destination, a target claims take against the creature
 ([Claims and the query](#claims-and-the-query)), and what somebody else owns: a loose or stored item always, and a placed
@@ -2714,9 +2714,30 @@ wanders.
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
   leaves no verdict. Ground is labelled as if every wall were open, so only a route tells him he is shut in: once a
-  wander's finds no known way, his next points are drawn on his side of the built walls
-  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or he is past a wall from where
-  it failed. With none that fits he stands. A walk a chain ends with ends where the movement does, not within reach of its point.
+  wander's finds no known way, his next points are drawn short of the built walls he knows
+  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or a wall he knows is
+  between him and where it failed, and as long as the ground walked over below says he is shut in. Each is an angle, then a distance up to where his disc would be against the first
+  such wall that way (`NavigationSystem::clearWalkFrom`), and an angle with less than `minRadius` clear gives none; he draws until `count`
+  points fit, in 16 tries at the most (`kInsideWallsTries`), or `count` when that is more. A door he doesn't know is wall,
+  as it is to his routes; one he knows is read as people pass it, open unless locked, for an animal too, though its
+  routes pass only one that is always open or held open. With none that fits, as in a room too small for `minRadius`, he
+  stands. A wall he doesn't know changes neither whether he is shut in nor how far he draws, only drops a point his disc
+  would touch it at: he sets off, meets or sees it, and his route goes round. A walk a chain ends with
+  ends where the movement does, not within reach of its point.
+- What he is after can lie outside the walls too, and there may be more of it than he keeps verdicts for. So once three
+  routes in a row to such things (a point drawn for a walk is none) found no known way, the ground he can get to is walked
+  over from his side, by a route's own rules: his width, the walls and doors he knows, the doors locked to him
+  (`NavigationSystem::extentWalkedFrom`). When that comes to its end, how far the ground reaches from where he stood in each
+  of 16 directions is kept (`SourceReachMemo::recordGround`), and he knows no way to a thing or a storage container
+  past it in any of them, just as with a verdict on it: `knowsNoWayTo` is the one question for both, asked by the queries, by
+  the work he is offered and who could fetch for it, by the waits of the marks, and by the work rows' stalls. Past it means by
+  more than the stand point beside it lies from it, his own width, and an arm's length. A point he would stand at himself, a
+  builder spot or a drawn one, is held against it too. Things nearer, work sites, and creatures are asked about one by one as
+  ever. When the ground hasn't come to its end in 2000 steps, or runs to the edge of the mesh, he counts as free. It is not
+  walked over again for as long as a verdict lasts at the least; after that three refusals in a row have it done afresh, as a
+  door locked on him since tells nobody. The refusals only say when to look, never that he is shut in, and one that came
+  without a search, as for a mover held fast, doesn't count. The record goes when a verdict of its age would, or when a route
+  takes him past it.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 

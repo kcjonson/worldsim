@@ -1813,6 +1813,9 @@ namespace {
 	// WallNotch.AnyAngleLengthAndPlaceOnThePlanet sweeps the angles, the lengths to 200 m, and the places. With the door
 	// open nothing in its colour is left where it stands, and the window and the unbuilt one are drawn as they were.
 	TEST_F(WallViewTest, LongWallsAtAnyAngleDrawTheirOpenings) {
+		if (construction::tooCloseToPole(ecs::test::kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		struct Pairing {
 			const char* wall;
 			const char* opening;

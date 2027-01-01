@@ -5478,6 +5478,56 @@ TEST_F(NavigationSystemTest, AnAnimalIsStoppedByADoorNoLongerAlwaysOpen) {
 	EXPECT_TRUE(rig.isWalking(person));
 }
 
+// A straight walk is clear up to where his disc is against the first wall he knows: square on, aslant, at a joined corner, and
+// at a wall's free end. One that starts with him against a wall is clear away from it and along it. It goes through a door only
+// if he knows it and it isn't locked.
+TEST_F(NavigationSystemTest, AStraightWalkIsClearUpToTheFirstWallHeKnows) {
+	DoorRig rig;
+	buildWall(rig.cw, {6000, -4000}, {8000, -4000});
+	const std::unordered_set<std::uint64_t> walls = allSegmentIds(rig.cw);
+	const std::unordered_set<std::uint64_t> none;
+	const std::unordered_set<std::uint64_t> doors{rig.door};
+	const auto clear = [&](glm::vec2 from, glm::vec2 way, const std::unordered_set<std::uint64_t>& knownWalls,
+						   const std::unordered_set<std::uint64_t>& knownDoors) {
+		const geometry::nav::BeliefFilter belief{.knownSegments = &knownWalls, .knownOpenings = &knownDoors};
+		const world::WorldPoint start = kLanding + from;
+		const world::WorldPoint end = kLanding + (from + way);
+		const float meters = rig.nav.clearWalkFrom(start, glm::length(way), kAgentRadius, belief)(end);
+		EXPECT_EQ(rig.nav.wallBlocksWalking(start, end, belief), meters < glm::length(way) - 0.01F);
+		return meters;
+	};
+	constexpr glm::vec2 kMiddle{2.0F, 2.0F};
+	constexpr glm::vec2 kThroughTheDoor{0.0F, -8.0F};
+	constexpr float		kWhole = 8.0F;
+	constexpr float		kNear = 1e-3F;
+	constexpr float		kClearance = kAgentRadius + NavigationSystem::kStandMarginMeters;
+	constexpr float		kToWall = 2.0F - 0.1F - kClearance;
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, walls, none), kToWall, kNear) << "a door he doesn't know is wall";
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, walls, doors), kWhole, kNear);
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, none, none), kWhole, kNear) << "a wall he doesn't know shortened his walk";
+	EXPECT_NEAR(clear(kMiddle, {8.0F, 0.0F}, walls, doors), kToWall, kNear);
+	EXPECT_NEAR(clear(kMiddle, {8.0F, -2.0F}, walls, doors), kToWall * std::sqrt(1.0625F), kNear) << "aslant";
+	EXPECT_NEAR(clear(kMiddle, {1.0F, 0.0F}, walls, doors), 1.0F, kNear) << "short of the wall";
+
+	// Across the room's corner at the landing from outside, 3 m from where it passes nearest: through the round of the joint
+	// alone, past the faces of both walls.
+	const glm::vec2 acrossTheCorner = glm::vec2{1.0F, -1.0F} / std::sqrt(2.0F);
+	const glm::vec2 nearestTheCorner{-0.06F, -0.06F};
+	const float		halfAcross = std::sqrt((0.1F + kClearance) * (0.1F + kClearance) - glm::dot(nearestTheCorner, nearestTheCorner));
+	EXPECT_NEAR(clear(nearestTheCorner - 3.0F * acrossTheCorner, 8.0F * acrossTheCorner, walls, doors), 3.0F - halfAcross, kNear) << "a joined corner";
+
+	EXPECT_NEAR(clear({3.0F, -4.0F}, {8.0F, 0.0F}, walls, doors), 3.0F - kClearance, kNear) << "a free end";
+	EXPECT_NEAR(clear({5.8F, -6.0F}, {0.0F, 4.0F}, walls, doors), 4.0F, kNear) << "past a free end";
+
+	constexpr glm::vec2 kAgainstTheWall{2.0F, 2.7F};
+	EXPECT_EQ(clear(kAgainstTheWall, {0.0F, 2.0F}, walls, doors), 0.0F);
+	EXPECT_NEAR(clear(kAgainstTheWall, {0.0F, -1.0F}, walls, doors), 1.0F, kNear) << "away from it";
+	EXPECT_NEAR(clear(kAgainstTheWall, {1.0F, 0.0F}, walls, doors), 1.0F, kNear) << "along it";
+
+	rig.set(DoorSetting::LockedClosed);
+	EXPECT_NEAR(clear(kMiddle, kThroughTheDoor, walls, doors), kToWall, kNear);
+}
+
 // With another construction world, whose door has the same id and isn't locked, no lock of the old one holds, nor any search
 // asked under it.
 TEST_F(NavigationSystemTest, AnotherConstructionWorldHasNoneOfTheLocksOfTheLast) {

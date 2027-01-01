@@ -570,6 +570,61 @@ TEST(MemoryQueries, SourceReachMemoHoldsVerdictsUntilTheyMayNoLongerHold) {
 	EXPECT_EQ(memo.verdictCount(), 0U);
 }
 
+// Three refusals in a row ask for a walk over his ground, and what that finds is held: that he is shut in as a verdict is,
+// that he is not for kVerdictMinTicks. Neither does a refusal say anything itself.
+TEST(MemoryQueries, SourceReachMemoHoldsHowFarHisGroundReaches) {
+	ecs::SourceReachMemo	  memo;
+	constexpr uint64_t		  kAge = ecs::SourceReachMemo::kVerdictMinTicks;
+	ecs::SourceReachMemo::Key now{.connectivityEpoch = 3, .beliefVersion = 5};
+	const world::WorldPoint	  here = kLanding;
+	const world::WorldPoint	  outside = kLanding + glm::vec2{5.0F, 0.0F};
+	const auto				  refuse = [&](uint64_t tick) { return memo.noteRefusal(now, tick); };
+	geometry::globe::GroundExtent twoMeters;
+	for (const glm::dvec2 corner : {glm::dvec2{-2.0, -2.0}, glm::dvec2{2.0, -2.0}, glm::dvec2{2.0, 2.0}, glm::dvec2{-2.0, 2.0}}) {
+		twoMeters.add(corner);
+	}
+
+	EXPECT_FALSE(refuse(0));
+	EXPECT_FALSE(refuse(0));
+	memo.noteWay(outside, false);
+	EXPECT_TRUE(refuse(0)) << "a stroll's way is no answer to what he was after";
+	memo.recordGround({.at = here, .tick = 0, .extent = std::nullopt});
+	for (int refusal = 0; refusal < 100; ++refusal) {
+		EXPECT_FALSE(refuse(kAge - 1)) << "his ground was walked over already";
+	}
+	EXPECT_FALSE(memo.isPastHisGround(outside, 0.0)) << "refusals alone never say he is shut in";
+	EXPECT_TRUE(refuse(kAge));
+
+	memo.recordGround({.at = here, .tick = kAge, .extent = twoMeters});
+	const uint64_t version = memo.verdictChanges().version();
+	EXPECT_FALSE(refuse(2 * kAge - 1));
+	EXPECT_TRUE(refuse(2 * kAge)) << "a door may have been locked on him since";
+	EXPECT_TRUE(memo.isPastHisGround(outside, 1.0));
+	EXPECT_FALSE(memo.isPastHisGround(outside, 3.1));
+	++now.connectivityEpoch;
+	EXPECT_TRUE(refuse(11 * kAge));
+	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0));
+	EXPECT_NE(memo.verdictChanges().version(), version) << "a wait on it ends";
+
+	memo.recordGround({.at = here, .tick = 11 * kAge, .extent = twoMeters});
+	memo.noteWay(kLanding + glm::vec2{1.0F, 1.0F}, true);
+	EXPECT_TRUE(memo.isPastHisGround(outside, 1.0));
+	memo.noteWay(outside, false);
+	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "he has a way out";
+	EXPECT_FALSE(refuse(11 * kAge)) << "a way to what he was after starts the count over";
+
+	memo.recordGround({.at = here, .tick = 11 * kAge, .radius = 0.3F, .extent = twoMeters});
+	memo.noteStand(kLanding + glm::vec2{2.2F, 0.0F});
+	EXPECT_TRUE(memo.isPastHisGround(outside, 1.0)) << "pushed against the wall";
+	memo.noteStand(kLanding + glm::vec2{2.5F, 0.0F});
+	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "he stands outside";
+
+	memo.recordGround({.at = here, .tick = 11 * kAge, .radius = 0.3F, .extent = twoMeters});
+	++now.beliefVersion;
+	memo.keep(now, 11 * kAge + 1);
+	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "his belief moved";
+}
+
 TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	ecs::SourceReachMemo			memo;
 	const ecs::SourceReachMemo::Key now{.connectivityEpoch = 1, .beliefVersion = 1};

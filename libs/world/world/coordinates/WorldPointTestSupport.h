@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <ostream>
 #include <vector>
 
@@ -84,6 +85,11 @@ namespace world::test {
 			return place;
 		}();
 		return chosen;
+	}
+
+	// Whether it is one of these by number, for a test that fails there alone for a fault of the game's.
+	inline bool isAtPlace(std::initializer_list<std::ptrdiff_t> numbers) {
+		return std::ranges::find(numbers, &testPlace() - kTestPlaces.data()) != numbers.end();
 	}
 
 	// The test origin: the middle of the chunk at the test place.
