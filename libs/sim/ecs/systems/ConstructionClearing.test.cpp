@@ -71,6 +71,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <memory>
@@ -78,6 +79,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
@@ -2800,6 +2802,88 @@ namespace ecs::test {
 			}
 		}
 		EXPECT_EQ(fieldMark(fields[2], trees[2]), nullptr);
+	}
+
+	// Without it colonists till under what leans in, through a boulder or a table, or round what is no longer there.
+	TEST_F(FieldClearingTest, WhateverIsInTheWayOnAFieldTakesItsGround) {
+		const glm::vec2 tree{14.0F, 2.0F};
+		const glm::vec2 leaning{11.9F, 5.0F};
+		const glm::vec2 beside{11.5F, 7.0F};
+		const glm::vec2 boulder{16.0F, 2.0F};
+		const glm::vec2 bush{18.0F, 2.0F};
+		placeAroundTheSite(
+			{placed(kTree, tree),
+			 placed(kTree, leaning),
+			 placed(kTree, beside),
+			 placed(kRock, boulder),
+			 placed(kBush, bush),
+			 placed(kGrass, {20.0F, 2.0F})}
+		);
+		const glm::vec2			table{20.0F, 8.0F};
+		assets::AssetDefinition furniture;
+		furniture.defName = "Table";
+		furniture.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.8F, 0.4F}});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(furniture));
+		const EntityID installed = world->createEntity();
+		ecs::setPosition(*world, installed, kLanding + table);
+		world->addComponent<Appearance>(installed, Appearance{"Table"});
+		auto& navigation = world->registerSystem<NavigationSystem>();
+		navigation.setConstructionWorld(&topology);
+		navigation.setGround(&land.keeper());
+		navigation.setPlacementData(&executor);
+		const glm::vec2 pile{14.0F, 8.0F};
+		const glm::vec2 crate{16.0F, 8.0F};
+		const EntityID	lying = pileAt(pile, "Pebble");
+		(void)crateAt(crate);
+		world->getComponent<Packaged>(crateAt({18.0F, 8.0F}))->beingCarried = true;
+		const EntityID field = drawField();
+		EXPECT_TRUE(construction->groundTaken(field).empty()) << "not looked over yet";
+		poll();
+
+		const auto taken = [&](bool blocks) {
+			std::vector<std::pair<int, int>> places; // in tenths of a metre
+			for (const GroundTaken& each : construction->groundTaken(field).front().taken) {
+				if (each.outline.empty() != blocks) {
+					const glm::vec2 at = world::offset(kLanding, each.position) * 10.0F;
+					places.emplace_back(static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y)));
+				}
+			}
+			std::ranges::sort(places);
+			return places;
+		};
+		using Places = std::vector<std::pair<int, int>>;
+		ASSERT_EQ(construction->groundTaken(field).size(), 1U);
+		EXPECT_TRUE(construction->groundTaken(field).front().known);
+		EXPECT_EQ(taken(true), Places({{119, 50}, {140, 20}, {160, 20}, {200, 80}}));
+		EXPECT_EQ(taken(false), Places({{140, 80}, {160, 80}, {180, 20}}));
+
+		const std::uint32_t revision = construction->groundTaken(field).front().revision;
+		poll();
+		EXPECT_EQ(construction->groundTaken(field).front().revision, revision) << "nothing came or went";
+		world->destroyEntity(lying);
+		poll();
+		EXPECT_EQ(construction->groundTaken(field).front().revision, revision + 1);
+		EXPECT_EQ(taken(false), Places({{160, 80}, {180, 20}}));
+	}
+
+	// Without it work begins on ground nobody has looked at, or goes under a trunk that stands on the next tile.
+	TEST_F(FieldClearingTest, ATileIsKnownOnceItIsReadWithItsChunksPlaced) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
+		const EntityID field = drawField({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
+		step(32);
+		ASSERT_EQ(construction->groundTaken(field).size(), 2U);
+		EXPECT_FALSE(construction->groundTaken(field)[0].known) << "its chunk isn't placed";
+		placeAroundTheSite({placed(kTree, {32.1F, 5.0F})}, {32.0F, 10.0F});
+		step(29);
+		EXPECT_TRUE(construction->groundTaken(field)[0].known);
+		EXPECT_FALSE(construction->groundTaken(field)[1].known) << "not read since";
+		step(1);
+		EXPECT_TRUE(construction->groundTaken(field)[1].known);
+		for (const TileGround& tile : construction->groundTaken(field)) {
+			EXPECT_EQ(tile.taken.size(), 1U) << "it stands on one and leans over the other";
+		}
 	}
 
 	// Without it a field given another outline halfway is read on from the middle, with marks outside it.

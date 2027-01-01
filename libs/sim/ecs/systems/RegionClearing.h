@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace world::globe {
@@ -67,6 +68,22 @@ namespace ecs {
 		bool			  isKnown = false; // the field was looked over whole, with every chunk under it placed
 	};
 
+	/// Something in the way of work on a field, whoever is to clear it: a tree, a plant, a boulder, furniture, loose goods.
+	struct GroundTaken {
+		world::WorldPoint position;
+		world::PointRing  outline; // what it blocks, as the nav mesh cuts it; empty where it blocks nothing and takes its position alone
+
+		auto operator<=>(const GroundTaken&) const = default;
+	};
+
+	/// A tile of a field as its round last read it.
+	struct TileGround {
+		world::PointRing		 corners;
+		std::uint32_t			 revision = 0;	// moves with `taken` and nothing else
+		bool					 known = false; // read, with every chunk placed that something could lean in from
+		std::vector<GroundTaken> taken;			// in the order of their places; on every tile an outline reaches
+	};
+
 	/// How far past the edge of the ground kept clear a thing taken off it goes.
 	inline constexpr float kSetDownMarginMeters = 0.5F;
 
@@ -111,6 +128,8 @@ namespace ecs {
 		bool followField(World& world, EntityID owner, const world::PointRing& outline, uint64_t rootGoalId);
 		/// What was found the last time that field was looked over whole.
 		[[nodiscard]] FieldLeft leftOn(EntityID owner) const;
+		/// The ground taken on that field, by tile; none before its first round.
+		[[nodiscard]] std::span<const TileGround> groundTaken(EntityID owner) const;
 		/// What a field of `outline` would have to clear now. Nothing is kept or marked.
 		[[nodiscard]] FieldLeft wouldClear(World& world, const world::PointRing& outline);
 
@@ -148,6 +167,8 @@ namespace ecs {
 			std::vector<OnRegion> loose;
 			uint32_t			  leftLying = 0; // loose things on a field that somebody else sees to
 			bool				  isPlaced = false; // every chunk under it
+			std::vector<GroundTaken> taken;			 // on a field's tile alone
+			bool					 isTakenKnown = false;
 
 			/// Whether `point` is on the part looked at.
 			[[nodiscard]] bool holds(const world::WorldPoint& point) const;
@@ -182,6 +203,7 @@ namespace ecs {
 			FieldLeft				  leftSoFar;	// on the tiles this round has read
 			FieldLeft				  left;			// on all of them, the last round
 			std::vector<SpotTriggers> spotsFoundAt; // for each tile, since they are matched at different updates
+			std::vector<TileGround>	  tiles;
 		};
 
 		struct ClearedDoorway {
@@ -214,6 +236,11 @@ namespace ecs {
 		/// What was placed or spawned on a building site or a field, whose box is `around`; false when a chunk under it has
 		/// no flora placed yet.
 		bool findPlaced(World& world, Region& region, const geometry::globe::SpaceBox& around);
+
+		/// Note what `placed`, standing at `at`, takes of a field's tile.
+		static void noteTaken(Region& region, const world::WorldPoint& at, const assets::PlacedEntity& placed);
+		/// What stands on a field's tile, or leans over it, that is an entity and can't be harvested.
+		static void noteInstalled(World& world, Region& region);
 
 		[[nodiscard]] SpotTriggers triggersNow(World& world) const;
 		/// Match the marks on `part` of `region` to what was found there. Its spots were last found at `foundAt`, and any
