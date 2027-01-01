@@ -1899,7 +1899,7 @@ with any number of `<match>` elements, whether or not it holds rows. What a matc
 | `station` | the definition of the station the work is for |
 | `item` | the item carried, that a cut gives, or that a placing puts down |
 | `skill` | that recipe's `<skill>` |
-| `root` | what the work is for: a build site (`build`), a crafting station (`craft`), or a storage container (`storage`) |
+| `root` | what the work is for: a build site (`build`), a crafting station (`craft`), a storage container (`storage`), or a field (`field`) |
 | `itemCategory` | the item's category |
 | `cut` | the kind of cut: a mark's id, which the harvestable names with `order` |
 | `chain`, `need` | a need's chain, or any chain of that need. Such a match names no work |

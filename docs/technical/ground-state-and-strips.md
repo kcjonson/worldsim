@@ -1,6 +1,6 @@
 # Ground state and strips
 
-**Status:** Settled. Items 1, 2, and 4 of the build order are built, and of item 5 the action that tills.
+**Status:** Settled, and all of the build order is built.
 **Created:** 2026-12-27
 **Tracks:** WOR-1882 (ground that remembers its state, and strip work)
 **Related:** [Fields: drawing and clearing](./fields-architecture.md) (step 1, which this builds on), [Farming](../design/game-systems/world/farming.md) (what the player sees), [Queries and chains](./queries-and-chains.md), [Task claims](./task-claims.md), [Soil](../design/game-systems/world/soil.md)
@@ -157,7 +157,7 @@ Each field has one Till goal (`GoalType::Till`) under its root goal, with the fi
 
 ```xml
 <colonyWork>
-  <work id="till" goal="till" category="plant" rung="committed_work" skill="Farming" label="Tilling field" card="Tilling" ages="false">
+  <work id="till" goal="till" category="plant" rung="committed_work" skill="Farming" label="Tilling field" card="Tilling">
     <source query="open_strip"/>
     <chain id="till"/>
   </work>
@@ -177,7 +177,7 @@ Each field has one Till goal (`GoalType::Till`) under its root goal, with the fi
 </action>
 ```
 
-- **Rung.** `committed_work`, where the clearing marks are. On a lower rung no strip would be tilled while a mark was left anywhere, a hard order the spec rules out. On one rung the two are weighed by distance, skill, and the player's priorities. The goal has no age bonus, as Build has none: one goal lasts as long as the field does, so it would reach the cap and stay there.
+- **Rung.** `committed_work`, where the clearing marks are. On a lower rung no strip would be tilled while a mark was left anywhere, a hard order the spec rules out. On one rung the two are weighed by distance, skill, and the player's priorities. The goal's age adds nothing, as for all work: one goal lasts as long as the field does, so it would reach the cap and stay there.
 - **What a strip costs** is its `trip_seconds`, as any source's ([What a source costs](./queries-and-chains.md#what-a-source-costs)): the walk, for the ground there is to work. One with a fifth of its ground open costs five such walks, so a scrap is left until he is beside it or little else is open. A square metre takes as long on any strip, so the work itself is no part of it.
 - **Growing as a block.** `storage_distance` is a new fact: metres from the strip to the nearest shared storage container, 0 with none. It is worked out when strips are cut and when a storage container is placed or removed. A metre of it counts as a fifth of a metre's walk, 6 game seconds of the 30 that takes.
 
@@ -232,7 +232,7 @@ Sowing joins Plant. Tend and Harvest Crops come with their work.
 
 ### Panel
 
-A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area. With [Crops](./crops.md), Sown ground counts as tilled and Worked ground as still to till.
+A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area, rounded down (`StripSystem::percentWorked`). Ground something lies on is still to till, so a field with a rock nobody can clear stays short of 100%, and a strip somebody is at work on counts by how far along it they are. The row isn't there until all the field has been cut into strips once, which is also so for a moment after its rows are turned. With [Crops](./crops.md), Sown ground counts as tilled and Worked ground as still to till.
 
 ## The look
 
@@ -344,7 +344,7 @@ Each item merges alone and leaves the game working.
 
 ### 4. Strips as something to choose
 
-**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`. **Not yet:** no work entry ships, so nobody in the game is offered a strip.
+**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`.
 
 - **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `systems/RegionClearing.h/.cpp`, `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
 - **Tests:** ground taken by bodies on, over, and past an edge, its revision moving with every change to the list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
@@ -353,10 +353,10 @@ Each item merges alone and leaves the game working.
 
 ### 5. Colonists till
 
-The `<till>` effect, the moving action, the shipped work, the Plant row, and the panel's share. **Built:** the stretches, from beginning to joining (`WorkedGround`, `StripSystem`), and the `<till>` effect with its moving action. Nothing in the game begins one yet, as no work entry ships.
+**Built (WOR-1890).** The stretches, from beginning to joining, the `<till>` effect, the moving action, the shipped work, the Plant row, and the panel's share. The colonist's card shows how far along the strip they are.
 
-- **Files:** new `libs/sim/ecs/systems/action/FieldActions.cpp`, `assets/config/actions/farming.xml`, and `assets/config/work/farming.xml`; `ActionEntries`, `components/Action.h`, `ActionSystem`, `action/ChainRunnerActions.cpp`, `AIDecisionSystem::workRefused`, `CreaturePose.cpp`, `WorkRowStats.cpp`, `SimulationChecksum.cpp` (the action's target), `libs/assets/assets/Entries.h` (`EffectRow`), `EntryActionReading.cpp`, `tree.xml`, `ui/adapters/SelectionAdapter`, `docs/technical/queries-and-chains.md`, `docs/technical/task-claims.md`, and `docs/public/data/`.
-- **Tests:** a strip takes the time its area says, at every game speed; a worker who decides again as he works stays on their strip to its end, the field's last one included, with other work near; a walk that ends 0.4 m short, beside a trunk and beside a wall, still starts; hunger mid-strip, then another colonist finishing it; a pile, a controlled colonist, and an animal in the way; rows turned and a field removed mid-strip; tilling at one end while trees fall at the other; the row off; grass gone up to the worker and still gone after a reload; a replay to the same checksum. A scenario, "Till a field".
+- **Files:** new `libs/sim/ecs/systems/action/FieldActions.cpp`, `assets/config/actions/farming.xml`, and `assets/config/work/farming.xml`; `ActionEntries`, `components/Action.h`, `ActionSystem`, `action/ChainRunnerActions.cpp`, `AIDecisionSystem::workRefused`, `CreaturePose.cpp`, `WorkRowStats.cpp`, `SimulationChecksum.cpp` (the action's target), `libs/assets/assets/Entries.h` (`EffectRow`), `EntryActionReading.cpp`, `tree.xml`, `ui/adapters/SelectionAdapter`, `ui/adapters/ColonistAdapter`, `docs/technical/queries-and-chains.md`, and `docs/technical/task-claims.md`. `docs/public/data/` has no page for work or actions yet.
+- **Tests:** a strip takes the time its area says, at every game speed; a worker who decides again as he works stays on their strip to its end, the field's last one included, with other work near; a walk that ends 0.4 m short, beside a trunk and beside a wall, still starts; hunger mid-strip, then another colonist finishing it; a pile, a controlled colonist, and an animal in the way; rows turned and a field removed mid-strip; tilling at one end while trees fall at the other; the row off; grass gone up to the worker and still gone after a reload; a replay to the same checksum. [Scenario 65, Till a field](../testing/scenarios/65-till-a-field.md).
 - **Benchmark:** 20 colonists tilling, for the whole update.
 - **Depends on:** 2, 3, and 4.
 

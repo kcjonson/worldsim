@@ -15,7 +15,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 
 ## Setup
 
-1. `time?speed=0`, then `reveal?on=1`.
+1. `time?speed=0`, then `reveal?on=1`, and `work-priority?colonist=everyone&row=plant&set=forbid`, so that nobody tills what is clear ([scenario 65](./65-till-a-field.md)).
 2. `ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildable` true at all four. If not, shift every x (or y) below by the same amount.
 3. `/api/control?action=camera&x=-38&y=6&zoom=3`.
 4. Pick Zones, then Field, and with Alt held press at (-46, 0) and move to (-30, 12) without a click. Note what the strip counts there already, `Ready` if nothing, then press Esc twice.

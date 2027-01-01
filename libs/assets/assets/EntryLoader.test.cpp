@@ -2341,6 +2341,7 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 	const std::vector<Expected>	   expected = {
 		{{"build"}, {.root = WorkRoot::Build}, "raise_structures"},
 		{{"deconstruct"}, {}, "deconstruct"},
+		{{"till"}, {.root = WorkRoot::Field}, "plant"},
 		{{"place_packaged"}, {}, "furniture_install"},
 		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},
