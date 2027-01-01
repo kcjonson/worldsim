@@ -128,9 +128,9 @@ enum class ChainRun : uint8_t {
 [[nodiscard]] ChainTarget chainTargetOf(const queries::QueryCandidate& candidate);
 
 /// Whether a `have` is met for `holder`, a creature holding `inventory`: it carries the chain's planned amount (`goal`)
-/// beyond the cargo it was handed, less what an episode it is in took to set down, or the packaged `target` is carried or
-/// already at its placement target. A `have` of the source's tool is met while he has a tool of his own that cuts `source`, or
-/// `source` takes none. The runner and the decision read it alike.
+/// beyond the cargo it was handed, less what an episode it is in took to set down, or the packaged `target` is carried or,
+/// unless the chain is to carry it off, already at its placement target. A `have` of the source's tool is met while he has a
+/// tool of his own that cuts `source`, or `source` takes none. The runner and the decision read it alike.
 [[nodiscard]] bool haveMet(
 	World&					world,
 	EntityID				holder,

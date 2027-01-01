@@ -620,10 +620,12 @@ namespace ecs {
 			return;
 		}
 		const auto& bound = packaged->targetPosition;
-		const bool	isBoundHere =
-			region.purpose == MarkedFor::Placement ? crate.thing == region.owner : bound.has_value() && region.outline.contains(*bound);
-		// Nobody lifts one that lies just where it goes (haveMet).
-		if (isBoundHere || packaged->isAtTarget(crate.point)) {
+		// One that lies just where it goes is set up there, and leaves other ground then. A crate can cover more than what is in
+		// it, so off another's spot it goes all the same.
+		const bool isLeft = region.purpose == MarkedFor::Placement
+								? crate.thing == region.owner
+								: packaged->isAtTarget(crate.point) || (bound.has_value() && region.outline.contains(*bound));
+		if (isLeft) {
 			return;
 		}
 		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance->defName);

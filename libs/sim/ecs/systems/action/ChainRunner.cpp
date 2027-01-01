@@ -2115,15 +2115,17 @@ namespace ecs {
 			return ecs::holdsOwnToolToCut(world, holder, inventory, *world.getComponent<Task>(holder), registry, registry.getDefinitionById(source.defNameId));
 		}
 		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
-		// its placement.
+		// its placement, but for a mark's work, which is to carry it off from there.
 		const EntityID packagedEntity = target.entity();
 		if (packagedEntity != kInvalidEntity) {
 			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity)) {
 				return true;
 			}
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
-				const auto* at = world.getComponent<Location>(packagedEntity);
-				return at != nullptr && packaged->isAtTarget(at->point);
+				const auto*		at = world.getComponent<Location>(packagedEntity);
+				const GoalTask* served = GoalTaskRegistry::Get().getGoal(goal.goalId);
+				const bool		carriesOff = served != nullptr && served->type == GoalType::Marked;
+				return !carriesOff && at != nullptr && packaged->isAtTarget(at->point);
 			}
 		}
 		// What an episode he is in took to set down is the episode's, not his to have.

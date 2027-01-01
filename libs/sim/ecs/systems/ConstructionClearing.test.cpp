@@ -435,12 +435,23 @@ namespace ecs::test {
 				shelf.defName = kShelf;
 				shelf.label = "Shelf";
 				shelf.assetType = assets::AssetType::Parts;
+				shelf.capabilities.craftable = assets::CraftableCapability{}; // a thing with no capability is never remembered
 				shelf.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
 				shelf.partsColliders.push_back(
 					{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
 				);
 				assets::AssetRegistry::Get().registerTestDefinition(std::move(shelf));
 				return crate;
+			}
+			/// That shelf set up at `at`.
+			EntityID installedAt(glm::vec2 at) {
+				const EntityID shelf = furnitureAt(at);
+				ecs::install(*world, shelf, kLanding + at, 0.0F);
+				return shelf;
+			}
+			[[nodiscard]] bool knowsCrate(EntityID colonist, EntityID crate) const {
+				const PlaceKey place = placeKey(world->getComponent<ecs::Location>(crate)->point, assets::AssetRegistry::Get().getDefNameId(kShelf));
+				return world->getComponent<Memory>(colonist)->knowsCrate(crate, place);
 			}
 			[[nodiscard]] bool isSetUp(EntityID crate) const { return !world->hasComponent<Packaged>(crate); }
 			/// Whether `crate`, lying where it does, covers ground a shelf at `spot` does.
@@ -2114,6 +2125,85 @@ namespace ecs::test {
 			runUntil([] { return false; }, 60);
 			EXPECT_EQ(marks->registry().find(keyOf(left + off, kShelf)), nullptr);
 			EXPECT_EQ(marks->registry().find(keyOf(right + off, kShelf)), nullptr);
+		}
+	}
+
+	// Whoever knew where a piece stood knows its crate there, with nobody there to see it packed, so a swap out of sight is
+	// carried out. Nobody else learns of either.
+	TEST_F(FootprintClearingTest, KnownFurnitureTradesPlacesWithNobodySeeingItsCrates) {
+		startPlacing();
+		const glm::vec2 left{15.0F, -10.0F};
+		const glm::vec2 right{20.0F, -10.0F};
+		const EntityID	first = installedAt(left);
+		const EntityID	second = installedAt(right);
+		const EntityID	knower = createColonist({12.0F, -10.0F}, {});
+		const EntityID	halfKnower = createColonist({12.0F, -12.0F}, {});
+		const EntityID	stranger = createColonist({12.0F, -14.0F}, {});
+		remember(*world->getComponent<Memory>(knower), left, kShelf);
+		remember(*world->getComponent<Memory>(knower), right, kShelf);
+		remember(*world->getComponent<Memory>(halfKnower), left, kShelf);
+
+		ecs::package(*world, first, Packaged{.targetPosition = kLanding + right, .targetRotation = 0.0F});
+		ecs::package(*world, second, Packaged{.targetPosition = kLanding + left, .targetRotation = 0.0F});
+		EXPECT_TRUE(knowsCrate(knower, first) && knowsCrate(knower, second)) << "before time runs";
+		EXPECT_TRUE(knowsCrate(halfKnower, first));
+		EXPECT_FALSE(knowsCrate(halfKnower, second));
+		EXPECT_TRUE(world->getComponent<Memory>(stranger)->knownCrates.empty());
+
+		EXPECT_TRUE(runUntil([&] { return isSetUp(first) && isSetUp(second); }));
+		EXPECT_EQ(world->getComponent<ecs::Location>(first)->point, kLanding + right);
+		EXPECT_EQ(world->getComponent<ecs::Location>(second)->point, kLanding + left);
+		EXPECT_TRUE(world->getComponent<Memory>(stranger)->knownCrates.empty());
+	}
+
+	// A crate lying just where it goes can still reach onto the spot beside it. Set up first it is out of the way, and carried
+	// off first it comes back once; either way both pieces end set up.
+	TEST_F(FootprintClearingTest, ACrateAtItsOwnSpotReachingOntoAnothersEndsWithBothSetUp) {
+		startPlacing();
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const EntityID				colonist = createColonist({12.0F, -10.0F}, {});
+		float						row = -10.0F;
+		for (const char* const forbidden : {"hauling", "furniture_install"}) {
+			SCOPED_TRACE(forbidden);
+			const bool		isCarriedOff = std::string(forbidden) == "furniture_install";
+			const glm::vec2 spot{15.0F, row};
+			const glm::vec2 beside = spot + glm::vec2{0.0F, 0.65F};
+			row -= 10.0F;
+			const EntityID there = furnitureAt(beside, beside);
+			const EntityID bound = furnitureAt({20.0F, spot.y}, spot);
+			ASSERT_TRUE(liesOn(there, spot));
+			sees(colonist, there);
+			sees(colonist, bound);
+			const auto workRow = library.findWorkRow(forbidden);
+			setWorkPriority(*world, library.workRows, colonist, workRow, kWorkForbidden);
+			world->update(0.016F);
+			EXPECT_EQ(placementStatus(bound), GoalStatus::Blocked);
+			EXPECT_EQ(placementStatus(there), GoalStatus::Available);
+
+			int	 lifts = 0;
+			bool wasHeld = false;
+			bool setUpOnACrate = false;
+			const auto watched = [&](const auto& done) {
+				return runUntil([&] {
+					const bool isHeld = holdsCrate(colonist, there);
+					lifts += isHeld && !wasHeld ? 1 : 0;
+					wasHeld = isHeld;
+					setUpOnACrate = setUpOnACrate || (isSetUp(bound) && liesOn(there, spot));
+					return done();
+				});
+			};
+			if (isCarriedOff) {
+				EXPECT_TRUE(watched([&] { return lifts == 1 && !wasHeld; }));
+				EXPECT_FALSE(isSetUp(there));
+				EXPECT_FALSE(liesOn(there, spot));
+				setWorkPriority(*world, library.workRows, colonist, workRow, workPriorityAt(5));
+			}
+			EXPECT_TRUE(watched([&] { return isSetUp(there) && isSetUp(bound); }));
+			EXPECT_EQ(lifts, isCarriedOff ? 2 : 0) << "off the spot, and back to its own";
+			EXPECT_FALSE(setUpOnACrate);
+			EXPECT_EQ(world->getComponent<ecs::Location>(there)->point, kLanding + beside);
+			EXPECT_EQ(world->getComponent<ecs::Location>(bound)->point, kLanding + spot);
+			setWorkPriority(*world, library.workRows, colonist, workRow, workPriorityAt(5));
 		}
 	}
 
