@@ -139,6 +139,30 @@ namespace ecs::test {
 		EXPECT_EQ(level("Stone").room(), 0U);
 	}
 
+	// The values kept for an item no longer taken ask for nothing and count toward nothing, its category taken or not.
+	TEST_F(StorageLevelsTest, TheValuesOfAnItemRefusedDoNothing) {
+		put("Stick", 4);
+		const auto expectNothing = [&] {
+			EXPECT_FALSE(level("Wood").takes);
+			EXPECT_EQ(level("Wood").shortage(), 0U);
+			EXPECT_EQ(level("Wood").room(), 0U);
+			EXPECT_EQ(level("Stick").shortage(), 0U);
+			EXPECT_GT(level("Stick").room(), 60U) << "Wood's maximum is not the category's";
+			EXPECT_FALSE(CategoryTotals(rules(), *world.getComponent<Inventory>(container), registry).counted());
+			EXPECT_TRUE(categoriesKept(world, registry, container).empty());
+		};
+		rules().setRule({.defName = "Wood", .category = kRaw, .priority = StoragePriority::High, .minAmount = 50, .maxAmount = 60});
+		rules().refuseItem("Wood", kRaw);
+		expectNothing();
+
+		rules().refuseCategory(kRaw);
+		rules().takeItem("Stick", kRaw);
+		expectNothing();
+
+		rules().takeItem("Wood", kRaw);
+		EXPECT_EQ(level("Wood").shortage(), 50U) << "taken again";
+	}
+
 	TEST_F(StorageLevelsTest, SomebodysOwnCountsAndWhatIsTakenByItsIdIsGone) {
 		const EntityID ana = world.createEntity();
 		const EntityID hers = putOwned("Axe", ana);

@@ -305,6 +305,50 @@ namespace world_sim {
 			EXPECT_EQ(row(kStone).priority, ecs::StoragePriority::High);
 		}
 
+		TEST_F(StorageConfigDialogModelTest, AnItemTickedAgainHasWhatItHad) {
+			addWood(/*treeKnown=*/false);
+			model.setPriority(world, key(kWood), ecs::StoragePriority::High);
+			model.setMinimum(world, key(kWood), 50);
+			model.setMaximum(world, key(kWood), 60);
+			(void)refresh();
+			const ConfigurationRow before = row(kWood);
+			ASSERT_TRUE(before.isShort);
+			const auto expectUnticked = [&] {
+				(void)refresh();
+				EXPECT_EQ(row(kWood).taken, Taken::None);
+				EXPECT_EQ(row(kWood).minimum, 0U);
+				EXPECT_FALSE(row(kWood).isShort);
+				EXPECT_EQ(problem(kWood), "");
+				EXPECT_FALSE(row(kRawMaterials).isShort);
+			};
+			const auto expectBack = [&](const char* how) {
+				SCOPED_TRACE(how);
+				(void)refresh();
+				EXPECT_EQ(row(kWood), before);
+			};
+			model.take(world, key(kWood), false);
+			expectUnticked();
+			model.setPriority(world, kRawMaterials, ecs::StoragePriority::Critical);
+			model.take(world, key(kWood), true);
+			expectBack("by its own tick");
+
+			// The last one unticked unticks the category.
+			model.take(world, key(kStone), false);
+			model.take(world, key(kWood), false);
+			expectUnticked();
+			EXPECT_EQ(config().categoryRule(assets::ItemCategory::RawMaterial), nullptr);
+			model.take(world, key(kWood), true);
+			expectBack("with its category unticked");
+			model.take(world, key(kStone), true);
+			expectBack("as the last one ticks the category");
+			EXPECT_EQ(row(kStone).priority, ecs::StoragePriority::Critical) << "its category's, with none of its own";
+
+			model.takeEverything(world, false);
+			expectUnticked();
+			model.takeEverything(world, true);
+			expectBack("with the whole table");
+		}
+
 		// The crafting dialog's answer for the same colony: a tree is a source of Wood once a colonist who knows it could have an axe.
 		TEST_F(StorageConfigDialogModelTest, AWoodMinimumWithNoAxeInTheColonyIsBlockedOnTheTool) {
 			addWood(/*treeKnown=*/false);
@@ -684,6 +728,14 @@ namespace world_sim {
 			EXPECT_TRUE(reread());
 			EXPECT_EQ(listed(), (Words{std::string("Raw Materials: ") + kStone + " 60", "Tools: Axe 4", "Tools: Axe 1 of Wood"}));
 			EXPECT_EQ(headings(), Words{"Material"}) << "no Owner while nothing is anybody's";
+			model.setContainer(container, kStorageContainer); // test definitions are listed as it opens
+			(void)refresh();
+			ASSERT_EQ(contents.categories().size(), 2U);
+			EXPECT_EQ(contents.categories().front().count(), 60U);
+			EXPECT_EQ(contents.categories().back().count(), 5U) << "both rows of axes";
+			for (const ContentsCategory& category : contents.categories()) {
+				EXPECT_EQ(category.count(), row(ConfigurationKey{.category = category.category}).current) << "as Configuration has it";
+			}
 			EXPECT_FALSE(reread()) << "nothing has changed";
 
 			// A press on a tool's row opens the first of its stack, and the next once that one has gone.

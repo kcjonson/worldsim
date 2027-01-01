@@ -161,7 +161,7 @@ food plants (a Berry bush or any other) within about 20 m of the Storage Box, an
 88. `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: his panel's task line and the toast read "Eating the last Mushroom Stew", his card "Eating the last"; he takes one and eats it, `what=storage` reads 1 Mushroom Stew, and his Log has "Had the last of it" after an "Ate the last Mushroom Stew" block.
 89. Spawn Wren 10 m from the Storage Box (`/api/dev/colonist?at=<x+4>,<y+10>&name=Wren`), her pack empty; `WREN` is her id.
 90. `/api/dev/need?colonist=ID&need=hunger&value=40`, and `need=digestion&value=100`.
-91. `/api/dev/need?colonist=WREN&need=hunger&value=20`: her task line reads her hunger "(from storage)", and she sets off for the Storage Box.
+91. `/api/dev/need?colonist=WREN&need=hunger&value=20`: her `task.reason` reads "Eating from storage (NNm away)", and she sets off for the Storage Box.
 92. While she is on her way, `/api/dev/episode?colonist=ID&behavior=human/eat_the_last`: Bob takes the last Mushroom Stew, and Wren turns for other food she knows, or goes without; `what=storage` reads no Mushroom Stew, and once Bob's episode is over, Wren's Log has "Bob ate the last of it. Annoyed. -2 mood, 6 hours".
 93. `/api/dev/give?material=Wood&n=30&where=storage&at=<x+4>,<y>`.
 94. Pin Rin 3 m from the Storage Box, within sight of it.

@@ -270,7 +270,7 @@ namespace world_sim {
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 			.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 		});
-		ecs::followDestroyedHoldersAndOwners(ecsWorld);
+		ecs::followDestroyedHoldersAndOwners(ecsWorld, [this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		ecs::setUpColonyOutfits(ecsWorld, rules.clothingConditions);
 		ecsWorld.addDestroyObserver([evaluator = &evaluator](ecs::EntityID entity) { evaluator->forget(entity); });
 

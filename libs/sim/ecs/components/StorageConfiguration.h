@@ -18,7 +18,8 @@
 // - An item follows its category in priority alone. One of a taken category with that priority and no numbers has no rule
 // - An item can be ruled out by name while its category is taken
 // - A category has its three values whether it is taken or not, and an item taken in it starts with its priority
-// - Every rule in `rules` takes something: refusals and the values of untaken categories are kept apart from it
+// - An item with values of its own has them back when it is taken again, alone or with its category
+// - Every rule in `rules` takes something: refusals and the values of what isn't taken are kept apart from it
 //
 // Example rules:
 // - {"Stick", RawMaterial, High, min=10, max=0} = Keep at least 10 sticks, no limit
@@ -123,7 +124,9 @@ struct RefusedItem {
 struct StorageConfiguration {
 	std::vector<StorageRule> rules;
 	std::vector<RefusedItem> refusedItems; // Only of categories with a wildcard rule: elsewhere an item no rule names isn't taken anyway
-	std::vector<StorageRule> untakenCategories; // The values of categories with no wildcard rule; one in neither has the default ones
+	// The values of categories with no wildcard rule, one in neither having the default ones, and of items not taken that had
+	// values of their own. Only a category's do anything: they hold for the items of it that rules name.
+	std::vector<StorageRule> untakenCategories;
 
 	// ============================================================================
 	// Query Methods
@@ -158,7 +161,8 @@ struct StorageConfiguration {
 		if (const StorageRule* taken = categoryRule(category); taken != nullptr) {
 			return *taken;
 		}
-		const auto untaken = std::ranges::find(untakenCategories, category, &StorageRule::category);
+		const auto untaken =
+			std::ranges::find_if(untakenCategories, [&](const StorageRule& kept) { return kept.isWildcard() && kept.category == category; });
 		return untaken != untakenCategories.end() ? *untaken : StorageRule{.defName = "*", .category = category};
 	}
 
@@ -193,18 +197,23 @@ struct StorageConfiguration {
 	// ============================================================================
 
 	/// Set an item's priority, minimum, and maximum, and take it if it wasn't; or a category's ("*"), which takes nothing that
-	/// wasn't taken and moves each item at the category's priority to the new one, leaving its numbers. The rule replaces the
-	/// one for the same item or category, so neither ever has two. While the category is taken, an item at its priority with no
-	/// numbers, whichever of the two is set last, has no rule of its own. Returns how many rules for the same item or category
-	/// it dropped.
+	/// wasn't taken and moves each item at the category's priority to the new one, taken or not, leaving its numbers. The rule
+	/// replaces the one for the same item or category, so neither ever has two. While the category is taken, an item at its
+	/// priority with no numbers, whichever of the two is set last, has no rule of its own. Returns how many rules for the same
+	/// item or category it dropped.
 	size_t setRule(StorageRule rule) {
 		if (rule.isWildcard()) {
 			const StoragePriority before = categoryValues(rule.category).priority;
-			for (StorageRule& item : rules) {
-				if (!item.isWildcard() && item.category == rule.category && item.priority == before) {
-					item.priority = rule.priority;
+			for (std::vector<StorageRule>* items : {&rules, &untakenCategories}) {
+				for (StorageRule& item : *items) {
+					if (!item.isWildcard() && item.category == rule.category && item.priority == before) {
+						item.priority = rule.priority;
+					}
 				}
 			}
+			std::erase_if(untakenCategories, [&](const StorageRule& item) {
+				return !item.isWildcard() && item.category == rule.category && item.follows(rule);
+			});
 			if (categoryRule(rule.category) == nullptr) {
 				keepUntaken(std::move(rule));
 				return 0;
@@ -216,6 +225,7 @@ struct StorageConfiguration {
 			std::erase_if(rules, [&](const StorageRule& existing) { return existing.category == rule.category && existing.follows(rule); });
 		} else {
 			std::erase(refusedItems, RefusedItem{rule.defName, rule.category});
+			dropUntaken(rule);
 			if (const StorageRule* category = categoryRule(rule.category); category != nullptr && rule.follows(*category)) {
 				return dropped;
 			}
@@ -224,8 +234,16 @@ struct StorageConfiguration {
 		return dropped;
 	}
 
-	/// Take an item at its category's priority, whether the category is taken or not. One taken already keeps its own values.
+	/// Take an item with the values of its own it last had, else at its category's priority, whether the category is taken or
+	/// not. One taken already keeps its own values.
 	void takeItem(std::string defName, assets::ItemCategory category) {
+		const auto kept = std::ranges::find_if(untakenCategories, [&](const StorageRule& untaken) {
+			return untaken.defName == defName && untaken.category == category;
+		});
+		if (kept != untakenCategories.end()) {
+			setRule(StorageRule(*kept));
+			return;
+		}
 		std::erase(refusedItems, RefusedItem{defName, category});
 		if (!acceptsItem(defName, category)) {
 			const StoragePriority priority = categoryValues(category).priority;
@@ -233,32 +251,47 @@ struct StorageConfiguration {
 		}
 	}
 
-	/// Take none of an item, whatever its category's rule.
+	/// Take none of an item, whatever its category's rule. Values of its own are kept for when it is taken again.
 	void refuseItem(std::string defName, assets::ItemCategory category) {
-		std::erase_if(rules, [&](const StorageRule& rule) { return rule.defName == defName && rule.category == category; });
+		const auto own = std::ranges::find_if(rules, [&](const StorageRule& rule) { return rule.defName == defName && rule.category == category; });
+		if (own != rules.end()) {
+			keepItemUntaken(std::move(*own));
+			rules.erase(own);
+		}
 		if (acceptsItem(defName, category)) {
 			refusedItems.push_back({std::move(defName), category});
 		}
 	}
 
-	/// Take every item of a category, the refused ones too. An item with a priority or numbers of its own keeps them.
+	/// Take every item of a category, the refused ones too. An item with a priority or numbers of its own keeps them, or has
+	/// them back.
 	void takeCategory(assets::ItemCategory category) {
 		StorageRule values = categoryValues(category);
 		std::erase_if(refusedItems, [&](const RefusedItem& refused) { return refused.category == category; });
+		for (StorageRule& untaken : untakenCategories) {
+			if (untaken.category == category && !untaken.isWildcard()) {
+				rules.push_back(std::move(untaken));
+			}
+		}
 		std::erase_if(untakenCategories, [&](const StorageRule& untaken) { return untaken.category == category; });
 		std::erase_if(rules, [&](const StorageRule& rule) { return rule.category == category && (rule.isWildcard() || rule.follows(values)); });
 		rules.push_back(std::move(values));
 	}
 
-	/// Take nothing of a category, the items rules name included. Those lose their own values, and the category keeps its.
+	/// Take nothing of a category, the items rules name included. They and the category keep their own values.
 	void refuseCategory(assets::ItemCategory category) {
 		StorageRule values = categoryValues(category);
+		for (StorageRule& rule : rules) {
+			if (rule.category == category && !rule.isWildcard()) {
+				keepItemUntaken(std::move(rule));
+			}
+		}
 		std::erase_if(rules, [&](const StorageRule& rule) { return rule.category == category; });
 		std::erase_if(refusedItems, [&](const RefusedItem& refused) { return refused.category == category; });
 		keepUntaken(std::move(values));
 	}
 
-	/// Take nothing at all; each category keeps its values
+	/// Take nothing at all; each category and item keeps its own values
 	void clear() {
 		while (!rules.empty()) {
 			refuseCategory(rules.front().category);
@@ -292,9 +325,22 @@ struct StorageConfiguration {
 	static StorageConfiguration createEmpty() { return StorageConfiguration{}; }
 
   private:
+	void dropUntaken(const StorageRule& values) {
+		std::erase_if(untakenCategories, [&](const StorageRule& untaken) {
+			return untaken.defName == values.defName && untaken.category == values.category;
+		});
+	}
+
 	void keepUntaken(StorageRule values) {
-		std::erase_if(untakenCategories, [&](const StorageRule& untaken) { return untaken.category == values.category; });
+		dropUntaken(values);
 		untakenCategories.push_back(std::move(values));
+	}
+
+	/// Nothing is kept for an item that goes by its category's values.
+	void keepItemUntaken(StorageRule values) {
+		if (!values.follows(categoryValues(values.category))) {
+			keepUntaken(std::move(values));
+		}
 	}
 };
 
