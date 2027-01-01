@@ -966,7 +966,7 @@ namespace ecs::test {
 		EXPECT_FALSE(getTask(colonist)->isActive());
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 
-		for (std::uint32_t update = 0; update < ConstructionSystem::kUpdateFrameInterval; ++update) {
+		for (std::uint32_t update = 0; update < ConstructionSystem::kPassUpdates; ++update) {
 			sites.update(0.016F);
 		}
 		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(crate);
