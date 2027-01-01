@@ -483,7 +483,7 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 
 	using Messages = std::vector<std::string>;
 	EXPECT_EQ(storageErrors("Misspelt"), Messages{"<storage> has an unknown element <acceptsCategories>"});
-	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture, Clothing)"});
+	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture, Clothing, Waste)"});
 	const std::string noCategory = "<acceptedCategories> lists no <category>; a <storage> without the element holds every category";
 	EXPECT_EQ(storageErrors("Capitalised"), (Messages{"<acceptedCategories> has an unknown element <Category>", noCategory}));
 	EXPECT_EQ(storageErrors("Mixed"), Messages{"<acceptedCategories> has an unknown element <item>"});

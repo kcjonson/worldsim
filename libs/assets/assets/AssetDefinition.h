@@ -101,11 +101,12 @@ namespace assets {
 		Tool,		 // Axes, hammers, weapons
 		Furniture,	 // Storage containers, crafting stations
 		Clothing,	 // Garments
+		Waste,		 // Bio Piles
 		Count
 	};
 
 	/// Each item category's name in a definition's <category>, by ItemCategory after None, which has no name.
-	inline constexpr std::array<const char*, 5> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture", "Clothing"};
+	inline constexpr std::array<const char*, 6> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture", "Clothing", "Waste"};
 	static_assert(kItemCategoryNames.size() == static_cast<std::size_t>(ItemCategory::Count) - 1, "a name for every ItemCategory but None");
 
 	/// The category's name; "None" for the one that has none.
@@ -115,7 +116,7 @@ namespace assets {
 	}
 
 	/// Each item category's label as the player reads it, by ItemCategory after None.
-	inline constexpr std::array<const char*, 5> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture", "Clothing"};
+	inline constexpr std::array<const char*, 6> kItemCategoryLabels = {"Raw Materials", "Food", "Tools", "Furniture", "Clothing", "Waste"};
 	static_assert(kItemCategoryLabels.size() == kItemCategoryNames.size(), "a label for every ItemCategory but None");
 
 	/// The category's label as the player reads it; "Items" for None.
@@ -206,7 +207,7 @@ namespace assets {
 		uint32_t				  maxCapacity = 50;	  // Number of stack slots (each holds one stack)
 
 		/// The categories the container holds: the ones its definition lists, or every category when it lists none.
-		/// A container's rules start from these.
+		/// A container's rules start from these, without Waste.
 		[[nodiscard]] std::vector<ItemCategory> categories() const {
 			if (!acceptedCategories.empty()) {
 				return acceptedCategories;

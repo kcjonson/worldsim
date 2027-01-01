@@ -21,6 +21,7 @@
           <category>RawMaterial</category>
           <category>Food</category>
           <category>Clothing</category>
+          <category>Waste</category>
         </acceptedCategories>
         <capacity>50</capacity>
       </storage>
