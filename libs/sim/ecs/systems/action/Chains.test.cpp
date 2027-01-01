@@ -2967,6 +2967,8 @@ namespace ecs::test {
   <work id="build_by_trip" goal="build" category="tripping" rung="committed_work"><source query="cut_trip"/><chain id="test/build"/></work>
   <work id="take_elsewhere" goal="haul" category="tripping" rung="committed_work"><source query="pile_trip"/><chain id="pick_elsewhere"/></work>
   <work id="till_by_trip" goal="till" category="tripping" rung="committed_work"><source query="strip_trip"/><chain id="till_source"/></work>
+  <work id="till_elsewhere" goal="till" category="tripping" rung="committed_work"><source query="field_trip"/><chain id="till_source"/></work>
+  <query id="field_trip"><from goal="destination"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till_source"><go to="source"/><do action="test/dawdle" claims="use"/></chain>
   <query id="strip_trip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <query id="cut_trip"><from yields="goal"/><weigh fact="trip_seconds" by="-1"/></query>
@@ -2982,7 +2984,12 @@ namespace ecs::test {
 			 return "[work] test_trips.xml: <work id=\"" + work + "\"> <source> query \"" + query +
 					"\" reads trip_seconds, which only work whose first action takes from its source has";
 		};
-		EXPECT_EQ(chains.errors, (std::vector<std::string>{refused("build_by_trip", "cut_trip"), refused("take_elsewhere", "pile_trip")}));
+		EXPECT_EQ(
+			chains.errors,
+			(std::vector<std::string>{
+				refused("build_by_trip", "cut_trip"), refused("take_elsewhere", "pile_trip"), refused("till_elsewhere", "field_trip")
+			})
+		);
 	}
 
 	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
@@ -8011,20 +8018,27 @@ namespace ecs::test {
 				return goals.empty() ? 0 : goals.front()->id;
 			}
 
-			/// Something lies on the ground between these metres, just short of them, and on nothing else.
-			void lieOver(std::int64_t lowX, std::int64_t lowY, std::int64_t highX, std::int64_t highY) {
+			struct Meters {
+				std::int64_t lowX = 0;
+				std::int64_t lowY = 0;
+				std::int64_t highX = 0;
+				std::int64_t highY = 0;
+			};
+			/// Something lies on the ground in each of `places`, just short of its edges, and on nothing else.
+			void lieOver(const std::vector<Meters>& places) {
 				constexpr std::int64_t kShortMm = 100;
-				const geometry::Vec2i64 low{(lowX * 1000) + kShortMm, (lowY * 1000) + kShortMm};
-				const geometry::Vec2i64 high{(highX * 1000) - kShortMm, (highY * 1000) - kShortMm};
-				ground.front().taken = {{.position = kLanding, .outline = frame.ring({low, {high.x, low.y}, high, {low.x, high.y}})}};
+				std::vector<GroundTaken>& taken = ground.front().taken;
+				taken.clear();
+				for (const Meters& place : places) {
+					const geometry::Vec2i64 low{(place.lowX * 1000) + kShortMm, (place.lowY * 1000) + kShortMm};
+					const geometry::Vec2i64 high{(place.highX * 1000) - kShortMm, (place.highY * 1000) - kShortMm};
+					taken.push_back({.position = kLanding, .outline = frame.ring({low, {high.x, low.y}, high, {low.x, high.y}})});
+				}
+				std::ranges::sort(taken);
 				++ground.front().revision;
 				run(1.0F);
 			}
-			void clearGround() {
-				ground.front().taken.clear();
-				++ground.front().revision;
-				run(1.0F);
-			}
+			void clearGround() { lieOver({}); }
 
 			EntityID createFieldhand(glm::vec2 at) { return createTester(at, "Fieldhand"); }
 
@@ -8069,7 +8083,7 @@ namespace ecs::test {
 	// Without it two colonists walk to one strip, or the second stands by while others are open.
 	TEST_F(ChainStripTest, OneStripGoesToOneOfTwoColonistsAndTwoStripsToBoth) {
 		drawField(10, 2);
-		lieOver(-1, 1, 11, 3);
+		lieOver({{.lowX = -1, .lowY = 1, .highX = 11, .highY = 3}});
 		const EntityID first = createFieldhand({-3.0F, 0.0F});
 		const EntityID second = createFieldhand({-3.0F, 1.0F});
 		settle();
@@ -8088,7 +8102,7 @@ namespace ecs::test {
 	// Without it a colonist turns back each time something nearer is cleared, and never gets to any strip.
 	TEST_F(ChainStripTest, HeKeepsHisStripWhenANearerOneOpens) {
 		drawField(40, 1);
-		lieOver(-1, -1, 30, 2);
+		lieOver({{.lowX = -1, .lowY = -1, .highX = 30, .highY = 2}});
 		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
 		settle();
 		ASSERT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }));
@@ -8209,7 +8223,7 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !till().has_value() || till()->status != OptionStatus::Selected; }, 3.0F));
 	}
 
-	// Without it a wall he can't get past has him try the strips behind it one after another, or leave the field alone.
+	// Without it a field with a wall across it is left alone, for the strips he can't get to.
 	TEST_F(ChainStripTest, AFieldWalledAcrossIsTilledOnHisSide) {
 		drawField(40, 4);
 		const EntityID colonist = createFieldhand({-6.0F, 2.0F});
@@ -8224,6 +8238,26 @@ namespace ecs::test {
 			60.0F
 		));
 		EXPECT_GE(stripOf(colonist)->segment, 2) << "the third is half inside, and he goes to its other end";
+	}
+
+	// Without it what was learned of one strip's ground is read as another's once a strip opens before it.
+	TEST_F(ChainStripTest, AStripThatOpensIsNotTakenForTheOneWhosePlaceInTheListItHas) {
+		drawField(40, 1);
+		shutOff({15.0F, 0.5F}, 7.0F);
+		lieOver({{.lowX = -1, .lowY = -1, .highX = 10, .highY = 2}, {.lowX = 20, .lowY = -1, .highX = 30, .highY = 2}});
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+		settle();
+		ASSERT_FALSE(nav->connected(fromLanding(-3.0F, 0.5F), fromLanding(10.0F, 0.5F)));
+		ASSERT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }));
+		ASSERT_EQ(stripOf(colonist)->segment, 3) << "the second is shut off";
+		const auto epoch = nav->connectivityEpoch();
+
+		lieOver({{.lowX = 20, .lowY = -1, .highX = 41, .highY = 2}});
+		ASSERT_EQ(strips->openStrips(store->all().front().entity).size(), 2U);
+		decideAtOnce(colonist);
+		EXPECT_TRUE(runUntil([&] { return stripOf(colonist).has_value() && stripOf(colonist)->segment == 0; }, 3.0F));
+		EXPECT_EQ(nav->connectivityEpoch(), epoch) << "the ground changed too, which hides what this is for";
 	}
 
 #ifdef DEVELOPMENT_BUILD
@@ -8251,7 +8285,7 @@ namespace ecs::test {
 	}
 
 	// Without it every colony pays for fields it has none of.
-	TEST_F(ChainStripTest, WithNoFieldADecisionDoesTheWorkItDidBeforeThereWereAny) {
+	TEST_F(ChainStripTest, AnEntryForStripsCostsAColonyWithNoFieldNothing) {
 		const auto workDone = [&] {
 			gatheringSite("Stick", 6, {8.0F, 0.0F});
 			const EntityID colonist = createTester();

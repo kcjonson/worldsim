@@ -1806,7 +1806,10 @@ namespace queries {
 
 		/// The strip he holds, while it is open, so he never leaves it for a nearer one.
 		bool considerKeptStrip() {
-			const ecs::OpenStrip* strip = request.keepStrip.has_value() ? openStrip(*request.keepStrip) : nullptr;
+			if (!request.keepStrip.has_value()) {
+				return false;
+			}
+			const ecs::OpenStrip* strip = openStrip(*request.keepStrip);
 			const auto			  source = std::ranges::find_if(plan.sources, [](const SourcePlan& each) {
 				   return each.source == assets::CandidateSource::GoalStrips && !each.fallback;
 			});
@@ -2731,7 +2734,10 @@ namespace queries {
 			for (std::size_t end = 0; end < ends.size(); ++end) {
 				std::optional<StripEnds::Ground>& ground = grounds[end];
 				if (!ground.has_value()) {
-					ground = StripEnds::Ground{.label = world.navigation->componentAt(ends[end]), .isOnMesh = world.navigation->isOnMesh(ends[end])};
+					const geometry::nav::ComponentLabel label = world.navigation->componentAt(ends[end]);
+					ground = StripEnds::Ground{
+						.label = label, .isOnMesh = label != geometry::nav::kNoComponent || world.navigation->isOnMesh(ends[end])
+					};
 				}
 				// Ground with no label may still be stood beside (ecs::routeEndAt).
 				const bool isJoined =
@@ -3176,7 +3182,7 @@ namespace queries {
 		bool   liveCountRead = false;
 		double firstReadyAt = std::numeric_limits<double>::infinity();
 		/// The kept target already asked: a thing or a storage container (every item it lists) by its place key, a builder
-		/// spot by its index.
+		/// spot by its index, a strip by its own key.
 		struct KeptTarget {
 			CandidateKind		kind = CandidateKind::Thing;
 			ecs::TargetIdentity identity;

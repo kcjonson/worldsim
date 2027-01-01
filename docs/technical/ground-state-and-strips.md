@@ -120,7 +120,7 @@ The key names a place in the field's layout and not a piece of ground, so cuttin
 - **Concave fields.** An outline that leaves a band and comes back gives two open lengths. A notch that only narrows it leaves one.
 - **Slivers** under the size that counts as done are none of the strip. A rectangle has them: its rows are rounded to a millidegree, up to 0.9 mm off its side over 100 m. Wider ones need no rule. Work goes by area, so a band a third inside the field takes a third of the time.
 - **Around a tree** a strip can have several open lengths. A colonist takes one and holds the whole strip, and is offered the rest at the next decision.
-- **Which end.** One that touches worked ground first, so a strip somebody left goes on from where they stopped. Otherwise the end nearer the colonist.
+- **Which end.** The end nearer the colonist, or the other when they have no way to that one. Item 5 (WOR-1890) puts one that touches worked ground first, so a strip somebody left goes on from where they stopped.
 
 At 2 m2 an hour a strip of new ground is five hours' work, so it is a few sittings.
 
@@ -180,7 +180,7 @@ If the player turns the rows, the key's direction no longer matches: whoever hol
 
 - `GoalType::Till`, `WorkGoal::Till`, and `CandidateSource::GoalStrips`, all closed lists.
 - The `storage_distance` fact.
-- **Rank first, then test**, for strips. `consider` tests a candidate before it scores it, which for a builder's spot is a stand point and a route. Over 3,000 strips that is 3,000 of each in one decision. For strips the query scores all of them from the nearer end, then asks claims, stand point, and route in that order of score, and stops at the first that passes. One whose ends are on ground that isn't joined to his is passed by before any of those; that is worked out once for everybody, and kept until the ground or the field's open strips change. `tooFar`, which limits only things and storage containers now, covers strips too. The strip a colonist holds is asked before any other and ends the walk if it passes.
+- **Rank first, then test**, for strips. `consider` tests a candidate before it scores it, which for a builder's spot is a stand point and a route. Over 3,000 strips that is 3,000 of each in one decision. For strips the query scores all of them from the nearer end, then asks claims, stand point, and route in that order of score, and stops at the first that passes. One whose ends are on ground that isn't joined to his is passed by before any of those; that is worked out once for everybody, and kept until the ground or the field's open strips change. The limit on how far anybody goes for work is applied as the strips are scored, so one past it is never asked. The strip a colonist holds is asked before any other and ends the walk if it passes.
 - The `<till>` effect, `ActionBound::Till`, and a `WorkedStrip` target beside `WorkedBlueprint`.
 - `StripKey` in the two variants, the claim, and the chain's target.
 
@@ -323,7 +323,7 @@ The renderer, and row lines that fall on the strips' edges.
 
 ### 4. Strips as something to choose
 
-**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, and claims on a strip. **Not yet:** the `strips` source, its rank-first walk, and `storage_distance`. No work entry ships yet. `Stretch` is item 5's, which has its first user.
+**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`. **Not yet:** no work entry ships, so nobody is offered a strip. `Stretch` is item 5's, which has its first user.
 
 - **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `systems/RegionClearing.h/.cpp`, `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
 - **Tests:** ground taken by bodies on, over, and past an edge, its revision moving with every change to the list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.

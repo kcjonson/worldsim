@@ -688,6 +688,29 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
 
+	// Without it a colonist sets out for a field on the far side of the world, or never learns he has come near enough to one.
+	TEST_F(QueriesTest, AStripPastTheLimitIsNoneUntilHeComesNearer) {
+		behaviorQuery = false;
+		load("", R"(<query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		const auto keyOfBand = [](std::int32_t band) { return fields::StripKey{.field = 70, .band = band}; };
+		const std::array<ecs::OpenStrip, 2> strips{{
+			{.key = keyOfBand(0), .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(14.0F, 0.0F), .squareMeters = 10.0F},
+			{.key = keyOfBand(1), .firstEnd = fromLanding(5.5F, 0.0F), .lastEnd = fromLanding(15.5F, 0.0F), .squareMeters = 10.0F},
+		}};
+		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = strips, .stripsVersion = 1};
+		QueryRequest	asked = request("open_strip");
+		asked.goal = &goal;
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 10};
+		asked.claims.kinds = kUseClaim;
+		asked.withinMeters = 5.0F;
+		holdClaim(ecs::Claim::use(keyOfBand(0)), Holding::Work, "committed_work");
+
+		EXPECT_EQ(run(asked).outcome, QueryOutcome::AllPassedOver) << "another holds the one within it";
+		EXPECT_TRUE(run(asked).fromWait);
+		asked.position = fromLanding(1.0F, 0.0F);
+		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(1)});
+	}
+
 	// --- Rows ------------------------------------------------------------------------------------------------------
 
 	TEST_F(QueriesTest, WeighAddsEachFactTimesItsWeight) {
