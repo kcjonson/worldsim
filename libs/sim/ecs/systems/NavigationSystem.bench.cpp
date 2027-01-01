@@ -882,11 +882,12 @@ namespace {
 
 	// Which of the 1,100 ends of a hectare's strips a colonist beside it has no way to, in the obstacle field, as one refused route to
 	// a strip asks it on the main thread. range(0): 0 with walls all round the hectare, 1 with half the far one left out, so
-	// it can be reached after all.
+	// it can be reached after all, 2 as 0 with 180 walls more, along the ends of the strips, so 720 of them lie in a wall.
 	void BM_FieldEndsWithNoWay(benchmark::State& state) {
 		constexpr int	kAsks = 50;
 		constexpr float kSide = 100.0F;
-		const bool		isOpen = state.range(0) != 0;
+		const bool		isOpen = state.range(0) == 1;
+		const bool		isBuiltUp = state.range(0) == 2;
 		for (auto _ : state) {
 			Rig rig(0);
 			rig.addMover(kLanding + kColony, sightMeshing(160.0F));
@@ -897,7 +898,13 @@ namespace {
 			rig.wall({high.x, low.y}, high, false);
 			rig.wall(high, {low.x, high.y}, false);
 			rig.wall({low.x, high.y}, low, false);
-			if (rig.construction.segments().size() != 4) {
+			for (int line = 1; isBuiltUp && line < 10; ++line) {
+				for (int along = 0; along < 20; ++along) {
+					const glm::vec2 start = field + glm::vec2{static_cast<float>(line) * 10.0F, static_cast<float>(along) * 5.0F};
+					rig.wall(start, start + glm::vec2{0.0F, 4.0F}, false);
+				}
+			}
+			if (rig.construction.segments().size() != (isBuiltUp ? 184U : 4U)) {
 				state.SkipWithError("a wall was refused");
 				return;
 			}
@@ -1017,7 +1024,7 @@ BENCHMARK(BM_RouteSlice)->Arg(1)->Arg(20)->Arg(200)->Iterations(1)->Unit(benchma
 BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_MoveOrderPoint)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_FieldEndsWithNoWay)->Arg(0)->Arg(1)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_FieldEndsWithNoWay)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_TwoGroupsApart)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_WallEditMeshedChunks)->Args({500, 0})->Args({1500, 0})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RealChunksGround)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
