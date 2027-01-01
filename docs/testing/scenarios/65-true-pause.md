@@ -3,7 +3,7 @@
 **Status:** draft  
 **Last verified:** (not run yet)
 
-A paused game changes nothing in the world, while the player's orders and plans still take. Spec: [simulation-threading.md](../../technical/simulation-threading.md#pause).
+A paused game changes nothing in the world, while the player's orders and plans still take (taking placed items apart in a pause is [scenario 66](66-take-apart.md)). Spec: [simulation-threading.md](../../technical/simulation-threading.md#pause).
 
 ---
 

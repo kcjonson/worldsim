@@ -332,6 +332,12 @@ work. The queue and the store are the station's own components, so the order, th
 the crate. Nothing is ordered or crafted while it is in the crate (`ecs::isWorkingStation`), and no put starts into it; a
 put already running finishes into the crate's store. Once it is installed any colonist carries on from the saved work.
 
+### Taking a station apart
+
+A station ordered taken apart (`ecs/TakeApart.h`) is no working station either, so its crafter's action ends the same way and
+nothing is ordered, crafted, or put into it. Its orders, store, and saved work stay until a colonist starts to take it down;
+then all its store holds is put down. Taking the order back before that leaves the craft where it was.
+
 ### Cancelling a part-done job
 
 When the station's current job leaves the queue, everything in the station's store drops beside the

@@ -363,6 +363,7 @@ Blueprint placed
 - **Skill: speed only.** Building skill scales work rate. Outcome is identical regardless of who builds. Quality tiers are out of scope.
 - **Multiple builders.** Concurrent builders allowed, capped by structure size (config), positioned around the work.
 - **Cancellation.** A blueprint nothing has been built on reads Cancel: it is removed at once, and what was delivered drops at the site. Once any build work has been done on it, it reads Demolish (Demolish foundation or Demolish building, Demolish segment, Demolish), builders take it down as demolition work, and it refunds the same percentage of its materials as any demolition.
+- **Placed items.** Furniture, storage, and stations are taken apart by the same work, with the same refund: [Rotatable placed items](./rotatable-placed-items.md#placing-an-item).
 - **Task integration.** Hauling uses the standard haul chains ([Task Chains](../colonists/task-chains.md)); build tasks flow through the global task registry and work priorities like any other work.
 
 ---
