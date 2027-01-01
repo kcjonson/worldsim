@@ -31,7 +31,7 @@ namespace ecs {
 	inline constexpr float kPlaceKeyCentreReachMeters = 0.09F;
 	static_assert(static_cast<double>(kPlaceKeyCentreReachMeters) >= world::WorldGrid::metersFromCellCenter(kPlaceKeyCellSize));
 
-	/// The middle of the key's cell.
+	/// The middle of the key's cell, brought onto the ground: where that is the next cell over, its own key is another one.
 	[[nodiscard]] inline world::WorldPoint placeKeyCentre(const PlaceKey& key) {
 		return world::WorldGrid::active().cellCenter(key, kPlaceKeyCellSize);
 	}
