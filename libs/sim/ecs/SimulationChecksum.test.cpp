@@ -314,7 +314,9 @@ namespace ecs {
 				 [](Action& action) { action.workedStrip()->stand = pointFromLanding({0.5F, 0.5F}); },
 				 [](Action& action) { action.workedStrip()->standMm = 100.0; },
 				 [](Action& action) { action.workedStrip()->halfMetre = 1; },
-				 [](Action& action) { action.workedStrip()->isAtStart = true; }}
+				 [](Action& action) { action.workedStrip()->isAtStart = true; },
+				 [](Action& action) { action.workedStrip()->millimetersPerSecond = 2.0; },
+				 [](Action& action) { action.workedStrip()->metersToStart = 1.0; }}
 			);
 			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);
 			for (const auto& [part, change] : changes) {

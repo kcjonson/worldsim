@@ -16,7 +16,9 @@
 #include "../MeshBand.test.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
+#include "../CollisionSystem.h"
 #include "../OpenLand.test.h"
+#include "../WallCollisionSystem.h"
 #include "../PhysicsSystem.h"
 #include "../PlacedNothing.test.h"
 #include "../ShippedPriorityConfig.test.h"
@@ -8219,6 +8221,21 @@ namespace ecs::test {
 			[[nodiscard]] bool hasReached(EntityID colonist, std::int64_t millimeters) {
 				return isTilling(colonist) && stretchOf(colonist)->reached() >= millimeters;
 			}
+			/// Movers are pushed apart, and out of walls, as in the game.
+			void registerCollisions() {
+				world->registerSystem<CollisionSystem>();
+				world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+			}
+			/// A trunk 0.4 m across, `at` its middle.
+			void trunkAt(glm::vec2 at) {
+				assets::AssetDefinition trunk;
+				trunk.defName = "Test_Trunk";
+				trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(trunk));
+				const EntityID standing = world->createEntity();
+				ecs::setPosition(*world, standing, kLanding + at);
+				world->addComponent<Appearance>(standing, Appearance{"Test_Trunk"});
+			}
 			/// The ground tilled, but for what is still being worked.
 			[[nodiscard]] double tilledSquareMeters() const {
 				double squareMeters = 0.0;
@@ -8514,13 +8531,7 @@ namespace ecs::test {
 			if (isWall) {
 				wall({-0.2F, -2.0F}, {-0.2F, 3.0F}, construction::FoundationState::Built);
 			} else {
-				assets::AssetDefinition trunk;
-				trunk.defName = "Test_Trunk";
-				trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
-				assets::AssetRegistry::Get().registerTestDefinition(std::move(trunk));
-				const EntityID standing = world->createEntity();
-				ecs::setPosition(*world, standing, kLanding + glm::vec2{-0.25F, 0.5F});
-				world->addComponent<Appearance>(standing, Appearance{"Test_Trunk"});
+				trunkAt({-0.25F, 0.5F});
 			}
 			run(1.0F);
 			const EntityID colonist = createFieldhand({3.0F, 3.0F});
@@ -8532,6 +8543,102 @@ namespace ecs::test {
 			EXPECT_TRUE(runUntil([&] { return hasReached(colonist, 2000); }));
 			EXPECT_EQ(task(colonist).instanceId, instance);
 		}
+	}
+
+	// Without it he is set down in a trunk or a pond, or on the far side of a wall, by one long step or by many short ones.
+	TEST_F(ChainTillingTest, HeNeverStandsInATrunkOrInWaterNorGoesThroughAWall) {
+		static world::globe::test_support::MadeUpGround land(world::WorldGrid::active().planet());
+		static const bool isLaid = [] {
+			// Over the near third of the field's one band, from a metre before it to a metre past it.
+			land.addLake({.shore = fromLanding(5.0F, 0.35F).place(), .shoreMeters = 12.0, .acrossMeters = 4.0});
+			land.stand(kLanding.place(), 250.0);
+			placeEveryChunk(land.keeper());
+			return true;
+		}();
+		ASSERT_TRUE(isLaid);
+		for (const float longUpdate : {0.0F, 20.0F}) {
+			SCOPED_TRACE(longUpdate);
+			TearDown();
+			SetUp();
+			registerCollisions();
+			nav->setGround(&land.keeper());
+			drawField(10, 1);
+			trunkAt({5.25F, 0.5F});
+			wall({-0.5F, -2.0F}, {-0.5F, 3.0F}, construction::FoundationState::Built);
+			const std::vector<GroundTaken> trunk{{.position = kLanding + glm::vec2{5.25F, 0.5F}, .outline = {}}};
+			strips->setTakenNow([&trunk](EntityID, const world::PointRing&) { return trunk; });
+			const EntityID colonist = createFieldhand({3.0F, 3.0F});
+			knowTheBuiltWalls(colonist);
+			settle();
+			const auto expectHeStandsClear = [&] {
+				ASSERT_TRUE(nav->isValidPosition(world->getComponent<Location>(colonist)->point))
+					<< position(colonist).x << ", " << position(colonist).y;
+				ASSERT_GT(position(colonist).x, -0.5F);
+			};
+			ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+			ASSERT_EQ(stretchOf(colonist)->from, 0);
+			if (longUpdate > 0.0F) {
+				world->update(longUpdate); // more than takes him to the trunk
+				ASSERT_NO_FATAL_FAILURE(expectHeStandsClear());
+				EXPECT_LT(position(colonist).x, 5.05F);
+			}
+			EXPECT_TRUE(runUntil(
+				[&] {
+					expectHeStandsClear();
+					return HasFatalFailure() || tilledSquareMeters() > 9.49;
+				},
+				90.0F
+			));
+		}
+	}
+
+	// Without it he begins a strip he can't get near to, works a little of it from afar, and is sent back to it for good.
+	TEST_F(ChainTillingTest, AnEndHeCannotGetNearToIsPassedByForTheOther) {
+		registerCollisions();
+		drawField(10, 1);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] {
+			const WorkedStrip* till = action(colonist).workedStrip();
+			return till != nullptr && !till->isAtStart;
+		}));
+		const std::uint64_t first = task(colonist).instanceId;
+		wall({-0.9F, -1.0F}, {-0.9F, 2.0F}, construction::FoundationState::Built);
+		knowTheBuiltWalls(colonist);
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2{-1.5F, 0.5F});
+
+		std::set<std::uint64_t> begun{first};
+		ASSERT_TRUE(runUntil([&] {
+			if (action(colonist).workedStrip() != nullptr) {
+				begun.insert(task(colonist).instanceId);
+			}
+			return hasReached(colonist, 0) && task(colonist).instanceId != first;
+		}));
+		EXPECT_EQ(begun.size(), 2U);
+		EXPECT_EQ(stretchOf(colonist)->from, 10'000);
+		EXPECT_TRUE(worked.patches().empty()) << "he worked at the end he couldn't get to";
+	}
+
+	// Without it two side by side push each other off their work, or a second run of it goes another way.
+	TEST_F(ChainTillingTest, TwoOnNeighbouringStripsFinishBothAndTheSameWayEachRun) {
+		const auto tillBoth = [this] {
+			TearDown();
+			SetUp();
+			registerCollisions();
+			drawField(10, 2);
+			createFieldhand({-3.0F, 0.5F});
+			createFieldhand({-3.0F, 1.5F});
+			settle();
+			EXPECT_TRUE(runUntil([&] { return worked.stretches().size() == 2; }));
+			run(10.0F);
+			const SimulationChecksum midway = checksumOf(*world, &construction, &*store, &worked);
+			EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 19.99; }, 40.0F));
+			return std::pair(midway, checksumOf(*world, &construction, &*store, &worked));
+		};
+		const auto first = tillBoth();
+		const auto second = tillBoth();
+		EXPECT_EQ(first.first.partsUnlike(second.first), std::vector<ChecksumPart>{});
+		EXPECT_EQ(first.second.partsUnlike(second.second), std::vector<ChecksumPart>{});
 	}
 
 	// Without it work goes on in a field that is gone or whose rows run another way, or what was done of it is lost.
@@ -8569,6 +8676,9 @@ namespace ecs::test {
 		run(2.0F);
 		ASSERT_TRUE(isTilling(colonist));
 		EXPECT_EQ(stretchOf(colonist)->reached(), 5000);
+		const glm::vec2 waitsAt = position(colonist);
+		run(1.0F);
+		EXPECT_EQ(position(colonist), waitsAt);
 		ecs::setPosition(*world, inTheWay, kLanding + glm::vec2{5.45F, 3.0F});
 		EXPECT_TRUE(runUntil([&] { return hasReached(colonist, 5300); }, 5.0F));
 
