@@ -260,7 +260,7 @@ namespace ecs {
 					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
-						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
+						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion, way.askedFrom);
 					   });
 					   addEach(hash, memo.queryRoundWidening, [](StateHash& into, const SourceReachMemo::QueryWidening& widening) {
 						   into.addAll(widening.query, widening.times);

@@ -12709,6 +12709,7 @@ namespace ecs::test {
 			world->update(kTick);
 			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
 		}
+		EXPECT_GE(nav->routeStats().requests - asked, 5U) << "he stopped asking";
 		EXPECT_LE(nav->routeStats().requests - asked, 12U) << "he asks oftener than he decides";
 
 		ecs::setPosition(*world, colonist, fromLanding(1.0F, 0.0F));
@@ -12717,6 +12718,74 @@ namespace ecs::test {
 			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
 		}
 		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+	}
+
+	// A wall comes to stand where he asked from for the way to a crate he once found none to, before the answer is in. That says
+	// nothing of the crate: he asks again once he stands where a route can start, and sets it up.
+	TEST_F(ClaimsOnRealRoutesTest, AWayAskedForFromWhereAWallNowStandsIsNoVerdictOnTheCrate) {
+		for (const bool isOffItAlready : {false, true}) {
+			SCOPED_TRACE(isOffItAlready);
+			const float				north = isOffItAlready ? 40.0F : 0.0F;
+			const auto				northMillimeters = static_cast<std::int64_t>(north) * 1000;
+			const world::WorldPoint from = fromLanding(0.0F, north);
+			const world::WorldPoint beside = fromLanding(1.0F, north);
+			const world::WorldPoint spot = fromLanding(6.0F, north);
+			const EntityID			colonist = createColonist({0.0F, north});
+			// He knows of the wall before it is built, so its building leaves his belief as it was.
+			const auto wall = construction.commitSegment(
+				construction::test::landingFrame(), {0, northMillimeters - 2000}, {0, northMillimeters + 2000}, "Wood", "Standard",
+				construction::kInvalidFoundation, construction.version()
+			);
+			ASSERT_TRUE(wall.ok());
+			for (const auto id : wall.createdSegments) {
+				world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+			}
+			nav->finishPendingBuilds();
+			ASSERT_TRUE(nav->hasMesh());
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, spot);
+			world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+			const auto memo = [&]() -> SourceReachMemo& { return *world->getComponent<SourceReachMemo>(colonist); };
+			const auto canStart = [&] {
+				const Memory& memory = *world->getComponent<Memory>(colonist);
+				return nav->canStartFrom(from, {&memory.knownSegments, &memory.knownOpenings}, colonist);
+			};
+			memo().waysToProve.push_back({.target = verdictKeyOf(EntityKey{crate}, spot)});
+			ASSERT_TRUE(canStart());
+			decide(colonist);
+			ASSERT_FALSE(running(colonist, "place_packaged"));
+			ASSERT_EQ(memo().waysToProve.size(), 1U);
+			const std::uint64_t ticket = memo().waysToProve.front().ticket;
+			ASSERT_TRUE(nav->routeTicketLive(ticket));
+			ASSERT_TRUE(memo().waysToProve.front().askedFrom == from);
+
+			for (const auto id : wall.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+			nav->finishPendingBuilds();
+			ASSERT_FALSE(canStart()) << "test setup: the wall isn't where he asked from";
+			ASSERT_TRUE(nav->routeTicketLive(ticket)) << "test setup: the wall came after the answer";
+			ASSERT_EQ(memo().waysToProve.front().beliefVersion, world->getComponent<Memory>(colonist)->beliefVersion);
+
+			for (int tick = 0; tick < 50 && !isOffItAlready; ++tick) {
+				ecs::setPosition(*world, colonist, from);
+				world->update(kTick);
+				ASSERT_EQ(memo().verdictCount(), 0U) << "tick " << tick;
+				ASSERT_EQ(memo().waysToProve.size(), 1U) << "tick " << tick;
+				ASSERT_TRUE(memo().waysToProve.front().ticket == ticket) << "he asked from inside the wall, tick " << tick;
+			}
+			EXPECT_EQ(nav->routeTicketLive(ticket), isOffItAlready) << "he never took the answer";
+
+			ecs::setPosition(*world, colonist, beside);
+			for (int tick = 0; tick < 600 && world->hasComponent<Packaged>(crate); ++tick) {
+				world->update(kTick);
+				ASSERT_EQ(memo().verdictCount(), 0U) << "tick " << tick;
+			}
+			EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+			EXPECT_TRUE(memo().waysToProve.empty());
+			world->destroyEntity(colonist);
+		}
 	}
 
 	// A crate bound for a room with no door yet, while others' walls go up elsewhere, some of them in his sight: he lifts it

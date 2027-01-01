@@ -1864,7 +1864,8 @@ The gathering and the pull, with their texts:
   is forbidden. Left out, it ranks as any other (`EvaluatedOption::leadRank`).
   A placement whose route to the thing or its spot found no known way is not offered again until a route asked in the
   background finds one (`SourceReachMemo::waysToProve`). That route is asked by a decision that would offer it, once
-  the verdict lapses, so at most every 300 AI updates unless his belief moves.
+  the verdict lapses, so at most every 300 AI updates unless his belief moves. One that failed only because something had
+  come to stand where he asked from leaves no verdict: he asks again at a decision made where a route can start.
 - `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
   under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
   teardown does.
