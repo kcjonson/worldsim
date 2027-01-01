@@ -1259,6 +1259,10 @@ namespace queries {
 				   (std::holds_alternative<std::monostate>(identity) && request.reach->isPastHisGround(target));
 		}
 
+		[[nodiscard]] bool knowsNoWayToEnd(const ecs::OpenStrip& strip, world::WorldPoint end) const {
+			return knowsNoWay({}, end) || (haveMesh && request.reach != nullptr && request.reach->hasNoWayToEnd(strip.key.field, end));
+		}
+
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
 			return queries::takes(request.claims, holder, food, world.world);
 		}
@@ -1519,7 +1523,7 @@ namespace queries {
 			};
 			PassOverReason reason = PassOverReason::Verdict;
 			for (const world::WorldPoint& end : ends) {
-				if (end != request.position && knowsNoWay({}, end)) {
+				if (end != request.position && knowsNoWayToEnd(strip, end)) {
 					continue;
 				}
 				const std::optional<world::WorldPoint> stand = end == request.position ? std::optional(end) : routeEnd(end);
@@ -2745,7 +2749,7 @@ namespace queries {
 					(ground->label != geometry::nav::kNoComponent ? ground->label == hisLabel : ground->isOnMesh);
 				if (!isJoined) {
 					reason = PassOverReason::Unreachable;
-				} else if (!knowsNoWay({}, ends[end])) {
+				} else if (!knowsNoWayToEnd(strip, ends[end])) {
 					return PassOverReason::None;
 				}
 			}

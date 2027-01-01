@@ -886,6 +886,11 @@ private:
 	/// (SourceReachMemo::noteRefusal), so what lies past all of it is not asked about.
 	void noteRefusal(EntityID entity, const struct Task& task, world::WorldPoint position, const struct Memory& memory);
 
+	/// He was refused a way to a strip of `field`: the ends of its open strips he has no way to are looked for, all in one walk
+	/// over the ground, or the whole field is put off for him (SourceReachMemo::putOffField) when that was done for somebody
+	/// this update already, or for him lately.
+	void lookForWaysTo(EntityID field, EntityID entity, struct SourceReachMemo& memo, world::WorldPoint position, const struct Memory& memory);
+
 	/// Each colonist who seems to stand on the ground another was found shut in on has his own walked over, once for as long as
 	/// a verdict lasts: one who never looks for a way himself learns it too, and one outside its bounds' corner is found free.
 	void walkOverSharedGround();
@@ -2293,6 +2298,7 @@ private:
 
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
+	std::uint64_t fieldLookedOverAt = 0; // the update lookForWaysTo last walked over the ground in
 
 	/// The number of the last route to land (NavPath::routeNumber)
 	std::uint64_t m_routesLanded = 0;

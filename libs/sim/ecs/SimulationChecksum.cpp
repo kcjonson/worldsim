@@ -241,6 +241,9 @@ namespace ecs {
 							   std::ranges::for_each(ground->extent->millimeters(), [&hash](std::int64_t reach) { hash.add(reach); });
 						   }
 					   }
+					   addEach(hash, memo.fieldsLookedOver(), [](StateHash& into, const SourceReachMemo::FieldEnds& field) {
+						   into.addAll(field.field, field.tick, field.isPutOff, field.noWayTo, field.roundThem.has_value());
+					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
 						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);

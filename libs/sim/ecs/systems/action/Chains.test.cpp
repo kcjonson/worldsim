@@ -93,6 +93,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -8042,6 +8043,54 @@ namespace ecs::test {
 
 			EntityID createFieldhand(glm::vec2 at) { return createTester(at, "Fieldhand"); }
 
+			/// Ground to walk on all round a field as big as 50 m square.
+			void meshAllRound() {
+				meshBand(*world, {{-8.0F, -8.0F}, {58.0F, -8.0F}, {58.0F, 25.0F}, {-8.0F, 25.0F}, {-8.0F, 58.0F}, {58.0F, 58.0F}});
+			}
+
+			/// A built door in `wall`, locked.
+			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
+				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
+				EXPECT_NE(door, construction::kInvalidOpening);
+				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+				EXPECT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+				return door;
+			}
+
+			/// What became of a colonist's tries at the one field, by the updates look() was called after.
+			struct Tries {
+				std::optional<fields::StripKey> strip;
+				std::uint64_t					tick = 0;
+				std::size_t						strips = 0;	  // he set out for
+				std::size_t						searches = 0; // for the ends he has no way to
+				std::size_t						putOffs = 0;
+			};
+			void look(EntityID colonist, Tries& tries) {
+				const std::optional<fields::StripKey> strip = stripOf(colonist);
+				tries.strips += strip.has_value() && strip != tries.strip ? 1 : 0;
+				tries.strip = strip;
+				for (const SourceReachMemo::FieldEnds& field : world->getComponent<SourceReachMemo>(colonist)->fieldsLookedOver()) {
+					if (field.tick != tries.tick) {
+						tries.tick = field.tick;
+						++(field.isPutOff ? tries.putOffs : tries.searches);
+					}
+				}
+			}
+			/// The ends of the one field's strips he was last found to have no way to, in metres from the landing.
+			std::vector<glm::vec2> noWayTo(EntityID colonist) {
+				std::vector<glm::vec2> ends;
+				for (const SourceReachMemo::FieldEnds& field : world->getComponent<SourceReachMemo>(colonist)->fieldsLookedOver()) {
+					for (const world::WorldPoint& end : field.noWayTo) {
+						ends.push_back(world::offset(kLanding, end));
+					}
+				}
+				return ends;
+			}
+
+			[[nodiscard]] bool walksToAStrip(EntityID colonist) {
+				return stripOf(colonist).has_value() && task(colonist).navState == NavState::Traveling;
+			}
+
 			/// The strip `colonist` has a claim on.
 			[[nodiscard]] std::optional<fields::StripKey> stripOf(EntityID colonist) {
 				for (const Claim& claim : task(colonist).claims) {
@@ -8223,21 +8272,112 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !till().has_value() || till()->status != OptionStatus::Selected; }, 3.0F));
 	}
 
-	// Without it a field with a wall across it is left alone, for the strips he can't get to.
-	TEST_F(ChainStripTest, AFieldWalledAcrossIsTilledOnHisSide) {
-		drawField(40, 4);
-		const EntityID colonist = createFieldhand({-6.0F, 2.0F});
+	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the
+	// walls leave out its one corner, which every outline round the rest takes in.
+	TEST_F(ChainStripTest, AFieldPartlyWalledInIsTilledInTheCornerLeftOut) {
+		drawField(20, 20);
+		meshAllRound();
+		const EntityID					 colonist = createFieldhand({-6.0F, 15.0F});
+		constexpr std::array<glm::vec2, 6> kCorners{{{-2.0F, -2.0F}, {11.0F, -2.0F}, {11.0F, 10.0F}, {22.0F, 10.0F}, {22.0F, 22.0F}, {-2.0F, 22.0F}}};
+		for (std::size_t corner = 0; corner < kCorners.size(); ++corner) {
+			wall(kCorners[corner], kCorners[(corner + 1) % kCorners.size()], construction::FoundationState::Built);
+		}
+		knowTheBuiltWalls(colonist);
 		settle();
-		knownRing(colonist, {10.0F, 2.0F}, 12.0F);
+		ASSERT_TRUE(runUntil([&] { return !noWayTo(colonist).empty(); }, 10.0F));
+		const std::vector<glm::vec2> shut = noWayTo(colonist);
+		EXPECT_EQ(shut.size(), 50U) << "the ends of the 30 strips behind the walls, and the near ones of the corner's 10";
+		EXPECT_TRUE(std::ranges::none_of(shut, [](glm::vec2 end) { return end.x > 11.5F && end.y < 9.0F; })) << "nothing bars these";
+		ASSERT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, 10.0F));
+		const glm::vec2 end = world::offset(kLanding, task(colonist).targetPosition);
+		EXPECT_GT(end.x, 11.0F);
+		EXPECT_LT(end.y, 10.0F);
+	}
+
+	// Without it one shut out of a field keeps others off it, or never comes back to it. The other knows of no wall, which
+	// stands for anybody with a way in.
+	TEST_F(ChainStripTest, AFieldIsWorkedWhileAnotherIsShutOutAndByHimOnceTheWallsAreDown) {
+		drawField(10, 4);
+		const EntityID shutOut = createFieldhand({-6.0F, 0.0F});
+		const EntityID other = createFieldhand({-6.0F, 3.0F});
+		const std::vector<construction::SegmentId> ring = knownRing(shutOut, {5.0F, 2.0F}, 8.0F);
 		settle();
+		ASSERT_TRUE(runUntil([&] { return !noWayTo(shutOut).empty() && stripOf(other).has_value() && position(other).x > -1.0F; }));
+		EXPECT_FALSE(stripOf(shutOut).has_value());
+
+		takeDown(shutOut, ring);
+		EXPECT_TRUE(runUntil([&] { return walksToAStrip(shutOut); }, 10.0F));
+		EXPECT_TRUE(stripOf(other).has_value());
+	}
+
+	// Without it a colony where doors are locked and unlocked all the time, or ground changes, has him forever trying a field he
+	// can't get to and never at the work below it.
+	TEST_F(ChainStripTest, HeDoesLowerWorkBetweenTriesAtAFieldWhileTheGroundKeepsChanging) {
+		drawField(10, 4);
+		const Root	   site = gatheringSite("Stick", 20, {-12.0F, 4.0F});
+		const EntityID colonist = createFieldhand({-6.0F, 0.0F});
+		pileAt(colonist, {-9.0F, 2.0F}, "Stick", 6, 2);
+		knownRing(colonist, {5.0F, 2.0F}, 8.0F);
+		const construction::OpeningId farDoor =
+			lockedDoorIn(wall({-20.0F, -14.0F}, {-20.0F, -10.0F}, construction::FoundationState::Built));
+		settle();
+		Tries					  tries;
+		std::set<std::uint64_t> epochs;
+		int						  update = 0;
 		ASSERT_TRUE(runUntil(
 			[&] {
-				return stripOf(colonist).has_value() && task(colonist).navState == NavState::Traveling &&
-					   world::offset(kLanding, task(colonist).targetPosition).x > 22.0F;
+				look(colonist, tries);
+				epochs.insert(nav->connectivityEpoch());
+				if (++update % 10 == 0) {
+					const bool isToLock = update % 20 == 0;
+					EXPECT_TRUE(construction.setDoorSetting(
+						farDoor, isToLock ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary
+					));
+				}
+				return tries.searches >= 4;
 			},
 			60.0F
 		));
-		EXPECT_GE(stripOf(colonist)->segment, 2) << "the third is half inside, and he goes to its other end";
+		EXPECT_GT(epochs.size(), 5U);
+		EXPECT_EQ(tries.strips, tries.searches) << "one refusal and he is past the field";
+		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(deliveredTo(site, "Stick"), 6U);
+	}
+
+	// Without it everybody shut out of a field at once walks over the ground in the same update.
+	TEST_F(ChainStripTest, SeveralShutOutTogetherLookForAWayOneAnUpdate) {
+		drawField(10, 8);
+		std::array<EntityID, 4> colonists{};
+		std::array<Tries, 4>	tries;
+		for (std::size_t index = 0; index < colonists.size(); ++index) {
+			colonists[index] = createFieldhand({-7.0F, 1.0F + static_cast<float>(index)});
+		}
+		knownRing(colonists.front(), {5.0F, 4.0F}, 9.0F);
+		for (const EntityID colonist : colonists) {
+			knowTheBuiltWalls(colonist);
+		}
+		settle();
+		std::size_t	most = 0;
+		const auto	total = [&tries](std::size_t Tries::*count) {
+			 std::size_t sum = 0;
+			 for (const Tries& his : tries) {
+				 sum += his.*count;
+			 }
+			 return sum;
+		};
+		ASSERT_TRUE(runUntil(
+			[&] {
+				const std::size_t before = total(&Tries::searches);
+				for (std::size_t index = 0; index < colonists.size(); ++index) {
+					look(colonists[index], tries[index]);
+				}
+				most = std::max(most, total(&Tries::searches) - before);
+				return std::ranges::all_of(tries, [](const Tries& his) { return his.searches > 0; });
+			},
+			60.0F
+		));
+		EXPECT_EQ(most, 1U);
+		EXPECT_GT(total(&Tries::putOffs), 0U) << "no two were refused in one update, so this showed nothing";
 	}
 
 	// Without it what was learned of one strip's ground is read as another's once a strip opens before it.
@@ -8282,6 +8422,41 @@ namespace ecs::test {
 			world->destroyEntity(thing);
 		}
 		EXPECT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }, 60.0F));
+	}
+
+	// Without it he tries one strip after another, forgets the first once more than the memo's verdicts have failed, and never
+	// gets to the work below.
+	TEST_F(ChainStripTest, ALargeFieldBehindWallsIsOneRefusalAndOneWaitUntilItsDoorIsUnlocked) {
+		const uint64_t goal = drawField(50, 50);
+		meshAllRound();
+		const Root	   site = gatheringSite("Stick", 20, {-14.0F, -6.0F});
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		pileAt(colonist, {-10.0F, -6.0F}, "Stick", 6, 2);
+		const construction::OpeningId door = lockedDoorIn(knownRing(colonist, {25.0F, 25.0F}, 27.0F).front());
+		knowTheBuiltWalls(colonist);
+		memory(colonist).rememberOpening(static_cast<std::uint64_t>(door));
+		settle();
+		Tries tries;
+		ASSERT_TRUE(runUntil(
+			[&] {
+				look(colonist, tries);
+				return deliveredTo(site, "Stick") == 6U && wired.evaluator->waits(colonist);
+			},
+			60.0F
+		));
+		EXPECT_GT(noWayTo(colonist).size(), SourceReachMemo::kMaxVerdicts);
+		for (int decision = 0; decision < 10; ++decision) {
+			decideAtOnce(colonist);
+			world->update(kTick);
+			look(colonist, tries);
+		}
+		EXPECT_EQ(tries.strips, 1U);
+		EXPECT_EQ(tries.searches, 1U);
+		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(wired.evaluator->recordCount(goal), 1U);
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
+		EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, 10.0F));
 	}
 
 	// Without it every colony pays for fields it has none of.

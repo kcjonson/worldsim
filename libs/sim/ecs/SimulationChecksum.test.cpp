@@ -200,6 +200,12 @@ namespace ecs {
 					 geometry::globe::GroundExtent extent;
 					 extent.add({1.0, 0.0});
 					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = extent});
+				 },
+				 [](SourceReachMemo& memo) { memo.putOffField(7, 0); },
+				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 0, {}); },
+				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {}); },
+				 [](SourceReachMemo& memo) {
+					 memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {pointFromLanding(kPlaces[0])});
 				 }}
 			);
 			edits.operator()<StorageConfiguration>(

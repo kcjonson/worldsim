@@ -625,6 +625,66 @@ TEST(MemoryQueries, SourceReachMemoHoldsHowFarHisGroundReaches) {
 	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "his belief moved";
 }
 
+// A field's ends he has no way to go as a verdict does, and when he comes in among them. One put off is asked about again
+// though nothing moves.
+TEST(MemoryQueries, SourceReachMemoHoldsTheEndsOfAFieldHeHasNoWayTo) {
+	ecs::SourceReachMemo			  memo;
+	constexpr uint64_t				  kAge = ecs::SourceReachMemo::kVerdictMinTicks;
+	constexpr ecs::EntityID			  kField = 7;
+	constexpr ecs::EntityID			  kOther = 8;
+	ecs::SourceReachMemo::Key		  now{.connectivityEpoch = 3, .beliefVersion = 5};
+	const world::WorldPoint			  outside = kLanding + glm::vec2{-5.0F, 0.0F};
+	const world::WorldPoint			  open = kLanding + glm::vec2{20.0F, 0.0F};
+	std::vector<world::WorldPoint>	  shut{
+		   kLanding + glm::vec2{10.0F, 4.0F}, kLanding, kLanding + glm::vec2{10.0F, 0.0F}, kLanding + glm::vec2{0.0F, 4.0F}
+	   };
+	std::ranges::sort(shut);
+	memo.keep(now, 0);
+
+	EXPECT_TRUE(memo.mayLookForWaysTo(kField, 0));
+	memo.recordFieldEnds(kField, outside, 0, shut);
+	for (const world::WorldPoint& end : shut) {
+		EXPECT_TRUE(memo.hasNoWayToEnd(kField, end));
+		EXPECT_FALSE(memo.hasNoWayToEnd(kOther, end));
+	}
+	EXPECT_FALSE(memo.hasNoWayToEnd(kField, open));
+	EXPECT_FALSE(memo.mayLookForWaysTo(kField, kAge - 1));
+	EXPECT_TRUE(memo.mayLookForWaysTo(kField, kAge));
+
+	memo.putOffField(kOther, 0);
+	EXPECT_TRUE(memo.hasNoWayToEnd(kOther, open)) << "every end of it is put off";
+	uint64_t version = memo.verdictChanges().version();
+	memo.keep(now, kAge - 1);
+	EXPECT_TRUE(memo.hasNoWayToEnd(kOther, open));
+	EXPECT_EQ(memo.verdictChanges().version(), version);
+	memo.keep(now, kAge);
+	EXPECT_FALSE(memo.hasNoWayToEnd(kOther, open));
+	EXPECT_TRUE(memo.hasNoWayToEnd(kField, shut.front())) << "nothing moved";
+	EXPECT_NE(memo.verdictChanges().version(), version) << "a wait on it ends";
+
+	memo.recordFieldEnds(kField, outside, kAge, shut);
+	++now.connectivityEpoch;
+	memo.keep(now, 2 * kAge - 1);
+	EXPECT_TRUE(memo.hasNoWayToEnd(kField, shut.front())) << "too young";
+	memo.keep(now, 2 * kAge);
+	EXPECT_FALSE(memo.hasNoWayToEnd(kField, shut.front()));
+
+	memo.recordFieldEnds(kField, outside, 2 * kAge, shut);
+	memo.noteStand(outside + glm::vec2{3.0F, 0.0F});
+	EXPECT_TRUE(memo.hasNoWayToEnd(kField, shut.front()));
+	version = memo.verdictChanges().version();
+	memo.noteStand(kLanding + glm::vec2{1.0F, 2.0F});
+	EXPECT_FALSE(memo.hasNoWayToEnd(kField, shut.front())) << "somebody let him in";
+	EXPECT_NE(memo.verdictChanges().version(), version);
+
+	memo.recordFieldEnds(kField, kLanding + glm::vec2{1.0F, 2.0F}, 2 * kAge, shut);
+	memo.noteStand(kLanding + glm::vec2{2.0F, 2.0F});
+	EXPECT_TRUE(memo.hasNoWayToEnd(kField, shut.front())) << "he stood among them when they were looked for";
+	++now.beliefVersion;
+	memo.keep(now, 2 * kAge + 1);
+	EXPECT_FALSE(memo.hasNoWayToEnd(kField, shut.front())) << "his belief moved";
+}
+
 TEST(MemoryQueries, SourceReachMemoStaysBounded) {
 	ecs::SourceReachMemo			memo;
 	const ecs::SourceReachMemo::Key now{.connectivityEpoch = 1, .beliefVersion = 1};

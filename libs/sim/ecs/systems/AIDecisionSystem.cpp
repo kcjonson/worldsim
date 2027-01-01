@@ -45,6 +45,7 @@
 #include "NavigationSystem.h"
 #include "ObtainableTools.h"
 #include "PlacedItemSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 #include "UseRoom.h"
 
@@ -1674,11 +1675,43 @@ namespace ecs {
 
 	void AIDecisionSystem::noteRefusal(EntityID entity, const Task& task, world::WorldPoint position, const Memory& memory) {
 		auto* memo = world->getComponent<SourceReachMemo>(entity);
-		if (memo == nullptr || walksToADrawnPlace(task) || task.routeBeliefVersion != memory.beliefVersion ||
-			!memo->noteRefusal({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick)) {
+		if (memo == nullptr || walksToADrawnPlace(task) || task.routeBeliefVersion != memory.beliefVersion) {
 			return;
 		}
-		walkOverHisGround(entity, *memo, position, memory);
+		if (memo->noteRefusal({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick)) {
+			walkOverHisGround(entity, *memo, position, memory);
+		}
+		const auto* strip = task.chain.active() ? std::get_if<fields::StripKey>(&task.chain.stepTarget.identity) : nullptr;
+		if (strip != nullptr) {
+			lookForWaysTo(strip->field, entity, *memo, position, memory);
+		}
+	}
+
+	void AIDecisionSystem::lookForWaysTo(EntityID field, EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
+		const auto* strips = world->tryGetSystem<StripSystem>();
+		if (strips == nullptr || fieldLookedOverAt == m_tick || !memo.mayLookForWaysTo(field, m_tick)) {
+			memo.putOffField(field, m_tick);
+			return;
+		}
+		fieldLookedOverAt = m_tick;
+		std::vector<world::WorldPoint> ends;
+		for (const OpenStrip& strip : strips->openStrips(field)) {
+			ends.push_back(strip.firstEnd);
+			ends.push_back(strip.lastEnd);
+		}
+		// Two strips of a row meet in one end.
+		std::ranges::sort(ends);
+		const auto repeated = std::ranges::unique(ends);
+		ends.erase(repeated.begin(), repeated.end());
+		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
+		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+		std::optional<std::vector<world::WorldPoint>> noWayTo =
+			m_navSystem->placesWithNoWay(ends, position, radius, {&memory.knownSegments, &memory.knownOpenings}, entity);
+		if (noWayTo.has_value()) {
+			memo.recordFieldEnds(field, position, m_tick, std::move(*noWayTo));
+		} else {
+			memo.putOffField(field, m_tick);
+		}
 	}
 
 	void AIDecisionSystem::walkOverSharedGround() {

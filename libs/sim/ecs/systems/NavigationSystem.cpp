@@ -46,6 +46,7 @@
 #include <condition_variable>
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -2154,6 +2155,54 @@ namespace ecs {
 		);
 		constexpr std::size_t kMostExtentSteps = 2000;
 		return reach.extent(kMostExtentSteps);
+	}
+
+	std::optional<std::vector<world::WorldPoint>>
+	NavigationSystem::placesWithNoWay(std::span<const world::WorldPoint> places, world::WorldPoint from, float agentRadiusMeters,
+									  const gnav::BeliefFilter& belief, EntityID mover) const {
+		join();
+		std::vector<world::WorldPoint> noWayTo;
+		if (places.empty()) {
+			return noWayTo;
+		}
+		// Inside a placed obstacle the ground nearest him is where he steps out, as in moveOrderPoint.
+		std::optional<world::WorldPoint> ground = from;
+		if (componentAt(from) == geometry::nav::kNoComponent) {
+			ground = nearestPathablePoint(from, agentRadiusMeters);
+		}
+		if (!ground.has_value()) {
+			return std::nullopt;
+		}
+		geometry::globe::ReachFrom reach(
+			mesh.view(), ground->place(), places.front().place(), radiusMm(agentRadiusMeters), beliefFrom(*ground, belief, mover).belief
+		);
+		// Of every wall built, those near any of the places, so each place looks through only these.
+		const Anchored around{mesh, places.front()};
+		float		   farthest = 0.0F;
+		for (const world::WorldPoint& place : places) {
+			farthest = std::max(farthest, glm::length(around.meters(place)));
+		}
+		const float					 touched = agentRadiusMeters + kClearMarginMeters;
+		const std::vector<BuiltBand> bands = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), farthest + 2.0F * touched);
+		const auto isWalkedTo = [&](const world::WorldPoint& place) {
+			if (reach.reaches(place.place())) {
+				return true;
+			}
+			// Where his disc fits he would stand on the place itself, so only the others are worth a spot beside them.
+			const Anchored at{mesh, place};
+			if (pushedClear(at, kAsked, agentRadiusMeters, bandsNear(at, bands, touched)) == std::optional<glm::vec2>(kAsked)) {
+				return false;
+			}
+			const WorldStandPoints stands = standPointsBeside(place, from, agentRadiusMeters);
+			for (std::size_t index = 0; index < stands.size(); ++index) {
+				if (reach.reaches(stands[index].place())) {
+					return true;
+				}
+			}
+			return false;
+		};
+		std::ranges::remove_copy_if(places, std::back_inserter(noWayTo), isWalkedTo);
+		return noWayTo;
 	}
 
 	std::optional<world::WorldPoint>
