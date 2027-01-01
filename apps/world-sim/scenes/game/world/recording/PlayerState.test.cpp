@@ -51,7 +51,14 @@ namespace {
 	  protected:
 		CanceledPlansTest() {
 			before.floors[1] = {.ring = {at(0.0, 0.0), at(8.0, 0.0), at(8.0, 8.0), at(0.0, 8.0)}, .material = "Wood"};
-			before.walls[1] = {.from = at(1.0, 1.0), .to = at(4.0, 1.0), .host = 1, .line = {{1000, 1000}, {4000, 1000}}};
+			before.walls[1] = {
+				.from = at(1.0, 1.0),
+				.to = at(4.0, 1.0),
+				.endsMillimeters = {{1000, 1000}, {4000, 1000}},
+				.origin = at(0.0, 0.0),
+				.host = 1,
+				.line = {{1000, 1000}, {4000, 1000}},
+			};
 			before.openings[1] = {.wall = 1, .along = 0.5F, .type = "Door"};
 			after = before;
 		}
