@@ -21,7 +21,7 @@ namespace worldview {
 	inline constexpr std::int64_t kFurrowSpacingMm = 250;
 
 	/// A mesh starts before a piece would take it past this many vertices, so that few are much to upload in one frame: the
-	/// soil of one polygon is one piece, of up to 65,535.
+	/// soil of one polygon, without its hem, is one piece of up to 65,535.
 	inline constexpr std::size_t kTilledChunkVertices = 32768;
 
 	/// How far soil goes past each edge of its ground. Where two meshes meet, and each is rounded by itself, grass would show
@@ -31,7 +31,7 @@ namespace worldview {
 	/// In metres from `origin`, along the rows and across them.
 	struct TilledGroundMesh {
 		geometry::Vec2i64 origin;			  // in the rows, the middle of the ground's box
-		float			  reachMeters = 0.0F; // from there, to hold all of it
+		float			  reachMeters = 0.0F; // from there, to hold all of it but the hem
 		/// White, for the soil's colour to tint. With its hem.
 		std::vector<cedar::TessellatedMesh> soil;
 		/// Black along the middle of a furrow, twice white between two, and even between the lines: tinted with the soil's
