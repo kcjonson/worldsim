@@ -34,9 +34,13 @@ namespace fields {
 		[[nodiscard]] IndexRange bands() const;
 		[[nodiscard]] IndexRange segments(std::int32_t band) const;
 
-		/// The strip's ground that is in the field and not yet worked: none when it is done, or when the key is not of the
-		/// field as it lies now. The same for a strip whatever others were cut.
-		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key) const;
+		/// Every strip among those that `box` lies over, in key order. One it only borders isn't.
+		[[nodiscard]] std::vector<StripKey> keysTouching(const geometry::TreeBox& box) const;
+
+		/// The strip's ground that is in the field and not yet worked, less its closed half metres, a bit for each from its
+		/// start: none when it is done, or when the key is not of the field as it lies now. The same for a strip whatever
+		/// others were cut.
+		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key, std::uint64_t closed = 0) const;
 
 		/// The part of `piece`, one of open(key), worked by going along the row from `from`, one of its ends, to `to`. It is
 		/// cut on the field's own edge as open() is, so what is open afterwards begins at the stop. A stop within

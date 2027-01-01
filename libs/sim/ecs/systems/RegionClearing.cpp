@@ -522,8 +522,8 @@ namespace ecs {
 		if (placementExecutor == nullptr || ground == nullptr) {
 			return true;
 		}
-		// Grass outnumbers all else, is never cleared, and is turned under where a field is worked: its name is looked up once a run of it, and its point, most of
-		// the cost of a read, never made.
+		// Grass outnumbers all else, is never cleared, and is turned under where a field is worked: its name is looked up
+		// once a run of it, and its point, most of the cost of a read, never made.
 		const std::string*	   lastLeft = nullptr;
 		bool				   isPlaced = true;
 		const float			   reach = isField && !isTile ? kRoundingMeters : siteScanReachMeters();

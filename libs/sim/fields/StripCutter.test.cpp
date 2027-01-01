@@ -207,6 +207,79 @@ namespace fields {
 			}
 		}
 
+		// Without it ground under a trunk is worked, or what lies in one half metre keeps the rest of the strip from being worked.
+		TEST_F(StripCutterTest, ClosedHalfMetresAndTheRestMakeTheStrip) {
+			for (const Shape& shape : shapes()) {
+				SCOPED_TRACE(shape.name);
+				const Field		   field = fieldOf(shape.ring, 33'333);
+				const WorkedGround nothing;
+				const StripCutter  cutter(field, nothing, kSize);
+				for (const StripKey& key : keysOf(field, cutter)) {
+					SCOPED_TRACE("band " + std::to_string(key.band) + ", segment " + std::to_string(key.segment));
+					const Ground whole = cutter.open(key);
+					for (const std::uint64_t closed : {0x1ULL, 0x80000ULL, 0x00400ULL, 0xA5A5AULL}) {
+						const Ground open = cutter.open(key, closed);
+						for (const RegionPolygon& piece : open) {
+							const auto [low, high] = alongRow({piece});
+							for (std::int64_t halfMetre = 0; halfMetre < 20; ++halfMetre) {
+								const std::int64_t from = key.segment * kSize.lengthMm + halfMetre * kHalfMetreMm;
+								EXPECT_TRUE((closed >> halfMetre & 1U) == 0 || high <= from || low >= from + kHalfMetreMm) << halfMetre;
+							}
+						}
+						// Each of up to ten cuts may leave a piece too small to work, and a strip too thin to work have one that isn't.
+						EXPECT_NEAR(areaOf(open) + areaOf(cutter.open(key, ~closed)), areaOf(whole), 0.2 + roundingOf(whole));
+					}
+					EXPECT_TRUE(cutter.open(key, 0xFFFFFULL).empty());
+				}
+			}
+		}
+
+		// Without it work on a strip beside a trunk goes on under it, for a cut from a piece's end used to run on to the strip's.
+		TEST_F(StripCutterTest, WorkFromAPiecesEndStaysOffClosedGround) {
+			// The first ends 3.3 m along, partway through a half metre.
+			for (const std::int64_t length : {std::int64_t{3300}, std::int64_t{10'000}}) {
+				const Field		   field = fieldOf({{0, 0}, {length, 0}, {length, 1000}, {0, 1000}}, 0);
+				const WorkedGround nothing;
+				const StripCutter  cutter(field, nothing, kSize);
+				const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
+				const Ground	   open = cutter.open(key, 0b10); // from 0.5 to 1 m
+				ASSERT_EQ(open.size(), 2U);
+				const double lengthMeters = static_cast<double>(length) / 1000.0;
+				const auto&	 after = alongRow({open[0]}).first == 0 ? open[1] : open[0];
+				EXPECT_NEAR(areaOf(cutter.openBetween(key, after, 1000, 2000)), 1.0, 1e-9);
+				EXPECT_NEAR(areaOf(cutter.openBetween(key, after, 1000, length)), lengthMeters - 1.0, 1e-9);
+				EXPECT_NEAR(areaOf(cutter.openBetween(key, after, length, 2000)), lengthMeters - 2.0, 1e-9);
+				EXPECT_NEAR(areaOf(cutter.openBetween(key, after, length, 1000)), lengthMeters - 1.0, 1e-9);
+			}
+		}
+
+		// Without it a change cuts strips it has nothing to do with, or misses one it lies on.
+		TEST_F(StripCutterTest, ABoxTouchesTheStripsItLiesOver) {
+			std::mt19937						  random(5);
+			std::uniform_int_distribution<int>	  place(-30'000, 30'000);
+			std::uniform_int_distribution<int>	  length(0, 12'000);
+			for (const Shape& shape : shapes()) {
+				SCOPED_TRACE(shape.name);
+				const Field					field = fieldOf(shape.ring, 33'333);
+				const WorkedGround			nothing;
+				const StripCutter			cutter(field, nothing, kSize);
+				const std::vector<StripKey> all = keysOf(field, cutter);
+				for (int round = 0; round < 50; ++round) {
+					const Vec2i64			low{place(random), place(random)};
+					const Vec2i64			high = low + Vec2i64{1 + length(random), 1 + length(random)};
+					std::vector<StripKey>	expected;
+					std::ranges::copy_if(all, std::back_inserter(expected), [&](const StripKey& key) {
+						const Vec2i64 start{key.segment * kSize.lengthMm, key.band * kSize.widthMm};
+						return start.x < high.x && start.x + kSize.lengthMm > low.x && start.y < high.y && start.y + kSize.widthMm > low.y;
+					});
+					EXPECT_EQ(cutter.keysTouching(boxOf({low, high})), expected);
+				}
+				const StripKey& middle = all[all.size() / 2];
+				const Vec2i64	start{middle.segment * kSize.lengthMm, middle.band * kSize.widthMm};
+				EXPECT_EQ(cutter.keysTouching(boxOf({start, start + Vec2i64{kSize.lengthMm, kSize.widthMm}})), std::vector({middle})) << "one it borders";
+			}
+		}
+
 		TEST_F(StripCutterTest, AStripIsTheSameWhateverElseIsWorked) {
 			for (const Shape& shape : shapes()) {
 				SCOPED_TRACE(shape.name);

@@ -10,7 +10,9 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -68,6 +70,10 @@ namespace fields {
 				shared += geometry::regionAreaSquareMeters(each);
 			}
 			return shared > 0.5 * geometry::regionAreaSquareMeters(part);
+		}
+
+		bool isClosed(std::uint64_t closed, std::int64_t halfMetre) {
+			return (closed >> static_cast<std::uint64_t>(halfMetre) & 1U) != 0;
 		}
 
 		IndexRange rangeOver(std::int64_t low, std::int64_t high, std::int64_t length) {
@@ -139,12 +145,47 @@ namespace fields {
 		return low < high ? rangeOver(low, high, size.lengthMm) : IndexRange{};
 	}
 
-	std::vector<RegionPolygon> StripCutter::open(const StripKey& key) const {
+	std::vector<StripKey> StripCutter::keysTouching(const geometry::TreeBox& box) const {
+		const auto over = [](double low, double high, std::int64_t length) {
+			const std::int64_t first = std::llround(low);
+			return rangeOver(first, std::max(std::llround(high), first + 1), length);
+		};
+		const IndexRange	  across = over(box.lowY, box.highY, size.widthMm);
+		const IndexRange	  along = over(box.lowX, box.highX, size.lengthMm);
+		const IndexRange	  all = bands();
+		std::vector<StripKey> keys;
+		for (std::int32_t band = std::max(across.first, all.first); band < std::min(across.end, all.end); ++band) {
+			const IndexRange there = segments(band);
+			for (std::int32_t segment = std::max(along.first, there.first); segment < std::min(along.end, there.end); ++segment) {
+				keys.push_back({.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment});
+			}
+		}
+		return keys;
+	}
+
+	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {
 		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
 			return {};
 		}
-		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
-		std::vector<RegionPolygon> ground = openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+		const Vec2i64			   low{key.segment * size.lengthMm, key.band * size.widthMm};
+		const std::int64_t		   halfMetres = geometry::ceilDiv(size.lengthMm, kHalfMetreMm);
+		std::vector<RegionPolygon> ground;
+		for (std::int64_t first = 0; first < halfMetres; ++first) {
+			if (isClosed(closed, first)) {
+				continue;
+			}
+			std::int64_t end = first + 1;
+			while (end < halfMetres && !isClosed(closed, end)) {
+				++end;
+			}
+			std::ranges::move(
+				openIn(
+					low + Vec2i64{first * kHalfMetreMm, 0}, low + Vec2i64{std::min(end * kHalfMetreMm, size.lengthMm), size.widthMm}
+				),
+				std::back_inserter(ground)
+			);
+			first = end;
+		}
 		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}
@@ -187,14 +228,18 @@ namespace fields {
 		if (std::abs(stop - from) < kLeastWorkedMm) {
 			return {};
 		}
-		// An end of the piece is a rounded corner, so there the cut goes on to the strip's end, as open()'s did.
+		// An end of the piece may be a rounded corner, so there the cut goes on to the next half metre, the nearest place that
+		// open() can have cut it.
 		const geometry::TreeBox	   box = boxOf(piece.outer);
 		const std::int64_t		   start = key.segment * size.lengthMm;
+		const std::int64_t		   lineBefore = start + geometry::floorDiv(std::llround(box.lowX) - start, kHalfMetreMm) * kHalfMetreMm;
+		const std::int64_t		   lineAfter =
+			std::min(start + geometry::ceilDiv(std::llround(box.highX) - start, kHalfMetreMm) * kHalfMetreMm, start + size.lengthMm);
 		const std::int64_t		   near = key.band * size.widthMm;
 		const auto				   between = [&](std::int64_t low, std::int64_t high) {
 			std::vector<RegionPolygon> ground = openIn(
-				{static_cast<double>(low) <= box.lowX ? start : low, near},
-				{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
+				{static_cast<double>(low) <= box.lowX ? lineBefore : low, near},
+				{static_cast<double>(high) >= box.highX ? lineAfter : high, near + size.widthMm}
 			);
 			std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
 			return ground;

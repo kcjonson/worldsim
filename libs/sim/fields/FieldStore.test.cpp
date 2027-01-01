@@ -115,6 +115,21 @@ namespace fields {
 			EXPECT_EQ(loaded.config.strips.lengthMm, 7000);
 		}
 
+		// Without it the half metres past the sixty-fourth of a strip are never closed.
+		TEST(FieldConfigTest, AStripIsNoLongerThanItsHalfMetresCanBeTold) {
+			const test_support::TempFolder folder("field-config");
+			const std::filesystem::path	   file = folder.path() / "fields.xml";
+			const auto					   errorsAt = [&file](const char* length) {
+				std::ofstream(file) << "<Fields><mostPoints>9</mostPoints><leastPointDistanceMeters>1</leastPointDistanceMeters>"
+									   "<leastAreaSquareMeters>4</leastAreaSquareMeters><rowLineSpacingMeters>1</rowLineSpacingMeters>"
+									   "<stripWidthMeters>1</stripWidthMeters><stripLengthMeters>"
+									<< length << "</stripLengthMeters></Fields>";
+				return loadFieldConfig(file).errors.size();
+			};
+			EXPECT_EQ(errorsAt("32"), 0U);
+			EXPECT_EQ(errorsAt("32.1"), 1U);
+		}
+
 		TEST(FieldConfigTest, ANumberMissingOrUnknownIsAnError) {
 			const test_support::TempFolder folder("field-config");
 			const std::filesystem::path	   file = folder.path() / "fields.xml";
