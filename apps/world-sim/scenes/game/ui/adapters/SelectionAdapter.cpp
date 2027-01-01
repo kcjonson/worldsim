@@ -725,6 +725,12 @@ namespace world_sim {
 			content.slots.push_back(TextSlot{"Tilled", std::to_string(*percentTilled) + "%"});
 		}
 		pushMissingTools(content, world, field.entity);
+		if (actions.onCropChosen) {
+			content.slots.push_back(cropChoice(world, field, actions.onCropChosen));
+		}
+		if (std::optional<std::string> seed = seedText(world, field)) {
+			content.slots.push_back(TextSlot{"Seed", std::move(*seed)});
+		}
 		content.slots.push_back(TextSlot{"Row direction", rowDirectionText(rowMillidegrees)});
 		if (actions.onTurnRows) {
 			content.slots.push_back(ActionButtonSlot{.role = "turn_rows", .label = "Turn rows", .onClick = actions.onTurnRows});

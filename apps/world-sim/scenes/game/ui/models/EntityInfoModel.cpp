@@ -315,6 +315,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	} else if (const auto* fieldSel = std::get_if<FieldSelection>(&selection); fieldSel != nullptr && fieldStore != nullptr) {
 		if (const fields::Field* field = fieldStore->get(fieldSel->id); field != nullptr) {
 			FieldActions actions{.removalAsked = fieldRemovalAsked};
+			actions.onCropChosen = callbacks.onCropChosen;
 			if (callbacks.onTurnFieldRows) {
 				actions.onTurnRows = [turnRows = callbacks.onTurnFieldRows, id = field->id] { turnRows(id); };
 			}

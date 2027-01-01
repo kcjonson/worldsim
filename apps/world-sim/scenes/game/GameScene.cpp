@@ -261,6 +261,7 @@ namespace {
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.onCropChosen = [this](fields::FieldId field, std::uint32_t crop) { handleCropChosen(field, crop); },
 				.onTurnFieldRows = [this](fields::FieldId field) { rowHandle->toggle(field); },
 				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
 				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
@@ -1955,6 +1956,12 @@ namespace {
 		void setFieldRows(const world_sim::FieldRowTurn& turned) {
 			if (const std::string refusal = simulation->fields().setRows(turned.field, turned.rowMillidegrees); !refusal.empty()) {
 				LOG_WARNING(Game, "Cannot turn the rows of field #%llu: %s", static_cast<unsigned long long>(turned.field), refusal.c_str());
+			}
+		}
+
+		void handleCropChosen(fields::FieldId field, std::uint32_t crop) {
+			if (const std::string refusal = simulation->fields().setCrop(field, crop); !refusal.empty()) {
+				LOG_WARNING(Game, "Cannot pick the crop of field #%llu: %s", static_cast<unsigned long long>(field), refusal.c_str());
 			}
 		}
 

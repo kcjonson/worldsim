@@ -127,6 +127,7 @@ class EntityInfoModel {
 		std::function<void()>	   onDemolishOpening;	  // Demolish the selected opening
 		std::function<void(construction::OpeningId, construction::DoorSetting)> onDoorSetting; // Set what a door does
 		std::function<void()>	   onCancelRemoval;	  // Cancel the selected floor removal
+		std::function<void(fields::FieldId field, std::uint32_t crop)>			onCropChosen; // Grow that plant in a field, or nothing (0)
 		std::function<void(fields::FieldId)> onTurnFieldRows; // Put the handle that turns its rows on a field, or take it off
 		std::function<void(fields::FieldId field, const std::string& name)> onRenameField; // Ask for another name than the one it has
 		std::function<void(fields::FieldId)> onRemoveField; // Remove a field, once its button is pressed again

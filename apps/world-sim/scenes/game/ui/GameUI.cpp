@@ -167,6 +167,7 @@ namespace world_sim {
 			.onDemolishOpening = args.onDemolishOpening,
 			.onDoorSetting = args.onDoorSetting,
 			.onCancelRemoval = args.onCancelRemoval,
+			.onCropChosen = args.onCropChosen,
 			.onTurnFieldRows = args.onTurnFieldRows,
 			.onRenameField = [this](fields::FieldId field, const std::string& name) { renameFieldDialog->open(*root.get(), field, name); },
 			.onRemoveField = args.onRemoveField,

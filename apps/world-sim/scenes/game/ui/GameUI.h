@@ -99,6 +99,7 @@ namespace world_sim {
 			std::function<void(construction::OpeningId door, construction::DoorSetting setting)>
 								 onDoorSetting; ///< Called when what a door does is picked in its panel
 			std::function<void()> onCancelRemoval;			///< Called when a floor removal panel's Cancel clicked
+			std::function<void(fields::FieldId field, std::uint32_t crop)> onCropChosen; ///< Called when a field's crop is picked; 0 for none
 			std::function<void(fields::FieldId field)> onTurnFieldRows; ///< Called when a field panel's Turn rows clicked
 			std::function<void(fields::FieldId field, const std::string& name)> onFieldRenamed; ///< Called with the name typed for a field
 			std::function<void(fields::FieldId field)> onRemoveField; ///< Called on the second press of a field panel's Remove field

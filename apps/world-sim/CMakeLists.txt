@@ -44,6 +44,7 @@ add_library(world-sim-game STATIC
     # Game scene UI - adapters
     scenes/game/ui/adapters/ColonistAdapter.cpp
     scenes/game/ui/adapters/CraftingAdapter.cpp
+    scenes/game/ui/adapters/FieldCropRows.cpp
     scenes/game/ui/adapters/GlobalTaskAdapter.cpp
     scenes/game/ui/adapters/OwnerChoice.cpp
     scenes/game/ui/adapters/ResourcesAdapter.cpp
