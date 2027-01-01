@@ -406,6 +406,39 @@ namespace {
 		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
 	}
 
+	// Two pieces of furniture given each other's places, by the game's own rule for setting a crate down.
+	TEST(HeadlessGameTest, TwoPiecesOfFurnitureTradePlaces) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
+		HeadlessGame game({.data = data, .planet = planet, .game = {.start = startOfTwo(*planet), .orders = {}}, .workers = Workers::WaitedFor});
+		ecs::World&	 entities = game.entities();
+		game.step();
+		const ecs::EntityID box = put(game, "StorageBox");
+		game.step();
+		const ecs::EntityID shelf = put(game, "Shelf");
+		game.step();
+		ASSERT_TRUE(box != ecs::kInvalidEntity && shelf != ecs::kInvalidEntity);
+		const world::WorldPoint boxAt = entities.getComponent<ecs::Location>(box)->point;
+		const world::WorldPoint shelfAt = entities.getComponent<ecs::Location>(shelf)->point;
+		ecs::package(entities, box, ecs::Packaged{.targetPosition = shelfAt, .targetRotation = 0.0F});
+		ecs::package(entities, shelf, ecs::Packaged{.targetPosition = boxAt, .targetRotation = 0.0F});
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
+
+		const auto isSetUp = [&](ecs::EntityID item) { return !entities.hasComponent<ecs::Packaged>(item); };
+		const auto isOnACrate = [&](ecs::EntityID item, ecs::EntityID other) {
+			const auto* crate = entities.getComponent<ecs::Packaged>(other);
+			return isSetUp(item) && crate != nullptr && !crate->beingCarried &&
+				   world::distanceMeters(entities.getComponent<ecs::Location>(item)->point, entities.getComponent<ecs::Location>(other)->point) < 0.5;
+		};
+		for (int step = 0; step < 6000 && !(isSetUp(box) && isSetUp(shelf)); ++step) {
+			game.step();
+			ASSERT_FALSE(isOnACrate(box, shelf) || isOnACrate(shelf, box)) << "step " << step;
+		}
+		ASSERT_TRUE(isSetUp(box) && isSetUp(shelf));
+		EXPECT_EQ(entities.getComponent<ecs::Location>(box)->point, shelfAt);
+		EXPECT_EQ(entities.getComponent<ecs::Location>(shelf)->point, boxAt);
+	}
+
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
 		const GameData data;
 		ASSERT_EQ(data.errors(), std::vector<std::string>{});

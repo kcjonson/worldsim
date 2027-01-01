@@ -1181,6 +1181,20 @@ namespace ecs::test {
 		EXPECT_EQ(placement->reservedBy, installer);
 	}
 
+	// Any way off its spot, however short, it is picked up first.
+	TEST_F(ChainClaimsTest, ACrateCloseToItsSpotIsLiftedBeforeItIsInstalled) {
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.4F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(placingLeg(colonist), 0U);
+		act(colonist, {3.0F, 0.0F});
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(crate));
+	}
+
 	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
 	TEST_F(ChainClaimsTest, AColonistCarryingAPlacementReadsDeliveringAndHisCardPlacing) {
 		const glm::vec2 itemPos{3.0F, 0.0F};

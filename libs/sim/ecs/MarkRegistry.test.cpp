@@ -311,6 +311,7 @@ namespace ecs::test {
 			 {Taken{GoalType::Build, MarkedFor::BuildSite},
 			  Taken{GoalType::Deconstruct, MarkedFor::FloorRemoval},
 			  Taken{GoalType::Field, MarkedFor::Field},
+			  Taken{GoalType::PlacePackaged, MarkedFor::Placement},
 			  Taken{std::nullopt, MarkedFor::Doorway}}) {
 			MarkRegion site = region(kLowSite, 0);
 			site.rootGoalId = taken.root.has_value() ? std::optional(buildRoot(*taken.root)) : std::nullopt;
