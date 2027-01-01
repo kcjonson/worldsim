@@ -1389,17 +1389,19 @@ namespace assets {
 				pugi::xml_node harvestableNode = capabilitiesNode.child(capabilityName(CapabilityType::Harvestable));
 				if (harvestableNode) {
 					std::string yieldName = harvestableNode.attribute("yield").as_string("");
-					if (yieldName.empty()) {
+					std::string becomes = harvestableNode.attribute("becomes").as_string("");
+					if (yieldName.empty() && becomes.empty()) {
 						LOG_WARNING(
 							Engine,
-							"AssetDef '%s' has <harvestable> without valid 'yield' attribute; skipping capability",
+							"AssetDef '%s' has <harvestable> with neither 'yield' nor 'becomes'; skipping capability",
 							def.defName.c_str()
 						);
 					} else {
 						HarvestableCapability harvestable;
+						harvestable.becomes = std::move(becomes);
 						harvestable.yieldDefName = yieldName;
-						harvestable.amountMin = harvestableNode.attribute("amountMin").as_uint(1);
-						harvestable.amountMax = harvestableNode.attribute("amountMax").as_uint(3);
+						harvestable.amountMin = yieldName.empty() ? 0U : harvestableNode.attribute("amountMin").as_uint(1);
+						harvestable.amountMax = yieldName.empty() ? 0U : harvestableNode.attribute("amountMax").as_uint(3);
 
 						// Validate amountMax >= amountMin (swap if reversed to avoid invalid distribution)
 						if (harvestable.amountMax < harvestable.amountMin) {
@@ -3716,6 +3718,13 @@ namespace assets {
 		shoreDefNameId();
 
 		LOG_DEBUG(Engine, "Built defName index: %zu definitions", definitions.size());
+	}
+
+	const AssetDefinition* AssetRegistry::siteOf(const std::string& defName) const {
+		const auto site = std::ranges::find_if(definitions, [&defName](const auto& entry) {
+			return entry.second.isSite() && entry.second.capabilities.harvestable->becomes == defName;
+		});
+		return site != definitions.end() ? &site->second : nullptr;
 	}
 
 	void AssetRegistry::indexHarvestYield(const AssetDefinition& def, uint32_t id) {

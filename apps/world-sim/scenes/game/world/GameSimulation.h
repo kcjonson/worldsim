@@ -47,6 +47,10 @@ namespace assets {
 	class PlacementExecutor;
 }
 
+namespace ecs {
+	struct Mark;
+}
+
 namespace world {
 	class WorldCamera;
 }
@@ -153,6 +157,10 @@ namespace world_sim {
 		void structureDeconstructed(ecs::EntityID blueprintEntity);
 		void putDownContentsOf(ecs::EntityID item);
 		void dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback);
+		/// The thing there has been worked down and is about to go: what it becomes takes its place.
+		void queueWhatItBecomes(ecs::EntityID worked);
+		/// The player has taken its order back, and a site is nothing without one.
+		void removeSite(const ecs::Mark& order);
 		void drainDeferredEdits();
 
 		SimulationRules				rules;

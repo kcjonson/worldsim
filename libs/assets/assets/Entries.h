@@ -257,6 +257,8 @@ namespace assets {
 		uint32_t	defNameId = 0;
 		std::string def;
 		bool		intoHands = false;
+		/// Nothing is spawned when the thing the chain last walked to has this capability.
+		std::optional<CapabilityType> unlessAt;
 	};
 
 	struct InstallEffect {};

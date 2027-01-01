@@ -666,20 +666,21 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="relieve_bladder">
     <go query="place_to_relieve"/>
-    <do action="urinate"/>
+    <do action="urinate" claims="use"/>
   </chain>
   <chain id="relieve_bowels">
     <go query="place_to_relieve"/>
-    <do action="defecate"/>
+    <do action="defecate" claims="use"/>
   </chain>
   <chain id="relieve_both">
     <go query="place_to_relieve"/>
-    <do action="relieve_both"/>
+    <do action="relieve_both" claims="use"/>
   </chain>
   <query id="place_to_relieve">
     <from capability="toilet"/>
     <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
+    <exclude fact="distance" above="300"/>
     <exclude fact="on_shore"/>
     <exclude fact="on_blueprint"/>
     <prefer fact="is_place"/>
@@ -692,12 +693,12 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </action>
   <action id="defecate" label="Toilet" seconds="240" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
-    <spawn def="Misc_BioPile"/>
+    <spawn def="Misc_BioPile" unlessAt="toilet"/>
   </action>
   <action id="relieve_both" label="Toilet" seconds="300" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
-    <spawn def="Misc_BioPile"/>
+    <spawn def="Misc_BioPile" unlessAt="toilet"/>
   </action>
 </behavior>
 
@@ -775,7 +776,11 @@ shown by the need that set its rung, a critical one first and then the earliest 
 list (the human's: hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature), so Bladder and
 Digestion both below seek read as Bladder.
 
-Any known latrine is taken before a spot on the ground, at any distance. With none, 16 spots drawn
+Any known latrine within 300 m, free and with a way to it, is taken before a spot on the ground. The
+`do` steps claim it (`claims="use"`), so one colonist uses it at a time and another passes it over
+without waiting; a spot on the ground is a place, which no claim is taken on. The 300 m only ever rules out a
+latrine, since the spots lie within 20 m and a fallback skips the excludes. A latrine gone or taken while he
+walks to it has the query asked again; gone while he uses it, he finishes as he began. With none, 16 spots drawn
 within 20 m, off the shore, are scored by distance, by how near the nearest known bio pile is, and by
 how near the nearest known food is ([Relief spots sampled](#relief-spots-sampled)); a spot with a route
 verdict is passed over for the next one, and with no spot left the colonist relieves itself where it
@@ -830,7 +835,7 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<put>` | puts what the step carries into the target: a storage container, a station's store, a blueprint's manifest, metered to what the target still needs and has room for |
 | `<work rate direction>` | advances the work saved on the target, a blueprint's `workDone`, up or down, at the rate the named skill gives. The action is open-ended and ends when the work reaches its bound |
 | `<craft>` | makes one unit of the station's current job at the end of a fixed-duration action ([Craft completion](#craft-completion)) |
-| `<spawn def>` | creates a thing where the creature stood when the action started (a bio pile), or with `into="hands"` in its hands; with its hands full it goes where a crafted output does, the belt, then the pack, then stored or dropped. A spawn on the ground takes only a definition that is none of carryable, harvestable, craftable, and storage, since it builds no components for them |
+| `<spawn def>` | creates a thing where the creature stood when the action started (a bio pile), or with `into="hands"` in its hands; with its hands full it goes where a crafted output does, the belt, then the pack, then stored or dropped. A spawn on the ground takes only a definition that is none of carryable, harvestable, craftable, and storage, since it builds no components for them. `unlessAt` names a capability, and nothing is spawned when the thing the chain last walked to has it (a relief at a toilet leaves no bio pile), even when that thing was removed meanwhile |
 | `<install>` | puts the packaged item the creature carries down at its placement target and unpackages it |
 | `<damage amount>` | lowers the target's condition by the amount; a target with no condition is a load error for the step's query |
 | `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
@@ -4436,6 +4441,9 @@ Choices made in writing this document, not put to the owner:
   they were each item's on its own, and a category pulled and cut nothing.
 - 2026-12-31: A hauler on his way to a pile turns to more of something he already holds only when it is worth adding by the
   in-progress margin (WOR-1943). Before, a hair's difference turned him from a pile at his feet to one across the ground.
+- 2027-01-01: A toilet is used by one colonist at a time, from up to 300 m away, and leaves no bio pile (WOR-768): the relief
+  steps claim it, the query excludes one farther off, and `<spawn unlessAt>` skips the pile. What he set out to decides, so
+  a toilet removed while he uses it leaves none either (the builder's choice).
 
 ## Historical addendum
 

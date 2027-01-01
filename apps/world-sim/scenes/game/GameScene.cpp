@@ -1835,13 +1835,9 @@ namespace {
 		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it.
 		void handleMoveFurniture() {
 			// One already packaged uses the Place flow.
-			const std::optional<world_sim::InstalledItem> item = world_sim::installedItem(*ecsWorld, m_selectionSystem->current());
+			const std::optional<world_sim::MovableItem> item = world_sim::movableItem(*ecsWorld, m_selectionSystem->current());
 			if (!item.has_value()) {
-				LOG_WARNING(Game, "Cannot move item: no installed item selected");
-				return;
-			}
-			if (ecs::isOrderedApart(*ecsWorld, item->entityId)) {
-				LOG_WARNING(Game, "Cannot move '%s': it is to be taken apart", item->defName.c_str());
+				LOG_WARNING(Game, "Cannot move item: nothing that can be moved is selected");
 				return;
 			}
 

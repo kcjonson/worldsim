@@ -14,21 +14,24 @@
 
   <chain id="relieve_bladder">
     <go query="place_to_relieve"/>
-    <do action="urinate"/>
+    <do action="urinate" claims="use"/>
   </chain>
   <chain id="relieve_bowels">
     <go query="place_to_relieve"/>
-    <do action="defecate"/>
+    <do action="defecate" claims="use"/>
   </chain>
   <chain id="relieve_both">
     <go query="place_to_relieve"/>
-    <do action="relieve_both"/>
+    <do action="relieve_both" claims="use"/>
   </chain>
 
+  <!-- Any free toilet he can get to within 300 m before the ground. The ground spots lie within 20 m, so the distance
+       only ever rules out a toilet. -->
   <query id="place_to_relieve">
     <from capability="toilet"/>
     <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
+    <exclude fact="distance" above="300"/>
     <exclude fact="on_shore"/>
     <exclude fact="on_blueprint"/>
     <prefer fact="is_place"/>
@@ -42,11 +45,11 @@
   </action>
   <action id="defecate" label="Toilet" seconds="240" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
-    <spawn def="Misc_BioPile"/>
+    <spawn def="Misc_BioPile" unlessAt="toilet"/>
   </action>
   <action id="relieve_both" label="Toilet" seconds="300" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
-    <spawn def="Misc_BioPile"/>
+    <spawn def="Misc_BioPile" unlessAt="toilet"/>
   </action>
 </behavior>

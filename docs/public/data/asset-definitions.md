@@ -187,10 +187,11 @@ A storage container. Its rules start as every item in the categories it lists, a
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| order | string | - | - | an id in `config/orders/marks.xml`: chop, harvest, mine | yes | The kind of mark the player puts on it, and so the work row its cut falls under. The game's config load fails one that leaves it out or names no mark kind taking harvestables. See [Marks](marks.md). |
-| yield | string | - | - | - | yes | defName of the item produced. Without it the capability is skipped. |
-| amountMin | integer | - | 1 | - | no | - |
-| amountMax | integer | - | 3 | - | no | - |
+| order | string | - | - | an id in `config/orders/marks.xml`: chop, harvest, mine, dig | yes | The kind of mark the player puts on it, and so the work row its cut falls under. The game's config load fails one that leaves it out or names no mark kind taking harvestables. See [Marks](marks.md). |
+| yield | string | - | - | - | unless `becomes` is set | defName of the item produced. With neither it nor `becomes` the capability is skipped. |
+| becomes | string | - | empty | an asset's defName | no | What stands in its place, turned as it was, once it is worked down. This makes the asset the site of the one it names: the player places that one and its site goes down instead, already ordered, and goes again if the order is cancelled. Give it `destructive` true and no resource pool. The game's config load fails one naming no asset. |
+| amountMin | integer | - | 1 | - | no | 0 without a `yield`. |
+| amountMax | integer | - | 3 | - | no | 0 without a `yield`. |
 | durability | number | work units | 40 | - | no | - |
 | destructive | bool | - | true | - | no | - |
 | regrowthTime | number | seconds | 0 | - | no | - |
@@ -557,7 +558,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `Skipping asset definition with empty defName` | An AssetDef has no defName. |
 | `Skipping biome placement with empty name` | A `<biome>` has no name attribute. |
 | `Unknown item category '%s' in %s` | category is not one of the six values. |
-| `AssetDef '%s' has <harvestable> without valid 'yield' attribute; skipping capability` | harvestable has no yield. |
+| `AssetDef '%s' has <harvestable> with neither 'yield' nor 'becomes'; skipping capability` | harvestable gives nothing and becomes nothing. |
 | `AssetDef '%s' harvestable: amountMax (%u) < amountMin (%u); swapping values` | amountMax is below amountMin. |
 | `AssetDef '%s' harvestable: totalResourceMax (%u) < totalResourceMin (%u); swapping` | totalResourceMax is below totalResourceMin. |
 | `AssetDef '%s' harvestable: totalResourceMin/Max specified with destructive=true or regrowthTime>0; these modes are mutually exclusive (resource pool takes priority)` | A resource pool is set together with destructive true (the default) or a regrowth time. |

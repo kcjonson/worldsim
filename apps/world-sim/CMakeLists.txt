@@ -288,6 +288,7 @@ if(BUILD_TESTING)
         WorldGround.test.cpp
         WorldSaver.test.cpp
         headless/HeadlessGame.test.cpp
+        headless/HoleInTheGround.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
         scenes/game/dev/CameraStateJson.test.cpp
         scenes/game/dev/ChunkMemoryJson.test.cpp

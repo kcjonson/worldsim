@@ -106,6 +106,7 @@ namespace ecs::test {
 		constexpr const char* kBush = "Flora_ClearTestBush";
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
 		constexpr const char* kRock = "Rock_ClearTestRock";
+		constexpr const char* kDigSite = "Misc_ClearTestDigSite";
 
 		/// An 8 m square with its south-east quarter notched out: the floor is x 0-8 by y 0-4 and x 0-4 by y 4-8.
 		geometry::Ring lShapedRing() {
@@ -323,6 +324,28 @@ namespace ecs::test {
 				}
 				world->addComponent<Memory>(entity, std::move(memory));
 				return entity;
+			}
+
+			/// A site to be dug at `at`, under the player's order; the site.
+			EntityID digSiteAt(glm::vec2 at) {
+				auto&					registry = assets::AssetRegistry::Get();
+				assets::AssetDefinition dug;
+				dug.defName = kDigSite;
+				dug.capabilities.harvestable =
+					assets::HarvestableCapability{.durability = 10.0F, .destructive = true, .orderKind = "dig", .becomes = "Misc_ClearTestHole"};
+				registry.registerTestDefinition(std::move(dug));
+				const EntityID entity = world->createEntity();
+				ecs::setPosition(*world, entity, kLanding + at);
+				world->addComponent<Appearance>(entity, Appearance{kDigSite});
+				marks->registry().mark(ecs::testing::shippedEntries().findMark("dig"), registry.getDefNameId(kDigSite), kLanding + at, 0.0);
+				return entity;
+			}
+
+			void expectPlayersOrder(glm::vec2 at) const {
+				const Mark* mark = marks->registry().find(keyOf(at, kDigSite));
+				ASSERT_NE(mark, nullptr);
+				EXPECT_EQ(mark->owner(), MarkOwner::Player);
+				EXPECT_TRUE(mark->regions.empty());
 			}
 
 			static void remember(Memory& memory, glm::vec2 pos, const char* defName = kTree) {
@@ -870,6 +893,17 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "his clear takes the spawned bush and the site moves on";
 		EXPECT_FALSE(world->isAlive(bush));
+	}
+
+	TEST_F(FootprintClearingTest, ASiteUnderAFoundationStaysWithThePlayersOrder) {
+		const glm::vec2 at{6.0F, 6.0F};
+		placeBareChunk(at);
+		const EntityID dug = digSiteAt(at);
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
+		EXPECT_EQ(siteMarkGoals(), 0U);
+		expectPlayersOrder(at);
+		EXPECT_TRUE(world->isAlive(dug));
 	}
 
 	// A crate, a pile, and a mover of a harvestable kind are no spawned harvestables (ecs::isSpawnedThing): nothing cuts
@@ -3090,6 +3124,21 @@ namespace ecs::test {
 		poll();
 		EXPECT_EQ(construction->groundTaken(field).front().revision, revision + 1);
 		EXPECT_EQ(taken(false), Places({{160, 80}, {180, 20}}));
+	}
+
+	TEST_F(FieldClearingTest, ASiteOnAFieldStaysWithThePlayersOrderAndItsStripsGoRoundIt) {
+		const glm::vec2 at{18.0F, 5.0F};
+		placeBareChunk(at);
+		const EntityID dug = digSiteAt(at);
+		const EntityID field = drawField();
+		poll();
+
+		expectPlayersOrder(at);
+		EXPECT_TRUE(world->isAlive(dug));
+		ASSERT_EQ(construction->groundTaken(field).size(), 1U);
+		const auto& taken = construction->groundTaken(field).front().taken;
+		ASSERT_EQ(taken.size(), 1U);
+		EXPECT_EQ(taken.front().position, kLanding + at);
 	}
 
 	// Without it strips are offered under what leans in or can't be cleared, or are never offered again once goods are gone.

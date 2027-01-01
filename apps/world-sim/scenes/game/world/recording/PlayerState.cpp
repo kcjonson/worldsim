@@ -317,11 +317,13 @@ namespace world_sim {
 					}
 				}
 			}
-			/// Only what is made of nothing goes as the player orders it taken apart; the rest wait for a colonist.
+			/// Only what is made of nothing goes as the player orders it taken apart; the rest wait for a colonist. A site goes
+			/// as its order is taken off, which tells of it.
 			void thingsGone() {
 				bool anyOther = false;
 				for (const auto& [id, held] : before.things) {
-					if (after.things.contains(id)) {
+					const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(held.defName);
+					if (after.things.contains(id) || (definition != nullptr && definition->isSite())) {
 						continue;
 					}
 					if (ecs::isMadeOfNothing(held.defName)) {

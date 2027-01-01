@@ -1,14 +1,15 @@
 #pragma once
 
-// Drops and crates asked for from inside a system's view loop (a held tool stowed to free the hands, what a fell leaves
-// uncarried, furniture off a station), kept until the tick's deferred edits. Making their entities at once would grow the
-// component pools under the live view.
+// Drops, crates, and things asked for from inside a system's view loop (a held tool stowed to free the hands, what a fell
+// leaves uncarried, furniture off a station, what a site becomes), kept until the tick's deferred edits. Making their
+// entities at once would grow the component pools under the live view.
 
 #include <ecs/EntityID.h>
 #include <ecs/Goods.h>
 #include <ecs/components/ResourceStack.h>
 #include <world/coordinates/WorldPoint.h>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +27,11 @@ namespace world_sim {
 			spawns.push_back({.crate = std::move(defName), .goods = {}, .at = station, .fallback = station});
 		}
 
+		/// `defName`, to stand at `at` turned `turnQuanta`.
+		void addThing(std::string defName, world::WorldPoint at, std::uint32_t turnQuanta) {
+			spawns.push_back({.thing = std::move(defName), .turnQuanta = turnQuanta, .goods = {}, .at = at, .fallback = at});
+		}
+
 		/// Goods to land loose, as DropResourceCallback says, searching in `order`; `keepsOffParts` as dropPiles has it.
 		void addDrop(
 			ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order = ecs::DropOrder::WideFirst,
@@ -36,13 +42,15 @@ namespace world_sim {
 			);
 		}
 
-		/// Hand over everything queued, oldest first: crate(defName, station) and drop(goods, at, fallback, order,
-		/// keepsOffParts).
-		template <typename Crate, typename Drop>
-		void land(Crate&& crate, Drop&& drop) {
+		/// Hand over everything queued, oldest first: crate(defName, station), thing(defName, at, turnQuanta), and
+		/// drop(goods, at, fallback, order, keepsOffParts).
+		template <typename Crate, typename Thing, typename Drop>
+		void land(Crate&& crate, Thing&& thing, Drop&& drop) {
 			for (Spawn& spawn : std::exchange(spawns, {})) {
 				if (!spawn.crate.empty()) {
 					crate(spawn.crate, spawn.at);
+				} else if (!spawn.thing.empty()) {
+					thing(spawn.thing, spawn.at, spawn.turnQuanta);
 				} else {
 					drop(std::move(spawn.goods), spawn.at, spawn.fallback, spawn.order, spawn.keepsOffParts);
 				}
@@ -67,7 +75,9 @@ namespace world_sim {
 
 	  private:
 		struct Spawn {
-			std::string		  crate; ///< empty for a loose drop
+			std::string		  crate; ///< empty for a thing or a loose drop
+			std::string		  thing; ///< empty for a crate or a loose drop
+			std::uint32_t	  turnQuanta = 0;
 			ecs::Goods		  goods;
 			world::WorldPoint at;
 			world::WorldPoint fallback; ///< where a drop's goods came from

@@ -9,6 +9,7 @@
 #include <assets/MemoryConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TerrainConfig.h>
+#include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyClothing.h>
@@ -28,6 +29,7 @@
 #include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Knowledge.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Needs.h>
@@ -76,6 +78,7 @@
 #include <random>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 namespace world_sim {
 
@@ -282,9 +285,15 @@ namespace world_sim {
 		// completes, reporting what it was just before: gone, standing, or regrowing.
 		actionSystem.setTakeSourceCallback(
 			[this](const std::string& defName, world::WorldPoint at, ecs::ActionSystem::SourceTake take, float regrowthSeconds) {
-				return ecs::takeWorldSource(placement, ecsWorld, pendingRemovals, defName, at, take, regrowthSeconds);
+				const std::size_t queued = pendingRemovals.size();
+				const auto		  state = ecs::takeWorldSource(placement, ecsWorld, pendingRemovals, defName, at, take, regrowthSeconds);
+				if (pendingRemovals.size() > queued) {
+					queueWhatItBecomes(pendingRemovals.back());
+				}
+				return state;
 			}
 		);
+		ecsWorld.getSystem<ecs::MarkSystem>().registry().setUnmarkedCallback([this](const ecs::Mark& order) { removeSite(order); });
 
 		// Wire up ActionSystem to remove a specific entity by id (a loose pile drained to
 		// zero). The system already holds the exact entity, so there is no position scan to
@@ -761,6 +770,38 @@ namespace world_sim {
 		pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::WideFirst, /*keepsOffParts=*/true);
 	}
 
+	void GameSimulation::queueWhatItBecomes(ecs::EntityID worked) {
+		const auto* definition = assets::AssetRegistry::Get().getDefinition(ecsWorld.getComponent<ecs::Appearance>(worked)->defName);
+		if (definition == nullptr || !definition->isSite()) {
+			return;
+		}
+		const auto* rotation = ecsWorld.getComponent<ecs::Rotation>(worked);
+		pendingSpawns.addThing(
+			definition->capabilities.harvestable->becomes,
+			ecsWorld.getComponent<ecs::Location>(worked)->point,
+			rotation != nullptr ? assets::turnQuantaFromRadians(rotation->radians) : 0U
+		);
+	}
+
+	void GameSimulation::removeSite(const ecs::Mark& order) {
+		const auto*			 definition = assets::AssetRegistry::Get().getDefinitionById(order.defNameId);
+		const ecs::PlaceKey* place = std::get_if<ecs::PlaceKey>(&order.target);
+		if (definition == nullptr || !definition->isSite() || place == nullptr) {
+			return;
+		}
+		const auto* site = ecsWorld.getSystem<ecs::MarkSystem>().spawnedHarvestables().find(*place);
+		if (site == nullptr) {
+			return;
+		}
+		const ecs::EntityID entity = site->entity;
+		ecsWorld.getSystem<ecs::PlacedItemSystem>().items().takeOut(entity);
+		notices.destroying(entity);
+		ecs::destroyWorldEntity(ecsWorld, entity);
+		for (auto [colonist, memory] : ecsWorld.view<ecs::Memory>()) {
+			memory.forgetWorldEntity(order.position, order.defNameId);
+		}
+	}
+
 	/// Destroy the queued entities, then land the queued drops. Systems and input handlers queue both
 	/// rather than destroy or spawn mid-iteration, which would swap-and-pop or reallocate the component
 	/// pools under a live view. DeferredEditsSystem calls this inside the tick, after NavigationSystem has
@@ -768,7 +809,9 @@ namespace world_sim {
 	/// Removals go first: a pile drained this tick must be gone before a drop could top it up.
 	void GameSimulation::drainDeferredEdits() {
 		if (!pendingRemovals.empty()) {
+			ecs::PlacedItemIndex& items = ecsWorld.getSystem<ecs::PlacedItemSystem>().items();
 			for (ecs::EntityID entity : pendingRemovals) {
+				items.takeOut(entity);
 				notices.destroying(entity);
 				ecs::destroyWorldEntity(ecsWorld, entity);
 			}
@@ -780,6 +823,7 @@ namespace world_sim {
 		// before it is down, so a run of them sits side by side.
 		pendingSpawns.land(
 			[this](const std::string& crate, world::WorldPoint station) { placing->spawnCrate(crate, station); },
+			[this](const std::string& thing, world::WorldPoint at, std::uint32_t turnQuanta) { placing->setUp(thing, at, turnQuanta); },
 			[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts) {
 				placing->dropPiles(std::move(goods), at, fallback, order, keepsOffParts);
 			}

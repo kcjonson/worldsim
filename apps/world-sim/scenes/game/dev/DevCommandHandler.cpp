@@ -808,11 +808,7 @@ namespace world_sim {
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, *placed, turn).empty()) {
 				continue;
 			}
-			const ecs::EntityID item = spawned.emplace_back(m_ctx.placement->spawnEntity(def, *placed, turn));
-			// The placed item index sees it only at its next refresh, and the next spot has to keep off it.
-			if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
-				items->items().setInstalled(item, def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
-			}
+			spawned.push_back(m_ctx.placement->setUp(def, *placed, turn));
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (spawned.empty()) {
