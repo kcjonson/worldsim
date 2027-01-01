@@ -36,6 +36,7 @@
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
 #include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
@@ -92,7 +93,7 @@ namespace ecs {
 			World other;
 			build(one, {0, 1, 2});
 			build(other, {2, 0, 1});
-			EXPECT_TRUE(checksumOf(one, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr)).empty());
+			EXPECT_TRUE(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr, nullptr)).empty());
 		}
 
 		TEST_F(SimulationChecksumTest, EachChangeShowsInItsOwnPart) {
@@ -100,6 +101,13 @@ namespace ecs {
 			build(world, {0, 1, 2});
 			construction::ConstructionWorld construction;
 			fields::FieldStore				store(fields::test::kRules);
+			fields::WorkedGround			worked;
+			const auto						till = [&worked](std::int32_t rowMillidegrees) {
+				 worked.join(
+					 {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = rowMillidegrees},
+					 {{{{0, 0}, {4000, 0}, {4000, 1000}, {0, 1000}}, {}}}
+				 );
+			};
 			EntityID						mover = kInvalidEntity;
 			world.visitEach<Task>([&mover](EntityID entity, const Task& /*task*/) {
 				mover = entity;
@@ -129,6 +137,12 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
+				{ChecksumPart::Ground, [&] { till(0); }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 worked = {};
+					 till(1);
+				 }},
 			};
 			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
 				if (!world.hasComponent<T>(mover)) {
@@ -237,10 +251,10 @@ namespace ecs {
 				 [](Action& action) { action.rowTarget = TakeSource{}; },
 				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
 			);
-			SimulationChecksum before = checksumOf(world, &construction, &store);
+			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);
 			for (const auto& [part, change] : changes) {
 				change();
-				const SimulationChecksum after = checksumOf(world, &construction, &store);
+				const SimulationChecksum after = checksumOf(world, &construction, &store, &worked);
 				EXPECT_EQ(after.partsUnlike(before), std::vector{part}) << checksumPartName(part);
 				before = after;
 			}
@@ -251,8 +265,8 @@ namespace ecs {
 			World other(8);
 			World later(7);
 			later.update(0.0F);
-			EXPECT_EQ(checksumOf(one, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr)), std::vector{ChecksumPart::Random});
-			EXPECT_EQ(checksumOf(one, nullptr, nullptr).partsUnlike(checksumOf(later, nullptr, nullptr)), std::vector{ChecksumPart::Random});
+			EXPECT_EQ(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr, nullptr)), std::vector{ChecksumPart::Random});
+			EXPECT_EQ(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(later, nullptr, nullptr, nullptr)), std::vector{ChecksumPart::Random});
 		}
 
 	} // namespace

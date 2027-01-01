@@ -75,7 +75,7 @@ namespace world_sim {
 		void step();
 
 		[[nodiscard]] ecs::SimulationChecksum checksum() const {
-			return ecs::checksumOf(simulation->entities(), &drawing->world(), &simulation->fields());
+			return ecs::checksumOf(simulation->entities(), &drawing->world(), &simulation->fields(), &simulation->workedGround());
 		}
 
 		[[nodiscard]] GameSimulation&			 running() { return *simulation; }

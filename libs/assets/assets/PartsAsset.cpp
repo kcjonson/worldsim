@@ -346,7 +346,7 @@ namespace assets {
 			if (corners == 0) {
 				return converted;
 			}
-			// Snap rounding tries every edge with every corner and crossing, and can put a corner in it at each.
+			// At worst snap rounding tries every edge with every corner and crossing, and can put a corner in it at each.
 			const size_t mostCells = stepsLeft / (kSnapSteps * corners);
 			const size_t mostCrossings = mostCells - std::min(corners, mostCells);
 			const size_t crossed = mostCells < corners ? 1 : crossings(outlines, mostCrossings);
