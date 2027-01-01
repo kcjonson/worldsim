@@ -622,7 +622,7 @@ TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
 			time.pause();
 		}
 		const std::uint64_t build = vision.buildCount();
-		while (vision.buildCount() == build) {
+		for (int frame = 0; frame < 3 && vision.buildCount() == build; ++frame) {
 			ASSERT_EQ(vision.sightBodies(observer)->all().size(), 1U);
 			const geometry::OccluderSegment before = vision.sightBodies(observer)->all().front().edges.at(2);
 			vision.takeSolids({&felled, 1}, 0);
@@ -633,6 +633,7 @@ TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
 			EXPECT_EQ(after.defName, kTrunkDefName);
 			world.update(kFrame);
 		}
+		EXPECT_GT(vision.buildCount(), build);
 		EXPECT_TRUE(vision.sightBodies(observer)->all().empty());
 	}
 }

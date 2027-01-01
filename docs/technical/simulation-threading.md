@@ -182,7 +182,7 @@ A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: abou
 
 ### Getting the numbers
 
-The whole simulation, on the Quick Start landing, comes from `world-sim-benchmarks` (`apps/world-sim/headless/WholeGame.bench.cpp`): 1, 10, 30, and 50 colonists cutting, hauling, and building, and one colonist beside 30 and 100 deer, each at 1x and 10x. `BM_WholeGameWithRooms` is the same with 10 and 50 colonists whose storage containers stand in eight walled rooms with a door each, so they walk in and out and see by the polygon path. Only an idle machine gives numbers that count:
+The whole simulation, on the Quick Start landing, comes from `world-sim-benchmarks` (`apps/world-sim/headless/WholeGame.bench.cpp`): 1, 10, 30, and 50 colonists cutting, hauling, and building, and one colonist beside 30 and 100 deer, each at 1x and 10x. `BM_WholeGameWithRooms` is the same with 10 and 50 colonists whose storage containers stand in eight walled rooms with a door each, so they walk in and out and see by the polygon path. It has more containers than `BM_WholeGame` gives as many colonists (one for every ten), so compare it between builds, not with the open case. Only an idle machine gives numbers that count:
 
 ```
 cmake --build build --config RelWithDebInfo --target world-sim-benchmarks

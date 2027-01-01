@@ -1291,7 +1291,7 @@ TEST(CoverPieces, BodiesEnteringReachOnAWalkAreDrawn) {
 		drawn.step(sight, revision, eye, frame == 0 ? 0.0 : kStepMm, tunables, 29840.0);
 	}
 	for (const vision::SightBody& body : stand) {
-		const double distance = worldview::DrawnShadows::distanceOf(body, eye);
+		const double distance = glm::length(glm::dvec2(body.centre.x, body.centre.y) - eye) - 0.5 * static_cast<double>(body.diameterMm);
 		if (distance < 29840.0 - 1500.0) {
 			EXPECT_NE(drawn.body(body.id), nullptr) << "body " << body.id << " at " << distance;
 		}
