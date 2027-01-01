@@ -681,6 +681,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
     <exclude fact="on_shore"/>
+    <exclude fact="on_blueprint"/>
     <prefer fact="is_place"/>
     <weigh fact="distance" by="-1"/>
     <weigh fact="waste_nearby" by="10"/>
@@ -793,7 +794,7 @@ gone (vision remembers a crated item only as a crate), and the sleep's `target_g
 so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
-with no walk, unless he stands on a bed he may not use, when it's the [ground beside it](#ground-beside-a-bed). One
+with no walk, unless he stands on a bed he may not use or on a blueprint, when it's the [ground beside it](#ground-beside-a-bed). One
 walked to a bed is
 [re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
 lie down.
@@ -1036,6 +1037,7 @@ The values a fact reads from tuning are in `assets/config/facts/`, never in C++:
   <fact id="waste_nearby" within="8"/>
   <fact id="food_nearby" within="15"/>
   <fact id="sleep_quality" ground="0.5"/>
+  <fact id="on_blueprint" within="0.6"/>
 </facts>
 ```
 
@@ -1051,6 +1053,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `on_shore` | item | 0 or 1 | a place within the tuned distance of water, that distance included; 0 on a thing |
 | `waste_nearby` | item | 0 to 1 | at a place, how near the nearest remembered waste thing (a bio pile) is: `1 - d/r` for the nearest at distance `d` within the tuned distance `r`, so 1 right on one and 0 at `r` or beyond, however many there are; 0 on a thing |
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
+| `on_blueprint` | item | 0 or 1 | a place nearer than the tuned distance to anything planned and not built: a foundation, a wall, or an item waiting to be set up, whoever has seen it, since it's the player's order; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `slept`, `ate`, `worked`) rather than a thing |
 | `idle_place_distance` | item | 0 m and up | straight-line metres from the candidate to the place the creature idles about ([The place he idles about](#the-place-he-idles-about)); 0 while it has none |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
@@ -1477,6 +1480,12 @@ somebody else is using. The candidate is then the nearest ground clear of every 
 
 It's a place like any other: it's walked to, kept while he walks, and left out once a route to it has failed. With no such
 ground he has nowhere to sleep, and asks again at his next decision.
+
+A blueprint is kept clear of the same way: a foundation, a wall, or an item waiting to be set up within 0.95 m of where he
+stands, so that some of him would lie on it. He then looks for ground as above, with room for all of him clear of everything
+planned, out of every doorway, and with no wall, locked door, or door he doesn't know in between. With none within 20 m he
+sleeps where he stands, blueprint or not. Nothing is drawn at random for it, and with nothing planned within that 0.95 m it
+changes nothing.
 
 ### Claims on steps
 

@@ -49,7 +49,8 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 15. Read Bob's `x, y` and `/api/dev/ground` there: `toWaterM` below 1.5.
 16. Set his Bladder to 25 and resume.
 17. Read the log after "Completed common/drink action": `/api/dev/ground` at the `[AI]` "Bladder at" line's spot reads `toWaterM` above 1.5, and "Started human/urinate action" follows.
-18. Exit the game (`/api/control?action=exit`).
+18. Pause, draw a foundation about 10 m square round Bob and confirm it, so it stays a blueprint. Set his Digestion to 25 and resume: the `[AI]` line's spot is off the blueprint, and so is the pile.
+19. Exit the game (`/api/control?action=exit`).
 
 ---
 

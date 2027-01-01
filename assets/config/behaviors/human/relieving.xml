@@ -30,6 +30,7 @@
     <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
     <exclude fact="on_shore"/>
+    <exclude fact="on_blueprint"/>
     <prefer fact="is_place"/>
     <weigh fact="distance" by="-1"/>
     <weigh fact="waste_nearby" by="10"/>

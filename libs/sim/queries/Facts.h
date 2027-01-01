@@ -125,6 +125,7 @@ namespace queries {
 		 .readsGoal = true,
 		 .measuresDistance = true},
 		{.name = "idle_place_distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .measuresDistance = true},
+		{.name = "on_blueprint", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kPlace},
 	}};
 
 	/// The index of the fact named `name` in kFactSpecs (and assets::kFacts); kFactSpecs.size() for none.
@@ -161,6 +162,7 @@ namespace queries {
 		inline constexpr uint16_t kMarked = factIndex("marked");
 		inline constexpr uint16_t kTripSeconds = factIndex("trip_seconds");
 		inline constexpr uint16_t kIdlePlaceDistance = factIndex("idle_place_distance");
+		inline constexpr uint16_t kOnBlueprint = factIndex("on_blueprint");
 	} // namespace fact
 
 	/// `on_shore` at a measured distance to water: a place exactly the tuned distance away is on the shore, as

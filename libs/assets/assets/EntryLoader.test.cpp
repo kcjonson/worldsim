@@ -51,6 +51,7 @@ namespace {
   <fact id="waste_nearby" within="8"/>
   <fact id="food_nearby" within="15"/>
   <fact id="sleep_quality" ground="0.5"/>
+  <fact id="on_blueprint" within="0.6"/>
 </facts>)";
 
 	/// One case of a table: the text written, and the one error (or warning) it gives.
@@ -1745,7 +1746,7 @@ TEST_F(FactLoaderTest, EachTunedFactReadsItsValue) {
 TEST_F(FactLoaderTest, FactMistakesNameTheFact) {
 	write(
 		"config/facts/facts.xml",
-		R"(<facts><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="0.5"/></facts>)"
+		R"(<facts><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="0.5"/><fact id="on_blueprint" within="0.6"/></facts>)"
 	);
 	EXPECT_EQ(onlyError(), "[facts] <fact id=\"on_shore\"> within is given by no file in facts/");
 
@@ -1765,7 +1766,7 @@ TEST_F(FactLoaderTest, FactMistakesNameTheFact) {
 	}
 	write(
 		"config/facts/facts.xml",
-		R"(<facts><fact id="on_shore" within="1.5"/><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="2"/></facts>)"
+		R"(<facts><fact id="on_shore" within="1.5"/><fact id="waste_nearby" within="8"/><fact id="food_nearby" within="15"/><fact id="sleep_quality" ground="2"/><fact id="on_blueprint" within="0.6"/></facts>)"
 	);
 	EXPECT_EQ(onlyError(), "[facts] facts.xml: <fact id=\"sleep_quality\"> ground must be a number from 0 to 1, got \"2\"");
 }

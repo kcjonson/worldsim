@@ -260,6 +260,7 @@ namespace ecs {
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 			.generator = generator,
 			.builderStands = &builderStands,
+			.construction = m_constructionWorld,
 		};
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			queryWorld.placedItems = &items->items();

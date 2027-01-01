@@ -28,6 +28,7 @@
 #include <ecs/components/Location.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ColonyStock.h>
+#include <ecs/systems/Doorway.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -37,6 +38,7 @@
 #include <assets/PriorityConfig.h>
 
 #include <construction/BuilderSpots.h>
+#include <construction/PlannedGround.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/globe/GroundKeeper.h>
@@ -71,7 +73,7 @@ namespace queries {
 
 		/// How far a sleeper on the ground reaches from where he stood, to his head and to his feet.
 		constexpr float kSleeperReachMeters = 0.95F;
-		/// Ground beside a bed is looked for along this many directions, a step at a time: straight out from where he stands
+		/// Ground beside a bed or a blueprint is looked for along this many directions, a step at a time: straight out from where he stands
 		/// first, then anywhere he can walk to.
 		constexpr std::size_t kBesideBedDirections = 16;
 		constexpr float		  kBesideBedStepMeters = 0.25F;
@@ -116,7 +118,7 @@ namespace queries {
 		/// The facts that describe a place; a thing reads 0 for each.
 		[[nodiscard]] bool isPlaceFact(uint16_t factIndex) {
 			return factIndex == fact::kOnShore || factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby ||
-				   factIndex == fact::kIsPlace;
+				   factIndex == fact::kIsPlace || factIndex == fact::kOnBlueprint;
 		}
 
 		/// The kind of candidate as FactSpec::describes names it; a goal's destination may be any.
@@ -214,7 +216,7 @@ namespace queries {
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
 			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
 				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds ||
-				factIndex == fact::kIdlePlaceDistance) {
+				factIndex == fact::kIdlePlaceDistance || factIndex == fact::kOnBlueprint) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -972,6 +974,14 @@ namespace queries {
 			}
 			if (factIndex == fact::kOnShore) {
 				return onShore(candidate.position) ? 1.0F : 0.0F;
+			}
+			if (factIndex == fact::kOnBlueprint) {
+				// What is planned is stamped nowhere.
+				waitable = false;
+				const float within = evaluator.library.factTuning[factIndex];
+				return construction::PlannedGround(world.construction, world.placedItems, candidate.position, within).metersFrom(candidate.position) < within
+						   ? 1.0F
+						   : 0.0F;
 			}
 			if (factIndex == fact::kWasteNearby) {
 				return nearness(assets::CapabilityType::Waste, factIndex, candidate.position);
@@ -2352,8 +2362,9 @@ namespace queries {
 		}
 
 		/// The nearest ground clear of every bed and sleeper: straight out from where he stands, with room for all of him, else
-		/// room to stand; else wherever he can walk to. None when there is none.
-		[[nodiscard]] std::optional<world::WorldPoint> groundBesideBeds() const {
+		/// room to stand; else wherever he can walk to. None when there is none. With `planned`, all of him is clear of that
+		/// too, he is in no doorway, and no wall or locked door is between.
+		[[nodiscard]] std::optional<world::WorldPoint> clearGround(const construction::PlannedGround* planned) const {
 			const std::vector<const ecs::PlacedItemIndex::Entry*> beds = bedsWithin(kAwayFromBedMeters + kSleeperReachMeters);
 			const std::vector<world::WorldPoint>				  sleepers = otherSleepers();
 			const auto											  clearance = [&](world::WorldPoint point) {
@@ -2374,6 +2385,22 @@ namespace queries {
 			// A walk is over within reach of its end, so he may lie that much nearer.
 			constexpr float					 kLies = kSleeperReachMeters + ecs::ActionSystem::kActionReachMeters;
 			const float						 stands = request.agentRadius + ecs::ActionSystem::kActionReachMeters;
+			std::vector<ecs::Doorway>		 doorways;
+			if (planned != nullptr && world.construction != nullptr) {
+				for (const construction::Opening& opening : world.construction->openings()) {
+					if (std::optional<ecs::Doorway> doorway = ecs::Doorway::of(*world.construction, opening)) {
+						doorways.push_back(std::move(*doorway));
+					}
+				}
+			}
+			const auto offPlans = [&](world::WorldPoint point) {
+				return planned == nullptr ||
+					   (planned->metersFrom(point) >= kLies &&
+						std::ranges::none_of(doorways, [&](const ecs::Doorway& doorway) { return doorway.holdsPartOf(point, kLies); }) &&
+						(!haveMesh || !world.navigation->wallBlocksWalking(
+										  request.position, point, {.knownSegments = &memory.knownSegments, .knownOpenings = &memory.knownOpenings}
+									  )));
+			};
 			std::array<bool, kBesideBedDirections> blocked{};
 			std::optional<world::WorldPoint>	   room;
 			for (float meters = kBesideBedStepMeters; meters <= kBesideBedMeters; meters += kBesideBedStepMeters) {
@@ -2381,10 +2408,10 @@ namespace queries {
 					const world::WorldPoint point = pointAt(direction, meters);
 					blocked[direction] = blocked[direction] || !standsAt(point);
 					const float clear = blocked[direction] ? 0.0F : clearance(point);
-					if (clear >= kLies) {
+					if (clear >= kLies && offPlans(point)) {
 						return point;
 					}
-					if (clear >= stands && !room.has_value()) {
+					if (clear >= stands && !room.has_value() && offPlans(point)) {
 						room = point;
 					}
 				}
@@ -2392,7 +2419,7 @@ namespace queries {
 			for (float meters = kAwayFromBedStepMeters; !room.has_value() && meters <= kAwayFromBedMeters; meters += kAwayFromBedStepMeters) {
 				for (std::size_t direction = 0; direction < kBesideBedDirections && !room.has_value(); ++direction) {
 					const world::WorldPoint point = pointAt(direction, meters);
-					if (clearance(point) >= kLies && standsAt(point)) {
+					if (clearance(point) >= kLies && standsAt(point) && offPlans(point)) {
 						room = point;
 					}
 				}
@@ -2400,34 +2427,59 @@ namespace queries {
 			return room;
 		}
 
+		/// A bed the creature stands in and may not use: why, and who holds it.
+		struct RefusedBed {
+			PassOverReason					reason = PassOverReason::None;
+			std::optional<ecs::ClaimHolder> holder;
+		};
+		[[nodiscard]] std::optional<RefusedBed> refusedBedHere() {
+			for (const ecs::PlacedItemIndex::Entry* bed : bedsWithin(request.agentRadius)) {
+				if (bed->pending || ecs::metersFromItem(*bed, request.position) >= request.agentRadius) {
+					continue;
+				}
+				const uint32_t defNameId = evaluator.registry.getDefNameId(bed->defName);
+				QueryCandidate asked{.identity = ecs::placeKey(bed->position, defNameId), .defNameId = defNameId};
+				asked.position = bed->position;
+				RefusedBed refused;
+				refused.reason = readClaims(asked, refused.holder);
+				if (refused.reason != PassOverReason::None) {
+					return refused;
+				}
+			}
+			return std::nullopt;
+		}
+
 		/// Where the creature stands. For a step that would sleep there, a bed it stands in and may not use is not ground: it
-		/// is the ground beside the beds.
+		/// is the ground beside the beds. Nor does it lie on a blueprint when there is clear ground to go to.
 		void considerHere(const SourcePlan& source, bool fallbackPhase) {
 			QueryCandidate here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position);
 			if (plan.seeksBeds && !counting && world.placedItems != nullptr && world.world != nullptr &&
 				namesClaim(request.claims.kinds, assets::ClaimKind::Use)) {
-				for (const ecs::PlacedItemIndex::Entry* bed : bedsWithin(request.agentRadius)) {
-					if (bed->pending || ecs::metersFromItem(*bed, request.position) >= request.agentRadius) {
-						continue;
-					}
-					const uint32_t defNameId = evaluator.registry.getDefNameId(bed->defName);
-					QueryCandidate asked{.identity = ecs::placeKey(bed->position, defNameId), .defNameId = defNameId};
-					asked.position = bed->position;
-					std::optional<ecs::ClaimHolder> holder;
-					const PassOverReason			reason = readClaims(asked, holder);
-					if (reason == PassOverReason::None) {
-						continue;
-					}
-					// Whose the beds are and who sleeps where are stamped nowhere.
+				const std::optional<RefusedBed> refused = refusedBedHere();
+				const bool						onBlueprint =
+					construction::PlannedGround(world.construction, world.placedItems, request.position, kSleeperReachMeters)
+						.metersFrom(request.position) < kSleeperReachMeters;
+				if (refused.has_value() || onBlueprint) {
+					// Whose the beds are, who sleeps where, and what is planned are stamped nowhere.
 					waitable = false;
-					const std::optional<world::WorldPoint> beside = groundBesideBeds();
-					if (!beside.has_value()) {
-						anyCandidate = true;
-						notePassedOver(here, reason, holder);
-						return;
+					const construction::PlannedGround planned(
+						world.construction, world.placedItems, request.position, kAwayFromBedMeters + kSleeperReachMeters
+					);
+					std::optional<world::WorldPoint> beside;
+					if (!planned.empty()) {
+						beside = clearGround(&planned);
 					}
-					here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
-					break;
+					if (!beside.has_value() && refused.has_value()) {
+						beside = clearGround(nullptr);
+						if (!beside.has_value()) {
+							anyCandidate = true;
+							notePassedOver(here, refused->reason, refused->holder);
+							return;
+						}
+					}
+					if (beside.has_value()) {
+						here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
+					}
 				}
 			}
 			consider(here, nullptr);
