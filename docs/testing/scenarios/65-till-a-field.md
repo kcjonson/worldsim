@@ -26,7 +26,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 ## Steps
 
 1. Click the field (again if a plant takes the first click) and set `time?speed=1`: within seconds the panel reads `Tilled: 0%` under `State`.
-2. `time?speed=3`: what is on the field is cleared, and colonists till, before it is all clear too. Each walks slowly along a row, facing along it, with dark soil behind and grass still standing ahead. No two are on one strip, and `Tilled` rises.
+2. `time?speed=3`: what is on the field is cleared, and colonists till, before it is all clear too. Each walks slowly along a row, facing along it, with dark soil that follows at their feet and grass still standing ahead; no soil blinks or goes when a strip is finished or left. No two are on one strip, and `Tilled` rises.
 3. The card of one tilling reads `Tilling`, and its meter fills from one end of the strip to the other. They go on to the end of it, and only then to another.
 4. Pause while one is in the middle of a strip, and `need?colonist=<id>&need=Hunger&value=5`. Resume: they leave to eat, the soil ends where they stopped, and somebody goes on from there.
 5. Pause, and `give?material=SmallStone&n=1&where=loose&at=<x>,<y>` about 2 m ahead of one tilling, on their row. Resume: they stop short of it, it is carried off the field, and the ground it lay on is tilled.

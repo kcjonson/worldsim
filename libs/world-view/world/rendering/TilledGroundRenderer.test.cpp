@@ -9,6 +9,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionPoints.test.h>
 #include <core/Vec2i64.h>
+#include <fields/FieldConfig.h>
 #include <fields/RowAxes.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
@@ -48,6 +49,19 @@ namespace {
 
 	geometry::Ring rectangle(Vec2i64 low, Vec2i64 high) {
 		return {low, {high.x, low.y}, high, {low.x, high.y}};
+	}
+
+	/// A length of the first strip of a field, 10 by 1 m, with nothing of it worked.
+	fields::Stretch stretchAlong(std::int64_t from, std::int64_t to) {
+		return {
+			.strip = {.field = 7},
+			.worker = 1,
+			.rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
+			.ground = {rectangle({std::min(from, to), 0}, {std::max(from, to), 1000}), {}},
+			.outline = rectangle({0, 0}, {10'000, 1000}),
+			.from = from,
+			.to = to,
+		};
 	}
 
 	/// One mesh as it was drawn.
@@ -117,14 +131,42 @@ namespace {
 
 		/// How far along its rows the soil of the first mesh drawn goes, in metres.
 		[[nodiscard]] double lengthDrawn() const {
-			const std::vector<Drawn> meshes = drawn();
-			if (meshes.empty()) {
-				return 0.0;
+			const std::vector<double> lengths = lengthsDrawn();
+			return lengths.empty() ? 0.0 : lengths.front();
+		}
+
+		/// The same of every mesh drawn: each soil, and its furrows after it.
+		[[nodiscard]] std::vector<double> lengthsDrawn() const {
+			std::vector<double> lengths;
+			for (const Drawn& mesh : drawn()) {
+				const auto [west, east] =
+					std::ranges::minmax(mesh.vertices, {}, [](const cedar::InstancedMeshVertex& vertex) { return vertex.position.x; });
+				lengths.push_back(static_cast<double>(east.position.x - west.position.x));
 			}
-			const auto [west, east] = std::ranges::minmax(meshes.front().vertices, {}, [](const cedar::InstancedMeshVertex& vertex) {
-				return vertex.position.x;
-			});
-			return static_cast<double>(east.position.x - west.position.x);
+			return lengths;
+		}
+
+		void expectLengths(const std::vector<double>& expected) const {
+			const std::vector<double> lengths = lengthsDrawn();
+			ASSERT_EQ(lengths.size(), expected.size());
+			for (std::size_t mesh = 0; mesh < lengths.size(); ++mesh) {
+				EXPECT_NEAR(lengths[mesh], expected[mesh], 1e-3) << "mesh " << mesh;
+			}
+		}
+
+		/// Ends the work on that strip and joins it.
+		void finish(const fields::StripKey& strip) {
+			worked.end(strip);
+			ASSERT_EQ(worked.joinEnded({}), strip);
+		}
+
+		/// Frames in which a held build could not have been laid.
+		void expectLengthsWhileHeld(const std::vector<double>& expected) {
+			for (int waited = 0; waited < 5; ++waited) {
+				frame();
+				expectLengths(expected);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
 		}
 
 		static constexpr float kStrength = 0.17F; // the shipped rendering.xml's
@@ -301,6 +343,75 @@ namespace {
 		worked.join(rows, {{rectangle({8000, 0}, {12'000, 1000}), {}}});
 		ASSERT_TRUE(framesUntilLaid(2));
 		EXPECT_NEAR(lengthDrawn(), 12.0, 1e-3);
+	}
+
+	TEST_F(TilledGroundRendererTest, AStretchShowsAsFarAsWorkHasCome) {
+		for (const bool isBackward : {false, true}) {
+			SCOPED_TRACE(isBackward);
+			worked = {};
+			renderer = std::make_unique<TilledGroundRenderer>();
+			const fields::Stretch stretch = isBackward ? stretchAlong(10'000, 0) : stretchAlong(0, 10'000);
+			worked.begin(stretch);
+			frame();
+			EXPECT_TRUE(drawn().empty());
+			for (const double meters : {3.0, 4.5, 10.0}) {
+				ASSERT_TRUE(worked.moveOn(1, stretch.strip, meters * 1000.0 - worked.stretches().front().workedMm));
+				frame();
+				expectLengths({meters, meters});
+				// The end work began at stays where it is: 5 m from the middle of the strip.
+				const std::vector<Drawn> meshes = drawn();
+				ASSERT_FALSE(meshes.empty());
+				const auto [west, east] = std::ranges::minmax(meshes.front().vertices, {}, [](const cedar::InstancedMeshVertex& vertex) {
+					return vertex.position.x;
+				});
+				EXPECT_NEAR(isBackward ? east.position.x : west.position.x, isBackward ? 5.0F : -5.0F, 1e-3F);
+			}
+		}
+	}
+
+	// Somebody goes on along the strip while the mesh of what was joined still builds.
+	TEST_F(TilledGroundRendererTest, AJoinedStretchDrawsUntilItsPatchHasItAndThenOnce) {
+		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+			while (held) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return worldview::buildTilledGroundMesh(*key.ground);
+		});
+		const fields::Stretch first = stretchAlong(0, 10'000);
+		const fields::Stretch second = stretchAlong(5000, 10'000);
+		worked.begin(first);
+		ASSERT_TRUE(worked.moveOn(1, first.strip, 5000.0));
+		frame();
+		expectLengths({5.0, 5.0});
+
+		held = true;
+		worked.end(first.strip);
+		expectLengthsWhileHeld({5.0, 5.0});
+		finish(first.strip);
+		worked.begin(second);
+		ASSERT_TRUE(worked.moveOn(1, second.strip, 2000.0));
+		expectLengthsWhileHeld({5.0, 5.0, 2.0, 2.0});
+		held = false;
+		ASSERT_TRUE(framesUntilLaid(1));
+		expectLengths({5.0, 5.0, 2.0, 2.0});
+
+		held = true;
+		finish(second.strip);
+		expectLengthsWhileHeld({5.0, 5.0, 2.0, 2.0});
+		held = false;
+		ASSERT_TRUE(framesUntilLaid(2));
+		expectLengths({7.0, 7.0});
+	}
+
+	TEST_F(TilledGroundRendererTest, AStretchTooShortToJoinGoes) {
+		const fields::Stretch stretch = stretchAlong(0, 10'000);
+		worked.begin(stretch);
+		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 10.0));
+		frame();
+		EXPECT_EQ(drawn().size(), 2U);
+		finish(stretch.strip);
+		frame();
+		EXPECT_TRUE(drawn().empty());
 	}
 
 	TEST_F(TilledGroundRendererTest, FurrowsFadeOutAsTheyCloseUp) {
