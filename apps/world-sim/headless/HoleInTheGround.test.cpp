@@ -5,12 +5,14 @@
 
 #include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/recording/RecordedGame.h"
+#include "scenes/game/world/selection/LiveSelection.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/TurnQuanta.h>
 #include <ecs/ItemCounts.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/PlaceKey.h>
+#include <ecs/TakeApart.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -117,6 +119,8 @@ namespace {
 		game.step();
 		ASSERT_TRUE(marks().marked(siteKey(at)));
 		EXPECT_EQ(marks().find(siteKey(at))->wait, ecs::MarkWait::NeedsTool);
+		EXPECT_FALSE(ecs::canBeTakenApart(entities, site)) << "its order is cancelled";
+		EXPECT_FALSE(movableItem(entities, furnitureSelection(entities, site)).has_value());
 
 		giveShovel();
 		setSpeed(ecs::GameSpeed::VeryFast);
@@ -127,16 +131,26 @@ namespace {
 		EXPECT_EQ(entities.getComponent<ecs::Rotation>(hole)->radians, turn);
 		EXPECT_EQ(only(entities, kSite), ecs::kInvalidEntity);
 		EXPECT_FALSE(marks().marked(siteKey(at)));
+		EXPECT_TRUE(ecs::canBeTakenApart(entities, hole));
+		EXPECT_TRUE(ecs::isMadeOfNothing(kHole)) << "its panel's button reads Remove";
+		EXPECT_FALSE(movableItem(entities, furnitureSelection(entities, hole)).has_value());
 	}
 
 	TEST_F(HoleInTheGroundTest, TakingItsOrderBackInAPauseRemovesTheSite) {
 		setSpeed(ecs::GameSpeed::Paused);
 		const ecs::EntityID site = placeHole(game);
 		ASSERT_NE(site, ecs::kInvalidEntity);
-		ASSERT_TRUE(marks().unmark(siteKey(pointOf(site))));
+		const world::WorldPoint at = pointOf(site);
+		ASSERT_TRUE(marks().unmark(siteKey(at)));
 		EXPECT_FALSE(entities.isAlive(site));
-		game.step();
 		EXPECT_EQ(only(entities, kSite), ecs::kInvalidEntity);
+
+		ASSERT_FALSE(game.items().refusalAt(kHole, at, kTurn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev).has_value()) << "its ground is held";
+		const ecs::EntityID again = game.items().place(kHole, at, kTurn);
+		ASSERT_NE(again, ecs::kInvalidEntity);
+		game.step();
+		EXPECT_EQ(only(entities, kSite), again);
+		EXPECT_TRUE(marks().marked(siteKey(at)));
 		EXPECT_EQ(only(entities, kHole), ecs::kInvalidEntity);
 	}
 

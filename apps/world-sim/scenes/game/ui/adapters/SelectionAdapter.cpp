@@ -9,6 +9,7 @@
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/construction/FieldClearing.h"
 #include "scenes/game/world/construction/RowDirection.h"
+#include "scenes/game/world/selection/LiveSelection.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
@@ -310,7 +311,7 @@ namespace world_sim {
 			);
 		}
 
-		// Place (packaged) vs Move (installed). Move re-packages the item in place and immediately
+		// Place (packaged) vs Move (installed, and movable). Move re-packages the item in place and immediately
 		// enters relocation, so the player picks a new spot and a colonist carries + reinstalls it.
 		if (selection.isPackaged) {
 			content.slots.push_back(
@@ -323,7 +324,7 @@ namespace world_sim {
 			if (awaitsInstall && onCancelInstall) {
 				content.slots.push_back(ActionButtonSlot{.role = "cancel_install", .label = "Cancel", .onClick = onCancelInstall});
 			}
-		} else {
+		} else if (movableItem(world, selection).has_value()) {
 			content.slots.push_back(
 				ActionButtonSlot{
 					.role = "move",

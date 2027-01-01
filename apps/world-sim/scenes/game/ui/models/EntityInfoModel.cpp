@@ -227,7 +227,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			onMarkButton = [toggle = callbacks.markOrders.toggle, thing]() { toggle(thing); };
 		}
 	};
-	// A world thing's panel: what is left on it, and its order button.
+	// A world thing's panel: what is left on it, and its order button. A harvestable that is an entity (a dev-spawned
+	// rock, a sapling, a site to be dug) has the one it would have if world generation had put it down.
 	const auto worldThingContent = [&](const WorldEntitySelection& thing) {
 		orderOf(thing);
 		return adaptWorldEntity(
@@ -243,6 +244,9 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			world, stationSel->entityId, stationSel->defName, callbacks
 		);
 		prependUseNote(world, stationSel->entityId, contentData);
+	} else if (const auto* harvestableSel = std::get_if<FurnitureSelection>(&selection);
+			   harvestableSel != nullptr && ecs::isSpawnedHarvestable(world, harvestableSel->entityId, assetRegistry)) {
+		contentData = worldThingContent(WorldEntitySelection{.defName = harvestableSel->defName, .point = harvestableSel->point});
 	} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
 		// Create onConfigure callback that captures entity info for storage config dialog
 		std::function<void()> onConfigure;
@@ -273,8 +277,6 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			contentData.onBack = [select = callbacks.onSelected, container = furnitureSelection(world, itemSel->container)] { select(container); };
 		}
 	} else if (const auto* groundSel = std::get_if<GroundThingSelection>(&selection)) {
-		// A spawned harvestable (a dev-spawned rock, a sapling) is the world thing it would be if world generation had put
-		// it down: the same panel, its order button included.
 		if (ecs::isSpawnedHarvestable(world, groundSel->entityId, assetRegistry)) {
 			contentData = worldThingContent(WorldEntitySelection{.defName = groundSel->defName, .point = groundSel->point});
 		} else {
@@ -413,7 +415,9 @@ PanelContent EntityInfoModel::getCraftingStationContent(
 			}
 		}
 	});
-	content.slots.push_back(ActionButtonSlot{.role = "move", .label = "Move", .onClick = callbacks.onMoveFurniture});
+	if (movableItem(world, CraftingStationSelection{.entityId = entityId, .defName = stationDefName, .point = {}}).has_value()) {
+		content.slots.push_back(ActionButtonSlot{.role = "move", .label = "Move", .onClick = callbacks.onMoveFurniture});
+	}
 	pushTakeApart(content, world, entityId, takeApart);
 
 	return content;

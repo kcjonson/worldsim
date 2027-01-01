@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   The kinds of mark put on a thing: what each takes (`on`) and its badge. The player puts on any but one with
-  `regionOnly`, which only ground being cleared for a build puts on what lies there. A harvestable
+  `regionOnly`, which only ground being cleared for a build puts on what lies there. Dig is the
+  order of sites alone, each put down with it on, so the Orders menu has no tool for it. A harvestable
   names its kind with `order`, a huntable creature takes the one kind on huntables, and the work that does a mark of each
   kind is in work/orders.xml. The rows of the work table match a cut by these ids (`cut` in work/tree.xml). See
   /docs/technical/colony-orders.md (Order kinds as data).

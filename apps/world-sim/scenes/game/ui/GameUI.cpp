@@ -1,5 +1,6 @@
 #include "GameUI.h"
 
+#include "scenes/game/world/orders/MarkOrder.h"
 #include "scenes/game/world/selection/LiveSelection.h"
 #include "scenes/shared/SalalUi.h"
 
@@ -440,7 +441,7 @@ namespace world_sim {
 		std::vector<std::pair<std::string, std::string>> items;
 		items.reserve(kinds.size());
 		for (const assets::MarkEntry& kind : kinds) {
-			if (!kind.regionOnly) {
+			if (!kind.regionOnly && !isForSitesOnly(assets::AssetRegistry::Get(), kind)) {
 				items.emplace_back(kind.id, kind.label);
 			}
 		}

@@ -18,11 +18,12 @@ This is separate from a direct order to one colonist ([Idle and player orders](.
 | Chop | Trees (harvestables whose order kind is chop) | Gathering > Fell trees (a region's: see below) | Fells the tree; its wood drops or is carried in |
 | Harvest | Plants with produce (berries, wild crops) | Food > Foraging | Picks the produce; the plant stays and regrows |
 | Mine | Rocks (harvestables whose order kind is mine) | Gathering > Mine | Breaks the rock out; its stone drops or is carried in |
+| Dig | The site a Hole In The Ground is placed as | Construction > Dig | Digs the hole, which stands there from then on |
 | Hunt | Wild animals | Hunting | Kills the animal; its carcass drops or is carried in |
 
 Which order a thing takes is data on its definition, the same data that puts its work under a row of the priorities table: every harvestable names its order kind, so the table and the tools never disagree. A thing takes one order. A berry bush is harvested, not chopped; removing bushes is area clearing's job ([Area clearing](./area-clearing.md)).
 
-The Orders menu in the command bar ([In-game screen](../../ui/screens/in-game.md#command-bar)) lists Chop, Harvest, Mine, Hunt, and Cancel. Haul stays in the menu for its own spec.
+The Orders menu in the command bar ([In-game screen](../../ui/screens/in-game.md#command-bar)) lists Chop, Harvest, Mine, Hunt, and Cancel. Dig has no tool: placing the hole gives the order, and cancelling the order takes the site away. Haul stays in the menu for its own spec.
 
 ## Who does a marked job, and when
 

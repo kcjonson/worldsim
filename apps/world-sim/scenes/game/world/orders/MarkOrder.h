@@ -37,6 +37,9 @@ namespace world_sim {
 	[[nodiscard]] assets::EntryHandle<assets::MarkEntry>
 	markKindOf(const assets::EntryLibrary& entries, const assets::AssetRegistry& registry, std::string_view defName, MarkTargetType type);
 
+	/// Whether `kind` is the order of sites alone (AssetDefinition::isSite), which are put down with it on, so no tool gives it.
+	[[nodiscard]] bool isForSitesOnly(const assets::AssetRegistry& registry, const assets::MarkEntry& kind);
+
 	/// The button of a thing a mark of `kind` takes, with `mark` the mark on it (null when unmarked): "Cancel" names the
 	/// kind of the mark on it. None when no kind takes it or a region owns the mark.
 	[[nodiscard]] std::optional<MarkButton>

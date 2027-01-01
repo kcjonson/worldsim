@@ -4,7 +4,9 @@
 #include <assets/RecipeRegistry.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <fields/FieldStore.h>
@@ -14,7 +16,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <string>
 #include <variant>
+#include <vector>
 
 using world_sim::EntityInfoModel;
 
@@ -58,6 +62,56 @@ TEST(EntityInfoModelTest, AStationIsMovedFromItsPanelAsFurnitureIs) {
 		}
 	}
 	EXPECT_EQ(moves, 1);
+}
+
+TEST(EntityInfoModelTest, ASiteHasOnlyItsOrdersButtonAndWhatIsDugThereIsNotMoved) {
+	constexpr const char*	kSite = "Test_InfoModelSite";
+	constexpr const char*	kHole = "Test_InfoModelHole";
+	auto&					registry = assets::AssetRegistry::Get();
+	assets::AssetDefinition siteDef;
+	siteDef.defName = kSite;
+	siteDef.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig", .becomes = kHole};
+	registry.registerTestDefinition(std::move(siteDef));
+	assets::AssetDefinition holeDef;
+	holeDef.defName = kHole;
+	registry.registerTestDefinition(std::move(holeDef));
+
+	ecs::World	world;
+	const auto	point = world::test::origin();
+	std::string pressed;
+	EntityInfoModel::Callbacks callbacks;
+	callbacks.onMoveFurniture = [] { FAIL() << "moved"; };
+	callbacks.markOrders.buttonFor = [](const world_sim::Selection&) { return world_sim::MarkButton{.label = "Cancel dig", .cancels = true}; };
+	callbacks.markOrders.toggle = [&](const world_sim::Selection& thing) {
+		const auto* placed = std::get_if<world_sim::WorldEntitySelection>(&thing);
+		ASSERT_NE(placed, nullptr);
+		EXPECT_EQ(placed->point, point);
+		pressed = placed->defName;
+	};
+	const auto buttonsOf = [&](const char* defName) {
+		const ecs::EntityID thing = world.createEntity();
+		ecs::setPosition(world, thing, point);
+		world.addComponent<ecs::Appearance>(thing, ecs::Appearance{.defName = defName});
+		EntityInfoModel				 model;
+		const worldview::DrawnMovers movers;
+		(void)model.refresh(
+			world_sim::FurnitureSelection{thing, defName, point, false}, world, movers, registry, assets::RecipeRegistry::Get(), callbacks, 0.0
+		);
+		std::vector<world_sim::ActionButtonSlot> buttons;
+		for (const world_sim::InfoSlot& slot : model.content().slots) {
+			if (const auto* button = std::get_if<world_sim::ActionButtonSlot>(&slot); button != nullptr) {
+				buttons.push_back(*button);
+			}
+		}
+		return buttons;
+	};
+	const auto site = buttonsOf(kSite);
+	ASSERT_EQ(site.size(), 1U);
+	EXPECT_EQ(site.front().label, "Cancel dig");
+	site.front().onClick();
+	EXPECT_EQ(pressed, kSite);
+	EXPECT_TRUE(buttonsOf(kHole).empty());
+	registry.clearDefinitions();
 }
 
 // A field drawn while the game is paused isn't polled until it runs again. Without the look of its own the panel says

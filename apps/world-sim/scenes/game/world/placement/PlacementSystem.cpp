@@ -1187,7 +1187,10 @@ namespace world_sim {
 
 	ecs::EntityID PlacementSystem::setUp(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 		const ecs::EntityID thing = spawnEntity(defName, point, turnQuanta);
-		const auto&			registry = assets::AssetRegistry::Get();
+		if (thing == ecs::kInvalidEntity) {
+			return thing;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
 		if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
 			items->items().setInstalled(thing, defName, point, assets::turnRadiansFromQuanta(turnQuanta), registry);
 		}

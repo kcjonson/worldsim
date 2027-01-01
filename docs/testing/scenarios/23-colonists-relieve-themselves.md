@@ -51,9 +51,9 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 17. Read the log after "Completed common/drink action": `/api/dev/ground` at the `[AI]` "Bladder at" line's spot reads `toWaterM` above 1.5, and "Started human/urinate action" follows.
 18. Pause, draw a foundation about 10 m square round Bob and confirm it, so it stays a blueprint. Set his Digestion to 25 and resume: the `[AI]` line's spot is off the blueprint, and so is the pile.
 19. Spawn a hole 10 m from Bob, in his sight (`/api/dev/spawn?def=HoleInTheGround&at=<x>,<y>&n=1&scatter=0`), and set his Digestion to 25: he walks to the hole, the log reads "Completed human/defecate action", his Digestion is 100, and no "Spawned Bio Pile" line follows.
-20. Bring a second colonist within 10 m of the hole, in sight of it, and set both their Digestions to 25 in one pause, then resume: one uses the hole, the other goes on the ground at once, and one pile is spawned, away from the hole.
-21. Set Bob's Digestion to 25 and remove the hole while he walks to it: once he sees it is gone he picks a spot on the ground, and leaves a pile there.
-22. Spawn another hole by him, set his Digestion to 25, and remove the hole while he uses it: he finishes, his Digestion is 100, and there is no pile.
+20. Teleport a second colonist to 5 to 10 m from the hole, in sight of it, and set both their Digestions to 25 in one pause, then resume: one uses the hole, the other goes on the ground at once, and one pile is spawned, away from the hole.
+21. Set Bob's Digestion to 25 and, while he walks to it, select the hole and press **Remove** in its panel: once he sees it is gone he picks a spot on the ground, and leaves a pile there.
+22. Spawn another hole by him, set his Digestion to 25, and press **Remove** in its panel while he uses it: he finishes, his Digestion is 100, and there is no pile.
 23. Exit the game (`/api/control?action=exit`).
 
 ---

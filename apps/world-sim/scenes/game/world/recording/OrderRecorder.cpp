@@ -25,7 +25,8 @@ namespace world_sim {
 		const std::array kReaches = {
 			Reach{"speed", {ChecksumPart::Clock}},
 			Reach{"mark", {ChecksumPart::Goals}},
-			Reach{"unmark", {ChecksumPart::Goals, ChecksumPart::Positions, ChecksumPart::Memories}}, // a site goes with its order
+			// A site goes with its order, and the checksum counts every thing there is among the inventories.
+			Reach{"unmark", {ChecksumPart::Goals, ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Memories}},
 			Reach{"craft", {ChecksumPart::Goals}},
 			Reach{"uncraft", {ChecksumPart::Goals}},
 			Reach{"store", {ChecksumPart::Goals}},

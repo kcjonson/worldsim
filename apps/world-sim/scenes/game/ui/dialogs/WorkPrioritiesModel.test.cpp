@@ -246,6 +246,7 @@ namespace world_sim {
 		press(ann, "furniture_install");
 		EXPECT_EQ(mark(ann, "build"), Mark::Off);
 		EXPECT_EQ(mark(ann, "construction"), Mark::Mixed);
+		press(ann, "dig");
 		press(ann, "deconstruct");
 		EXPECT_EQ(mark(ann, "construction"), Mark::Off) << "two up";
 		EXPECT_EQ(mark(bob, "construction"), Mark::On);

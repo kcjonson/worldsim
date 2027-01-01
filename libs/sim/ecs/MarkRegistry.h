@@ -1,6 +1,6 @@
 #pragma once
 
-// The colony's marks: the things to be chopped, harvested, mined, or hunted, each by the thing it is on: a placed thing by
+// The colony's marks: the things to be chopped, harvested, mined, dug, or hunted, each by the thing it is on: a placed thing by
 // its place key, a creature by its animal key, which outlasts its entity. The player marks things, and a region (a foundation blueprint) marks the placed
 // things that stand on the ground it clears.
 // Each mark is a Marked goal in GoalTaskRegistry, made with the mark and removed with it, so the work is offered the way

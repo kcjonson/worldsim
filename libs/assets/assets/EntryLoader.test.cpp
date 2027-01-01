@@ -2349,7 +2349,6 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"place_packaged"}, {}, "furniture_install"},
 		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
 		{{"dig_marked"}, {.cut = library.findMark("dig")}, "dig"},
-		{{"dig_marked"}, {.root = WorkRoot::Build, .cut = library.findMark("dig")}, "clear_site"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &weaving}, "tailoring"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &unskilled}, "crafting"},
