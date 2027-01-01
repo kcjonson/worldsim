@@ -1,10 +1,13 @@
 #include "WorkedGround.h"
 
+#include "StripCutter.h"
+
 #include <boolean/RingBoolean.h>
 #include <offset/WallOffset.h>
 #include <polygon/Polygon.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -71,6 +74,48 @@ namespace fields {
 			.highX = static_cast<double>(east.x),
 			.highY = static_cast<double>(south.y),
 		};
+	}
+
+	std::int64_t Stretch::reached() const {
+		const std::int64_t way = std::llround(workedMm);
+		return to < from ? from - way : from + way;
+	}
+
+	const Stretch* WorkedGround::stretchOn(const StripKey& strip) const {
+		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
+		return found != begun.end() ? &*found : nullptr;
+	}
+
+	Stretch& WorkedGround::stretchOf(const StripKey& strip) {
+		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
+		assert(found != begun.end() && "nobody began that strip");
+		return *found;
+	}
+
+	void WorkedGround::begin(Stretch stretch) {
+		assert(stretchOn(stretch.strip) == nullptr && "a strip is worked by one at a time");
+		begun.push_back(std::move(stretch));
+	}
+
+	void WorkedGround::moveOn(const StripKey& strip, double millimeters) {
+		Stretch& stretch = stretchOf(strip);
+		stretch.workedMm = std::min(stretch.workedMm + millimeters, static_cast<double>(std::abs(stretch.to - stretch.from)));
+	}
+
+	void WorkedGround::end(const StripKey& strip) {
+		stretchOf(strip).isEnded = true;
+	}
+
+	std::optional<StripKey> WorkedGround::joinEnded(const StripSize& size) {
+		const auto ended = std::ranges::find_if(begun, &Stretch::isEnded);
+		if (ended == begun.end()) {
+			return std::nullopt;
+		}
+		const Stretch stretch = std::move(*ended);
+		begun.erase(ended);
+		const StripCutter cutter(stretch, *this, size);
+		join(stretch.rows, cutter.openBetween(stretch.strip, stretch.ground, stretch.from, stretch.reached()));
+		return stretch.strip;
 	}
 
 	void WorkedGround::join(const RowAxes& rows, const std::vector<RegionPolygon>& ground) {

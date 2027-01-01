@@ -147,6 +147,20 @@ namespace ecs {
 					 worked = {};
 					 till(1);
 				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 const geometry::Ring strip{{0, 0}, {10'000, 0}, {10'000, 1000}, {0, 1000}};
+					 worked.begin(
+						 {.strip = {.field = 7},
+						  .worker = mover,
+						  .rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
+						  .ground = {strip, {}},
+						  .outline = strip,
+						  .to = 10'000}
+					 );
+				 }},
+				{ChecksumPart::Ground, [&] { worked.moveOn({.field = 7}, 0.001); }},
+				{ChecksumPart::Ground, [&] { worked.end({.field = 7}); }},
 			};
 			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
 				if (!world.hasComponent<T>(mover)) {

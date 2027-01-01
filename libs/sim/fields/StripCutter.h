@@ -17,6 +17,7 @@
 namespace fields {
 
 	struct Field;
+	struct Stretch;
 	class WorkedGround;
 
 	/// From `first` up to `end`, which isn't one.
@@ -35,6 +36,8 @@ namespace fields {
 	class StripCutter {
 	  public:
 		StripCutter(const Field& field, const WorkedGround& worked, const StripSize& size);
+		/// For the strip of `stretch` alone, in the field as it was when work began: it may be gone now, or its rows turned.
+		StripCutter(const Stretch& stretch, const WorkedGround& worked, const StripSize& size);
 
 		/// The bands and segments the field may reach into. Some strips among them have no ground.
 		[[nodiscard]] IndexRange bands() const;
@@ -59,7 +62,18 @@ namespace fields {
 		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
 
+		/// The field's outline in its rows, with the corners about that strip and not all the others.
+		[[nodiscard]] geometry::Ring outlineAbout(const StripKey& key) const;
+
 	  private:
+		StripCutter(
+			ecs::EntityID		field,
+			const RowAxes&		rows,
+			geometry::Ring		outlineInRows,
+			const WorkedGround& worked,
+			const StripSize&	size
+		);
+
 		struct BoxedRing {
 			geometry::Ring	  ring;
 			geometry::TreeBox box;

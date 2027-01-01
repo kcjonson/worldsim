@@ -1,19 +1,25 @@
 #pragma once
 
 // The ground colonists have worked (docs/technical/ground-state-and-strips.md): exact shapes, which stay when a field is
-// removed or its rows are turned. It knows nothing of fields.
+// removed or its rows are turned. It knows nothing of fields. The strips being worked now are here too (Stretch), until
+// their ground is joined to the rest.
 
 #include "RowAxes.h"
+#include "StripKey.h"
 
 #include <core/BoxTree.h>
+#include <ecs/EntityID.h>
 #include <polygon/Region.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
 namespace fields {
+
+	struct StripSize;
 
 	/// The least length of work along a row, and the least width ground is worked at.
 	inline constexpr std::int64_t kLeastWorkedMm = 20;
@@ -37,6 +43,23 @@ namespace fields {
 		std::uint64_t						 revision = 0; // moves with every join
 	};
 
+	/// One open length of a strip, with somebody at work on it or not yet joined to the patch it will be part of.
+	struct Stretch {
+		StripKey				strip;
+		ecs::EntityID			worker = ecs::kInvalidEntity;
+		RowAxes					rows;
+		geometry::RegionPolygon ground;	  // all that was open there when work began
+		geometry::Ring			outline;  // the field's about the strip, as it was then
+		std::int64_t			from = 0; // along the row
+		std::int64_t			to = 0;	  // less than `from` when worked the other way
+		/// Of the way to `to`. A tick's work can be under a millimetre, so the fraction is kept.
+		double workedMm = 0.0;
+		bool   isEnded = false; // nobody works it any more
+
+		/// Where along the row work has come to.
+		[[nodiscard]] std::int64_t reached() const;
+	};
+
 	class WorkedGround {
 	  public:
 		/// In the order they were begun.
@@ -44,6 +67,17 @@ namespace fields {
 
 		/// Adds `ground`, in `rows`, to the patch with those axes, or begins one. Fills the holes too small to work.
 		void join(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
+
+		/// In the order they were begun, no two on one strip.
+		[[nodiscard]] const std::vector<Stretch>& stretches() const { return begun; }
+		/// Null for none. Good until one is begun or joined.
+		[[nodiscard]] const Stretch* stretchOn(const StripKey& strip) const;
+		void						 begin(Stretch stretch);
+		/// Moves the work on a strip on by that much of its way, as far as its end. These two are for a strip with a stretch.
+		void moveOn(const StripKey& strip, double millimeters);
+		void end(const StripKey& strip);
+		/// Joins what was worked of the first stretch that is ended, and lets the stretch go. Its strip, or nothing when none is.
+		std::optional<StripKey> joinEnded(const StripSize& size);
 
 		struct Joined {
 			std::size_t		  patch = 0; // among patches()
@@ -53,7 +87,10 @@ namespace fields {
 		[[nodiscard]] std::vector<Joined> takeJoined() { return std::exchange(joins, {}); }
 
 	  private:
+		[[nodiscard]] Stretch& stretchOf(const StripKey& strip);
+
 		std::vector<GroundPatch> records;
+		std::vector<Stretch>	 begun;
 		std::vector<Joined>		 joins; // not yet taken
 	};
 

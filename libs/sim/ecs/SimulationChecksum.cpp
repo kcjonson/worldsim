@@ -110,6 +110,13 @@ namespace ecs {
 		void add(StateHash& hash, const geometry::Ring& ring) {
 			addEach(hash, ring, [](StateHash& into, const geometry::Vec2i64& corner) { into.addAll(corner.x, corner.y); });
 		}
+		void add(StateHash& hash, const geometry::RegionPolygon& polygon) {
+			const geometry::RegionRings rings(polygon);
+			addEach(hash, rings, [](StateHash& into, const geometry::Ring& ring) { add(into, ring); });
+		}
+		void add(StateHash& hash, const fields::RowAxes& rows) {
+			hash.addAll(rows.frame.origin(), rows.origin.x, rows.origin.y, rows.rowMillidegrees);
+		}
 		void add(StateHash& hash, const std::vector<std::pair<std::string, uint32_t>>& goods) {
 			addEach(hash, goods, [](StateHash& into, const auto& good) { into.addAll(good.first, good.second); });
 		}
@@ -789,11 +796,17 @@ namespace ecs {
 			StateHash hash;
 			if (worked != nullptr) {
 				addEach(hash, worked->patches(), [](StateHash& into, const fields::GroundPatch& patch) {
-					into.addAll(patch.rows.frame.origin(), patch.rows.origin.x, patch.rows.origin.y, patch.rows.rowMillidegrees);
+					add(into, patch.rows);
 					addEach(into, patch.ground, [](StateHash& polygons, const geometry::RegionPolygon& polygon) {
-						const geometry::RegionRings rings(polygon);
-						addEach(polygons, rings, [](StateHash& corners, const geometry::Ring& ring) { add(corners, ring); });
+						add(polygons, polygon);
 					});
+				});
+				addEach(hash, worked->stretches(), [](StateHash& into, const fields::Stretch& stretch) {
+					add(into, stretch.strip);
+					add(into, stretch.rows);
+					add(into, stretch.ground);
+					add(into, stretch.outline);
+					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded);
 				});
 			}
 			return hash.value();

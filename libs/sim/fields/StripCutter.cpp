@@ -87,13 +87,29 @@ namespace fields {
 	} // namespace
 
 	StripCutter::StripCutter(const Field& ofField, const WorkedGround& ground, const StripSize& stripSize)
-		: field(ofField.entity),
-		  rows(axesOf(ofField)),
+		: StripCutter(
+			  ofField.entity,
+			  axesOf(ofField),
+			  movedToRows({.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0}, axesOf(ofField), ofField.ring).value().outer,
+			  ground,
+			  stripSize
+		  ) {}
+
+	StripCutter::StripCutter(const Stretch& stretch, const WorkedGround& ground, const StripSize& stripSize)
+		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, ground, stripSize) {}
+
+	StripCutter::StripCutter(
+		ecs::EntityID		ofField,
+		const RowAxes&		ofRows,
+		Ring				outlineInRows,
+		const WorkedGround& ground,
+		const StripSize&	stripSize
+	)
+		: field(ofField),
+		  rows(ofRows),
 		  size(stripSize) {
-		const RowAxes drawnIn{.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0};
-		RegionPolygon drawn = movedToRows(drawnIn, rows, ofField.ring).value();
-		const auto	  outlineBox = boxOf(drawn.outer);
-		outline.push_back({.ring = std::move(drawn.outer), .box = outlineBox});
+		const auto outlineBox = boxOf(outlineInRows);
+		outline.push_back({.ring = std::move(outlineInRows), .box = outlineBox});
 		for (const GroundPatch& patch : ground.patches()) {
 			if (!canMeet(rows.frame, patch.rows.frame)) {
 				continue;
@@ -227,6 +243,11 @@ namespace fields {
 			}
 		}
 		return strips;
+	}
+
+	Ring StripCutter::outlineAbout(const StripKey& key) const {
+		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
+		return withoutFarCorners(outline.front().ring, {.low = low, .high = low + Vec2i64{size.lengthMm, size.widthMm}});
 	}
 
 	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {

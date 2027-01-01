@@ -56,15 +56,16 @@ struct GroundPatch {                 // ground worked in one field's axes
     std::vector<geometry::RegionPolygon> ground;           // whole millimetres in `rows`
 };
 
-struct Stretch {                     // a strip somebody is working; item 4 adds it
+struct Stretch {                     // one open length of a strip, with somebody at work on it or not yet joined
     StripKey                             strip;
     ecs::EntityID                        worker;
     RowAxes                              rows;
-    std::vector<geometry::RegionPolygon> ground;           // all that was open in the strip when work started
-    std::vector<geometry::Ring>          outline;          // the field's, as it was then: the finished part is cut on it
+    geometry::RegionPolygon              ground;           // all that was open there when work began
+    geometry::Ring                       outline;          // the field's about the strip, as it was then
     std::int64_t                         from;             // along the row, in millimetres
-    std::int64_t                         reached;
     std::int64_t                         to;               // less than `from` when worked the other way
+    double                               workedMm;         // of the way from one to the other
+    bool                                 isEnded;
 };
 ```
 
@@ -78,7 +79,9 @@ All of it is worked ground, so a patch has no state until there are two: step 4 
 
 ### Finishing a stretch
 
-`reached` moves on every tick, as a blueprint's `workDone` does, so no code has to save progress when a task ends, however it ends. When the stretch is done, or its worker's running action no longer names it, the ground from `from` to `reached` joins the patch with those axes, and the stretch goes. With [Crops](./crops.md), it also leaves the patch it was cut from.
+The work moves on every tick, as a blueprint's `workDone` does, so no code has to save progress when a task ends, however it ends. A tick's work is 0.56 mm at 2 m2 an hour and normal speed, so the fraction of a millimetre is kept: rounded each time it would never move, or its pace would hang on the tick. Where work has come to, `reached()`, is the nearest whole millimetre.
+
+When nobody works the stretch any more it is ended, and the ground from `from` to `reached()` joins the patch with those axes (`WorkedGround::joinEnded`). Each call joins one, the first begun of those ended, so many who stop at once are not all joined in one update. With [Crops](./crops.md), the ground also leaves the patch it was cut from.
 
 ### Growth
 
@@ -249,7 +252,7 @@ The ground stays bare, with the field or without it: `PlacementExecutor` keeps w
 
 ## Recorder, checksum, and later a save
 
-The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Ground` has the patches, in the order they were begun, and gains the stretches, in key order. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
+The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Ground` has the patches and the stretches, in the order they were begun. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
 
 A save is the patches and the stretches. The rest is made again.
 
