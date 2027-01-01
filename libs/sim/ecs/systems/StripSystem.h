@@ -2,8 +2,9 @@
 
 // StripSystem - the strips of each field a colonist could work now (docs/technical/ground-state-and-strips.md, Keeping
 // them). It hears what lies on a field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts
-// again only the strips under what changed, a fixed number an update. While a field has one open or claimed it has a Till
-// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. It also begins the stretches
+// again only the strips under what changed, a fixed number an update. While a field has one that may be begun or one claimed
+// it has a Till goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. A strip may be
+// begun while the seed in storage covers more than is tilled for it (FieldSeed.h). It also begins the stretches
 // colonists work, ends each once its worker no longer claims the strip, and joins one of the ended an update, in which
 // nothing but that strip is cut; it looks at the ground for them as they come to it, and keeps what they find in their way
 // closed until it is gone; and it shares out how much of the ground at strips' ends is asked about in an update.
@@ -102,6 +103,11 @@ namespace ecs {
 		/// come. Ground something lies on is still to work, so a field with a rock on it stays short of 100. Nullopt until all of
 		/// it has been cut once as its rows lie now.
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
+		/// Whether anybody who holds no strip of that field may take one: it has a crop, and seed on hand covers more ground than
+		/// is tilled in all the fields that take the same seed. As of the last update.
+		[[nodiscard]] bool mayBeginStrip(EntityID field) const;
+		/// What that field wants of `item`: the seed of its crop for all of its ground, and nothing of anything else.
+		[[nodiscard]] std::uint32_t seedWanted(EntityID field, std::uint32_t item) const;
 		/// Of a strip with all its ground open.
 		[[nodiscard]] float wholeStripSquareMeters() const;
 
@@ -133,7 +139,9 @@ namespace ecs {
 			std::vector<Tile>						  tiles;
 			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
 			OpenStrips								  open;
-			std::map<fields::StripKey, float>		  unworked; // square metres, closed or open, of each strip with any
+			std::map<fields::StripKey, std::int64_t>  unworked; // square millimetres, closed or open, of each strip with any
+			std::int64_t							  unworkedInAll = 0;
+			bool									  mayBegin = false; // mayBeginStrip
 			bool									  isCutOnce = false;
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  goalId = 0;
@@ -158,8 +166,13 @@ namespace ecs {
 		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
 		void lookAtStorage();
 		void		lookAtGround();
+		void								 lookAtSeed();
 		void keepGoal(EntityID field, FieldStrips& strips);
 		static void endGoal(FieldStrips& strips);
+		static void							 setUnworked(FieldStrips& strips, const fields::StripKey& key, std::int64_t squareMillimeters);
+		/// What somebody is at work on is counted as far as they have come, and a field not cut once yet as nothing tilled: a
+		/// moment after its ground or its rows change, in which at most a strip a worker is begun too many.
+		[[nodiscard]] double				 squareMetersWorked(const fields::Field& field, const FieldStrips& strips) const;
 		[[nodiscard]] bool					 claims(EntityID worker, const fields::StripKey& key) const;
 		/// Whether anybody has a claim on a strip of that field, as its rows lie now, or a stretch on one is still to be joined.
 		[[nodiscard]] bool isAnyHeld(EntityID field, std::int32_t rowMillidegrees) const;
