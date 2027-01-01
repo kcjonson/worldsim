@@ -36,7 +36,7 @@ namespace world_sim {
 			Reach{"release", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes}},
 			Reach{"move", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes}},
 			Reach{"place", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals}},
-			Reach{"pack", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals}},
+			Reach{"pack", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"take_apart", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Construction, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"cancel_take_apart", {ChecksumPart::Construction, ChecksumPart::Goals}},
 			Reach{"foundation", {ChecksumPart::Positions, ChecksumPart::Construction}},
