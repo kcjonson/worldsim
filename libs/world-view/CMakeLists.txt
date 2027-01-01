@@ -32,6 +32,7 @@ add_library(world-view
     world/rendering/Floorboards.cpp
     world/rendering/FloorView.cpp
     world/rendering/FloorViews.cpp
+    world/rendering/TilledGroundMesh.cpp
     world/rendering/WallView.cpp
     world/rendering/WallViews.cpp
     world/rendering/DrawnMovers.cpp

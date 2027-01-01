@@ -1,0 +1,136 @@
+#include "world/rendering/TilledGroundMesh.h"
+
+#include <cedar/vector/Types.h>
+#include <core/Vec2i64.h>
+#include <polygon/Polygon.h>
+#include <polygon/Region.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace worldview {
+	namespace {
+
+		using geometry::RegionPolygon;
+		using geometry::Ring;
+
+		struct Triangle {
+			cedar::Vec2 middle; // from the rows' origin
+			double		area = 0.0;
+			double		tone = 0.0; // its mean
+		};
+
+		std::vector<Triangle> trianglesOf(const TilledGroundMesh& mesh, const std::vector<cedar::TessellatedMesh>& chunks) {
+			const cedar::Vec2	  origin{static_cast<float>(mesh.origin.x) / 1000.0F, static_cast<float>(mesh.origin.y) / 1000.0F};
+			std::vector<Triangle> triangles;
+			for (const cedar::TessellatedMesh& chunk : chunks) {
+				EXPECT_TRUE(chunk.hasColors());
+				for (std::size_t index = 0; index + 2 < chunk.indices.size(); index += 3) {
+					const std::uint16_t first = chunk.indices[index];
+					const std::uint16_t second = chunk.indices[index + 1];
+					const std::uint16_t third = chunk.indices[index + 2];
+					const cedar::Vec2	along = chunk.vertices[second] - chunk.vertices[first];
+					const cedar::Vec2	aside = chunk.vertices[third] - chunk.vertices[first];
+					triangles.push_back({
+						.middle = origin + (chunk.vertices[first] + chunk.vertices[second] + chunk.vertices[third]) / 3.0F,
+						.area = std::abs(static_cast<double>(along.x * aside.y - along.y * aside.x)) / 2.0,
+						.tone = static_cast<double>(chunk.colors[first].r + chunk.colors[second].r + chunk.colors[third].r) / 3.0,
+					});
+				}
+			}
+			return triangles;
+		}
+
+		double areaOf(const std::vector<Triangle>& triangles) {
+			double area = 0.0;
+			for (const Triangle& triangle : triangles) {
+				area += triangle.area;
+			}
+			return area;
+		}
+
+		double areaOf(const std::vector<RegionPolygon>& ground) {
+			double area = 0.0;
+			for (const RegionPolygon& polygon : ground) {
+				area += geometry::regionAreaSquareMeters(polygon);
+			}
+			return area;
+		}
+
+		Ring rectangle(std::int64_t west, std::int64_t north, std::int64_t east, std::int64_t south) {
+			return {{west, north}, {east, north}, {east, south}, {west, south}};
+		}
+
+		TEST(TilledGroundMeshTest, SoilAndFurrowsCoverTheGroundAndNoMore) {
+			// Slanted sides, a notch in from the east, a hole with a corner between two furrows, and a piece apart, all but that
+			// one before the rows' origin.
+			const std::vector<RegionPolygon> ground{
+				{{{-9013, -7001}, {-1020, -6310}, {-3100, -4207}, {-777, -2999}, {-8100, -1033}},
+				 {{{-7000, -5000}, {-6400, -3071}, {-5003, -4444}}}},
+				{rectangle(500, 130, 2500, 190), {}},
+			};
+			const TilledGroundMesh mesh = buildTilledGroundMesh(ground);
+			for (const std::vector<cedar::TessellatedMesh>* chunks : {&mesh.soil, &mesh.furrows}) {
+				const std::vector<Triangle> triangles = trianglesOf(mesh, *chunks);
+				EXPECT_NEAR(areaOf(triangles), areaOf(ground), 1e-3);
+				for (const Triangle& triangle : triangles) {
+					if (triangle.area < 1e-5) {
+						continue; // its middle may round off the ground
+					}
+					const geometry::Vec2i64 middle{std::llround(triangle.middle.x * 1000.0F), std::llround(triangle.middle.y * 1000.0F)};
+					EXPECT_TRUE(
+						std::ranges::any_of(
+							ground,
+							[&middle](const RegionPolygon& polygon) {
+								return geometry::vertexTouchesRegion(middle, polygon, 1) ||
+									   geometry::pointInRegion(middle, polygon) == geometry::PointInPolygon::Inside;
+							}
+						)
+					) << middle.x
+					  << ", " << middle.y;
+				}
+			}
+		}
+
+		// Faded out, the furrows leave the soil's own colour; were their mean another, the ground would change as they went.
+		TEST(TilledGroundMeshTest, FurrowsAreAsDarkAsTheyAreLight) {
+			const TilledGroundMesh mesh = buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, 3000, 10'000, 5000), {}}});
+			double				   toned = 0.0;
+			for (const Triangle& triangle : trianglesOf(mesh, mesh.furrows)) {
+				toned += triangle.tone * triangle.area;
+			}
+			EXPECT_NEAR(toned / 20.0, 1.0, 1e-4);
+		}
+
+		// Ground tilled later, beginning anywhere, goes on with the furrows beside it.
+		TEST(TilledGroundMeshTest, FurrowsLieOnTheSameLinesWhereverTheGroundBegins) {
+			const TilledGroundMesh mesh = buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, -1330, 4000, 1070), {}}});
+			ASSERT_EQ(mesh.furrows.size(), 1U);
+			const cedar::TessellatedMesh& furrows = mesh.furrows.front();
+			for (std::size_t vertex = 0; vertex < furrows.vertices.size(); ++vertex) {
+				const double across = static_cast<double>(furrows.vertices[vertex].y) + static_cast<double>(mesh.origin.y) / 1000.0;
+				const double fromFurrow = std::abs(std::remainder(across, 0.25));
+				EXPECT_NEAR(furrows.colors[vertex].r, 2.0 * fromFurrow / 0.125, 1e-3) << "at " << across;
+			}
+		}
+
+		TEST(TilledGroundMeshTest, GroundInManyPiecesIsCutIntoChunks) {
+			std::vector<RegionPolygon> ground;
+			for (std::int64_t piece = 0; piece < 1100; ++piece) {
+				ground.push_back({rectangle(piece * 6000, 0, piece * 6000 + 5000, 1000), {}});
+			}
+			const TilledGroundMesh mesh = buildTilledGroundMesh(ground);
+			EXPECT_EQ(mesh.furrows.size(), 2U);
+			for (const cedar::TessellatedMesh& chunk : mesh.furrows) {
+				EXPECT_LE(chunk.vertices.size(), kTilledChunkVertices);
+			}
+			EXPECT_NEAR(areaOf(trianglesOf(mesh, mesh.furrows)), areaOf(ground), 1.0);
+		}
+
+	} // namespace
+} // namespace worldview
