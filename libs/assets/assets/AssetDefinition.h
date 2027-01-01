@@ -206,11 +206,15 @@ namespace assets {
 		std::vector<ItemCategory> acceptedCategories; // As the definition lists them; none listed means every category
 		uint32_t				  maxCapacity = 50;	  // Number of stack slots (each holds one stack)
 
-		/// The categories the container holds: the ones its definition lists, or every category when it lists none.
+		/// The categories the container holds: the ones its definition lists and Waste, or every category when it lists none.
 		/// A container's rules start from these, without Waste.
 		[[nodiscard]] std::vector<ItemCategory> categories() const {
 			if (!acceptedCategories.empty()) {
-				return acceptedCategories;
+				std::vector<ItemCategory> held = acceptedCategories;
+				if (std::ranges::find(held, ItemCategory::Waste) == held.end()) {
+					held.push_back(ItemCategory::Waste);
+				}
+				return held;
 			}
 			std::vector<ItemCategory> every;
 			for (std::size_t index = 1; index < static_cast<std::size_t>(ItemCategory::Count); ++index) {
@@ -224,7 +228,7 @@ namespace assets {
 			if (acceptedCategories.empty()) {
 				return category != ItemCategory::None && category != ItemCategory::Count;
 			}
-			return std::ranges::find(acceptedCategories, category) != acceptedCategories.end();
+			return category == ItemCategory::Waste || std::ranges::find(acceptedCategories, category) != acceptedCategories.end();
 		}
 	};
 

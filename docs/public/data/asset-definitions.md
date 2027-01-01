@@ -178,7 +178,7 @@ A storage container. Its rules start as every item in the categories it lists, a
 | Element | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | capacity | integer | stacks | 50 | - | no | How many stacks it holds. |
-| acceptedCategories | element | - | every category | - | no | The item categories it holds, one `<category>` child for each. A storage with no `<acceptedCategories>` holds every category. When the element is there it has at least one `<category>` and no other child, and a storage has at most one of it. |
+| acceptedCategories | element | - | every category | - | no | The item categories it holds, one `<category>` child for each. Waste needs no listing: every storage holds it, and starts with it unticked. A storage with no `<acceptedCategories>` holds every category. When the element is there it has at least one `<category>` and no other child, and a storage has at most one of it. |
 | category | string | - | - | RawMaterial, Food, Tool, Furniture, Clothing, Waste | yes | Child of `<acceptedCategories>`: one item category the container holds. |
 
 `<storage>` takes no other child element.

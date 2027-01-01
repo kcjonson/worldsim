@@ -463,11 +463,11 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 		return messages;
 	};
 
-	EXPECT_EQ(storageOf("ToolRack").categories(), std::vector<ItemCategory>{ItemCategory::Tool});
+	EXPECT_EQ(storageOf("ToolRack").categories(), (std::vector<ItemCategory>{ItemCategory::Tool, ItemCategory::Waste}));
 	EXPECT_EQ(storageOf("ToolRack").maxCapacity, 20U);
 	EXPECT_TRUE(storageOf("ToolRack").holds(ItemCategory::Tool));
 	EXPECT_FALSE(storageOf("ToolRack").holds(ItemCategory::RawMaterial));
-	EXPECT_EQ(storageOf("Chest").categories(), (std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food}));
+	EXPECT_EQ(storageOf("Chest").categories(), (std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Waste}));
 	EXPECT_EQ(
 		storageOf("Sack").categories(),
 		(std::vector<ItemCategory>{
