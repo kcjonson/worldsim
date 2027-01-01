@@ -816,9 +816,8 @@ namespace assets::entry_loading {
 		const std::string claimsANeed =
 			" names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal";
 		for (const WorkEntry& work : library.work) {
-			if (const uint32_t own = work.chain.handle.index; !work.chainWithoutHauling && !anyCycle && work.chain.handle.valid() &&
-															  cuts(firstActionOf(library, own)) && endsInADrop(own) &&
-															  claimTotal(claimTotal, own).second > 0) {
+			if (const uint32_t own = work.chain.handle.index; !anyCycle && work.chain.handle.valid() && cuts(firstActionOf(library, own)) &&
+															  endsInADrop(own) && claimTotal(claimTotal, own).second > 0) {
 				fail(work.file + ": " + entryLabel("work", work.id) + " <chain> " + inQuotes(work.chain.written) + claimsANeed);
 			}
 			if (!work.chainWithoutHauling || !work.chainWithoutHauling->handle.valid()) {

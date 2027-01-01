@@ -1404,17 +1404,25 @@ TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
 	}
 }
 
-// The same claim on a cut that leaves its goods whoever does it.
+// The same claim on a cut that leaves its goods whoever does it, whether or not it names a chain for who may not haul.
 TEST_F(WorkLoaderTest, ACutWhoseOwnChainLeavesItsGoodsHoldsNoNeed) {
 	write("config/actions/shared.xml", kSharedActions);
-	for (const std::string claims : {"use", "use in_flight"}) {
-		SCOPED_TRACE(claims);
+	struct Case {
+		std::string claims;
+		std::string withoutHauling;
+	};
+	const std::string other = R"( withoutHauling="leave")";
+	for (const auto& [claims, withoutHauling] :
+		 std::vector<Case>{{"use", ""}, {"use in_flight", ""}, {"use", other}, {"use in_flight", other}}) {
+		SCOPED_TRACE(claims + withoutHauling);
 		write(
 			"config/work/w.xml",
 			R"(<colonyWork><row id="farming" label="Farming"/><query id="q"><from yields="goal"/><weigh fact="distance" by="-1"/></query>)"
 			R"(<chain id="c"><go to="source"/><do action="harvest" claims=")" +
 				claims +
-				R"("/><drop to="ground"/></chain><work id="w" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="c"/></work></colonyWork>)"
+				R"("/><drop to="ground"/></chain><chain id="leave"><go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
+				R"(<work id="w" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="c")" +
+				withoutHauling + R"(/></work></colonyWork>)"
 		);
 		if (claims == "use") {
 			EXPECT_NO_FATAL_FAILURE(static_cast<void>(clean()));
