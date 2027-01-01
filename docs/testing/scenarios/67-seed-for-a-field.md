@@ -1,6 +1,6 @@
 # Scenario 67: Seed for a field
 
-**Status:** played, but for step 8 as it now reads
+**Status:** played  
 **Last verified:** 2027-01-01
 
 A field waits for its crop to be picked, colonists gather the seed from wild plants they know, and as much is tilled as the seed in storage covers. Specs: [farming.md](../../design/game-systems/world/farming.md), [crops.md](../../technical/crops.md#the-fields-crop).
