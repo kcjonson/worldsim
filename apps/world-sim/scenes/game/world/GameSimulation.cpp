@@ -64,6 +64,7 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/WallCollisionSystem.h>
+#include <ecs/systems/WeatherSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <world/globe/GroundKeeper.h>
 
@@ -115,11 +116,12 @@ namespace world_sim {
 		auto& assetRegistry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
 		ecsWorld.registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
-			.orbit = args.orbit,
+			.orbit = {args.planet, &args.planet->orbit},
 			.clockStart = args.clockStart,
 		}); // Priority 10 - runs first
 		ecsWorld.registerSystem<ecs::ThoughtSystem>(*rules.colonists.thoughtTypes); // Priority 11 - ends mood effects
 		ecsWorld.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get()); // Priority 12 - mood follows needs and thoughts
+		ecsWorld.registerSystem<ecs::WeatherSystem>(args.planet); // Priority 13 - how warm the air is, when asked
 		ecsWorld.registerSystem<ecs::DoorSystem>(); // Priority 44 - doors open and close before sight
 		ecsWorld.registerSystem<ecs::VisionSystem>(); // Priority 45
 		ecsWorld.registerSystem<ecs::PlayerVisibilitySystem>(); // Priority 46

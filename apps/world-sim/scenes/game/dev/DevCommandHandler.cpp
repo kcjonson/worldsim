@@ -111,6 +111,7 @@
 #include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WeatherSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/DayPhase.h>
 #include <worldgen/orbit/Season.h>
@@ -3144,7 +3145,7 @@ namespace world_sim {
 			out << ",\"light\":{\"alpha\":" << m_ctx.nightShade->lastAlpha() << "}";
 		}
 		if (m_ctx.camera != nullptr) {
-			// The sun at the centre of the view, which the day dial shows.
+			// The sun at the centre of the view, which the day dial shows, and the air there.
 			const world::WorldPoint		  centre = m_ctx.camera->center();
 			const glm::vec2				  centreMeters(devMetersFromLanding(centre));
 			const worldgen::LatLon		  place = timeSystem.latLonAt(centre);
@@ -3156,7 +3157,8 @@ namespace world_sim {
 				<< "\",\"sunElevationDeg\":" << sun.elevationRadians * kDegreesPerRadian
 				<< ",\"sunAzimuthDeg\":" << sun.azimuthRadians * kDegreesPerRadian << ",\"daylightFraction\":" << sun.daylightFraction
 				<< ",\"sunlightPhaseRadians\":" << sunlight.phaseRadians << ",\"sunlightSwingFraction\":" << sunlight.swingFraction
-				<< ",\"hasSeasonalSwing\":" << (sunlight.hasSeasonalSwing ? "true" : "false") << "}";
+				<< ",\"hasSeasonalSwing\":" << (sunlight.hasSeasonalSwing ? "true" : "false")
+				<< ",\"dailyMeanTemperatureC\":" << m_ctx.world->getSystem<ecs::WeatherSystem>().dailyMeanTemperature(centre) << "}";
 		}
 		out << "}";
 	}
