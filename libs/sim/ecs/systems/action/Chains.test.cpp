@@ -3,22 +3,20 @@
 // One test per requirement on the chain runner (queries-and-chains.md, Requirements on the chain runner), numbered
 // R01 to R22, then every step kind, every way a step ends, every primitive started from a `do`, and the claims.
 
+#include "../../ColonyMembership.h"
+#include "../../Goods.h"
 #include "../AIDecisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "../ActionSystem.h"
 #include "../ChainClaims.h"
 #include "../ChainWiring.test.h"
+#include "../CollisionSystem.h"
 #include "../DeliveryStands.h"
-#include "../../ColonyMembership.h"
-#include "../../Goods.h"
 #include "../FootprintRectangle.test.h"
 #include "../MarkSystem.h"
 #include "../MeshBand.test.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
-#include "../CollisionSystem.h"
 #include "../OpenLand.test.h"
-#include "../WallCollisionSystem.h"
 #include "../PhysicsSystem.h"
 #include "../PlacedNothing.test.h"
 #include "../ShippedPriorityConfig.test.h"
@@ -26,6 +24,8 @@
 #include "../StripSystem.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
+#include "../WallCollisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "../../ChainEntries.h"
 #include "../../ClothesChange.h"

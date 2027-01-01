@@ -215,8 +215,8 @@ namespace ecs {
 			// Work stocking a storage container (a pile pickup, a pull from another storage container, a carry-in, or a cut toward
 			// a storage root) is weighed by its DESTINATION storage container's level for the item (Low=0..Critical=3), by how
 			// short of its minimum that is, by whether the pile was cut for that, by how long it has lain there, and by
-			// whether it is more of what he carries (hauling-priority.md). Tier is compared first, so this lets no stocking preempt an ordinary need or committed
-			// work but a refill that goes up (weighRefillsAgainstWork). 0 for every non-stocking option.
+			// whether it is more of what he carries (hauling-priority.md). Tier is compared first, so this lets no stocking preempt an
+			// ordinary need or committed work but a refill that goes up (weighRefillsAgainstWork). 0 for every non-stocking option.
 			if (stockingChain != nullptr && stockingChain->destination.entity() != kInvalidEntity) {
 				if (const auto destPriority =
 						containers.priority(world, registry, stockingChain->destination.entity(), stockingChain->goal.item)) {
@@ -822,7 +822,8 @@ namespace ecs {
 										   carryingTwoHandLoad && selected != nullptr;
 				const auto wanted = mayHoldArmful ? std::ranges::find_if(trace->options, stillWantedCarryIn) : trace->options.end();
 				// With no leg under way the armful ranks as its carry-in does, and never below it: a refill's may have gone up since.
-				const uint8_t legTier = task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
+				const uint8_t legTier =
+					task.chain.active() || wanted == trace->options.end() ? task.rankedTier(m_rungs.idle) : wanted->tier;
 				const uint8_t armfulTier = wanted != trace->options.end() ? std::min(legTier, wanted->tier) : legTier;
 				const bool outranksArmful = selected != nullptr && selected->tier < armfulTier && selected->tier != m_rungs.urgentNeed &&
 											selected->tier != m_rungs.ordinaryNeed && !cutsYield(*selected, armful);
@@ -2182,16 +2183,16 @@ namespace ecs {
 
 	void AIDecisionSystem::weighRefillsAgainstWork(const ChainDecision& decision, std::vector<EvaluatedOption>& options) {
 		const Task& task = decision.currentTask;
-		const auto refillOf = [&](const EvaluatedOption& option) -> const ChainOffer* {
-			const ChainOffer* offer = option.chainOffer < chainOffers.size() ? &chainOffers[option.chainOffer] : nullptr;
-			return offer != nullptr && offer->goal.stocks && offer->goal.refills ? offer : nullptr;
+		const auto	refillOf = [&](const EvaluatedOption& option) -> const ChainOffer* {
+			 const ChainOffer* offer = option.chainOffer < chainOffers.size() ? &chainOffers[option.chainOffer] : nullptr;
+			 return offer != nullptr && offer->goal.stocks && offer->goal.refills ? offer : nullptr;
 		};
-		std::optional<float> best;
-		bool				 mayCraft = false;
+		std::optional<float>  best;
+		bool				  mayCraft = false;
 		std::vector<uint32_t> fetched; // the items he could fetch for a site
 		for (const EvaluatedOption& option : options) {
-			if (option.status != OptionStatus::Available || option.tier != m_rungs.committedWork || option.chainOffer >= chainOffers.size() ||
-				refillOf(option) != nullptr) {
+			if (option.status != OptionStatus::Available || option.tier != m_rungs.committedWork ||
+				option.chainOffer >= chainOffers.size() || refillOf(option) != nullptr) {
 				continue;
 			}
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(chainOffers[option.chainOffer].goal.rootGoalId);
@@ -2206,18 +2207,20 @@ namespace ecs {
 			(task.chain.active() && !task.chain.goal.stocks &&
 			 (onWorkDelivery(task) || cargoOnClaims(task.claims, task.chain.goal.rootGoalId, task.chain.goal.item) > 0)) ||
 			std::ranges::any_of(task.load, [](const SuspendedWork& record) { return !record.stocks && record.cargo() > 0; });
-		const bool holdsCrate = decision.inventory.carryingPackagedEntity.has_value();
+		const bool					  holdsCrate = decision.inventory.carryingPackagedEntity.has_value();
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		// Of a container's sources the one that costs him least is ranked before the rest, so where any of them is worth leaving work
 		// for, that one goes up too.
 		std::vector<EntityID> worthIt;
-		const auto missingOf = [&](const ChainOffer& refill) {
-			const auto* met = world->getComponent<MinimumsBeingMet>(refill.destination.entity());
-			const auto* definition = m_registry.getDefinitionById(refill.goal.item);
-			const float since = met != nullptr && definition != nullptr ? met->mostMissing(refill.goal.item, definition->category) : 0.0F;
-			return refill.missingShare >= tuning.getRefillStartsAt() ? std::max(since, refill.missingShare) : since;
+		const auto			  missingOf = [&](const ChainOffer& refill) {
+			   const auto* met = world->getComponent<MinimumsBeingMet>(refill.destination.entity());
+			   const auto* definition = m_registry.getDefinitionById(refill.goal.item);
+			   const float since = met != nullptr && definition != nullptr ? met->mostMissing(refill.goal.item, definition->category) : 0.0F;
+			   return refill.missingShare >= tuning.getRefillStartsAt() ? std::max(since, refill.missingShare) : since;
 		};
-		const auto mayGoUp = [&](const ChainOffer& refill) { return std::ranges::find(fetched, refill.goal.item) == fetched.end() && missingOf(refill) > 0.0F; };
+		const auto mayGoUp = [&](const ChainOffer& refill) {
+			return std::ranges::find(fetched, refill.goal.item) == fetched.end() && missingOf(refill) > 0.0F;
+		};
 		for (EvaluatedOption& option : options) {
 			const ChainOffer* refill = refillOf(option);
 			if (refill == nullptr) {
@@ -2225,7 +2228,8 @@ namespace ecs {
 			}
 			// The options are scored more than once a decision, so one that went up before may have to come down.
 			option.tier = library->work[refill->work.index].rung;
-			if (!best.has_value() || mayCraft || holdsForOther || holdsCrate || option.status != OptionStatus::Available || option.tier <= m_rungs.committedWork) {
+			if (!best.has_value() || mayCraft || holdsForOther || holdsCrate || option.status != OptionStatus::Available ||
+				option.tier <= m_rungs.committedWork) {
 				continue;
 			}
 			const float score = option.score - option.belowMinimumBonus - static_cast<float>(option.boundGoodsBonus) +

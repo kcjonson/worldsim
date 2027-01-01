@@ -4,9 +4,6 @@
 // update here also runs the development-build validator, which aborts on a violation.
 
 #include "ChainClaims.h"
-#include "../NearPlaces.test.h"
-#include "../PlaceKeys.test.h"
-#include <construction/ConstructionPoints.test.h>
 #include "../ChunkHolding.h"
 #include "../ClothesChange.h"
 #include "../ColonyMembership.h"
@@ -14,7 +11,9 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../MarkRegistry.h"
+#include "../NearPlaces.test.h"
 #include "../Ownership.h"
+#include "../PlaceKeys.test.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../UniqueItems.h"
@@ -26,16 +25,16 @@
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
+#include "../components/ClothesChange.h"
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/LaidByPack.h"
 #include "../components/Location.h"
 #include "../components/Memory.h"
 #include "../components/MinimumsBeingMet.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
-#include "../components/ClothesChange.h"
-#include "../components/LaidByPack.h"
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/ResourceStack.h"
@@ -49,7 +48,6 @@
 #include "../components/Transform.h"
 #include "../components/UniqueItem.h"
 #include "../components/WorkQueue.h"
-#include "FootprintRectangle.test.h"
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
@@ -57,7 +55,6 @@
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
 #include "ColonyHarvest.h"
-#include "ObtainableTools.h"
 #include "ColonyStock.h"
 #include "ConstructionSystem.h"
 #include "CraftMaterials.h"
@@ -65,6 +62,7 @@
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
+#include "ObtainableTools.h"
 #include "OpenLand.test.h"
 #include "PhysicsSystem.h"
 #include "PlacedItemSystem.h"
@@ -76,9 +74,10 @@
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
 #include "assets/PriorityConfig.h"
-#include "assets/figure/FigureDef.h"
 #include "assets/RecipeDef.test.h"
 #include "assets/RecipeRegistry.h"
+#include "assets/figure/FigureDef.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include <ecs/EntityPosition.h>
 #include <ecs/RouteMeters.test.h>
@@ -12932,7 +12931,8 @@ namespace ecs::test {
 
 		EntityID boxOf(glm::vec2 at, uint32_t held, StoragePriority level, uint32_t minimum = kMinimum) {
 			const EntityID box = ruledStorageContainer(
-				at, {StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = level, .minAmount = minimum}}
+				at,
+				{StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = level, .minAmount = minimum}}
 			);
 			addItem(*world->getComponent<Inventory>(box), "Stone", held);
 			ecs::storageChanged(*world);
@@ -13095,8 +13095,9 @@ namespace ecs::test {
 
 	TEST_F(RefillAgainstWorkTest, ACategoryShortOfItsTotalIsWeighedByThat) {
 		const EntityID builder = createBuilder();
-		const EntityID box =
-			ruledStorageContainer({60.0F, 0.0F}, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}});
+		const EntityID box = ruledStorageContainer(
+			{60.0F, 0.0F}, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 8}}
+		);
 		stonesAt(builder, {30.0F, 0.0F});
 		letHimDecide();
 		EXPECT_TRUE(running(builder, "haul_from_pile"));
@@ -16676,7 +16677,9 @@ namespace ecs::test {
 		addItem(*world->getComponent<Inventory>(colonist), "Stick", 4);
 		ruledStorageContainer(
 			{3.0F, 2.0F},
-			{StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 8}}
+			{StorageRule{
+				.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical, .minAmount = 8
+			}}
 		);
 		ecs::storageChanged(*world);
 		runStill([] { return false; }, 200);

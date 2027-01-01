@@ -91,35 +91,50 @@ namespace ecs {
 
 		/// The minimums `container` is being refilled to now, `before` being those at the last poll.
 		[[nodiscard]] MinimumsBeingMet minimumsBeingMet(
-			const World& world, const assets::AssetRegistry& registry, EntityID container, const StorageConfiguration& config,
-			const MinimumsBeingMet* before
+			const World&				 world,
+			const assets::AssetRegistry& registry,
+			EntityID					 container,
+			const StorageConfiguration&	 config,
+			const MinimumsBeingMet*		 before
 		) {
 			MinimumsBeingMet met;
 			const auto		 keep = [&](MinimumsBeingMet::Minimum minimum) {
-				if (minimum.mostMissing <= 0.0F) {
-					return;
-				}
-				bool begun = minimum.mostMissing >= assets::PriorityConfig::Get().getRefillStartsAt();
-				for (const MinimumsBeingMet::Minimum& known : before != nullptr ? std::span(before->minimums) : std::span<const MinimumsBeingMet::Minimum>()) {
-					if (known.item == minimum.item && known.category == minimum.category && known.units == minimum.units) {
-						begun = true;
-						minimum.mostMissing = std::max(minimum.mostMissing, known.mostMissing);
-					}
-				}
-				if (begun) {
-					met.minimums.push_back(minimum);
-				}
+				  if (minimum.mostMissing <= 0.0F) {
+					  return;
+				  }
+				  bool begun = minimum.mostMissing >= assets::PriorityConfig::Get().getRefillStartsAt();
+				  for (const MinimumsBeingMet::Minimum& known :
+					   before != nullptr ? std::span(before->minimums) : std::span<const MinimumsBeingMet::Minimum>()) {
+					  if (known.item == minimum.item && known.category == minimum.category && known.units == minimum.units) {
+						  begun = true;
+						  minimum.mostMissing = std::max(minimum.mostMissing, known.mostMissing);
+					  }
+				  }
+				  if (begun) {
+					  met.minimums.push_back(minimum);
+				  }
 			};
-			const auto share = [](uint32_t lacking, uint32_t kept) { return static_cast<float>(lacking) / static_cast<float>(kept); };
+			const auto share = [](uint32_t lacking, uint32_t kept) {
+				return static_cast<float>(lacking) / static_cast<float>(kept);
+			};
 			std::optional<CategoryTotals> totals;
 			for (const StorageRule& rule : config.rules) {
 				const uint32_t item = rule.isWildcard() || rule.keptMinimum() == 0 ? 0U : registry.getDefNameId(rule.defName);
 				if (item != 0) {
-					keep({.item = item, .category = rule.category, .units = rule.keptMinimum(), .mostMissing = share(storageLevelOf(world, registry, container, item, &totals).itemShort(), rule.keptMinimum())});
+					keep(
+						{.item = item,
+						 .category = rule.category,
+						 .units = rule.keptMinimum(),
+						 .mostMissing = share(storageLevelOf(world, registry, container, item, &totals).itemShort(), rule.keptMinimum())}
+					);
 				}
 			}
 			for (const StorageLevel& level : categoriesKept(world, registry, container, &totals)) {
-				keep({.category = level.category, .units = level.categoryMinimum, .mostMissing = share(level.categoryShort(), level.categoryMinimum)});
+				keep(
+					{.category = level.category,
+					 .units = level.categoryMinimum,
+					 .mostMissing = share(level.categoryShort(), level.categoryMinimum)}
+				);
 			}
 			return met;
 		}
@@ -300,11 +315,12 @@ namespace ecs {
 	}
 
 	void StorageGoalSystem::noteMinimums() {
-		const assets::AssetRegistry&						registry = assets::AssetRegistry::Get();
+		const assets::AssetRegistry&					   registry = assets::AssetRegistry::Get();
 		std::vector<std::pair<EntityID, MinimumsBeingMet>> changed;
 		for (auto [container, config, store] : world->view<StorageConfiguration, Inventory>()) {
 			const auto*		 before = world->getComponent<MinimumsBeingMet>(container);
-			MinimumsBeingMet now = world->hasComponent<Packaged>(container) ? MinimumsBeingMet{} : minimumsBeingMet(*world, registry, container, config, before);
+			MinimumsBeingMet now = world->hasComponent<Packaged>(container) ? MinimumsBeingMet{}
+																			: minimumsBeingMet(*world, registry, container, config, before);
 			if (before != nullptr ? now != *before : !now.minimums.empty()) {
 				changed.emplace_back(container, std::move(now));
 			}

@@ -221,7 +221,8 @@ namespace assets {
 
 		const pugi::xml_node refillNode = node.child("RefillAgainstWork");
 		refillAgainstWorkConfig.bonus = static_cast<int16_t>(reader.childInteger(refillNode, "RefillAgainstWork", "bonus", 0, kInt16Max));
-		refillAgainstWorkConfig.missing = static_cast<int16_t>(reader.childInteger(refillNode, "RefillAgainstWork", "missing", 0, kInt16Max));
+		refillAgainstWorkConfig.missing =
+			static_cast<int16_t>(reader.childInteger(refillNode, "RefillAgainstWork", "missing", 0, kInt16Max));
 		refillAgainstWorkConfig.startsAt = reader.childNumber(refillNode, "RefillAgainstWork", "startsAt");
 		if (refillAgainstWorkConfig.startsAt <= 0.0F || refillAgainstWorkConfig.startsAt > 1.0F) {
 			reader.refuseChild(refillNode, "RefillAgainstWork", "startsAt", "above 0 and at most 1");
