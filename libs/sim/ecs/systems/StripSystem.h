@@ -75,7 +75,7 @@ namespace ecs {
 		/// What is left of the ground that may be asked about until the next update.
 		[[nodiscard]] GroundAsks& groundAsks() { return asks; }
 		[[nodiscard]] const OpenStrip*			 find(const fields::StripKey& key) const;
-		/// Begins the work of `worker`, who claims that strip, at the end of its open ground nearest `from` along the row, and up
+		/// Begins the work of `worker`, who claims that strip, at the end of its open ground nearest `from`, and up
 		/// to the far end of that length. `from` is the end he was offered and not where he stands, which may be nearer another.
 		/// The strip is cut first, so it may end elsewhere than when he chose it. True as well when he is at work on it already,
 		/// and then he goes on from Stretch::reached(). False when nothing is open there, somebody else is at work on it, or
@@ -98,6 +98,10 @@ namespace ecs {
 			std::int32_t	 halfMetre = 0;
 		};
 		[[nodiscard]] const std::deque<FoundClosed>& foundClosed() const { return foundInTheWay; }
+		/// How much of a field is worked, in whole percents rounded down, what somebody is at work on counted as far as they have
+		/// come. Ground something lies on is still to work, so a field with a rock on it stays short of 100. Nullopt until all of
+		/// it has been cut once as its rows lie now.
+		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
 		/// Of a strip with all its ground open.
 		[[nodiscard]] float wholeStripSquareMeters() const;
 
@@ -129,6 +133,8 @@ namespace ecs {
 			std::vector<Tile>						  tiles;
 			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
 			OpenStrips								  open;
+			std::map<fields::StripKey, float>		  unworked; // square metres, closed or open, of each strip with any
+			bool									  isCutOnce = false;
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  goalId = 0;
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to

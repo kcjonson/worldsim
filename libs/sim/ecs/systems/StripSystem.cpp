@@ -164,6 +164,7 @@ namespace ecs {
 		for (auto& [field, strips] : stripsOf) {
 			if (!isJoined && queue.empty()) {
 				strips.cutter.reset();
+				strips.isCutOnce = strips.isCutOnce || (!strips.tiles.empty() && std::ranges::all_of(strips.tiles, &Tile::isKnown));
 			}
 			keepGoal(field, strips);
 		}
@@ -273,6 +274,31 @@ namespace ecs {
 		});
 	}
 
+	std::optional<int> StripSystem::percentWorked(EntityID field) const {
+		const auto found = stripsOf.find(field);
+		if (found == stripsOf.end() || !found->second.isCutOnce) {
+			return std::nullopt;
+		}
+		const fields::Field* drawn = fieldOf(field);
+		if (drawn == nullptr) {
+			return std::nullopt;
+		}
+		const FieldStrips& strips = found->second;
+		double			   left = 0.0;
+		for (const auto& [key, squareMeters] : strips.unworked) {
+			left += squareMeters;
+		}
+		for (const fields::Stretch& stretch : worked->stretches()) {
+			if (stretch.strip.field == field && stretch.rows == strips.rows) {
+				left -= geometry::regionAreaSquareMeters(stretch.ground) * stretch.workedMm /
+						static_cast<double>(std::abs(stretch.to - stretch.from));
+			}
+		}
+		const double whole = std::abs(geometry::signedAreaSquareMeters(drawn->ring));
+		const auto	 percent = static_cast<int>(std::floor(100.0 * (whole - left) / whole));
+		return std::clamp(percent, 0, strips.unworked.empty() ? 100 : 99);
+	}
+
 	float StripSystem::wholeStripSquareMeters() const {
 		if (fieldStore == nullptr) {
 			return 0.0F;
@@ -372,6 +398,8 @@ namespace ecs {
 			strips.tiles.clear();
 			strips.closed.clear();
 			strips.open.clear();
+			strips.unworked.clear();
+			strips.isCutOnce = false;
 			forgetQueued(field.entity);
 			for (const TileGround& each : ground) {
 				strips.tiles.push_back({.box = fields::boxOf(fields::inRows(strips.rows, each.corners))});
@@ -475,6 +503,11 @@ namespace ecs {
 			}
 		}
 		std::vector<geometry::RegionPolygon> ground = cutter.open(key, closed);
+		if (const float unworked = squareMetersOf(closed != 0 ? cutter.open(key) : ground); unworked > 0.0F) {
+			strips.unworked[key] = unworked;
+		} else {
+			strips.unworked.erase(key);
+		}
 		if (ground.empty()) {
 			strips.open.erase(key);
 			return ground;
