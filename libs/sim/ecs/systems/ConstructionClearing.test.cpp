@@ -2260,9 +2260,6 @@ namespace ecs::test {
 		class FieldClearingTest : public FootprintClearingTest {
 		  protected:
 			void SetUp() override {
-				if (construction::tooCloseToPole(ecs::test::kLanding)) {
-					GTEST_SKIP() << "nobody builds this near a pole";
-				}
 				FootprintClearingTest::SetUp();
 				construction->setFields(&store);
 				followDestroyedHoldersAndOwners(*world);
