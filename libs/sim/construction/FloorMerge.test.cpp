@@ -1923,7 +1923,9 @@ namespace {
 				{5, {{{-4651, -5084}, {-267, -5184}}, {{9956, -486}, {9909, 5061}}, {{4694, 5297}, {5005, 324}}}},
 			}
 		));
-		expectOneSoundFloor(store);
+		// Two joining walls at the block's middle stand as near each other as a merge lets them (mergeLosesNothing).
+		expectOneSoundFloor(store, true);
+		EXPECT_EQ(wallBetween({4772, 350}, {5005, 324}), kInvalidSegment) << "straight past it" << describe(store);
 		EXPECT_NE(wallBetween({4772, 350}, {4929, 336}), kInvalidSegment) << describe(store);
 		EXPECT_NE(wallBetween({4929, 336}, {5005, 324}), kInvalidSegment) << describe(store);
 	}
