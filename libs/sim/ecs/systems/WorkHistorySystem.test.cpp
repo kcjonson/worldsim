@@ -901,6 +901,20 @@ namespace ecs::test {
 			EXPECT_TRUE(openIn(history->table()).contains("foraging")) << "one short";
 			world.getComponent<ResourceStack>(lying)->quantity = 40;
 			EXPECT_FALSE(openIn(history->table()).contains("foraging")) << "enough lies about";
+
+			world.getComponent<ResourceStack>(lying)->quantity = 35;
+			EXPECT_TRUE(openIn(history->table()).contains("foraging"));
+			GoalTask haul;
+			haul.type = GoalType::Haul;
+			haul.owner = GoalOwner::StorageGoalSystem;
+			haul.destinationEntity = container({});
+			const EntityID box = haul.destinationEntity;
+			haul.destinationPosition = kLanding;
+			const uint64_t toStorage = goals.createGoal(std::move(haul));
+			Task&		   task = *world.getComponent<Task>(ann);
+			ASSERT_TRUE(task.claims.push(Claim::inbound(box, definitions.getDefNameId(kSeed), 5)));
+			ASSERT_TRUE(task.claims.push(Claim::inFlight(toStorage, definitions.getDefNameId(kSeed), 5)));
+			EXPECT_FALSE(openIn(history->table()).contains("foraging")) << "five more on their way to storage";
 		}
 
 		// A feller carrying in what he cut is still on the one cut, whether it is for a bench or a container's minimum; what a

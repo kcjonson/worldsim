@@ -48,6 +48,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -323,6 +324,8 @@ namespace ecs {
 					uint32_t			 units = 0;
 				};
 				std::vector<CategoryLeft> categoriesLeft;
+				// A field's goal asks for all its seed, and the fields have what is stored and lies about between them.
+				std::map<uint32_t, uint32_t> seedLeft;
 				for (const uint64_t goalId : nearGoals) {
 					const GoalTask* goal = goals.getGoal(goalId);
 					if (goal == nullptr || goal->type != *type || goal->status == GoalStatus::NowhereToStand) {
@@ -332,6 +335,15 @@ namespace ecs {
 					for (const uint32_t item : goal->acceptedDefNameIds) {
 						uint32_t	  left = goals.needLeft(*world, m_claims, root.id, item, NeedBasis::Harvest, self);
 						CategoryLeft* ofCategory = nullptr;
+						uint32_t*	  ofSeed = nullptr;
+						if (left > 0 && *type == GoalType::Seed) {
+							const auto [known, isNew] = seedLeft.try_emplace(item, 0U);
+							if (isNew) {
+								known->second = stillToCut(decision, root, item, true);
+							}
+							ofSeed = &known->second;
+							left = std::min(left, *ofSeed);
+						}
 						if (left > 0 && root.owner == GoalOwner::StorageGoalSystem) {
 							const StorageLevel level = storageLevelOf(*world, m_registry, root.destinationEntity, item);
 							if (level.categoryMinimum > 0) {
@@ -370,6 +382,9 @@ namespace ecs {
 									left -= std::min(left, each);
 								}
 							}
+						}
+						if (ofSeed != nullptr) {
+							*ofSeed -= before - left;
 						}
 						if (ofCategory != nullptr) {
 							ofCategory->units -= std::min(ofCategory->units, before - left);

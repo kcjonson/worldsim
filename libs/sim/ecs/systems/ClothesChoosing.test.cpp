@@ -4,11 +4,13 @@
 #include "Dressing.test.h"
 
 #include "../ColonyClothing.h"
+#include "../FieldSeed.test.h"
 #include "../WorkPriorities.h"
 #include "../components/ChosenClothes.h"
 #include "../components/Owner.h"
 #include "../components/PlayerControlled.h"
 #include "PlacedItemSystem.h"
+#include "StripSystem.h"
 
 #include <outfits/ChooseClothes.h>
 #include <outfits/ClothingConditions.h>
@@ -16,6 +18,10 @@
 #include <outfits/OutfitWeights.h>
 
 #include <assets/figure/GarmentTypes.h>
+#include <construction/ConstructionPoints.test.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 
 #include <algorithm>
 #include <array>
@@ -26,6 +32,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -600,6 +607,59 @@ namespace ecs::test {
 			}
 			ASSERT_TRUE(runUntil([&] { return performs(ada, "harvest"); }, 20000));
 			EXPECT_FALSE(hasOn(ada, gloves));
+		}
+
+		// A field's goal asks for all its seed, whatever lies about: with nine of ten units there, one plant is what is left.
+		TEST_F(ChoosingClothesTest, SeedThatLiesAboutIsNoReasonToDressForGatheringIt) {
+			dress(ada);
+			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
+			when("activity", outfitOf("Foraging", {{ClothingSlot::Hands, "Gloves"}}), "foraging");
+			const uint32_t			crop = defineCrop();
+			auto&					registry = assets::AssetRegistry::Get();
+			const uint32_t			seed = registry.getDefNameId(kSeed);
+			assets::AssetDefinition plant = *registry.getDefinition(kCrop);
+			plant.capabilities.harvestable->orderKind = "harvest";
+			plant.capabilities.harvestable->amountMin = plant.capabilities.harvestable->amountMax = 1;
+			plant.capabilities.harvestable->durability = 1800.0F;
+			registry.registerTestDefinition(std::move(plant));
+
+			fields::FieldStore				drawn{fields::test::kRules};
+			fields::WorkedGround			worked;
+			const fields::FieldStore::Added added =
+				drawn.add(construction::test::landingFrame(), {{20'000, 0}, {25'000, 0}, {25'000, 4000}, {20'000, 4000}}, 0); // wants ten
+			ASSERT_EQ(added.refusal, "");
+			ASSERT_EQ(drawn.setCrop(added.id, crop), "");
+			drawn.setEntity(added.id, world->createEntity());
+			auto& strips = world->registerSystem<StripSystem>();
+			strips.setFields(&drawn, &worked);
+			strips.setGroundTaken([](EntityID) { return std::span<const TileGround>(); });
+			GoalTask field;
+			field.type = GoalType::Field;
+			field.owner = GoalOwner::ConstructionGoalSystem;
+			field.destinationEntity = drawn.get(added.id)->entity;
+			field.destinationPosition = kLanding + glm::vec2{20.0F, 0.0F};
+			field.status = GoalStatus::Blocked;
+			GoalTask wanted = field;
+			wanted.type = GoalType::Seed;
+			wanted.acceptedDefNameIds = {seed};
+			wanted.yieldDefNameId = seed;
+			wanted.status = GoalStatus::Available;
+			wanted.parentGoalId = GoalTaskRegistry::Get().createGoal(std::move(field));
+			GoalTaskRegistry::Get().createGoal(std::move(wanted));
+
+			const glm::vec2 liesAt{10.0F, -5.0F};
+			const EntityID	pile = world->createEntity();
+			setPosition(*world, pile, kLanding + liesAt);
+			world->addComponent<Appearance>(pile, Appearance{kSeed});
+			makeLoosePile(*world, pile, seed, kLanding + liesAt, 9);
+			remember(ada, liesAt, kSeed, assets::CapabilityType::Carryable);
+			for (const float across : {0.0F, 4.0F, 8.0F, 12.0F}) {
+				remember(ada, {40.0F, across}, kCrop, assets::CapabilityType::Harvestable);
+			}
+			ASSERT_TRUE(runUntil([&] { return performs(ada, "harvest"); }, 20000));
+			EXPECT_FALSE(hasOn(ada, gloves));
+			world->getComponent<ResourceStack>(pile)->quantity = 1;
+			EXPECT_TRUE(runUntil([&] { return hasOn(ada, gloves); }, 40000));
 		}
 
 		// Back at the container with the first load, she is 60 m from the trees still to cut and is sent for a pile among them.

@@ -542,8 +542,8 @@ namespace ecs {
 				});
 			}
 
-			/// A field's seed is open to gather while what is stored and lies known, less what other fields take of it, is short of
-			/// what the field wants.
+			/// A field's seed is open to gather while what is stored, is carried to storage, and lies known, less what other fields
+			/// take of it, is short of what the field wants.
 			void countSeed() {
 				const WorkHandle			 work = kinds.forGoal(assets::WorkGoal::Seed);
 				std::vector<const GoalTask*> wanting;
@@ -563,6 +563,14 @@ namespace ecs {
 						if (const auto held = stored.find(item); held != stored.end()) {
 							for (const Stored& each : held->second) {
 								stock->second += each.units;
+							}
+						}
+						for (const auto& [toward, loads] : carried) {
+							const GoalTask* root = toward.second == item ? goals.getGoal(toward.first) : nullptr;
+							if (root != nullptr && root->owner == GoalOwner::StorageGoalSystem) {
+								for (const Load& load : loads) {
+									stock->second += load.units;
+								}
 							}
 						}
 					}
