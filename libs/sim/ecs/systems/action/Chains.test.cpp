@@ -8798,6 +8798,27 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
 	}
 
+	// Without it seed is cut beside a pile that is enough, where the middle of the pile's key cell falls in another cell.
+	TEST_F(ChainSeedTest, SeedCountsWhereverInItsKeysCellItLies) {
+		addCutter();
+		std::optional<glm::vec2> askew;
+		for (int step = 0; step < 400 && !askew.has_value(); ++step) {
+			const glm::vec2 at{1.0F + 0.02F * static_cast<float>(step), -4.0F};
+			const PlaceKey	key = placeKey(kLanding + at, id(kSeed));
+			if (placeKey(placeKeyCentre(key), id(kSeed)) != key) {
+				askew = at;
+			}
+		}
+		ASSERT_TRUE(askew.has_value());
+		EntityID pile = kInvalidEntity;
+		pileAt(cutter, *askew, kSeed, 10, 10, &pile);
+		settle();
+		run(5.0F);
+		EXPECT_TRUE(dropped.empty());
+		world->getComponent<ResourceStack>(pile)->quantity = 9;
+		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
+	}
+
 	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the
 	// walls leave out its one corner, which every outline round the rest takes in.
 	TEST_F(ChainStripTest, AFieldPartlyWalledInIsTilledInTheCornerLeftOut) {
