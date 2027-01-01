@@ -222,7 +222,8 @@ namespace ecs {
 
 		/// All that `Placed` of a field's tile is read from, compared whole: while it is the same, what was found stays. What
 		/// findPlaced comes to read besides must have its version in here, or be read at every look as findUnkept does, or a
-		/// tile goes on showing what is gone.
+		/// tile goes on showing what is gone. noteInstalled also asks who has a ResourceStack: an entity is made with its own and
+		/// keeps it, so that needs no version.
 		struct ReadFrom {
 			struct Chunk {
 				world::ChunkCoordinate coord;

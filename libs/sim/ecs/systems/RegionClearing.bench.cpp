@@ -13,8 +13,9 @@
 // loose piles, one in ten of them on it, range(2) the corners of its outline, range(3) the plants spawned as entities, one
 // in ten of them on it. Grass 0.7 m apart, trees 2 m, bushes 3 m, small stones 4 m, with a nav mesh over
 // it, and 20 storage containers that take none of it. It tells how many of each stand or lie on the field, and fails
-// unless every one but the grass holds a mark. Each update of a round reads and matches one tile; of each the best and the
-// middle of 8 rounds are taken, and the dearest update's told, in microseconds:
+// unless every one but the grass holds a mark. Each update of a round looks at one tile, and reads what is placed there and
+// matches its marks only where something changed; of each the best and the middle of 8 rounds are taken, and the dearest
+// update's told, in microseconds:
 // - still: with nothing changed.
 // - far: with a tree felled 30 m off the field before the round, as happens wherever anybody fells.
 // - near: with a tree on the field felled before it.
