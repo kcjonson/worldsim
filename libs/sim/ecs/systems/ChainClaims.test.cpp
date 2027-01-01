@@ -10955,7 +10955,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "human/eat_a_meal"));
 		EXPECT_FALSE(running(colonist, "human/fetch_food")) << "he carries a meal";
 		EXPECT_TRUE(getTask(colonist)->claims.empty()) << "nothing of the pile is claimed";
-		EXPECT_NE(getTask(colonist)->reason.find("from inventory"), std::string::npos) << getTask(colonist)->reason;
+		EXPECT_NE(getTask(colonist)->reason.find("carried food"), std::string::npos) << getTask(colonist)->reason;
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 95.0F; }));
 		EXPECT_EQ(inventory.getQuantity("Berry"), 1U) << "three berries take hunger from 30 past 95, and he stops there";
