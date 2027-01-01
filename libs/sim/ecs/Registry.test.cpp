@@ -1,3 +1,4 @@
+#include "WorkingStation.h"
 #include "World.h"
 
 #include <gtest/gtest.h>
@@ -33,8 +34,26 @@ namespace {
 		EXPECT_EQ(world.getComponent<Marker>(stale), nullptr);
 		EXPECT_FALSE(world.hasComponent<Marker>(stale));
 		EXPECT_EQ(world.getComponent<Marker>(kInvalidEntity), nullptr) << "the invalid id is index 0's stale id";
+		EXPECT_FALSE(world.hasComponent<Marker>(kInvalidEntity));
 		ASSERT_NE(world.getComponent<Marker>(reuser), nullptr);
 		EXPECT_EQ(world.getComponent<Marker>(reuser)->value, 2);
+	}
+
+	TEST(WorkingStationTest, AStationThatIsGoneIsNoWorkingStation) {
+		World		   world;
+		const EntityID station = world.createEntity();
+		world.addComponent<WorkQueue>(station);
+		ASSERT_TRUE(isWorkingStation(world, station));
+		EXPECT_FALSE(isWorkingStation(world, kInvalidEntity));
+
+		world.destroyEntity(station);
+		EXPECT_FALSE(isWorkingStation(world, station));
+
+		const EntityID reuser = world.createEntity();
+		ASSERT_EQ(getIndex(reuser), getIndex(station)) << "precondition: the index is reused";
+		world.addComponent<WorkQueue>(reuser);
+		EXPECT_TRUE(isWorkingStation(world, reuser));
+		EXPECT_FALSE(isWorkingStation(world, station));
 	}
 
 	TEST_F(StaleEntityIdTest, RemoveLeavesTheNewOccupantsComponent) {

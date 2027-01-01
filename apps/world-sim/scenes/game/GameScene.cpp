@@ -1793,13 +1793,12 @@ namespace {
 		/// Re-package an INSTALLED item (a storage container or a station, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
 		/// immediately enters placement mode. What a storage container holds rides along untouched, and so do a station's
-		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it
-		/// (Packaged removed, navmesh reclaims the old footprint via the entity-move path).
+		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it.
 		void handleMoveFurniture() {
 			// One already packaged uses the Place flow.
 			const std::optional<world_sim::InstalledItem> item = world_sim::installedItem(*ecsWorld, m_selectionSystem->current());
 			if (!item.has_value()) {
-				LOG_WARNING(Game, "Cannot move furniture: no installed item selected");
+				LOG_WARNING(Game, "Cannot move item: no installed item selected");
 				return;
 			}
 
@@ -1811,7 +1810,7 @@ namespace {
 			m_placementSystem->beginRelocation(item->entityId, item->defName);
 			LOG_INFO(
 				Game,
-				"Re-packaged installed furniture '%s' (entity %u) for move - awaiting placement",
+				"Re-packaged installed item '%s' (entity %u) for move - awaiting placement",
 				item->defName.c_str(),
 				static_cast<uint32_t>(item->entityId)
 			);

@@ -329,8 +329,8 @@ and the hold stays until one of the release conditions is met; the player can ca
 
 Move packs the station up at once, and its crafter's action ends at its next tick (`ActionSystem::runChain`), before it adds
 work. The queue and the store are the station's own components, so the order, the unit's materials, and `workDone` go with
-the crate. Nothing is ordered, brought, or crafted while it is in the crate (`ecs::isWorkingStation`), and once it is
-installed any colonist carries on from the saved work.
+the crate. Nothing is ordered or crafted while it is in the crate (`ecs::isWorkingStation`), and no put starts into it; a
+put already running finishes into the crate's store. Once it is installed any colonist carries on from the saved work.
 
 ### Cancelling a part-done job
 

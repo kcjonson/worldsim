@@ -10100,8 +10100,10 @@ namespace ecs::test {
 		world->addComponent<Packaged>(station, Packaged{});
 		decide(other);
 		EXPECT_FALSE(offersCraft(other)) << "a station in its crate is no craft";
+		ASSERT_TRUE(running(crafter, "craft_at_station")) << "he has not decided again since it was packed up";
 		act(crafter, stationPos);
 		EXPECT_FALSE(running(crafter, "craft_at_station")) << "packed up as he got to it, it is not crafted at";
+		EXPECT_FALSE(world->getComponent<Memory>(crafter)->lastPlaces.worked.has_value()) << "no craft was started to be ended";
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 2U);
 	}
 
