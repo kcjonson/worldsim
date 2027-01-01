@@ -20,7 +20,7 @@ In: Rectangle and Freeform for fields; the shape and ground rules; row direction
 | Drawing | `DrawingSystem` (`apps/world-sim/scenes/game/world/construction/`) owns the `ConstructionWorld`, the tool states, the gestures, and every tool's commit. `ToolKind` names the foundation in three of its five values |
 | Snapping | `SnapEngine` (`libs/sim/construction/`) takes a `ConstructionWorld` in its constructor. The polygon tools read foundations out of it; the wall and opening tools read walls too |
 | Shape rules | `ConstructionValidator` mixes rules any polygon has (points, crossing itself, least area) with a foundation's own (Modify's chain, corner angles, clearances, materials, structure reach) |
-| Clearing | `RegionClearing` reads each foundation's whole footprint every 30 updates, marks what it finds, and says whether anything is left on it. A part of a floor being taken up, and the doorway of a built door, are read for piles and crates only |
+| Clearing | `RegionClearing` reads each foundation's whole footprint every 10 updates, marks what it finds, and says whether anything is left on it. A part of a floor being taken up, and the doorway of a built door, are read for piles and crates only |
 | Marks | `MarkRegistry::keepRegion` takes any region: an owner entity, a root goal, an outline, and the things on it |
 | Zones menu | Three disabled placeholders in `ui/views/GameplayBar.cpp` |
 | Ground | Only a nav, terrain, and seen-ground check. A chunk's ground is worked out from the planet and the seed, and nothing about it can be changed |
@@ -286,7 +286,7 @@ A field's box, in its outline's own millimetres, is cut into tiles of 20 m. Each
 - **The counts** (`leftOn`) add up over a round and are given when it closes. A chunk not yet placed leaves the field not known.
 - **Another outline** lets go of the field's marks and begins again. Nothing changes one yet; Modify for fields may want to keep the marks that stay on it.
 
-**Who runs it.** `ConstructionSystem` (58). At its poll every 30 updates a site's ground is read, its root goal made, and its marks put under that, all in one update, as before. A system of its own would need two counters kept in step, and a new site's root goal is made only after its ground is judged.
+**Who runs it.** `ConstructionSystem` (58). At its poll every 10 updates a site's ground is read, its root goal made, and its marks put under that, all in one update, as before. A system of its own would need two counters kept in step, and a new site's root goal is made only after its ground is judged.
 
 Some moments can't wait for the poll, and there the ground is read afresh: `startSuppliedSites` when a site's last material arrives, and `followReshapedFoundation` after a reshape. (`openHostedSites` opens walls and openings only, which have no ground to read.)
 

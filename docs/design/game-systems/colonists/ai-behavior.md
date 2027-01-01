@@ -185,7 +185,7 @@ recorded against the nav mesh's connectivity as it stands and against what he kn
 knows changes (he learns of a wall or a door), every "no way" is forgotten at once. When the mesh's
 connectivity changes (the ground changes, an obstacle is felled, a wall or door changes), only the
 ones at least 300 AI updates old are forgotten, so a busy colony cannot keep wiping them; a way that
-opens can go unnoticed for up to 300 updates, 5 s at 60 updates a second. A place he simply hasn't explored his way to is never
+opens can go unnoticed for up to 5 s of play. A place he simply hasn't explored his way to is never
 remembered as "no way"; it is out of reach only until ground between gets explored.
 
 A colonist shut in by walls he knows doesn't try everything outside one by one. After three places in a row with no way to
