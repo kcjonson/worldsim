@@ -801,7 +801,9 @@ namespace world_sim {
 	/// Removals go first: a pile drained this tick must be gone before a drop could top it up.
 	void GameSimulation::drainDeferredEdits() {
 		if (!pendingRemovals.empty()) {
+			ecs::PlacedItemIndex& items = ecsWorld.getSystem<ecs::PlacedItemSystem>().items();
 			for (ecs::EntityID entity : pendingRemovals) {
+				items.takeOut(entity);
 				notices.destroying(entity);
 				ecs::destroyWorldEntity(ecsWorld, entity);
 			}

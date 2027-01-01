@@ -1,5 +1,6 @@
 #include "OrderRecorder.h"
 
+#include <assets/AssetRegistry.h>
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
@@ -25,8 +26,7 @@ namespace world_sim {
 		const std::array kReaches = {
 			Reach{"speed", {ChecksumPart::Clock}},
 			Reach{"mark", {ChecksumPart::Goals}},
-			// A site goes with its order, and the checksum counts every thing there is among the inventories.
-			Reach{"unmark", {ChecksumPart::Goals, ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Memories}},
+			Reach{"unmark", {ChecksumPart::Goals}},
 			Reach{"craft", {ChecksumPart::Goals}},
 			Reach{"uncraft", {ChecksumPart::Goals}},
 			Reach{"store", {ChecksumPart::Goals}},
@@ -51,7 +51,21 @@ namespace world_sim {
 			Reach{"field_remove", {ChecksumPart::Positions, ChecksumPart::Goals, ChecksumPart::Fields}},
 		};
 
+		/// A site goes with its order, and the checksum counts every thing there is among the inventories.
+		const std::array kRemovedSiteReaches = {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Memories};
+
+		bool removesSite(const RecordedLine& line) {
+			if (line.verb != "unmark") {
+				return false;
+			}
+			const auto* definition = assets::AssetRegistry::Get().getDefinition(std::string(line.value("thing")));
+			return definition != nullptr && definition->isSite();
+		}
+
 		bool reaches(const RecordedLine& line, ChecksumPart part) {
+			if (removesSite(line) && std::ranges::find(kRemovedSiteReaches, part) != kRemovedSiteReaches.end()) {
+				return true;
+			}
 			const auto reach = std::ranges::find(kReaches, line.verb, &Reach::verb);
 			return reach != kReaches.end() && std::ranges::find(reach->parts, part) != reach->parts.end();
 		}
