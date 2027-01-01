@@ -273,8 +273,8 @@ namespace assets {
 
 		/// Start reading the removals from now on (a destructive harvest felling a tree, a depleted resource node, a
 		/// site or the landing cleared). The nav mesh holds a ring per blocking entity and takes out just the removed
-		/// ones, the mark system drops the marks on them, and the groundcover renderer its tufts; chunk membership alone
-		/// doesn't show an in-chunk removal.
+		/// ones, the mark system drops the marks on them, the groundcover renderer its tufts, and a field's clearing keeps
+		/// what it read of the tiles they stood far from; chunk membership alone doesn't show an in-chunk removal.
 		[[nodiscard]] RemovalCursor followRemovals();
 
 		/// Visit each removal since `cursor` last read, oldest first, and move it on. Nothing a reader follows is
