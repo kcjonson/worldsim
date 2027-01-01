@@ -1484,8 +1484,10 @@ ground he has nowhere to sleep, and asks again at his next decision.
 A blueprint is kept clear of the same way: a foundation, a wall, or an item waiting to be set up within 0.95 m of where he
 stands, so that some of him would lie on it. He then looks for ground as above, with room for all of him clear of everything
 planned, out of every doorway, and with no wall, locked door, or door he doesn't know in between. With none within 20 m he
-sleeps where he stands, blueprint or not. Nothing is drawn at random for it, and with nothing planned within that 0.95 m it
-changes nothing.
+sleeps where he stands, blueprint or not. Beside a bed he may not use, he goes to the ground he would go to with nothing
+planned, and looks again in this way only when that ground is on a blueprint. Nothing is drawn at random for it. A place to
+sleep or relieve himself is kept while he walks there, and a sleep is kept until it ends, so what the player plans there
+meanwhile doesn't turn him away.
 
 ### Claims on steps
 

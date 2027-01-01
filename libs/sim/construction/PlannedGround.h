@@ -17,7 +17,6 @@ namespace construction {
 		/// What is planned within `meters` of `about`; either source may be null. Good until either changes.
 		PlannedGround(const ConstructionWorld* drawn, const ecs::PlacedItemIndex* items, world::WorldPoint about, float meters);
 
-		[[nodiscard]] bool empty() const { return floors.empty() && walls.empty() && waiting.empty(); }
 		/// How far `point` lies from the nearest of it, 0 on it: a wall's whole thickness, a floor's holes left out, and an
 		/// item's use areas with its body. Infinite with none.
 		[[nodiscard]] float metersFrom(world::WorldPoint point) const;

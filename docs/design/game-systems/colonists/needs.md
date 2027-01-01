@@ -79,7 +79,7 @@ How strongly a colonist wants to sleep is to become a weighted curve over Energy
 **Outdoor Relief Rules:**
 - Must be outdoors
 - NOT adjacent to water sources
-- NOT on anything planned and not built yet, unless there is nowhere else
+- NOT on anything planned and not built yet, unless every spot he considers (16 within 20 m) is on it
 - PREFER near existing waste (clustering)
 - PREFER away from high-traffic areas
 - Creates "Bio Pile" entity, a loose thing haulers take to a storage container the player has ticked Waste on

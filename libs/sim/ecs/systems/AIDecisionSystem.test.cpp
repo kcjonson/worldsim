@@ -8102,15 +8102,28 @@ namespace ecs::test {
 		const EntityID onTheWall = sleeper("Ana", wallAt, {});
 		const EntityID besideTheWall = sleeper("Bo", wallAt + glm::vec2{2.0F, 0.5F}, {});
 		const EntityID onTheFloor = sleeper("Cy", floorAt, {});
-		for (const EntityID colonist : {onTheWall, besideTheWall, onTheFloor}) {
+		// A wall is to go up on a floor that is built.
+		const construction::CommitResult built =
+			construction.commitFoundation(construction::test::landingFrame(), {{6000, 4000}, {14000, 4000}, {14000, 12000}, {6000, 12000}}, "Wood");
+		ASSERT_TRUE(built.ok());
+		ASSERT_TRUE(construction.setState(built.id, construction::FoundationState::Built));
+		ASSERT_TRUE(
+			construction
+				.commitSegment(construction::test::landingFrame(), {7000, 8000}, {13000, 8000}, "Wood", "Standard", built.id, construction.version())
+				.ok()
+		);
+		const EntityID indoors = sleeper("Di", {10.0F, 8.0F}, {});
+		for (const EntityID colonist : {onTheWall, besideTheWall, onTheFloor, indoors}) {
 			tire(colonist);
 		}
-		untilAsleep({onTheWall, besideTheWall, onTheFloor});
+		untilAsleep({onTheWall, besideTheWall, onTheFloor, indoors});
 		const auto lies = [&](EntityID colonist) { return world::offset(kLanding, world->getComponent<Location>(colonist)->point); };
 		for (const EntityID colonist : {onTheWall, besideTheWall}) {
 			EXPECT_GE(std::abs(lies(colonist).y - wallAt.y), kBeside);
 			EXPECT_LE(std::abs(lies(colonist).y - wallAt.y), 2.5F);
 		}
+		EXPECT_GE(std::abs(lies(indoors).y - 8.0F), kBeside);
+		EXPECT_LE(std::abs(lies(indoors).y - 8.0F), 2.5F);
 		const glm::vec2 off = glm::max(glm::abs(lies(onTheFloor) - floorAt) - glm::vec2{2.0F, 1.5F}, glm::vec2{0.0F});
 		EXPECT_GE(glm::length(off), kBeside);
 		EXPECT_LE(glm::length(off), 2.5F);
@@ -8170,14 +8183,15 @@ namespace ecs::test {
 		}
 	}
 
-	// Nothing planned near him: whatever is built and planned elsewhere, and whosever bed he stands on, he lies down exactly
-	// where he would with nothing drawn at all.
+	// Nothing planned where he would lie: whatever is built there and planned farther off, and whosever bed he stands on, he
+	// lies down exactly where he would with nothing drawn at all.
 	TEST_F(BedOwnerTest, WithNothingPlannedNearWhereHeSleepsIsUnchanged) {
 		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 		const std::array<geometry::Vec2i64, 4> corners{{{-13000, 4300}, {-7000, 4300}, {-7000, 7200}, {-13000, 7200}}};
-		buildWalls(corners, true);
+		const construction::OpeningId		   door = construction.addOpening(buildWalls(corners, true)[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
 		ASSERT_TRUE(
-			construction.commitFoundation(construction::test::landingFrame(), {{60000, 0}, {64000, 0}, {64000, 4000}, {60000, 4000}}, "Wood").ok()
+			construction.commitFoundation(construction::test::landingFrame(), {{15000, 0}, {19000, 0}, {19000, 4000}, {15000, 4000}}, "Wood").ok()
 		);
 		const EntityID bo = sleeper("Bo", kStart, {});
 		foundation::Pcg32 random(7);

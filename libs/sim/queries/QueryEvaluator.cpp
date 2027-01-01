@@ -73,8 +73,10 @@ namespace queries {
 
 		/// How far a sleeper on the ground reaches from where he stood, to his head and to his feet.
 		constexpr float kSleeperReachMeters = 0.95F;
-		/// Ground beside a bed or a blueprint is looked for along this many directions, a step at a time: straight out from where he stands
-		/// first, then anywhere he can walk to.
+		/// How far from a thing a spot has to be for him to lie clear of it: a walk is over within reach of its end.
+		constexpr float kLies = kSleeperReachMeters + ecs::ActionSystem::kActionReachMeters;
+		/// Ground beside a bed or a blueprint is looked for along this many directions, a step at a time: straight
+		/// out from where he stands first, then anywhere he can walk to.
 		constexpr std::size_t kBesideBedDirections = 16;
 		constexpr float		  kBesideBedStepMeters = 0.25F;
 		constexpr float		  kBesideBedMeters = 4.0F;
@@ -2382,21 +2384,21 @@ namespace queries {
 				const float angle = static_cast<float>(direction) * 2.0F * std::numbers::pi_v<float> / static_cast<float>(kBesideBedDirections);
 				return request.position + glm::vec2{std::cos(angle) * meters, std::sin(angle) * meters};
 			};
-			// A walk is over within reach of its end, so he may lie that much nearer.
-			constexpr float					 kLies = kSleeperReachMeters + ecs::ActionSystem::kActionReachMeters;
 			const float						 stands = request.agentRadius + ecs::ActionSystem::kActionReachMeters;
 			std::vector<ecs::Doorway>		 doorways;
 			if (planned != nullptr && world.construction != nullptr) {
+				constexpr double kNear = kAwayFromBedMeters + 2.0F * kLies;
 				for (const construction::Opening& opening : world.construction->openings()) {
-					if (std::optional<ecs::Doorway> doorway = ecs::Doorway::of(*world.construction, opening)) {
-						doorways.push_back(std::move(*doorway));
+					const std::optional<ecs::Doorway> doorway = ecs::Doorway::of(*world.construction, opening);
+					if (doorway.has_value() && doorway->holdsPartOf(request.position, kNear)) {
+						doorways.push_back(*doorway);
 					}
 				}
 			}
-			const auto offPlans = [&](world::WorldPoint point) {
+			const auto offPlans = [&](world::WorldPoint point) { return planned == nullptr || planned->metersFrom(point) >= kLies; };
+			const auto walksThere = [&](world::WorldPoint point) {
 				return planned == nullptr ||
-					   (planned->metersFrom(point) >= kLies &&
-						std::ranges::none_of(doorways, [&](const ecs::Doorway& doorway) { return doorway.holdsPartOf(point, kLies); }) &&
+					   (std::ranges::none_of(doorways, [&](const ecs::Doorway& doorway) { return doorway.holdsPartOf(point, kLies); }) &&
 						(!haveMesh || !world.navigation->wallBlocksWalking(
 										  request.position, point, {.knownSegments = &memory.knownSegments, .knownOpenings = &memory.knownOpenings}
 									  )));
@@ -2408,18 +2410,19 @@ namespace queries {
 					const world::WorldPoint point = pointAt(direction, meters);
 					blocked[direction] = blocked[direction] || !standsAt(point);
 					const float clear = blocked[direction] ? 0.0F : clearance(point);
-					if (clear >= kLies && offPlans(point)) {
+					if (clear < stands || (clear < kLies && room.has_value()) || !offPlans(point) || !walksThere(point)) {
+						continue;
+					}
+					if (clear >= kLies) {
 						return point;
 					}
-					if (clear >= stands && !room.has_value() && offPlans(point)) {
-						room = point;
-					}
+					room = point;
 				}
 			}
 			for (float meters = kAwayFromBedStepMeters; !room.has_value() && meters <= kAwayFromBedMeters; meters += kAwayFromBedStepMeters) {
 				for (std::size_t direction = 0; direction < kBesideBedDirections && !room.has_value(); ++direction) {
 					const world::WorldPoint point = pointAt(direction, meters);
-					if (clearance(point) >= kLies && standsAt(point) && offPlans(point)) {
+					if (clearance(point) >= kLies && offPlans(point) && standsAt(point) && walksThere(point)) {
 						room = point;
 					}
 				}
@@ -2463,18 +2466,20 @@ namespace queries {
 					// Whose the beds are, who sleeps where, and what is planned are stamped nowhere.
 					waitable = false;
 					const construction::PlannedGround planned(
-						world.construction, world.placedItems, request.position, kAwayFromBedMeters + kSleeperReachMeters
+						world.construction, world.placedItems, request.position, kAwayFromBedMeters + kLies
 					);
 					std::optional<world::WorldPoint> beside;
-					if (!planned.empty()) {
-						beside = clearGround(&planned);
-					}
-					if (!beside.has_value() && refused.has_value()) {
+					if (refused.has_value()) {
 						beside = clearGround(nullptr);
 						if (!beside.has_value()) {
 							anyCandidate = true;
 							notePassedOver(here, refused->reason, refused->holder);
 							return;
+						}
+					}
+					if (!beside.has_value() || planned.metersFrom(*beside) < kLies) {
+						if (const std::optional<world::WorldPoint> offPlan = clearGround(&planned)) {
+							beside = offPlan;
 						}
 					}
 					if (beside.has_value()) {
