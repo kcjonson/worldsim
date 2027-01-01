@@ -939,6 +939,11 @@ namespace construction {
 			for (const SegmentId piece : pieces) {
 				pieceOf[piece] = wall;
 			}
+			// The pieces of one put in cost nobody anything either.
+			if (const auto link = std::ranges::find(changes.links, wall); link != changes.links.end()) {
+				changes.links.erase(link);
+				changes.links.insert(changes.links.end(), pieces.begin(), pieces.end());
+			}
 			replaced[wall] = {middle, std::move(pieces)};
 			return vertex;
 		}

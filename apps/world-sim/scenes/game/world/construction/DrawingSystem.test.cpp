@@ -3255,6 +3255,24 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallThatLeadsToAPlanWaitsForIt) {
 	}
 }
 
+// Three houses, where one joining wall ends on another put in by the same merge: its pieces cost nobody anything either.
+TEST_F(DrawingJoiningWallTest, AJoiningWallSplitInItsOwnMergeMakesNoWood) {
+	ASSERT_NO_FATAL_FAILURE(draw({
+		{{{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 4.0F}, {0.0F, 4.0F}}, {true, true, true, true}, "Standard"},
+		{{{-7.0F, -5.0F}, {0.0F, -5.0F}, {0.0F, 0.0F}, {-7.0F, 0.0F}}, {true, true, true, true}, "Heavy"},
+		{{{0.0F, -5.0F}, {5.0F, -5.0F}, {5.0F, 0.0F}, {0.0F, 0.0F}}, {true, true, true, false}, "Heavy"},
+	}));
+	ASSERT_NO_FATAL_FAILURE(buildFloor(0));
+	ASSERT_NO_FATAL_FAILURE(buildFloor(1));
+	ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return (middle.y > 0.5F) || (middle.x < -0.5F && middle.y > -4.5F); }));
+	const Goods before = allGoods();
+	ASSERT_NO_FATAL_FAILURE(buildFloor(2));
+	ASSERT_EQ(drawing->world().foundations().size(), 1U);
+	EXPECT_EQ(allGoods(), before);
+	const std::vector<construction::SegmentId> joining = joiningWallsAt({0.0F, 0.0F});
+	ASSERT_EQ(joining.size(), 3U) << "one of them split by the other's end";
+}
+
 // Four houses whose sides lean: the walls at their corner meet closely enough once the last joins that none is put in for
 // the one that goes. A plan leaves all that was brought to it, and one that stood what tearing it down would.
 TEST_F(DrawingJoiningWallTest, AJoiningWallThatNoneReplacesLeavesItsGoodsWhereItWas) {
