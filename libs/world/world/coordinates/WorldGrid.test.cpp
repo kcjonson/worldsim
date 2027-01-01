@@ -221,6 +221,31 @@ TEST_P(WorldGridAt, CellsBetweenTwoCirclesAreThoseTheNarrowerMisses) {
 	EXPECT_EQ(both, std::set(wide.begin(), wide.end()));
 }
 
+// Circle by circle outward, each cell comes in the ring its distance names, one that only touches a circle included: at
+// latitude and longitude 0 the point is on the corner of four cells, and every circle here ends on their edges.
+TEST_P(WorldGridAt, RingsOutwardHoldEveryCellOnce) {
+	std::set<WorldCell>	   found;
+	std::vector<WorldCell> ring;
+	const auto			   spots = spotsWithin(128.0, 4000);
+	for (float narrower = -1.0F, wide = 4.0F; wide <= 128.0F; narrower = wide, wide *= 2.0F) {
+		SCOPED_TRACE(wide);
+		WorldGrid::active().cellsBetween(at.origin, narrower, wide, kCell, ring);
+		for (const WorldCell& cell : ring) {
+			ASSERT_TRUE(found.insert(cell).second) << "in two rings";
+		}
+		for (const WorldPoint& spot : spots) {
+			const WorldCell cell = WorldGrid::active().cell(spot, kCell);
+			const float		meters = WorldGrid::active().metersToCell(at.origin, cell, kCell);
+			ASSERT_EQ(found.contains(cell), meters <= wide) << meters;
+		}
+	}
+	std::vector<WorldCell> whole;
+	WorldGrid::active().cellsNear(at.origin, 128.0F, kCell, whole);
+	const std::set<WorldCell> wholeCells(whole.begin(), whole.end());
+	// The rest of the whole circle it only nearly reaches: no ground within it is in them.
+	EXPECT_TRUE(std::ranges::includes(wholeCells, found));
+}
+
 TEST_P(WorldGridAt, CellsCoveringABoxHoldAllOfIt) {
 	const std::vector<WorldCell> cells = WorldGrid::active().cellsCovering(at.origin, glm::dvec2(30.0, 7.0), kCell);
 	const std::set<WorldCell>	 named(cells.begin(), cells.end());

@@ -2287,7 +2287,9 @@ leaves ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs)
   item he has as for one he hasn't.
 - Another item's source joins (rank 1) when it is worth adding, by the added walk and against coming back for it with the
   whole load down (`returnTripPerUnit`), and he can lift as much of it now as he could with his load down. One that doesn't join is offered at rank 0,
-  so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding.
+  so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding. While he walks
+  to a pile of something else, it is worth adding only if it would be with its source farther off by the in-progress margin:
+  the walk to the one pile changes what the other costs, and a hair's difference must not turn him.
 - What he fetches is held to the room left beside the slots his other carried goods will fill
   (`StorageContainerRoomCache::slotsForOtherCargo`). A carry-in and a put aren't, or two kinds and one last slot would each
   wait for the other.
@@ -4410,6 +4412,8 @@ Choices made in writing this document, not put to the owner:
 - 2026-12-27: A category's minimum and maximum are totals over everything under it, beside an item's own (WOR-1854). While
   the category is short, any item of it the storage container takes is pulled from storage of any level or cut for. Before,
   they were each item's on its own, and a category pulled and cut nothing.
+- 2026-12-31: A hauler on his way to a pile turns to more of something he already holds only when it is worth adding by the
+  in-progress margin (WOR-1943). Before, a hair's difference turned him from a pile at his feet to one across the ground.
 
 ## Historical addendum
 

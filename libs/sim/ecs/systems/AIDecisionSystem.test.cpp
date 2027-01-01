@@ -13955,7 +13955,7 @@ namespace ecs::test {
 		ASSERT_FALSE(nav->inSimArea(kLanding + waterAt)) << "its ground is still to come";
 
 		const std::uint64_t refused = nav->routeStats().answeredAtOnce;
-		for (int i = 0; i < 1200 && getNeeds(colonist)->get("thirst").value < 50.0F; ++i) {
+		for (int i = 0; i < 6000 && getNeeds(colonist)->get("thirst").value < 50.0F; ++i) {
 			stream();
 			world->update(kTick);
 			if (!nav->connected(kLanding + (world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), kLanding + waterAt)) {

@@ -5875,6 +5875,131 @@ namespace ecs::test {
 		}
 	}
 
+	/// One hauler who walks a frame's walk a frame, and the storage container his goods are for, which would sooner have Sticks.
+	class HaulerOnHisWayTest : public HaulingScoreTest {
+	  protected:
+		struct Pile {
+			glm::vec2	at;
+			const char* item;
+			uint32_t	units;
+		};
+
+		EntityID haulerAmong(glm::vec2 at, const std::vector<Pile>& piles) {
+			startOver();
+			registerGoods("Stick", 0.5F, 100);
+			registerGoods("SmallStone", 1.5F, 10);
+			registerGoods("PlantFiber", 0.1F, 20);
+			constexpr glm::vec2 kContainer{0.0F, 0.0F};
+			const StorageRule	sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High};
+			std::vector<StorageRule> rules = storageBoxRules();
+			rules.push_back(sticks);
+			ruledStorageContainer(kContainer, rules);
+			const EntityID hauler = createColonist(at);
+			remember(hauler, kContainer, "StorageContainer", assets::CapabilityType::Storage);
+			for (const Pile& each : piles) {
+				lay({&hauler, 1}, each.at, idOf(each.item), each.units);
+			}
+			return hauler;
+		}
+
+		/// Walk him till he starts to lift something, `seen` coming into his sight once he is two metres on: its item, or nothing
+		/// if what he does first is no pickup.
+		std::string liftsNext(EntityID hauler, std::optional<Pile> seen) {
+			const world::WorldPoint from = world->getComponent<Location>(hauler)->point;
+			const Task&				task = *getTask(hauler);
+			for (int frame = 0; frame < 3000 && !world->getComponent<Action>(hauler)->isActive(); ++frame) {
+				if (seen.has_value() && metersApart(from, world->getComponent<Location>(hauler)->point) > 2.0F) {
+					lay({&hauler, 1}, seen->at, idOf(seen->item), seen->units);
+					seen.reset();
+				}
+				world->update(kFrame);
+				walkAFrame(hauler);
+			}
+			const bool lifts = world->getComponent<Action>(hauler)->isActive() && !task.chain.goal.carried && !task.chain.goodsTaken;
+			return lifts ? assets::AssetRegistry::Get().getDefName(task.chain.goal.item) : "";
+		}
+
+		static uint32_t idOf(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
+
+	  private:
+		static constexpr float kFrame = 1.0F / 60.0F;
+
+		void walkAFrame(EntityID hauler) {
+			Task&					task = *getTask(hauler);
+			const world::WorldPoint at = world->getComponent<Location>(hauler)->point;
+			const glm::dvec2		left = world::offsetExact(at, task.targetPosition);
+			const double			step = static_cast<double>(world->getComponent<MovementTarget>(hauler)->speed * kFrame);
+			if (task.state != TaskState::Moving) {
+				return;
+			}
+			const bool there = glm::length(left) <= step;
+			ecs::setPosition(*world, hauler, there ? task.targetPosition : at + left * (step / glm::length(left)));
+			task.state = there ? TaskState::Arrived : task.state;
+		}
+
+		static void registerGoods(const char* name, float massKg, uint32_t stack) {
+			assets::AssetDefinition goods;
+			goods.defName = name;
+			goods.label = name;
+			goods.handsRequired = 1;
+			goods.category = assets::ItemCategory::RawMaterial;
+			goods.capabilities.carryable = assets::CarryableCapability{1};
+			goods.itemProperties = assets::ItemProperties{.stackSize = stack, .massKg = massKg};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(goods));
+		}
+	};
+
+	// With Sticks in hand he sets out for a pile of something else beside him, as the Sticks he knows of are cheaper to come back
+	// for. A step toward the pile is one toward them as well, and must not turn him; a pile well worth more does.
+	TEST_F(HaulerOnHisWayTest, OnlyARealGainTurnsAHaulerFromThePileHeWalksTo) {
+		struct Case {
+			const char*								  name;
+			glm::vec2								  at;
+			std::vector<std::pair<const char*, uint32_t>> load;
+			Pile									  beside;
+			std::vector<Pile>						  sticks;
+			std::optional<Pile>						  seenOnHisWay;
+			const char*								  lifts;
+		};
+		const Pile	fiber{{-26.37F, 6.45F}, "PlantFiber", 5};
+		const Pile	farSticks{{-19.07F, -20.05F}, "Stick", 4};
+		const std::vector<std::pair<const char*, uint32_t>> sticksAndFiber{{"Stick", 15}, {"PlantFiber", 10}};
+		const std::vector<Case> cases{
+			{"Sticks on either side, one pile nearer than the other",
+			 {-15.93F, -5.81F},
+			 {{"Stick", 6}},
+			 {{-14.67F, -8.51F}, "SmallStone", 5},
+			 {{{-7.80F, 3.40F}, "Stick", 5}, {{-4.13F, -14.23F}, "Stick", 6}},
+			 std::nullopt,
+			 "SmallStone"},
+			{"far Sticks", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, std::nullopt, "PlantFiber"},
+			{"Sticks a hair past the most he walks to add to his load",
+			 {30.0F, 0.0F},
+			 {{"Stick", 6}},
+			 {{34.0F, 0.0F}, "SmallStone", 5},
+			 {{{80.2F, 0.0F}, "Stick", 20}},
+			 std::nullopt,
+			 "SmallStone"},
+			{"many Sticks near by", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, Pile{{-19.0F, 6.0F}, "Stick", 40}, "Stick"},
+		};
+		for (const Case& each : cases) {
+			SCOPED_TRACE(each.name);
+			std::vector<Pile> piles = each.sticks;
+			piles.push_back(each.beside);
+			for (const auto& [item, units] : each.load) {
+				piles.push_back({each.at, item, units});
+			}
+			const EntityID hauler = haulerAmong(each.at, piles);
+			ASSERT_TRUE(lift({&hauler, 1}, each.load.back().first, each.load.back().second));
+			for (int frame = 0; frame < 5 && getTask(hauler)->chain.goodsTaken; ++frame) {
+				world->update(0.016F);
+			}
+			ASSERT_EQ(getTask(hauler)->chain.goal.item, idOf(each.beside.item));
+
+			EXPECT_EQ(liftsNext(hauler, each.seenOnHisWay), each.lifts);
+		}
+	}
+
 	/// Haulers on ground with a small island nobody can get to, and nobody has tried to.
 	class HaulingOnRealGroundTest : public HaulingScoreTest {
 	  protected:
@@ -8322,6 +8447,9 @@ namespace ecs::test {
 	}
 
 	TEST_F(SiteFromStorageTest, AKnownBushDoesNotCloseTheHaulHeIsCarryingFor) {
+		if (construction::tooCloseToPole(ecs::test::kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stick", 4);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		storageHolding({3.0F, 0.0F}, "Stick", 4, {colonist});

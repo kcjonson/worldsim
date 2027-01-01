@@ -2462,6 +2462,22 @@ namespace world_sim {
 		ec::FoundationId					 host,
 		bool								 built
 	) {
+		if (pts.empty()) {
+			return {};
+		}
+		const auto*		   floor = constructionWorld_.get(host);
+		const world::Frame frame = floor != nullptr ? constructionWorld_.structureFrame(floor->structure) : constructionWorld_.frameAt(pts.front());
+		return devCommitWalls(frame, frame.millimeters(pts), material, thicknessPreset, host, built);
+	}
+
+	DrawingSystem::DevWallCommit DrawingSystem::devCommitWalls(
+		const world::Frame&	  frame,
+		const geometry::Ring& chain,
+		const std::string&	  material,
+		const std::string&	  thicknessPreset,
+		ec::FoundationId	  host,
+		bool				  built
+	) {
 		// Dev/test bypass (mirrors the /api/dev/foundation path): commit each
 		// consecutive pair straight to the topology with no soft-validator pass, so a
 		// caller can stamp a wall loop in one shot. commitSegment still enforces the
@@ -2475,14 +2491,9 @@ namespace world_sim {
 			LOG_ERROR(Game, "No walls committed: material '%s' has no wall thickness '%s'", material.c_str(), thicknessPreset.c_str());
 			return outcome;
 		}
-		if (pts.empty()) {
-			return outcome;
-		}
-		const auto*		   floor = constructionWorld_.get(host);
-		const world::Frame frame = floor != nullptr ? constructionWorld_.structureFrame(floor->structure) : constructionWorld_.frameAt(pts.front());
-		for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
-			const geometry::Vec2i64 qa = frame.millimeters(pts[i]);
-			const geometry::Vec2i64 qb = frame.millimeters(pts[i + 1]);
+		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
+			const geometry::Vec2i64 qa = chain[i];
+			const geometry::Vec2i64 qb = chain[i + 1];
 			const construction::ConstructionValidator devValidator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame);
 			if (!devValidator.checkSpanClearOfOpenings(qa, qb, *preset, host).ok()) {
 				++outcome.skippedOnOpening;
