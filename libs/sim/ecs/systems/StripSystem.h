@@ -121,9 +121,13 @@ namespace ecs {
 		struct SeedCount {
 			static constexpr int				   kUpdatesBetweenCounts = 10;
 			std::map<std::uint32_t, std::uint32_t> onHand;
+			std::map<std::uint32_t, std::uint32_t> wanted; // of the same seeds, by all the fields that take them together
 			int									   updatesLeft = 0;
 		};
 		[[nodiscard]] const SeedCount& seedCount() const { return seeds; }
+		/// Whether storage holds less of `item` than the fields want of it as seed, by the last count, and false before the first.
+		/// For hauling, which may bring what something waits for from farther off than ordinary stock.
+		[[nodiscard]] bool isSeedAwaited(std::uint32_t item) const;
 		/// Of a strip with all its ground open.
 		[[nodiscard]] float wholeStripSquareMeters() const;
 

@@ -3,6 +3,7 @@
 #include "../EntityPosition.h"
 #include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
+#include "../ItemCounts.test.h"
 #include "../LandingPoints.test.h"
 #include "../World.h"
 #include "../components/Packaged.h"
@@ -856,6 +857,39 @@ namespace ecs::test {
 		EXPECT_EQ(strips->seedWanted(field, crop), 0U);
 		ASSERT_EQ(store.setCrop(store.all().front().id, 0), "");
 		EXPECT_EQ(strips->seedWanted(field, registry.getDefNameId(kSeed)), 0U);
+	}
+
+	// Without it seed a field waits for is left where it lies far off, or hauled from there with enough in storage.
+	TEST_F(StripSystemTest, SeedIsAwaitedWhileStorageHoldsLessThanTheFieldsWant) {
+		const std::uint32_t item = assets::AssetRegistry::Get().getDefNameId(kSeed);
+		const EntityID		container = seedStoreAt(*world, kLanding, 79);
+		EXPECT_FALSE(strips->isSeedAwaited(item)) << "nothing is counted yet";
+		settle();
+		EXPECT_FALSE(strips->isSeedAwaited(item)) << "no field";
+		drawField(); // wants 80
+		makeLoosePile(*world, world->createEntity(), item, kLanding + glm::vec2{1.0F, 0.0F}, 20);
+		settle();
+		EXPECT_TRUE(strips->isSeedAwaited(item)) << "one short, whatever lies beside the container";
+		EXPECT_FALSE(strips->isSeedAwaited(crop));
+		setSeedIn(*world, container, 80);
+		settle();
+		EXPECT_FALSE(strips->isSeedAwaited(item));
+
+		drawField(
+			rectangle(0, 10'000, 40'000, 14'000), 0, {rectangle(0, 10'000, 25'000, 14'000), rectangle(25'000, 10'000, 40'000, 14'000)}
+		);
+		settle();
+		EXPECT_TRUE(strips->isSeedAwaited(item)) << "two fields want 160";
+		setSeedIn(*world, container, 160);
+		settle();
+		EXPECT_FALSE(strips->isSeedAwaited(item));
+		setSeedIn(*world, container, 0);
+		settle();
+		EXPECT_TRUE(strips->isSeedAwaited(item));
+		ASSERT_EQ(store.setCrop(store.all().front().id, 0), "");
+		ASSERT_EQ(store.setCrop(store.all().back().id, 0), "");
+		step(1);
+		EXPECT_FALSE(strips->isSeedAwaited(item)) << "no crop";
 	}
 
 	// Without it a field is not worked outward from where its harvest will go.

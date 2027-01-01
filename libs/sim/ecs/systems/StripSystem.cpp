@@ -367,6 +367,11 @@ namespace ecs {
 		return seed.has_value() && seed->item == item ? ecs::seedWanted(*drawn) : 0U;
 	}
 
+	bool StripSystem::isSeedAwaited(std::uint32_t item) const {
+		const auto wanted = seeds.wanted.find(item);
+		return wanted != seeds.wanted.end() && seeds.onHand.at(item) < wanted->second;
+	}
+
 	float StripSystem::wholeStripSquareMeters() const {
 		if (fieldStore == nullptr) {
 			return 0.0F;
@@ -666,9 +671,11 @@ namespace ecs {
 		fieldsCounted = fieldStore->version();
 		storageCounted = storageVersion;
 		seeds.onHand.clear();
+		seeds.wanted.clear();
 		for (const fields::Field& field : fieldStore->all()) {
 			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value()) {
 				seeds.onHand.try_emplace(seed->item, 0U);
+				seeds.wanted[seed->item] += ecs::seedWanted(field);
 			}
 		}
 		countInStorage(*world, seeds.onHand);
