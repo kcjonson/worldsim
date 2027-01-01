@@ -17,8 +17,8 @@ server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below i
 is in `/api/state?what=colonists`; copy it exactly. Keep time at normal speed. Run after scenario 22
 in the same game is fine once his `action` is not `human/sleep`.
 
-No shipped asset is a latrine (nothing has the `toilet` capability), so the ground is the only relief
-a tester can make; a latrine is covered by unit tests.
+The Hole in the Ground (`HoleInTheGround`) is the one shipped latrine. Steps 1 to 18 are about the ground, so
+have none within 300 m until step 19. The 300 m limit itself is covered by unit tests.
 
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
 the step that causes the line. An `[AI]` line ends with the chosen spot,
@@ -50,20 +50,24 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 16. Set his Bladder to 25 and resume.
 17. Read the log after "Completed common/drink action": `/api/dev/ground` at the `[AI]` "Bladder at" line's spot reads `toWaterM` above 1.5, and "Started human/urinate action" follows.
 18. Pause, draw a foundation about 10 m square round Bob and confirm it, so it stays a blueprint. Set his Digestion to 25 and resume: the `[AI]` line's spot is off the blueprint, and so is the pile.
-19. Exit the game (`/api/control?action=exit`).
+19. Spawn a hole 10 m from Bob, in his sight (`/api/dev/spawn?def=HoleInTheGround&at=<x>,<y>&n=1&scatter=0`), and set his Digestion to 25: he walks to the hole, the log reads "Completed human/defecate action", his Digestion is 100, and no "Spawned Bio Pile" line follows.
+20. Bring a second colonist within 10 m of the hole, in sight of it, and set both their Digestions to 25 in one pause, then resume: one uses the hole, the other goes on the ground at once, and one pile is spawned, away from the hole.
+21. Set Bob's Digestion to 25 and remove the hole while he walks to it: once he sees it is gone he picks a spot on the ground, and leaves a pile there.
+22. Spawn another hole by him, set his Digestion to 25, and remove the hole while he uses it: he finishes, his Digestion is 100, and there is no pile.
+23. Exit the game (`/api/control?action=exit`).
 
 ---
 
 ## Pass / fail
 
 **Pass:** each relief picks valid ground more than 1.5 m from water, logs 120.0s for Bladder, 240.0s for
-Digestion, and 300.0s for both (game seconds; about 2, 4, and 5 real seconds at 1x), refills what it served, and only a poop leaves a bio pile; a known pile
-draws the next spot toward it.
+Digestion, and 300.0s for both (game seconds; about 2, 4, and 5 real seconds at 1x), refills what it served, and only a poop on the ground leaves a bio pile; a known pile
+draws the next spot toward it. A hole is used by one colonist at a time and leaves no pile.
 
 **Fail:** a chosen spot within 1.5 m of water or in it; Bob stands still or wanders with Bladder or
 Digestion below 30; a pee leaves a bio pile; a combined relief leaves two piles or logs other than
 300.0s (about 5 real seconds at 1x); a spot more than 20 m from him; three tries of step 11 in a row with no spot nearer the
-pile than he stood.
+pile than he stood; a pile left by somebody who used the hole; two in the hole at once, or one waiting for it.
 
 ---
 
