@@ -560,6 +560,31 @@ TEST_F(SolidDoorTest, FromInTheDoorwayBothSidesAreSeen) {
 	EXPECT_TRUE(remembers(world, observer, kEast));
 }
 
+// One who falls asleep while his look at a door waits its turn doesn't take it.
+TEST_F(SolidDoorTest, ASleeperInACrowdTakesNoLook) {
+	constexpr std::uint32_t kInterval = 5;
+	std::vector<EntityID>	observers;
+	for (std::size_t index = 0; index <= VisionSystem::kDoorLooksPerFrame; ++index) {
+		observers.push_back(spawnObserver(world, {1.0F - (0.1F * static_cast<float>(index)), 1.5F}));
+	}
+	world.update(kFrame);
+	world.update(kFrame);
+	vision.setUpdateInterval(kInterval);
+	ASSERT_TRUE(walls.setDoorSetting(door, construction::DoorSetting::AlwaysOpen));
+	for (std::uint32_t frame = 0; frame < kInterval; ++frame) {
+		world.update(kFrame);
+	}
+	const std::uint64_t builds = vision.polygonBuildCount();
+	const ActionValues	sleep{.asleep = true};
+	Action				sleeping;
+	sleeping.values = &sleep;
+	world.addComponent<Action>(observers.back(), sleeping);
+	world.update(kFrame);
+	EXPECT_EQ(vision.polygonBuildCount(), builds);
+	EXPECT_FALSE(vision.sightShape(observers.back()).has_value());
+	EXPECT_TRUE(vision.sightShape(observers.front()).has_value());
+}
+
 // A door that turns asks a look of those whose look met it, and of nobody else; the walls are as they were.
 TEST_F(SolidDoorTest, OnlyThoseWhoseLookMetItLookAgain) {
 	// Behind a wall of his own, within reach of the door.

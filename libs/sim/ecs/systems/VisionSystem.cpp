@@ -71,6 +71,11 @@ namespace ecs {
 			return rangeMm;
 		}
 
+		bool isAsleep(const World& world, EntityID observer) {
+			const auto* doing = world.getComponent<Action>(observer);
+			return doing != nullptr && doing->asleep();
+		}
+
 		bool forestTakenFor(std::int64_t radiusMm) { return radiusMm > 0 && radiusMm <= kForestSightMostMm; }
 
 		// The slope-limited forest depth of a sight of `radiusMm` from `bodies`, whose centres are measured from the eye.
@@ -537,7 +542,7 @@ namespace ecs {
 				const MoverTimer timer = world->moverTimer(entity);
 				VisibilityCache& entry = m_visibilityCache[entity];
 				entry.seenThisTick	   = true;
-				if (const auto* doing = world->getComponent<Action>(entity); doing != nullptr && doing->asleep()) {
+				if (isAsleep(*world, entity)) {
 					// Nothing holds him to what his last build met, which may be gone when he wakes.
 					entry.built = false;
 					continue;
@@ -593,6 +598,10 @@ namespace ecs {
 			const auto	found	 = m_visibilityCache.find(look.observer);
 			if (location == nullptr || memory == nullptr || found == m_visibilityCache.end()) {
 				continue; // gone since the pass began
+			}
+			if (isAsleep(*world, look.observer)) {
+				found->second.built = false;
+				continue;
 			}
 			const MoverTimer timer = world->moverTimer(look.observer);
 			VisibilityCache& entry = found->second;
