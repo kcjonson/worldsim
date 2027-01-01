@@ -112,6 +112,9 @@ namespace world_sim {
 	world::WorldPoint devPointFromLanding(glm::dvec2 eastSouthMeters);
 	glm::dvec2		  devMetersFromLanding(world::WorldPoint point);
 
+	/// A point's metres from the landing for a state view, `[east,south]`; `null` for one that is nowhere.
+	std::string devMetersJson(world::WorldPoint point);
+
 	/// A point for a state view: {"chunk":[band,number], the chunk the point lies in (point.chunk()),
 	/// "fromChunkMiddle":[east,south] to the millimetre, "fromLanding":[east,south] to the nanometre}.
 	std::string devPointJson(world::WorldPoint point);

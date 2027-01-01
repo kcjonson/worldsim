@@ -5,6 +5,7 @@
 #include "KeptPlaces.h"
 #include "LoosePileIndex.h"
 #include "Ownership.h"
+#include "SetDown.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -222,8 +223,8 @@ namespace ecs {
 		}
 	}
 
-	void followDestroyedHoldersAndOwners(World& world) {
-		world.addDestroyObserver([&world](EntityID holder) {
+	void followDestroyedHoldersAndOwners(World& world, SetDownSpotCallback crateSpot) {
+		world.addDestroyObserver([&world, crateSpot = std::move(crateSpot)](EntityID holder) {
 			if (world.hasComponent<Colonist>(holder)) {
 				for (const EntityID thing : ownedBy(world, holder)) {
 					world.removeComponent<Owner>(thing);
@@ -236,7 +237,10 @@ namespace ecs {
 					   held.push_back(item);
 				   }
 			};
-			if (const auto* inventory = world.getComponent<Inventory>(holder)) {
+			if (auto* inventory = world.getComponent<Inventory>(holder)) {
+				if (const auto* location = world.getComponent<Location>(holder)) {
+					setDownPackage(world, *inventory, location->point, crateSpot);
+				}
 				forEachStackIn(holder, *inventory, [&hold](const PlacedStack& stack) { hold(stack.uniqueItem); });
 			}
 			if (const auto* pile = world.getComponent<ResourceStack>(holder)) {
