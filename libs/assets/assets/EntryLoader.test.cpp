@@ -1333,8 +1333,8 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, got "
-		 "\"mine\""},
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, seed, "
+		 "got \"mine\""},
 		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="survival"><chain id="c"/></work>)",
@@ -1400,6 +1400,30 @@ TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
 			EXPECT_NO_FATAL_FAILURE(static_cast<void>(clean()));
 		} else {
 			EXPECT_EQ(onlyError(), "[work] w.xml: <work id=\"w\"> <chain> withoutHauling \"leave\"" + entry.expected);
+		}
+	}
+}
+
+// The same claim on a cut that leaves its goods whoever does it.
+TEST_F(WorkLoaderTest, ACutWhoseOwnChainLeavesItsGoodsHoldsNoNeed) {
+	write("config/actions/shared.xml", kSharedActions);
+	for (const std::string claims : {"use", "use in_flight"}) {
+		SCOPED_TRACE(claims);
+		write(
+			"config/work/w.xml",
+			R"(<colonyWork><row id="farming" label="Farming"/><query id="q"><from yields="goal"/><weigh fact="distance" by="-1"/></query>)"
+			R"(<chain id="c"><go to="source"/><do action="harvest" claims=")" +
+				claims +
+				R"("/><drop to="ground"/></chain><work id="w" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="c"/></work></colonyWork>)"
+		);
+		if (claims == "use") {
+			EXPECT_NO_FATAL_FAILURE(static_cast<void>(clean()));
+		} else {
+			EXPECT_EQ(
+				onlyError(),
+				"[work] w.xml: <work id=\"w\"> <chain> \"c\" names an inbound or in_flight claim; its goods are left where they were cut, "
+				"on their way to no goal"
+			);
 		}
 	}
 }
