@@ -1932,7 +1932,7 @@ namespace queries {
 
 		[[nodiscard]] bool isNeededFromAfar(const QueryCandidate& candidate) const {
 			const ecs::PlaceKey* key = candidate.thing();
-			return key != nullptr && std::ranges::find(request.neededFromAfar, *key) != request.neededFromAfar.end();
+			return key != nullptr && std::ranges::binary_search(request.neededFromAfar, *key);
 		}
 
 		/// Whether `candidate` is a source past the request's reach, or off its ground. Which of them is past its reach depends on

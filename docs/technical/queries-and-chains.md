@@ -1204,7 +1204,7 @@ A source farther from him than the work distance limit (2 km, `ecs::kWorkDistanc
 whatever it holds. For a haul that only stocks a storage container, one more than 50 m from that container is none of his
 either (`QueryRequest::sourcesNear`, from `PriorityConfig::getStockingMeters`): one that refills a minimum has no such limit,
 nor have piles of what the player marked or ordered (`QueryRequest::neededFromAfar`, from `Goods::askedFor`) or of
-seed a field lacks (`isAwaitedInStorage`).
+seed a field lacks (`isAwaitedInStorage`), nor the pile he is on his way to.
 The refusal is counted as too far, and it changes with the minimum, so the kept answer is stamped with it.
 
 What else a source query weighs, and the player's [priority](../design/game-systems/colonists/priority-config.md#work-priority)

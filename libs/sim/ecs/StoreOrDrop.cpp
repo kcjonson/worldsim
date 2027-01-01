@@ -57,7 +57,7 @@ namespace ecs {
 			 return navigation != nullptr && navigation->wallBlocksReach(position, at);
 		};
 		const auto putIn = [&](EntityID container, Goods some) {
-			some.askedFor = false;
+			const bool					askedFor = std::exchange(some.askedFor, false);
 			const uint32_t				offered = some.quantity();
 			const std::vector<EntityID> items(some.uniqueItems().begin(), some.uniqueItems().end());
 			Goods						left = world.getComponent<Inventory>(container)->addItem(std::move(some));
@@ -78,6 +78,7 @@ namespace ecs {
 				defName.c_str(),
 				static_cast<unsigned long long>(container)
 			);
+			left.askedFor = askedFor;
 			return left;
 		};
 		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);

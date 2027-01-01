@@ -78,6 +78,12 @@ namespace ecs {
 		return true;
 	}
 
+	Goods makeSalvage(World& world, const std::string& defName, std::uint32_t quantity) {
+		Goods salvage = makeGoods(world, defName, quantity);
+		salvage.askedFor = true;
+		return salvage;
+	}
+
 	void putDownContents(World& world, EntityID item, const DropResourceCallback& drop) {
 		const auto* held = world.getComponent<Inventory>(item);
 		if (!drop || held == nullptr || held->items.empty()) {
@@ -85,7 +91,9 @@ namespace ecs {
 		}
 		const world::WorldPoint at = placeOf(world, item);
 		for (auto* store = world.getComponent<Inventory>(item); !store->items.empty(); store = world.getComponent<Inventory>(item)) {
-			storeOrDrop(world, store->takeFromSlot(0, store->items.front().quantity), at, drop);
+			Goods goods = store->takeFromSlot(0, store->items.front().quantity);
+			goods.askedFor = true;
+			storeOrDrop(world, std::move(goods), at, drop);
 		}
 		storageChanged(world);
 	}

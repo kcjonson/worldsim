@@ -7,10 +7,12 @@
 
 #include "DropResourceCallback.h"
 #include "EntityID.h"
+#include "Goods.h"
 #include "World.h"
 #include "components/Structure.h"
 #include "components/StructureBlueprint.h"
 
+#include <cstdint>
 #include <string>
 
 namespace ecs {
@@ -35,7 +37,10 @@ namespace ecs {
 	/// Takes the order back before its first work. False, with nothing changed, once work has begun or with no order.
 	bool cancelApart(World& world, EntityID item);
 
-	/// Puts all `item` holds into storage within reach of it, else on the ground beside it; somebody's own stays his.
+	/// `quantity` of `defName` given back by what the player ordered taken down or apart (Goods::askedFor).
+	[[nodiscard]] Goods makeSalvage(World& world, const std::string& defName, std::uint32_t quantity);
+
+	/// Puts all `item`, which is ordered apart, holds into storage within reach of it, else on the ground beside it; somebody's own stays his.
 	void putDownContents(World& world, EntityID item, const DropResourceCallback& drop);
 
 } // namespace ecs

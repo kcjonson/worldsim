@@ -314,7 +314,7 @@ namespace queries {
 		std::optional<SupplyReading> supply;
 		/// No remembered thing or storage container farther than this is a candidate, the kept one included.
 		float withinMeters = kUnbounded;
-		/// Nor is one off this ground, wherever the creature stands, but for those of `neededFromAfar`.
+		/// Nor is one off this ground, wherever the creature stands, but for those of `neededFromAfar`, which are in order.
 		std::optional<GroundNear> sourcesNear;
 		std::span<const ecs::PlaceKey> neededFromAfar;
 		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the

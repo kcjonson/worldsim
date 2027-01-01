@@ -180,9 +180,11 @@ namespace ecs::test {
 						return takeWorldSource(executor, *world, pendingRemoval, defName, at, take, seconds);
 					}
 				);
-				action.setDropResourceCallback(countedDrops([this](
-												   const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint
-											   ) { drops.push_back({.defName = defName, .at = at, .quantity = quantity}); }));
+				action.setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+					Drop drop{.defName = goods.defName(), .at = at, .askedFor = goods.askedFor};
+					drop.quantity = unitsOf(std::move(goods));
+					drops.push_back(std::move(drop));
+				});
 				world->getSystem<AIDecisionSystem>().setDropResourceCallback(countedDrops(
 					[this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 						if (defName == "Wood") {
@@ -492,6 +494,7 @@ namespace ecs::test {
 				std::string		  defName;
 				world::WorldPoint at;
 				uint32_t		  quantity = 0;
+				bool			  askedFor = false;
 			};
 			std::vector<Drop>		  drops;
 			WildAnimals				  animals;
@@ -1383,6 +1386,22 @@ namespace ecs::test {
 		}
 	}
 
+	// Without it what is cut to clear a site is hauled in from as far as what the player marked.
+	TEST_F(MarkedWorkTest, WhatIsCutToClearASiteIsNotAskedFor) {
+		const glm::vec2 siteTree{14.0F, 10.0F};
+		const glm::vec2 playerTree{20.0F, 10.0F};
+		plantTrees({siteTree, playerTree});
+		const EntityID colonist = createColonist({10.0F, 10.0F}, {siteTree, playerTree});
+		setPriority(colonist, "hauling", kWorkForbidden);
+		clearTreeForASite(siteTree);
+		markTree(playerTree);
+		ASSERT_TRUE(runUntil([&] { return !treeStands(siteTree) && !treeStands(playerTree) && drops.size() == 2; }));
+		for (const Drop& drop : drops) {
+			const bool isPlayers = world::distanceMeters(drop.at, kLanding + playerTree) < world::distanceMeters(drop.at, kLanding + siteTree);
+			EXPECT_EQ(drop.askedFor, isPlayers);
+		}
+	}
+
 	// A cut for another goal that lands on a marked tree completes its mark: the work the mark asked for is done.
 	TEST_F(MarkedWorkTest, AStockingCutOnAMarkedTreeCompletesItsMark) {
 		const glm::vec2 tree{6.0F, 0.0F};
@@ -2037,6 +2056,7 @@ namespace ecs::test {
 		EXPECT_EQ(carcassesDropped(), 1U);
 		ASSERT_FALSE(drops.empty());
 		EXPECT_LT(glm::length(world::offset(drops.back().at, fell)), 0.01F) << "the carcass is left where the deer fell";
+		EXPECT_TRUE(drops.back().askedFor);
 		EXPECT_FALSE(marks->registry().marked(animal));
 		EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsDynamicEntity(animal)) << "a dead deer is still remembered";
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());

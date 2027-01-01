@@ -13,14 +13,14 @@
 #include "components/Location.h"
 #include "components/Memory.h"
 #include "components/Packaged.h"
+#include "components/ResourceStack.h"
 #include "components/StorageConfiguration.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
-#include "components/ResourceStack.h"
 #include "systems/AIDecisionSystem.h"
-#include "systems/StripSystem.h"
 #include "systems/ColonyStock.h"
 #include "systems/PlacedItemSystem.h"
+#include "systems/StripSystem.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/PriorityConfig.h>

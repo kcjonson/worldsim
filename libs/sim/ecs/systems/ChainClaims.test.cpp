@@ -13347,7 +13347,7 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(hauler)->chain.source.position, kLanding + glm::vec2(kBoxAt - 20.0F, 0.0F));
 	}
 
-	// Without it a minimum met, or set, goes unnoticed while the answer from before it is kept.
+	// Without it a minimum set goes unnoticed while the answer from before it is kept.
 	TEST_F(StockingDistanceTest, AMinimumSetLaterSendsHimFarther) {
 		const EntityID hauler = createColonist({0.0F, 0.0F});
 		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
@@ -13376,6 +13376,13 @@ namespace ecs::test {
 			});
 		};
 		EXPECT_FALSE(isCounted());
+		for (auto [pile, stack] : world->view<ResourceStack>()) {
+			stack.askedFor = true;
+		}
+		EXPECT_TRUE(isCounted());
+		for (auto [pile, stack] : world->view<ResourceStack>()) {
+			stack.askedFor = false;
+		}
 		setMinimum(box, "Stone", 8);
 		EXPECT_TRUE(isCounted());
 		setMinimum(box, "Stone", 0);
@@ -13419,9 +13426,12 @@ namespace ecs::test {
 		letHimDecide();
 		EXPECT_TRUE(running(hauler, "haul_from_pile"));
 
-		getTask(hauler)->clear();
 		ecs::test::setSeedIn(*world, box, 10); // all the field wants
 		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "he turned back halfway";
+
+		getTask(hauler)->clear();
 		letHimDecide();
 		EXPECT_FALSE(running(hauler, "haul_from_pile"));
 	}

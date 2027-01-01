@@ -4218,7 +4218,7 @@ namespace ecs {
 		// pile of the item that work may take; knowing none, it leaves no row. A withdraw's sources are few, so it asks them and
 		// is sized to no room after (sizeWorkOption).
 		if (picksUp && !resolved.withdraws && carryRoom == 0) {
-			if (knowsPileOf(decision, item)) {
+			if (knowsPileFor(decision, offer)) {
 				offerWithNoRoom();
 			}
 			return;
@@ -4332,12 +4332,17 @@ namespace ecs {
 			return *known;
 		}
 		PilesKnown piles{.item = item};
+		// He finishes a trip he set out on, though what waited for the goods has them meanwhile.
+		const ChainTarget&			  source = decision.currentTask.chain.source;
+		const std::optional<PlaceKey> setOutFor = decision.currentTask.chain.goal.item == item && source.kind() == ChainTarget::Kind::Thing
+													  ? std::optional(placeKey(source.position, source.defNameId))
+													  : std::nullopt;
 		for (const PlaceKey& key : decision.memory.worldEntitiesOfDef(item)) {
 			const KnownWorldEntity* remembered = decision.memory.getWorldEntity(key);
 			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
-			if (pile != nullptr && isAwaitedInStorage(*world, *pile, item)) {
-				piles.awaited.push_back(key);
+			if (pile != nullptr && (key == setOutFor || isAwaitedInStorage(*world, *pile, item))) {
+				piles.fromAfar.push_back(key);
 			}
 			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
 				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, {.colonist = decision.entity}) < pile->quantity &&
@@ -4345,6 +4350,7 @@ namespace ecs {
 				piles.bound.push_back({.container = pile->boundFor, .key = key, .meters = metersApart(decision.position, remembered->position)});
 			}
 		}
+		std::ranges::sort(piles.fromAfar);
 		knownPiles.push_back(std::move(piles));
 		return knownPiles.back();
 	}
@@ -4553,6 +4559,19 @@ namespace ecs {
 						});
 		}
 		return *knowsPile;
+	}
+
+	bool AIDecisionSystem::knowsPileFor(const ChainDecision& decision, const ChainOffer& offer) {
+		const uint32_t item = offer.goal.item;
+		if (!offer.sourcesNear.has_value() || !knowsPileOf(decision, item)) {
+			return knowsPileOf(decision, item);
+		}
+		return !pilesKnown(decision, item).fromAfar.empty() ||
+			   std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
+				   const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
+				   return known != nullptr && metersApart(known->position, offer.sourcesNear->at) <= offer.sourcesNear->meters &&
+						  (m_loosePiles == nullptr || m_loosePiles->mayHoldShared(*world, item, known->position));
+			   });
 	}
 
 	void AIDecisionSystem::sizeWorkOption(
@@ -5009,7 +5028,7 @@ namespace ecs {
 			request.withinMeters = kWorkDistanceLimitMeters;
 			request.sourcesNear = offer.sourcesNear;
 			if (offer.sourcesNear.has_value()) {
-				request.neededFromAfar = pilesKnown(decision, offer.goal.item).awaited;
+				request.neededFromAfar = pilesKnown(decision, offer.goal.item).fromAfar;
 			}
 		}
 		// The source a work entry's take cuts is none of a creature's that may not cut it (mayCut), nor is one whose cut his

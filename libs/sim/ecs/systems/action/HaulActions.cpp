@@ -52,7 +52,9 @@ namespace ecs {
 				LOG_DEBUG(Engine, "[Action] %s was not put away: it is gone, or its storage container no longer takes it", receiver.itemDefName.c_str());
 				return false;
 			}
-			[[maybe_unused]] const Goods left = world->getComponent<Inventory>(container)->addItem(takeItem(inventory, receiver.uniqueItem));
+			Goods thing = takeItem(inventory, receiver.uniqueItem);
+			thing.askedFor = false;
+			[[maybe_unused]] const Goods left = world->getComponent<Inventory>(container)->addItem(std::move(thing));
 			assert(left.empty() && "a storage container that takes it has room");
 			storageChanged(*world);
 			garmentMoved(*world, receiver.uniqueItem);

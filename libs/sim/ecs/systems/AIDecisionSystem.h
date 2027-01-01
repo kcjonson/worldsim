@@ -1740,6 +1740,8 @@ private:
 
 	/// Whether he remembers a pile of `item` that work may take: a carryable item, something of it remembered as carryable.
 	[[nodiscard]] bool knowsPileOf(const ChainDecision& decision, uint32_t item);
+	/// The same of a pile `offer` may take from, where its sources are to lie near.
+	[[nodiscard]] bool knowsPileFor(const ChainDecision& decision, const ChainOffer& offer);
 
 	/// `option` as one he has no room for: it names no source and no holder.
 	static void showNoRoom(EvaluatedOption& option);
@@ -1805,7 +1807,7 @@ private:
 		uint32_t			   item = 0;
 		double				   longestWait = 0.0;
 		std::vector<BoundPile> bound;
-		std::vector<PlaceKey>  awaited; // isAwaitedInStorage
+		std::vector<PlaceKey>  fromAfar; // isAwaitedInStorage, and the one he is on his way to, in order
 
 		/// The pile nearest him of those cut for `container`, less those all spoken for or with no way to.
 		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;
