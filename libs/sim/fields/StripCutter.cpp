@@ -190,7 +190,8 @@ namespace fields {
 		return keys;
 	}
 
-	std::vector<ClosedStrip> StripCutter::closedBy(const Ring& outline) const {
+	std::vector<ClosedStrip>
+	closedBy(ecs::EntityID field, std::int32_t rowMillidegrees, const StripSize& size, const Ring& outline) {
 		const geometry::TreeBox	 box = boxOf(outline);
 		const auto				 lowX = std::llround(box.lowX);
 		const auto				 highX = std::max(std::llround(box.highX), lowX + 1);
@@ -247,7 +248,7 @@ namespace fields {
 				}
 				if (closed != 0) {
 					strips.push_back(
-						{.key = {.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment}, .halfMetres = closed}
+						{.key = {.field = field, .rowMillidegrees = rowMillidegrees, .band = band, .segment = segment}, .halfMetres = closed}
 					);
 				}
 			}

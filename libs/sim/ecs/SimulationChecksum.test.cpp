@@ -154,6 +154,15 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
 				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
+				{ChecksumPart::Fields,
+				 [&] {
+					 auto& strips = world.getSystem<StripSystem>();
+					 strips.setFields(&store, &worked);
+					 strips.setTakenNow([](EntityID, const world::PointRing&) {
+						 return std::vector<GroundTaken>{{.position = pointFromLanding({0.2F, 0.5F}), .outline = {}}};
+					 });
+					 EXPECT_FALSE(strips.enterHalfMetre(stretch, 0));
+				 }},
 				{ChecksumPart::Ground, [&] { till(0); }},
 				{ChecksumPart::Ground,
 				 [&] {

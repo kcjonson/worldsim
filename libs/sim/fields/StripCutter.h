@@ -32,6 +32,11 @@ namespace fields {
 		std::uint64_t halfMetres = 0;
 	};
 
+	/// The half metres of a field's strips that `outline`, in its rows, lies over, which closes the whole width of each; one it
+	/// only borders isn't closed. A single point closes the one it is on. Strips outside the field may be among them.
+	[[nodiscard]] std::vector<ClosedStrip>
+	closedBy(ecs::EntityID field, std::int32_t rowMillidegrees, const StripSize& size, const geometry::Ring& outline);
+
 	/// Reads the field and the worked ground as they are when it is made, so it goes when either changes.
 	class StripCutter {
 	  public:
@@ -45,10 +50,6 @@ namespace fields {
 
 		/// Every strip among those that `box` lies over, in key order. One it only borders isn't.
 		[[nodiscard]] std::vector<StripKey> keysTouching(const geometry::TreeBox& box) const;
-
-		/// The half metres `outline` lies over, which closes the whole width of each; one it only borders isn't closed. A
-		/// single point closes the one it is on. Strips outside the field may be among them.
-		[[nodiscard]] std::vector<ClosedStrip> closedBy(const geometry::Ring& outline) const;
 
 		/// The strip's ground that is in the field and not yet worked, less its closed half metres, a bit for each from its
 		/// start: none when it is done, or when the key is not of the field as it lies now. The same for a strip whatever

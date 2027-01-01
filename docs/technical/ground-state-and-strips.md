@@ -141,7 +141,9 @@ Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it sta
 - **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut. The strip of the stretch just joined is cut in the same update, before any that wait, so the next to come is sent to where the work stopped.
 - **Rows turned, or the field removed.** Its strips and its goal go. Turned rows make all its strips others, which open as new ones do.
 
-At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update. An update that joins a stretch reads no tile, and cuts no strip but the one just joined, as joining is the dearest thing it does. So while twenty who stopped at once are joined, what else changed waits for twenty updates.
+At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update. An update that joins a stretch reads no tile, looks again at no half metre a worker found closed, and cuts no strip but the one just joined, as joining is the dearest thing it does. So while twenty who stopped at once are joined, what else changed waits for twenty updates.
+
+**What a worker finds in the way.** A tile's round may be seconds old, so a half metre is looked at again as the work comes to it (`RegionClearing::takenNow`, by the rule the tiles go by). One with something in it is closed from then on, or they would be offered the same ground at once and stop there over and over. It isn't closed for good: one of those found so is looked at again each update, and the strip is cut anew when nothing lies there. Once its tile's round knows of it too, the tile tells when it opens.
 
 It keeps the strips of each ten bands in one segment together as a block, for choosing among them, and what ground each strip's ends are on (`OpenStrips`), so both are worked out once for everybody and again only for what changed. An end is asked about when somebody first needs it, and 200 ends an update for the whole colony (`GroundAsks`). What the decisions leave of those goes to the fields somebody is waiting on, one after another, so a hectare of new ground takes some 10 updates. How far that has come is in the checksum of the simulation.
 
@@ -244,7 +246,7 @@ A patch's soil and furrows (`TilledGroundMesh`) are in metres along its rows fro
 
 ### Grass
 
-Tilling turns groundcover under. `advanceTill` removes the tufts standing in each half metre through `removeEntity`, as a foundation bares its ground. No baked mesh holds a tuft, so **tilling rebakes nothing**.
+Tilling turns groundcover under. `advanceTill` removes the tufts standing on the worker's own ground in each half metre, as they come to it, through `removeEntity` (`RegionClearing::turnUnder`), as a foundation bares its ground. No baked mesh holds a tuft, so **tilling rebakes nothing**.
 
 `GroundcoverRenderer` follows the removal log, as the nav mesh and the marks do, so only the lists that lost a tuft are touched (built, item 2). It reads the log every frame, also when zoomed too far out to draw grass, since the log holds each entry until every reader has read it.
 
@@ -258,7 +260,7 @@ The ground stays bare, with the field or without it: `PlacementExecutor` keeps w
 
 The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Ground` has the patches and the stretches, in the order they were begun. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
 
-A save is the patches, the stretches, and the open strip (`OpenStrip`) of each that isn't ended, which stays as it was when work on it began. The rest is made again.
+A save is the patches, the stretches, and the open strip (`OpenStrip`) of each that isn't ended, which stays as it was when work on it began. The rest is made again, once the half metres workers found closed are in it too: their order decides which is looked at next, so they are in the checksum, with how far the asking about ends has come.
 
 ## The seam to the crop
 
