@@ -38,6 +38,11 @@ namespace fields {
 			}
 		};
 
+		Rectangle areaOf(const StripKey& key, const StripSize& size) {
+			const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
+			return {.low = low, .high = low + Vec2i64{size.lengthMm, size.widthMm}};
+		}
+
 		// Without the corners that lie, with both their neighbours, beyond one side of the rectangle: taking such a corner out
 		// moves no edge that comes into it.
 		Ring withoutFarCorners(const Ring& ring, const Rectangle& near) {
@@ -91,40 +96,45 @@ namespace fields {
 			  ofField.entity,
 			  axesOf(ofField),
 			  movedToRows({.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0}, axesOf(ofField), ofField.ring).value().outer,
-			  ground,
 			  stripSize
-		  ) {}
+		  ) {
+		keepWorked(ground, outline.front().box);
+	}
 
 	StripCutter::StripCutter(const Stretch& stretch, const WorkedGround& ground, const StripSize& stripSize)
-		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, ground, stripSize) {}
+		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, stripSize) {
+		keepWorked(ground, boxOf(areaOf(stretch.strip, stripSize).ring()));
+	}
 
-	StripCutter::StripCutter(
-		ecs::EntityID		ofField,
-		const RowAxes&		ofRows,
-		Ring				outlineInRows,
-		const WorkedGround& ground,
-		const StripSize&	stripSize
-	)
+	StripCutter::StripCutter(ecs::EntityID ofField, const RowAxes& ofRows, Ring outlineInRows, const StripSize& stripSize)
 		: field(ofField),
 		  rows(ofRows),
 		  size(stripSize) {
 		const auto outlineBox = boxOf(outlineInRows);
 		outline.push_back({.ring = std::move(outlineInRows), .box = outlineBox});
+	}
+
+	void StripCutter::keepWorked(const WorkedGround& ground, const geometry::TreeBox& about) {
+		const auto keep = [&](const Ring& ring) {
+			if (const geometry::TreeBox box = boxOf(ring); box.meets(about)) {
+				worked.push_back({.ring = ring, .box = box});
+			}
+		};
 		for (const GroundPatch& patch : ground.patches()) {
 			if (!canMeet(rows.frame, patch.rows.frame)) {
 				continue;
 			}
 			for (const RegionPolygon& polygon : patch.ground) {
-				std::optional<RegionPolygon> moved = movedToRows(patch.rows, rows, polygon);
-				if (!moved || !boxOf(moved->outer).meets(outlineBox)) {
-					continue;
+				std::optional<RegionPolygon> moved;
+				if (patch.rows != rows) {
+					moved = movedToRows(patch.rows, rows, polygon);
+					if (!moved) {
+						continue;
+					}
 				}
-				const auto box = boxOf(moved->outer);
-				worked.push_back({.ring = std::move(moved->outer), .box = box});
-				for (Ring& hole : moved->holes) {
-					const auto holeBox = boxOf(hole);
-					worked.push_back({.ring = std::move(hole), .box = holeBox});
-				}
+				const RegionPolygon& inRows = moved ? *moved : polygon;
+				keep(inRows.outer);
+				std::ranges::for_each(inRows.holes, keep);
 			}
 		}
 	}
@@ -255,8 +265,7 @@ namespace fields {
 	}
 
 	Ring StripCutter::outlineAbout(const StripKey& key) const {
-		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
-		return withoutFarCorners(outline.front().ring, {.low = low, .high = low + Vec2i64{size.lengthMm, size.widthMm}});
+		return withoutFarCorners(outline.front().ring, areaOf(key, size));
 	}
 
 	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {

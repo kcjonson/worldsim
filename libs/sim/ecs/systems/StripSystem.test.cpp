@@ -391,9 +391,12 @@ namespace ecs::test {
 			worked.moveOn(keyOf(field, band, 0), band == 0 ? 1.0e9 : 4000.0);
 		}
 		std::ranges::for_each(workers, [this](EntityID worker) { letGo(worker); });
+		take(field, 0, {{.position = frame.point(geometry::Vec2i64{200, 3500})}});
 		const std::array<double, 3> joined{10.0, 14.0, 18.0};
 		for (std::size_t update = 0; update < joined.size(); ++update) {
+			const std::size_t cut = strips->stripsCut();
 			step(1);
+			EXPECT_EQ(strips->stripsCut(), cut + 1) << "its own strip, and the one something lies on now waits";
 			EXPECT_NEAR(squareMetersWorked() - before, joined[update], kRounding);
 			EXPECT_EQ(strips->openStrips(field).size(), update);
 			ASSERT_NE(tillGoal(), nullptr);
@@ -403,6 +406,9 @@ namespace ecs::test {
 				EXPECT_FALSE(strips->beginStretch(workers[0], keyOf(field, 2, 0), kLanding)) << "what was done there is not joined yet";
 			}
 		}
+		const std::size_t cut = strips->stripsCut();
+		step(1);
+		EXPECT_EQ(strips->stripsCut(), cut + 1);
 	}
 
 	// Without it ground is lost, worked twice, or shut for good after some order of events nobody thought of.

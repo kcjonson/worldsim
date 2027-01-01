@@ -141,7 +141,7 @@ Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it sta
 - **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut. The strip of the stretch just joined is cut in the same update, before any that wait, so the next to come is sent to where the work stopped.
 - **Rows turned, or the field removed.** Its strips and its goal go. Turned rows make all its strips others, which open as new ones do.
 
-At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update.
+At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update. An update that joins a stretch reads no tile, and cuts no strip but the one just joined, as joining is the dearest thing it does. So while twenty who stopped at once are joined, what else changed waits for twenty updates.
 
 It keeps the strips of each ten bands in one segment together as a block, for choosing among them, and what ground each strip's ends are on (`OpenStrips`), so both are worked out once for everybody and again only for what changed. An end is asked about when somebody first needs it, and 200 ends an update for the whole colony (`GroundAsks`). What the decisions leave of those goes to the fields somebody is waiting on, one after another, so a hectare of new ground takes some 10 updates. How far that has come is in the checksum of the simulation.
 

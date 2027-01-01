@@ -132,22 +132,14 @@ namespace ecs {
 		endStretches();
 		dropLostFields();
 		lookAtStorage();
-		joinStretch();
-		std::size_t tilesLeft = kTilesReadPerUpdate;
-		for (const fields::Field& field : fieldStore->all()) {
-			if (field.entity == kInvalidEntity) {
-				continue;
-			}
-			const auto [found, isNew] = stripsOf.try_emplace(field.entity);
-			if (isNew) {
-				found->second.rows = fields::axesOf(field);
-				found->second.storageVersion = storageVersion;
-			}
-			readTiles(field, found->second, tilesLeft);
+		// Joining is a whole update's work. The cutter made for it is kept for whoever begins a strip after it.
+		const bool isJoined = joinStretch();
+		if (!isJoined) {
+			readTiles();
+			cutNext();
 		}
-		cutNext();
 		for (auto& [field, strips] : stripsOf) {
-			if (queue.empty()) {
+			if (!isJoined && queue.empty()) {
 				strips.cutter.reset();
 			}
 			keepGoal(field, strips);
@@ -241,16 +233,17 @@ namespace ecs {
 	}
 
 	// What is left of the strip is cut at once, for the queue can hold a whole field.
-	void StripSystem::joinStretch() {
+	bool StripSystem::joinStretch() {
 		const std::optional<StripKey> joined = worked->joinEnded(fieldStore->config().strips);
 		cutAgainUnderJoined();
 		if (!joined) {
-			return;
+			return false;
 		}
 		const auto found = stripsOf.find(joined->field);
 		if (found != stripsOf.end() && found->second.closed.contains(*joined)) {
 			cut(found->second, *joined);
 		}
+		return true;
 	}
 
 	void StripSystem::cutAgainUnderJoined() {
@@ -278,7 +271,22 @@ namespace ecs {
 		}
 	}
 
-	void StripSystem::readTiles(const fields::Field& field, FieldStrips& strips, std::size_t& tilesLeft) {
+	void StripSystem::readTiles() {
+		std::size_t tilesLeft = kTilesReadPerUpdate;
+		for (const fields::Field& field : fieldStore->all()) {
+			if (field.entity == kInvalidEntity) {
+				continue;
+			}
+			const auto [found, isNew] = stripsOf.try_emplace(field.entity);
+			if (isNew) {
+				found->second.rows = fields::axesOf(field);
+				found->second.storageVersion = storageVersion;
+			}
+			readTilesOf(field, found->second, tilesLeft);
+		}
+	}
+
+	void StripSystem::readTilesOf(const fields::Field& field, FieldStrips& strips, std::size_t& tilesLeft) {
 		const std::span<const TileGround> ground = groundTaken(field.entity);
 		if (ground.size() != strips.tiles.size()) {
 			strips.tiles.clear();

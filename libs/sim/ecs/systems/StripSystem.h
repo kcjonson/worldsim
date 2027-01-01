@@ -4,8 +4,8 @@
 // them). It hears what lies on a field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts
 // again only the strips under what changed, a fixed number an update. While a field has one open or claimed it has a Till
 // goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. It also begins the stretches
-// colonists work, ends each once its worker no longer claims the strip, and joins one of the ended an update; and it shares
-// out how much of the ground at strips' ends is asked about in an update.
+// colonists work, ends each once its worker no longer claims the strip, and joins one of the ended an update, in which
+// nothing but that strip is cut; and it shares out how much of the ground at strips' ends is asked about in an update.
 //
 // Priority 59: after ConstructionSystem (58), which reads the tiles, and before the decision (60). RoomDetectionSystem has
 // 59 too, and systems of one priority run in no set order; neither reads anything of the other's.
@@ -99,16 +99,18 @@ namespace ecs {
 			std::vector<Tile>						  tiles;
 			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
 			OpenStrips								  open;
-			std::optional<fields::StripCutter>		  cutter; // kept while there are strips to cut and nothing is joined
+			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  goalId = 0;
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to
 		};
 
 		void endStretches();
 		void dropLostFields();
-		void joinStretch();
+		/// Whether there was one to join.
+		bool joinStretch();
 		void cutAgainUnderJoined();
-		void readTiles(const fields::Field& field, FieldStrips& strips, std::size_t& tilesLeft);
+		void readTiles();
+		void readTilesOf(const fields::Field& field, FieldStrips& strips, std::size_t& tilesLeft);
 		void readTile(const fields::Field& field, FieldStrips& strips, std::size_t index, const TileGround& ground);
 		/// But for one with a stretch, which is cut when that is joined: till then its ends stay as they are.
 		void queueCut(const fields::StripKey& key);

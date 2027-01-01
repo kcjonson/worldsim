@@ -69,13 +69,10 @@ namespace fields {
 		[[nodiscard]] geometry::Ring outlineAbout(const StripKey& key) const;
 
 	  private:
-		StripCutter(
-			ecs::EntityID		field,
-			const RowAxes&		rows,
-			geometry::Ring		outlineInRows,
-			const WorkedGround& worked,
-			const StripSize&	size
-		);
+		StripCutter(ecs::EntityID field, const RowAxes& rows, geometry::Ring outlineInRows, const StripSize& size);
+
+		/// Keeps the rings that meet `about`.
+		void keepWorked(const WorkedGround& ground, const geometry::TreeBox& about);
 
 		struct BoxedRing {
 			geometry::Ring	  ring;
