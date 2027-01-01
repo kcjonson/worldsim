@@ -882,6 +882,10 @@ private:
 	/// next choice. A need's nearest-of round that found no known way widens its next round.
 	void failRoute(EntityID entity, struct Task& task, const struct Memory& memory, struct MovementTarget& movementTarget, RouteFailure why);
 
+	/// A route's search found no known way for his task: after enough of them his ground is walked over from his side
+	/// (SourceReachMemo::noteRefusal), so what lies past all of it is not asked about.
+	void noteRefusal(EntityID entity, const struct Task& task, world::WorldPoint position, const struct Memory& memory);
+
 	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need chain's by the query its
 	/// running `go` asks (resolveChainTarget); null for a task that asks no round.
 	[[nodiscard]] std::uint8_t* roundWideningOf(struct SourceReachMemo& memo, const struct Task& task) const;
@@ -1006,7 +1010,7 @@ private:
 
 	/// Brings a mover's route verdicts up to now. Done for every mover as an update begins, whoever decides in it, since other
 	/// colonists and MarkSystem read them too, and once more for each as he decides.
-	void keepRouteVerdicts(struct SourceReachMemo& sourceReach, const struct Memory& memory);
+	void keepRouteVerdicts(struct SourceReachMemo& sourceReach, const struct Memory& memory, world::WorldPoint position);
 
 	// --- Chain options (ChainOptions.cpp) ---
 

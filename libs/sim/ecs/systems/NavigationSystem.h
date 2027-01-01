@@ -47,6 +47,7 @@
 #include "StandPoints.h"
 
 #include <assets/placement/RemovalCursor.h>
+#include <globe/GroundExtent.h>
 #include <globe/PatchableMesh.h>
 #include <globe/Place.h>
 #include <globe/SpaceGrid.h>
@@ -388,6 +389,11 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters,
 																  const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity,
 																  const std::function<bool(world::WorldPoint)>& mayGo = {}) const;
+
+	// How far all the ground reaches that `mover` can walk to from `from` under `belief`, worked out at once
+	// (geometry::globe::ReachFrom::extent, in 2000 steps at the most): ground past it he has no way to.
+	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
+	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.
