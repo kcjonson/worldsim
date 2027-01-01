@@ -771,7 +771,7 @@ namespace ecs::test {
 
 	// Without it a small field waits for every strip of a large new one.
 	TEST_F(StripSystemTest, AFieldIsBegunOnceItsOwnStripsAreCut) {
-		const EntityID small = drawField();
+		const EntityID little = drawField();
 		const EntityID large = drawField(
 			rectangle(0, 10'000, 200'000, 110'000),
 			0,
@@ -779,7 +779,7 @@ namespace ecs::test {
 		);
 		seedStoreAt(*world, kLanding, 1000);
 		settle();
-		EXPECT_TRUE(strips->mayBeginStrip(small));
+		EXPECT_TRUE(strips->mayBeginStrip(little));
 		EXPECT_FALSE(strips->mayBeginStrip(large)) << "most of it is still to be cut";
 	}
 
