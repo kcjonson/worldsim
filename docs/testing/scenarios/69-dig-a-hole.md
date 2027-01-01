@@ -1,7 +1,7 @@
 # Scenario 69: Dig a hole
 
-**Status:** draft  
-**Last verified:** not run yet
+**Status:** ready  
+**Last verified:** 2027-01-01, steps 1 to 13, through the dev verbs and injected clicks
 
 The player places a Hole In The Ground, a colonist with a shovel digs it, and a cancelled one goes without a trace. Spec: [colony-orders.md](../../technical/colony-orders.md#sites-a-thing-that-has-to-be-dug).
 
@@ -26,7 +26,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 9. Select the hole: its panel has Remove and no Move.
 10. Pause, place another, and take its order back with Orders, Cancel, and a click on it: the wireframe goes at once, still paused. Press Esc.
 11. Still paused, place one on the same spot: it is taken. Press Esc.
-12. Resume until it is being dug, then select it: its panel has Cancel dig and no Move. Press Cancel dig: the colonist stops and keeps the shovel, the wireframe goes, and no hole appears.
+12. Resume until it is being dug, then select it: its panel is titled Hole In The Ground, with nothing under the title, and has Cancel dig and no Move. Press Cancel dig: the colonist stops and keeps the shovel, the wireframe goes, and no hole appears.
 13. Place one and draw a foundation over it: the wireframe and its Dig badge stay, and `what=marks` still lists the mark as the player's with no `regions`.
 
 ---

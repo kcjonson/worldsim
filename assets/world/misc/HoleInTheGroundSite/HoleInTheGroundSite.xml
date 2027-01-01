@@ -4,7 +4,7 @@
 <AssetDefinitions>
   <AssetDef>
     <defName>HoleInTheGroundSite</defName>
-    <label>Hole In The Ground Site</label>
+    <label>Hole In The Ground</label>
     <noun one="hole" other="holes"/>
     <assetType>parts</assetType>
 

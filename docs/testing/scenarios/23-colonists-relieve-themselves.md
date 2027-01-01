@@ -1,7 +1,7 @@
 # Scenario 23: Colonists relieve themselves
 
 **Status:** ready  
-**Last verified:** 2027-01-01, step 18, through the dev verbs. 2026-12-25 on the round planet, steps 1 to 17 and the exit. 2026-12-13
+**Last verified:** 2027-01-01, steps 18 to 22, through the dev verbs. 2026-12-25 on the round planet, steps 1 to 17 and the exit. 2026-12-13
 
 A colonist low on Bladder or Digestion picks a spot on the ground off the water, the best of 16 drawn within
 20 m of him, relieves himself

@@ -192,7 +192,7 @@ namespace world_sim {
 							}
 						);
 					}
-				} else {
+				} else if (!def.isSite()) {
 					content.subtitle = "Harvestable";
 				}
 			} else if (capabilities.edible.has_value()) {

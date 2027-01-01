@@ -88,7 +88,8 @@ TEST(EntityInfoModelTest, ASiteHasOnlyItsOrdersButtonAndWhatIsDugThereIsNotMoved
 		EXPECT_EQ(placed->point, point);
 		pressed = placed->defName;
 	};
-	const auto buttonsOf = [&](const char* defName) {
+	std::string subtitle;
+	const auto	buttonsOf = [&](const char* defName) {
 		const ecs::EntityID thing = world.createEntity();
 		ecs::setPosition(world, thing, point);
 		world.addComponent<ecs::Appearance>(thing, ecs::Appearance{.defName = defName});
@@ -97,6 +98,7 @@ TEST(EntityInfoModelTest, ASiteHasOnlyItsOrdersButtonAndWhatIsDugThereIsNotMoved
 		(void)model.refresh(
 			world_sim::FurnitureSelection{thing, defName, point, false}, world, movers, registry, assets::RecipeRegistry::Get(), callbacks, 0.0
 		);
+		subtitle = model.content().subtitle;
 		std::vector<world_sim::ActionButtonSlot> buttons;
 		for (const world_sim::InfoSlot& slot : model.content().slots) {
 			if (const auto* button = std::get_if<world_sim::ActionButtonSlot>(&slot); button != nullptr) {
@@ -106,6 +108,7 @@ TEST(EntityInfoModelTest, ASiteHasOnlyItsOrdersButtonAndWhatIsDugThereIsNotMoved
 		return buttons;
 	};
 	const auto site = buttonsOf(kSite);
+	EXPECT_EQ(subtitle, "") << "nothing is harvested from it";
 	ASSERT_EQ(site.size(), 1U);
 	EXPECT_EQ(site.front().label, "Cancel dig");
 	site.front().onClick();
