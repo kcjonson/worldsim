@@ -1,7 +1,7 @@
 # Scenario 65: Till a field
 
 **Status:** draft
-**Last verified:** never run
+**Last verified:** 2027-01-01
 
 Colonists till a drawn field strip by strip, walking along with the work, and what is tilled stays tilled. Specs: [farming.md](../../design/game-systems/world/farming.md), [ground-state-and-strips.md](../../technical/ground-state-and-strips.md#the-work).
 
@@ -32,7 +32,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 5. Pause, and `give?material=SmallStone&n=1&where=loose&at=<x>,<y>` about 2 m ahead of one tilling, on their row. Resume: they end that strip short of it, and the row is tilled on from the far side of it. Nobody stands on the stone. Once it is carried off the field, which may take hours, the ground it lay on is tilled.
 6. Open the work table (P): Food has Farming, and that has Plant. `work-priority?colonist=everyone&row=plant&set=forbid`: nobody begins another strip, and `Tilled` comes to a stop. Set it to `inherit`: they till again.
 7. With about half of it tilled, click Turn rows and drag the grip to straight south: whoever was tilling stops at once, what is tilled stays with its furrows, and the new ones run the new way. `Tilled` goes on from about where it was.
-8. Wait until nobody tills: all of the field is dark soil to its outline, with furrows of both directions and no grass, and the panel reads `Tilled: 100%`. A tree standing just off the field whose trunk takes ground on it keeps its half metre of grass, and the panel at 99%: fell it (`kill`) and the rest is tilled.
+8. Wait until nobody tills: all of the field is dark soil to its outline, with furrows of both directions and no grass, and the panel reads `Tilled: 100%`. A tree standing just off the field whose trunk takes ground on it keeps its half metre of grass, and the panel at 99%: have it felled (Orders, Chop) and the rest is tilled.
 9. `field?pts=-46,8;-34,8;-34,12;-46,12&rows=0`, on ground that `ground` calls buildable. While somebody tills there, select it and press Remove field twice: they stop at once, and what they had tilled stays.
 
 ---
