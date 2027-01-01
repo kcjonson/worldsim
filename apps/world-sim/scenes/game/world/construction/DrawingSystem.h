@@ -1266,6 +1266,7 @@ namespace world_sim {
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
 			std::vector<CloseGround>   closesAsked; // the ground every home's check and wallHomeTakes read on the way to the choice
+			std::vector<bool>		   demolishing; // each open home's foundation, which no version moves with
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 

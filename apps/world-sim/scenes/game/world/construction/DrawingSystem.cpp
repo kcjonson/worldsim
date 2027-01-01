@@ -2173,7 +2173,12 @@ namespace world_sim {
 		const std::vector<WallHome>& homes = wallHomes_.back();
 		SnapMemoKey					 key = snapMemoKey(pointer, freeform, preset);
 		key.wallHost = ec::kInvalidFoundation;
-		if (!wallHomeChoice_ || wallHomeChoice_->key != key || !closesStillAnswer(wallHomeChoice_->closesAsked)) {
+		std::vector<bool> demolishing;
+		for (const WallHome& home : homes) {
+			demolishing.push_back(foundationIsDemolishing(home.foundation));
+		}
+		if (!wallHomeChoice_ || wallHomeChoice_->key != key || wallHomeChoice_->demolishing != demolishing ||
+			!closesStillAnswer(wallHomeChoice_->closesAsked)) {
 			std::vector<ec::FoundationId> among;
 			for (const WallHome& home : homes) {
 				among.push_back(home.foundation);
@@ -2219,7 +2224,11 @@ namespace world_sim {
 				taker = landed != preference.end() ? *landed : 0;
 			}
 			wallHomeChoice_ = WallHomeChoice{
-				.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker]), .closesAsked = std::move(closesAsked)
+				.key = key,
+				.foundation = order[*taker]->foundation,
+				.check = std::move(checks[*taker]),
+				.closesAsked = std::move(closesAsked),
+				.demolishing = std::move(demolishing),
 			};
 		}
 		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);
