@@ -18,12 +18,14 @@
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
@@ -36,6 +38,7 @@
 #include <fields/RowAxes.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Polygon.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/Frame.h>
 #include <worldgen/data/GeneratedWorld.h>
 
@@ -51,6 +54,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -437,6 +441,77 @@ namespace {
 		ASSERT_TRUE(isSetUp(box) && isSetUp(shelf));
 		EXPECT_EQ(entities.getComponent<ecs::Location>(box)->point, shelfAt);
 		EXPECT_EQ(entities.getComponent<ecs::Location>(shelf)->point, boxAt);
+	}
+
+	// The first is set up over the ground she stands on, which says nothing of the next: she is moved off it and goes on.
+	TEST(HeadlessGameTest, TwoCratesAreSetUpOneAfterTheOther) {
+		const GameData data;
+		HeadlessGame   game(world_sim::testing::forestGame(data));
+		ecs::World&	   entities = game.entities();
+		game.step();
+
+		const auto fits = [&game](const char* defName, const world::WorldPoint& at) {
+			return !game.items().refusalAt(defName, at, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
+		};
+		constexpr glm::vec2				 kApart{2.0F, 0.0F};
+		std::optional<world::WorldPoint> spot;
+		for (int index = 0; index < 200 && !spot.has_value(); ++index) {
+			const world::WorldPoint at =
+				game.home() + glm::vec2(static_cast<float>(index % 15) * 2.0F - 14.0F, static_cast<float>(index / 15) * 2.0F + 4.0F);
+			if (fits("Shelf", at) && fits("StorageBox", at + kApart)) {
+				spot = at;
+			}
+		}
+		ASSERT_TRUE(spot.has_value());
+		const ecs::EntityID shelf = game.items().spawnEntity("Shelf", *spot, 0);
+		const ecs::EntityID box = game.items().spawnEntity("StorageBox", *spot + kApart, 0);
+		ASSERT_TRUE(shelf != ecs::kInvalidEntity && box != ecs::kInvalidEntity);
+		const auto whereIs = [&entities](ecs::EntityID entity) { return entities.getComponent<ecs::Location>(entity)->point; };
+		const auto isSetUp = [&entities](ecs::EntityID item) { return !entities.hasComponent<ecs::Packaged>(item); };
+		const world::WorldPoint shelfAt = whereIs(shelf);
+		const world::WorldPoint boxAt = whereIs(box);
+		ecs::package(entities, shelf, ecs::Packaged{});
+		ecs::package(entities, box, ecs::Packaged{});
+
+		// She sees both crates before either has a spot.
+		const ecs::EntityID		ann = firstColonist(entities);
+		const world::WorldPoint within = shelfAt + glm::vec2(0.3F, 0.0F);
+		for (std::uint32_t step = 0; step < ticks::updatesFor(1.0); ++step) {
+			ecs::setPosition(entities, ann, within);
+			game.step();
+		}
+		ecs::package(entities, shelf, ecs::Packaged{.targetPosition = shelfAt, .targetRotation = 0.0F});
+		ecs::package(entities, box, ecs::Packaged{.targetPosition = boxAt, .targetRotation = 0.0F});
+		const auto setsUpShelf = [&] {
+			const auto* action = entities.getComponent<ecs::Action>(ann);
+			return action != nullptr && action->isActive() && action->hasPackagedThing() && action->packagedThing().packagedEntityId == shelf;
+		};
+		for (std::uint32_t step = 0; step < ticks::updatesFor(2.0) && !setsUpShelf(); ++step) {
+			ecs::setPosition(entities, ann, within);
+			ecs::requestDecision(*entities.getComponent<ecs::Task>(ann));
+			game.step();
+		}
+		ASSERT_TRUE(setsUpShelf());
+
+		for (std::uint32_t step = 0; step < ticks::updatesFor(30.0) && !isSetUp(shelf); ++step) {
+			game.step();
+		}
+		ASSERT_TRUE(isSetUp(shelf));
+		ASSERT_FALSE(isSetUp(box));
+		// The Shelf is 1 m by 0.4 m.
+		const glm::vec2 stands = world::offset(shelfAt, whereIs(ann));
+		ASSERT_TRUE(std::abs(stands.x) < 0.5F && std::abs(stands.y) < 0.2F) << "test setup: she stands outside it, at " << stands.x << ", " << stands.y;
+
+		for (std::uint32_t step = 0; step < ticks::updatesFor(60.0) && !isSetUp(box); ++step) {
+			game.step();
+			const auto* memo = entities.getComponent<ecs::SourceReachMemo>(ann);
+			ASSERT_NE(memo, nullptr);
+			ASSERT_EQ(memo->verdictCount(), 0U) << "step " << step;
+			ASSERT_TRUE(memo->waysToProve.empty()) << "step " << step;
+		}
+		EXPECT_TRUE(isSetUp(box));
+		EXPECT_EQ(whereIs(shelf), shelfAt);
+		EXPECT_EQ(whereIs(box), boxAt);
 	}
 
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
