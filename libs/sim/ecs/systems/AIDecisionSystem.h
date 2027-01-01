@@ -666,6 +666,10 @@ public:
 		return m_claims;
 	}
 
+	/// `place` is one `colonist` got to the walk's end for and still can't work: it is passed by as one with no known way is
+	/// (SourceReachMemo's verdicts), for as long.
+	void recordNoWayTo(EntityID colonist, world::WorldPoint place);
+
 	/// File `task`'s current claims with the index, for claims the chain runner took after this update's decisions, so a
 	/// creature whose query reads the index later in the same update sees them. Nothing to file while nobody has read the
 	/// index: the build reads the task.

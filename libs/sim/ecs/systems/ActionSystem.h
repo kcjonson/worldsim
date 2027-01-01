@@ -876,7 +876,7 @@ private:
 
 	/// `<till>` (systems/action/FieldActions.cpp): moves his stretch on by `gameSeconds` of work and him along with it, and
 	/// completes at its end. His chain ends, what is done being kept, when something lies on a half metre he comes to, when
-	/// the stretch is over, or when he is too far from it.
+	/// the stretch is over, or when he is too far from it. One who can't get near enough to begin passes that end by for a while.
 	void advanceTill(float gameSeconds, const Actor& actor, struct Action& action);
 
 	/// Readies the wall `blueprintEntity` to complete, true when it may. It is held, moving nobody, while it

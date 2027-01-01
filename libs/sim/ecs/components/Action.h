@@ -208,7 +208,7 @@ namespace ecs {
 		world::WorldPoint stand;
 		double			  standMm = 0.0;
 		std::int32_t	  halfMetre = -1; // the last looked at
-		/// Work begins once he is at his first stand, or gets no nearer to it than he was.
+		/// Work begins once he is at his first stand, or within reach of it and no nearer than he was.
 		bool   isAtStart = false;
 		double metersToStart = std::numeric_limits<double>::max();
 	};

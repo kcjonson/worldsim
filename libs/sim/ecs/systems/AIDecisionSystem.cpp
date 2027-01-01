@@ -2102,6 +2102,17 @@ namespace ecs {
 				  pointText(task.targetPosition).c_str());
 	}
 
+	void AIDecisionSystem::recordNoWayTo(EntityID colonist, world::WorldPoint place) {
+		auto*		memo = world->getComponent<SourceReachMemo>(colonist);
+		const auto* memory = world->getComponent<Memory>(colonist);
+		if (memo == nullptr || memory == nullptr || m_navSystem == nullptr) {
+			return;
+		}
+		memo->recordVerdict(
+			verdictKeyOf({}, place), {.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory->beliefVersion}, m_tick
+		);
+	}
+
 	void AIDecisionSystem::dropRoute(Task& task) {
 		if (task.routeTicket != 0 && m_navSystem != nullptr) {
 			m_navSystem->cancelRoute(task.routeTicket);

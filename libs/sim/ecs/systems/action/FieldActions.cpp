@@ -1,5 +1,6 @@
 // Tilling a strip of a field (docs/technical/ground-state-and-strips.md, The moving action).
 
+#include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
 #include "../NavigationSystem.h"
 #include "../StripSystem.h"
@@ -67,7 +68,7 @@ namespace ecs {
 			return navigation->standPointsBeside(place, at, radiusOf(world, worker)).nearest();
 		}
 
-		/// Walks him straight toward `to`, as far as `meters`. The metres he went: none when that is no ground to stand on.
+		/// Walks him straight toward `to`, as far as `meters`. The metres he went: none when something is in the way.
 		double stepToward(World& world, EntityID worker, const world::WorldPoint& to, double meters) {
 			const world::WorldPoint from = placeOf(world, worker);
 			const double			apart = world::distanceMeters(from, to);
@@ -76,7 +77,7 @@ namespace ecs {
 			}
 			const world::WorldPoint next = apart <= meters ? to : from + world::offsetExact(from, to) * (meters / apart);
 			const auto*				navigation = world.tryGetSystem<NavigationSystem>();
-			if (navigation != nullptr && navigation->hasMesh() && !navigation->isOnMesh(next)) {
+			if (navigation != nullptr && navigation->hasMesh() && !navigation->isStraightWayClear(from, next)) {
 				return 0.0;
 			}
 			setPosition(world, worker, next);
@@ -155,23 +156,28 @@ namespace ecs {
 			endChainOf(actor.entity, "its work on the strip is over");
 			return;
 		}
-		const double apart = world::distanceMeters(actor.position, till.stand);
-		if (till.isAtStart && apart > kActionReachMeters + radiusOf(*world, actor.entity)) {
-			endChainOf(actor.entity, "it is too far from its work on the strip");
-			return;
-		}
+		const double reach = kActionReachMeters + radiusOf(*world, actor.entity);
 
 		// He walks at the player's speed and not the clock's, as everywhere.
 		const double metersPerSecond = walkingSpeed(*world, actor.entity) / kClockRate;
 		double		 secondsLeft = gameSeconds;
 		double		 metersLeft = secondsLeft * metersPerSecond;
 		if (!till.isAtStart) {
+			const double apart = world::distanceMeters(actor.position, till.stand);
 			const double went = stepToward(*world, actor.entity, till.stand, metersLeft);
-			till.isAtStart = apart - went < kAtStartMeters || apart >= till.metersToStart;
-			till.metersToStart = apart;
-			if (!till.isAtStart) {
+			const bool	 isThere = apart - went < kAtStartMeters;
+			if (!isThere && apart < till.metersToStart) {
+				till.metersToStart = apart;
 				return;
 			}
+			if (!isThere && apart - went > reach) {
+				if (AIDecisionSystem* decisions = decisionSystem()) {
+					decisions->recordNoWayTo(actor.entity, fields::placeOf(stretch->rows, {stretch->reached(), stretch->middleAhead().y}));
+				}
+				endChainOf(actor.entity, "it can't get near enough to begin on the strip");
+				return;
+			}
+			till.isAtStart = true;
 			if (went > 0.0) {
 				metersLeft -= went;
 				secondsLeft -= went / metersPerSecond;
@@ -183,6 +189,10 @@ namespace ecs {
 		const auto				length = static_cast<double>(std::abs(stretch->to - stretch->from));
 		const double			stripStart = strips.halfMetreBox(till.strip, 0).lowX;
 		while (secondsLeft > 0.0 && action.state != ActionState::Complete) {
+			if (world::distanceMeters(placeOf(*world, actor.entity), till.stand) > reach) {
+				endChainOf(actor.entity, "it is too far from its work on the strip");
+				return;
+			}
 			const double place = static_cast<double>(stretch->from) + way * stretch->workedMm;
 			const auto	 halfMetre =
 				static_cast<std::int32_t>(std::floor((place + way * kRoundingMm - stripStart) / static_cast<double>(fields::kHalfMetreMm)));
@@ -207,14 +217,15 @@ namespace ecs {
 			if (length - stretch->workedMm < kRoundingMm) {
 				action.state = ActionState::Complete;
 			}
+			// Within the loop, so that a long tick takes him the way many short ones do.
+			if (stretch->workedMm - till.standMm >= kStandEveryMm) {
+				const world::WorldPoint at = placeOf(*world, actor.entity);
+				till.stand =
+					standFor(*world, actor.entity, at, fields::placeOf(stretch->rows, stretch->middleAhead())).value_or(till.stand);
+				till.standMm = stretch->workedMm;
+			}
+			metersLeft -= stepToward(*world, actor.entity, till.stand, metersLeft);
 		}
-
-		if (stretch->workedMm - till.standMm >= kStandEveryMm) {
-			const world::WorldPoint at = placeOf(*world, actor.entity);
-			till.stand = standFor(*world, actor.entity, at, fields::placeOf(stretch->rows, stretch->middleAhead())).value_or(till.stand);
-			till.standMm = stretch->workedMm;
-		}
-		stepToward(*world, actor.entity, till.stand, metersLeft);
 	}
 
 } // namespace ecs

@@ -359,6 +359,10 @@ class NavigationSystem : public ISystem {
 	// pass only one that is always open or held open.
 	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const geometry::nav::BeliefFilter& belief) const;
 
+	// Whether somebody may be moved straight from one point to another a few metres off: every point between is clear ground as
+	// isValidPosition reads it, and no built wall, a locked door being one, is in the way, whoever knows of it.
+	[[nodiscard]] bool isStraightWayClear(world::WorldPoint first, world::WorldPoint second) const;
+
 	// Answers, for a point no more than `reachMeters` from `from`, how many metres a disc of `agentRadiusMeters` walks straight at
 	// it from `from` before it is against the first built wall in the way, the whole way when none is. Walls and doors are read
 	// as wallBlocksWalking reads them, and once, here: ask it at once, and keep it for no later tick.
