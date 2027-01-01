@@ -16,8 +16,11 @@
 // unless every one but the grass holds a mark. Each update of a round reads and matches one tile; of each the best and the
 // middle of 8 rounds are taken, and the dearest update's told, in microseconds:
 // - still: with nothing changed.
+// - far: with a tree felled 30 m off the field before the round, as happens wherever anybody fells.
+// - near: with a tree on the field felled before it.
 // - spots: with ground to set each loose thing down on found again.
 // - first: with every mark made and every spot found, as when the field is new.
+// The run fails too if a tree far off has any of the field read again, or one on it none.
 // And of a round where nothing changed:
 // - whole: its updates together.
 // - list: where every pile and crate lies noted down, which falls in the poll before the round.
@@ -358,6 +361,8 @@ namespace {
 		return ring;
 	}
 
+	constexpr int kFieldRounds = 8;
+
 	/// A field, and nothing else to clear.
 	class LoneField {
 	  public:
@@ -384,9 +389,17 @@ namespace {
 			standInRows(things, kBush, -kRound, size + kRound, 3.0F, 1.6F);
 			standInRows(things, kStone, -kRound, size + kRound, 4.0F, 2.0F);
 			for (const Standing& each : things) {
-				onField[each.defName] += ground.contains(kLanding + each.position) ? 1U : 0U;
+				const bool isOnField = ground.contains(kLanding + each.position);
+				onField[each.defName] += isOnField ? 1U : 0U;
+				if (isOnField && each.defName == kTree) {
+					treesOnField.push_back(each.position);
+				}
 			}
 			const float reach = glm::length(size) + 20.0F;
+			for (int index = 0; index < kFieldRounds; ++index) {
+				treesFarOff.emplace_back(size.x / 2.0F + static_cast<float>(index), -30.0F);
+				things.push_back({kTree, treesFarOff.back()});
+			}
 			placeGround(land, executor, size / 2.0F, reach, things);
 
 			NavigationSystem& navigation = world.registerSystem<NavigationSystem>();
@@ -474,6 +487,11 @@ namespace {
 			return round;
 		}
 		void drop() { clearing.drop(world, owner); }
+		void fellFarOff() { fellOneOf(treesFarOff); }
+		void fellOnTheField() {
+			fellOneOf(treesOnField);
+			--onField[kTree];
+		}
 		/// Something about the structures changes, far off.
 		void changeStructures() {
 			isBuilt = !isBuilt;
@@ -484,8 +502,17 @@ namespace {
 		/// How many of each kind stand or lie on the field, its loose piles as "piles", the plants that are entities as "spawned".
 		[[nodiscard]] const std::map<std::string, std::size_t>& things() const { return onField; }
 		[[nodiscard]] std::uint64_t searches() const { return clearing.setDownSearches(); }
+		[[nodiscard]] std::uint64_t placedReads() const { return clearing.placedReads(); }
 
 	  private:
+		void fellOneOf(std::vector<glm::vec2>& trees) {
+			const world::WorldPoint at = kLanding + trees.back();
+			trees.pop_back();
+			if (!executor.removeEntity(at.chunk(), at, kTree)) {
+				throw std::runtime_error("no tree there to fell");
+			}
+		}
+
 		world::globe::test_support::MadeUpGround land{world::WorldGrid::active().planet()};
 		construction::ConstructionWorld			 topology;
 		assets::PlacementExecutor				 executor{assets::AssetRegistry::Get()};
@@ -496,6 +523,8 @@ namespace {
 		glm::vec2								 size;
 		world::PointRing						 outline;
 		std::map<std::string, std::size_t>		 onField;
+		std::vector<glm::vec2>					 treesOnField;
+		std::vector<glm::vec2>					 treesFarOff;
 		EntityID								 owner = kInvalidEntity;
 		uint64_t								 root = 0;
 		construction::FoundationId				 elsewhere = construction::kInvalidFoundation;
@@ -503,18 +532,28 @@ namespace {
 	};
 
 	void BM_FieldClearing(benchmark::State& state) {
-		constexpr int kRounds = 8;
 		for (auto iteration : state) {
 			const auto setting = [&state](int index) { return static_cast<int>(state.range(index)); };
 			LoneField  field(static_cast<float>(state.range(0)), setting(1), setting(2), setting(3));
 			std::vector<LoneField::Round> still;
+			std::vector<LoneField::Round> far;
+			std::vector<LoneField::Round> near;
 			std::vector<LoneField::Round> spots;
 			std::vector<LoneField::Round> first;
 			std::uint64_t				  searches = 0;
-			for (int round = 0; round < kRounds; ++round) {
+			bool						  isReadAsItShould = true;
+			for (int round = 0; round < kFieldRounds; ++round) {
 				field.drop();
 				first.push_back(field.round());
+				(void)field.round(); // the marks of the first round's later tiles moved what its earlier ones were matched to
 				still.push_back(field.round());
+				const std::uint64_t readsBefore = field.placedReads();
+				field.fellFarOff();
+				far.push_back(field.round());
+				isReadAsItShould = isReadAsItShould && field.placedReads() == readsBefore;
+				field.fellOnTheField();
+				near.push_back(field.round());
+				isReadAsItShould = isReadAsItShould && field.placedReads() > readsBefore;
 				field.changeStructures();
 				searches = field.searches();
 				spots.push_back(field.round());
@@ -527,6 +566,10 @@ namespace {
 			}
 			if (field.marked() != cleared || searches == 0) {
 				state.SkipWithError("not all that is on the field was marked, or no spot looked for");
+				break;
+			}
+			if (!isReadAsItShould) {
+				state.SkipWithError("the field was read for a tree far off, or not for one on it");
 				break;
 			}
 			struct Cost {
@@ -552,6 +595,8 @@ namespace {
 				return most;
 			};
 			told("still", dearest(still));
+			told("far", dearest(far));
+			told("near", dearest(near));
 			told("spots", dearest(spots));
 			told("first", dearest(first));
 			told("whole", costOf(still, [](const LoneField::Round& round) {

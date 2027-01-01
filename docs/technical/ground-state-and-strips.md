@@ -130,7 +130,7 @@ A stretch closes its strip to everyone **but its worker**. A colonist at work de
 
 `StripSystem` (`libs/sim/ecs/systems/`, priority 59, after `ConstructionSystem` at 58, which reads the fields' tiles, and before the decision at 60) keeps each field's open strips, and cuts again only the ones under what changed:
 
-- **Something came or went.** `RegionClearing` leaves the ground taken on each 20 m tile of a field as its round reads it ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)). When a tile's revision moves, the half metres closed on the strips under it are worked out again, and a strip whose half metres changed is cut. A strip is offered once every tile its box touches has been read with its chunks placed.
+- **Something came or went.** `RegionClearing` leaves the ground taken on each 20 m tile of a field as its round looks at it, and reads what is placed there again only when it may have changed ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)). When a tile's revision moves, the half metres closed on the strips under it are worked out again, and a strip whose half metres changed is cut. A strip is offered once every tile its box touches has been read with its chunks placed.
 - **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut.
 - **Rows turned, or the field removed.** Its strips and its goal go. Turned rows make all its strips others, which open as new ones do.
 
