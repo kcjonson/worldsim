@@ -56,10 +56,13 @@ namespace world_sim {
 		if (share->onHand == 0) {
 			return ecs::isSourceKnown(world, seed->item) ? "none in storage" : "No known source";
 		}
-		const double area = std::abs(geometry::signedAreaSquareMeters(field.ring));
-		const double covered = share->squareMeters + ecs::CropSeed::kSlackUnits / seed->unitsPerSquareMeter;
-		const double shown = covered < area ? std::floor(covered) : area;
-		return "covers about " + std::to_string(std::llround(shown)) + " of " + std::to_string(std::llround(area)) + " m\xC2\xB2";
+		// Both down, so that the fields of a crop never add up to more than is stored.
+		const auto wholeSquareMeters = [](double squareMeters) {
+			constexpr double kRoundingError = 0.01;
+			return std::to_string(static_cast<std::int64_t>(std::floor(squareMeters + kRoundingError)));
+		};
+		return "covers about " + wholeSquareMeters(share->squareMeters) + " of " +
+			   wholeSquareMeters(std::abs(geometry::signedAreaSquareMeters(field.ring))) + " m\xC2\xB2";
 	}
 
 } // namespace world_sim

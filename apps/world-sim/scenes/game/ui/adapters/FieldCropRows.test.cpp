@@ -115,7 +115,7 @@ namespace world_sim::test {
 		EXPECT_EQ(seed(), "none in storage");
 		const ecs::EntityID container = ecs::test::seedStoreAt(world, kLanding, 11);
 		EXPECT_EQ(seed(), "covers about 22 of 80 m\xC2\xB2");
-		const auto second = store.add(construction::test::landingFrame(), {{0, 9000}, {10'000, 9000}, {10'000, 13'000}, {0, 13'000}}, 0);
+		const auto second = store.add(construction::test::landingFrame(), {{0, 9000}, {10'000, 9000}, {10'000, 13'060}, {0, 13'060}}, 0);
 		ASSERT_EQ(second.refusal, "");
 		ASSERT_EQ(store.setCrop(second.id, crop), "");
 		EXPECT_EQ(seedText(world, *store.get(second.id)), "covers about 0 of 40 m\xC2\xB2");
@@ -124,6 +124,7 @@ namespace world_sim::test {
 		EXPECT_EQ(seedText(world, *store.get(second.id)), "covers about 20 of 40 m\xC2\xB2");
 		ecs::test::setSeedIn(world, container, 1000);
 		EXPECT_EQ(seed(), "covers about 80 of 80 m\xC2\xB2");
+		EXPECT_EQ(seedText(world, *store.get(second.id)), "covers about 40 of 40 m\xC2\xB2") << "40.6, both rounded down";
 	}
 
 } // namespace world_sim::test
