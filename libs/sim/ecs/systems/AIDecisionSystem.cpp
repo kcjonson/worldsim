@@ -1723,10 +1723,13 @@ namespace ecs {
 			world::WorldPoint				   stand;
 			const SourceReachMemo::FieldEnds* field = nullptr;
 		};
-		Due longest;
+		Due		   longest;
+		const auto isBefore = [&longest](const SourceReachMemo::FieldEnds& field, EntityID entity) {
+			return longest.field == nullptr || field.dueAt < longest.field->dueAt || (field.dueAt == longest.field->dueAt && entity < longest.entity);
+		};
 		for (auto [entity, location, memo, memory] : world->view<Location, SourceReachMemo, Memory>()) {
 			for (const SourceReachMemo::FieldEnds& field : memo.fieldsLookedOver()) {
-				if (field.isDue(location.point, m_tick) && (longest.field == nullptr || field.dueAt < longest.field->dueAt)) {
+				if (field.isDue(location.point, m_tick) && isBefore(field, entity)) {
 					longest = {.entity = entity, .memo = &memo, .memory = &memory, .stand = location.point, .field = &field};
 				}
 			}
@@ -1735,6 +1738,10 @@ namespace ecs {
 			return;
 		}
 		const EntityID field = longest.field->field;
+		if (!world->isAlive(field)) {
+			longest.memo->forgetField(field);
+			return;
+		}
 		if (longest.field->isPutOff) {
 			lookForWaysTo(field, longest.entity, *longest.memo, longest.stand, *longest.memory);
 			return;

@@ -688,6 +688,8 @@ TEST(MemoryQueries, SourceReachMemoHoldsTheEndsOfAFieldHeHasNoWayTo) {
 	EXPECT_TRUE(memo.hasNoWayToEnd(kOther, open)) << "he is still owed a look";
 	EXPECT_NE(memo.rulingsVersion(), version) << "a wait on it ends";
 
+	memo.recordFieldEnds(kField, outside, 2 * kAge, {});
+	EXPECT_FALSE(isDue(kField, open, 3 * kAge)) << "it rules nothing out, whatever ground he stands on";
 	memo.recordFieldEnds(kField, outside, 2 * kAge, shut);
 	memo.forgetField(kField);
 	EXPECT_FALSE(memo.hasNoWayToEnd(kField, shut.front()));

@@ -194,7 +194,9 @@ namespace ecs {
 			std::uint64_t				   dueAt = 0; ///< from when on they are looked for, or whether he still stands on that ground
 			world::WorldPoint			   stoodAt;	  ///< where he last was seen to stand on it
 
-			[[nodiscard]] bool isDue(world::WorldPoint stand, std::uint64_t now) const { return now >= dueAt && (isPutOff || stand != stoodAt); }
+			[[nodiscard]] bool isDue(world::WorldPoint stand, std::uint64_t now) const {
+				return now >= dueAt && (isPutOff || (!noWayTo.empty() && stand != stoodAt));
+			}
 		};
 
 		/// The first AI update the field's ends may be looked for in: not twice in kVerdictMinTicks, however many open meanwhile.

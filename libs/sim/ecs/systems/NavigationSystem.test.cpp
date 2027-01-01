@@ -4875,7 +4875,9 @@ TEST_F(NavigationSystemTest, APlaceHeCanStandBesideIsOneHeHasAWayTo) {
 	std::vector<world::WorldPoint>		 places = open;
 	places.insert(places.end(), shut.begin(), shut.end());
 	EXPECT_EQ(rig.nav.placesWithNoWay(places, fromLanding(20.0F, 15.0F), kAgentRadius, {}, kInvalidEntity), std::optional(shut));
-	EXPECT_EQ(rig.nav.placesWithNoWay(places, kLanding + kUnmeshed, kAgentRadius, {}, kInvalidEntity), std::nullopt)
+	const world::WorldPoint inTheWall = fromLanding(19.3F, 20.0F);
+	ASSERT_NE(rig.nav.componentAt(inTheWall), geometry::nav::kNoComponent) << "test setup: with no label he is taken to stand beside it";
+	EXPECT_EQ(rig.nav.placesWithNoWay(places, inTheWall, kAgentRadius, {}, kInvalidEntity), std::nullopt)
 		<< "from where he can't stand nothing is known";
 }
 

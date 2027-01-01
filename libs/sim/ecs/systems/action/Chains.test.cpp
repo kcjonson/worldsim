@@ -8080,6 +8080,9 @@ namespace ecs::test {
 				}
 			}
 
+			/// How long what was found of a field stands at the least, as runUntil counts: an AI update is kTick of it.
+			static constexpr float kFindingSeconds = static_cast<float>(SourceReachMemo::kVerdictMinTicks) * kTick;
+
 			/// What became of a colonist's tries at the one field, by the updates look() was called after.
 			struct Tries {
 				std::optional<fields::StripKey> strip;
@@ -8123,7 +8126,7 @@ namespace ecs::test {
 				const std::uint64_t belief = memory(colonist).beliefVersion;
 				const std::uint64_t epoch = nav->connectivityEpoch();
 				ecs::setPosition(*world, colonist, kLanding + to);
-				EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, 15.0F));
+				EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, kFindingSeconds + 10.0F));
 				EXPECT_EQ(memory(colonist).beliefVersion, belief);
 				EXPECT_EQ(nav->connectivityEpoch(), epoch);
 			}
@@ -8393,9 +8396,9 @@ namespace ecs::test {
 				look(colonist, tries);
 				epochs.insert(nav->connectivityEpoch());
 				turnTheKeyNowAndThen(farDoor, ++update);
-				return tries.searches >= 4;
+				return tries.searches >= 2;
 			},
-			60.0F
+			kFindingSeconds + 20.0F
 		));
 		EXPECT_GT(epochs.size(), 5U);
 		EXPECT_EQ(tries.strips, tries.searches) << "one refusal and he is past the field";
@@ -8440,10 +8443,11 @@ namespace ecs::test {
 				// Past when what the first of them found goes again, the ground having changed.
 				const bool isLater = update > static_cast<int>(SourceReachMemo::kVerdictMinTicks) + 20;
 				return isLater && std::ranges::all_of(colonists, [&](EntityID colonist) {
-					return walksToAStrip(colonist) && world::offset(kLanding, task(colonist).targetPosition).x > 22.0F;
+					const std::optional<fields::StripKey> strip = stripOf(colonist);
+					return strip.has_value() && strip->segment >= 2;
 				});
 			},
-			20.0F
+			kFindingSeconds + 20.0F
 		));
 		EXPECT_EQ(most, 1U);
 		EXPECT_GT(epochs.size(), 1U);
@@ -8529,7 +8533,7 @@ namespace ecs::test {
 		EXPECT_EQ(wired.evaluator->recordCount(goal), 1U);
 
 		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
-		EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, 10.0F));
+		EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, kFindingSeconds + 10.0F));
 	}
 
 	// Without it every colony pays for fields it has none of.
