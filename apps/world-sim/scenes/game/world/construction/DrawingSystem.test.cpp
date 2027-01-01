@@ -3273,6 +3273,53 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallSplitInItsOwnMergeMakesNoWood) {
 	ASSERT_EQ(joining.size(), 3U) << "one of them split by the other's end";
 }
 
+// A wall a player ordered that the merge splits for a joining wall's end costs what it did, and keeps what was brought to it.
+TEST_F(DrawingJoiningWallTest, AWallSplitForAJoiningWallCostsAsMuchAsBefore) {
+	ASSERT_NO_FATAL_FAILURE(draw({
+		{{{0.0864F, -5.8191F}, {4.072F, -6.0072F}, {3.8752F, -0.1269F}, {-0.0132F, -0.0012F}}, {true, true, false, true}, "Standard"},
+		{{{-4.8434F, 0.0756F}, {-0.0132F, -0.0012F}, {-0.0798F, 7.1257F}, {-4.9796F, 6.7729F}}, {false, true, true, false}, "Light"},
+		{{{-5.2493F, -6.0663F}, {0.0864F, -5.8191F}, {-0.0132F, -0.0012F}, {-4.8434F, 0.0756F}}, {true, true, true, false}, "Standard"},
+	}));
+	ASSERT_NO_FATAL_FAILURE(buildFloor(1));
+	ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.x > -0.5F && middle.y > 0.5F; }));
+	ASSERT_NO_FATAL_FAILURE(buildFloor(2));
+	ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.y > 6.0F || (middle.y < -5.0F && middle.x < 0.0F); }));
+	// The planned walls drawn along the line between the two west houses.
+	const auto between = [this] {
+		std::vector<construction::SegmentId> walls;
+		for (const construction::WallSegment& wall : drawing->world().segments()) {
+			const float from = ecs::test::metersFromLanding(drawing->world().getVertex(wall.v0)->point).y;
+			const float to = ecs::test::metersFromLanding(drawing->world().getVertex(wall.v1)->point).y;
+			if (!wall.madeByMerge && !construction::isBuilt(wall) && std::abs(from) < 0.2F && std::abs(to) < 0.2F) {
+				walls.push_back(wall.id);
+			}
+		}
+		return walls;
+	};
+	ASSERT_EQ(between().size(), 1U);
+	wallSite(between().front()).delivered = wallSite(between().front()).required;
+	const uint32_t cost = wallSite(between().front()).required.front().second;
+	const Goods	   before = allGoods();
+	ASSERT_NO_FATAL_FAILURE(buildFloor(0));
+	ASSERT_EQ(drawing->world().foundations().size(), 1U);
+	EXPECT_EQ(allGoods(), before);
+	EXPECT_TRUE(dropped().empty());
+	const std::vector<construction::SegmentId> pieces = between();
+	ASSERT_EQ(pieces.size(), 2U);
+	uint32_t required = 0;
+	uint32_t delivered = 0;
+	for (const construction::SegmentId piece : pieces) {
+		for (const auto& [defName, quantity] : wallSite(piece).required) {
+			required += quantity;
+		}
+		for (const auto& [defName, quantity] : wallSite(piece).delivered) {
+			delivered += quantity;
+		}
+	}
+	EXPECT_EQ(required, cost);
+	EXPECT_EQ(delivered, cost);
+}
+
 // Four houses whose sides lean: the walls at their corner meet closely enough once the last joins that none is put in for
 // the one that goes. A plan leaves all that was brought to it, and one that stood what tearing it down would.
 TEST_F(DrawingJoiningWallTest, AJoiningWallThatNoneReplacesLeavesItsGoodsWhereItWas) {
