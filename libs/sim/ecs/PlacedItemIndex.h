@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -113,7 +114,8 @@ namespace ecs {
 
 		/// `entity`'s entry, installed or pending.
 		[[nodiscard]] const Entry* find(EntityID entity) const;
-		/// The installed item standing exactly at `position`, the point a task aims at for it; null for none.
+		/// The installed item standing exactly at `position`, the point a task aims at for it, the first in entity order; null
+		/// for none.
 		[[nodiscard]] const Entry* installedAt(world::WorldPoint position) const;
 		/// Every installed and pending entry, in entity order.
 		template <typename Visit> void forEach(Visit&& visit) const {
@@ -153,6 +155,7 @@ namespace ecs {
 
 		std::map<Key, Entry>							   entries;
 		std::unordered_map<BucketKey, std::vector<Key>> buckets;
+		std::set<std::pair<world::WorldPoint, EntityID>> installedByPosition;
 		std::vector<std::pair<world::WorldPoint, world::WorldPoint>> changed;
 		std::size_t													 changedAtRefresh = 0; ///< the first of `changed`, up to the last refresh
 		std::uint64_t									   revisionCount = 0;
