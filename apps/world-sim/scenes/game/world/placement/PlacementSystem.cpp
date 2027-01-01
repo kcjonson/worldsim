@@ -242,11 +242,18 @@ namespace world_sim {
 		  fields(args.fields) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
+			const float turnRadians = assets::turnRadiansFromQuanta(turnQuanta);
+			// The index sees neither a new item nor a crate's spot before its next refresh, which a pause puts off; nothing
+			// else may be put there before then.
+			auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>();
 			if (relocatingEntityId != ecs::EntityID{0}) {
 				// A colonist will carry it there. It is still a crate: the release that placed it checked (cancelIfCrateGone).
 				auto* packaged = ecsWorld->getComponent<ecs::Packaged>(relocatingEntityId);
 				packaged->targetPosition = point;
-				packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
+				packaged->targetRotation = turnRadians;
+				if (items != nullptr) {
+					items->items().setTarget(relocatingEntityId, defName, point, turnRadians, assets::AssetRegistry::Get());
+				}
 				LOG_INFO(
 					Game,
 					"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
@@ -260,10 +267,9 @@ namespace world_sim {
 				relocatingEntityId = ecs::EntityID{0};
 			} else {
 				// Spawning new entity
-				spawnEntity(defName, point, turnQuanta);
-				// The index sees it at its next refresh; a second click before then must not land on it.
-				if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
-					items->items().hold(defName, point, assets::turnRadiansFromQuanta(turnQuanta), assets::AssetRegistry::Get());
+				const ecs::EntityID item = spawnEntity(defName, point, turnQuanta);
+				if (items != nullptr) {
+					items->items().setInstalled(item, defName, point, turnRadians, assets::AssetRegistry::Get());
 				}
 			}
 		}}};
@@ -314,6 +320,9 @@ namespace world_sim {
 		}
 		packaged->targetPosition.reset();
 		packaged->targetRotation.reset();
+		if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+			items->items().takeOut(entity);
+		}
 		LOG_INFO(Game, "Cancelled the placement of entity %u", static_cast<uint32_t>(entity));
 	}
 
@@ -1011,7 +1020,7 @@ namespace world_sim {
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(frame, lower - reach, upper + reach, near);
 		for (const ecs::PlacedItemIndex::Entry* other : near) {
-			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
+			if (other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
 				continue;
 			}
 			// Its use areas' box, in this frame.

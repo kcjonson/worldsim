@@ -129,12 +129,21 @@ namespace world_sim {
 				}
 			}
 
+			[[nodiscard]] static bool isExtension(const PlayerState::Floor& floor) {
+				return floor.extensionOf != construction::kInvalidFoundation;
+			}
+			/// A wall another's end lands on is gone, and its pieces are new.
+			[[nodiscard]] static bool isPieceOf(const PlayerState::Wall& piece, const PlayerState::Wall& whole) {
+				return piece.line == whole.line && piece.host == whole.host && (piece.from != whole.from || piece.to != whole.to);
+			}
+
 			// What is drawn is written in millimetres beside its frame's origin: places alone would give a corner back a
 			// millimetre off.
 			void construction() {
+				plansCanceled(); // first, since what is drawn next may stand there
 				for (const auto& [id, floor] : after.floors) {
 					const PlayerState::Floor* held = heldIn(before.floors, id);
-					if (held == nullptr && !floor.isExtension) {
+					if (held == nullptr && !isExtension(floor)) {
 						write("foundation", {{"origin", pointValue(floor.origin)}, {"ring", ringValue(floor.ringMillimeters)}, {"material", floor.material}});
 					} else if (held == nullptr || held->ring != floor.ring || held->holes != floor.holes ||
 							   (floor.removalPending && !held->removalPending)) {
@@ -144,9 +153,8 @@ namespace world_sim {
 					}
 				}
 				for (const auto& [id, wall] : after.walls) {
-					const bool cutFromAnother = std::ranges::any_of(before.walls, [&wall](const auto& held) {
-						return held.second.line == wall.line && held.second.host == wall.host;
-					});
+					const bool cutFromAnother =
+						std::ranges::any_of(before.walls, [&wall](const auto& held) { return isPieceOf(wall, held.second); });
 					if (!before.walls.contains(id) && !cutFromAnother) {
 						const PlayerState::Floor* host = heldIn(after.floors, wall.host);
 						write(
@@ -181,18 +189,65 @@ namespace world_sim {
 					}
 				}
 				demolitions();
-				const auto gone = [](const auto& held, const auto& now) {
-					return std::ranges::any_of(held, [&now](const auto& piece) { return !now.contains(piece.first); });
+			}
+
+			template <typename Piece> [[nodiscard]] static bool orderedNow(const Piece* held, const Piece& piece) {
+				return piece.orderedDown && (held == nullptr || !held->orderedDown);
+			}
+			/// Ordered down in this gap: a plan nobody has worked on is gone for it, and anything else is marked.
+			[[nodiscard]] bool floorTaken(construction::FoundationId id) const {
+				const PlayerState::Floor* held = heldIn(before.floors, id);
+				const PlayerState::Floor* now = heldIn(after.floors, id);
+				return now != nullptr ? orderedNow(held, *now) : held != nullptr;
+			}
+			/// Its extension goes with a floor.
+			[[nodiscard]] bool takenWithFloor(construction::FoundationId host) const {
+				const PlayerState::Floor* held = heldIn(before.floors, host);
+				return floorTaken(host) || (held != nullptr && floorTaken(held->extensionOf));
+			}
+			[[nodiscard]] bool isCanceled(construction::SegmentId id, const PlayerState::Wall& held) const {
+				return !after.walls.contains(id) && std::ranges::none_of(after.walls, [&](const auto& wall) {
+					return !before.walls.contains(wall.first) && isPieceOf(wall.second, held);
+				});
+			}
+			[[nodiscard]] bool wallTaken(construction::SegmentId id) const {
+				const PlayerState::Wall* held = heldIn(before.walls, id);
+				const PlayerState::Wall* now = heldIn(after.walls, id);
+				return now != nullptr ? orderedNow(held, *now) : held != nullptr && isCanceled(id, *held);
+			}
+			void demolishFloor(construction::FoundationId id, const PlayerState::Floor& floor) {
+				const auto standsOnIt = [&](const auto& wall) {
+					const PlayerState::Floor* host = heldIn(before.floors, wall.second.host);
+					return wall.second.host == id || (host != nullptr && host->extensionOf == id);
 				};
-				if (gone(before.floors, after.floors) || gone(before.openings, after.openings)) {
-					unrecorded("construction gone");
+				const bool hasWalls = std::ranges::any_of(before.walls, standsOnIt) || std::ranges::any_of(after.walls, standsOnIt);
+				write("demolish", {{hasWalls ? "building" : "foundation", corners(floor.ring)}});
+			}
+			void demolishOpening(const PlayerState::Wall& wall, const PlayerState::Opening& opening) {
+				write("demolish", {{"opening", ends(wall)}, {"along", numberValue(static_cast<double>(opening.along))}});
+			}
+
+			/// Told as it all stood before, which is as the replay finds it.
+			void plansCanceled() {
+				for (const auto& [id, floor] : before.floors) {
+					if (!after.floors.contains(id) && !floorTaken(floor.extensionOf)) {
+						demolishFloor(id, floor);
+					}
+				}
+				for (const auto& [id, wall] : before.walls) {
+					if (isCanceled(id, wall) && !takenWithFloor(wall.host)) {
+						write("demolish", {{"wall", ends(wall)}});
+					}
+				}
+				for (const auto& [id, opening] : before.openings) {
+					const PlayerState::Wall* wall = heldIn(before.walls, opening.wall);
+					if (!after.openings.contains(id) && wall != nullptr && !wallTaken(opening.wall) && !takenWithFloor(wall->host)) {
+						demolishOpening(*wall, opening);
+					}
 				}
 			}
 
 			void demolitions() {
-				const auto orderedNow = [](const auto* held, const auto& piece) {
-					return piece.orderedDown && (held == nullptr || !held->orderedDown);
-				};
 				const auto withdrawn = [](const auto* held, const auto& piece) {
 					return held != nullptr && held->orderedDown && !piece.orderedDown;
 				};
@@ -200,15 +255,10 @@ namespace world_sim {
 				for (const auto& [id, floor] : after.floors) {
 					const PlayerState::Floor* held = heldIn(before.floors, id);
 					anyWithdrawn |= withdrawn(held, floor);
-					if (orderedNow(held, floor) && !floor.isExtension) {
-						const bool hasWalls = std::ranges::any_of(after.walls, [id](const auto& wall) { return wall.second.host == id; });
-						write("demolish", {{hasWalls ? "building" : "foundation", corners(floor.ring)}});
+					if (orderedNow(held, floor) && !isExtension(floor)) {
+						demolishFloor(id, floor);
 					}
 				}
-				const auto takenWithFloor = [&](construction::FoundationId host) {
-					const PlayerState::Floor* floor = heldIn(after.floors, host);
-					return floor != nullptr && orderedNow(heldIn(before.floors, host), *floor);
-				};
 				for (const auto& [id, wall] : after.walls) {
 					const PlayerState::Wall* held = heldIn(before.walls, id);
 					anyWithdrawn |= withdrawn(held, wall);
@@ -221,8 +271,8 @@ namespace world_sim {
 					anyWithdrawn |= withdrawn(held, opening);
 					const PlayerState::Wall* wall = heldIn(after.walls, opening.wall);
 					if (held != nullptr && wall != nullptr && orderedNow(held, opening) && !takenWithFloor(wall->host) &&
-						!orderedNow(heldIn(before.walls, opening.wall), *wall)) {
-						write("demolish", {{"opening", ends(*wall)}, {"along", numberValue(static_cast<double>(opening.along))}});
+						!wallTaken(opening.wall)) {
+						demolishOpening(*wall, opening);
 					}
 				}
 				if (anyWithdrawn) {
@@ -559,7 +609,7 @@ namespace world_sim {
 					.origin = construction.structureFrame(floor.structure).origin(),
 					.holes = floor.holes,
 					.material = floor.material,
-					.isExtension = floor.mergeTarget != construction::kInvalidFoundation,
+					.extensionOf = floor.mergeTarget,
 					.orderedDown = orderedDown(floor.entity),
 					.removalPending = construction.pendingRemovalOf(floor.id) != construction::kInvalidRemoval,
 				}

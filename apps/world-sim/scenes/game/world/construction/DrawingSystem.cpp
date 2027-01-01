@@ -45,7 +45,6 @@
 #include <numeric>
 #include <span>
 #include <tuple>
-#include <unordered_set>
 #include <utility>
 
 namespace world_sim {
@@ -1561,7 +1560,30 @@ namespace world_sim {
 			return false;
 		}
 		blueprint->demolishing = true;
+		if (orderDownCancels(*ecsWorld_, entity)) {
+			ecsWorld_->getSystem<ecs::ConstructionSystem>().cancelBlueprint(entity);
+		}
 		return true;
+	}
+
+	std::vector<ec::OpeningId> DrawingSystem::orderOpeningsDown(const std::vector<ec::SegmentId>& walls, DemolitionOrder& order) {
+		std::vector<std::pair<ec::OpeningId, ecs::EntityID>> onThem;
+		for (const ec::Opening& opening : constructionWorld_.openings()) {
+			if (std::ranges::find(walls, opening.segment) != walls.end()) {
+				onThem.emplace_back(opening.id, opening.entity);
+			}
+		}
+		std::vector<ec::OpeningId> ids;
+		for (const auto& [id, entity] : onThem) {
+			ids.push_back(id);
+			if (orderDown(entity)) {
+				++order.openings;
+			} else {
+				// A failed mark would hold its wall's teardown for ever.
+				LOG_WARNING(Game, "Demolish: opening #%llu has no blueprint", static_cast<unsigned long long>(id));
+			}
+		}
+		return ids;
 	}
 
 	std::vector<ec::FoundationId> DrawingSystem::foundationWithExtension(ec::FoundationId foundation) const {
@@ -1578,26 +1600,10 @@ namespace world_sim {
 		if (segment == nullptr) {
 			return order;
 		}
-		// Its openings too, so the cascade can take them out first; a wall's teardown waits while one stays on it.
-		std::vector<ec::OpeningId> openingsOnWall;
-		for (const ec::Opening& opening : constructionWorld_.openings()) {
-			if (opening.segment != wall) {
-				continue;
-			}
-			openingsOnWall.push_back(opening.id);
-			if (orderDown(opening.entity)) {
-				++order.openings;
-			} else {
-				// A failed mark would hold the wall's teardown for ever.
-				LOG_WARNING(
-					Game,
-					"Demolish wall #%llu: opening #%llu has no blueprint",
-					static_cast<unsigned long long>(wall),
-					static_cast<unsigned long long>(opening.id)
-				);
-			}
-		}
-		if (!orderDown(segment->entity)) {
+		const ecs::EntityID wallEntity = segment->entity;
+		// Its openings first: a wall's teardown waits while one stays on it.
+		const std::vector<ec::OpeningId> openingsOnWall = orderOpeningsDown({wall}, order);
+		if (!orderDown(wallEntity)) {
 			LOG_WARNING(Game, "Cannot demolish wall #%llu: no blueprint", static_cast<unsigned long long>(wall));
 			return order;
 		}
@@ -1655,14 +1661,14 @@ namespace world_sim {
 		// as the building's own.
 		order.cancelledRemovalOrder = cancelRemoval(foundation);
 
-		// Marking order is immaterial: the cascade gate orders the teardown, openings, then walls, then the floor.
+		// Openings, then walls, then the floor: what an order cancels goes at once, and nothing may be left on what has gone.
 		const std::vector<ec::FoundationId> group = foundationWithExtension(foundation);
 		std::vector<ec::SegmentId>			walls;
 		for (const ec::FoundationId id : group) {
 			const std::vector<ec::SegmentId> hosted = constructionWorld_.segmentsOnFoundation(id);
 			walls.insert(walls.end(), hosted.begin(), hosted.end());
 		}
-		const std::unordered_set<ec::SegmentId> wallIds(walls.begin(), walls.end());
+		orderOpeningsDown(walls, order);
 		for (const ec::SegmentId id : walls) {
 			const ec::WallSegment* segment = constructionWorld_.getSegment(id);
 			if (segment == nullptr) {
@@ -1673,16 +1679,6 @@ namespace world_sim {
 			} else {
 				// A failed mark leaves the cascade gate blocked with no feedback.
 				LOG_WARNING(Game, "Demolish building: wall #%llu has no blueprint", static_cast<unsigned long long>(id));
-			}
-		}
-		for (const ec::Opening& opening : constructionWorld_.openings()) {
-			if (wallIds.count(opening.segment) == 0) {
-				continue;
-			}
-			if (orderDown(opening.entity)) {
-				++order.openings;
-			} else {
-				LOG_WARNING(Game, "Demolish building: opening #%llu has no blueprint", static_cast<unsigned long long>(opening.id));
 			}
 		}
 		for (const ec::FoundationId id : group) {

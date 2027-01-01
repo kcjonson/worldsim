@@ -17,7 +17,7 @@ Fresh launch (Quick Start). Full launch and environment setup in [../README.md](
 
 ## Setup
 
-Spawn four more colonists first (`/api/dev/colonist?at=-30,30&n=4`): a dev `colonist` spawn only applies while time runs (at speed 0 it queues silently, the reply still says ok, and it lands on resume), so let time run a moment, then stop it (`/api/dev/time?speed=0`; other dev verbs still run) so nobody wanders off while you set up, and
+Spawn four more colonists first (`/api/dev/colonist?at=-30,30&n=4`): then stop time (`/api/dev/time?speed=0`; dev verbs still run) so nobody wanders off while you set up, and
 read every dev reply (a teleport or give that did nothing answers a 400 with the reason). Use the open ground near the landing, which the colonists have meshed (the
 foundation verb refuses ground they have not): corners `FX0,FY0` = -28,20 and `FX1,FY1` = -24,25, 4 x 5 m.
 

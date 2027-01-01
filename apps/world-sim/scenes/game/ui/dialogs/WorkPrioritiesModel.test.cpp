@@ -22,6 +22,7 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/PlayerControlled.h>
 #include <ecs/components/Skills.h>
 #include <ecs/components/StorageConfiguration.h>
@@ -528,7 +529,9 @@ namespace world_sim {
 		uint32_t before = model.readings();
 		const auto readIn = [&](int frames, float seconds) {
 			for (int frame = 0; frame < frames; ++frame) {
-				world.update(seconds);
+				if (!world.getSystem<ecs::TimeSystem>().isPaused()) {
+					world.update(seconds);
+				}
 				(void)model.refresh(world);
 			}
 			return model.readings() - std::exchange(before, model.readings());
@@ -584,6 +587,20 @@ namespace world_sim {
 		EXPECT_EQ(model.headHover(world, bob), (Model::Hover{"Bob Reyes", {{"Idle: nothing allowed within reach", ""}}}));
 		EXPECT_EQ(model.headHover(world, cid), (Model::Hover{"Cid Moss", {{"Sleeping", ""}}}));
 		EXPECT_EQ(model.headHover(world, ecs::kEveryone), Model::Hover{});
+
+		// Taken over in a pause, one has his task and the other counts as idle until the game runs.
+		for (const ecs::EntityID taken : {bob, cid}) {
+			world.addComponent<ecs::HeldControl>(taken, ecs::HeldControl{.controlled = true});
+			EXPECT_EQ(model.headHover(world, taken).lines.front().of, "Drafted");
+		}
+		EXPECT_EQ(model.cellHover(world, cid, row("construction")).lines.back(), (Model::HoverLine{"Why not", "Drafted"}));
+		for (const ecs::EntityID letGo : {bob, cid}) {
+			world.addComponent<ecs::PlayerControlled>(letGo, ecs::PlayerControlled{});
+			world.getComponent<ecs::HeldControl>(letGo)->controlled = false;
+			EXPECT_NE(model.headHover(world, letGo).lines.front().of, "Drafted");
+			world.removeComponent<ecs::PlayerControlled>(letGo);
+			world.removeComponent<ecs::HeldControl>(letGo);
+		}
 		press(bob, "construction");
 		(void)model.refresh(world);
 		EXPECT_EQ(numbers("construction").status, "Everyone's busy");

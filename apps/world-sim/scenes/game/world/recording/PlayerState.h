@@ -57,7 +57,7 @@ namespace world_sim {
 			world::WorldPoint			  origin;
 			std::vector<world::PointRing> holes;
 			std::string					  material;
-			bool						  isExtension = false;
+			construction::FoundationId	  extensionOf = construction::kInvalidFoundation;
 			bool						  orderedDown = false;
 			bool						  removalPending = false;
 		};

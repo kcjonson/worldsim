@@ -248,7 +248,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 110. `camera&x=-42.5&y=15&zoom=6`: the room and that wall are in the frame.
 111. `spawn?def=Flora_TreeOak&at=-41.5,12.8&n=1&scatter=0`: the oak's trunk draws over step 108's wall, and its
      foot is hidden behind the room's north wall.
-112. `opening?type=Door&pt=-42,17&built=1`: `"status":"ok"`.
+112. `opening?type=Door&pt=-42,17&built=1`: `"status":"ok"`. Run a second (`time?speed=1`, then `speed=0`): `what=doors` reads it `closed`.
 113. `camera&x=-42&y=17&zoom=12`: the door is in the middle of the frame, its leaf between two jambs under the cap.
 114. `teleport?colonist=<BOB_ID>&to=-42,16.7`, then `to=-42,16.85`, then `to=-42,16.95`: at each the cap, the door's
      leaf, and both jambs are drawn over Bob, hiding what of his legs and feet they cross.
@@ -384,7 +384,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 189. `what=construction`, once Bob has nothing left to do: step 167's wall and step 159's have run down and
      are gone from the list.
 190. The same read: every wall left is `Built`.
-191. `time?speed=0`: time stands still.
+191. `time?speed=0`: time stands still. Up to step 211, run a second (`time?speed=1`, then `speed=0`) after each `complete`: floors join only while time runs.
 192. `what=walls` twice a few seconds apart: `viewBuilds`, `levelBuilds`, and `viewKeys` hold still.
 193. The second of those reads: `pending` is 0 and `stepsBehind` is 0.
 194. `foundation?pts=67,6.2;71,6.2;71,9.7;67,9.7&material=Wood&built=0` and `foundation?pts=71,6.2;75,6.2;75,9.7;71,9.7&material=Wood&built=0`: two foundation blueprints meet along x 71 (`<WEST>`, `<EAST>`).
@@ -409,7 +409,7 @@ No shipped preset is thicker than a shipped wall, so steps 55 to 71 make one by 
 213. `foundation?pts=-46,19;-38,19;-38,21;-46,21&material=Wood&built=0`: a blueprint foundation next to the first.
 214. `walls?pts=-45,13;-39,13&material=Wood&thickness=Standard&host=<FLOOR>&built=0&close=0`, then `opening?type=Door&pt=-43.5,13&built=0` and `opening?type=Window&pt=-40.5,13&built=0`: an unbuilt wall with an unbuilt door and window.
 215. The same wall at y 15 with `built=1`, its door and window with `built=0`; and at y 17 with all three `built=1`.
-216. `walls?pts=-35.3,12.7;-30.5,15.1&material=Wood&thickness=Standard&host=<ANGLED>&built=0&close=0`, a door at `-33.956,13.372` and a window at `-31.844,14.428`, all unbuilt; the same 2.3 south with only the wall built, and 4.6 south with all three built.
+216. `walls?pts=-35.3,12.7;-30.5,15.1&material=Wood&thickness=Standard&host=<ANGLED>&built=0&close=0`, a door at `-33.956,13.372` and a window at `-31.844,14.428`, all unbuilt; the same 2.3 south with only the wall built, and 4.6 south with all three built. Run a second (`time?speed=1`, then `speed=0`).
 217. `camera&x=-42&y=15&zoom=6`: the unbuilt wall, both unbuilt doors, both unbuilt windows, and the blueprint foundation's outline are lines of one light blue and one width. No door or window has a fill, a frame, or glass until it is built.
 218. Same view: the unbuilt door on the built wall runs from the cap to the ground and the window from the cap to its sill, over the wall drawn whole; the built pair below are in the wall's own colours with no blue line.
 219. `camera&x=-32.9&y=16.2&zoom=8`: the same three on the walls at an angle, each opening's lines leaning with its wall.

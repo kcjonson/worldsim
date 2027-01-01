@@ -44,6 +44,8 @@ Player takes full control using keyboard to move colonist around.
 
 **Colonist Behavior:** Task queue SUSPENDED. AI paused. Colonist moves exactly where player directs.
 
+**While the game is paused:** taking control, releasing it, and ordering a walk show at once and are carried out when time runs. Control taken and released in the same pause costs the colonist nothing. A walk order's marker stays, and the last one wins.
+
 **Primary Use Case:** Exploration. Player walks colonist into unknown territory to discover resources.
 
 ### During a mood episode

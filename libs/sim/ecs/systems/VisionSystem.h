@@ -261,7 +261,6 @@ class VisionSystem : public ISystem {
 	/// What every look of a frame is worked out from.
 	struct PassTerms {
 		std::int64_t			 clockMs = 0; // the walking clock arrivals are read against
-		bool					 clockRuns = false;
 		double					 intervalSeconds = 0.0; // walking time until the next pass
 		geometry::ForestTunables forest;
 		const MovementSystem*	 movementSystem = nullptr;

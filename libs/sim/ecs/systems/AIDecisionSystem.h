@@ -786,7 +786,7 @@ private:
 	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
-	/// may do, or it is time to look for better work: by play time, and by real time in a pause. Asked every update, so the first two are lookups.
+	/// may do, or it is time to look for better work. Asked every update, so the first two are lookups.
 	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
 
 	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
@@ -2320,18 +2320,15 @@ private:
 	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
 	static constexpr float kLookPlaySeconds = 0.5F;
 
-	/// The game was paused as this update began
-	bool playStandsStill = false;
-
 	/// workPrioritiesRevision as this update began
 	std::uint64_t workTableRevision = 0;
 
 	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
 	static constexpr float kWildReEvalInterval = 4.0F;
 
-	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
-	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps
-	/// DecisionTrace::lastEvaluationTime. Regrowth waits, and how long a pile has lain, run on
+	/// The frame deltaTime this system was updated with, summed: unscaled by game speed, like the
+	/// re-decide timer (Task::timeSinceEvaluation). Stamps DecisionTrace::lastEvaluationTime.
+	/// Regrowth waits, and how long a pile has lain, run on
 	/// TimeSystem::simulationSeconds instead, the clock both are stamped on.
 	float m_elapsedTime = 0.0F;
 

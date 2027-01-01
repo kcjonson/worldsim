@@ -102,11 +102,7 @@ void DoorSystem::update(float deltaTime) {
 	const TimeSystem* time = world->tryGetSystem<TimeSystem>();
 	gameTime = time != nullptr ? time->simulationSeconds() : 0.0;
 	refreshDoors();
-
 	const float scaledDeltaTime = time != nullptr ? deltaTime * time->speedScale() : deltaTime;
-	if (scaledDeltaTime <= 0.0F) {
-		return; // paused: no door moves, and a setting waits
-	}
 	++tick;
 	clock += static_cast<double>(scaledDeltaTime);
 	needWhereBodiesStand(); // by the settings as they were, so that a lock never shuts on somebody who got in before it

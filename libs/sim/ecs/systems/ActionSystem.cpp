@@ -25,7 +25,7 @@
 namespace ecs {
 
 	void ActionSystem::update(float deltaTime) {
-		// Actions advance in game seconds, so fast-forward (3x/10x) speeds up work and pause freezes it.
+		// Actions advance in game seconds, so fast-forward (3x/10x) speeds up work.
 		const float scaledDt = deltaTime * world->getSystem<TimeSystem>().gameTimeScale();
 		forgetGoneWalls();
 		builderStands.clear();

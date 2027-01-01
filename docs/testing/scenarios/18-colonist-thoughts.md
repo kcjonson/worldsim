@@ -30,9 +30,9 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 16. Pick All: 50 blocks, and a "Show older" button under them.
 17. Press "Show older": every thought shows, and the button is gone.
 18. Open the NEEDS tab: the dialog keeps the size it opened at.
-19. Set Bob's Hunger to 20 (`/api/dev/need?colonist=<id>&need=Hunger&value=20`): the breakdown shows a "Hunger" row of about -13.3.
+19. Set Bob's Hunger to 20 (`/api/dev/need?colonist=<id>&need=Hunger&value=20`) and run a second (`time?speed=1`, then `speed=0`): the breakdown shows a "Hunger" row of about -13.3.
 20. Read the breakdown's need rows: one per need that is costing something, its label and cost, largest first, and no row for a need that costs nothing.
-21. Read the breakdown's thought rows: one per held thought, its amount and time left (about an hour and a quarter under its length, the clock having moved to 07:00 at step 11 and the game being paused: "23 hours left" for a 1-day thought), largest amount first.
+21. Read the breakdown's thought rows: one per held thought, its amount and time left (about an hour and a quarter under its length, the clock having moved to 07:00 at step 11 and hardly run since: "23 hours left" for a 1-day thought), largest amount first.
 22. Read the Target row: 100 plus the need rows (or 0, when "Needs take mood to 0 at most" shows under them) plus the thought rows (-10, -6 and +5 for the scripted thoughts), within 0.1 for each row, or that sum on the "Clamped" note under it.
 23. Close the dossier and open it on Bob again: it opens at the width and height step 13 noted, long log and all.
 24. Open the developer client (`build/developer-client/index.html`, as a `file://` page) and its Dev Tools tab. The client talks to http://localhost:8081, so the tab steps apply to this game on its default port. That page is the built client; `apps/developer-client/index.html` is its source and does not open as a file. A Windows build makes it only when configured with `-DBUILD_DEVELOPER_CLIENT=ON`; `npm run build` in `apps/developer-client` makes the same page at `apps/developer-client/dist/index.html`.
@@ -57,7 +57,7 @@ A separate run: a mod's behavior folder brings a need, and a creature file adds 
 3. Write `build/apps/world-sim/RelWithDebInfo/assets/world/creatures/Human/stargazers.xml` holding `<creature><behavior id="stargazers/stargazing"/><moodCost need="wonder" cost="12"/></creature>`. It stands in for a mod's own folder: the loader reads no `<creature for="Human">` file there.
 4. Launch `world-sim --scene=game --background --no-settings`: the game scene loads, and `/api/state?what=scene` names `game`.
 5. Pause (`/api/dev/time?speed=0`), then read Bob in `/api/state?what=colonists`: `needs` lists the shipped eight and then `"wonder":100`.
-6. Set Bob's Wonder to 0 (`/api/dev/need?colonist=<id>&need=wonder&value=0`): ok, and a "Wonder set" toast.
+6. Set Bob's Wonder to 0 (`/api/dev/need?colonist=<id>&need=wonder&value=0`): ok, and a "Wonder set" toast. Run a second (`time?speed=1`, then `speed=0`).
 7. Click Bob's card: the info panel's needs list ends with a Wonder bar, empty.
 8. Open the dossier's NEEDS tab: Wonder is under "Comfort" with Temperature, dimmed, since nothing meets it; the breakdown shows a "Wonder" row of -12.
 9. In the developer client's Dev Tools tab press Refresh and pick Bob: the need list ends with `wonder`.
@@ -86,12 +86,12 @@ A separate run on a fresh launch with a small record: a limit of 60 prunes at 54
 5. Read Bob in `/api/state?what=colonists`: he has no `thoughts` field, which a colonist only has once he has had a thought.
 6. Give Bob `accident_in_public`, `idle_musing`, and `very_hungry`: each answers ok, and `thoughts.recorded` is 3.
 7. Run `for i in $(seq 40); do curl -s "http://127.0.0.1:8081/api/dev/time?skip=1h"; curl -s "http://127.0.0.1:8081/api/dev/thought?colonist=ID&type=very_hungry"; done`: `thoughts.recorded` is 43.
-8. Skip 20 hours (`/api/dev/time?skip=20h`): the HUD clock moves on 20 hours.
+8. Skip 20 hours (`/api/dev/time?skip=20h`) and run a second (`time?speed=1`, then `speed=0`): the HUD clock moves on 20 hours.
 9. Give Bob `slept_on_ground`: `thoughts.recorded` is 44, or 45 with an idle musing from the skip.
-10. Skip 20 hours again: the HUD clock moves on 20 hours.
+10. Skip 20 hours again and run a second: the HUD clock moves on 20 hours.
 11. Give Bob `quenched` one at a time until `thoughts.recorded` is 53 (nine times with no idle musing, one fewer for each): each answers ok, and the count climbs by one each time, below the start size.
 12. Give Bob `quenched` once more: `thoughts.recorded` is 48 and `merged` is 1.
 13. Open Bob's info panel LOG tab and pick All: the oldest run of very hungry is one entry, "Very hungry x7. Annoyed." under a range of six hours such as "Day 1, 07:07 to Day 1, 13:07".
 14. Scroll the same list: the accident, the first very hungry, every idle musing, slept on the ground, and every quenched given are all there, with 33 other very hungry blocks.
-15. Open the dossier's NEEDS tab: the breakdown has the slept on the ground row, and Target matches `mood.target`.
+15. Run a second and open the dossier's NEEDS tab: the breakdown has the slept on the ground row, and Target matches `mood.target`.
 16. Exit the game and delete `prune-test.xml`: the staged config folder matches the source again.
