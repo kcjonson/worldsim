@@ -152,8 +152,8 @@ Each field has one Till goal (`GoalType::Till`) under its root goal, with the fi
   </chain>
   <query id="open_strip">
     <from goal="strips"/>
-    <weigh fact="distance" by="-1"/>
-    <weigh fact="storage_distance" by="-0.2"/>
+    <weigh fact="trip_seconds" by="-1"/>
+    <weigh fact="storage_distance" by="-6"/>
   </query>
 </colonyWork>
 
@@ -163,7 +163,8 @@ Each field has one Till goal (`GoalType::Till`) under its root goal, with the fi
 ```
 
 - **Rung.** `committed_work`, where the clearing marks are. On a lower rung no strip would be tilled while a mark was left anywhere, a hard order the spec rules out. On one rung the two are weighed by distance, skill, and the player's priorities. The goal has no age bonus, as Build has none: one goal lasts as long as the field does, so it would reach the cap and stay there.
-- **Growing as a block.** `storage_distance` is a new fact: metres from the strip to the nearest shared storage container, 0 with none. It is worked out when strips are cut and when a storage container is placed or removed.
+- **What a strip costs** is its `trip_seconds`, as any source's ([What a source costs](./queries-and-chains.md#what-a-source-costs)): the walk, for the ground there is to work. One with a fifth of its ground open costs five such walks, so a scrap is left until he is beside it or little else is open. A square metre takes as long on any strip, so the work itself is no part of it.
+- **Growing as a block.** `storage_distance` is a new fact: metres from the strip to the nearest shared storage container, 0 with none. It is worked out when strips are cut and when a storage container is placed or removed. A metre of it counts as a fifth of a metre's walk, 6 game seconds of the 30 that takes.
 
 ### Claims
 
@@ -175,7 +176,7 @@ If the player turns the rows, the key's direction no longer matches: whoever hol
 
 - `GoalType::Till`, `WorkGoal::Till`, and `CandidateSource::GoalStrips`, all closed lists.
 - The `storage_distance` fact.
-- **Rank first, then test**, for strips. `consider` tests a candidate before it scores it, which for a builder's spot is a stand point and a route. Over 3,000 strips that is 3,000 of each in one decision. For strips the query scores all of them from the place work would start, then asks claims, stand point, and route in that order of score, and stops at the first that passes. `tooFar`, which limits only things and storage containers now, covers strips too. The strip a colonist holds is asked before any other and ends the walk if it passes.
+- **Rank first, then test**, for strips. `consider` tests a candidate before it scores it, which for a builder's spot is a stand point and a route. Over 3,000 strips that is 3,000 of each in one decision. For strips the query scores all of them from the nearer end, then asks claims, stand point, and route in that order of score, and stops at the first that passes. One whose ends are on ground that isn't joined to his is passed by before any of those; that is worked out once for everybody, and kept until the ground or the field's open strips change. `tooFar`, which limits only things and storage containers now, covers strips too. The strip a colonist holds is asked before any other and ends the walk if it passes.
 - The `<till>` effect, `ActionBound::Till`, and a `WorkedStrip` target beside `WorkedBlueprint`.
 - `StripKey` in the two variants, the claim, and the chain's target.
 

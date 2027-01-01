@@ -20,6 +20,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/CutWork.h>
 #include <ecs/LoosePileIndex.h>
+#include <ecs/OpenStrip.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
@@ -45,6 +46,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
+#include <fields/StripKey.h>
 
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
@@ -645,6 +647,45 @@ namespace queries::test {
 		const QueryCandidate& spot = pickOf(run(toSpot));
 		EXPECT_EQ(spot.identity, ecs::TargetIdentity{ecs::SpotIndex{2}}) << "the nearest spot is another builder's";
 		EXPECT_EQ(spot.claimKind, assets::ClaimKind::Slot);
+	}
+
+	// Without it a colonist goes for the nearest scrap of a field first, and its strips are worked far from storage.
+	TEST_F(QueriesTest, AFieldsStripsRankByTheWalkForTheGroundTheyHaveAndByStorage) {
+		behaviorQuery = false;
+		load("", R"(<query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>)");
+		const auto keyOfBand = [](std::int32_t band) { return fields::StripKey{.field = 70, .band = band}; };
+		std::array<ecs::OpenStrip, 3> strips{{
+			{.key = keyOfBand(0), .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(14.0F, 0.0F), .squareMeters = 10.0F},
+			{.key = keyOfBand(1), .firstEnd = fromLanding(4.0F, 1.0F), .lastEnd = fromLanding(2.0F, 1.0F), .squareMeters = 2.0F},
+			{.key = keyOfBand(2), .firstEnd = fromLanding(5.0F, 2.0F), .lastEnd = fromLanding(15.0F, 2.0F), .squareMeters = 10.0F},
+		}};
+		QueryGoal	 goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = strips, .stripsVersion = 1};
+		QueryRequest asked = request("open_strip");
+		asked.goal = &goal;
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 10};
+		asked.claims.kinds = kUseClaim;
+
+		const QueryCandidate whole = pickOf(run(asked));
+		EXPECT_EQ(whole.kind(), CandidateKind::Strip);
+		EXPECT_EQ(whole.identity, ecs::TargetIdentity{keyOfBand(0)}) << "the nearer has a fifth of the ground";
+		EXPECT_EQ(whole.claimKind, assets::ClaimKind::Use);
+		EXPECT_NEAR(whole.score, -120.0F, 0.5F);
+		EXPECT_EQ(evaluator->count(asked, world).survivors, 3U);
+
+		strips[0].storageMeters = 10.0F;
+		goal.stripsVersion = 2;
+		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(2)}) << "a metre nearer storage is worth a fifth of a metre's walk";
+
+		holdClaim(ecs::Claim::use(keyOfBand(2)), Holding::Work, "committed_work");
+		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "another holds it";
+
+		asked.keepStrip = keyOfBand(1);
+		const QueryResult held = run(asked);
+		EXPECT_EQ(pickOf(held).identity, ecs::TargetIdentity{keyOfBand(1)}) << "his own, whatever else is open";
+		EXPECT_EQ(pickOf(held).position, strips[1].lastEnd) << "by its nearer end";
+		EXPECT_EQ(held.visits, 1U);
+		asked.keepStrip = keyOfBand(9);
+		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
 
 	// --- Rows ------------------------------------------------------------------------------------------------------

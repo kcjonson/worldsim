@@ -1000,6 +1000,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | any row with `weight="w"` | multiplies its candidates' chances in a weighted draw ([Picking](#picking-the-best-or-a-weighted-draw)); a load error in a query that picks the best |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
+| `<from goal="strips"/>` | the open strips of the goal's field, each at the end of its open ground nearer the creature, or at the other when it has no way to that one ([Strips](./ground-state-and-strips.md#strips)) |
 
 In a work entry's queries, an item argument may be `goal`, the item the option is for
 ([A work entry](#a-work-entry)).
@@ -1079,7 +1080,8 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
 | `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
-| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)); 0 for any other asker |
+| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills, the walk to a strip for the ground it has open; 0 for any other asker |
+| `storage_distance` | item | 0 m and up | straight-line metres from a strip of a field to the nearest shared storage container; 0 with none, and for any other candidate |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
 one fact, `fits_meal_time`; no query asks what hour it is.
@@ -1740,7 +1742,7 @@ per goal, item, and work entry to every colony member.
 ```
 
 - `goal` names the goal type the entry serves (`haul`, `harvest`, `clear`, `craft`, `build`,
-  `deconstruct`, `place_packaged`, `care`, with `need` naming the need for a care goal), or `root`
+  `deconstruct`, `place_packaged`, `till`, `care`, with `need` naming the need for a care goal), or `root`
   for any root goal (the carry-in). The engine offers the entry once per goal of that type and, for
   goals that take items, once per item the goal still wants; `goal` in the entry's queries is that
   item.

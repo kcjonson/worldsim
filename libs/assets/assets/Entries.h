@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 35> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 36> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -95,6 +95,7 @@ namespace assets {
 		{.name = "marked", .takesArgument = false, .tuning = {}},
 		{.name = "trip_seconds", .takesArgument = false, .tuning = {}},
 		{.name = "idle_place_distance", .takesArgument = false, .tuning = {}},
+		{.name = "storage_distance", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -133,7 +134,8 @@ namespace assets {
 		PlaceWorked,
 		GoalDestination,
 		GoalSpots,
-		GoalMarked
+		GoalMarked,
+		GoalStrips
 	};
 
 	/// A place he remembers doing something at: where he last slept, ate, or worked.
@@ -601,7 +603,7 @@ namespace assets {
 
 	// --- Colony work and orders ------------------------------------------------------------------------
 
-	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root };
+	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till };
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, a
 	/// storage container, or a field.

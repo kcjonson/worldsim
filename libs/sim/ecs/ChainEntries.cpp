@@ -371,10 +371,12 @@ namespace ecs {
 			if (crafts && work.goal != assets::WorkGoal::Craft) {
 				load.errors.push_back(label + " crafts (\"" + library.actions[acting->action.index].id + "\") for a goal other than craft");
 			}
-			// Only work that takes from its source is given a trip to cost; for any other the fact reads 0 and ends no search.
+			// Only work that takes from its source, or tills it, is given a trip to cost; for any other the fact reads 0 and ends
+			// no search.
 			const bool takesFromSource = acting.has_value() && acting->on == assets::StepTarget::Source &&
 										 (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Take)) != 0;
-			if (work.source.has_value() && !takesFromSource && readsTrips(library.queries[work.source->handle.index])) {
+			if (work.source.has_value() && !takesFromSource && work.goal != assets::WorkGoal::Till &&
+				readsTrips(library.queries[work.source->handle.index])) {
 				load.errors.push_back(
 					label + " <source> query \"" + work.source->written +
 					"\" reads trip_seconds, which only work whose first action takes from its source has"

@@ -15,6 +15,7 @@
 #include <polygon/Polygon.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
+#include <ecs/OpenStrip.h>
 #include <ecs/PlaceKey.h>
 #include <ecs/StorageLevels.h>
 #include <ecs/TargetIdentity.h>
@@ -23,6 +24,8 @@
 #include <assets/Entries.h>
 
 #include <world/coordinates/WorldPoint.h>
+
+#include <nav/MeshComponents.h>
 
 #include <random/Pcg32.h>
 
@@ -111,6 +114,9 @@ namespace queries {
 		/// A region owns the mark: its work removes the thing whatever it gives and whoever owns it, so it is never passed over
 		/// for regrowing, nor as somebody's own.
 		bool markedClears = false;
+		/// A Till goal's open strips in key order, and what moves whenever they do; none for any other goal.
+		std::span<const ecs::OpenStrip> strips;
+		uint64_t						stripsVersion = 0;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
 	};
@@ -300,6 +306,8 @@ namespace queries {
 		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;
+		/// The strip of the goal's field the creature holds, asked first and kept the same way.
+		std::optional<fields::StripKey> keepStrip;
 		DefinitionGate			gate{};
 		/// What the asker refuses gives way to the next it does not refuse, of the prefer class of the best it refused or a
 		/// better one: with none there, there is no pick (QueryResult::refused).
@@ -369,15 +377,15 @@ namespace queries {
 		const ecs::MarkRegistry* marks = nullptr;
 	};
 
-	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot };
+	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot, Strip };
 
 	/// Why a candidate that survived the rows was passed over.
 	enum class PassOverReason : uint8_t { None, Owned, Verdict, Packaged, Exhausted, Unreachable, Regrowing, Claimed };
 
 	struct QueryCandidate {
 		/// Which one it is, and so its kind: a thing's place key as Memory files it, a storage container's, a mover, a
-		/// destination, a builder spot or the goal's stand, an `around` point or a point alone. The evaluator never makes one
-		/// with none.
+		/// destination, a builder spot or the goal's stand, a strip of a field, an `around` point or a point alone. The
+		/// evaluator never makes one with none.
 		ecs::TargetIdentity identity;
 		/// The first `<from>` row that names it, by its position among the query's rows.
 		uint16_t sourceRow = 0;
@@ -432,6 +440,8 @@ namespace queries {
 						return CandidateKind::Destination;
 					} else if constexpr (std::is_same_v<Alternative, ecs::SpotIndex> || std::is_same_v<Alternative, ecs::GoalStand>) {
 						return CandidateKind::Spot;
+					} else if constexpr (std::is_same_v<Alternative, fields::StripKey>) {
+						return CandidateKind::Strip;
 					} else {
 						return CandidateKind::Place;
 					}
@@ -570,6 +580,7 @@ namespace queries {
 		template <typename Gone>
 		void forgetGoals(const Gone& gone) {
 			std::erase_if(records, [&gone](const Record& record) { return record.goal != 0 && gone(record.goal); });
+			std::erase_if(stripEnds, [&gone](const StripEnds& kept) { return gone(kept.goal); });
 		}
 
 	  private:
@@ -768,6 +779,27 @@ namespace queries {
 			std::vector<std::optional<world::WorldPoint>> points;
 		};
 
+		/// A strip by the best it could score, which the way to its nearer end gives.
+		struct StripStep {
+			float	 score = 0.0F;
+			uint32_t strip = 0; // its index in QueryGoal::strips
+		};
+
+		/// What the mesh has at the ends of one goal's strips, each asked when somebody first needs it and kept for everybody
+		/// until the strips or what ground is joined up changes.
+		struct StripEnds {
+			struct Ground {
+				geometry::nav::ComponentLabel label = geometry::nav::kNoComponent;
+				bool						  isOnMesh = false;
+			};
+			using OfStrip = std::array<std::optional<Ground>, 2>; // at its first end and its last
+
+			uint64_t			 goal = 0;
+			uint64_t			 stripsVersion = 0;
+			uint64_t			 connectivityEpoch = 0;
+			std::vector<OfStrip> strips; // as QueryGoal::strips are
+		};
+
 		class Evaluation;
 
 		/// Begin the memo's walks afresh, keeping the decision's draws.
@@ -790,11 +822,13 @@ namespace queries {
 		std::vector<ResolvedKind> kinds;
 		std::vector<Plan>		  plans;
 		std::vector<Record>		  records; // sorted by (creature, query, goal)
+		std::vector<StripEnds>	  stripEnds; // one a goal
 
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;
 		std::vector<SeedStep>		seedSteps;
 		std::vector<SourceToComeBackFor> toComeBackFor;
+		std::vector<StripStep>		stripSteps;
 		CandidateMemo				memo;
 		std::vector<DrawnPoints>	drawn; // the first `drawnUsed` are this decision's
 		std::size_t					drawnUsed = 0;

@@ -84,6 +84,7 @@ namespace queries {
 				case assets::CandidateSource::PlaceAte:
 				case assets::CandidateSource::PlaceWorked:
 				case assets::CandidateSource::GoalSpots:
+				case assets::CandidateSource::GoalStrips:
 					return describes::kPlace;
 				case assets::CandidateSource::GoalDestination:
 					return describes::kAny;

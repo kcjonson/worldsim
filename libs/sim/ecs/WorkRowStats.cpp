@@ -1227,6 +1227,7 @@ namespace ecs {
 				case assets::WorkGoal::Craft: return {Craft};
 				case assets::WorkGoal::Build: return {Build};
 				case assets::WorkGoal::Marked: return {std::nullopt, Build, Field};
+				case assets::WorkGoal::Till: return {Field};
 				case assets::WorkGoal::Deconstruct:
 				case assets::WorkGoal::PlacePackaged:
 				case assets::WorkGoal::Care: break;
