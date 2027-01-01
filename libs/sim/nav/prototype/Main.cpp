@@ -11,6 +11,7 @@
 
 #include "Checks.h"
 #include "Pens.h"
+#include "RouteProbe.h"
 #include "Runner.h"
 #include "Walls.h"
 
@@ -58,9 +59,9 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details", "--reference", "--probe"};
 		const std::vector<std::string> named{
-			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes"
+			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes", "--route"
 		};
 		Options options;
 		for (int at = 1; at < count; ++at) {
@@ -192,6 +193,14 @@ namespace {
 		}
 		if (options.has("--interface-check")) {
 			return print(checkInterface(*map, play)) ? 0 : 1;
+		}
+		if (options.has("--probe")) {
+			const std::string one = options.get("--route");
+			probeRoutes(
+				*map, play, options.get("--variants"), one.empty() ? std::nullopt : std::optional(static_cast<std::uint32_t>(std::stoul(one))), out,
+				options.get("--name", "probe")
+			);
+			return 0;
 		}
 		const VariantEntry& entry = variantNamed(options.get("--variants"));
 		if (options.has("--check")) {

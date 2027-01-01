@@ -24,6 +24,7 @@ add_executable(mesh-prototype EXCLUDE_FROM_ALL
     Memory.cpp
     Pens.cpp
     Play.cpp
+    RouteProbe.cpp
     Runner.cpp
     Scenario.cpp
     Stage.cpp

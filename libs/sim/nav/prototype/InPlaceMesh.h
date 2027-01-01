@@ -58,6 +58,10 @@ namespace prototype {
 		std::optional<FoundWay>	   searchAgain(std::uint64_t version, const RouteRequest& route, SearchWay way) const override;
 		Walk					   walkOf(const RouteReply& answer, const RouteRequest& route, std::uint64_t version) const override;
 
+		// For RouteProbe.h, once settled.
+		const geometry::globe::KindMesh& newestMesh() const { return mesh; }
+		geometry::globe::PatchEdits		 askedFor() const; // all outlines it holds, as they were drawn
+
 	  private:
 		struct ChunkEvent {
 			std::int32_t chunk;

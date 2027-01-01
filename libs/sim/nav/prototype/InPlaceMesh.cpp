@@ -402,12 +402,17 @@ namespace prototype {
 		return factsOf(mesh);
 	}
 
-	MeshFacts InPlaceMesh::factsMadeFresh() const {
+	PatchEdits InPlaceMesh::askedFor() const {
 		PatchEdits edits;
 		asks.appendAllIn(edits);
 		for (const auto& [chunk, ring] : borders) {
 			edits.adds.push_back(borderOf(map.country().chunks[static_cast<std::size_t>(chunk)], sparse));
 		}
+		return edits;
+	}
+
+	MeshFacts InPlaceMesh::factsMadeFresh() const {
+		const PatchEdits edits = askedFor();
 		KindMesh fresh(mesh.globe(), {.componentOpenTags = {}, .hasSparseGround = mesh.hasKinds()});
 		fresh.applyPatch(edits);
 		return factsOf(fresh);
