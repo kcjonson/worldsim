@@ -232,6 +232,27 @@ namespace fields {
 			EXPECT_TRUE(worked.takeJoined().empty());
 		}
 
+		// Without it the mesh of ground that is gone is drawn along another field's rows until the next is made.
+		TEST(WorkedGroundTest, APatchWithNoneLeftKeepsItsPlaceAndRows) {
+			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+			const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 90'000};
+			WorkedGround  worked;
+			worked.join(rows, {{rectangle(0, 0, 10'000, 1000), {}}});
+			worked.move(rows, {{rectangle(0, 0, 10'000, 1000), {}}}, kTilled, sown(1));
+			ASSERT_EQ(worked.patches().size(), 2U);
+			EXPECT_TRUE(worked.patches()[0].ground.empty());
+			const std::uint64_t emptied = worked.patches()[0].revision;
+
+			worked.join(turned, {{rectangle(20'000, 0, 30'000, 1000), {}}});
+			ASSERT_EQ(worked.patches().size(), 3U);
+			EXPECT_EQ(worked.patches()[0].rows, rows);
+			EXPECT_EQ(worked.patches()[0].revision, emptied);
+			worked.join(rows, {{rectangle(0, 5000, 10'000, 6000), {}}});
+			EXPECT_EQ(worked.patches().size(), 3U) << "the same use in the same rows goes back into it";
+			EXPECT_EQ(worked.patches()[0].ground.size(), 1U);
+			EXPECT_GT(worked.patches()[0].revision, emptied);
+		}
+
 		// Without it a rim nobody is ever sent to stays Tilled round a field that is sown, more of it each year.
 		TEST(WorkedGroundTest, WhatIsLeftTooSmallToWorkGoesWithTheRest) {
 			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};

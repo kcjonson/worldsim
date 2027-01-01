@@ -84,18 +84,20 @@ namespace fields {
 
 	class WorkedGround {
 	  public:
-		/// In the order they were begun, no two of one use in the same axes. None is ever taken away, so its place tells it.
+		/// In the order they were begun, no two of one use in the same axes. One left with no ground keeps its place and its rows:
+		/// what was made from it, a mesh or a Joined not yet taken, is known by its place and is still in those rows.
 		[[nodiscard]] const std::vector<GroundPatch>& patches() const { return records; }
 
-		/// Adds ground nobody had worked, in `rows`, to what is Tilled. Here and in a move, holes too small to work are filled.
+		/// Adds ground nobody had worked, in `rows`, to what is Tilled. Here and in a move, holes too small to work are filled,
+		/// whatever another use may have in one.
 		void join(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
 
 		/// Gives the use `to` to whatever under `ground`, in `rows`, has the use `from`, and leaves the rest of `ground` as it
 		/// is. What moves is kept in `rows`, whichever axes it was in. What a patch is left with that is too small to work goes
-		/// too, or it would stay behind for good.
+		/// too, or it would stay behind for good. It cuts the whole patch, so it is for one update alone.
 		void move(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground, const GroundUse& from, const GroundUse& to);
 
-		/// All the ground `planting` still has becomes Worked, in the axes it is in.
+		/// All the ground `planting` still has becomes Worked, in the axes it is in. For one update alone, as a move is.
 		void endPlanting(PlantingId planting);
 
 		/// In the order they were begun, no two on one strip.

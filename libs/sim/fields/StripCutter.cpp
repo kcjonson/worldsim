@@ -110,7 +110,7 @@ namespace fields {
 			}
 		};
 		for (const GroundPatch& patch : ground.patches()) {
-			if (!canMeet(rows.frame, patch.rows.frame)) {
+			if (patch.ground.empty() || !canMeet(rows.frame, patch.rows.frame)) {
 				continue;
 			}
 			for (const RegionPolygon& polygon : patch.ground) {

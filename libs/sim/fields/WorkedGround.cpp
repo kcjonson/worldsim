@@ -269,7 +269,7 @@ namespace fields {
 	void WorkedGround::move(const RowAxes& rows, const std::vector<RegionPolygon>& ground, const GroundUse& from, const GroundUse& to) {
 		std::vector<RegionPolygon> moved;
 		for (GroundPatch& patch : records) {
-			if (patch.use == from && canMeet(rows.frame, patch.rows.frame)) {
+			if (patch.use == from && !patch.ground.empty() && canMeet(rows.frame, patch.rows.frame)) {
 				std::ranges::move(takeUnder(patch, rows, ground), std::back_inserter(moved));
 			}
 		}
