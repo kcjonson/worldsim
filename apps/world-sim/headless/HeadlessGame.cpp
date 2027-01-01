@@ -161,12 +161,12 @@ namespace world_sim {
 	}
 
 	void HeadlessGame::step() {
+		replay->giveUntil(secondsRun);
 		keeper->update();
 		plantPlacing->update();
 		if (args.workers == Workers::WaitedFor) {
 			finishWorkers();
 		}
-		replay->giveUntil(secondsRun);
 		// Paused, time still runs on for the recording, or its next order would never come.
 		secondsRun += static_cast<double>(args.stepSeconds); // added up as OrderRecorder adds it, so an order falls on its step
 		if (simulation->entities().getSystem<ecs::TimeSystem>().isPaused()) {

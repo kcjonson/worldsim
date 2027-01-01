@@ -62,7 +62,7 @@ namespace geometry {
 	// and through any other corner's cell it passes (snap rounding), so that the edges meet at vertices alone. The
 	// arrangement rounds a crossing and then looks for the crossings that made, and edges a millimetre apart over
 	// metres can keep it at that for thousands of passes; from these it has none to round. No edge moves farther than
-	// a cell. For the few rings of one join, since it tries every pair of edges.
+	// a cell.
 	std::vector<std::vector<Ring>> snapRounded(std::vector<std::vector<Ring>> groups);
 
 	// How a group of rings fills: where they wind round a point a nonzero number of times, or a positive one (so a
@@ -72,7 +72,7 @@ namespace geometry {
 	// The region every group of `within` fills and no group of `without` fills, each group filled by `rule`, as
 	// unionOfFills gives it. Empty when `within` is.
 	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without,
-											 FillRule rule = FillRule::NonZero);
+											 FillRule rule = FillRule::NonZero, OutlineDetail detail = OutlineDetail::Simplified);
 
 	constexpr std::int64_t kBooleanSimplifyEpsMm = 1;
 

@@ -16,10 +16,16 @@ namespace world_sim {
 	[[nodiscard]] std::string leftText(const ecs::FieldLeft& left);
 
 	/// A look over the ground in an outline (ConstructionSystem::wouldClear), kept for the frames that ask again: `look` is
-	/// called when the outline changes, and once a second, since what lies there changes too.
+	/// called when the outline changes, and once a second, since what lies there changes too. An outline still `held`, which
+	/// changes with every move of the brush, is looked over a few times a second and once more when it stops.
 	class KeptLook {
 	  public:
-		const ecs::FieldLeft& over(const world::PointRing& outline, const std::function<ecs::FieldLeft()>& look);
+		const ecs::FieldLeft& over(
+			const world::PointRing&				   outline,
+			bool								   held,
+			std::chrono::steady_clock::time_point  now,
+			const std::function<ecs::FieldLeft()>& look
+		);
 
 	  private:
 		struct Taken {

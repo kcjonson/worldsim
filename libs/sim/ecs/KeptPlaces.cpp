@@ -69,7 +69,8 @@ namespace ecs {
 						}
 					},
 					[](GoalId) {},
-					[](const AnimalKey&) {}
+					[](const AnimalKey&) {},
+					[](const fields::StripKey&) {}
 				);
 			}
 		};

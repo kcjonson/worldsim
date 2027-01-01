@@ -183,7 +183,7 @@ A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: abou
 
 ### Getting the numbers
 
-The whole simulation, on the Quick Start landing, comes from `world-sim-benchmarks` (`apps/world-sim/headless/WholeGame.bench.cpp`): 1, 10, 30, and 50 colonists cutting, hauling, and building, and one colonist beside 30 and 100 deer, each at 1x and 10x. Only an idle machine gives numbers that count:
+The whole simulation, on the Quick Start landing, comes from `world-sim-benchmarks` (`apps/world-sim/headless/WholeGame.bench.cpp`): 1, 10, 30, and 50 colonists cutting, hauling, and building, and one colonist beside 30 and 100 deer, each at 1x and 10x. `BM_WholeGameWithRooms` is the same with 10, 30, and 50 colonists whose storage containers stand in eight walled rooms with a door each, so they walk in and out and see by the polygon path. It has more containers than `BM_WholeGame` gives as many colonists (one for every ten), so compare it between builds, not with the open case. Only an idle machine gives numbers that count:
 
 ```
 cmake --build build --config RelWithDebInfo --target world-sim-benchmarks
@@ -202,6 +202,7 @@ A frame there is 1/60 s of real time. What each case reports:
 | `us/decision` | one decision of a colonist |
 | `decisions/...`, `changed/...` | decisions in a frame, and those that changed what the mover does |
 | `sight_us/<part>`, `looks/...` | one pass of sight, whole and by part (`SightPart` in `SightCounts.h`), and its looks: all, by those who stood exactly where they last looked from, and of these the ones round whom nothing but movers changed that a look reads. Deer look too. `sight_us/counting`, what telling those apart takes, is in neither the whole nor the parts, but it is in `us/colonist` and `us/deer`. `looks/unchanged` errs low, since any wall built anywhere rebuilds every shape |
+| `shapes/all`, `shapes/polygon` | the sight shapes built in a pass of sight, and those of them with an opaque body or a wall in reach |
 
 One decision with many plants known is `BM_ChainWorkDecision` in `sim-benchmarks`, and sight on its own is `BM_SightTickTown` there.
 

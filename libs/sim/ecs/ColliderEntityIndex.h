@@ -28,6 +28,7 @@
 #include <vector>
 
 namespace assets {
+	struct AssetDefinition;
 	class AssetRegistry;
 }
 
@@ -41,6 +42,9 @@ namespace ecs {
 	/// spawned body, for the nav mesh and for whatever must agree with it about where that body is.
 	[[nodiscard]] assets::PlacedEntity
 	spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance);
+
+	/// Whether `def` has a blocking collider at any age class; not with none.
+	[[nodiscard]] bool collidesAtAnyAge(const assets::AssetDefinition* def);
 
 	class ColliderEntityIndex {
 	  public:

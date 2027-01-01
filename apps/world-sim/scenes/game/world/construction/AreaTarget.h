@@ -99,13 +99,20 @@ namespace world_sim {
 	  public:
 		virtual ~AreaRows() = default;
 
-		/// What the player turned them to, or while they haven't, along the longest edge of `ring`.
+		/// What the player turned them to, or while they haven't, along the length of `ring`.
 		[[nodiscard]] virtual std::int32_t directionOver(const geometry::Ring& ring) const = 0;
 		/// Q (`direction` -1) or E (+1) over `ring`.
 		virtual void turn(const geometry::Ring& ring, int direction, bool freeform) = 0;
-		/// The shape is placed or dropped, and the next one starts along its own longest edge.
-		virtual void				 forgetTurn() = 0;
-		[[nodiscard]] virtual double lineSpacingMeters() const = 0;
+		/// The shape is placed or dropped, and the next one starts along its own length.
+		virtual void					   forgetTurn() = 0;
+		[[nodiscard]] virtual std::int64_t stripWidthMm() const = 0;
+	};
+
+	/// The shape drawn so far, for the strip.
+	struct DrawnShape {
+		geometry::Ring		ring;		  // empty until there is a closed one
+		std::optional<bool> refused;	  // unset while no click would place it, so nothing has judged it
+		bool				held = false; // being painted: another comes with every move
 	};
 
 	class AreaTarget {
@@ -135,6 +142,8 @@ namespace world_sim {
 		[[nodiscard]] virtual std::int64_t leastPointDistanceMm() const = 0;
 		/// The least distance between two sides that aren't neighbours; 0 for none.
 		[[nodiscard]] virtual float sideClearanceMeters() const = 0;
+		/// The most points a painted outline may have; none for a use that is never painted.
+		[[nodiscard]] virtual std::optional<std::size_t> paintPointLimit() const { return std::nullopt; }
 
 		/// The next point after `placed`.
 		[[nodiscard]] virtual construction::ValidationResult
@@ -145,7 +154,11 @@ namespace world_sim {
 
 		/// For what the strip has chosen, whatever the shape.
 		[[nodiscard]] virtual std::string choiceRefusal() const = 0;
+		/// For what is asked only of points placed by hand, so not of a painted ring.
+		[[nodiscard]] virtual std::string handPlacedRefusal(const geometry::Ring& /*ring*/) const { return {}; }
 		[[nodiscard]] virtual std::string shapeRefusal(const world::Frame& frame, const geometry::Ring& ring) const = 0;
+		/// For what is asked only of a painted ring, once shapeRefusal has nothing against it.
+		[[nodiscard]] virtual std::string paintedRefusal(const world::Frame& /*frame*/, const geometry::Ring& /*ring*/) const { return {}; }
 		/// For the ground under the whole outline: what has been seen of it, and what it is.
 		[[nodiscard]] virtual std::string groundRefusal(const world::PointRing& outline) const = 0;
 		/// How a choice or a piece of ground refused for `reason` reads.
@@ -160,8 +173,8 @@ namespace world_sim {
 		/// Null for a use that has no rows.
 		[[nodiscard]] virtual AreaRows* rows() = 0;
 
-		/// The strip's readouts that are this use's own, for the shape drawn so far, empty until there is a closed one.
-		virtual void describe(const world::Frame& frame, const geometry::Ring& shape, DrawingStatus& status) const = 0;
+		/// The strip's readouts that are this use's own.
+		virtual void describe(const world::Frame& frame, const DrawnShape& shape, DrawingStatus& status) const = 0;
 
 		/// Where `pointMillimeters` lands on `outline`, and on which ring (geometry::attachPoint): within the edge catch
 		/// of it, on the corner nearest it within the vertex catch or the least point distance, whichever is larger, else on

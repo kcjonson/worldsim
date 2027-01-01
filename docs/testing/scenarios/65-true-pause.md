@@ -1,4 +1,4 @@
-# Scenario 63: True pause
+# Scenario 65: True pause
 
 **Status:** draft  
 **Last verified:** (not run yet)

@@ -1,6 +1,7 @@
 #include "MadeUpWork.h"
 
 #include "scenes/game/dev/GroundRefusal.h"
+#include "scenes/game/dev/TestBase.h"
 #include "scenes/game/world/orders/MarkOrder.h"
 
 #include <assets/AssetRegistry.h>
@@ -106,6 +107,20 @@ namespace world_sim {
 				});
 			}
 
+			bool roomsWithContainers(std::size_t wanted) {
+				const auto groundRefusal = [&](const TestBaseBuilding& building) {
+					std::vector<world::WorldPoint> corners;
+					for (const cedar::Vec2 corner : building.footprint) {
+						corners.push_back(building.frame.point(glm::vec2(corner)));
+					}
+					return foundationGroundRefusal(&navigation, corners);
+				};
+				return somewhere(wanted, 11.0F, [&](const world::WorldPoint& middle) {
+					const TestBaseResult made = buildTestBase(game.plans(), game.entities(), middle, 1, groundRefusal);
+					return testBaseFailure(made).empty() && game.items().spawnEntity(kContainer, middle, 0) != ecs::kInvalidEntity;
+				});
+			}
+
 			bool containers(std::size_t wanted) {
 				return somewhere(wanted, 5.0F, [&](const world::WorldPoint& at) {
 					if (game.items().refusalAt(kContainer, at, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
@@ -150,7 +165,10 @@ namespace world_sim {
 		if (!giving.floors(shareOf(work.colonists, kColonistsToAFloor))) {
 			return "there is no ground for the floors";
 		}
-		if (!giving.containers(shareOf(work.colonists, kColonistsToAContainer))) {
+		if (work.rooms > 0 && !giving.roomsWithContainers(work.rooms)) {
+			return "there is no ground for the rooms";
+		}
+		if (work.rooms == 0 && !giving.containers(shareOf(work.colonists, kColonistsToAContainer))) {
 			return "there is no room for the storage containers";
 		}
 		return giving.marks() ? std::string() : "nothing by the landing can be cut";

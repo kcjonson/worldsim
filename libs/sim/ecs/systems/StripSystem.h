@@ -1,0 +1,152 @@
+#pragma once
+
+// StripSystem - the strips of each field a colonist could work now (docs/technical/ground-state-and-strips.md, Keeping
+// them). It hears what lies on a field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts
+// again only the strips under what changed, a fixed number an update. While a field has one open or claimed it has a Till
+// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. It also begins the stretches
+// colonists work, ends each once its worker no longer claims the strip, and joins one of the ended an update, in which
+// nothing but that strip is cut; and it shares out how much of the ground at strips' ends is asked about in an update.
+//
+// Priority 59: after ConstructionSystem (58), which reads the tiles, and before the decision (60). RoomDetectionSystem has
+// 59 too, and systems of one priority run in no set order; neither reads anything of the other's.
+
+#include "RegionClearing.h"
+
+#include "../EntityID.h"
+#include "../ISystem.h"
+#include "../OpenStrips.h"
+
+#include <core/BoxTree.h>
+#include <fields/RowAxes.h>
+#include <fields/StripCutter.h>
+#include <fields/StripKey.h>
+#include <polygon/Region.h>
+#include <world/coordinates/WorldPoint.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace fields {
+	struct Field;
+	class FieldStore;
+	class WorkedGround;
+} // namespace fields
+
+namespace ecs {
+
+	class StripSystem : public ISystem {
+	  public:
+		using GroundTakenOn = std::function<std::span<const TileGround>(EntityID field)>;
+
+		void update(float deltaTime) override;
+
+		[[nodiscard]] int		  priority() const override { return 59; }
+		[[nodiscard]] const char* name() const override { return "Strip"; }
+
+		void setFields(const fields::FieldStore* newFields, fields::WorkedGround* newWorked) {
+			fieldStore = newFields;
+			worked = newWorked;
+		}
+		/// Where the ground taken on a field is told, by tile (RegionClearing::groundTaken).
+		void setGroundTaken(GroundTakenOn newGroundTaken) { groundTaken = std::move(newGroundTaken); }
+
+		/// In key order. Good until the next update.
+		[[nodiscard]] std::span<const OpenStrip> openStrips(EntityID field) const;
+		/// Those, for a query to choose among; null for no field. Good until the next update.
+		[[nodiscard]] OpenStrips* stripsToChoose(EntityID field);
+		/// What is left of the ground that may be asked about until the next update.
+		[[nodiscard]] GroundAsks& groundAsks() { return asks; }
+		[[nodiscard]] const OpenStrip*			 find(const fields::StripKey& key) const;
+		/// Begins the work of `worker`, who claims that strip, at the end of its open ground nearest `from` along the row, and up
+		/// to the far end of that length. `from` is the end he was offered and not where he stands, which may be nearer another.
+		/// The strip is cut first, so it may end elsewhere than when he chose it. True as well when he is at work on it already,
+		/// and then he goes on from Stretch::reached(). False when nothing is open there, somebody else is at work on it, or
+		/// ground worked there is still to be joined.
+		bool beginStretch(EntityID worker, const fields::StripKey& key, const world::WorldPoint& from);
+		/// Of a strip with all its ground open.
+		[[nodiscard]] float wholeStripSquareMeters() const;
+
+		/// A count and never a timer, so every machine cuts the same strips at the same update.
+		void					  setStripsCutPerUpdate(std::size_t count) { stripsCutPerUpdate = count; }
+		[[nodiscard]] std::size_t stripsCut() const { return stripsCutCount; } // since it was made
+
+		/// How far the looks at the ground at strips' ends have come, for a checksum of the simulation: `add` is called with each
+		/// field and its strips, by entity.
+		template <typename Add>
+		void visitFields(const Add& add) const {
+			for (const auto& [field, strips] : stripsOf) {
+				add(field, strips.open);
+			}
+		}
+		[[nodiscard]] std::int32_t groundAsksLeft() const { return asks.left; }
+		[[nodiscard]] EntityID	   nextFieldToLookAt() const { return nextLookedAt; }
+		[[nodiscard]] bool		   isFieldLookedAtInPart() const { return isTurnBegun; }
+
+	  private:
+		struct Tile {
+			geometry::TreeBox				 box; // round it, in the field's rows
+			std::uint32_t					 revision = 0;
+			bool							 isKnown = false;
+			std::vector<fields::ClosedStrip> closed; // in key order, each strip once
+		};
+		struct FieldStrips {
+			fields::RowAxes							  rows;
+			std::vector<Tile>						  tiles;
+			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
+			OpenStrips								  open;
+			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
+			std::uint64_t							  goalId = 0;
+			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to
+		};
+
+		void endStretches();
+		void dropLostFields();
+		/// Whether there was one to join.
+		bool joinStretch();
+		void cutAgainUnderJoined();
+		void readTiles();
+		void readTilesOf(const fields::Field& field, FieldStrips& strips, std::size_t& tilesLeft);
+		void readTile(const fields::Field& field, FieldStrips& strips, std::size_t index, const TileGround& ground);
+		/// But for one with a stretch, which is cut when that is joined: till then its ends stay as they are.
+		void queueCut(const fields::StripKey& key);
+		void cutNext();
+		/// Its open ground, which `strips.open` has from then on.
+		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
+		void lookAtStorage();
+		void		lookAtGround();
+		void keepGoal(EntityID field, FieldStrips& strips);
+		static void endGoal(FieldStrips& strips);
+		[[nodiscard]] bool					 claims(EntityID worker, const fields::StripKey& key) const;
+		/// Whether anybody has a claim on a strip of that field, as its rows lie now, or a stretch on one is still to be joined.
+		[[nodiscard]] bool isAnyHeld(EntityID field, std::int32_t rowMillidegrees) const;
+		/// Whether a stretch that is ended and not yet joined, in whatever rows, lies over that strip.
+		[[nodiscard]] bool isUnderEnded(const FieldStrips& strips, const fields::StripKey& key) const;
+
+		const fields::StripCutter&				 cutterOf(const fields::Field& field, FieldStrips& strips);
+		[[nodiscard]] const fields::Field*		 fieldOf(EntityID entity) const;
+		[[nodiscard]] float						 storageMetersFrom(const OpenStrip& strip) const;
+		void									 forgetQueued(EntityID field);
+
+		const fields::FieldStore*		fieldStore = nullptr;
+		fields::WorkedGround*			worked = nullptr;
+		GroundTakenOn					groundTaken;
+		std::map<EntityID, FieldStrips> stripsOf;
+		std::set<fields::StripKey>		queue;	 // to be cut, each in its field's `closed` and none with a stretch
+		std::vector<world::WorldPoint>	storage; // every shared container's place, in their order
+		std::uint64_t					storageVersion = 0;
+		std::size_t						stripsCutPerUpdate = 4;
+		std::size_t						stripsCutCount = 0;
+		GroundAsks						asks;
+		EntityID	  nextLookedAt = kInvalidEntity; // the field whose turn to be looked at comes first, or the next after it
+		bool		  isTurnBegun = false;			 // it has been looked at in part
+		std::uint64_t turnEpoch = 0;				 // NavigationSystem::labelsEpoch the last look was in
+	};
+
+} // namespace ecs

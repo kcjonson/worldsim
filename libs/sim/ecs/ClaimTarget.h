@@ -1,11 +1,13 @@
 #pragma once
 
-// What a claim is on: a remembered thing by its place key, an entity, a goal, or a wild animal by its own key. See
+// What a claim is on: a remembered thing by its place key, an entity, a goal, a wild animal by its own key, or a strip. See
 // /docs/technical/task-claims.md.
 
 #include "AnimalKey.h"
 #include "EntityID.h"
 #include "PlaceKey.h"
+
+#include <fields/StripKey.h>
 
 #include <compare>
 #include <cstdint>
@@ -26,19 +28,23 @@ namespace ecs {
 	/// A variant with one alternative per key space, so one integer is never read in two of them. An entity is named only
 	/// through entity(), since an EntityID is a bare integer; nothing builds one empty (std::optional where none is meant).
 	/// A wild animal is never named by its entity, which goes when the animal is no longer simulated.
-	struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId, AnimalKey> {
+	struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId, AnimalKey, fields::StripKey> {
 		explicit ClaimTarget(PlaceKey key)
 			: variant(std::in_place_type<PlaceKey>, key) {}
 		explicit ClaimTarget(GoalId goal)
 			: variant(std::in_place_type<GoalId>, goal) {}
 		explicit ClaimTarget(AnimalKey animal)
 			: variant(std::in_place_type<AnimalKey>, animal) {}
+		explicit ClaimTarget(const fields::StripKey& strip)
+			: variant(std::in_place_type<fields::StripKey>, strip) {}
 
 		[[nodiscard]] static ClaimTarget entity(EntityID entity) { return ClaimTarget(std::in_place_type<EntityID>, entity); }
 		[[nodiscard]] static ClaimTarget goal(std::uint64_t goalId) { return ClaimTarget(GoalId{goalId}); }
 		[[nodiscard]] static ClaimTarget worldKey(PlaceKey key) { return ClaimTarget(key); }
+		[[nodiscard]] static ClaimTarget strip(const fields::StripKey& key) { return ClaimTarget(key); }
 
 		[[nodiscard]] const PlaceKey* place() const { return std::get_if<PlaceKey>(this); }
+		[[nodiscard]] const fields::StripKey* stripKey() const { return std::get_if<fields::StripKey>(this); }
 		[[nodiscard]] EntityID		  entityId() const { return std::get<EntityID>(*this); }
 		[[nodiscard]] std::uint64_t	  goalId() const { return std::get<GoalId>(*this).value; }
 
@@ -62,7 +68,7 @@ namespace ecs {
 		return animal != nullptr ? ClaimTarget(*animal) : ClaimTarget::entity(std::get<EntityID>(name));
 	}
 
-	static_assert(sizeof(ClaimTarget) == sizeof(std::variant<PlaceKey, EntityID, GoalId>), "an animal's key makes no claim larger");
+	static_assert(sizeof(ClaimTarget) == sizeof(std::variant<PlaceKey, EntityID, GoalId>), "an animal's key and a strip's make no claim larger");
 	static_assert(!std::is_default_constructible_v<ClaimTarget>);
 	static_assert(!std::is_constructible_v<ClaimTarget, std::uint64_t> && !std::is_convertible_v<std::uint64_t, ClaimTarget>);
 

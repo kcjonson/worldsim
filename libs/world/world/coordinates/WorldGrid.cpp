@@ -282,6 +282,10 @@ namespace world {
 		const auto cellAt = [size](double meters) {
 			return static_cast<std::int64_t>(std::floor(meters / size));
 		};
+		// The lowest cell to come as far up as `meters`, one that only touches it included: its gap is the reach.
+		const auto cellUpTo = [size](double meters) {
+			return static_cast<std::int64_t>(std::ceil(meters / size)) - 1;
+		};
 		struct Span {
 			double low;
 			double high;
@@ -300,11 +304,11 @@ namespace world {
 		const double reachSquared = reachMeters * reachMeters;
 		const double narrowerSquared = narrowerMeters < 0.0 ? -1.0 : narrowerMeters * narrowerMeters;
 		Axes		 axes{};
-		for (std::int64_t a = cellAt(spot[first] - reachMeters); a <= cellAt(spot[first] + reachMeters); ++a) {
+		for (std::int64_t a = cellUpTo(spot[first] - reachMeters); a <= cellAt(spot[first] + reachMeters); ++a) {
 			const Span	 spanA = spanOf(a, spot[first]);
 			const Span	 riseA = riseOver(spanA, slope.x);
 			const double gapA = gapTo(spanA);
-			for (std::int64_t b = cellAt(spot[second] - reachMeters); b <= cellAt(spot[second] + reachMeters); ++b) {
+			for (std::int64_t b = cellUpTo(spot[second] - reachMeters); b <= cellAt(spot[second] + reachMeters); ++b) {
 				const Span	 spanB = spanOf(b, spot[second]);
 				const Span	 riseB = riseOver(spanB, slope.y);
 				const double gapB = gapTo(spanB);

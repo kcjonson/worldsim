@@ -148,7 +148,7 @@ namespace world_sim {
 		return {.ok = true, .notice = {.title = "Foundation placed", .message = chosenMaterial + " blueprint"}};
 	}
 
-	void FoundationTarget::describe(const world::Frame& /*frame*/, const geometry::Ring& /*shape*/, DrawingStatus& status) const {
+	void FoundationTarget::describe(const world::Frame& /*frame*/, const DrawnShape& /*shape*/, DrawingStatus& status) const {
 		status.material = chosenMaterial;
 	}
 

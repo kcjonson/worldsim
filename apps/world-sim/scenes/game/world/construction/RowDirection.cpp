@@ -19,9 +19,15 @@ namespace world_sim {
 
 		// A corner this near the line between two others lies on it: whole millimetres can't put it nearer.
 		constexpr double kStraightToleranceMm = 2.0;
+		// A straight run under this share of a shape's length says nothing of which way the shape lies.
+		constexpr double kLeastRunShare = 1.0 / 3.0;
+		// A shape whose spread differs by less than this share between its two axes is round.
+		constexpr double kRoundShare = 0.02;
 
 		constexpr double kDegreesPerRadian = 180.0 / std::numbers::pi;
 
+		// A line this near the field's own side would be drawn on top of its outline.
+		constexpr double kAlongTheSideMm = 20.0;
 		constexpr double kMillimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 
 		struct Offset {
@@ -40,6 +46,46 @@ namespace world_sim {
 			return length > 0.0 && std::abs(line.x * toCorner.y - line.y * toCorner.x) <= kStraightToleranceMm * length;
 		}
 
+		// The way the ground in a ring lies: along the axis its area is spread farthest on.
+		struct Extent {
+			double lengthMm = 0.0; // a rectangle's own
+			double radians = 0.0;
+			bool   isRound = true;
+		};
+
+		Extent extentOf(const geometry::Ring& ring) {
+			double doubledArea = 0.0;
+			Offset center;
+			double spreadX = 0.0;
+			double spreadY = 0.0;
+			double spreadBoth = 0.0;
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const Offset from = between(ring.front(), ring[index]);
+				const Offset to = between(ring.front(), ring[(index + 1) % ring.size()]);
+				const double swept = from.x * to.y - to.x * from.y;
+				doubledArea += swept;
+				center.x += (from.x + to.x) * swept;
+				center.y += (from.y + to.y) * swept;
+				spreadX += (from.x * from.x + from.x * to.x + to.x * to.x) * swept;
+				spreadY += (from.y * from.y + from.y * to.y + to.y * to.y) * swept;
+				spreadBoth += (from.x * to.y + 2.0 * (from.x * from.y + to.x * to.y) + to.x * from.y) * swept;
+			}
+			if (doubledArea == 0.0) {
+				return {};
+			}
+			center = {center.x / (3.0 * doubledArea), center.y / (3.0 * doubledArea)};
+			spreadX = spreadX / (6.0 * doubledArea) - center.x * center.x;
+			spreadY = spreadY / (6.0 * doubledArea) - center.y * center.y;
+			spreadBoth = spreadBoth / (12.0 * doubledArea) - center.x * center.y;
+			const double middle = (spreadX + spreadY) / 2.0;
+			const double apart = std::hypot((spreadX - spreadY) / 2.0, spreadBoth);
+			return {
+				.lengthMm = std::sqrt(12.0 * (middle + apart)),
+				.radians = std::atan2(2.0 * spreadBoth, spreadX - spreadY) / 2.0,
+				.isRound = 2.0 * apart < kRoundShare * (middle + apart),
+			};
+		}
+
 		std::int32_t foldedMillidegrees(double degrees) {
 			const auto millidegrees = static_cast<std::int32_t>(std::llround(degrees * fields::kMillidegreesPerDegree));
 			return (millidegrees % fields::kHalfTurnMillidegrees + fields::kHalfTurnMillidegrees) % fields::kHalfTurnMillidegrees;
@@ -51,7 +97,7 @@ namespace world_sim {
 
 	} // namespace
 
-	std::int32_t rowsAlongLongestEdge(const geometry::Ring& ring) {
+	std::int32_t rowsAlongLength(const geometry::Ring& ring) {
 		const std::size_t count = ring.size();
 		if (count < 2) {
 			return 0;
@@ -88,6 +134,9 @@ namespace world_sim {
 			}
 			start = last;
 		}
+		if (const Extent extent = extentOf(ring); longest < kLeastRunShare * extent.lengthMm) {
+			return extent.isRound ? 0 : foldedMillidegrees(extent.radians * kDegreesPerRadian);
+		}
 		return foldedMillidegrees(std::atan2(along.y, along.x) * kDegreesPerRadian);
 	}
 
@@ -112,10 +161,10 @@ namespace world_sim {
 		return std::to_string(degrees % 180) + "\xC2\xB0"; // the degree sign in UTF-8
 	}
 
-	std::vector<RowLine> rowLines(const geometry::Ring& ring, std::int32_t rowMillidegrees, double spacingMeters) {
+	std::vector<RowLine> rowLines(const geometry::Ring& ring, std::int32_t rowMillidegrees, std::int64_t stripWidthMm) {
 		std::vector<RowLine> lines;
-		const double		 spacing = spacingMeters * kMillimetersPerMeter;
-		if (ring.size() < 3 || spacing <= 0.0) {
+		const auto			 spacing = static_cast<double>(stripWidthMm);
+		if (ring.size() < 3 || stripWidthMm <= 0) {
 			return lines;
 		}
 		const double radians = static_cast<double>(rowMillidegrees) / fields::kMillidegreesPerDegree / kDegreesPerRadian;
@@ -130,13 +179,15 @@ namespace world_sim {
 		std::vector<Corner> corners;
 		corners.reserve(ring.size());
 		double nearSide = std::numeric_limits<double>::infinity();
+		double farSide = -std::numeric_limits<double>::infinity();
 		for (const geometry::Vec2i64& point : ring) {
 			const double x = static_cast<double>(point.x);
 			const double y = static_cast<double>(point.y);
 			corners.push_back({.along = x * east + y * south, .across = y * east - x * south});
 			nearSide = std::min(nearSide, corners.back().across);
+			farSide = std::max(farSide, corners.back().across);
 		}
-		const double firstLine = nearSide + spacing / 2.0;
+		const double firstLine = corners.front().across;
 		// The first line at `across` or past it. An edge meets the lines from its lower end's up to its upper end's, so two
 		// edges that share a corner never both count the line through it, and every line is met an even number of times.
 		const auto lineFrom = [firstLine, spacing](double across) {
@@ -161,11 +212,14 @@ namespace world_sim {
 		lines.reserve(crossings.size() / 2);
 		for (std::size_t index = 0; index + 1 < crossings.size(); index += 2) {
 			const double across = firstLine + static_cast<double>(crossings[index].first) * spacing;
-			const auto	 meters = [&](double along) {
-				  return cedar::Vec2{
-					  static_cast<float>((along * east - across * south) / kMillimetersPerMeter),
-					  static_cast<float>((along * south + across * east) / kMillimetersPerMeter),
-				  };
+			if (across - nearSide < kAlongTheSideMm || farSide - across < kAlongTheSideMm) {
+				continue;
+			}
+			const auto meters = [&](double along) {
+				return cedar::Vec2{
+					static_cast<float>((along * east - across * south) / kMillimetersPerMeter),
+					static_cast<float>((along * south + across * east) / kMillimetersPerMeter),
+				};
 			};
 			lines.push_back({meters(crossings[index].second), meters(crossings[index + 1].second)});
 		}

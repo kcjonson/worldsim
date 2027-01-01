@@ -21,6 +21,7 @@
 #include "world/rendering/RenderStats.h"
 #include "world/rendering/ViewBakes.h"
 #include "world/rendering/SelectionOutline.h"
+#include "world/rendering/TilledGroundRenderer.h"
 #include "world/rendering/WallViews.h"
 
 #include <cstdint>
@@ -114,6 +115,10 @@ class EntityRenderer {
 	/// the next flush.
 	void drawFloors(const assets::RenderFrame& frame);
 
+	/// The ground colonists have worked, drawn at once over the terrain and under everything else: before drawFloors, and
+	/// like it with nothing queued.
+	void drawTilledGround(const fields::WorkedGround& worked, const assets::RenderFrame& frame);
+
 	/// What the floor views hold and last drew, for `what=floors`.
 	[[nodiscard]] FloorViewsReport floorReport() const { return floors.report(); }
 
@@ -150,6 +155,7 @@ class EntityRenderer {
 	InstancedEntityRenderer	 instancedDynamic;
 	WallViews				 walls;
 	FloorViews				 floors;
+	TilledGroundRenderer	 tilledGround;
 	/// The frame's uploads of built detail levels, over the floors, the walls, and the uprights; a new one after each
 	/// render().
 	UploadBudget			 uploads;

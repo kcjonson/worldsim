@@ -1,5 +1,5 @@
 // What a whole game costs a frame: every system at once, on the Quick Start landing, with colonists cutting, hauling, and
-// building, and deer beside them. docs/technical/simulation-threading.md (Cost) says how these fill its table.
+// building, deer beside them, and walled rooms to haul into. docs/technical/simulation-threading.md (Cost) says how these fill its table.
 //
 // Each run lands anew and plays kSettleSeconds before it counts, so the mesh round the landing is made and everybody has
 // something to do. The counters are per frame, and per mover and frame where they say so; those are timed on frames of
@@ -67,10 +67,10 @@ namespace world_sim {
 			state.counters["looks/unchanged"] = static_cast<double>(sight.unchanged) / passes;
 		}
 
-		void BM_WholeGame(benchmark::State& state) {
+		void playWith(benchmark::State& state, std::size_t rooms) {
 			const auto colonists = static_cast<std::size_t>(state.range(0));
 			const auto deer = static_cast<std::size_t>(state.range(1));
-			const auto speed = state.range(2) == 10 ? ecs::GameSpeed::VeryFast : ecs::GameSpeed::Normal;
+			const auto speed = state.range(2) == 10 ? ecs::GameSpeed::VeryFast : state.range(2) == 3 ? ecs::GameSpeed::Fast : ecs::GameSpeed::Normal;
 			if (!shared().data.errors().empty()) {
 				state.SkipWithError(shared().data.errors().front());
 				return;
@@ -86,7 +86,7 @@ namespace world_sim {
 					 .game = {.start = *shared().start, .orders = {}},
 					 .stepSeconds = kStepSeconds}
 				);
-				if (const std::string why = giveWork(game, {.colonists = colonists, .deer = deer}); !why.empty()) {
+				if (const std::string why = giveWork(game, {.colonists = colonists, .deer = deer, .rooms = rooms}); !why.empty()) {
 					state.SkipWithError(why);
 					return;
 				}
@@ -125,6 +125,9 @@ namespace world_sim {
 					state.counters["changed/" + who] = static_cast<double>(total.changed) / static_cast<double>(kCountedSteps);
 				}
 
+				const auto&			vision = entities.getSystem<ecs::VisionSystem>();
+				const std::uint64_t shapesBefore = vision.buildCount();
+				const std::uint64_t polygonsBefore = vision.polygonBuildCount();
 				entities.timeMovers(true);
 				entities.resetSystemCosts();
 				decisions.resetDecisionCounts();
@@ -143,8 +146,19 @@ namespace world_sim {
 				perMover(state, "colonist", colonistMilliseconds, colonists);
 				perMover(state, "deer", deerMilliseconds, deer);
 				// Never reset: nothing was counted before the movers were timed.
-				sightPasses(state, entities.getSystem<ecs::VisionSystem>().sightCounts());
+				sightPasses(state, vision.sightCounts());
+				if (const auto passes = static_cast<double>(vision.sightCounts().passes); passes > 0.0) {
+					state.counters["shapes/all"] = static_cast<double>(vision.buildCount() - shapesBefore) / passes;
+					state.counters["shapes/polygon"] = static_cast<double>(vision.polygonBuildCount() - polygonsBefore) / passes;
+				}
 			}
+		}
+
+		void BM_WholeGame(benchmark::State& state) {
+			playWith(state, 0);
+		}
+		void BM_WholeGameWithRooms(benchmark::State& state) {
+			playWith(state, static_cast<std::size_t>(state.range(3)));
 		}
 
 	} // namespace
@@ -153,6 +167,12 @@ namespace world_sim {
 		->ArgNames({"colonists", "deer", "speed"})
 		->ArgsProduct({{1, 10, 30, 50}, {0}, {1, 10}})
 		->ArgsProduct({{1}, {30, 100}, {1, 10}})
+		->Iterations(1)
+		->UseManualTime()
+		->Unit(benchmark::kMillisecond);
+	BENCHMARK(BM_WholeGameWithRooms)
+		->ArgNames({"colonists", "deer", "speed", "rooms"})
+		->ArgsProduct({{10, 30, 50}, {0}, {1, 3, 10}, {8}})
 		->Iterations(1)
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);

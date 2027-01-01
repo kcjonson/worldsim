@@ -27,7 +27,8 @@ namespace ecs {
 				[](const PlaceKey& place) -> uint64_t { return std::hash<PlaceKey>{}(place); },
 				[](EntityID entity) -> uint64_t { return mix(entity); },
 				[](const GoalId& goal) -> uint64_t { return mix(goal.value); },
-				[](const AnimalKey& animal) -> uint64_t { return std::hash<AnimalKey>{}(animal); }
+				[](const AnimalKey& animal) -> uint64_t { return std::hash<AnimalKey>{}(animal); },
+				[](const fields::StripKey& strip) -> uint64_t { return std::hash<fields::StripKey>{}(strip); }
 			);
 			return mix(value ^ target.index());
 		}
@@ -320,6 +321,10 @@ namespace ecs {
 				[](const AnimalKey& animal) {
 					return "animal " + std::to_string(animal.number) + " of group " + std::to_string(animal.group) + " in chunk " +
 						   world::chunkText(animal.chunk);
+				},
+				[](const fields::StripKey& strip) {
+					return "strip " + std::to_string(strip.segment) + " of band " + std::to_string(strip.band) + " in rows at " +
+						   std::to_string(strip.rowMillidegrees) + " of field " + std::to_string(strip.field);
 				}
 			);
 		}

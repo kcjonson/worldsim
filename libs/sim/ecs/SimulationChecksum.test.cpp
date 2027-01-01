@@ -31,17 +31,20 @@
 #include "components/WorkHistory.h"
 #include "components/WorkQueue.h"
 #include "systems/ActionSystem.h"
+#include "systems/StripSystem.h"
 #include "systems/TimeSystem.h"
 
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
 #include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,6 +65,7 @@ namespace ecs {
 			void build(World& world, const std::array<std::size_t, 3>& filled) {
 				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<ActionSystem>(actions);
+				world.registerSystem<StripSystem>();
 				std::array<EntityID, 3> movers{};
 				for (EntityID& mover : movers) {
 					mover = world.createEntity();
@@ -92,7 +96,7 @@ namespace ecs {
 			World other;
 			build(one, {0, 1, 2});
 			build(other, {2, 0, 1});
-			EXPECT_TRUE(checksumOf(one, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr)).empty());
+			EXPECT_TRUE(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr, nullptr)).empty());
 		}
 
 		TEST_F(SimulationChecksumTest, EachChangeShowsInItsOwnPart) {
@@ -100,11 +104,31 @@ namespace ecs {
 			build(world, {0, 1, 2});
 			construction::ConstructionWorld construction;
 			fields::FieldStore				store(fields::test::kRules);
+			fields::WorkedGround			worked;
+			const auto						till = [&worked](std::int32_t rowMillidegrees) {
+				 worked.join(
+					 {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = rowMillidegrees},
+					 {{{{0, 0}, {4000, 0}, {4000, 1000}, {0, 1000}}, {}}}
+				 );
+			};
 			EntityID						mover = kInvalidEntity;
 			world.visitEach<Task>([&mover](EntityID entity, const Task& /*task*/) {
 				mover = entity;
 				return false;
 			});
+			const geometry::Ring strip{{0, 0}, {10'000, 0}, {10'000, 1000}, {0, 1000}};
+			fields::Stretch		 stretch{
+				.strip = {.field = 7},
+				.worker = mover,
+				.rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
+				.ground = {strip, {}},
+				.outline = strip,
+				.to = 10'000,
+			};
+			const auto begin = [&] {
+				worked = {};
+				worked.begin(stretch);
+			};
 			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
 				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
@@ -129,6 +153,37 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
+				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
+				{ChecksumPart::Ground, [&] { till(0); }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 worked = {};
+					 till(1);
+				 }},
+				{ChecksumPart::Ground, [&] { worked.begin(stretch); }},
+				{ChecksumPart::Ground, begin}, // the patch goes, and then one thing at a time is another
+				{ChecksumPart::Ground,
+				 [&] {
+					 ++stretch.worker;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.from = 1;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 --stretch.to;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.outline.push_back({0, 500});
+					 begin();
+				 }},
+				{ChecksumPart::Ground, [&] { EXPECT_TRUE(worked.moveOn(stretch.worker, {.field = 7}, 0.001)); }},
+				{ChecksumPart::Ground, [&] { worked.end({.field = 7}); }},
 			};
 			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
 				if (!world.hasComponent<T>(mover)) {
@@ -173,7 +228,27 @@ namespace ecs {
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().container = 7; },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().at = pointFromLanding(kPlaces[0]); },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().ticket = 7; },
-				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; }}
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; },
+				 [](SourceReachMemo& memo) { static_cast<void>(memo.noteRefusal({}, 0)); },
+				 [](SourceReachMemo& memo) { memo.recordGround({}); },
+				 [](SourceReachMemo& memo) { memo.recordGround({.at = pointFromLanding(kPlaces[0])}); },
+				 [](SourceReachMemo& memo) { memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7}); },
+				 [](SourceReachMemo& memo) {
+					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = geometry::globe::GroundExtent{}});
+				 },
+				 [](SourceReachMemo& memo) {
+					 geometry::globe::GroundExtent extent;
+					 extent.add({1.0, 0.0});
+					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = extent});
+				 },
+				 [](SourceReachMemo& memo) { memo.putOffField(7, 0); },
+				 [](SourceReachMemo& memo) { memo.putOffField(7, 1); },
+				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 0, {}); },
+				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {}); },
+				 [](SourceReachMemo& memo) {
+					 memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {pointFromLanding(kPlaces[0])});
+				 },
+				 [](SourceReachMemo& memo) { memo.noteOnFieldsGround(7, pointFromLanding(kPlaces[1]), 7); }}
 			);
 			edits.operator()<StorageConfiguration>(
 				ChecksumPart::Goals,
@@ -217,7 +292,9 @@ namespace ecs {
 				{[](Task& task) { task.load.push_back({.itemDefNameId = 7}); },
 				 [](Task& task) { task.load.push_back({.itemDefNameId = 8}); },
 				 [](Task& task) { std::swap(task.load[0], task.load[1]); },
-				 [](Task& task) { task.load[1].letGo = true; }}
+				 [](Task& task) { task.load[1].letGo = true; },
+				 [](Task& task) { (void)task.claims.push(Claim::use(fields::StripKey{.field = 7, .segment = 1})); },
+				 [](Task& task) { *std::prev(task.claims.end()) = Claim::use(fields::StripKey{.field = 7, .segment = 2}); }}
 			);
 			edits.operator()<Action>(
 				ChecksumPart::Tasks,
@@ -225,10 +302,10 @@ namespace ecs {
 				 [](Action& action) { action.rowTarget = TakeSource{}; },
 				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
 			);
-			SimulationChecksum before = checksumOf(world, &construction, &store);
+			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);
 			for (const auto& [part, change] : changes) {
 				change();
-				const SimulationChecksum after = checksumOf(world, &construction, &store);
+				const SimulationChecksum after = checksumOf(world, &construction, &store, &worked);
 				EXPECT_EQ(after.partsUnlike(before), std::vector{part}) << checksumPartName(part);
 				before = after;
 			}
@@ -239,8 +316,8 @@ namespace ecs {
 			World other(8);
 			World later(7);
 			later.update(0.0F);
-			EXPECT_EQ(checksumOf(one, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr)), std::vector{ChecksumPart::Random});
-			EXPECT_EQ(checksumOf(one, nullptr, nullptr).partsUnlike(checksumOf(later, nullptr, nullptr)), std::vector{ChecksumPart::Random});
+			EXPECT_EQ(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr, nullptr)), std::vector{ChecksumPart::Random});
+			EXPECT_EQ(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(later, nullptr, nullptr, nullptr)), std::vector{ChecksumPart::Random});
 		}
 
 	} // namespace

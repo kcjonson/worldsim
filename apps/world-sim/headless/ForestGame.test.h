@@ -4,6 +4,7 @@
 
 #include "HeadlessGame.h"
 
+#include <construction/ConstructionPoints.test.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <world/globe/GroundTestWorld.h>
@@ -29,7 +30,7 @@ namespace world_sim::testing {
 
 	/// Ann lands there alone.
 	inline RecordedStart startOn(const worldgen::GeneratedWorld& planet) {
-		const world::WorldPoint drop = world::test::origin();
+		const world::WorldPoint drop = world::test::origin(construction::test::buildableAt(world::test::testPlace()).chunk());
 		const worldgen::LatLon	origin = worldgen::globe::latLonOf(drop.place());
 		return {
 			.sessionSeed = 7,

@@ -1,4 +1,5 @@
 #include "NavigationSystem.h"
+#include "WayLook.h"
 
 #include "DoorSystem.h"
 #include "Doorway.h"
@@ -28,6 +29,7 @@
 #include <globe/StructureJoin.h>
 #include <nav/globe/NavOutlines.h>
 #include <nav/globe/StructureOutlines.h>
+#include <polygon/RingEdges.h>
 #include <predicates/Predicates.h>
 
 #include <cedar/utils/Log.h>
@@ -45,6 +47,7 @@
 #include <condition_variable>
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -259,6 +262,7 @@ namespace ecs {
 		constexpr float kSettleMeters = 0.002F;
 
 		struct BuiltBand {
+			construction::SegmentId				 segment = construction::kInvalidSegment;
 			// Its ends in a search's frame once read into it (bandsIn); as resolved, in the frame at its first end.
 			construction::WallBand				 shape;
 			world::WorldPoint					 start;
@@ -268,6 +272,8 @@ namespace ecs {
 			using Spans = std::shared_ptr<const std::vector<std::pair<float, float>>>;
 			Spans doorSpans;
 			Spans reachSpans;
+			// The door of each of doorSpans.
+			std::shared_ptr<const std::vector<construction::OpeningId>> doors;
 		};
 
 		float closestParam(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
@@ -303,13 +309,16 @@ namespace ecs {
 					continue;
 				}
 				BuiltBand band{
+					.segment		  = seg.id,
 					.shape			  = *wallBand,
 					.start			  = first->point,
 					.end			  = second->point,
 					.doorSpans		  = nullptr,
 					.reachSpans		  = nullptr,
+					.doors			  = nullptr,
 				};
 				std::vector<std::pair<float, float>> doors;
+				std::vector<cons::OpeningId>		 doorIds;
 				std::vector<std::pair<float, float>> reach;
 
 				const float dx			= (band.shape.end.x - band.shape.start.x) * kMmPerM;
@@ -329,6 +338,7 @@ namespace ecs {
 						const bool isWayThrough = type->pathable && !nav::holds(locked, op.id);
 						if (isWayThrough) {
 							doors.push_back(span);
+							doorIds.push_back(op.id);
 						}
 						if (isWayThrough || (type->transparentToSight && !type->pathable)) {
 							reach.push_back(span);
@@ -340,6 +350,9 @@ namespace ecs {
 				};
 				band.doorSpans	= shared(doors);
 				band.reachSpans = shared(reach);
+				if (!doorIds.empty()) {
+					band.doors = std::make_shared<const std::vector<cons::OpeningId>>(std::move(doorIds));
+				}
 				bands.push_back(std::move(band));
 			}
 			return bands;
@@ -504,11 +517,20 @@ namespace ecs {
 			for (float step = kRingMeters * 0.5F; isAnywhereRefused && best.has_value() && step > kSettledWithinMeters; step *= 0.5F) {
 				// A push along a wall can go on winning a hair: that is as good as settled.
 				for (float before = std::numeric_limits<float>::infinity(); std::sqrt(bestD2) < before - 0.1F * step;) {
-					before				 = std::sqrt(bestD2);
-					const glm::vec2 from = *best;
-					for (int index = 0; index < 8; ++index) {
-						const float angle = std::numbers::pi_v<float> * 0.25F * static_cast<float>(index);
-						consider(from + glm::vec2{std::cos(angle), std::sin(angle)} * step);
+					before			 = std::sqrt(bestD2);
+					const float ring = before - step;
+					if (ring <= 0.0F) {
+						break;
+					}
+					// Round `meters`, `step` nearer, both ways from the best: as far as a straight edge of what he may go to, at
+					// any slant, comes back within that ring.
+					const glm::vec2 from   = (*best - meters) / before;
+					const float		turns  = (std::sqrt(2.0F * before * step) + kRingMeters) / ring;
+					for (float turned = 0.0F; turned <= std::min(turns, std::numbers::pi_v<float>); turned += step / ring) {
+						const glm::vec2 along = from * std::cos(turned) * ring;
+						const glm::vec2 aside = glm::vec2{-from.y, from.x} * std::sin(turned) * ring;
+						consider(meters + along + aside);
+						consider(meters + along - aside);
 					}
 				}
 			}
@@ -521,69 +543,82 @@ namespace ecs {
 			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), kAnyFace, [](glm::vec2) { return true; });
 		}
 
-		// Whether the straight line from `a` to `b` passes through a built band's solid body: within its half
-		// thickness of the centreline, square across at the edges of its `open` spans and at its free ends, round
-		// past its joined ends. The body is taken kSolidInsetMeters thin so a line that only touches its face does not count.
+		// How far along the straight line from `a` to `b`, as a share of it, one may go and still be `clearance` short of the solid
+		// body of `band` the line runs into: negative when `a` is nearer than that already, none when the line misses the body.
+		// The body is within the band's half thickness of the centreline, square across at the edges of its `open` spans and at its
+		// free ends, round past its joined ends. It is taken kSolidInsetMeters thin so a line that only touches its face does not count.
 		constexpr float kSolidInsetMeters = 1e-4F;
-		bool lineMeetsBand(glm::vec2 a, glm::vec2 b, const std::vector<BuiltBand>& bands, BuiltBand::Spans BuiltBand::*open) {
-			for (const BuiltBand& band : bands) {
-				const glm::vec2 along  = band.shape.end - band.shape.start;
-				const float     length = std::sqrt(along.x * along.x + along.y * along.y);
-				const float     half   = band.shape.halfThicknessMeters - kSolidInsetMeters;
-				if (length <= 1e-6F || half <= 0.0F) {
-					continue;
+		std::optional<float> shareClearOf(const BuiltBand& band, glm::vec2 a, glm::vec2 b, BuiltBand::Spans BuiltBand::*open, float clearance) {
+			std::optional<float> nearest;
+			const auto			 meets = [&nearest](float share) { nearest = std::min(share, nearest.value_or(share)); };
+			const glm::vec2 along  = band.shape.end - band.shape.start;
+			const float     length = std::sqrt(along.x * along.x + along.y * along.y);
+			const float     half   = band.shape.halfThicknessMeters - kSolidInsetMeters;
+			if (length <= 1e-6F || half <= 0.0F) {
+				return std::nullopt;
+			}
+			const glm::vec2 axis = along / length;
+			const glm::vec2 normal{-axis.y, axis.x};
+			// The line in the wall's frame: s along the centreline from v0, d across it.
+			const float alongA  = glm::dot(a - band.shape.start, axis);
+			const float acrossA = glm::dot(a - band.shape.start, normal);
+			const float alongB  = glm::dot(b - band.shape.start, axis);
+			const float acrossB = glm::dot(b - band.shape.start, normal);
+			// The stretches of centreline with no open span, in metres along it.
+			std::vector<std::pair<float, float>> spans = band.*open != nullptr ? *(band.*open) : std::vector<std::pair<float, float>>{};
+			std::sort(spans.begin(), spans.end());
+			std::vector<std::pair<float, float>> solid;
+			float                                reached = 0.0F;
+			for (const auto& [first, second] : spans) {
+				if (first * length > reached) {
+					solid.emplace_back(reached, first * length);
 				}
-				const glm::vec2 axis = along / length;
-				const glm::vec2 normal{-axis.y, axis.x};
-				// The line in the wall's frame: s along the centreline from v0, d across it.
-				const float alongA  = glm::dot(a - band.shape.start, axis);
-				const float acrossA = glm::dot(a - band.shape.start, normal);
-				const float alongB  = glm::dot(b - band.shape.start, axis);
-				const float acrossB = glm::dot(b - band.shape.start, normal);
-				// The stretches of centreline with no open span, in metres along it.
-				std::vector<std::pair<float, float>> spans = band.*open != nullptr ? *(band.*open) : std::vector<std::pair<float, float>>{};
-				std::sort(spans.begin(), spans.end());
-				std::vector<std::pair<float, float>> solid;
-				float                                reached = 0.0F;
-				for (const auto& [first, second] : spans) {
-					if (first * length > reached) {
-						solid.emplace_back(reached, first * length);
+				reached = std::max(reached, second * length);
+			}
+			if (reached < length) {
+				solid.emplace_back(reached, length);
+			}
+			for (const auto& [from, to] : solid) {
+				// Liang-Barsky: the part of the line inside from <= s <= to and |d| <= half.
+				float      enter = 0.0F;
+				float      leave = 1.0F;
+				float      clear = 0.0F;
+				const auto clip  = [&](float start, float delta, float low, float high) {
+					if (std::abs(delta) < 1e-12F) {
+						return start >= low && start <= high;
 					}
-					reached = std::max(reached, second * length);
-				}
-				if (reached < length) {
-					solid.emplace_back(reached, length);
-				}
-				for (const auto& [from, to] : solid) {
-					// Liang-Barsky: the part of the line inside from <= s <= to and |d| <= half.
-					float      enter = 0.0F;
-					float      leave = 1.0F;
-					const auto clip  = [&](float start, float delta, float low, float high) {
-						if (std::abs(delta) < 1e-12F) {
-							return start >= low && start <= high;
-						}
-						float atLow  = (low - start) / delta;
-						float atHigh = (high - start) / delta;
-						if (atLow > atHigh) {
-							std::swap(atLow, atHigh);
-						}
-						enter = std::max(enter, atLow);
-						leave = std::min(leave, atHigh);
-						return enter <= leave;
-					};
-					if (clip(alongA, alongB - alongA, from, to) && clip(acrossA, acrossB - acrossA, -half, half)) {
-						return true;
+					float atLow  = (low - start) / delta;
+					float atHigh = (high - start) / delta;
+					if (atLow > atHigh) {
+						std::swap(atLow, atHigh);
 					}
-					// A joined end of the wall is round: its cap is the disc of the half thickness there.
-					for (const auto& [cap, atEnd] :
-						 {std::pair{band.shape.start, from <= 0.0F && !band.shape.freeStart}, std::pair{band.shape.end, to >= length && !band.shape.freeEnd}}) {
-						if (atEnd && dist2(cap, closestOnSegment(cap, a, b)) < half * half) {
-							return true;
-						}
+					if (atLow > enter) {
+						enter = atLow;
+						clear = atLow - clearance / std::abs(delta);
+					}
+					leave = std::min(leave, atHigh);
+					return enter <= leave;
+				};
+				if (clip(alongA, alongB - alongA, from, to) && clip(acrossA, acrossB - acrossA, -half, half)) {
+					meets(clear);
+				}
+				// A joined end of the wall is round: its cap is the disc of the half thickness there.
+				for (const auto& [cap, atEnd] :
+					 {std::pair{band.shape.start, from <= 0.0F && !band.shape.freeStart}, std::pair{band.shape.end, to >= length && !band.shape.freeEnd}}) {
+					if (atEnd && dist2(cap, closestOnSegment(cap, a, b)) < half * half) {
+						const float     clearOfCap = half + clearance;
+						const glm::vec2 line	   = b - a;
+						const float     closest	   = glm::dot(cap - a, line) / glm::dot(line, line);
+						meets(closest - std::sqrt(std::max(0.0F, clearOfCap * clearOfCap - dist2(cap, a + line * closest))) / glm::length(line));
 					}
 				}
 			}
-			return false;
+			return nearest;
+		}
+
+		// Whether the straight line from `a` to `b` passes through a built band's solid body (shareClearOf).
+		bool lineMeetsBand(glm::vec2 a, glm::vec2 b, const std::vector<BuiltBand>& bands, BuiltBand::Spans BuiltBand::*open) {
+			return std::ranges::any_of(bands, [&](const BuiltBand& band) { return shareClearOf(band, a, b, open, 0.0F).has_value(); });
 		}
 
 		// The built bands in `mesh`'s frame whose solid part comes within `reachMeters` of what was asked about: all a
@@ -649,17 +684,9 @@ namespace ecs {
 		}
 
 		// Whether segment (a, b) and the closed polygon share a point.
-		bool segmentMeetsPolygon(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const std::vector<geometry::Vec2i64>& polygon) {
+		bool segmentMeetsPolygon(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::RingEdges& polygon) {
 			// With `a` outside, `b` inside means the segment crosses an edge, so the edges settle it.
-			if (geometry::pointInPolygon(a, polygon) != geometry::PointInPolygon::Outside) {
-				return true;
-			}
-			for (std::size_t i = 0; i < polygon.size(); ++i) {
-				if (geometry::intersectSegments(a, b, polygon[i], polygon[(i + 1) % polygon.size()]).relation != geometry::SegmentRelation::Disjoint) {
-					return true;
-				}
-			}
-			return false;
+			return polygon.locate(a) != geometry::PointInPolygon::Outside || polygon.touchedBy(a, b);
 		}
 
 		// A triangle's corners in a frame's whole millimetres, counter-clockwise by the flat tests as the mesh doesn't hold
@@ -673,7 +700,7 @@ namespace ecs {
 
 		// Whether the closed triangle (counter-clockwise by the flat tests) and the closed
 		// polygon share a point.
-		bool triangleMeetsPolygon(const std::array<geometry::Vec2i64, 3>& corners, const std::vector<geometry::Vec2i64>& polygon) {
+		bool triangleMeetsPolygon(const std::array<geometry::Vec2i64, 3>& corners, const geometry::RingEdges& polygon) {
 			for (std::size_t e = 0; e < 3; ++e) {
 				if (segmentMeetsPolygon(corners[e], corners[(e + 1) % 3], polygon)) {
 					return true;
@@ -682,7 +709,7 @@ namespace ecs {
 			// No side of the triangle touches the polygon, so the polygon is wholly inside the triangle
 			// or wholly outside it, and one of its points tells which.
 			for (std::size_t e = 0; e < 3; ++e) {
-				if (geometry::orientation(corners[e], corners[(e + 1) % 3], polygon.front()) == geometry::Orientation::Clockwise) {
+				if (geometry::orientation(corners[e], corners[(e + 1) % 3], polygon.corners().front()) == geometry::Orientation::Clockwise) {
 					return false;
 				}
 			}
@@ -783,7 +810,7 @@ namespace ecs {
 				first = mesh.locate(polygon[corner].place());
 			}
 			const world::Frame	 frame = world::Frame::at(polygon.front());
-			const geometry::Ring footprint = frame.millimeters(polygon);
+			const geometry::RingEdges footprint(frame.millimeters(polygon));
 			const auto meetsSegment = [&](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return segmentMeetsPolygon(a, b, footprint); };
 			const auto meetsTriangle = [&](const std::array<geometry::Vec2i64, 3>& corners) { return triangleMeetsPolygon(corners, footprint); };
 			const Buildability found = shapeOnFaces(mesh, frame.globe(), first, meetsSegment, meetsTriangle, face);
@@ -1346,6 +1373,17 @@ namespace ecs {
 		});
 	}
 
+	struct LandedPatches {
+		std::vector<gnav::ChangedTriangle>	   changes;
+		std::vector<geometry::globe::SpaceBox> ground; // PatchReport::changedGround
+	};
+
+	namespace {
+		void forgetEnded(std::vector<std::weak_ptr<LandedPatches>>& looks) {
+			std::erase_if(looks, [](const std::weak_ptr<LandedPatches>& look) { return look.expired(); });
+		}
+	} // namespace
+
 	void NavigationSystem::join() const {
 		if (!running) {
 			return;
@@ -1357,6 +1395,14 @@ namespace ecs {
 		// Routes are restamped here, not on the next tick, since a query may join mid-frame and the AI reads them next.
 		if (feed->generation() != before) {
 			restampRoutes();
+		}
+		forgetEnded(landedFor);
+		for (const std::weak_ptr<LandedPatches>& look : landedFor) {
+			const std::shared_ptr<LandedPatches> landed = look.lock();
+			for (const geometry::globe::PatchReport& report : jobReports) {
+				landed->changes.insert(landed->changes.end(), report.changes.begin(), report.changes.end());
+				landed->ground.insert(landed->ground.end(), report.changedGround.begin(), report.changedGround.end());
+			}
 		}
 		std::ranges::move(jobReports, std::back_inserter(routeReports));
 	}
@@ -2003,18 +2049,54 @@ namespace ecs {
 	}
 
 	namespace {
-		bool wallBetween(const Anchored& around, world::WorldPoint second, const std::vector<BuiltBand>& built, BuiltBand::Spans BuiltBand::*open) {
-			const glm::vec2 to = around.meters(second);
-			return lineMeetsBand(kAsked, to, bandsNear(around, built, glm::length(to)), open);
+		// The bands within `reachMeters` (bandsNear) of the walls `belief` knows, with the doors it doesn't know walled up.
+		std::vector<BuiltBand> knownBandsNear(const Anchored& around, const std::vector<BuiltBand>& built, float reachMeters, const gnav::BeliefFilter& belief) {
+			std::vector<BuiltBand> bands = bandsNear(around, built, reachMeters);
+			std::erase_if(bands, [&belief](const BuiltBand& band) {
+				return belief.knownSegments != nullptr && !belief.knownSegments->contains(band.segment);
+			});
+			for (BuiltBand& band : bands) {
+				if (belief.knownSegments != nullptr && band.doorSpans != nullptr) {
+					std::vector<std::pair<float, float>> known;
+					for (std::size_t index = 0; index < band.doors->size(); ++index) {
+						if (belief.knownOpenings != nullptr && belief.knownOpenings->contains((*band.doors)[index])) {
+							known.push_back((*band.doorSpans)[index]);
+						}
+					}
+					band.doorSpans = std::make_shared<const std::vector<std::pair<float, float>>>(std::move(known));
+				}
+			}
+			return bands;
 		}
 	} // namespace
 
 	bool NavigationSystem::wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::reachSpans);
+		const Anchored	around{mesh, first};
+		const glm::vec2 to = around.meters(second);
+		return lineMeetsBand(kAsked, to, bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), glm::length(to)), &BuiltBand::reachSpans);
 	}
 
-	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const {
-		return wallBetween(Anchored{mesh, first}, second, builtBands(builtWallBands, constructionWorld, closedDoors), &BuiltBand::doorSpans);
+	bool NavigationSystem::wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const gnav::BeliefFilter& belief) const {
+		const Anchored	around{mesh, first};
+		const glm::vec2 to = around.meters(second);
+		return lineMeetsBand(
+			kAsked, to, knownBandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), glm::length(to), belief), &BuiltBand::doorSpans
+		);
+	}
+
+	std::function<float(world::WorldPoint)> NavigationSystem::clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
+																			const gnav::BeliefFilter& belief) const {
+		const Anchored		   around{mesh, from};
+		std::vector<BuiltBand> bands =
+			knownBandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), reachMeters + agentRadiusMeters, belief);
+		return [around, bands = std::move(bands), clearance = agentRadiusMeters + kClearMarginMeters](world::WorldPoint toward) {
+			const glm::vec2 to	  = around.meters(toward);
+			float			share = 1.0F;
+			for (const BuiltBand& band : bands) {
+				share = std::min(share, shareClearOf(band, kAsked, to, &BuiltBand::doorSpans, clearance).value_or(share));
+			}
+			return std::max(share, 0.0F) * glm::length(to);
+		};
 	}
 
 	std::vector<geometry::globe::SpaceBox> NavigationSystem::takeLandedPatchBoxes() {
@@ -2077,9 +2159,13 @@ namespace ecs {
 		return mesh.components().label(mesh.locate(point.place()));
 	}
 
-	std::uint64_t NavigationSystem::connectivityEpoch() const {
+	std::uint64_t NavigationSystem::labelsEpoch() const {
 		join();
-		return std::max(mesh.components().epoch(), doorsOpenedEpoch);
+		return mesh.components().epoch();
+	}
+
+	std::uint64_t NavigationSystem::connectivityEpoch() const {
+		return std::max(labelsEpoch(), doorsOpenedEpoch);
 	}
 
 	std::optional<world::WorldPoint> NavigationSystem::nearestPathablePoint(world::WorldPoint point) const {
@@ -2098,6 +2184,289 @@ namespace ecs {
 		return around.answer(
 			nearestStandable(around, kAsked, agentRadiusMeters, bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), kEveryBandMeters))
 		);
+	}
+
+	std::optional<geometry::globe::GroundExtent>
+	NavigationSystem::extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief, EntityID mover) const {
+		join();
+		geometry::globe::ReachFrom reach(
+			mesh.view(), from.place(), from.place(), radiusMm(agentRadiusMeters), beliefFrom(from, belief, mover).belief
+		);
+		constexpr std::size_t kMostExtentSteps = 2000;
+		return reach.extent(kMostExtentSteps);
+	}
+
+	// Here for what this file alone knows of bands and of standing beside things.
+	struct WayLook::Impl {
+		using Reach = geometry::globe::ReachFrom;
+		using SpaceBox = geometry::globe::SpaceBox;
+
+		// What finding a place's triangle costs beside steps of the walk, and what a spot beside one does.
+		static constexpr std::size_t kStepsAPlace = 2;
+		static constexpr std::size_t kStepsASpot = 100;
+
+		const NavigationSystem*		   navigation = nullptr;
+		world::WorldPoint			   from;
+		float						   radius = 0.0F;
+		EntityID					   mover = kInvalidEntity;
+		std::shared_ptr<LandedPatches> landed;
+		std::vector<world::WorldPoint> places;
+
+		// His side, and what it was begun with.
+		std::optional<Reach>	reach;
+		std::optional<SpaceBox> stepOutGround; // read for where he steps out of what he stands in
+		std::uint64_t			doorsRevision = 0;
+		nav::ClosedDoorList		closedToHim;
+
+		std::uint64_t						  wallsVersion = 0;
+		std::optional<std::vector<BuiltBand>> bands; // near any of the places, so each looks through only these
+
+		std::size_t					   answered = 0; // of places
+		std::vector<world::WorldPoint> noWayTo;
+		float						   farthestSpot = 0.0F; // in metres, from a place to what it might be stood beside from
+
+		bool							 isBegunAgain = false;
+		std::optional<world::WorldPoint> walkedTo; // where he was last found to have a way to, for as long as no ground changes
+		std::optional<world::WorldPoint> standAsked;
+		// Beside the place being asked about, once there is no way to that itself.
+		std::optional<WorldStandPoints> spots;
+		std::size_t						nextSpot = 0;
+
+		static void charge(std::size_t& steps, std::size_t taken) { steps -= std::min(steps, taken); }
+
+		[[nodiscard]] std::uint64_t wallsNow() const {
+			return navigation->constructionWorld != nullptr ? navigation->constructionWorld->version() : 0;
+		}
+
+		[[nodiscard]] const std::vector<BuiltBand>& everyBand() const {
+			return builtBands(navigation->builtWallBands, navigation->constructionWorld, navigation->closedDoors);
+		}
+
+		// Past the spot it finds, a search reads no more than an obstacle's width on either side of it, or a doorway's.
+		[[nodiscard]] std::int64_t readPast(float meters) const {
+			constexpr double kDoorwayMeters = 2.0;
+			return static_cast<std::int64_t>(std::ceil(
+				1000.0 *
+				(2.0 * obstacleReachMeters() + (4.0 * static_cast<double>(radius)) + kDoorwayMeters + (2.0 * static_cast<double>(meters)))
+			));
+		}
+
+		[[nodiscard]] SpaceBox boxRound(std::span<const world::WorldPoint> points) const {
+			std::vector<Place> at;
+			at.reserve(points.size());
+			std::ranges::transform(points, std::back_inserter(at), [](const world::WorldPoint& point) { return point.place(); });
+			return geometry::globe::boxRound(navigation->mesh.globe(), at);
+		}
+
+		void nextAsked() {
+			spots.reset();
+			nextSpot = 0;
+		}
+
+		void forgetAnswers() {
+			answered = 0;
+			noWayTo.clear();
+			farthestSpot = 0.0F;
+			standAsked.reset();
+			nextAsked();
+		}
+
+		// Forgets what is no longer so.
+		void keepUp() {
+			navigation->join();
+			const LandedPatches news = std::exchange(*landed, {});
+			if (!reach.has_value()) {
+				return;
+			}
+			const bool areWallsNew = wallsVersion != wallsNow();
+			if (areWallsNew || !news.changes.empty() || !news.ground.empty()) {
+				walkedTo.reset();
+			}
+			const auto isChanged = [&news](const SpaceBox& box) {
+				return std::ranges::any_of(news.ground, [&box](const SpaceBox& ground) { return ground.meets(box); });
+			};
+			// He may have left a locked doorway, and the door has closed behind him with no door's setting changed.
+			const nav::ClosedDoorList closed = navigation->doorsClosedTo(mover);
+			const bool areHisDoorsNew = closed != closedToHim && (closed == nullptr || closedToHim == nullptr || *closed != *closedToHim);
+			const bool isStepOutNew = stepOutGround.has_value() && (areWallsNew || isChanged(*stepOutGround));
+			const Reach::Kept kept = reach->patched(news.changes);
+			if (doorsRevision != navigation->closedDoors.revision() || areHisDoorsNew || isStepOutNew || kept == Reach::Kept::Nothing) {
+				reach.reset();
+				isBegunAgain = true;
+				return;
+			}
+			if (areWallsNew) {
+				wallsVersion = wallsNow();
+				bands.reset();
+			}
+			const bool arePlacesNew = !places.empty() && !news.ground.empty() && isChanged(boxRound(places).grown(readPast(farthestSpot)));
+			if (areWallsNew || kept == Reach::Kept::FromStart || arePlacesNew) {
+				forgetAnswers();
+				isBegunAgain = true;
+			} else if (!news.changes.empty() && answered == places.size()) {
+				nextAsked();
+				isBegunAgain = true;
+			}
+		}
+
+		// Whether he stands anywhere.
+		bool begin(const gnav::BeliefFilter& belief) {
+			forgetAnswers();
+			walkedTo.reset();
+			bands.reset();
+			stepOutGround.reset();
+			wallsVersion = wallsNow();
+			doorsRevision = navigation->closedDoors.revision();
+			closedToHim = navigation->doorsClosedTo(mover);
+			// Inside a placed obstacle the ground nearest him is where he steps out, as in moveOrderPoint.
+			std::optional<world::WorldPoint> ground = from;
+			if (navigation->componentAt(from) == geometry::nav::kNoComponent) {
+				ground = navigation->nearestPathablePoint(from, radius);
+				if (!ground.has_value()) {
+					return false;
+				}
+				stepOutGround =
+					boxRound(std::array{from, *ground}).grown(readPast(static_cast<float>(world::distanceMeters(from, *ground))));
+			}
+			reach.emplace(
+				navigation->mesh.view(),
+				ground->place(),
+				(places.empty() ? from : places.front()).place(),
+				radiusMm(radius),
+				navigation->beliefFrom(*ground, belief, mover).belief,
+				Reach::Lives::OverPatches
+			);
+			if (!reach->canStandAtStart()) {
+				reach.reset();
+			}
+			return reach.has_value();
+		}
+
+		[[nodiscard]] const std::vector<BuiltBand>& bandsOfPlaces(std::size_t& steps) {
+			if (!bands.has_value()) {
+				const Anchored around{navigation->mesh, places.front()};
+				float		   farthest = 0.0F;
+				for (const world::WorldPoint& place : places) {
+					farthest = std::max(farthest, glm::length(around.meters(place)));
+				}
+				bands = bandsNear(around, everyBand(), farthest + (2.0F * (radius + kClearMarginMeters)));
+				charge(steps, everyBand().size());
+			}
+			return *bands;
+		}
+
+		// None when the steps are too few to tell: asked again of the same place, it goes on.
+		std::optional<bool> isWalkedTo(world::WorldPoint place, std::size_t& steps) {
+			if (!spots.has_value()) {
+				const std::optional<bool> isReached = reach->reaches(place.place(), steps);
+				if (isReached != false) {
+					return isReached;
+				}
+				const bool					  isStand = answered == places.size();
+				const std::vector<BuiltBand>& near = isStand ? everyBand() : bandsOfPlaces(steps);
+				// Where his disc fits he would stand on the place itself, so only the others are worth a spot beside them.
+				const Anchored at{navigation->mesh, place};
+				if (pushedClear(at, kAsked, radius, bandsNear(at, near, radius + kClearMarginMeters)) == std::optional<glm::vec2>(kAsked)) {
+					return false;
+				}
+				// The spots look through every wall there is.
+				charge(steps, kStepsASpot + everyBand().size());
+				spots = navigation->standPointsBeside(place, from, radius);
+				const std::optional<world::WorldPoint> spot = spots->empty() ? navigation->nearestPathablePoint(place) : spots->nearest();
+				if (!isStand && spot.has_value()) {
+					farthestSpot = std::max(farthestSpot, static_cast<float>(world::distanceMeters(place, *spot)));
+				}
+			}
+			for (; nextSpot < spots->size(); ++nextSpot) {
+				const std::optional<bool> isReached = reach->reaches((*spots)[nextSpot].place(), steps);
+				if (isReached != false) {
+					return isReached;
+				}
+			}
+			return false;
+		}
+
+		Progress goOn(const gnav::BeliefFilter& belief, world::WorldPoint stand, std::size_t& steps) {
+			keepUp();
+			if (!reach.has_value() && !begin(belief)) {
+				return Progress::NowhereToStand;
+			}
+			while (answered < places.size()) {
+				const std::optional<bool> isWalked = steps > 0 ? isWalkedTo(places[answered], steps) : std::nullopt;
+				if (!isWalked.has_value()) {
+					return Progress::Looking;
+				}
+				if (!*isWalked) {
+					noWayTo.push_back(places[answered]);
+				}
+				++answered;
+				nextAsked();
+				charge(steps, kStepsAPlace);
+			}
+			// Everything was asked from `from`, so that he walks on changes none of it. It is true of him where he is now for as
+			// long as he has a way there from `from`, which is asked of the same walk, last, and in the same state.
+			while (stand != from && walkedTo != stand) {
+				if (!standAsked.has_value()) {
+					standAsked = stand;
+				}
+				const std::optional<bool> isWalked = steps > 0 ? isWalkedTo(*standAsked, steps) : std::nullopt;
+				if (!isWalked.has_value()) {
+					return Progress::Looking;
+				}
+				const bool isWhereHeIs = *standAsked == stand;
+				if (*isWalked) {
+					walkedTo = standAsked;
+				}
+				nextAsked();
+				standAsked.reset();
+				charge(steps, kStepsAPlace);
+				if (isWhereHeIs && !*isWalked) {
+					return Progress::OnOtherGround;
+				}
+			}
+			return Progress::Done;
+		}
+	};
+
+	WayLook::WayLook(const NavigationSystem& navigation, world::WorldPoint from, float agentRadiusMeters, EntityID mover)
+		: impl(std::make_unique<Impl>()) {
+		impl->navigation = &navigation;
+		impl->from = from;
+		impl->radius = agentRadiusMeters;
+		impl->mover = mover;
+		impl->landed = std::make_shared<LandedPatches>();
+		forgetEnded(navigation.landedFor);
+		navigation.landedFor.push_back(impl->landed);
+	}
+
+	WayLook::~WayLook() = default;
+	WayLook::WayLook(WayLook&& other) noexcept = default;
+	WayLook& WayLook::operator=(WayLook&& other) noexcept = default;
+
+	void WayLook::lookFor(std::vector<world::WorldPoint> places) {
+		impl->places = std::move(places);
+		impl->bands.reset();
+		impl->forgetAnswers();
+	}
+
+	WayLook::Progress WayLook::goOn(const gnav::BeliefFilter& belief, world::WorldPoint stand, std::size_t& steps) {
+		return impl->goOn(belief, stand, steps);
+	}
+
+	bool WayLook::takeBegunAgain() {
+		return std::exchange(impl->isBegunAgain, false);
+	}
+
+	std::span<const world::WorldPoint> WayLook::noWayTo() const {
+		return impl->noWayTo;
+	}
+
+	std::size_t WayLook::placesAsked() const {
+		return impl->answered;
+	}
+
+	std::size_t WayLook::stepsFromStart() const {
+		return impl->reach.has_value() ? impl->reach->stepsFromStart() : 0;
 	}
 
 	std::optional<world::WorldPoint>

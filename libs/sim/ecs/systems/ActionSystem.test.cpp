@@ -943,6 +943,13 @@ TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 }
 
 TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
+	assets::AssetDefinition bioPileDef;
+	bioPileDef.defName = "Misc_BioPile";
+	bioPileDef.category = assets::ItemCategory::Waste;
+	bioPileDef.capabilities.waste = assets::WasteCapability{};
+	bioPileDef.capabilities.carryable = assets::CarryableCapability{1};
+	bioPileDef.itemProperties = assets::ItemProperties{.stackSize = 20, .massKg = 0.5F};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPileDef));
 	auto colonist = createColonist({0.0F, 0.0F});
 	setupArrivedOnChain(colonist, "human/relieve_bowels", "digestion");
 	setNeedValue(colonist, "digestion", 20.0F); // Low digestion
@@ -977,6 +984,11 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 			// Bio pile should be at the action's target position (colonist position in this test)
 			// The colonist was set up at (0.0, 0.0) which becomes the action's target
 			EXPECT_TRUE(isNear(location.point, glm::vec2(0.0F, 0.0F)));
+			const auto* stack = world->getComponent<ResourceStack>(entity);
+			ASSERT_NE(stack, nullptr) << "a loose pile, to be hauled as any other";
+			EXPECT_EQ(stack->quantity, 1U);
+			const uint32_t item = assets::AssetRegistry::Get().getDefNameId("Misc_BioPile");
+			EXPECT_EQ(world->getSystem<ActionSystem>().loosePiles().find(*world, item, location.point), entity);
 		}
 	}
 	EXPECT_TRUE(foundBioPile);

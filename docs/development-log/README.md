@@ -60,10 +60,18 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 ## Entry Index
 
+### 2027
+
+#### January 2027
+
+- [2027-01-01 - The look of tilled ground](./entries/2027-01-01-look-of-tilled-ground.md)
+- [2027-01-01 - Strips a colonist can choose and claim](./entries/2027-01-01-field-strips.md)
+
 ### 2026
 
 #### December 2026
 
+- [2026-12-28 - Worked ground, and the strips a field is cut into](./entries/2026-12-28-worked-ground.md)
 - [2026-12-27 - Loads of several kinds of goods](./entries/2026-12-27-mixed-loads.md)
 - [2026-12-27 - The storage container panel and dialog, redesigned](./entries/2026-12-27-storage-container-redesign.md)
 - [2026-12-26 - Owned things are hauled to storage](./entries/2026-12-26-owned-storage.md)

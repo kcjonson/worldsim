@@ -1,6 +1,6 @@
 # Fields: drawing and clearing
 
-**Status:** settled. All six items of the [build order](#build-order) are written.
+**Status:** settled. All six items of the [build order](#build-order) are written, and [Paint](#paint) after them.
 **Created:** 2026-12-27
 
 The player draws a field, and colonists clear it. This is the first of four steps toward the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). Step 2 gives each spot of ground a state that is remembered (cleared, tilled, sown) and cuts work into strips, step 3 adds air temperature, and step 4 the crop. They appear here only where they attach ([What the next steps attach to](#what-the-next-steps-attach-to)).
@@ -11,7 +11,7 @@ What the player sees is specified in [Drawing system](../design/game-systems/wor
 
 In: Rectangle and Freeform for fields; the shape and ground rules; row direction; the Zones menu entry; the panel with name, area, clearing progress, Row direction, and Remove field; the counts of what a field will clear; clearing released by position; keeping cleared ground clear.
 
-Paint for fields is its own item directly after this step, and Modify for fields its own after Paint. The foundation's Modify moves with the rest of its drawing. Not in this step: the crop picker, suitability overlays, Split and Merge, seed, predicted harvest, the scheduler, pausing, and priority.
+[Paint](#paint) for fields came directly after this step, and Modify for fields is its own item after that. The foundation's Modify moves with the rest of its drawing. Not in this step: the crop picker, suitability overlays, Split and Merge, seed, predicted harvest, the scheduler, pausing, and priority.
 
 ## What exists
 
@@ -76,7 +76,7 @@ struct DrawnArea {                 // libs/sim/construction/DrawnAreas.h
 
 `overlapRefusal` is the same answer in the player's words, and `areasNear` lists the areas round a place. The tool, the dev verbs, and the replay all ask before a commit. A foundation asks with foundations ignored, since `ConstructionValidator` judges those with the ones they would join. Stockpiles, dumping zones, and paths join the list when they exist. Walls need no entry: they stand only on foundations.
 
-**Installed things** (furniture, stations, storage containers) follow what a foundation does today: nothing refuses a new foundation drawn over one, and it stays where it stands. A field drawn over one is accepted too. The thing stays, `clearAt` reads the ground under it as taken, and it isn't listed as left to clear, since nobody can clear it yet. The owner's decision, recorded in [Farming](../design/game-systems/world/farming.md#addendum-decisions), is that placed items are uninstalled and moved out like anything else, and that joins the driver with WOR-1231 (uninstall a placed item back into its packaged form).
+**Installed things** (furniture, stations, storage containers) follow what a foundation does today: nothing refuses a new foundation drawn over one, and it stays where it stands. A field drawn over one is accepted too. The thing stays, the ground under it counts as taken, and it isn't listed as left to clear, since nobody can clear it yet. The owner's decision, recorded in [Farming](../design/game-systems/world/farming.md#addendum-decisions), is that placed items are uninstalled and moved out like anything else, and that joins the driver with WOR-1231 (uninstall a placed item back into its packaged form).
 
 The other way round, nothing new is installed on a field: `PlacementSystem::refusedAt` gains a check it lacks today and refuses the spot with a reason that names the field. An install ordered before the field was drawn still goes ahead, and then counts as an installed thing.
 
@@ -98,9 +98,12 @@ class AreaTarget {
     virtual RectangleShape     fittedRectangle(const world::Frame&, const RectangleShape&, bool turns) const = 0;
     virtual std::int64_t       leastPointDistanceMm() const = 0;
     virtual float              sideClearanceMeters() const = 0;
+    virtual optional<size_t>   paintPointLimit() const;           // null for a use that is never painted
     virtual ValidationResult   judgePoint(const world::Frame&, const geometry::Ring& placed, geometry::Vec2i64) const = 0;
     virtual std::string        choiceRefusal() const = 0;
+    virtual std::string        handPlacedRefusal(const geometry::Ring&) const;   // not asked of a painted ring
     virtual std::string        shapeRefusal(const world::Frame&, const geometry::Ring&) const = 0;
+    virtual std::string        paintedRefusal(const world::Frame&, const geometry::Ring&) const;   // asked of one alone
     virtual std::string        groundRefusal(const world::PointRing&) const = 0;
     virtual AreaNotice         refusedNotice(const std::string& reason) const = 0;
     // what a click does
@@ -110,7 +113,7 @@ class AreaTarget {
     // which way its rows run over the shape being drawn; null for a use without rows
     virtual AreaRows*          rows() = 0;
     // the strip
-    virtual void               describe(DrawingStatus&) const = 0;
+    virtual void               describe(const world::Frame&, const DrawnShape&, DrawingStatus&) const = 0;
 };
 ```
 
@@ -165,7 +168,7 @@ The specs give foundations and fields the same snap geometry, each other include
 - least area
 - a point too near a pole
 
-Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
+Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and the size of a strip ([ground-state-and-strips.md](./ground-state-and-strips.md)). The 0.5 m between a field's points is asked only of points placed by hand (`handPlacedRefusal`), since a painted outline follows its brush; the store asks no more than the 4 mm below. `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
 
 A field takes no corner angle or clearance rule, but no corner of it may come within 4 mm (`kFoundationTouchToleranceMm`) of an edge it isn't an end of: that reads as crossing itself. Rounded again in another frame, an outline nearer to itself could touch, and one that touches itself is found to overlap nothing. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
 
@@ -184,7 +187,7 @@ The second and third are `construction::groundRefusal` (`libs/sim/construction/B
 
 ### Row direction
 
-When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. A shape with no straight edge can't be drawn in Rectangle or Freeform, so the long-axis rule arrives with Paint.
+When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. Where that edge is under a third of the shape's length, as round a painted one, it says nothing of how the shape lies: the direction is then the shape's long axis, from the moments of its area, and east for a round one.
 
 Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. `FieldTarget` is its own `AreaRows`, which holds the turn until the shape is placed or dropped.
 
@@ -194,14 +197,22 @@ A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandl
 
 `FieldGeometryCache`, beside `CommittedGeometryCache`, holds each field's fill, outline, and row lines in metres in the field's own frame, and is built again only when that field changes. It draws in the ground sub-layer with unbuilt foundations, under groundcover and everything that stands. The preview (fill, outline, row lines, measurements) goes through `renderPreview`, above the entities.
 
-Row lines are parallel lines 1 m apart cut by the outline, worked out in the frame's millimetres. A large field has hundreds, so they are left out where they would fall closer together on the screen than a few pixels.
+Row lines are the lines between strips, a strip's width apart and counted from the field's first corner as strips are, cut by the outline and worked out in the frame's millimetres. One along the field's own side is left out, as the outline draws there. A large field has hundreds, so they are left out where they would fall closer together on the screen than a few pixels.
 
 A placed field always shows its outline and a faint fill, as an unbuilt foundation does (`renderCommitted`). Its row lines show while it is selected or any field is being drawn.
+
+### Paint
+
+`geometry::PaintedArea` (`libs/geometry/boolean/PaintedArea.h`) holds a stroke: `moveTo` for every pointer event between two frames, so a fast curve is painted as it went, and `outline()`, a polygon simplified as the stroke goes, with its holes. `DrawingSystem` asks for the outline once a frame and only when the pointer's millimetre has changed; the fill, the verdict, and the preview of what stands there follow it. While the button is held, what the shape would clear is counted a few times a second.
+
+- **Refused** with too many points, with a hole, and as any field is. An area it only touches counts as overlapped (`DrawnAreas::touchRefusal`): nothing snaps in Paint, so flush edges are drawn in the other two.
+- **The release** commits the ring the preview shows, wherever the pointer is then, over the interface or outside the window included. Esc drops the stroke, and so does losing the window's focus, since the player hasn't let go.
+- **The brush** is in the Drawing Settings (`brushShape`, `brushWidthMeters`), and its limits, step, and keys in `snapping.xml` ([D12](./building-construction-architecture.md#config)). It stays as it was pressed while a stroke is held.
 
 ### Menu, strip, panel, and picking
 
 - **Zones menu.** The Growing placeholder becomes Field, enabled. Stockpile and Dumping stay disabled.
-- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both.
+- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both. Paint is offered only where `paintPointLimit()` is set.
 - **Strip.** The shared mode picker, area, and message, then the row direction. With nothing wrong with the shape, the message reads what it would clear: `Clears 12 berry bushes, 3 trees, 2 rocks, 4 loose items`. `countedByNoun` counts for this, the panel, and the order tools alike, so the most come first and a plant that gives food goes by its own name; piles, crates, and small stones are one count, `loose items`, always last. There is no such line with nothing to clear, for a shape that is refused, or while a chunk under it isn't placed. `FieldTarget::describe` asks `ConstructionSystem::wouldClear`, and `KeptLook` keeps the answer until the outline changes or a second has passed. The material and cost controls show for a foundation only, by `DrawingStatus::use`.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
@@ -250,33 +261,23 @@ The driver gives both, and `decideConstructionPhase` reads them as it does now. 
 
 ### Release by position, with no grid
 
-Built with the strips, which are the first to ask ([Ground state and strips, item 4](./ground-state-and-strips.md#4-strips-as-something-to-choose)). Nothing is stored about which ground is clear. The driver holds what is there, so it answers from that:
+Nothing is stored about which ground is clear. Each tile of a field leaves a list of what is in the way on it as its round reads it (`groundTaken`, below), and the strips are cut round that ([Ground state and strips](./ground-state-and-strips.md#keeping-them)). Work on a half metre looks at the ground itself once more as it gets there, since the list is up to a round old.
 
-```cpp
-bool clearAt(EntityID owner, const geometry::RegionRings& spot, const world::Frame&) const;
-
-struct RegionCandidates {
-    std::uint64_t                            version;    // moves when either list does
-    std::span<const RegionCandidate>         candidates; // each with the ground it covers, in the region's frame
-    std::span<const world::ChunkCoordinate>  unplaced;   // chunks under it whose flora isn't placed
-};
-RegionCandidates candidatesOf(EntityID owner) const;
-```
-
-`candidatesOf` is the list `clearAt` answers from, to read and not to change. Step 2 cuts a whole field against it at once.
-
-A spot is clear when every chunk under it has had its flora placed and no candidate lies over it. It reads **every** candidate, never only the marked ones: a trunk outside the field leaning over its edge, and a pile waiting for a hauler, are both in the way though the field marks neither. A candidate covers its collision outline, or its position alone if it blocks nothing. This is exact, needs no cells or sampling, and can't go stale: when the last tree on a stretch falls, the next question about that stretch answers yes.
+The list has **everything** in the way, never only what is marked: a trunk outside the field leaning over its edge, and a pile waiting for a hauler, are both in the way though the field marks neither. A thing takes the ground under its collision outline, or its position alone if it blocks nothing. This is exact and needs no cells or sampling.
 
 A tree standing outside is never felled by the field, and nothing gets tilled under it.
 
 ### Rounds over the fields
 
-A field's box, in its outline's own millimetres, is cut into tiles of 20 m. Each update that is no poll of the sites reads one tile and matches its marks at once, over all fields in id order, however many and large they are. A tile runs up to its far edges and doesn't hold them, but for the last of a row or a column, which takes in the box's edge and may be a metre longer, so nothing is missed or found twice. Squares and not bands, because a band is as long as the field is wide.
+A field's box, in its outline's own millimetres, is cut into tiles of 20 m. Each update that is no poll of the sites looks at one tile and matches its marks at once, over all fields in id order, however many and large they are. A tile runs up to its far edges and doesn't hold them, but for the last of a row or a column, which takes in the box's edge and may be a metre longer, so nothing is missed or found twice. Squares and not bands, because a band is as long as the field is wide.
 
 - **Counted, never timed.** One tile an update, so every machine makes the same marks at the same updates. About 12,000 m2 of tiles go by in half a second; ten hectares take some five. A round is over with its last tile, and the next begins at the poll after, so small fields are looked over once a poll. A long thin field lying askew has many tiles that hold none of it, and takes longer than its area says.
-- **Nothing read is kept for a later update.** Placed things and spawned plants are read as their tile comes and marked in the same call. The spawned ones have no index by place, so each tile passes over all of them by their boxes. A thing felled after its tile was read had its mark settled by the cut, or loses it the next round; one set down there is found the next round. So a round needn't begin again when what stands on the ground changes.
+- **What is placed is kept until it may have changed.** Most of a tile's cost is reading the placement index and working out what each body blocks, and most rounds nothing there has moved. So each tile keeps what it found there, with the versions it was read from (`RegionClearing::ReadFrom`): the index of every chunk something could reach it from, whether that chunk's flora is placed, the asset definitions, and the installed furniture. These are compared whole, and with any of them different the tile is read again in full. Whatever a read comes to depend on besides belongs in there. A chunk has one version for its 512 m, so a tree felled anywhere on it would have every tile read: the removals the executor logs are followed, and one that stood too far off to reach a tile, or that no tile reads, as grass, moves that tile's version on past it. What has no version is read every time: loose goods, whether storage takes them, and spawned plants, whose list doesn't tell of one changed in place. Index versions come from a counter all threads share, so their numbers differ between two runs of one game; only whether one is still the same is asked, so a difference costs a read and never changes what is found, or at which update.
+- **Marks are matched when something they go by changed**: what stands or lies there and where it goes, the root goal, `MarkRegistry::version`, or another tile of the field, since two can share a mark.
+- **Every tile is looked at each round all the same.** What a look finds new is marked in the same call, and where nothing changed the marks are left alone. The spawned ones have no index by place, so each tile passes over all of them by their boxes. A thing felled after its tile was read had its mark settled by the cut, or loses it the next round; one set down there is found the next round. So a round needn't begin again when what stands on the ground changes.
 - **Piles and crates are the exception.** There is no list of them by place, and a walk over thousands for each tile would cost more than the tile. They are noted once, in the poll the round begins with, and each is asked again as its tile comes: one that has moved or gone is passed over, and what it is and who sees to it are read then. The note is the round's own. `wouldClear` walks them afresh whenever the player draws, and with one list between them the marks would hang on the pointer, which no replay has.
 - **Marks by tile.** `MarkRegistry::keepRegion` takes the number of the part a list is for, and lets go only of that part's marks. Marks go by place, to 10 cm, so two things either side of a tile line can share one: it stays while either tile holds a thing there, and names one crate until that crate is gone. So making a new field's marks and goals is spread as the reading is.
+- **Ground taken** (`groundTaken`). With its marks each tile leaves a list of what is in the way of work there, whoever is to clear it: the collision outline of whatever blocks, bodies leaning in from outside included, and the bare position of plants, loose goods, and crates that are set down. What was placed or installed comes first, then spawned plants and loose goods. Its revision moves only when the list does, and a tile not yet read, or with a chunk not yet placed that something could lean in from, is unknown. It is up to a round old.
 - **The counts** (`leftOn`) add up over a round and are given when it closes. A chunk not yet placed leaves the field not known.
 - **Another outline** lets go of the field's marks and begins again. Nothing changes one yet; Modify for fields may want to keep the marks that stay on it.
 
@@ -286,7 +287,7 @@ Some moments can't wait for the poll, and there the ground is read afresh: `star
 
 ### Marks and set-down spots
 
-`keepRegion` is called at every poll, and for a field with every tile. It isn't left out when nothing moved: that would save a tile's small cost and not the dearest update's.
+`keepRegion` is called at every poll for a site, a part of a floor, and a doorway. For a field it is called with a tile only when something its marks go by changed since that tile's last call ([Rounds over the fields](#rounds-over-the-fields)).
 
 A spot is found by `GroundOffSites` as now, off one list of ground kept clear: every unbuilt foundation, every floor being taken up, and every field. All of a region's spots are found again when the structures' version, the fields' `outlinesVersion()`, or the closed doors' revision (`closedDoorsRevision`) moves. Each tile of a field keeps what those were when its own spots were found. With one record for a whole poll, a foundation committed after a tile was read and before the next poll would count as seen, and a stone's spot would stay under it. The outlines to keep off are made ready once and used by every tile until one of the three moves. A thing for which no spot was found is tried again when the nav mesh's epoch moves too. These are today's triggers with fields added. `PlacementSystem` keeps to the same grounds, with one field left out: the one a thing is let go of on. A load carried off and a crate keep off that one too where they are let go of within half a metre of its edge, since a carrier can stop short of the spot beside the field. Gear laid by doesn't: it stays by its sleeper. So goods dropped by a passer-by land off a field, goods cut on it stay there until they are hauled or carried off, and gear laid by to sleep on a field lies beside its sleeper. The clearing leaves that gear alone. An install ordered before the field was drawn still goes ahead.
 
@@ -360,7 +361,7 @@ Where a round stands decides at which update a mark is made, and so its goal's i
 
 Benchmarks to write, in `sim-benchmarks`:
 
-- `RegionClearing.bench.cpp`, written: `BM_FieldClearing` gives the dearest single update of a round over 600, 5,000, and 20,000 m2 of thick growth, with no piles and with 3,000, and over 5,000 m2 with an outline of 300 corners and with 300 spawned plants in the world: with nothing changed, with every spot found again, and new. A field's work is to stay under about 0.5 ms in any one update. On an idle machine (2026-12-28) it is 0.1 to 0.2 ms with nothing changed. Three cases go over, each for one update at a time: a new field of 20,000 m2 (0.8 ms), one over 300 piles close together (1.0 ms, and 0.8 ms while spots are found), and one with 300 corners (0.9 ms, and 0.7 ms while spots are found).
+- `RegionClearing.bench.cpp`, written: `BM_FieldClearing` gives the dearest single update of a round over 600, 5,000, and 20,000 m2 of thick growth, with no piles and with 3,000, and over 5,000 m2 with an outline of 300 corners and with 300 spawned plants in the world: with nothing changed, with a tree felled far off and with one felled on the field, with every spot found again, and new. A field's work is to stay under about 0.5 ms in any one update. On an idle machine (2027-01-01) it is 0.01 to 0.03 ms with nothing changed or a tree felled far off, and 0.08 ms over 300 piles close together; 0.15 to 0.3 ms for the tile a tree was felled on. Only what comes once goes over, each time for one update: a tile read for the first time (0.6 ms in a field of 5,000 m2, 0.9 in one of 20,000, 1.1 with 300 corners, 1.2 over the piles), and spots found again with 300 corners (0.6 ms) or over the piles (0.7 ms).
 - In `AIDecision.bench.cpp`: eight colonists choosing work with 5,000 region marks, against the same number of player marks.
 - `SnapEngine` with 1,000-point neighbours, beside the shapes it is tested on now.
 
@@ -381,7 +382,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 
 ## What the next steps attach to
 
-- **Step 2** cuts strips from `RegionClearing::candidatesOf`, and asks `clearAt` as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
+- **Step 2** cuts strips round `RegionClearing::groundTaken`, and looks at the ground again as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
 - **Step 3** needs nothing from here but a field's place.
 - **Modify for fields**, its own item after Paint, gives `FieldTarget` its `AreaModify`, the store a `reshape` that keeps the frame, and the recorder a line for the new outline. The driver already follows a changed outline, since foundations change theirs.
 - **Step 4** adds sowing, with a Sow goal beside Till. It adds the crop and the seed credit to the `Field` record, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
@@ -430,7 +431,7 @@ Rectangle and Freeform; row direction; the Zones entry, strip, key guide, pickin
 
 **Refactor**, with foundations, floor removals, and doorways its only users. `RegionClearing` replaces the scan and marking code in `ConstructionSystem`, with every checksum as it was; then mark goals stop carrying outlines, which changes how goals hash. Players see the same clearing.
 
-Keeping what was read and reading again only what changed was planned here; [rounds over the fields](#rounds-over-the-fields) took its place. `clearAt` and `candidatesOf` were left to the strips: nothing before them needs either.
+Keeping what was read and reading again only what changed was planned here; [rounds over the fields](#rounds-over-the-fields) took its place. What is in the way of work, and not only what is to be cleared, was left to the strips, the first to need it.
 
 - **Files:** new `libs/sim/ecs/systems/RegionClearing.h/.cpp` and its bench. `libs/sim/ecs/systems/ConstructionSystem.h/.cpp`, `libs/sim/ecs/MarkRegistry.h/.cpp`, `GoalTaskRegistry.h/.cpp`, `SimulationChecksum.cpp`, `libs/sim/CMakeLists.txt`, and the tests that build a `MarkedThing`.
 - **Tests:** the existing `ConstructionClearing`, `MarkedWork`, and `MarkRegistry` tests keep their intent, and each step's checksum equals the old code's. Covered: materials arriving while loose goods lie on a site; a stone marked once the blueprint needs no more; spots found again after a door locks; a floor removal that leaves plants alone.
@@ -446,7 +447,7 @@ The field's region and root, the work texts, ranking by each thing's place, set-
 - **Benchmark:** a pass over fields of several sizes, and decisions with a field's marks against as many of the player's.
 - **Depends on:** 3 for the store, 4 for the strip and panel, and 5 for the driver.
 
-Items 5 and 1 to 4 can go side by side. Paint for fields follows as its own item after 4, and Modify for fields after that.
+Items 5 and 1 to 4 can go side by side. [Paint for fields](#paint) followed as its own item after 4, and Modify for fields comes after that.
 
 ## Calls made in this design
 

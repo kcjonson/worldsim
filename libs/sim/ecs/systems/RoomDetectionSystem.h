@@ -18,7 +18,8 @@
 // callback (outside any system's update), so this only needs to observe the
 // version bump on a later frame; running just after ConstructionSystem (58) keeps
 // it grouped with the other construction work without depending on intra-frame
-// ordering.
+// ordering. StripSystem has 59 too, and systems of one priority run in no set
+// order; neither reads anything of the other's.
 
 #include "../EntityID.h"
 #include "../ISystem.h"

@@ -105,7 +105,8 @@ namespace ecs {
 				[&](const PlaceKey& place) { return claimed(place); },
 				[&](EntityID entity) { return claimed(entity); },
 				[](const GoalId&) -> std::optional<Claim> { return std::nullopt; },
-				[](const AnimalKey& animal) -> std::optional<Claim> { return Claim::use(animal); }
+				[](const AnimalKey& animal) -> std::optional<Claim> { return Claim::use(animal); },
+				[](const fields::StripKey& strip) -> std::optional<Claim> { return Claim::use(strip); }
 			);
 		}
 
@@ -527,6 +528,19 @@ namespace ecs {
 		fileClaims(actor);
 		actor.task.clear();
 		actor.task.timeSinceEvaluation = 0.0F;
+	}
+
+	void ActionSystem::endChainOf(EntityID worker, const char* why) {
+		const auto* at = world->getComponent<Location>(worker);
+		auto*		task = world->getComponent<Task>(worker);
+		auto*		action = world->getComponent<Action>(worker);
+		auto*		needs = world->getComponent<NeedsComponent>(worker);
+		auto*		memory = world->getComponent<Memory>(worker);
+		auto*		inventory = world->getComponent<Inventory>(worker);
+		if (at == nullptr || task == nullptr || action == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
+			return;
+		}
+		endChain({.entity = worker, .position = at->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory}, why);
 	}
 
 	void ActionSystem::fileClaims(const ChainActor& actor) {
@@ -1619,6 +1633,7 @@ namespace ecs {
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
 		query.generator = actor.draws;
 		query.builderStands = &builderStands;
+		query.construction = constructionWorld;
 		if (const auto* marks = world->tryGetSystem<MarkSystem>()) {
 			query.marks = &marks->registry();
 		}
@@ -2038,6 +2053,7 @@ namespace ecs {
 						return true;
 					}
 					break;
+				case ChainTarget::Kind::Strip: // his work ends with its goal
 				case ChainTarget::Kind::Place:
 				case ChainTarget::Kind::None:
 					break;

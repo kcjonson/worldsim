@@ -45,6 +45,7 @@
 #include "NavigationSystem.h"
 #include "ObtainableTools.h"
 #include "PlacedItemSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 #include "UseRoom.h"
 
@@ -489,9 +490,11 @@ namespace ecs {
 			setDownAbandonedCargo(entity, task, inventory);
 		}
 
-		for (auto [entity, sourceReach, memory] : world->view<SourceReachMemo, Memory>()) {
-			keepRouteVerdicts(sourceReach, memory);
+		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
+			keepRouteVerdicts(sourceReach, memory, location.point);
 		}
+		walkOverSharedGround();
+		lookForWaysDue();
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 		const float	 playSeconds = deltaTime * world->getSystem<TimeSystem>().speedScale();
@@ -1089,10 +1092,11 @@ namespace ecs {
 		return hold;
 	}
 
-	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {
+	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory, world::WorldPoint position) {
 		if (m_navSystem != nullptr && m_navSystem->hasMesh()) {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
+		sourceReach.noteStand(position);
 		// A creature that has walked out of the place there was no way to may be reached again.
 		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
 			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
@@ -1329,7 +1333,7 @@ namespace ecs {
 		// target (SourceReachMemo), held as SourceReachMemo::keep says (keepRouteVerdicts), and a target with one is
 		// not asked about again. With no mesh nothing is known unreachable.
 		// His own are kept up once more: a route's answer since the update began may have left one that no longer holds.
-		keepRouteVerdicts(sourceReach, memory);
+		keepRouteVerdicts(sourceReach, memory, position);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		forgetLastDecision();
@@ -1448,7 +1452,7 @@ namespace ecs {
 		if (option.targetPosition.has_value() && !option.targetReachable && *option.targetPosition != decision.position) {
 			const world::WorldPoint target = *option.targetPosition;
 			// A verdict settles it before any route end is asked.
-			const bool takeable = !(decision.haveMesh && decision.sourceReach.hasVerdict(verdictKey(option.sourceKey, target))) &&
+			const bool takeable = !(decision.haveMesh && knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKey(option.sourceKey, target))) &&
 								  (!decision.haveMesh ||
 								   routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target).has_value());
 			if (!takeable) {
@@ -1602,6 +1606,10 @@ namespace ecs {
 					task.targetPosition	  = answer->waypoints.back();
 					movementTarget.target = task.targetPosition;
 				}
+				auto* memo = world->getComponent<SourceReachMemo>(entity);
+				if (memo != nullptr && !answer->waypoints.empty()) {
+					memo->noteWay(answer->waypoints.back(), !walksToADrawnPlace(task));
+				}
 				NavPath route;
 				route.waypoints			 = joinRoute(std::move(answer->waypoints), position);
 				route.current			 = route.waypoints.size() >= 2 ? 1 : 0;
@@ -1622,10 +1630,8 @@ namespace ecs {
 				if (task.chain.searches()) {
 					task.searchMisses = 0;
 				}
-				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr) {
-					if (std::uint8_t* widening = roundWideningOf(*memo, task)) {
-						*widening = 0;
-					}
+				if (std::uint8_t* widening = memo != nullptr ? roundWideningOf(*memo, task) : nullptr) {
+					*widening = 0;
 				}
 				setNavState(entity, task, NavState::Traveling);
 				return;
@@ -1653,7 +1659,231 @@ namespace ecs {
 			setNavState(entity, task, NavState::AwaitingRoute);
 			return;
 		}
+		// One refused with no search is a mover something holds fast (NavigationSystem::refusedRoute), or has no ground at an end.
+		if (answer->expansions > 0) {
+			noteRefusal(entity, task, position, memory);
+		}
 		failRoute(entity, task, memory, movementTarget, RouteFailure::NoKnownWay);
+	}
+
+	void AIDecisionSystem::noteRefusal(EntityID entity, const Task& task, world::WorldPoint position, const Memory& memory) {
+		auto* memo = world->getComponent<SourceReachMemo>(entity);
+		if (memo == nullptr || walksToADrawnPlace(task) || task.routeBeliefVersion != memory.beliefVersion) {
+			return;
+		}
+		if (memo->noteRefusal({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick)) {
+			walkOverHisGround(entity, *memo, position, memory);
+		}
+		const auto* strip = task.chain.active() ? std::get_if<fields::StripKey>(&task.chain.stepTarget.identity) : nullptr;
+		if (strip == nullptr) {
+			return;
+		}
+		memo->putOffField(strip->field, std::max(memo->looksForFieldFrom(strip->field), m_tick + 1));
+	}
+
+	std::vector<world::WorldPoint> AIDecisionSystem::endsOfStrips(EntityID field) const {
+		std::vector<world::WorldPoint> ends;
+		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
+			for (const OpenStrip& strip : strips->openStrips(field)) {
+				ends.push_back(strip.firstEnd);
+				ends.push_back(strip.lastEnd);
+			}
+		}
+		// Two strips of a row meet in one end.
+		std::ranges::sort(ends);
+		const auto repeated = std::ranges::unique(ends);
+		ends.erase(repeated.begin(), repeated.end());
+		return ends;
+	}
+
+	void AIDecisionSystem::lookForWaysDue() {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
+			return;
+		}
+		std::size_t steps = lookStepsAnUpdate;
+		LookState	state = LookState::Dropped;
+		while (state == LookState::Dropped) {
+			if (!lookUnderWay.has_value()) {
+				lookUnderWay = nextFieldLook();
+				if (!lookUnderWay.has_value()) {
+					return;
+				}
+			}
+			state = goOnWith(*lookUnderWay, steps);
+			if (state != LookState::GoesOn) {
+				lookUnderWay.reset();
+			}
+		}
+	}
+
+	std::optional<AIDecisionSystem::FieldLook> AIDecisionSystem::nextFieldLook() {
+		struct Due {
+			EntityID						  entity = kInvalidEntity;
+			const SourceReachMemo*			  memo = nullptr;
+			const Memory*					  memory = nullptr;
+			world::WorldPoint				  stand;
+			const SourceReachMemo::FieldEnds* field = nullptr;
+		};
+		Due		   longest;
+		const auto isBefore = [&longest](const SourceReachMemo::FieldEnds& field, EntityID entity) {
+			return longest.field == nullptr || field.dueAt < longest.field->dueAt || (field.dueAt == longest.field->dueAt && entity < longest.entity);
+		};
+		for (auto [entity, location, memo, memory] : world->view<Location, SourceReachMemo, Memory>()) {
+			for (const SourceReachMemo::FieldEnds& field : memo.fieldsLookedOver()) {
+				if (field.isDue(location.point, m_tick) && isBefore(field, entity)) {
+					longest = {.entity = entity, .memo = &memo, .memory = &memory, .stand = location.point, .field = &field};
+				}
+			}
+		}
+		if (longest.field == nullptr) {
+			return std::nullopt;
+		}
+		const bool				isForStand = !longest.field->isPutOff;
+		const world::WorldPoint from = isForStand ? longest.field->at : longest.stand;
+		std::vector<EntityID>	fields{longest.field->field};
+		for (const SourceReachMemo::FieldEnds& field : longest.memo->fieldsLookedOver()) {
+			const bool isOfThisLook = isForStand ? !field.isPutOff && field.at == from : field.isPutOff;
+			if (isOfThisLook && field.isDue(longest.stand, m_tick) && field.field != fields.front()) {
+				fields.push_back(field.field);
+			}
+		}
+		return FieldLook{
+			.colonist = longest.entity,
+			.beliefVersion = longest.memory->beliefVersion,
+			.from = from,
+			.isForStand = isForStand,
+			.fields = std::move(fields),
+			.ways = waysFrom(from, longest.entity),
+		};
+	}
+
+	WayLook AIDecisionSystem::waysFrom(world::WorldPoint from, EntityID colonist) const {
+		return {*m_navSystem, from, radiusOf(colonist), colonist};
+	}
+
+	float AIDecisionSystem::radiusOf(EntityID entity) const {
+		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
+		return agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+	}
+
+	AIDecisionSystem::LookState AIDecisionSystem::goOnWith(FieldLook& look, std::size_t& steps) {
+		const bool	isThere = world->isAlive(look.colonist);
+		const auto* location = isThere ? world->getComponent<Location>(look.colonist) : nullptr;
+		const auto* memory = isThere ? world->getComponent<Memory>(look.colonist) : nullptr;
+		auto*		memo = isThere ? world->getComponent<SourceReachMemo>(look.colonist) : nullptr;
+		if (location == nullptr || memory == nullptr || memo == nullptr || memory->beliefVersion != look.beliefVersion) {
+			return LookState::Dropped;
+		}
+		bool	   isAnyDone = false;
+		const auto goToNextField = [&look] {
+			look.fields.erase(look.fields.begin());
+			look.isFieldBegun = false;
+			look.updates = 0;
+			look.isBegunAgain = false;
+		};
+		// He may have been refused one since, or what was known of it forgotten.
+		const auto isStillAsked = [&](EntityID field) {
+			const SourceReachMemo::FieldEnds* const record = memo->fieldLookedOver(field);
+			return record != nullptr && record->isPutOff != look.isForStand;
+		};
+		const auto giveUp = [&](EntityID field) {
+			if (!isStillAsked(field)) {
+				return;
+			}
+			if (look.isForStand) {
+				memo->forgetField(field);
+			} else {
+				memo->putOffField(field, m_tick + SourceReachMemo::kVerdictMinTicks);
+			}
+		};
+		while (!look.fields.empty()) {
+			const EntityID field = look.fields.front();
+			if (!world->isAlive(field)) {
+				memo->forgetField(field);
+			}
+			if (!isStillAsked(field)) {
+				goToNextField();
+				continue;
+			}
+			if (!look.isFieldBegun) {
+				look.ways.lookFor(look.isForStand ? std::vector<world::WorldPoint>{} : endsOfStrips(field));
+				look.isFieldBegun = true;
+			}
+			const world::WorldPoint stand = location->point;
+			const WayLook::Progress progress = look.ways.goOn({&memory->knownSegments, &memory->knownOpenings}, stand, steps);
+			look.isBegunAgain = look.ways.takeBegunAgain() || look.isBegunAgain;
+			switch (progress) {
+				case WayLook::Progress::Looking:
+					if (++look.updates < kMostUpdatesAField) {
+						return LookState::GoesOn;
+					}
+					if (!look.isBegunAgain) {
+						look.updates = 0;
+						return LookState::GoesOn;
+					}
+					if (look.isForStand) { // one question for all of them
+						std::ranges::for_each(look.fields, giveUp);
+						return LookState::Over;
+					}
+					giveUp(field);
+					goToNextField();
+					return look.fields.empty() ? LookState::Over : LookState::GoesOn;
+				case WayLook::Progress::NowhereToStand:
+					std::ranges::for_each(look.fields, giveUp);
+					return LookState::Over;
+				case WayLook::Progress::OnOtherGround:
+					if (!look.isForStand) {
+						look.from = stand;
+						look.ways = waysFrom(stand, look.colonist);
+						look.isFieldBegun = false;
+						look.isBegunAgain = true;
+						continue;
+					}
+					memo->forgetField(field);
+					break;
+				case WayLook::Progress::Done:
+					if (!look.isForStand) {
+						const std::span<const world::WorldPoint> noWayTo = look.ways.noWayTo();
+						memo->recordFieldEnds(field, look.from, m_tick, {noWayTo.begin(), noWayTo.end()});
+					}
+					memo->noteOnFieldsGround(field, stand, m_tick);
+					break;
+			}
+			isAnyDone = true;
+			goToNextField();
+		}
+		return isAnyDone ? LookState::Over : LookState::Dropped;
+	}
+
+	void AIDecisionSystem::walkOverSharedGround() {
+		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
+			return;
+		}
+		std::vector<const SourceReachMemo*> shutIn;
+		for (auto [entity, memo, member] : world->view<SourceReachMemo, ColonyMember>()) {
+			if (memo.isShutIn()) {
+				shutIn.push_back(&memo);
+			}
+		}
+		if (shutIn.empty()) {
+			return;
+		}
+		for (auto [entity, location, memo, memory, member] : world->view<Location, SourceReachMemo, Memory, ColonyMember>()) {
+			const auto seemsToHoldHim = [&at = location.point](const SourceReachMemo* other) { return !other->isOffHisGround(at); };
+			if (!memo.hisGround().has_value() && std::ranges::any_of(shutIn, seemsToHoldHim)) {
+				walkOverHisGround(entity, memo, location.point, memory);
+			}
+		}
+	}
+
+	void AIDecisionSystem::walkOverHisGround(EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
+		const float radius = radiusOf(entity);
+		memo.recordGround(
+			{.at = position,
+			 .tick = m_tick,
+			 .radius = radius,
+			 .extent = m_navSystem->extentWalkedFrom(position, radius, {&memory.knownSegments, &memory.knownOpenings}, entity)}
+		);
 	}
 
 	bool AIDecisionSystem::awaitedGroundDue(const Task& task) const {
@@ -1696,7 +1926,7 @@ namespace ecs {
 			return true;
 		}
 		const auto* memo = world->getComponent<SourceReachMemo>(entity);
-		if (memo != nullptr && memo->hasVerdict(key)) {
+		if (memo != nullptr && knowsNoWayTo(*memo, m_navSystem, key)) {
 			return false;
 		}
 		const auto ask = [&] {
@@ -1748,7 +1978,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::knowsNoWay(const ChainDecision& decision, const ChainTarget& target) {
-		if (decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+		if (knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
 			return true;
 		}
 		return !routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target.position).has_value() &&

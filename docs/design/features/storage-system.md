@@ -21,7 +21,7 @@ Each container maintains a list of allowed items with individual settings:
 
 Produce in a container is measured by mass in kilograms, and an entry of Berries stands for however many berries make that mass. See [Plants and produce are stands](../game-philosophy.md#plants-and-produce-are-stands-not-individuals).
 
-**Default Behavior:** When a container is placed, it allows everything it CAN hold, at Medium priority, with unlimited amounts. Player then customizes. What a container can hold is the item categories its definition lists (a Shelf holds tools, a Storage Box raw materials, food, and clothing); a definition that lists none holds every category. A crafted container still in its crate has the same rules as one set up.
+**Default Behavior:** When a container is placed, it allows everything it CAN hold but waste, at Medium priority, with unlimited amounts. Player then customizes. Every container can hold waste (Bio Piles), but starts with it unticked, so a pile stays where it lies until the player ticks it somewhere. Nothing else about hauling one is different. What else a container can hold is the item categories its definition lists (a Shelf holds tools, a Storage Box raw materials, food, and clothing); a definition that lists none holds every category. A crafted container still in its crate has the same rules as one set up.
 
 **Rules:** An item has at most one rule in a container, and so does a category. A new rule for an item that already has one replaces it, priority, minimum, and maximum together; nothing adds up. A rule naming an item governs that item alone, and the category's rule governs the rest of the category, so giving Wood a rule changes nothing for Stick. A category's minimum and maximum are totals: they count everything under it together, in any mix, and hold beside whatever an item under it has of its own. Its priority is the priority of each item that has none of its own. An item can also be ruled out by name while its category is taken. The player sets all of this in the [container's dialog](../ui/screens/storage-container.md#configuration).
 
@@ -152,6 +152,8 @@ Different containers hold different item categories:
 **Phase 3:** Multiple container types. Preservation effects.
 
 ## Addendum: decisions
+
+Kevin, 2026-12-28, on Bio Piles: "Bio piles are an object just like any other and can go in the storage boxes, but should be unselected from the list by default."
 
 Kevin, 2026-12-26, on what goes in which container: "owned things can go in shared containers, but un-owned things should not go in owned containers. its essentially a "owned only" filter".
 

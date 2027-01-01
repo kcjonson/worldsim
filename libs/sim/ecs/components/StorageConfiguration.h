@@ -280,9 +280,12 @@ struct StorageConfiguration {
 		return config;
 	}
 
-	/// The rules a container starts with: every category its definition holds, each at Medium priority, unlimited
+	/// The rules a container starts with: every category its definition holds, each at Medium priority, unlimited, but for
+	/// waste, which goes into storage only where the player says so
 	static StorageConfiguration createDefault(const assets::StorageCapability& capability) {
-		return createAcceptAll(capability.categories());
+		std::vector<assets::ItemCategory> taken = capability.categories();
+		std::erase(taken, assets::ItemCategory::Waste);
+		return createAcceptAll(taken);
 	}
 
 	/// Create empty configuration (accepts nothing)

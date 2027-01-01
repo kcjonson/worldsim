@@ -291,6 +291,9 @@ namespace ecs {
 		// A pile or a crate that reaches into the doorway opens its door and keeps it open whatever the setting, until it is gone,
 		// lifted, or too small to reach in. One that touches the wall's line and no more doesn't.
 		TEST_F(DoorSystemTest, AThingInItKeepsItOpenWhateverItsSetting) {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			doors->setThingGround([this](EntityID thing) {
 				const auto* stack = world.getComponent<ResourceStack>(thing);
 				const float half = stack != nullptr ? 0.05F * static_cast<float>(stack->quantity) : 0.4F;

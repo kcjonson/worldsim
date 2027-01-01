@@ -125,6 +125,7 @@ At game pause `GameScene` doesn't call `World::update`, so no system runs and no
 | Ground pictures | `GroundPictures` queues a job | per chunk of the view whose ground, and its neighbours', is made, and again when any of that is made again | none | W | runs |
 | Entity bake upload | `BakedChunkRenderer::processPendingUploads` | every frame | `kUploadBudgetBytesPerFrame` 2 MiB | F | runs |
 | Template levels, item views, and wall level views | `LevelBuilder` (one each) | when the view wants a level or view it lacks; uploads capped at `kUploadVertexBudget` (131072 vertices, `RenderBudgets.h`) a frame, one budget across the three | none | W | runs |
+| Worked ground | `LevelBuilder` (one, made with the first patch) | when a patch changes, one build a patch at a time; uploads capped on their own, at `kTilledChunkVertices` (32768 vertices, `TilledGroundMesh.h`) a frame or one larger mesh | none | W | runs |
 | Colonist list, time, top bar, minimap, info panel, open dialogs | `GameUI::update` | every frame | none | F | runs |
 | Resources panel | `ResourcesModel::refresh` | every 0.5 s | `kRefreshInterval` 0.5 (`ResourcesModel.h`) | R | runs |
 | Global task list | `GlobalTaskListModel::refresh` | every 0.2 s | `kRefreshInterval` 0.2 (`GlobalTaskListModel.h`) | R | runs |

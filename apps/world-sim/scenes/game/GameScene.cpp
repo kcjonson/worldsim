@@ -326,6 +326,13 @@ namespace {
 							world_sim::UserSettings::Get().save(owner->settings());
 						}
 					},
+				.onBrushShapeSelected =
+					[this](geometry::BrushShape shape) {
+						if (m_drawingSystem && m_drawingSystem->pickBrushShape(shape)) {
+							world_sim::UserSettings::Get().save(owner->settings());
+						}
+					},
+				.onBrushStepped = [this](bool larger) { stepBrush(larger); },
 				.onConstructionMaterialSelected =
 					[this](const std::string& material) {
 						if (m_drawingSystem) {
@@ -423,6 +430,7 @@ namespace {
 					.world = *ecsWorld,
 					.construction = m_drawingSystem->world(),
 					.fields = simulation->fields(),
+					.worked = simulation->workedGround(),
 					.entries = entries,
 				});
 			}
@@ -711,12 +719,26 @@ namespace {
 			);
 		}
 
+		// The Paint tool's brush a step larger or smaller, kept for next time. False when it has none to change.
+		bool stepBrush(bool larger) {
+			if (!m_drawingSystem || !m_drawingSystem->stepBrush(larger)) {
+				return false;
+			}
+			// Not save(): a held key would write the file at every repeat. It goes to disk with the next pick, or at exit.
+			world_sim::UserSettings::Get().store(owner->settings());
+			return true;
+		}
+
 		// What salal's ui didn't take: Escape, the world's hotkeys, the key guide's toggle, a press or release
 		// for the drawing tool, a release for placement or selection, and the scroll that zooms. The HUD takes
 		// no focus, so a key the ui took is a dialog's. The tools' previews follow the pointer in update().
 		bool handleEvent(const sitka::InputEvent& event) override {
 			using Type = sitka::InputEvent::Type;
 			windowPresence.observe(event.type);
+			if (event.type == Type::FocusLost && activeToolPointer() == world_sim::ToolPointer::Stroke) {
+				// The player hasn't let go, so the release that comes with it must find nothing to place.
+				m_drawingSystem->cancelPress();
+			}
 			const world_sim::KeyGuideToggle::State keyGuideState{
 				.toolActive = m_drawingSystem->isActive() || m_placementSystem->state() == world_sim::PlacementState::Placing,
 				.modalDialogOpen = modalDialogOpen(),
@@ -734,6 +756,13 @@ namespace {
 				// Typing in a dialog's field sends its keys here too, so a modal dialog holds them off the world.
 				return !modalDialogOpen() && handleHotkey(event.key, (event.mods & sitka::ModAlt) != 0);
 			}
+			if (event.type == Type::Char) {
+				// By the character, so the keys are where the player's layout has them.
+				const assets::BrushConfig& brush = assets::ConstructionRegistry::Get().snapping().brush;
+				const bool				   larger = event.codepoint == static_cast<char32_t>(brush.largerKey);
+				const bool				   smaller = event.codepoint == static_cast<char32_t>(brush.smallerKey);
+				return (larger || smaller) && !modalDialogOpen() && stepBrush(larger);
+			}
 			if (event.type == Type::Scroll) {
 				if (!modalDialogOpen()) {
 					m_pendingScroll += event.scroll.y;
@@ -744,6 +773,12 @@ namespace {
 			int logicalH = 0;
 			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 
+			// Every move of a stroke counts, where update() sees only where a frame leaves the pointer.
+			if (event.type == Type::PointerMove && m_drawingSystem->hasPendingPress() &&
+				pointerTargetOf(event.position) == world_sim::PointerTarget::World) {
+				m_drawingSystem->paintTo(event.position.x, event.position.y, logicalW, logicalH);
+				return false;
+			}
 			if (event.type != Type::PointerDown && event.type != Type::PointerUp) {
 				return false;
 			}
@@ -802,6 +837,9 @@ namespace {
 						return true;
 					}
 					m_drawingSystem->cancelPress();
+					return true;
+				case world_sim::PointerAction::EndStroke:
+					m_drawingSystem->releaseStroke();
 					return true;
 				case world_sim::PointerAction::RightClick:
 					if (ordering) {
@@ -893,8 +931,8 @@ namespace {
 				return worldKeys && theme::key(frame.input, key).down;
 			};
 
-			// A Rectangle drag whose release the interface took, or that ended without the window's focus, never
-			// reached handleEvent.
+			// A Rectangle drag or a stroke whose release the interface took, or a drag that ended without the window's
+			// focus, never reached handleEvent.
 			const world_sim::PointerTarget pointer = pointerTargetOf(frame.input.pointer);
 			const bool withTool =
 				world_sim::pointerWithTool(pointer, windowPresence.pointerInWindow, windowPresence.windowFocused, backgroundLaunch);
@@ -904,18 +942,20 @@ namespace {
 				orderTool.leave();
 			}
 			const bool ordering = orderTool.active();
-			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down &&
-				world_sim::toolPointerAction(
+			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
+				const world_sim::PointerAction lostRelease = world_sim::toolPointerAction(
 					world_sim::PointerInput::LeftButtonUpThisFrame,
 					sitka::MouseButton::Left,
 					pointer,
 					withTool,
 					activeToolPointer(),
 					ordering ? orderTool.pressPending() : m_drawingSystem->hasPendingPress()
-				) == world_sim::PointerAction::CancelPress) {
-				if (ordering) {
+				);
+				if (lostRelease == world_sim::PointerAction::EndStroke) {
+					m_drawingSystem->releaseStroke();
+				} else if (lostRelease == world_sim::PointerAction::CancelPress && ordering) {
 					orderTool.cancelPress();
-				} else {
+				} else if (lostRelease == world_sim::PointerAction::CancelPress) {
 					m_drawingSystem->cancelPress();
 				}
 			}
@@ -975,6 +1015,10 @@ namespace {
 					m_placementSystem->handleMouseMove(at.x, at.y, logicalW, logicalH, (frame.input.mods & sitka::ModAlt) != 0);
 				}
 			}
+
+			// Over the interface or outside the window no move reaches a held stroke, and what was painted on the way there
+			// must be seen before the release places it.
+			m_drawingSystem->refreshStroke();
 
 			// Fade out the player move-order marker, once the walk it marks is given.
 			if (m_moveMarkerTtl > 0.0F && !heldOrders.holdsWalk(m_controlledColonist)) {
@@ -1197,6 +1241,7 @@ namespace {
 			// whose view cannot be built draws flat, as bare lines.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
 			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
+			m_entityRenderer->drawTilledGround(simulation->workedGround(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(
 				w, h, m_entityRenderer->wallsDrawnFlat(), {.selected = selectedField(), .turning = rowHandle->turning()}

@@ -292,7 +292,7 @@ namespace ecs {
 			return true;
 		}
 
-		// What holds the wall, moving nobody: a builder of it it would shut in, whose work ends so he decides
+		// What holds the wall, moving nobody: a builder of it it would shut in, whose whole chain ends so he decides
 		// again and goes to a side it allows; anyone else not under the player's control it would shut in who
 		// is building another wall (waited for until that work ends, its route not found wanting), is on
 		// the way out (leaving), or has yet to pick what he does next;
@@ -306,8 +306,9 @@ namespace ecs {
 			}
 			if (raisedBy(task) == blueprintEntity) {
 				shutsInSomeone = true;
-				if (auto* work = world->getComponent<Action>(colonist)) {
-					work->clear();
+				// At work, not on his way out: his whole chain ends, which would else start the work again where he stands.
+				if (task.state == TaskState::Arrived) {
+					endChainOf(colonist, "the wall would shut him in");
 				}
 			} else if (world->getComponent<PlayerControlled>(colonist) == nullptr &&
 					   ((task.navState != NavState::CantFindWayTo && raisesAWall(task)) || leaving(*world, task, closure) ||

@@ -24,7 +24,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 ## Steps
 
 1. Open Zones: Field can be picked, Stockpile and Dumping can't. Pick Field: `what=drawing` reads `tool` `rectangle` and `status.use` `field`. The strip shows Rectangle and Freeform, `Rows: -`, and no material cards; the key guide has a `Q / E` row.
-2. Click (-46, 0) and move to (-38, 5): a fill, an outline, and lines 1 m apart running east to west; the strip reads the area and `Rows: 0°`.
+2. Click (-46, 0) and move to (-38, 5): a fill, an outline, and lines 1 m apart running east to west, the first 1 m from its north edge; the strip reads the area and `Rows: 0°`.
 3. Press E, then Q twice, then E with Alt held: `Rows:` reads 15°, 0°, 165°, and 166°, and the lines turn each time. Press Esc: the shape goes and the tool stays.
 4. Draw (-46, 0) to (-38, 5) again and click: a "Field placed" toast with "Field 1", rows at 0°, and the tool still on.
 5. Click (-40, 3), then (-34, 8): a "Cannot place" toast, "overlaps Field 1", and no second field. Press Esc.

@@ -133,8 +133,9 @@ namespace world_sim {
 				const geometry::Ring hard = geometry::starClippedToConvex(vision->hardPolygon(eye.globe(), bodies->reachMm), build, inSight);
 				drawOutline(screenRing(eye, hard), kHardOutline, kZOutline, idBase + "_hard_");
 			}
-			for (std::size_t body = 0; body < bodies->bodies->size(); ++body) {
-				const vision::SightBody& sightBody = (*bodies->bodies)[body];
+			const std::vector<vision::SightBody> every = bodies->all();
+			for (std::size_t body = 0; body < every.size(); ++body) {
+				const vision::SightBody& sightBody = every[body];
 				const cedar::Color& color	   = sightBody.kind == vision::BodyKind::Opaque ? kOpaqueBody : kSoftBody;
 				for (std::size_t edge = 0; edge < sightBody.edges.size(); ++edge) {
 					const std::string edgeId = idBase + "_body_" + std::to_string(body) + "_" + std::to_string(edge);

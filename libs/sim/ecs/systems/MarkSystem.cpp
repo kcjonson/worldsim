@@ -1,6 +1,8 @@
 #include "MarkSystem.h"
 
+#include "NavigationSystem.h"
 #include "TimeSystem.h"
+#include "UseRoom.h"
 
 #include "../ColonyMembership.h"
 #include "../EntityPosition.h"
@@ -269,18 +271,21 @@ namespace ecs {
 
 	// Each wait is the decision's own gate, asked of every colonist who knows the thing: the tool gate (toolToCut, held or to
 	// be got on a way there that is near enough, ToolWays::lacksFor, by one the player lets do the mark's work), regrowth (worldSourceRegrowingUntil),
-	// and the reach verdict (SourceReachMemo::hasVerdict). A creature waits to be seen and for a way to it, its verdict under its entity
+	// and a known way (knowsNoWayTo). A creature waits to be seen and for a way to it, its verdict under its entity
 	// (creatureVerdictKey), so a mark that read unreachable goes back to no reason when its animal leaves the simulation; no tool
 	// hunts it yet, and it regrows nothing. A crate waits as a creature does, its verdict under the point it lies at.
 	MarkWait MarkSystem::waitOf(const Mark& mark, double now, ObtainableTools& tools) {
 		++readCount.waits;
-		const auto waitOfSighted = [this](const PlaceKey& verdict, const auto& knows) {
+		const auto knowsAWay = [navigation = world->tryGetSystem<NavigationSystem>()](const Member& member, const PlaceKey& target) {
+			return member.reach == nullptr || !knowsNoWayTo(*member.reach, navigation, target);
+		};
+		const auto waitOfSighted = [&](const PlaceKey& verdict, const auto& knows) {
 			bool seen = false;
 			bool wayKnown = false;
 			for (const Member& member : colony) {
 				if (knows(*member.memory)) {
 					seen = true;
-					wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(verdict);
+					wayKnown = wayKnown || knowsAWay(member, verdict);
 				}
 			}
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
@@ -324,7 +329,7 @@ namespace ecs {
 				continue;
 			}
 			couldCut = true;
-			wayKnown = wayKnown || member.reach == nullptr || !member.reach->hasVerdict(target);
+			wayKnown = wayKnown || knowsAWay(member, target);
 		}
 		if (!known) {
 			return MarkWait::Unseen;

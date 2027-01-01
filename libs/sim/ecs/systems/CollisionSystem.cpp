@@ -55,7 +55,9 @@ static float headOnShare(glm::vec2 velocity, glm::vec2 direction) {
 void CollisionSystem::update(float /*deltaTime*/) {
     // Two relaxation iterations converge faster than one for dense clusters
     // without the cost of full LCP solvers.
-    for (int iter = 0; iter < 2; ++iter) {
+    bool isPushed = true;
+    for (int iter = 0; iter < 2 && isPushed; ++iter) {
+        isPushed = false; // with nobody pushed, another round finds the same
         // Rebuild the hash from current positions at the start of each iteration:
         // iteration 1's pushes move agents, so iteration 2 must query against the
         // updated positions, not a hash built from stale ones.
@@ -133,6 +135,7 @@ void CollisionSystem::update(float /*deltaTime*/) {
                 wA -= extra;
                 wB += extra;
 
+                isPushed = true;
                 setPosition(*world, entityA, frame.point(-n * (pushDist * wA)));
                 setPosition(*world, entityB, frame.point(placeB + glm::dvec2(n * (pushDist * wB))));
             }

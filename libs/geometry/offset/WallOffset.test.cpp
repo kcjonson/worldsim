@@ -182,6 +182,17 @@ TEST(Simplify, KeepsRealCorners) {
 	EXPECT_EQ(r.size(), 4u);
 }
 
+TEST(Simplify, KeepsFixedVertices) {
+	// Either of the two corners a millimetre apart may go for the other, unless it is fixed.
+	const Ring ring = {{0, 4999}, {0, 5000}, {-1000, 5000}, {-1000, 0}, {-3000, 0}};
+	for (const std::size_t fixed : {0U, 1U}) {
+		Ring simplified = ring;
+		simplifyRing(simplified, 1, std::vector<std::size_t>{fixed});
+		EXPECT_EQ(simplified.size(), 4U);
+		EXPECT_TRUE(ringContains(simplified, ring[fixed]));
+	}
+}
+
 // A 350 m radius shore resampled at 250 mm: removing vertices one at a time
 // against their current neighbors lets the error ratchet up to meters along a
 // gentle curve. Every original vertex must stay within epsilon of the result.

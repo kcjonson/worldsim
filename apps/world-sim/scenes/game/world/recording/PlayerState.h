@@ -53,6 +53,8 @@ namespace world_sim {
 		};
 		struct Floor {
 			world::PointRing			  ring;
+			geometry::Ring				  ringMillimeters; // in the frame at `origin`, its structure's
+			world::WorldPoint			  origin;
 			std::vector<world::PointRing> holes;
 			std::string					  material;
 			construction::FoundationId	  extensionOf = construction::kInvalidFoundation;
@@ -62,6 +64,8 @@ namespace world_sim {
 		struct Wall {
 			world::WorldPoint		   from;
 			world::WorldPoint		   to;
+			geometry::Ring			   endsMillimeters; // in the frame at `origin`, its structure's
+			world::WorldPoint		   origin;
 			std::string				   material;
 			std::string				   thickness;
 			construction::FoundationId host = construction::kInvalidFoundation;

@@ -188,6 +188,10 @@ ones at least 300 AI updates old are forgotten, so a busy colony cannot keep wip
 opens can go unnoticed for up to 300 updates, 5 s at 60 updates a second. A place he simply hasn't explored his way to is never
 remembered as "no way"; it is out of reach only until ground between gets explored.
 
+A colonist shut in by walls he knows doesn't try everything outside one by one. After three places in a row with no way to
+them he looks how far the ground he can get to reaches, and then has no way to anything that lies past all of it, until what
+he knows or the connectivity changes, as above. If that ground runs on to where the known ground ends, he isn't shut in.
+
 The route comes a moment after he asks, usually two frames. While it is out he stands, and the panel
 says "Finding a way" once the wait is noticeable; if he is already walking toward the same place
 (a replan after he spots a wall, or after obstacles appear ahead of him), he keeps walking and

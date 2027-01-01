@@ -47,6 +47,7 @@
 #include "StandPoints.h"
 
 #include <assets/placement/RemovalCursor.h>
+#include <globe/GroundExtent.h>
 #include <globe/PatchableMesh.h>
 #include <globe/Place.h>
 #include <globe/SpaceGrid.h>
@@ -90,6 +91,8 @@ namespace ecs {
 
 // The built walls' collision bands, resolved once per ConstructionWorld version (NavigationSystem.cpp).
 struct BuiltWallBands;
+// What patches have changed since a WayLook last asked (NavigationSystem.cpp).
+struct LandedPatches;
 
 // Whether something can be built on an area. NotMeshed is an area with nothing against it on the ground that is
 // meshed, and some of it, or all, where no mover has been near: nobody can say what is there.
@@ -216,6 +219,9 @@ class NavigationSystem : public ISystem {
 	// off meshed ground, in water, or inside a placed obstacle in the mesh. One locate. Two points with the
 	// same label other than kNoComponent are connected.
 	[[nodiscard]] geometry::nav::ComponentLabel componentAt(world::WorldPoint point) const;
+	// Moves whenever ground that componentAt tells of is joined up otherwise. Doors are open to it, so no setting of one does.
+	// Values never repeat.
+	[[nodiscard]] std::uint64_t labelsEpoch() const;
 	// The nav mesh's label epoch, or that of the last door setting to open a way when it is the later. It moves whenever
 	// a way may have opened (ground arriving, a placed obstacle leaving, a wall or door removed or added, a door unlocked
 	// or set always open, water re-derived) and when labels split or merge; a placed obstacle landing in open ground
@@ -349,8 +355,16 @@ class NavigationSystem : public ISystem {
 	// thickness, round past a joined end, open across a built window and a built door that isn't locked.
 	[[nodiscard]] bool wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const;
 
-	// As wallBlocksReach, for walking the straight line: open across a built door that isn't locked, alone.
-	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const;
+	// As wallBlocksReach, for walking the straight line, by the walls `belief` knows alone. A door it doesn't know is wall, as to
+	// a route. One it knows is read as people pass it, open unless locked, whoever asks: for an animal too, though its routes
+	// pass only one that is always open or held open.
+	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const geometry::nav::BeliefFilter& belief) const;
+
+	// Answers, for a point no more than `reachMeters` from `from`, how many metres a disc of `agentRadiusMeters` walks straight at
+	// it from `from` before it is against the first built wall in the way, the whole way when none is. Walls and doors are read
+	// as wallBlocksWalking reads them, and once, here: ask it at once, and keep it for no later tick.
+	[[nodiscard]] std::function<float(world::WorldPoint)> clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
+																		const geometry::nav::BeliefFilter& belief) const;
 
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
 	// (nav::globe::groundNear). The faces only the rings of `openUnder` cover read as the ground beneath them, as if those
@@ -381,6 +395,11 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters,
 																  const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity,
 																  const std::function<bool(world::WorldPoint)>& mayGo = {}) const;
+
+	// How far all the ground reaches that `mover` can walk to from `from` under `belief`, worked out at once
+	// (geometry::globe::ReachFrom::extent, in 2000 steps at the most): ground past it he has no way to.
+	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
+	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.
@@ -451,6 +470,8 @@ class NavigationSystem : public ISystem {
 	static constexpr std::int64_t kOffRouteMm = 2000;
 
   private:
+	friend class WayLook;
+
 	// A mover's sight, and the pass that last saw him.
 	struct TrackedMover {
 		float		  sightMeters = 0.0F;
@@ -618,6 +639,7 @@ class NavigationSystem : public ISystem {
 
 	nav::globe::RouteQueue							   routes;
 	mutable std::vector<geometry::globe::PatchReport> routeReports; // since the last slice
+	mutable std::vector<std::weak_ptr<LandedPatches>>  landedFor;	 // each WayLook there is
 
 	std::unique_ptr<Worker> patchWorker;
 	// Declared after the mesh and the queue, so they stop before what they read is destroyed.

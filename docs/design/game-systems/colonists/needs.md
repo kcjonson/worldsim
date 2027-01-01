@@ -60,6 +60,8 @@ Clean vs dirty water affects health. **Drinking accelerates bladder need** (biol
 
 A sleep lasts 8 game hours, and his Energy rises steadily through it: a full night adds 100 times the place's sleep quality, so a night on a Straw Bed restores 70, on a Sleeping Spot 55, and on the ground 50. Woken early, he keeps what he has slept so far. While he sleeps his Energy doesn't otherwise fall, his other needs fall at half speed, and he doesn't get bored. Better sleeping spots = more recovery + mood bonus.
 
+On the ground he sleeps clear of anything planned and not built yet (a foundation, a wall, furniture to be set up), all of him, when there is clear ground within 20 m he can walk straight to. Otherwise he sleeps where he is.
+
 How strongly a colonist wants to sleep is to become a weighted curve over Energy, guaranteed only at its ends (asleep where they stand at 0, no sleep at 100), which a Sleep block in a [schedule](./schedules.md#how-much-a-colonist-wants-to-sleep) swaps for a stronger one. The thresholds above are what decides today.
 
 ### Bladder / Poop
@@ -77,9 +79,10 @@ How strongly a colonist wants to sleep is to become a weighted curve over Energy
 **Outdoor Relief Rules:**
 - Must be outdoors
 - NOT adjacent to water sources
+- NOT on anything planned and not built yet, unless every spot he considers (16 within 20 m) is on it
 - PREFER near existing waste (clustering)
 - PREFER away from high-traffic areas
-- Creates "Bio Pile" entity
+- Creates "Bio Pile" entity, a loose thing haulers take to a storage container the player has ticked Waste on
 
 **Accident Consequences:**
 1. Major mood penalty (embarrassment)

@@ -40,6 +40,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <limits>
 #include <numeric>
 #include <span>
@@ -115,6 +116,10 @@ namespace world_sim {
 			fillPolygon(std::span(&loop, 1), color, id, zIndex);
 		}
 
+		cedar::VectorPath closedPath(const geometry::Ring& ring) {
+			return {ec::metersFloatOf(ring), true};
+		}
+
 		// Chains and openings are checked as a strip this wide along each segment. One shorter than
 		// kChainSeenMinLengthMeters is its end points alone, as a strip's corners are whole millimetres.
 		constexpr float kChainSeenHalfWidthMeters = 0.05F;
@@ -122,6 +127,9 @@ namespace world_sim {
 
 		// A closed shape needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
+
+		/// How often a stroke held still is judged again.
+		constexpr std::chrono::milliseconds kStrokeJudgedAgainAfter{250};
 
 		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
 		constexpr float kModifyTargetWidthFactor = 1.5F;
@@ -304,6 +312,9 @@ namespace world_sim {
 	}
 
 	world::PointRing DrawingSystem::previewOutline() const {
+		if (area_->use() != AreaUse::Foundation) {
+			return {};
+		}
 		if (!rectangleCorners_.empty()) {
 			return worldPoints(rectangleCorners_);
 		}
@@ -326,7 +337,7 @@ namespace world_sim {
 	}
 
 	std::optional<cedar::Vec2> DrawingSystem::followPointer(world::WorldPoint pointer) {
-		const bool gesture = !points_.empty() || rectangleGesture_.pending();
+		const bool gesture = !points_.empty() || hasPendingPress();
 		if (!gesture) {
 			const world::Frame at = area_->frameAt(pointer);
 			if (!(at == frame_)) {
@@ -383,11 +394,24 @@ namespace world_sim {
 
 	void DrawingSystem::activateAreaTool(AreaTarget& area, assets::DrawingMode mode) {
 		area_ = &area;
-		startTool(mode == assets::DrawingMode::Rectangle ? ToolKind::Rectangle : ToolKind::Freeform);
+		switch (mode) {
+			case assets::DrawingMode::Rectangle:
+				startTool(ToolKind::Rectangle);
+				break;
+			case assets::DrawingMode::Paint:
+				startTool(ToolKind::Paint);
+				break;
+			case assets::DrawingMode::Freeform:
+				startTool(ToolKind::Freeform);
+				break;
+		}
 		LOG_INFO(Game, "%s tool activated", drawingModeName(mode));
 	}
 
 	void DrawingSystem::pickAreaTool(AreaTarget& area, assets::DrawingMode mode) {
+		if (mode == assets::DrawingMode::Paint && !area.paintPointLimit()) {
+			return;
+		}
 		// Recorded even with `mode` already on: a preset may have named the other one since.
 		modeSetting(area.use()) = mode;
 		if (area_ == &area && activeMode() == mode) {
@@ -397,7 +421,7 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::followModeSetting() {
-		if (!activeMode() || !points_.empty() || rectangleGesture_.pending()) {
+		if (!activeMode() || !points_.empty() || hasPendingPress()) {
 			return;
 		}
 		pickAreaTool(*area_, modeSetting(area_->use()));
@@ -410,6 +434,8 @@ namespace world_sim {
 		switch (activeTool_) {
 			case ToolKind::Rectangle:
 				return assets::DrawingMode::Rectangle;
+			case ToolKind::Paint:
+				return assets::DrawingMode::Paint;
 			case ToolKind::Freeform:
 				return assets::DrawingMode::Freeform;
 			case ToolKind::Modify:
@@ -542,6 +568,10 @@ namespace world_sim {
 			handleRectangleMove({world.x, world.y}, freeform);
 			return;
 		}
+		if (activeTool_ == ToolKind::Paint) {
+			handlePaintMove(world);
+			return;
+		}
 		if (modifying && !area_->modify()->holds(modifyTarget_)) {
 			deactivate(); // the target was demolished or merged away under the tool
 			return;
@@ -638,6 +668,11 @@ namespace world_sim {
 			return true;
 		}
 
+		if (activeTool_ == ToolKind::Paint) {
+			releaseStroke();
+			return true;
+		}
+
 		// Modify commits when the snapped point lands on the outline after the first point.
 		if (activeTool_ == ToolKind::Modify && willClose_) {
 			commitModify();
@@ -709,8 +744,8 @@ namespace world_sim {
 			return true;
 		}
 
-		if (!points_.empty()) {
-			// Esc / right-click with points in progress: discard the shape, stay in
+		if (!points_.empty() || stroke_) {
+			// Esc / right-click with a shape in progress: discard it, stay in
 			// the tool (matches the design: a second Esc, now empty, exits).
 			endShape();
 			return true;
@@ -811,10 +846,26 @@ namespace world_sim {
 	}
 
 	bool DrawingSystem::handlePress(float screenX, float screenY, int viewportW, int viewportH, bool freeform) {
-		if (!isRectangleTool() || camera_ == nullptr) {
+		const std::optional<std::size_t> paintLimit =
+			isActive() && activeTool_ == ToolKind::Paint ? area_->paintPointLimit() : std::nullopt;
+		if ((!isRectangleTool() && !paintLimit) || camera_ == nullptr) {
 			return false;
 		}
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
+		if (paintLimit) {
+			const DrawingSettings&			setting = UserSettings::Get().drawing;
+			const geometry::Vec2i64			press = ec::nearestMillimeter(cursor_);
+			const geometry::PaintedAreaArgs brush{
+				.shape = setting.brushShape,
+				.widthMm = std::llround(static_cast<double>(setting.brushWidthMeters) * geometry::kMillimetersPerMeter),
+				.pixelMm = std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter())),
+				.touchMm = ec::kFoundationTouchToleranceMm,
+				.maxPoints = *paintLimit,
+			};
+			stroke_.emplace(Stroke{.painted = geometry::PaintedArea(brush, press), .pointer = press});
+			refreshStroke();
+			return true;
+		}
 		rectangleGesture_.press({screenX, screenY});
 		rectanglePressPlacedCorner_ = false;
 		if (!points_.empty()) {
@@ -834,6 +885,144 @@ namespace world_sim {
 	void DrawingSystem::cancelPress() {
 		rectangleGesture_.cancel();
 		rectanglePressPlacedCorner_ = false;
+		if (stroke_) {
+			stroke_.reset();
+			forgetTurnedRows();
+		}
+	}
+
+	bool DrawingSystem::stepBrush(bool larger) {
+		if (activeMode() != assets::DrawingMode::Paint || stroke_) {
+			return false;
+		}
+		float&		widthMeters = UserSettings::Get().drawing.brushWidthMeters;
+		const float stepped = assets::steppedBrushWidth(ConstructionRegistry::Get().snapping().brush, widthMeters, larger);
+		if (stepped == widthMeters) {
+			return false;
+		}
+		previousBrush_ = PreviousBrush{.widthMeters = widthMeters, .at = std::chrono::steady_clock::now()};
+		widthMeters = stepped;
+		return true;
+	}
+
+	bool DrawingSystem::pickBrushShape(geometry::BrushShape shape) {
+		geometry::BrushShape& setting = UserSettings::Get().drawing.brushShape;
+		if (activeMode() != assets::DrawingMode::Paint || stroke_ || setting == shape) {
+			return false;
+		}
+		setting = shape;
+		previousBrush_.reset();
+		return true;
+	}
+
+	void DrawingSystem::handlePaintMove(cedar::Vec2 world) {
+		cursor_ = world;
+		if (stroke_) {
+			cursorOffBuildableGround = false;
+			sweepTo(world);
+			refreshStroke();
+			return;
+		}
+		cursorOffBuildableGround = !pointOnBuildableGround(world);
+	}
+
+	void DrawingSystem::paintTo(float screenX, float screenY, int viewportW, int viewportH) {
+		if (!stroke_ || camera_ == nullptr) {
+			return;
+		}
+		if (const std::optional<cedar::Vec2> followed =
+				followPointer(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter))) {
+			sweepTo(*followed);
+		}
+	}
+
+	void DrawingSystem::sweepTo(cedar::Vec2 world) {
+		const geometry::Vec2i64 point = ec::nearestMillimeter(world);
+		if (point == stroke_->pointer) {
+			return;
+		}
+		stroke_->painted.moveTo(point);
+		stroke_->pointer = point;
+		stroke_->hasMoved = true;
+	}
+
+	void DrawingSystem::refreshStroke(std::chrono::steady_clock::time_point now) {
+		if (!stroke_) {
+			return;
+		}
+		// No version moves with what has been seen and where a colonist can walk.
+		const bool isDue = now - stroke_->judgedAt >= kStrokeJudgedAgainAfter;
+		if (!stroke_->hasMoved && stroke_->areaVersion == area_->version() && !isDue) {
+			return;
+		}
+		if (stroke_->hasMoved) {
+			outlineStroke();
+		}
+		stroke_->areaVersion = area_->version();
+		stroke_->judgedAt = now;
+		stroke_->verdict = strokeVerdict();
+	}
+
+	void DrawingSystem::outlineStroke() {
+		Stroke& stroke = *stroke_;
+		stroke.outline = stroke.painted.outline();
+		stroke.places = frame_.ring(stroke.outline.ring);
+		std::vector<cedar::VectorPath> loops{closedPath(stroke.outline.ring)};
+		for (const geometry::Ring& hole : stroke.outline.holes) {
+			loops.push_back(closedPath(hole));
+		}
+		cedar::Tessellator tessellator;
+		const bool		   isFilled = loops.size() == 1 ? tessellator.Tessellate(loops.front(), stroke.fill)
+														: tessellator.Tessellate(std::span<const cedar::VectorPath>(loops), stroke.fill);
+		if (!isFilled) {
+			stroke.fill = {};
+		}
+		stroke.hasMoved = false;
+	}
+
+	DrawingSystem::CloseVerdict DrawingSystem::strokeVerdict() const {
+		const geometry::PaintedOutline& outline = stroke_->outline;
+		if (outline.tooManyPoints) {
+			return refusedClose(area_->refusedNotice("too complex"));
+		}
+		if (!outline.holes.empty()) {
+			return refusedClose(area_->refusedNotice("would enclose a hole"));
+		}
+		if (const std::string refusal = area_->choiceRefusal(); !refusal.empty()) {
+			return refusedClose(area_->refusedNotice(refusal));
+		}
+		std::string refusal = area_->shapeRefusal(frame_, outline.ring);
+		if (refusal.empty()) {
+			refusal = area_->paintedRefusal(frame_, outline.ring);
+		}
+		if (!refusal.empty()) {
+			return refusedClose({.title = "Cannot place", .message = std::move(refusal)});
+		}
+		if (refusal = area_->groundRefusal(stroke_->places); !refusal.empty()) {
+			return refusedClose(area_->refusedNotice(refusal));
+		}
+		return {};
+	}
+
+	void DrawingSystem::releaseStroke() {
+		if (!stroke_) {
+			return;
+		}
+		if (stroke_->hasMoved) {
+			outlineStroke();
+		}
+		// Asked again now, as the ground may have changed since the preview last asked.
+		const CloseVerdict verdict = strokeVerdict();
+		if (stroke_->outline.tooManyPoints) {
+			const std::size_t limit = area_->paintPointLimit().value_or(0);
+			const std::string most = limit < 1000 ? std::to_string(limit) : std::format("{},{:03}", limit / 1000, limit % 1000);
+			toast({.title = "Cannot place", .message = "Shape too complex: " + most + " points at most"});
+		} else if (!verdict.accepted) {
+			toast(verdict.notice);
+		} else {
+			toast(area_->commit(frame_, stroke_->outline.ring).notice);
+		}
+		endShape();
 	}
 
 	void DrawingSystem::handleRectangleMove(cedar::Vec2 world, bool freeform) {
@@ -1063,13 +1252,22 @@ namespace world_sim {
 			}
 			return *snapMemoClosedShape_;
 		}
-		const char* title = activeTool_ == ToolKind::Rectangle ? "Cannot place" : "Cannot close";
-		std::string refusal = area_->shapeRefusal(frame_, ec::nearestMillimeters(closingShape()));
+		const char*			 title = activeTool_ == ToolKind::Rectangle ? "Cannot place" : "Cannot close";
+		const geometry::Ring ring = ec::nearestMillimeters(closingShape());
+		// A shape that ends on an area's edge has that area's own corners, and each placed point was judged as it came.
+		std::string refusal = closesOnEdge() ? std::string{} : area_->handPlacedRefusal(ring);
+		if (refusal.empty()) {
+			refusal = area_->shapeRefusal(frame_, ring);
+		}
 		snapMemoClosedShape_ = refusal.empty() ? CloseVerdict{} : refusedClose({.title = title, .message = std::move(refusal)});
 		return *snapMemoClosedShape_;
 	}
 
 	DrawingSystem::ClickVerdict DrawingSystem::clickVerdict() const {
+		// A held stroke is committed wherever the button comes up, so its verdict stands while the tool is paused too.
+		if (stroke_) {
+			return {.valid = stroke_->verdict.accepted, .reason = stroke_->verdict.notice.message};
+		}
 		if (!followingPointer_) {
 			return {.proposed = false};
 		}
@@ -1200,6 +1398,9 @@ namespace world_sim {
 	}
 
 	geometry::Ring DrawingSystem::shapeSoFar() const {
+		if (stroke_) {
+			return stroke_->outline.ring;
+		}
 		if (rectangleCorners_.size() < kMinClosingShapePoints && points_.size() < kMinClosingShapePoints && !closesOnEdge()) {
 			return {};
 		}
@@ -1516,12 +1717,9 @@ namespace world_sim {
 			for (const ec::FloorMerge& floors : merged.floors) {
 				takeOverFloor(floors);
 			}
-			for (const ec::WallHandover& handover : merged.handovers) {
-				takeOverWall(handover);
-			}
-			reconcileSegmentEntities();
-			// A short piece the merge put in cost nobody anything, so it gives nothing back.
+			// A short piece the merge put in cost nobody anything, so it gives nothing back but what it takes over.
 			for (const ec::SegmentId id : merged.links) {
+				spawnWallSegmentEntity(id);
 				const ec::WallSegment* link = constructionWorld_.getSegment(id);
 				if (link != nullptr && ec::isBuilt(*link)) {
 					auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(link->entity);
@@ -1529,6 +1727,10 @@ namespace world_sim {
 					blueprint->delivered.clear();
 				}
 			}
+			for (const ec::WallHandover& handover : merged.handovers) {
+				takeOverWall(handover);
+			}
+			reconcileSegmentEntities();
 			for (const ec::WallSegment& wall : constructionWorld_.segments()) {
 				placeWallEntity(wall);
 			}
@@ -1592,7 +1794,9 @@ namespace world_sim {
 
 	void DrawingSystem::takeOverWall(const ec::WallHandover& handover) {
 		auto* from = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.from);
-		auto* into = ecsWorld_->getComponent<ecs::StructureBlueprint>(handover.into);
+		const ec::WallSegment* afresh = constructionWorld_.getSegment(handover.afresh);
+		const ecs::EntityID	   keeper = afresh != nullptr ? afresh->entity : handover.into;
+		auto*				   into = ecsWorld_->getComponent<ecs::StructureBlueprint>(keeper);
 		if (from == nullptr) {
 			return;
 		}
@@ -1613,6 +1817,21 @@ namespace world_sim {
 			constructionSystem->withdrawDemolition(handover.into);
 		}
 		const Manifest required = takeShare(from->required);
+		// One put in afresh is as strong, and as much work, as its own length: only the goods of one that stood add to a
+		// standing one's.
+		if (afresh != nullptr && (handover.fromBuilt || !handover.intoBuilt)) {
+			if (handover.intoBuilt) {
+				addManifest(into->required, required);
+			}
+			addManifest(into->delivered, takeShare(from->delivered));
+			const float work = from->workDone * static_cast<float>(handover.share);
+			from->workDone -= work;
+			into->workDone = std::min(into->workDone + work, into->workTotal);
+			if (constructionSystem != nullptr) {
+				constructionSystem->dropDeliveredBeyondRequired(keeper, handover.middle);
+			}
+			return;
+		}
 		const bool	   added = into != nullptr && handover.fromBuilt == handover.intoBuilt &&
 						   (handover.fromBuilt || handover.reason == ec::WallHandover::Reason::RunsOn);
 		if (!added) {
@@ -2440,6 +2659,22 @@ namespace world_sim {
 		ec::FoundationId					 host,
 		bool								 built
 	) {
+		if (pts.empty()) {
+			return {};
+		}
+		const auto*		   floor = constructionWorld_.get(host);
+		const world::Frame frame = floor != nullptr ? constructionWorld_.structureFrame(floor->structure) : constructionWorld_.frameAt(pts.front());
+		return devCommitWalls(frame, frame.millimeters(pts), material, thicknessPreset, host, built);
+	}
+
+	DrawingSystem::DevWallCommit DrawingSystem::devCommitWalls(
+		const world::Frame&	  frame,
+		const geometry::Ring& chain,
+		const std::string&	  material,
+		const std::string&	  thicknessPreset,
+		ec::FoundationId	  host,
+		bool				  built
+	) {
 		// Dev/test bypass (mirrors the /api/dev/foundation path): commit each
 		// consecutive pair straight to the topology with no soft-validator pass, so a
 		// caller can stamp a wall loop in one shot. commitSegment still enforces the
@@ -2453,14 +2688,9 @@ namespace world_sim {
 			LOG_ERROR(Game, "No walls committed: material '%s' has no wall thickness '%s'", material.c_str(), thicknessPreset.c_str());
 			return outcome;
 		}
-		if (pts.empty()) {
-			return outcome;
-		}
-		const auto*		   floor = constructionWorld_.get(host);
-		const world::Frame frame = floor != nullptr ? constructionWorld_.structureFrame(floor->structure) : constructionWorld_.frameAt(pts.front());
-		for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
-			const geometry::Vec2i64 qa = frame.millimeters(pts[i]);
-			const geometry::Vec2i64 qb = frame.millimeters(pts[i + 1]);
+		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
+			const geometry::Vec2i64 qa = chain[i];
+			const geometry::Vec2i64 qb = chain[i + 1];
 			const construction::ConstructionValidator devValidator(ConstructionRegistry::Get().constraints(), constructionWorld_, frame);
 			if (!devValidator.checkSpanClearOfOpenings(qa, qb, *preset, host).ok()) {
 				++outcome.skippedOnOpening;
@@ -3096,7 +3326,16 @@ namespace world_sim {
 		s.wall = (activeTool_ == ToolKind::Wall);
 		s.opening = (activeTool_ == ToolKind::Opening);
 		s.pointCount = static_cast<int>(points_.size());
-		area_->describe(frame_, activeMode() ? shapeSoFar() : geometry::Ring{}, s);
+		DrawnShape shape;
+		if (activeMode()) {
+			shape = {.ring = shapeSoFar(), .held = stroke_.has_value()};
+			if (stroke_) {
+				shape.refused = !stroke_->verdict.accepted;
+			} else if (willClose_) {
+				shape.refused = !pendingClose_.accepted;
+			}
+		}
+		area_->describe(frame_, shape, s);
 
 		// The strip reads the verdict the preview reads, so the two cannot disagree.
 		const ClickVerdict click = clickVerdict();
@@ -3172,11 +3411,14 @@ namespace world_sim {
 		// a closed one (three placed points, or a rectangle's two corners).
 		s.mode = activeMode();
 		s.use = area_->use();
+		s.offersPaint = area_->paintPointLimit().has_value();
+		s.brushShape = UserSettings::Get().drawing.brushShape;
+		s.brushWidthMeters = UserSettings::Get().drawing.brushWidthMeters;
 		s.finishesOnEdge = closesOnEdge();
-		if (const geometry::Ring shape = shapeSoFar(); !shape.empty()) {
-			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(shape)));
+		if (!shape.ring.empty()) {
+			s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(shape.ring)));
 			if (const AreaRows* rows = area_->rows()) {
-				s.rowMillidegrees = rows->directionOver(shape);
+				s.rowMillidegrees = rows->directionOver(shape.ring);
 			}
 		}
 		return s;
@@ -3210,6 +3452,11 @@ namespace world_sim {
 				break;
 			case ToolKind::Wall: shot.wallHost = wallHost_; break;
 			case ToolKind::Opening: shot.openingType = activeOpeningType_; break;
+			case ToolKind::Paint:
+				if (stroke_) {
+					shot.stroke = DrawingSnapshot::Stroke{.points = stroke_->outline.ring.size(), .holes = stroke_->outline.holes.size()};
+				}
+				break;
 			case ToolKind::Freeform:
 			case ToolKind::Rectangle: break;
 		}
@@ -3222,7 +3469,7 @@ namespace world_sim {
 			}
 			return shot;
 		}
-		if (followingPointer_) {
+		if (followingPointer_ && activeTool_ != ToolKind::Paint) {
 			std::optional<float> segmentLength;
 			if (!points_.empty()) {
 				segmentLength = std::hypot(lastSnap_.point.x - points_.back().x, lastSnap_.point.y - points_.back().y);
@@ -3256,7 +3503,7 @@ namespace world_sim {
 	void DrawingSystem::drawRowLines(
 		const world::Frame&			frame,
 		std::span<const RowLine>	lines,
-		double						spacingMeters,
+		std::int64_t				stripWidthMm,
 		cedar::Color				color,
 		int							key,
 		const world::VisibleGround& visible,
@@ -3264,7 +3511,8 @@ namespace world_sim {
 		int							viewportH
 	) const {
 		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
-		if (static_cast<float>(spacingMeters) * pixelsPerWorldMeter() < style.rowLineMinGapPx) {
+		if (static_cast<float>(stripWidthMm) / static_cast<float>(geometry::kMillimetersPerMeter) * pixelsPerWorldMeter() <
+			style.rowLineMinGapPx) {
 			return;
 		}
 		const cedar::Rect shown = visibleIn(frame, visible, 0.0F);
@@ -3296,10 +3544,16 @@ namespace world_sim {
 		}
 		const std::int32_t direction = rows->directionOver(shape);
 		if (rowPreview_.shape != shape || rowPreview_.rowMillidegrees != direction) {
-			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->lineSpacingMeters())};
+			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->stripWidthMm())};
 		}
 		drawRowLines(
-			frame_, rowPreview_.lines, rows->lineSpacingMeters(), color, key, camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter), viewportW,
+			frame_,
+			rowPreview_.lines,
+			rows->stripWidthMm(),
+			color,
+			key,
+			camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter),
+			viewportW,
 			viewportH
 		);
 	}
@@ -3336,9 +3590,7 @@ namespace world_sim {
 				.key = 47,
 			});
 			if (drawingOne || shownRows.selected == field.id) {
-				drawRowLines(
-					field.frame, field.rowLines, fieldStore_->config().rowLineSpacingMeters, color, 48, visible, viewportW, viewportH
-				);
+				drawRowLines(field.frame, field.rowLines, fieldStore_->config().strips.widthMm, color, 48, visible, viewportW, viewportH);
 			}
 			for (std::size_t corner = 0; corner < field.outline.size(); ++corner) {
 				cedar::Primitives::drawLine({
@@ -3514,6 +3766,9 @@ namespace world_sim {
 			case ToolKind::Rectangle:
 				renderRectanglePreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
+			case ToolKind::Paint:
+				renderPaintPreview(viewportWidth, viewportHeight);
+				break;
 			case ToolKind::Wall:
 				renderWallChainPreview(viewportWidth, viewportHeight, uiScale, refusal);
 				break;
@@ -3664,6 +3919,78 @@ namespace world_sim {
 			}
 		}
 		drawPointerFeedback(viewportWidth, viewportHeight, uiScale, refusal);
+	}
+
+	void DrawingSystem::renderPaintPreview(int viewportWidth, int viewportHeight) {
+		const auto&		   previewStyle = ConstructionRegistry::Get().rendering().preview;
+		const std::int32_t key = feedbackLayerKey(ToolKind::Paint, FeedbackLayer::Marker);
+		const cedar::Color drawnColor = toColor(previewStyle.drawingColor);
+		const auto		   drawOutline = [&](const geometry::Ring& ring, cedar::Vec2 at, cedar::Color color, const char* id) {
+			std::vector<cedar::Vec2> screen;
+			screen.reserve(ring.size());
+			for (const cedar::Vec2 corner : ec::metersFloatOf(ring)) {
+				screen.push_back(screenOf(at + corner, viewportWidth, viewportHeight));
+			}
+			for (std::size_t index = 0; index < screen.size(); ++index) {
+				cedar::Primitives::drawLine({
+							.start = screen[index],
+							.end = screen[(index + 1) % screen.size()],
+							.style = {.color = color, .width = previewStyle.lineWidth},
+							.id = id,
+							.key = key,
+				});
+			}
+		};
+
+		if (stroke_) {
+			const cedar::Color		 color = stroke_->verdict.accepted ? drawnColor : invalidColor_;
+			std::vector<cedar::Vec2> screen;
+			screen.reserve(stroke_->fill.vertices.size());
+			for (const cedar::Vec2 vertex : stroke_->fill.vertices) {
+				screen.push_back(screenOf(vertex, viewportWidth, viewportHeight));
+			}
+			if (!stroke_->fill.indices.empty()) {
+				cedar::Primitives::drawTriangles({
+					.vertices = screen.data(),
+					.indices = stroke_->fill.indices.data(),
+					.vertexCount = screen.size(),
+					.indexCount = stroke_->fill.indices.size(),
+					.color = {color.r, color.g, color.b, previewStyle.fillPreviewAlpha},
+					.id = "drawing_fill_preview",
+					.key = key,
+				});
+			}
+			renderRowPreview(viewportWidth, viewportHeight, color, key);
+			drawOutline(stroke_->outline.ring, {0.0F, 0.0F}, color, "drawing_painted");
+			for (const geometry::Ring& hole : stroke_->outline.holes) {
+				drawOutline(hole, {0.0F, 0.0F}, color, "drawing_painted");
+			}
+		}
+
+		if (!followingPointer_) {
+			return;
+		}
+		const DrawingSettings& setting = UserSettings::Get().drawing;
+		const auto			   brushOf = [&](float widthMeters) {
+			return geometry::brushOutline(
+				setting.brushShape, std::llround(static_cast<double>(widthMeters) * geometry::kMillimetersPerMeter)
+			);
+		};
+		if (previousBrush_) {
+			const std::chrono::duration<float> since = std::chrono::steady_clock::now() - previousBrush_->at;
+			const float left = 1.0F - since.count() / ConstructionRegistry::Get().snapping().brush.previousOutlineSeconds;
+			if (left > 0.0F) {
+				drawOutline(
+					brushOf(previousBrush_->widthMeters),
+					cursor_,
+					{drawnColor.r, drawnColor.g, drawnColor.b, drawnColor.a * left},
+					"drawing_previous_brush"
+				);
+			} else {
+				previousBrush_.reset();
+			}
+		}
+		drawOutline(brushOf(setting.brushWidthMeters), cursor_, previewVerdict().valid ? drawnColor : invalidColor_, "drawing_brush");
 	}
 
 	void DrawingSystem::drawPointerFeedback(

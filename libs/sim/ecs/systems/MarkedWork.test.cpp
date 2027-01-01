@@ -2238,6 +2238,40 @@ namespace ecs::test {
 		EXPECT_TRUE(hunting(hunter));
 	}
 
+	// A mark past all the ground of the one colonist who knows it, no route ever asked to it, waits for a way; one that somebody
+	// free knows of does not.
+	TEST_F(HuntOnRealGroundTest, AMarkPastTheGroundOfAllWhoKnowItIsUnreachable) {
+		const glm::vec2 tree{6.0F, 6.0F};
+		plantTrees({tree});
+		const EntityID shutIn = createColonist({6.0F, 0.0F}, {tree});
+		world->addComponent<AgentRadius>(shutIn, AgentRadius{}); // the ground round him is meshed
+		world->addComponent<PlayerControlled>(shutIn, PlayerControlled{});
+		wallInTheSighting(shutIn);
+		nav->finishPendingBuilds();
+		markTree(tree);
+		world->update(0.016F);
+		ASSERT_EQ(markOn(tree).wait, MarkWait::None);
+
+		Memory&				   memory = *world->getComponent<Memory>(shutIn);
+		SourceReachMemo&	   reach = *world->getComponent<SourceReachMemo>(shutIn);
+		const world::WorldPoint at = world->getComponent<Location>(shutIn)->point;
+		const float				radius = AgentRadius{}.radiusMeters;
+		reach.keep({.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0);
+		reach.recordGround(
+			{.at = at, .radius = radius, .extent = nav->extentWalkedFrom(at, radius, {&memory.knownSegments, &memory.knownOpenings}, shutIn)}
+		);
+		ASSERT_TRUE(reach.isShutIn());
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree).wait, MarkWait::Unreachable);
+		EXPECT_FALSE(reach.hasVerdict(keyOf(tree)));
+
+		const EntityID free = createColonist({0.0F, 0.0F}, {tree});
+		world->addComponent<AgentRadius>(free, AgentRadius{});
+		world->addComponent<PlayerControlled>(free, PlayerControlled{});
+		world->update(0.016F);
+		EXPECT_EQ(markOn(tree).wait, MarkWait::None);
+	}
+
 	// Only a placed thing draws its mark: marking a creature and taking the mark off queue no draw change.
 	TEST_F(MarkedWorkTest, ACreatureMarkQueuesNoDrawChange) {
 		createColonist({0.0F, 0.0F}, {});

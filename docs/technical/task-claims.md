@@ -138,8 +138,8 @@ because someone else claimed it.
 ### Target keys
 
 Each claim's target (`ClaimTarget`) is a variant with one alternative per key space: a `PlaceKey` (the 0.1 m cell
-and the definition themselves), an `EntityID`, a `GoalId`, or a wild animal's `AnimalKey`. No integer is read in two key spaces, and a target
-holds only its own kind's key. Its constructors are typed (a `PlaceKey`, a `GoalId`, an `AnimalKey`, or `ClaimTarget::entity`), so a
+and the definition themselves), an `EntityID`, a `GoalId`, a wild animal's `AnimalKey`, or a field's strip by its `StripKey`. No integer is read in two key spaces, and a target
+holds only its own kind's key. Its constructors are typed (a `PlaceKey`, a `GoalId`, an `AnimalKey`, a `StripKey`, or `ClaimTarget::entity`), so a
 bare integer is no target, and none builds an empty one: where there may be no target, it is a
 `std::optional<ClaimTarget>` (`ChainTarget::claimedTarget()` for a place or an unresolved target).
 
@@ -151,6 +151,7 @@ The kinds:
 | Entity | `EntityID` (`ClaimTarget::entityId()`) | storage container, crafting station, blueprint, packaged item, colonist |
 | Goal | `GoalTask::id`, as a `GoalId` (`ClaimTarget::goalId()`) | craft, storage umbrella, construction umbrella |
 | Animal | `AnimalKey`, which outlasts its entity ([Wild Animals](./wild-animals.md)) | hunted deer |
+| Strip | `StripKey`, the same however the strip is cut (`ClaimTarget::stripKey()`, [Ground state and strips](./ground-state-and-strips.md#cutting)) | 10 m of a field's row |
 
 The place key is what a chain's target holds for a remembered thing (`ChainTarget::identity`), so claims on
 remembered things use the key every colonist computes for the same object. A pile is both a WorldKey
@@ -163,7 +164,7 @@ remembered things use the key every colonist computes for the same object. A pil
 
 | Kind | Counts | Target | Lifetime |
 |---|---|---|---|
-| Use | exclusive use, quantity 1 | WorldKey or Entity | until the work on it ends (harvest done, item picked up) |
+| Use | exclusive use, quantity 1 | WorldKey, Entity, Animal, or Strip | until the work on it ends (harvest done, item picked up). A strip's keeps its stretch alive: once no claim of the worker's is on it, the stretch ends, and what was done is joined |
 | Source quantity | units to be taken from a source | pile (WorldKey), storage container (Entity) | until pickup or withdraw |
 | Slot | one slot, optionally a numbered one | station, a foundation's builder spot (numbered); planned for bed, toilet, interaction spot | while the task that took it lives |
 | Inbound | units to be deposited at a destination | storage container, station store, blueprint manifest | until deposit, or until the goods are dropped |
@@ -176,7 +177,7 @@ enum class ClaimKind : uint8_t { Use, SourceQuantity, Slot, Inbound, InFlight };
 struct GoalId { uint64_t value; };
 
 // built through ClaimTarget::worldKey, ::entity, ::goal; no default, no bare integer
-struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId, AnimalKey> {};
+struct ClaimTarget : std::variant<PlaceKey, EntityID, GoalId, AnimalKey, fields::StripKey> {};
 
 class Claim {                   // built only through per-kind factories, typed by the key they take
     ClaimTarget on;
@@ -208,7 +209,7 @@ alike; a task that takes over cargo or adopts a record keeps that record's older
 
 The factories fix the key space by their argument's type, so no claim can be filed where its queries never look:
 
-- Use takes a `PlaceKey` for a remembered thing, an `AnimalKey` for a wild animal, or an `EntityID` for any other entity.
+- Use takes a `PlaceKey` for a remembered thing, an `AnimalKey` for a wild animal, a `StripKey` for a strip of a field, or an `EntityID` for any other entity.
 - SourceQuantity takes a `PlaceKey` for a remembered pile or an `EntityID` for a storage container.
 - Slot and Inbound take an `EntityID`.
 - InFlight takes a goal id.
@@ -712,8 +713,9 @@ A wall whose work reaches its total completes only on a tick in which time passe
 `construction::WallClosure`). Four things hold it, and while any does nobody is moved. In the region it
 would shut in (`WallClosure::shutsIn`: the side with no way out, when the other side has one; another
 sealed room elsewhere is not its): a builder of it (a colonist whose build chain raises it, at work or
-walking there; `ActionSystem::raisedBy`), whose action ends so that he decides again and goes to a side it
-allows; a colonist not under the player's control whose build chain raises another wall, his work left going (waited for until that work ends, his route
+walking there; `ActionSystem::raisedBy`), whose whole chain ends if he is at work, so that he decides again and
+goes to a side it allows (`ecs::wallStandPoint`, more than his reach from the wall's line where there is such a
+place, since a walk ends within reach of where it goes); a colonist not under the player's control whose build chain raises another wall, his work left going (waited for until that work ends, his route
 not found wanting); and anyone else not under the player's control who is on the way out. And a
 colonist under the player's control in its band (the band `WallCollisionSystem` pushes out of once it is
 built), which raises one "Wall waiting" toast naming them as the hold begins, and again only after a

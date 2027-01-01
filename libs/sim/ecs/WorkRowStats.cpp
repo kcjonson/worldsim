@@ -26,7 +26,9 @@
 #include "systems/ActionSystem.h"
 #include "systems/ColonyStock.h"
 #include "systems/GoalSystemHelpers.h"
+#include "systems/NavigationSystem.h"
 #include "systems/StorageGoalSystem.h"
+#include "systems/UseRoom.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
@@ -1225,6 +1227,7 @@ namespace ecs {
 				case assets::WorkGoal::Craft: return {Craft};
 				case assets::WorkGoal::Build: return {Build};
 				case assets::WorkGoal::Marked: return {std::nullopt, Build, Field};
+				case assets::WorkGoal::Till: return {Field};
 				case assets::WorkGoal::Deconstruct:
 				case assets::WorkGoal::PlacePackaged:
 				case assets::WorkGoal::Care: break;
@@ -1453,7 +1456,9 @@ namespace ecs {
 
 	WorkStalls::Sighting WorkStalls::sightingOf(Colonist& who, const OpenWork& work, const GoalTask& goal) {
 		const auto& definitions = assets::AssetRegistry::Get();
-		const auto	hasWay = [&](const PlaceKey& key) { return who.reach == nullptr || !who.reach->hasVerdict(key); };
+		const auto	hasWay = [&, navigation = world.tryGetSystem<NavigationSystem>()](const PlaceKey& key) {
+			return who.reach == nullptr || !knowsNoWayTo(*who.reach, navigation, key);
+		};
 		const auto	toolNamed = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
 		++readCount.sightings;
 		bool		way = false;

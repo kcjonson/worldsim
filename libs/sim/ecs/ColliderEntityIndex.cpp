@@ -25,22 +25,22 @@ namespace ecs {
 				   left.placed.rotation == right.placed.rotation && left.placed.scale == right.placed.scale &&
 				   left.placed.traits.ageClass == right.placed.traits.ageClass;
 		}
+	} // namespace
 
-		bool collidesAtAnyAge(const assets::AssetDefinition* def) {
-			if (def == nullptr) {
-				return false;
-			}
-			if (!def->partsColliders.empty()) {
-				return true;
-			}
-			for (std::size_t ageClass = 0; ageClass < def->collisions.size(); ++ageClass) {
-				if (def->collisions[ageClass].blocks()) {
-					return true;
-				}
-			}
+	bool collidesAtAnyAge(const assets::AssetDefinition* def) {
+		if (def == nullptr) {
 			return false;
 		}
-	} // namespace
+		if (!def->partsColliders.empty()) {
+			return true;
+		}
+		for (std::size_t ageClass = 0; ageClass < def->collisions.size(); ++ageClass) {
+			if (def->collisions[ageClass].blocks()) {
+				return true;
+			}
+		}
+		return false;
+	}
 
 	assets::PlacedEntity spawnedPlacement(const World& world, EntityID entity, world::WorldPoint point, const Appearance& appearance) {
 		assets::PlacedEntity placed;

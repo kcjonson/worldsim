@@ -681,6 +681,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from place="around" radius="20" count="16"/>
     <from place="here" fallback="true"/>
     <exclude fact="on_shore"/>
+    <exclude fact="on_blueprint"/>
     <prefer fact="is_place"/>
     <weigh fact="distance" by="-1"/>
     <weigh fact="waste_nearby" by="10"/>
@@ -793,7 +794,7 @@ gone (vision remembers a crated item only as a crate), and the sleep's `target_g
 so far; he decides again. A
 sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
-with no walk, unless he stands on a bed he may not use, when it's the [ground beside it](#ground-beside-a-bed). One
+with no walk, unless he stands on a bed he may not use or on a blueprint, when it's the [ground beside it](#ground-beside-a-bed). One
 walked to a bed is
 [re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
 lie down.
@@ -995,11 +996,12 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from pile="tool"/>`, `<from container="tool"/>` | the same, of any item whose `toolType` is the one the option's source takes to cut; only in the query a tool's fetch names ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it; for a step that sleeps, never a bed it may not use ([Ground beside a bed](#ground-beside-a-bed)) |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
-| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the creature's own draws (`World::drawsFor`), and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
+| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the creature's own draws (`World::drawsFor`), and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too (a wanderer shut in draws short of the walls he knows: [Idle and player orders](#idle-and-player-orders)); with no generator nothing is drawn. In a decision the row draws once for the creature at its spot: the query asked again in the same decision (sibling chains whose first `go` asks it) answers from the same points and draws nothing, so the siblings tie, and each new decision draws afresh. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="slept"/>`, `"ate"`, `"worked"` | where the creature last slept, ate, or worked, as a place with no thing in it; no candidate while it has not, or when it can't get to it or stand there. `within="m"` leaves it out further than `m` from where the creature stands ([The place he idles about](#the-place-he-idles-about)) |
 | any row with `weight="w"` | multiplies its candidates' chances in a weighted draw ([Picking](#picking-the-best-or-a-weighted-draw)); a load error in a query that picks the best |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
+| `<from goal="strips"/>` | the open strips of the goal's field, each at the end of its open ground nearer the creature, or at the other when it has no way to that one ([Strips](./ground-state-and-strips.md#strips)) |
 
 In a work entry's queries, an item argument may be `goal`, the item the option is for
 ([A work entry](#a-work-entry)).
@@ -1008,7 +1010,7 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 `quality` is the berry's.
 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
-with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
+he knows no way to, by a route verdict or by lying past all the ground he can get to ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
 a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
 packaged storage container as a source or destination, a target claims take against the creature
 ([Claims and the query](#claims-and-the-query)), and what somebody else owns: a loose or stored item always, and a placed
@@ -1036,6 +1038,7 @@ The values a fact reads from tuning are in `assets/config/facts/`, never in C++:
   <fact id="waste_nearby" within="8"/>
   <fact id="food_nearby" within="15"/>
   <fact id="sleep_quality" ground="0.5"/>
+  <fact id="on_blueprint" within="0.6"/>
 </facts>
 ```
 
@@ -1051,6 +1054,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `on_shore` | item | 0 or 1 | a place within the tuned distance of water, that distance included; 0 on a thing |
 | `waste_nearby` | item | 0 to 1 | at a place, how near the nearest remembered waste thing (a bio pile) is: `1 - d/r` for the nearest at distance `d` within the tuned distance `r`, so 1 right on one and 0 at `r` or beyond, however many there are; 0 on a thing |
 | `food_nearby` | item | 0 to 1 | the same for the nearest remembered edible thing, within its tuned distance, at a place; 0 on a thing |
+| `on_blueprint` | item | 0 or 1 | a place nearer than the tuned distance to anything planned and not built: a foundation, a wall, or an item waiting to be set up, whoever has seen it, since it's the player's order; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `slept`, `ate`, `worked`) rather than a thing |
 | `idle_place_distance` | item | 0 m and up | straight-line metres from the candidate to the place the creature idles about ([The place he idles about](#the-place-he-idles-about)); 0 while it has none |
 | `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
@@ -1079,7 +1083,8 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
 | `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
-| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)); 0 for any other asker |
+| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills, the walk to a strip for the ground it has open; 0 for any other asker |
+| `storage_distance` | item | 0 m and up | straight-line metres from a strip of a field to the nearest shared storage container; 0 with none, and for any other candidate |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
 one fact, `fits_meal_time`; no query asks what hour it is.
@@ -1478,6 +1483,14 @@ somebody else is using. The candidate is then the nearest ground clear of every 
 It's a place like any other: it's walked to, kept while he walks, and left out once a route to it has failed. With no such
 ground he has nowhere to sleep, and asks again at his next decision.
 
+A blueprint is kept clear of the same way: a foundation, a wall, or an item waiting to be set up within 0.95 m of where he
+stands, so that some of him would lie on it. He then looks for ground as above, with room for all of him clear of everything
+planned, out of every doorway, and with no wall, locked door, or door he doesn't know in between. With none within 20 m he
+sleeps where he stands, blueprint or not. Beside a bed he may not use, he goes to the ground he would go to with nothing
+planned, and looks again in this way only when that ground is on a blueprint. Nothing is drawn at random for it. A place to
+sleep or relieve himself is kept while he walks there, and a sleep is kept until it ends, so what the player plans there
+meanwhile doesn't turn him away.
+
 ### Claims on steps
 
 A `do` step names the claims it holds with `claims`, from the claim kinds of
@@ -1740,7 +1753,7 @@ per goal, item, and work entry to every colony member.
 ```
 
 - `goal` names the goal type the entry serves (`haul`, `harvest`, `clear`, `craft`, `build`,
-  `deconstruct`, `place_packaged`, `care`, with `need` naming the need for a care goal), or `root`
+  `deconstruct`, `place_packaged`, `till`, `care`, with `need` naming the need for a care goal), or `root`
   for any root goal (the carry-in). The engine offers the entry once per goal of that type and, for
   goals that take items, once per item the goal still wants; `goal` in the entry's queries is that
   item.
@@ -2287,7 +2300,9 @@ leaves ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs)
   item he has as for one he hasn't.
 - Another item's source joins (rank 1) when it is worth adding, by the added walk and against coming back for it with the
   whole load down (`returnTripPerUnit`), and he can lift as much of it now as he could with his load down. One that doesn't join is offered at rank 0,
-  so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding.
+  so a better score sends him in first. More of an item he has ranks last instead when it isn't worth adding. While he walks
+  to a pile of something else, it is worth adding only if it would be with its source farther off by the in-progress margin:
+  the walk to the one pile changes what the other costs, and a hair's difference must not turn him.
 - What he fetches is held to the room left beside the slots his other carried goods will fill
   (`StorageContainerRoomCache::slotsForOtherCargo`). A carry-in and a put aren't, or two kinds and one last slot would each
   wait for the other.
@@ -2712,9 +2727,33 @@ wanders.
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
   leaves no verdict. Ground is labelled as if every wall were open, so only a route tells him he is shut in: once a
-  wander's finds no known way, his next points are drawn on his side of the built walls
-  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or he is past a wall from where
-  it failed. With none that fits he stands. A walk a chain ends with ends where the movement does, not within reach of its point.
+  wander's finds no known way, his next points are drawn short of the built walls he knows
+  (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or a wall he knows is
+  between him and where it failed, and as long as the ground walked over below says he is shut in. Each is an angle, then a distance up to where his disc would be against the first
+  such wall that way (`NavigationSystem::clearWalkFrom`), and an angle with less than `minRadius` clear gives none; he draws until `count`
+  points fit, in 16 tries at the most (`kInsideWallsTries`), or `count` when that is more. A door he doesn't know is wall,
+  as it is to his routes; one he knows is read as people pass it, open unless locked, for an animal too, though its
+  routes pass only one that is always open or held open. With none that fits, as in a room too small for `minRadius`, he
+  stands. A wall he doesn't know changes neither whether he is shut in nor how far he draws, only drops a point his disc
+  would touch it at: he sets off, meets or sees it, and his route goes round. A walk a chain ends with
+  ends where the movement does, not within reach of its point.
+- What he is after can lie outside the walls too, and there may be more of it than he keeps verdicts for. So once three
+  routes in a row to such things (a point drawn for a walk is none) found no known way, the ground he can get to is walked
+  over from his side, by a route's own rules: his width, the walls and doors he knows, the doors locked to him
+  (`NavigationSystem::extentWalkedFrom`). When that comes to its end, how far the ground reaches from where he stood in each
+  of 16 directions is kept (`SourceReachMemo::recordGround`), and he knows no way to a thing or a storage container
+  past it in any of them, just as with a verdict on it: `knowsNoWayTo` is the one question for both, asked by the queries, by
+  the work he is offered and who could fetch for it, by the waits of the marks, and by the work rows' stalls. Past it means by
+  more than the stand point beside it lies from it, his own width, and an arm's length. A point he would stand at himself, a
+  builder spot or a drawn one, is held against it too. Things nearer, work sites, and creatures are asked about one by one as
+  ever. When the ground hasn't come to its end in 2000 steps, or runs to the edge of the mesh, he counts as free. It is not
+  walked over again for as long as a verdict lasts at the least; after that three refusals in a row have it done afresh, as a
+  door locked on him since tells nobody. The refusals only say when to look, never that he is shut in, and one that came
+  without a search, as for a mover held fast, doesn't count. The record goes when a verdict of its age would, or when a route
+  takes him past it. Nobody else goes by it: the 16 directions bound the ground, and the corner outside an L-shaped room lies
+  within them too. A colonist with no record of his own who stands within another's has his own ground walked over
+  (`AIDecisionSystem::walkOverSharedGround`), so one who never looks for a way himself, as he may not carry, learns that he is
+  shut in too. What others are told is only a route's own verdict.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
@@ -4389,6 +4428,8 @@ Choices made in writing this document, not put to the owner:
 - 2026-12-27: A category's minimum and maximum are totals over everything under it, beside an item's own (WOR-1854). While
   the category is short, any item of it the storage container takes is pulled from storage of any level or cut for. Before,
   they were each item's on its own, and a category pulled and cut nothing.
+- 2026-12-31: A hauler on his way to a pile turns to more of something he already holds only when it is worth adding by the
+  in-progress margin (WOR-1943). Before, a hair's difference turned him from a pile at his feet to one across the ground.
 
 ## Historical addendum
 

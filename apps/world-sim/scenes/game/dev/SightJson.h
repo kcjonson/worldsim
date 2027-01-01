@@ -35,7 +35,7 @@ namespace world_sim {
 		// The greatest change of one side's range between his last two builds and over all he has made.
 		std::int64_t						   rangeChangeMm		 = 0;
 		std::int64_t						   greatestRangeChangeMm = 0;
-		const std::vector<vision::SightBody>*  bodies	   = nullptr;
+		std::vector<vision::SightBody>		   bodies; // those `shadowEdges` index first
 		const std::vector<vision::ShadowEdge>* shadowEdges = nullptr;
 	};
 

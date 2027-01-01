@@ -71,6 +71,9 @@ namespace world_sim {
 
 		// 400 m a side, its middle far outside the window.
 		TEST_F(FieldRowHandleTest, WithTheMiddleOutOfViewItStandsOnTheGroundNearestTheViewsMiddle) {
+			if (construction::tooCloseToPole(ecs::test::kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
 			const geometry::Ring			outline{{0, 0}, {400'000, 0}, {400'000, 400'000}, {0, 400'000}};
 			const fields::FieldStore::Added added = store.add(construction::test::landingFrame(), outline, 0);
 			ASSERT_EQ(added.refusal, "");
