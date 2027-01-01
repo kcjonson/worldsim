@@ -744,7 +744,22 @@ namespace ecs::test {
 		EXPECT_EQ(tillGoal(), nullptr);
 		EXPECT_FALSE(strips->openStrips(field).empty());
 		setSeedIn(*world, seed, 21);
-		step(1);
+		settle();
+		EXPECT_TRUE(strips->mayBeginStrip(field));
+		EXPECT_NE(tillGoal(), nullptr);
+	}
+
+	// Without it ground tilled before its rows were turned is tilled past the seed while its strips are cut again.
+	TEST_F(StripSystemTest, NoStripOfAFieldIsBegunUntilItIsAllCut) {
+		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
+		tiles[field][1].known = false;
+		settle();
+		EXPECT_FALSE(strips->openStrips(field).empty());
+		EXPECT_FALSE(strips->mayBeginStrip(field));
+		EXPECT_EQ(tillGoal(), nullptr);
+		tiles[field][1].known = true;
+		settle();
 		EXPECT_TRUE(strips->mayBeginStrip(field));
 		EXPECT_NE(tillGoal(), nullptr);
 	}

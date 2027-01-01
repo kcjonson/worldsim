@@ -781,11 +781,15 @@ namespace ecs {
 		}
 
 		// Which ends of strips have been asked about decides what the next query finds out, so it is state. What was told of them
-		// is the ground's. So is which half metre is looked at again next.
+		// is the ground's. So is which half metre is looked at again next, and the seed as it was last counted.
 		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
 			StateHash hash;
 			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
 				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt(), strips->isFieldLookedAtInPart());
+				hash.add(strips->seedCount().updatesLeft);
+				for (const auto& [item, units] : strips->seedCount().onHand) {
+					hash.addAll(item, units);
+				}
 				addEach(hash, strips->foundClosed(), [](StateHash& into, const StripSystem::FoundClosed& each) {
 					add(into, each.strip);
 					into.add(each.halfMetre);

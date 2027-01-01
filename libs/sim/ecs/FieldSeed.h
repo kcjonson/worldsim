@@ -7,6 +7,7 @@
 #include "EntityID.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 
 namespace fields {
@@ -20,6 +21,9 @@ namespace ecs {
 	struct CropSeed {
 		std::uint32_t item = 0;
 		double		  unitsPerSquareMeter = 0.0; // above 0
+
+		/// A rate written 0.1 is a hair over it, which must not ask for one unit more, or leave one over.
+		static constexpr double kSlackUnits = 1.0e-3;
 
 		[[nodiscard]] double squareMetersCovered(std::uint32_t units) const { return static_cast<double>(units) / unitsPerSquareMeter; }
 		/// The fewest units that cover that much ground.
@@ -38,6 +42,8 @@ namespace ecs {
 
 	/// Units of `item` in the shared storage containers. None of what lies about or is carried counts.
 	[[nodiscard]] std::uint32_t unitsInStorage(const World& world, std::uint32_t item);
+	/// The same of each item `units` has, over the containers once.
+	void countInStorage(const World& world, std::map<std::uint32_t, std::uint32_t>& units);
 
 	/// Whether any colonist remembers a pile of `item`, or a plant that yields it.
 	[[nodiscard]] bool isSourceKnown(const World& world, std::uint32_t item);

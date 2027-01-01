@@ -4,7 +4,6 @@
 #include "NavigationSystem.h"
 
 #include "../EntityPosition.h"
-#include "../FieldSeed.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Location.h"
@@ -158,12 +157,14 @@ namespace ecs {
 			lookAgain();
 			cutNext();
 		}
-		lookAtSeed();
-		for (auto& [field, strips] : stripsOf) {
-			if (!isJoined && queue.empty()) {
+		if (!isJoined && queue.empty()) {
+			for (auto& [field, strips] : stripsOf) {
 				strips.cutter.reset();
 				strips.isCutOnce = strips.isCutOnce || (!strips.tiles.empty() && std::ranges::all_of(strips.tiles, &Tile::isKnown));
 			}
+		}
+		lookAtSeed();
+		for (auto& [field, strips] : stripsOf) {
 			keepGoal(field, strips);
 		}
 		lookAtGround();
@@ -283,23 +284,27 @@ namespace ecs {
 		}
 		const FieldStrips& strips = found->second;
 		const double	   whole = std::abs(geometry::signedAreaSquareMeters(drawn->ring));
-		const auto		   percent = static_cast<int>(std::floor(100.0 * squareMetersWorked(*drawn, strips) / whole));
+		const auto		   underWay = squareMetersUnderWay();
+		const auto		   its = underWay.find(field);
+		const double	   done = squareMetersJoined(*drawn, strips) + (its != underWay.end() ? its->second : 0.0);
+		const auto		   percent = static_cast<int>(std::floor(100.0 * done / whole));
 		return std::clamp(percent, 0, strips.unworked.empty() ? 100 : 99);
 	}
 
-	double StripSystem::squareMetersWorked(const fields::Field& field, const FieldStrips& strips) const {
-		if (!strips.isCutOnce) {
-			return 0.0;
-		}
-		double squareMeters = std::abs(geometry::signedAreaSquareMeters(field.ring)) -
-							  static_cast<double>(strips.unworkedInAll) / kSquareMillimetersPerSquareMeter;
+	std::map<EntityID, double> StripSystem::squareMetersUnderWay() const {
+		std::map<EntityID, double> squareMeters;
 		for (const fields::Stretch& stretch : worked->stretches()) {
-			if (stretch.strip.field == field.entity && stretch.rows == strips.rows) {
-				squareMeters += geometry::regionAreaSquareMeters(stretch.ground) * stretch.workedMm /
-								static_cast<double>(std::abs(stretch.to - stretch.from));
+			if (const auto found = stripsOf.find(stretch.strip.field); found != stripsOf.end() && stretch.rows == found->second.rows) {
+				squareMeters[stretch.strip.field] += geometry::regionAreaSquareMeters(stretch.ground) * stretch.workedMm /
+													 static_cast<double>(std::abs(stretch.to - stretch.from));
 			}
 		}
 		return squareMeters;
+	}
+
+	double StripSystem::squareMetersJoined(const fields::Field& field, const FieldStrips& strips) {
+		return std::abs(geometry::signedAreaSquareMeters(field.ring)) -
+			   static_cast<double>(strips.unworkedInAll) / kSquareMillimetersPerSquareMeter;
 	}
 
 	void StripSystem::setUnworked(FieldStrips& strips, const StripKey& key, std::int64_t squareMillimeters) {
@@ -602,29 +607,41 @@ namespace ecs {
 
 	// No share of the seed is given to each field: whoever is free chooses among them all until it is spoken for.
 	void StripSystem::lookAtSeed() {
-		struct Seeds {
-			double		  unitsSpokenFor = 0.0;
-			std::uint32_t onHand = 0;
-		};
-		std::map<std::uint32_t, Seeds> seeds;
+		if (--seeds.updatesLeft <= 0 || fieldsCounted != fieldStore->version() || storageCounted != storageVersion) {
+			countSeed();
+		}
+		const std::map<EntityID, double> underWay = squareMetersUnderWay();
+		std::map<std::uint32_t, double>	 spokenFor; // units, by seed
 		for (const fields::Field& field : fieldStore->all()) {
 			const auto found = stripsOf.find(field.entity);
-			const auto seed = found != stripsOf.end() ? seedOf(field.crop) : std::nullopt;
-			if (!seed.has_value()) {
+			if (found == stripsOf.end() || !found->second.seed.has_value() || !found->second.isCutOnce) {
 				continue;
 			}
-			const auto [known, isNew] = seeds.try_emplace(seed->item);
-			if (isNew) {
-				known->second.onHand = unitsInStorage(*world, seed->item);
-			}
-			known->second.unitsSpokenFor += std::max(squareMetersWorked(field, found->second), 0.0) * seed->unitsPerSquareMeter;
+			const auto	 its = underWay.find(field.entity);
+			const double done = squareMetersJoined(field, found->second) + (its != underWay.end() ? its->second : 0.0);
+			spokenFor[found->second.seed->item] += std::max(done, 0.0) * found->second.seed->unitsPerSquareMeter;
 		}
 		for (auto& [entity, strips] : stripsOf) {
-			const fields::Field* field = fieldOf(entity);
-			const auto			 seed = field != nullptr ? seedOf(field->crop) : std::nullopt;
-			const auto			 known = seed.has_value() ? seeds.find(seed->item) : seeds.end();
-			strips.mayBegin = known != seeds.end() && static_cast<double>(known->second.onHand) > known->second.unitsSpokenFor;
+			strips.mayBegin =
+				strips.isCutOnce && strips.seed.has_value() &&
+				static_cast<double>(seeds.onHand.at(strips.seed->item)) > spokenFor[strips.seed->item] + CropSeed::kSlackUnits;
 		}
+	}
+
+	void StripSystem::countSeed() {
+		seeds.updatesLeft = SeedCount::kUpdatesBetweenCounts;
+		fieldsCounted = fieldStore->version();
+		storageCounted = storageVersion;
+		seeds.onHand.clear();
+		for (const fields::Field& field : fieldStore->all()) {
+			if (const auto found = stripsOf.find(field.entity); found != stripsOf.end()) {
+				found->second.seed = seedOf(field.crop);
+				if (found->second.seed.has_value()) {
+					seeds.onHand.try_emplace(found->second.seed->item, 0U);
+				}
+			}
+		}
+		countInStorage(*world, seeds.onHand);
 	}
 
 	void StripSystem::keepGoal(EntityID field, FieldStrips& strips) {

@@ -23,8 +23,6 @@
 namespace ecs {
 
 	std::uint32_t CropSeed::unitsFor(double squareMeters) const {
-		// A rate written 0.1 is a hair over it, which must not ask for one unit more.
-		constexpr double kSlackUnits = 1.0e-3;
 		return static_cast<std::uint32_t>(std::max(std::ceil(squareMeters * unitsPerSquareMeter - kSlackUnits), 0.0));
 	}
 
@@ -50,14 +48,28 @@ namespace ecs {
 	}
 
 	std::uint32_t unitsInStorage(const World& world, std::uint32_t item) {
-		const std::string& name = assets::AssetRegistry::Get().getDefName(item);
-		std::uint32_t	   units = 0;
+		std::map<std::uint32_t, std::uint32_t> units{{item, 0U}};
+		countInStorage(world, units);
+		return units.at(item);
+	}
+
+	void countInStorage(const World& world, std::map<std::uint32_t, std::uint32_t>& units) {
+		const auto& registry = assets::AssetRegistry::Get();
+		for (auto& [item, count] : units) {
+			count = 0;
+		}
+		if (units.empty()) {
+			return;
+		}
 		world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
 			const auto* store = isSharedStorage(world, container) ? world.getComponent<Inventory>(container) : nullptr;
-			units += store != nullptr ? sharedQuantity(world, *store, name) : 0U;
+			if (store != nullptr) {
+				for (auto& [item, count] : units) {
+					count += sharedQuantity(world, *store, registry.getDefName(item));
+				}
+			}
 			return true;
 		});
-		return units;
 	}
 
 	bool isSourceKnown(const World& world, std::uint32_t item) {

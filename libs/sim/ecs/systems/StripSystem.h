@@ -15,6 +15,7 @@
 #include "RegionClearing.h"
 
 #include "../EntityID.h"
+#include "../FieldSeed.h"
 #include "../ISystem.h"
 #include "../OpenStrips.h"
 
@@ -103,11 +104,20 @@ namespace ecs {
 		/// come. Ground something lies on is still to work, so a field with a rock on it stays short of 100. Nullopt until all of
 		/// it has been cut once as its rows lie now.
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
-		/// Whether anybody who holds no strip of that field may take one: it has a crop, and seed on hand covers more ground than
-		/// is tilled in all the fields that take the same seed. As of the last update.
+		/// Whether anybody who holds no strip of that field may take one: it has a crop, all of it has been cut once, and seed on
+		/// hand covers more ground than is tilled in all the fields that take the same seed. As of the last update, with the seed
+		/// as it was last counted (SeedCount).
 		[[nodiscard]] bool mayBeginStrip(EntityID field) const;
 		/// What that field wants of `item`: the seed of its crop for all of its ground, and nothing of anything else.
 		[[nodiscard]] std::uint32_t seedWanted(EntityID field, std::uint32_t item) const;
+		/// The seed on hand of each crop grown. Counted again when a field or a shared container has come, gone, or changed, and
+		/// every kUpdatesBetweenCounts updates, as nothing tells of what is put into a container.
+		struct SeedCount {
+			static constexpr int				   kUpdatesBetweenCounts = 10;
+			std::map<std::uint32_t, std::uint32_t> onHand;
+			int									   updatesLeft = 0;
+		};
+		[[nodiscard]] const SeedCount& seedCount() const { return seeds; }
 		/// Of a strip with all its ground open.
 		[[nodiscard]] float wholeStripSquareMeters() const;
 
@@ -141,6 +151,7 @@ namespace ecs {
 			OpenStrips								  open;
 			std::map<fields::StripKey, std::int64_t>  unworked; // square millimetres, closed or open, of each strip with any
 			std::int64_t							  unworkedInAll = 0;
+			std::optional<CropSeed>					  seed;				// of its crop, as of the last count
 			bool									  mayBegin = false; // mayBeginStrip
 			bool									  isCutOnce = false;
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
@@ -167,12 +178,14 @@ namespace ecs {
 		void lookAtStorage();
 		void lookAtGround();
 		void lookAtSeed();
+		void								 countSeed();
 		void keepGoal(EntityID field, FieldStrips& strips);
 		static void endGoal(FieldStrips& strips);
 		static void setUnworked(FieldStrips& strips, const fields::StripKey& key, std::int64_t squareMillimeters);
-		/// What somebody is at work on is counted as far as they have come, and a field not cut once yet as nothing tilled: a
-		/// moment after its ground or its rows change, in which at most a strip a worker is begun too many.
-		[[nodiscard]] double squareMetersWorked(const fields::Field& field, const FieldStrips& strips) const;
+		/// By field, how far those at work on its strips have come.
+		[[nodiscard]] std::map<EntityID, double> squareMetersUnderWay() const;
+		/// Of a field that has been cut once, without what is under way.
+		[[nodiscard]] static double			 squareMetersJoined(const fields::Field& field, const FieldStrips& strips);
 		[[nodiscard]] bool					 claims(EntityID worker, const fields::StripKey& key) const;
 		/// Whether anybody has a claim on a strip of that field, as its rows lie now, or a stretch on one is still to be joined.
 		[[nodiscard]] bool isAnyHeld(EntityID field, std::int32_t rowMillidegrees) const;
@@ -194,6 +207,9 @@ namespace ecs {
 		std::deque<FoundClosed>			foundInTheWay;
 		std::vector<world::WorldPoint>	storage; // every shared container's place, in their order
 		std::uint64_t					storageVersion = 0;
+		SeedCount						seeds;
+		std::uint64_t					fieldsCounted = 0; // FieldStore::version and storageVersion when the seed was counted
+		std::uint64_t					storageCounted = 0;
 		std::size_t						stripsCutPerUpdate = kStripsCutPerUpdate;
 		std::size_t						stripsCutCount = 0;
 		GroundAsks						asks;
