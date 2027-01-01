@@ -3004,6 +3004,43 @@ namespace {
 			return goods;
 		}
 
+		// Draws a rectangle with the Rectangle tool and its walls with the Wall tool, `inset` metres in from its edges.
+		void drawByHand(const House& house, float inset) {
+			drawing->activateAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+			for (const std::size_t corner : {0U, 2U}) {
+				const glm::vec2 at{house.corners[corner].x, house.corners[corner].y};
+				const glm::vec2 screen = seen.screenOf(at);
+				hover(at);
+				drawing->handlePress(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
+				click(at);
+			}
+			floors.push_back(drawing->world().foundations().back().id);
+			supplied(siteOf(floors.back()));
+			drawing->setActiveThicknessPreset(house.thickness);
+			drawing->activateWallTool();
+			const auto* preset = assets::ConstructionRegistry::Get().getThicknessPreset("Wood", house.thickness);
+			const float in = static_cast<float>(preset->halfThicknessMm) / 1000.0F + inset;
+			for (const std::size_t corner : {0U, 1U, 2U, 3U, 0U}) {
+				const glm::vec2 at{house.corners[corner].x + (corner % 3 == 0 ? in : -in), house.corners[corner].y + (corner < 2 ? in : -in)};
+				hover(at);
+				click(at);
+			}
+			drawing->finishChain();
+		}
+		// Builds every drawn wall that `which` takes, by its middle.
+		void buildWalls(const std::function<bool(glm::vec2)>& which) {
+			std::vector<construction::SegmentId> walls;
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				const auto place = [&](construction::VertexId end) { return ecs::test::metersFromLanding(drawing->world().getVertex(end)->point); };
+				if (!wall.madeByMerge && !construction::isBuilt(wall) && which((place(wall.v0) + place(wall.v1)) * 0.5F)) {
+					walls.push_back(wall.id);
+				}
+			}
+			for (const construction::SegmentId wall : walls) {
+				ASSERT_NO_FATAL_FAILURE(buildWall(wall));
+			}
+		}
+
 		// That `wall` is the work and has the hit points of one just drawn as long.
 		void expectAsJustDrawn(construction::SegmentId wall) {
 			const construction::WallSegment& segment = *drawing->world().getSegment(wall);
@@ -3155,6 +3192,53 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 			ASSERT_FALSE(last.empty());
 			for (const construction::SegmentId wall : last) {
 				expectAsJustDrawn(wall);
+			}
+		}
+	}
+}
+
+// Four houses round a corner, drawn with the tools, the west ones with their walls built and the east ones planned. No joining
+// wall stands that leads only to a plan, or it would stick out into the room. Once every wall is built, all of them stand.
+TEST_F(DrawingJoiningWallTest, AJoiningWallThatLeadsToAPlanWaitsForIt) {
+	const std::vector<House> houses{
+		{{{-6.0F, 0.0F}, {0.0F, 0.0F}, {0.0F, 3.0F}, {-6.0F, 3.0F}}, {}, "Heavy"},
+		{{{-6.0F, -4.0F}, {0.0F, -4.0F}, {0.0F, 0.0F}, {-6.0F, 0.0F}}, {}, "Light"},
+		{{{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 3.0F}, {0.0F, 3.0F}}, {}, "Heavy"},
+		{{{0.0F, -4.0F}, {5.0F, -4.0F}, {5.0F, 0.0F}, {0.0F, 0.0F}}, {}, "Standard"},
+	};
+	for (const float inset : {0.0F, 0.5F}) {
+		for (const std::size_t drawnFirst : {2U, 4U}) {
+			SCOPED_TRACE("walls " + std::to_string(inset) + " m in, " + std::to_string(drawnFirst) + " houses drawn before any is built");
+			restartDrawing();
+			world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true};
+			seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
+			floors.clear();
+			for (std::size_t house = 0; house < houses.size(); ++house) {
+				if (house == drawnFirst) {
+					ASSERT_NO_FATAL_FAILURE(buildFloor(0));
+					ASSERT_NO_FATAL_FAILURE(buildFloor(1));
+					ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.x < 0.0F; }));
+				}
+				ASSERT_NO_FATAL_FAILURE(drawByHand(houses[house], inset));
+			}
+			if (drawnFirst == houses.size()) {
+				ASSERT_NO_FATAL_FAILURE(buildFloor(0));
+				ASSERT_NO_FATAL_FAILURE(buildFloor(1));
+				ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.x < 0.0F; }));
+			}
+			ASSERT_NO_FATAL_FAILURE(buildFloor(2));
+			ASSERT_NO_FATAL_FAILURE(buildFloor(3));
+			ASSERT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
+
+			const auto joined = std::ranges::count_if(drawing->world().segments(), [](const construction::WallSegment& wall) {
+				return wall.madeByMerge && construction::isBuilt(wall);
+			});
+			EXPECT_EQ(joined, inset > 0.0F ? 0 : 2) << "the west houses' walls are joined at both ends";
+
+			ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2) { return true; }));
+			drawing->mergeTouchingFloors();
+			for (const construction::WallSegment& wall : drawing->world().segments()) {
+				EXPECT_TRUE(construction::isBuilt(wall)) << "wall " << wall.id;
 			}
 		}
 	}
