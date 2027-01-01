@@ -2946,11 +2946,15 @@ namespace {
 					}
 					const geometry::Vec2i64 from = construction::outerFaceFlushCorner(outline, edge, preset->halfThicknessMm);
 					const geometry::Vec2i64 to = construction::outerFaceFlushCorner(outline, (edge + 1) % outline.size(), preset->halfThicknessMm);
-					ASSERT_TRUE(construction::ConstructionValidator(rules, world, frame).validateWallSegment(from, to, *preset, floor.id).ok());
-					ASSERT_EQ(drawing->devCommitWalls({frame.point(from), frame.point(to)}, "Wood", house.thickness, floor.id, false).committed, 1);
+					const auto verdict = construction::ConstructionValidator(rules, world, frame).validateWallSegment(from, to, *preset, floor.id);
+					ASSERT_TRUE(verdict.ok()) << "house " << floors.size() << ", edge " << edge << ": " << construction::validationReason(verdict.code);
+					// In the frame's whole millimetres, as the tools do: by way of a place a corner can come back a millimetre off.
+					ASSERT_TRUE(world.commitSegment(frame, from, to, "Wood", house.thickness, floor.id, world.version()).ok());
 				}
 			}
 			ASSERT_TRUE(world.joinsWhole(floors));
+			// One point draws no wall, and gives those above their sites.
+			drawing->devCommitWalls({ecs::test::kLanding}, "Wood", "Standard", floors.front(), false);
 		}
 
 		static void supplied(ecs::StructureBlueprint& site) {
@@ -3048,9 +3052,9 @@ TEST_F(DrawingJoiningWallTest, WhatWasBroughtToAJoiningWallGoesToTheOnePutInAfre
 			 Round{"to both", 1, 1, 1, 1}, Round{"some of what one needs", 5, 3, 0, 1}
 		 }) {
 		SCOPED_TRACE(round.name);
-		draw(squareHouses());
+		ASSERT_NO_FATAL_FAILURE(draw(squareHouses()));
 		for (const std::size_t house : {1U, 3U, 2U}) {
-			buildFloor(house);
+			ASSERT_NO_FATAL_FAILURE(buildFloor(house));
 		}
 		const std::vector<construction::SegmentId> old = joiningWallsAt({0.0F, 0.0F});
 		ASSERT_EQ(old.size(), 2U);
@@ -3066,7 +3070,7 @@ TEST_F(DrawingJoiningWallTest, WhatWasBroughtToAJoiningWallGoesToTheOnePutInAfre
 			}
 		}
 		const Goods before = allGoods();
-		buildFloor(0);
+		ASSERT_NO_FATAL_FAILURE(buildFloor(0));
 		ASSERT_EQ(drawing->world().foundations().size(), 1U);
 		EXPECT_EQ(allGoods(), before);
 
@@ -3097,14 +3101,14 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 	for (const bool joiningBuilt : {false, true}) {
 		for (const bool housesBuilt : {false, true}) {
 			SCOPED_TRACE(std::string(joiningBuilt ? "joining wall" : "joining plan") + (housesBuilt ? ", walls built" : ", walls planned"));
-			draw(houses);
-			buildFloor(2);
-			buildFloor(1);
+			ASSERT_NO_FATAL_FAILURE(draw(houses));
+			ASSERT_NO_FATAL_FAILURE(buildFloor(2));
+			ASSERT_NO_FATAL_FAILURE(buildFloor(1));
 			const std::vector<construction::SegmentId> old = joiningWallsAt({0.0F, 0.0F});
 			ASSERT_EQ(old.size(), 1U);
 			wallSite(old.front()).delivered = wallSite(old.front()).required;
 			if (joiningBuilt) {
-				buildWall(old.front());
+				ASSERT_NO_FATAL_FAILURE(buildWall(old.front()));
 			} else {
 				wallSite(old.front()).workDone = wallSite(old.front()).workTotal * 0.5F;
 			}
@@ -3116,11 +3120,11 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 					}
 				}
 				for (const construction::SegmentId wall : walls) {
-					buildWall(wall);
+					ASSERT_NO_FATAL_FAILURE(buildWall(wall));
 				}
 			}
 			const Goods before = allGoods();
-			buildFloor(0);
+			ASSERT_NO_FATAL_FAILURE(buildFloor(0));
 			EXPECT_EQ(allGoods(), before);
 
 			const std::vector<construction::SegmentId> afresh = joiningWallsAt({0.0F, 0.0F});
@@ -3144,7 +3148,7 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuil
 			EXPECT_EQ(dropped(), onGround ? (Goods{{"Wood", 1U}}) : Goods{});
 
 			// Another merge at the corner adds nothing to them.
-			buildFloor(3);
+			ASSERT_NO_FATAL_FAILURE(buildFloor(3));
 			ASSERT_EQ(drawing->world().foundations().size(), 1U);
 			EXPECT_EQ(allGoods(), before);
 			const std::vector<construction::SegmentId> last = joiningWallsAt({0.0F, 0.0F});
@@ -3167,8 +3171,11 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallThatNoneReplacesLeavesItsGoodsWhereIt
 			{{{-0.024F, -6.194F}, {7.028F, -6.015F}, {6.914F, -0.097F}, {0.220F, 0.193F}}, {true, true, true, true}, "Light"},
 			{{{-6.040F, -6.285F}, {-0.024F, -6.194F}, {0.220F, 0.193F}, {-6.153F, 0.016F}}, {true, true, true, true}, "Heavy"},
 		});
+		if (HasFatalFailure()) {
+			return;
+		}
 		for (const std::size_t house : {0U, 3U, 1U}) {
-			buildFloor(house);
+			ASSERT_NO_FATAL_FAILURE(buildFloor(house));
 		}
 		const std::vector<construction::SegmentId> old = joiningWallsAt({0.22F, 0.19F});
 		ASSERT_EQ(old.size(), 2U);
@@ -3176,11 +3183,11 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallThatNoneReplacesLeavesItsGoodsWhereIt
 			wallSite(wall).required = {{"Wood", 4U}};
 			wallSite(wall).delivered = wallSite(wall).required;
 			if (built) {
-				buildWall(wall);
+				ASSERT_NO_FATAL_FAILURE(buildWall(wall));
 			}
 		}
 		const Goods before = allGoods();
-		buildFloor(2);
+		ASSERT_NO_FATAL_FAILURE(buildFloor(2));
 		ASSERT_EQ(drawing->world().foundations().size(), 1U);
 		EXPECT_EQ(std::ranges::count_if(old, [this](construction::SegmentId wall) { return drawing->world().getSegment(wall) == nullptr; }), 1);
 		const auto returned = static_cast<uint32_t>(4.0F * assets::ConstructionRegistry::Get().constraints().refundPercent / 100.0F);
