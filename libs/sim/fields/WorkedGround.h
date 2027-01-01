@@ -10,7 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <utility>
 #include <vector>
 
 namespace fields {
@@ -48,15 +48,12 @@ namespace fields {
 			std::size_t		  patch = 0; // among patches()
 			geometry::TreeBox box;		 // in its rows
 		};
-		/// Moves with every join.
-		[[nodiscard]] std::uint64_t			  revision() const { return joins.size(); }
-		[[nodiscard]] std::span<const Joined> joinedSince(std::uint64_t earlier) const {
-			return std::span(joins).subspan(static_cast<std::size_t>(earlier));
-		}
+		/// Each piece joined since this was last asked. They are told once, so only one may ask: StripSystem.
+		[[nodiscard]] std::vector<Joined> takeJoined() { return std::exchange(joins, {}); }
 
 	  private:
 		std::vector<GroundPatch> records;
-		std::vector<Joined>		 joins; // one for each piece joined
+		std::vector<Joined>		 joins; // not yet taken
 	};
 
 } // namespace fields

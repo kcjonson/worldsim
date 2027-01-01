@@ -160,11 +160,10 @@ namespace ecs {
 	}
 
 	void StripSystem::cutAgainUnderJoined() {
-		const std::span<const fields::WorkedGround::Joined> joined = worked->joinedSince(joinsSeen);
+		const std::vector<fields::WorkedGround::Joined> joined = worked->takeJoined();
 		if (joined.empty()) {
 			return;
 		}
-		joinsSeen = worked->revision();
 		for (auto& [entity, strips] : stripsOf) {
 			strips.cutter.reset();
 			for (const fields::WorkedGround::Joined& each : joined) {

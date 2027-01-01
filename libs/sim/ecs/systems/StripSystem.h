@@ -53,7 +53,7 @@ namespace ecs {
 		[[nodiscard]] int		  priority() const override { return 59; }
 		[[nodiscard]] const char* name() const override { return "Strip"; }
 
-		void setFields(const fields::FieldStore* newFields, const fields::WorkedGround* newWorked) {
+		void setFields(const fields::FieldStore* newFields, fields::WorkedGround* newWorked) {
 			fieldStore = newFields;
 			worked = newWorked;
 		}
@@ -99,11 +99,10 @@ namespace ecs {
 		void									 forgetQueued(EntityID field);
 
 		const fields::FieldStore*		fieldStore = nullptr;
-		const fields::WorkedGround*		worked = nullptr;
+		fields::WorkedGround*			worked = nullptr; // written only by taking what it joined
 		GroundTakenOn					groundTaken;
 		std::map<EntityID, FieldStrips> stripsOf;
 		std::set<fields::StripKey>		queue; // to be cut, each in its field's `closed`
-		std::uint64_t					joinsSeen = 0;
 		std::vector<world::WorldPoint>	storage; // every shared container's place, in their order
 		std::uint64_t					storageVersion = 0;
 		std::size_t						stripsCutPerUpdate = 4;
