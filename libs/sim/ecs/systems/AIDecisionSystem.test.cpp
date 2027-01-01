@@ -4,9 +4,6 @@
 
 #include "AIDecisionSystem.h"
 #include "ChainClaims.h"
-#include "CollisionSystem.h"
-#include <iostream>
-#include <sstream>
 #include "ColonyStock.h"
 #include "CraftMaterials.h"
 #include "../Ownership.h"
@@ -10293,53 +10290,34 @@ namespace ecs::test {
 		EXPECT_FALSE(built(wallEntity));
 	}
 
-	TEST_F(AIDecisionWallBuildTest, ProbeCrowdAtTheClosingWall) {
-		const auto text = [](const char* name, const char* otherwise) { const char* value = std::getenv(name); return std::string(value != nullptr ? value : otherwise); };
+	// Others crowding in can push a builder off his spot and over the line of the wall, which doesn't block while it is a
+	// plan. At the last wall of a doorless room he is then the one it would shut in, and he goes back out.
+	TEST_F(AIDecisionWallBuildTest, ABuilderPushedOverTheClosingWallsLineGoesBackOutside) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody builds this near a pole";
+		}
 		runConstruction();
-		world->registerSystem<CollisionSystem>();
-		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
-		const float tickSeconds = std::stof(text("PROBE_TICK", "0.1"));
-		world->getSystem<TimeSystem>().setSpeed(text("PROBE_SPEED", "1") == "1" ? GameSpeed::Normal : GameSpeed::VeryFast);
 		wall({6.0F, kWallY}, {6.0F, 6.0F}, true);
 		wall({6.0F, 6.0F}, {2.0F, 6.0F}, true);
 		wall({2.0F, 6.0F}, {2.0F, kWallY}, true);
-		const EntityID closing = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, std::stof(text("PROBE_WORK", "200")));
-		std::vector<EntityID> crew;
-		std::stringstream starts(text("PROBE_CREW", "4,4 4,0.5"));
-		float x = 0.0F;
-		float y = 0.0F;
-		char comma = 0;
-		while (starts >> x >> comma >> y) {
-			crew.push_back(idleColonist({x, y}));
-			for (const construction::WallSegment& segment : construction.segments()) {
-				world->getComponent<Memory>(crew.back())->rememberSegment(static_cast<std::uint64_t>(segment.id));
-			}
-		}
+		const EntityID closing = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, 20.0F);
+		const EntityID builder = idleColonist({4.0F, 0.5F});
 		nav->finishPendingBuilds();
-		const auto* site = world->getComponent<StructureBlueprint>(closing);
-		const int ticks = static_cast<int>(std::stof(text("PROBE_SECONDS", "120")) / tickSeconds);
-		int full = -1;
-		int tick = 0;
-		const auto show = [&](const char* what) {
-			std::cout << what << " tick " << tick << " work " << site->workDone << "/" << site->workTotal;
-			for (const EntityID one : crew) {
-				const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(one)->point);
-				std::cout << " | " << at.x << "," << at.y << " " << getTask(one)->reason << (getTask(one)->state == TaskState::Arrived ? " A" : " m") << (world->getComponent<Action>(one)->isActive() ? "+" : "-");
-			}
-			std::cout << "\n";
-		};
-		for (; tick < ticks && !built(closing); ++tick) {
-			world->update(tickSeconds);
-			if (tick < 60 && text("PROBE_TRACE", "0") == "1") {
-				show("t");
-			}
-			if (full < 0 && site->workDone >= site->workTotal) {
-				full = tick;
-				show("full");
-			}
+		const auto isWorking = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"); };
+		for (int tick = 0; tick < 100 && !isWorking(); ++tick) {
+			world->update(kTick);
 		}
-		show(built(closing) ? "BUILT" : "STUCK");
-		EXPECT_TRUE(built(closing));
+		ASSERT_TRUE(isWorking());
+		ASSERT_LT(world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point).y, kWallY);
+
+		setPosition(*world, builder, kLanding + glm::vec2{4.0F, kWallY + 0.12F});
+		for (int tick = 0; tick < 600 && !built(closing); ++tick) {
+			world->update(kTick);
+		}
+		const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point);
+		const auto* site = world->getComponent<StructureBlueprint>(closing);
+		EXPECT_TRUE(built(closing)) << site->workDone << " of " << site->workTotal << " work, he at (" << at.x << ", " << at.y << ")";
+		EXPECT_FALSE(insideSquare(at));
 	}
 
 	// The last two walls of a doorless square, each worked from inside by its own builder. The first done
