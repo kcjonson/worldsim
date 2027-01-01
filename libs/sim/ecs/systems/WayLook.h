@@ -46,6 +46,9 @@ namespace ecs {
 		/// `stand` is where he is now.
 		Progress goOn(const geometry::nav::BeliefFilter& belief, world::WorldPoint stand, std::size_t& steps);
 
+		/// Whether any of it had to begin again since this was last asked.
+		[[nodiscard]] bool takeBegunAgain();
+
 		/// Of the places asked about so far, in their order.
 		[[nodiscard]] std::span<const world::WorldPoint> noWayTo() const;
 		[[nodiscard]] std::size_t						 placesAsked() const;

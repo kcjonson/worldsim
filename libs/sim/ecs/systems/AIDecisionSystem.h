@@ -472,9 +472,9 @@ public:
 	}
 
 	/// What somebody was refused a way to is looked for a few steps an update, so that no update pays for a whole walk. The ends
-	/// of the strips of each field he had put off when the look began are looked for, or, for a field looked over before, whether
-	/// he still stands on that ground: through a locked door held open, or set down by the player, he comes to other ground with
-	/// neither his belief nor the mesh moving.
+	/// of the strips of each field he had put off when the look began are looked for, or, for the fields looked over before from
+	/// one place, whether he still stands on that ground: through a locked door held open, or set down by the player, he comes to other
+	/// ground with neither his belief nor the mesh moving.
 	struct FieldLook {
 		EntityID			  colonist = kInvalidEntity;
 		std::uint64_t		  beliefVersion = 0;
@@ -482,13 +482,15 @@ public:
 		bool				  isForStand = false;
 		std::vector<EntityID> fields; // the one being looked over first
 		bool				  isFieldBegun = false;
-		std::uint64_t		  updates = 0; // spent on the first field
+		std::uint64_t		  updates = 0;			// of the last kMostUpdatesAField, those spent on the first field
+		bool				  isBegunAgain = false; // within those
 		WayLook				  ways;
 	};
 	/// How many steps of the walk (WayLook) an update takes for the whole colony.
 	static constexpr std::size_t kLookStepsAnUpdate = 2000;
-	/// A field not done with by then is given up until a verdict would be asked about again, so the next in turn is waited for no
-	/// longer than that for each field before it.
+	void						 setLookStepsAnUpdate(std::size_t steps) { lookStepsAnUpdate = steps; }
+	/// A field not done with in as many is given up until a verdict would be asked about again if its look had to begin again
+	/// within them, since it might for good. One that is only long goes on to its end.
 	static constexpr std::uint64_t kMostUpdatesAField = 300;
 
 	/// The one under way, for a checksum of the simulation.
@@ -919,6 +921,8 @@ private:
 
 	/// The look of whoever has been due longest. None when nobody is.
 	[[nodiscard]] std::optional<FieldLook> nextFieldLook();
+	[[nodiscard]] WayLook				   waysFrom(world::WorldPoint from, EntityID colonist) const;
+	[[nodiscard]] float					   radiusOf(EntityID entity) const;
 
 	enum class LookState : std::uint8_t { GoesOn, Over, Dropped };
 	LookState goOnWith(FieldLook& look, std::size_t& steps);
@@ -2334,6 +2338,7 @@ private:
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
 	std::optional<FieldLook> lookUnderWay;
+	std::size_t				 lookStepsAnUpdate = kLookStepsAnUpdate;
 
 	/// The number of the last route to land (NavPath::routeNumber)
 	std::uint64_t m_routesLanded = 0;

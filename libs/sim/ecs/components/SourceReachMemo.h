@@ -201,8 +201,8 @@ namespace ecs {
 
 		/// The first AI update the field's ends may be looked for in: not twice in kVerdictMinTicks, however many open meanwhile.
 		[[nodiscard]] std::uint64_t looksForFieldFrom(EntityID field) const {
-			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
-			if (found == fields.end()) {
+			const FieldEnds* const found = fieldLookedOver(field);
+			if (found == nullptr) {
 				return 0;
 			}
 			return found->isPutOff ? found->dueAt : found->tick + kVerdictMinTicks;
@@ -241,14 +241,14 @@ namespace ecs {
 
 		/// He passes by every end of `field`'s strips, as of the last keep.
 		[[nodiscard]] bool isPutOff(EntityID field) const {
-			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
-			return found != fields.end() && found->isPutOff;
+			const FieldEnds* const found = fieldLookedOver(field);
+			return found != nullptr && found->isPutOff;
 		}
 
 		/// Whether `end`, of a strip of `field`, is one he has no way to, as of the last keep.
 		[[nodiscard]] bool hasNoWayToEnd(EntityID field, world::WorldPoint end) const {
-			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
-			return found != fields.end() && (found->isPutOff || std::ranges::binary_search(found->noWayTo, end));
+			const FieldEnds* const found = fieldLookedOver(field);
+			return found != nullptr && (found->isPutOff || std::ranges::binary_search(found->noWayTo, end));
 		}
 
 		static constexpr double kArmMeters = 0.4; ///< ActionSystem::kActionReachMeters

@@ -1708,7 +1708,7 @@ namespace ecs {
 		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return;
 		}
-		std::size_t steps = kLookStepsAnUpdate;
+		std::size_t steps = lookStepsAnUpdate;
 		LookState	state = LookState::Dropped;
 		while (state == LookState::Dropped) {
 			if (!lookUnderWay.has_value()) {
@@ -1746,26 +1746,32 @@ namespace ecs {
 		if (longest.field == nullptr) {
 			return std::nullopt;
 		}
-		const bool			  isForStand = !longest.field->isPutOff;
-		std::vector<EntityID> fields{longest.field->field};
-		if (!isForStand) {
-			for (const SourceReachMemo::FieldEnds& field : longest.memo->fieldsLookedOver()) {
-				if (field.isPutOff && field.isDue(longest.stand, m_tick) && field.field != fields.front()) {
-					fields.push_back(field.field);
-				}
+		const bool				isForStand = !longest.field->isPutOff;
+		const world::WorldPoint from = isForStand ? longest.field->at : longest.stand;
+		std::vector<EntityID>	fields{longest.field->field};
+		for (const SourceReachMemo::FieldEnds& field : longest.memo->fieldsLookedOver()) {
+			const bool isOfThisLook = isForStand ? !field.isPutOff && field.at == from : field.isPutOff;
+			if (isOfThisLook && field.isDue(longest.stand, m_tick) && field.field != fields.front()) {
+				fields.push_back(field.field);
 			}
 		}
-		const auto*				agentRadius = world->getComponent<AgentRadius>(longest.entity);
-		const float				radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
-		const world::WorldPoint from = isForStand ? longest.field->at : longest.stand;
 		return FieldLook{
 			.colonist = longest.entity,
 			.beliefVersion = longest.memory->beliefVersion,
 			.from = from,
 			.isForStand = isForStand,
 			.fields = std::move(fields),
-			.ways = WayLook(*m_navSystem, from, radius, longest.entity),
+			.ways = waysFrom(from, longest.entity),
 		};
+	}
+
+	WayLook AIDecisionSystem::waysFrom(world::WorldPoint from, EntityID colonist) const {
+		return {*m_navSystem, from, radiusOf(colonist), colonist};
+	}
+
+	float AIDecisionSystem::radiusOf(EntityID entity) const {
+		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
+		return agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
 	}
 
 	AIDecisionSystem::LookState AIDecisionSystem::goOnWith(FieldLook& look, std::size_t& steps) {
@@ -1781,8 +1787,17 @@ namespace ecs {
 			look.fields.erase(look.fields.begin());
 			look.isFieldBegun = false;
 			look.updates = 0;
+			look.isBegunAgain = false;
+		};
+		// He may have been refused one since, or what was known of it forgotten.
+		const auto isStillAsked = [&](EntityID field) {
+			const SourceReachMemo::FieldEnds* const record = memo->fieldLookedOver(field);
+			return record != nullptr && record->isPutOff != look.isForStand;
 		};
 		const auto giveUp = [&](EntityID field) {
+			if (!isStillAsked(field)) {
+				return;
+			}
 			if (look.isForStand) {
 				memo->forgetField(field);
 			} else {
@@ -1790,12 +1805,11 @@ namespace ecs {
 			}
 		};
 		while (!look.fields.empty()) {
-			const EntityID							field = look.fields.front();
-			const SourceReachMemo::FieldEnds* const record = memo->fieldLookedOver(field);
+			const EntityID field = look.fields.front();
 			if (!world->isAlive(field)) {
 				memo->forgetField(field);
 			}
-			if (!world->isAlive(field) || record == nullptr || record->isPutOff == look.isForStand) {
+			if (!isStillAsked(field)) {
 				goToNextField();
 				continue;
 			}
@@ -1804,22 +1818,33 @@ namespace ecs {
 				look.isFieldBegun = true;
 			}
 			const world::WorldPoint stand = location->point;
-			switch (look.ways.goOn({&memory->knownSegments, &memory->knownOpenings}, stand, steps)) {
+			const WayLook::Progress progress = look.ways.goOn({&memory->knownSegments, &memory->knownOpenings}, stand, steps);
+			look.isBegunAgain = look.ways.takeBegunAgain() || look.isBegunAgain;
+			switch (progress) {
 				case WayLook::Progress::Looking:
-					if (++look.updates >= kMostUpdatesAField) {
-						giveUp(field);
-						goToNextField();
+					if (++look.updates < kMostUpdatesAField) {
+						return LookState::GoesOn;
 					}
+					if (!look.isBegunAgain) {
+						look.updates = 0;
+						return LookState::GoesOn;
+					}
+					if (look.isForStand) { // one question for all of them
+						std::ranges::for_each(look.fields, giveUp);
+						return LookState::Over;
+					}
+					giveUp(field);
+					goToNextField();
 					return look.fields.empty() ? LookState::Over : LookState::GoesOn;
 				case WayLook::Progress::NowhereToStand:
 					std::ranges::for_each(look.fields, giveUp);
 					return LookState::Over;
 				case WayLook::Progress::OnOtherGround:
 					if (!look.isForStand) {
-						const auto* agentRadius = world->getComponent<AgentRadius>(look.colonist);
 						look.from = stand;
-						look.ways = WayLook(*m_navSystem, stand, agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F, look.colonist);
+						look.ways = waysFrom(stand, look.colonist);
 						look.isFieldBegun = false;
+						look.isBegunAgain = true;
 						continue;
 					}
 					memo->forgetField(field);
@@ -1860,8 +1885,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::walkOverHisGround(EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
-		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
-		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+		const float radius = radiusOf(entity);
 		memo.recordGround(
 			{.at = position,
 			 .tick = m_tick,

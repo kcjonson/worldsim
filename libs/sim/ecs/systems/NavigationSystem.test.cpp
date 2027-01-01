@@ -4464,9 +4464,10 @@ namespace {
 		const NavigationSystem&				  nav,
 		const std::vector<world::WorldPoint>& places,
 		world::WorldPoint					  from,
-		const geometry::nav::BeliefFilter&	  belief = {}
+		const geometry::nav::BeliefFilter&	  belief = {},
+		EntityID							  mover = kInvalidEntity
 	) {
-		WayLook look(nav, from, kAgentRadius, kInvalidEntity);
+		WayLook look(nav, from, kAgentRadius, mover);
 		look.lookFor(places);
 		std::size_t steps = std::numeric_limits<std::size_t>::max();
 		if (look.goOn(belief, from, steps) != WayLook::Progress::Done) {
@@ -4934,7 +4935,8 @@ TEST_F(NavigationSystemTest, APlaceHeCanStandBesideIsOneHeHasAWayTo) {
 }
 
 // A few steps at a time, with the ground or a lock, what he knows, and where he stands changed in the middle, singly and
-// together. Whoever asks begins another look for other knowledge, and where the look says he is on other ground.
+// together. Whoever asks begins another look for other knowledge, and where the look says he is on other ground. In some
+// rounds he begins beside a doorway as it is locked, which lets him through until he has left it.
 TEST_F(NavigationSystemTest, ALookTakenInStepsTellsWhatAWholeOneDoesInTheLastState) {
 	registerObstacle("Test_NavCrate", 0.6F);
 	WalkRig								 rig(glm::vec2{23.0F, 22.0F});
@@ -5009,12 +5011,18 @@ TEST_F(NavigationSystemTest, ALookTakenInStepsTellsWhatAWholeOneDoesInTheLastSta
 		}
 	};
 
+	const EntityID mover = rig.world.createEntity();
+	rig.world.addComponent<AgentRadius>(mover, AgentRadius{kAgentRadius, 1.0F});
+	ecs::setPosition(rig.world, mover, anywhere());
+	settle(rig.nav);
+
 	constexpr std::uint32_t kGround = 1;
 	constexpr std::uint32_t kKnowledge = 2;
 	constexpr std::uint32_t kStand = 4;
 	int						compared = 0;
 	int						changes = 0;
 	int						otherGrounds = 0;
+	int						closedBehind = 0;
 	for (std::uint32_t changed = 1; changed < 8; ++changed) {
 		for (int round = 0; round < 12; ++round) {
 			SCOPED_TRACE("changed " + std::to_string(changed) + ", round " + std::to_string(round));
@@ -5022,10 +5030,26 @@ TEST_F(NavigationSystemTest, ALookTakenInStepsTellsWhatAWholeOneDoesInTheLastSta
 			const geometry::nav::BeliefFilter belief{&knownWalls, &knownDoors};
 			world::WorldPoint				  from = anywhere();
 			world::WorldPoint				  stand = from;
+			const auto						  standAt = [&](const world::WorldPoint& point) {
+				   stand = point;
+				   ecs::setPosition(rig.world, mover, point);
+			};
+			standAt(from);
+			const bool isInDoorway = (changed & kStand) != 0 && round % 2 == 0;
+			if (isInDoorway) {
+				knownWalls.insert(walls.begin(), walls.end());
+				knownDoors.insert(doors.begin(), doors.end());
+				const std::size_t which = random() % doors.size();
+				(void)rig.cw.setDoorSetting(doors[which], DoorSetting::Ordinary);
+				step(rig.world, rig.nav);
+				standAt(fromLanding(15.0F + (8.0F * static_cast<float>(which)), random() % 2 == 0 ? 19.75F : 20.25F));
+				ASSERT_TRUE(rig.cw.setDoorSetting(doors[which], DoorSetting::LockedClosed));
+				step(rig.world, rig.nav);
+			}
 			std::optional<WayLook>			  look;
 			const auto						  begin = [&](const std::vector<world::WorldPoint>& places) {
 				   from = stand;
-				   look.emplace(rig.nav, from, kAgentRadius, kInvalidEntity);
+				   look.emplace(rig.nav, from, kAgentRadius, mover);
 				   look->lookFor(places);
 			};
 			begin(lists.front());
@@ -5033,16 +5057,21 @@ TEST_F(NavigationSystemTest, ALookTakenInStepsTellsWhatAWholeOneDoesInTheLastSta
 			for (std::size_t list = 0; list < lists.size();) {
 				if (slicesBefore-- == 0) {
 					++changes;
+					if ((changed & kStand) != 0) {
+						const auto before = wholeLook(rig.nav, lists[list], from, belief, mover);
+						standAt(anywhere());
+						step(rig.world, rig.nav);
+						closedBehind += isInDoorway && wholeLook(rig.nav, lists[list], from, belief, mover) != before ? 1 : 0;
+					}
 					if ((changed & kGround) != 0) {
 						ASSERT_NO_FATAL_FAILURE(changeGround());
 					}
-					stand = (changed & kStand) != 0 ? anywhere() : stand;
 					if ((changed & kKnowledge) != 0) {
 						learn();
 						begin(lists[list]);
 					}
 				}
-				std::size_t				steps = 1 + random() % 30;
+				std::size_t				steps = 1 + random() % 4; // few, so that it is still looking when something changes
 				const WayLook::Progress progress = look->goOn(belief, stand, steps);
 				if (progress == WayLook::Progress::Looking) {
 					continue;
@@ -5053,7 +5082,7 @@ TEST_F(NavigationSystemTest, ALookTakenInStepsTellsWhatAWholeOneDoesInTheLastSta
 					begin(lists[list]);
 					continue;
 				}
-				const std::optional<std::vector<world::WorldPoint>> whole = wholeLook(rig.nav, lists[list], from, belief);
+				const std::optional<std::vector<world::WorldPoint>> whole = wholeLook(rig.nav, lists[list], from, belief, mover);
 				ASSERT_EQ(whole.has_value(), progress == WayLook::Progress::Done);
 				if (whole.has_value()) {
 					++compared;
@@ -5068,6 +5097,7 @@ TEST_F(NavigationSystemTest, ALookTakenInStepsTellsWhatAWholeOneDoesInTheLastSta
 	EXPECT_GT(compared, 50);
 	EXPECT_GT(changes, 50) << "most looks were over before anything changed";
 	EXPECT_GT(otherGrounds, 0);
+	EXPECT_GT(closedBehind, 0) << "no door that closed behind him took a way from him";
 }
 
 // A point inside the mesh's edge by less than a mover's radius snaps to where his disc stands inside

@@ -936,7 +936,7 @@ namespace {
 			std::size_t			noWay = 0;
 			for (int ask = 0; ask < kAsks; ++ask) {
 				const Clock::time_point start = Clock::now();
-				WayLook					look(rig.nav, *from, kAgentRadius, rig.movers.front());
+				ecs::WayLook			look(rig.nav, *from, kAgentRadius, rig.movers.front());
 				look.lookFor(ends);
 				std::size_t steps = std::numeric_limits<std::size_t>::max();
 				(void)look.goOn({}, *from, steps);
@@ -944,10 +944,10 @@ namespace {
 				noWay = look.noWayTo().size();
 			}
 			std::vector<double> updateUs;
-			WayLook				look(rig.nav, *from, kAgentRadius, rig.movers.front());
+			ecs::WayLook		look(rig.nav, *from, kAgentRadius, rig.movers.front());
 			look.lookFor(ends);
-			for (auto progress = WayLook::Progress::Looking; progress == WayLook::Progress::Looking;) {
-				std::size_t				steps = AIDecisionSystem::kLookStepsAnUpdate;
+			for (auto progress = ecs::WayLook::Progress::Looking; progress == ecs::WayLook::Progress::Looking;) {
+				std::size_t				steps = ecs::AIDecisionSystem::kLookStepsAnUpdate;
 				const Clock::time_point start = Clock::now();
 				progress = look.goOn({}, *from, steps);
 				updateUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
@@ -981,11 +981,11 @@ namespace {
 			std::vector<double> askUs;
 			for (int ask = 0; ask < kAsks; ++ask) {
 				const Clock::time_point start = Clock::now();
-				WayLook					look(rig.nav, *stood, kAgentRadius, rig.movers.front());
+				ecs::WayLook				 look(rig.nav, *stood, kAgentRadius, rig.movers.front());
 				std::size_t				steps = std::numeric_limits<std::size_t>::max();
-				const WayLook::Progress progress = look.goOn({}, *stands, steps);
+				const ecs::WayLook::Progress progress = look.goOn({}, *stands, steps);
 				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
-				if (progress != WayLook::Progress::Done) {
+				if (progress != ecs::WayLook::Progress::Done) {
 					state.SkipWithError("he has no way there");
 					return;
 				}

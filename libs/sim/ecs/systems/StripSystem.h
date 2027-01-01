@@ -62,8 +62,6 @@ namespace ecs {
 		/// What is left of the ground that may be asked about until the next update.
 		[[nodiscard]] GroundAsks& groundAsks() { return asks; }
 		[[nodiscard]] const OpenStrip*			 find(const fields::StripKey& key) const;
-		/// Moves whenever anything openStrips(field) answers does.
-		[[nodiscard]] std::uint64_t openVersion(EntityID field) const;
 		/// Of a strip with all its ground open.
 		[[nodiscard]] float wholeStripSquareMeters() const;
 
@@ -81,6 +79,7 @@ namespace ecs {
 		}
 		[[nodiscard]] std::int32_t groundAsksLeft() const { return asks.left; }
 		[[nodiscard]] EntityID	   nextFieldToLookAt() const { return nextLookedAt; }
+		[[nodiscard]] bool		   isFieldLookedAtInPart() const { return isTurnBegun; }
 
 	  private:
 		struct Tile {

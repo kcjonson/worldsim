@@ -629,6 +629,7 @@ namespace ecs {
 				look.fields,
 				look.isFieldBegun,
 				look.updates,
+				look.isBegunAgain,
 				look.ways.placesAsked(),
 				look.ways.noWayTo().size(),
 				look.ways.stepsFromStart()
@@ -773,9 +774,9 @@ namespace ecs {
 		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
 			StateHash hash;
 			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
-				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt());
+				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt(), strips->isFieldLookedAtInPart());
 				strips->visitFields([&hash](EntityID field, const OpenStrips& open) {
-					hash.addAll(field, open.isAwaited());
+					hash.addAll(field, open.isAwaited(), open.groundsAwaitedFrom());
 					addEach(hash, open.grounds(), [](StateHash& into, const OpenStrips::Ends& ends) {
 						into.addAll(ends[0].has_value(), ends[1].has_value());
 					});

@@ -90,8 +90,11 @@ namespace ecs {
 		/// Asks about the ends not asked about yet. Whether that was all of them.
 		bool lookOver(const NavigationSystem& navigation, GroundAsks& asks);
 
-		/// As all() is, for a checksum of the simulation.
+		// For a checksum of the simulation.
+
+		/// As all() is.
 		[[nodiscard]] std::span<const Ends> grounds() const { return endGrounds; }
+		[[nodiscard]] std::size_t			groundsAwaitedFrom() const { return awaitedFrom.size(); }
 
 	  private:
 		Block& blockOf(const fields::StripKey& key);

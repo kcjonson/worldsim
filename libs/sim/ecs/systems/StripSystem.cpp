@@ -169,11 +169,6 @@ namespace ecs {
 		return found != stripsOf.end() ? found->second.open.find(key) : nullptr;
 	}
 
-	std::uint64_t StripSystem::openVersion(EntityID field) const {
-		const auto found = stripsOf.find(field);
-		return found != stripsOf.end() ? found->second.open.version() : 0;
-	}
-
 	float StripSystem::wholeStripSquareMeters() const {
 		if (fieldStore == nullptr) {
 			return 0.0F;

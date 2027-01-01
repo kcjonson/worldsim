@@ -1386,6 +1386,12 @@ namespace ecs {
 		std::vector<geometry::globe::SpaceBox> ground; // PatchReport::changedGround
 	};
 
+	namespace {
+		void forgetEnded(std::vector<std::weak_ptr<LandedPatches>>& looks) {
+			std::erase_if(looks, [](const std::weak_ptr<LandedPatches>& look) { return look.expired(); });
+		}
+	} // namespace
+
 	void NavigationSystem::join() const {
 		if (!running) {
 			return;
@@ -1398,7 +1404,7 @@ namespace ecs {
 		if (feed->generation() != before) {
 			restampRoutes();
 		}
-		std::erase_if(landedFor, [](const std::weak_ptr<LandedPatches>& look) { return look.expired(); });
+		forgetEnded(landedFor);
 		for (const std::weak_ptr<LandedPatches>& look : landedFor) {
 			const std::shared_ptr<LandedPatches> landed = look.lock();
 			for (const geometry::globe::PatchReport& report : jobReports) {
@@ -2181,8 +2187,8 @@ namespace ecs {
 		using SpaceBox = geometry::globe::SpaceBox;
 
 		// What finding a place's triangle costs beside steps of the walk, and what a spot beside one does.
-		static constexpr std::size_t kStepsAPlace = 20;
-		static constexpr std::size_t kStepsASpot = 200;
+		static constexpr std::size_t kStepsAPlace = 2;
+		static constexpr std::size_t kStepsASpot = 100;
 
 		const NavigationSystem*		   navigation = nullptr;
 		world::WorldPoint			   from;
@@ -2204,6 +2210,8 @@ namespace ecs {
 		std::vector<world::WorldPoint> noWayTo;
 		float						   farthestSpot = 0.0F; // in metres, from a place to what it might be stood beside from
 
+		bool							 isBegunAgain = false;
+		std::optional<world::WorldPoint> walkedTo; // where he was last found to have a way to, for as long as no ground changes
 		std::optional<world::WorldPoint> standAsked;
 		// Beside the place being asked about, once there is no way to that itself.
 		std::optional<WorldStandPoints> spots;
@@ -2256,6 +2264,9 @@ namespace ecs {
 				return;
 			}
 			const bool areWallsNew = wallsVersion != wallsNow();
+			if (areWallsNew || !news.changes.empty() || !news.ground.empty()) {
+				walkedTo.reset();
+			}
 			const auto isChanged = [&news](const SpaceBox& box) {
 				return std::ranges::any_of(news.ground, [&box](const SpaceBox& ground) { return ground.meets(box); });
 			};
@@ -2266,6 +2277,7 @@ namespace ecs {
 			const Reach::Kept kept = reach->patched(news.changes);
 			if (doorsRevision != navigation->closedDoors.revision() || areHisDoorsNew || isStepOutNew || kept == Reach::Kept::Nothing) {
 				reach.reset();
+				isBegunAgain = true;
 				return;
 			}
 			if (areWallsNew) {
@@ -2275,14 +2287,17 @@ namespace ecs {
 			const bool arePlacesNew = !places.empty() && !news.ground.empty() && isChanged(boxRound(places).grown(readPast(farthestSpot)));
 			if (areWallsNew || kept == Reach::Kept::FromStart || arePlacesNew) {
 				forgetAnswers();
+				isBegunAgain = true;
 			} else if (!news.changes.empty() && answered == places.size()) {
 				nextAsked();
+				isBegunAgain = true;
 			}
 		}
 
 		// Whether he stands anywhere.
 		bool begin(const gnav::BeliefFilter& belief) {
 			forgetAnswers();
+			walkedTo.reset();
 			bands.reset();
 			stepOutGround.reset();
 			wallsVersion = wallsNow();
@@ -2375,7 +2390,7 @@ namespace ecs {
 			}
 			// Everything was asked from `from`, so that he walks on changes none of it. It is true of him where he is now for as
 			// long as he has a way there from `from`, which is asked of the same walk, last, and in the same state.
-			while (stand != from) {
+			while (stand != from && walkedTo != stand) {
 				if (!standAsked.has_value()) {
 					standAsked = stand;
 				}
@@ -2384,11 +2399,14 @@ namespace ecs {
 					return Progress::Looking;
 				}
 				const bool isWhereHeIs = *standAsked == stand;
+				if (*isWalked) {
+					walkedTo = standAsked;
+				}
 				nextAsked();
 				standAsked.reset();
 				charge(steps, kStepsAPlace);
-				if (isWhereHeIs) {
-					return *isWalked ? Progress::Done : Progress::OnOtherGround;
+				if (isWhereHeIs && !*isWalked) {
+					return Progress::OnOtherGround;
 				}
 			}
 			return Progress::Done;
@@ -2402,6 +2420,7 @@ namespace ecs {
 		impl->radius = agentRadiusMeters;
 		impl->mover = mover;
 		impl->landed = std::make_shared<LandedPatches>();
+		forgetEnded(navigation.landedFor);
 		navigation.landedFor.push_back(impl->landed);
 	}
 
@@ -2417,6 +2436,10 @@ namespace ecs {
 
 	WayLook::Progress WayLook::goOn(const gnav::BeliefFilter& belief, world::WorldPoint stand, std::size_t& steps) {
 		return impl->goOn(belief, stand, steps);
+	}
+
+	bool WayLook::takeBegunAgain() {
+		return std::exchange(impl->isBegunAgain, false);
 	}
 
 	std::span<const world::WorldPoint> WayLook::noWayTo() const {
