@@ -10300,9 +10300,6 @@ namespace ecs::test {
 				GTEST_SKIP() << "nobody builds this near a pole";
 			}
 			runConstruction();
-			world->getSystem<ActionSystem>().addActionObserver([this](const ActionEvent& event) {
-				starts += event.moment == ActionMoment::Started ? 1 : 0;
-			});
 			wall({6.0F, kWallY}, {6.0F, 6.0F}, true);
 			wall({6.0F, 6.0F}, {2.0F, 6.0F}, true);
 			wall({2.0F, 6.0F}, {2.0F, kWallY}, true);
@@ -10330,6 +10327,11 @@ namespace ecs::test {
 		void untilBuilt(const std::function<void()>& each = [] {}) {
 			for (int tick = 0; tick < 600 && !built(closing); ++tick) {
 				world->update(kTick);
+				for (auto [colonist, task] : world->view<Task>()) {
+					if (task.instanceId != 0 && task.instanceId != std::exchange(taskOf[colonist], task.instanceId)) {
+						++begun[colonist];
+					}
+				}
 				each();
 			}
 			const auto* site = world->getComponent<StructureBlueprint>(closing);
@@ -10337,7 +10339,9 @@ namespace ecs::test {
 		}
 
 		EntityID closing = kInvalidEntity;
-		int		 starts = 0;
+		/// The tasks begun while the wall waited, with the ones they were on as it began to.
+		std::map<EntityID, int>			  begun;
+		std::map<EntityID, std::uint64_t> taskOf;
 	};
 
 	// The work is done by the time he is out again, and what he has in his pack stays there.
@@ -10355,7 +10359,7 @@ namespace ecs::test {
 		untilBuilt();
 		EXPECT_FALSE(insideSquare(at(builder))) << "(" << at(builder).x << ", " << at(builder).y << ")";
 		EXPECT_EQ(world->getComponent<Inventory>(builder)->getQuantity("Berry"), held);
-		EXPECT_LE(starts, 2);
+		EXPECT_LE(begun[builder], 2) << "the one he was on, and the one he went out and finished it by";
 	}
 
 	// Three over the line at once, one of them pushed in again as he gets out, and one who stays outside all along: he works on
@@ -10381,7 +10385,31 @@ namespace ecs::test {
 		for (const EntityID builder : pushed) {
 			EXPECT_FALSE(insideSquare(at(builder))) << "(" << at(builder).x << ", " << at(builder).y << ")";
 		}
-		EXPECT_LE(starts, 8) << "four at first, and one each time one is back";
+		for (const auto& [colonist, tasks] : begun) {
+			EXPECT_LE(tasks, 3) << "the one he was on, and one each time he is pushed in";
+		}
+	}
+
+	// A rock just outside its middle leaves only ground close to its line there, within reach of somebody just inside.
+	TEST_F(ClosingWallTest, WithARockOutsideABuilderPushedOverItsLineGoesBackOut) {
+		assets::AssetDefinition rock;
+		rock.defName = "Test_RockByTheWall";
+		rock.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.4F, 0.4F}});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(rock));
+		const world::WorldPoint			  rockAt = kLanding + glm::vec2{4.0F, kWallY - 0.55F - 0.4F};
+		assets::AsyncChunkPlacementResult placed;
+		placed.coord = rockAt.chunk();
+		placed.spatialIndex.insert({.defName = "Test_RockByTheWall", .offset = assets::ChunkOffset::of(rockAt)});
+		obstacles.storeChunkResult(std::move(placed));
+		placeNothingElsewhere(obstacles);
+		nav->setPlacementData(&obstacles);
+		const EntityID builder = idleColonist({4.0F, 0.2F});
+		ASSERT_NO_FATAL_FAILURE(startWork({builder}));
+
+		put(builder, {4.0F, kWallY + 0.05F});
+		untilBuilt();
+		EXPECT_FALSE(insideSquare(at(builder))) << "(" << at(builder).x << ", " << at(builder).y << ")";
+		EXPECT_LE(begun[builder], 2);
 	}
 
 	// Somebody inside who doesn't build it, asleep or with nothing to do, makes its builder start no more often.
@@ -10395,11 +10423,9 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(startWork({builder}));
 		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_TRUE(insideSquare(at(idler)) && !building(idler));
-		starts = 0;
 		const auto his = getTask(builder)->instanceId;
 		untilBuilt([&] { EXPECT_TRUE(built(closing) || getTask(builder)->instanceId == his); });
 		EXPECT_TRUE(running(sleeper, "human/sleep"));
-		EXPECT_LE(starts, 2) << "what the idle one may do";
 	}
 
 	// The last two walls of a doorless square, each worked from inside by its own builder. The first done

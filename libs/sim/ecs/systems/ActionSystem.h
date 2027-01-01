@@ -490,6 +490,7 @@ private:
 
 	/// End the chain and the task, its action and claims with it; `why` is logged. The creature decides again at once.
 	void endChain(const ChainActor& actor, const char* why);
+	/// endChain for a colonist whose turn this may not be.
 	void endChainOf(EntityID worker, const char* why);
 
 	/// File the task's claims as they now stand with the claim index (a released claim leaves it), so a creature reading
@@ -872,7 +873,7 @@ private:
 	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action, EntityID worker);
 
 	/// Readies the wall `blueprintEntity` to complete, true when it may. It is held, moving nobody, while it
-	/// would shut in one of its builders (construction::WallClosure::shutsIn; his action ends, so he decides
+	/// would shut in one of its builders (construction::WallClosure::shutsIn; his whole chain ends, so he decides
 	/// again and goes to a side it allows), or anyone else not under the player's control whose task is
 	/// taking them out of the room it closes, or while a colonist the player controls stands in its band
 	/// (construction::wallBand). Otherwise anyone else in the band steps out to a side its builders may stand
