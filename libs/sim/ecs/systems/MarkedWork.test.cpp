@@ -1320,12 +1320,16 @@ namespace ecs::test {
 
 	// Without it all but the last armful of a marked wood far from storage lies where it was cut.
 	TEST_F(MarkedWorkTest, WhatComesOfAMarkIsHauledInFromAfarAndWhatJustLiesThereIsNot) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition carryable = *registry.getDefinition("Wood");
+		carryable.capabilities.carryable = assets::CarryableCapability{1};
+		registry.registerTestDefinition(std::move(carryable));
 		const std::vector<glm::vec2> trees{{96.0F, 0.0F}, {99.0F, 0.0F}};
 		plantTrees(trees);
 		const EntityID colonist = createColonist({90.0F, 0.0F}, trees);
 		const EntityID container = wantWood();
 		world->getComponent<StorageConfiguration>(container)->rules[0].minAmount = 0;
-		const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+		const uint32_t wood = registry.getDefNameId("Wood");
 		int setDown = 0;
 		std::vector<std::pair<world::WorldPoint, Goods>> landing;
 		world->getSystem<AIDecisionSystem>().setDropResourceCallback([&](Goods goods, world::WorldPoint at, world::WorldPoint) {
@@ -1334,7 +1338,7 @@ namespace ecs::test {
 		const auto landAll = [&] {
 			for (auto& [at, goods] : landing) {
 				makeLoosePile(*world, world->createEntity(), at, std::move(goods));
-				world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, assets::AssetRegistry::Get().getCapabilityMask(wood));
+				world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, registry.getCapabilityMask(wood));
 				++setDown;
 			}
 			landing.clear();
@@ -1353,7 +1357,7 @@ namespace ecs::test {
 		const world::WorldPoint at = fromLanding(96.0F, 3.0F);
 		ecs::setPosition(*world, unasked, at);
 		makeLoosePile(*world, unasked, wood, at, 6);
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, assets::AssetRegistry::Get().getCapabilityMask(wood));
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, registry.getCapabilityMask(wood));
 		EXPECT_FALSE(runUntil([&] { return stored() > 12; }, 2000)) << "nobody asked for it";
 		world->getComponent<ResourceStack>(unasked)->askedFor = true;
 		ecs::storageChanged(*world);
