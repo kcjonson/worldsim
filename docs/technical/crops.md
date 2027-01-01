@@ -72,14 +72,17 @@ Loading refuses a cultivated plant when an item or a stage doesn't resolve, when
 ## Plantings
 
 ```cpp
+struct Sowing {                        // what makes two stretches one planting
+    ecs::EntityID           field;     // may since have been removed
+    std::uint32_t           crop;      // the plant's def id
+    std::int64_t            day;       // the game day it was sown on
+};
+
 struct Planting {                      // what was sown in one field on one game day
     PlantingId              id;
-    ecs::EntityID           field;     // for joining stretches; may since have been removed
-    std::uint32_t           crop;      // the plant's def id
-    std::int64_t            daySown;
+    Sowing                  sowing;
     world::WorldPoint       place;     // where it reads the temperature
-    double                  degreeDays;
-    double                  daysSinceRipe;
+    Growth                  growth;    // degreeDays, and daysSinceRipe
     std::int64_t            owed;      // harvest cut but not yet a whole unit, in millionths
 };
 ```
