@@ -134,6 +134,7 @@ namespace fields {
 		}
 		std::ranges::move(clear, std::back_inserter(joined));
 		patch->ground = std::move(joined);
+		++patch->revision;
 	}
 
 } // namespace fields

@@ -34,6 +34,7 @@ namespace fields {
 	struct GroundPatch {
 		RowAxes								 rows;
 		std::vector<geometry::RegionPolygon> ground;
+		std::uint64_t						 revision = 0; // moves with every join
 	};
 
 	class WorkedGround {

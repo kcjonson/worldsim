@@ -92,6 +92,22 @@ namespace fields {
 			EXPECT_TRUE(worked.takeJoined().empty()) << "they pile up for as long as the game lasts";
 		}
 
+		// What is drawn of a patch is made again when its revision moves, and only then.
+		TEST(WorkedGroundTest, AJoinMovesTheRevisionOfItsOwnPatchAlone) {
+			const RowAxes first{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+			const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 30'000};
+			WorkedGround  worked;
+			worked.join(first, {{rectangle(0, 0, 1000, 1000), {}}});
+			worked.join(turned, {{rectangle(0, 2000, 1000, 3000), {}}});
+			const std::uint64_t firstBefore = worked.patches()[0].revision;
+			const std::uint64_t turnedBefore = worked.patches()[1].revision;
+			worked.join(first, {});
+			EXPECT_EQ(worked.patches()[0].revision, firstBefore);
+			worked.join(first, {{rectangle(1000, 0, 2000, 1000), {}}});
+			EXPECT_NE(worked.patches()[0].revision, firstBefore);
+			EXPECT_EQ(worked.patches()[1].revision, turnedBefore);
+		}
+
 		TEST(WorkedGroundTest, AHoleTooSmallToWorkIsFilled) {
 			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
 			WorkedGround  worked;
