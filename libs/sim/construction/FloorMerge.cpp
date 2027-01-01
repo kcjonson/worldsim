@@ -693,6 +693,7 @@ namespace construction {
 
 		// The short walls that join others stand where they join two that do.
 		void buildLinks() {
+			leaveOutNeedless();
 			// A plan cut to no more than a join's length is one of them.
 			for (const auto& [gone, by] : replaced) {
 				std::ranges::copy_if(by.by, std::inserter(joining, joining.end()), [&](SegmentId id) { return isShort(id) && !isBuilt(*world.getSegment(id)); });
@@ -819,13 +820,43 @@ namespace construction {
 			return piece != nullptr && lengthOf(*piece) <= 2.0 * joinRoom(halfThicknessMm(*piece), halfThicknessMm(*piece));
 		}
 
-		// Whether short walls that stand run from one corner to the other.
-		[[nodiscard]] bool joinedByShort(VertexId from, VertexId to) const {
+		// Takes out again what this merge put in to a corner no other wall is at any longer, where short walls join all it
+		// leads to without it.
+		void leaveOutNeedless() {
+			for (const SegmentId link : std::vector<SegmentId>(changes.links)) {
+				const WallSegment* wall = world.getSegment(link);
+				if (wall == nullptr) {
+					continue;
+				}
+				for (const VertexId corner : {wall->v0, wall->v1}) {
+					const std::vector<SegmentId> here = world.segmentsOfVertex(corner);
+					const VertexId				 first = otherEnd(*world.getSegment(here.front()), corner);
+					if (!std::ranges::all_of(here, [&](SegmentId id) {
+							const WallSegment& other = *world.getSegment(id);
+							return std::ranges::find(changes.links, id) != changes.links.end() && !isBuilt(other) &&
+								   joinedByShort(first, otherEnd(other, corner), [corner](const WallSegment& way) { return way.v0 != corner && way.v1 != corner; });
+						})) {
+						continue;
+					}
+					for (const SegmentId id : here) {
+						std::erase(changes.links, id);
+						joining.erase(id);
+						erase(id);
+					}
+					world.piecesChanged();
+					break;
+				}
+			}
+		}
+
+		// Whether short walls that `by` takes run from one corner to the other.
+		[[nodiscard]] bool joinedByShort(VertexId from, VertexId to, const auto& by) const {
 			std::vector<VertexId> reached{from};
 			for (std::size_t index = 0; index < reached.size(); ++index) {
 				for (const SegmentId id : world.getVertex(reached[index])->segments) {
-					const VertexId end = otherEnd(*world.getSegment(id), reached[index]);
-					if (isShort(id) && isBuilt(*world.getSegment(id)) && std::ranges::find(reached, end) == reached.end()) {
+					const WallSegment& wall = *world.getSegment(id);
+					const VertexId	   end = otherEnd(wall, reached[index]);
+					if (isShort(id) && by(wall) && std::ranges::find(reached, end) == reached.end()) {
 						reached.push_back(end);
 					}
 				}
@@ -833,7 +864,7 @@ namespace construction {
 			return std::ranges::find(reached, to) != reached.end();
 		}
 
-		// Finishes the chains of `links` that join two corners where a wall stands, but for what leads off them to one where
+		// Finishes the chains of `links` that join two corners where a wall stands, without what leads off them to one where
 		// none does. `pastPlans`, a chain runs on past the corners other walls are at, and only joins what no short wall does.
 		void standBetween(std::set<SegmentId>& links, bool pastPlans) {
 			const auto wallAtEnd = [&](VertexId end, bool standing) {
@@ -872,7 +903,7 @@ namespace construction {
 						}
 					}
 				}
-				const auto apart = [&](VertexId end) { return end != standing.front() && !(pastPlans && joinedByShort(standing.front(), end)); };
+				const auto apart = [&](VertexId end) { return end != standing.front() && !(pastPlans && joinedByShort(standing.front(), end, &isBuilt)); };
 				if (std::ranges::any_of(standing, apart)) {
 					std::ranges::copy(chain, std::back_inserter(finished));
 				}

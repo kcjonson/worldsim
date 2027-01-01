@@ -3074,21 +3074,11 @@ namespace {
 
 } // namespace
 
-// Two short walls at one corner give way to one when the last house joins: it takes what it needs of what was brought to
-// them, and the rest lies where they were to stand.
-TEST_F(DrawingJoiningWallTest, WhatWasBroughtToAJoiningWallGoesToTheOnePutInAfresh) {
-	struct Round {
-		const char* name;
-		uint32_t	needed;
-		uint32_t	first;
-		uint32_t	second;
-		uint32_t	kept;
-	};
-	for (const Round& round : {
-			 Round{"nothing brought", 1, 0, 0, 0}, Round{"to one of them", 1, 1, 0, 1}, Round{"to the other", 1, 0, 1, 1},
-			 Round{"to both", 1, 1, 1, 1}, Round{"some of what one needs", 5, 3, 0, 1}
-		 }) {
-		SCOPED_TRACE(round.name);
+// Two short walls at one corner lead to nothing once the last house joins, so none is put in for them: what was brought to
+// them lies where they were to stand.
+TEST_F(DrawingJoiningWallTest, JoiningWallsThatWouldLeadToNothingAreLeftOut) {
+	for (const auto& [first, second] : {std::pair{0U, 0U}, std::pair{1U, 0U}, std::pair{0U, 1U}, std::pair{1U, 1U}}) {
+		SCOPED_TRACE(std::to_string(first) + " brought to one, " + std::to_string(second) + " to the other");
 		ASSERT_NO_FATAL_FAILURE(draw(squareHouses()));
 		for (const std::size_t house : {1U, 3U, 2U}) {
 			ASSERT_NO_FATAL_FAILURE(buildFloor(house));
@@ -3101,8 +3091,7 @@ TEST_F(DrawingJoiningWallTest, WhatWasBroughtToAJoiningWallGoesToTheOnePutInAfre
 			ASSERT_NE(site, nullptr);
 			EXPECT_FALSE(ecs::GoalTaskRegistry::Get().getChildGoals(site->id).empty()) << "colonists are asked to bring it wood";
 			ASSERT_EQ(wallSite(wall).required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 1U}}));
-			wallSite(wall).required.front().second = round.needed;
-			if (const uint32_t brought = wall == old.front() ? round.first : round.second; brought > 0) {
+			if (const uint32_t brought = wall == old.front() ? first : second; brought > 0) {
 				wallSite(wall).delivered.emplace_back("Wood", brought);
 			}
 		}
@@ -3110,15 +3099,8 @@ TEST_F(DrawingJoiningWallTest, WhatWasBroughtToAJoiningWallGoesToTheOnePutInAfre
 		ASSERT_NO_FATAL_FAILURE(buildFloor(0));
 		ASSERT_EQ(drawing->world().foundations().size(), 1U);
 		EXPECT_EQ(allGoods(), before);
-
-		const std::vector<construction::SegmentId> afresh = joiningWallsAt({0.0F, 0.0F});
-		ASSERT_EQ(afresh.size(), 1U);
-		EXPECT_EQ(std::ranges::count(old, afresh.front()), 0);
-		const ecs::StructureBlueprint& site = wallSite(afresh.front());
-		EXPECT_EQ(site.required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 1U}}));
-		EXPECT_EQ(site.required.front().second - site.remaining("Wood"), round.kept);
-		const uint32_t rest = round.first + round.second - round.kept;
-		EXPECT_EQ(dropped(), rest > 0 ? (Goods{{"Wood", rest}}) : Goods{});
+		EXPECT_TRUE(joiningWallsAt({0.0F, 0.0F}).empty());
+		EXPECT_EQ(dropped(), first + second > 0 ? (Goods{{"Wood", first + second}}) : Goods{});
 		for (const Drop& drop : drops) {
 			EXPECT_LT(glm::length(drop.at), 0.3F) << "where the old ones were to stand";
 		}
@@ -3206,27 +3188,38 @@ TEST_F(DrawingJoiningWallTest, AJoiningWallThatLeadsToAPlanWaitsForIt) {
 		{{{0.0F, 0.0F}, {5.0F, 0.0F}, {5.0F, 3.0F}, {0.0F, 3.0F}}, {}, "Heavy"},
 		{{{0.0F, -4.0F}, {5.0F, -4.0F}, {5.0F, 0.0F}, {0.0F, 0.0F}}, {}, "Standard"},
 	};
+	const std::vector<std::size_t> oldestEast{2U, 1U, 0U, 3U};
 	for (const float inset : {0.0F, 0.5F}) {
-		for (const std::size_t drawnFirst : {2U, 4U}) {
-			SCOPED_TRACE("walls " + std::to_string(inset) + " m in, " + std::to_string(drawnFirst) + " houses drawn before any is built");
+		for (const std::size_t drawnFirst : {0U, 2U, 4U}) {
+			SCOPED_TRACE("walls " + std::to_string(inset) + " m in, " + (drawnFirst == 0U ? "an east house the oldest" : std::to_string(drawnFirst) + " houses drawn before any is built"));
+			const auto buildWest = [&](std::size_t south, std::size_t north) {
+				ASSERT_NO_FATAL_FAILURE(buildFloor(south));
+				ASSERT_NO_FATAL_FAILURE(buildFloor(north));
+				ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.x < 0.0F; }));
+			};
 			restartDrawing();
 			world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true};
 			seen.world.getSystem<ecs::ConstructionSystem>().setConstructionWorld(&drawing->world());
 			floors.clear();
-			for (std::size_t house = 0; house < houses.size(); ++house) {
-				if (house == drawnFirst) {
-					ASSERT_NO_FATAL_FAILURE(buildFloor(0));
-					ASSERT_NO_FATAL_FAILURE(buildFloor(1));
-					ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.x < 0.0F; }));
+			if (drawnFirst == 0U) {
+				// All four drawn, one of the east ones first.
+				for (const std::size_t house : oldestEast) {
+					ASSERT_NO_FATAL_FAILURE(drawByHand(houses[house], inset));
 				}
-				ASSERT_NO_FATAL_FAILURE(drawByHand(houses[house], inset));
-			}
-			if (drawnFirst == houses.size()) {
+				ASSERT_NO_FATAL_FAILURE(buildWest(2, 1));
 				ASSERT_NO_FATAL_FAILURE(buildFloor(0));
-				ASSERT_NO_FATAL_FAILURE(buildFloor(1));
-				ASSERT_NO_FATAL_FAILURE(buildWalls([](glm::vec2 middle) { return middle.x < 0.0F; }));
+			} else {
+				for (std::size_t house = 0; house < houses.size(); ++house) {
+					if (house == drawnFirst) {
+						ASSERT_NO_FATAL_FAILURE(buildWest(0, 1));
+					}
+					ASSERT_NO_FATAL_FAILURE(drawByHand(houses[house], inset));
+				}
+				if (drawnFirst == houses.size()) {
+					ASSERT_NO_FATAL_FAILURE(buildWest(0, 1));
+				}
+				ASSERT_NO_FATAL_FAILURE(buildFloor(2));
 			}
-			ASSERT_NO_FATAL_FAILURE(buildFloor(2));
 			ASSERT_NO_FATAL_FAILURE(buildFloor(3));
 			ASSERT_EQ(drawing->world().foundations().size(), 1U) << lastToast();
 
