@@ -365,16 +365,24 @@ namespace ecs {
 	std::vector<geometry::RegionPolygon> StripSystem::cut(FieldStrips& strips, const StripKey& key) {
 		queue.erase(key);
 		++stripsCutCount;
-		std::vector<geometry::RegionPolygon> ground = cutterOf(*fieldOf(key.field), strips).open(key, strips.closed.at(key));
+		const fields::StripCutter&			 cutter = cutterOf(*fieldOf(key.field), strips);
+		std::vector<geometry::RegionPolygon> ground = cutter.open(key, strips.closed.at(key));
 		if (ground.empty()) {
 			strips.open.erase(key);
 			return ground;
 		}
 		const auto [first, last] = endsOf(ground);
+		const std::int64_t length = fieldStore->config().strips.lengthMm;
+		const std::int64_t start = key.segment * length;
+		const Vec2i64	   beforeFirst = first - Vec2i64{fields::kLeastWorkedMm, 0};
+		const Vec2i64	   pastLast = last + Vec2i64{fields::kLeastWorkedMm, 0};
+
 		OpenStrip strip{
 			.key = key,
 			.firstEnd = fields::placeOf(strips.rows, first),
 			.lastEnd = fields::placeOf(strips.rows, last),
+			.isWorkedToFirst = beforeFirst.x > start && cutter.isWorkedAt(beforeFirst),
+			.isWorkedToLast = pastLast.x < start + length && cutter.isWorkedAt(pastLast),
 			.squareMeters = squareMetersOf(ground),
 		};
 		strip.storageMeters = storageMetersFrom(strip);

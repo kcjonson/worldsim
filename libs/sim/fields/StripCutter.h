@@ -62,6 +62,9 @@ namespace fields {
 		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
 
+		/// Whether the ground there, in the field's rows, is worked. None on the edge of it is.
+		[[nodiscard]] bool isWorkedAt(const geometry::Vec2i64& point) const;
+
 		/// The field's outline in its rows, with the corners about that strip and not all the others.
 		[[nodiscard]] geometry::Ring outlineAbout(const StripKey& key) const;
 

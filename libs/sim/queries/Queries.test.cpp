@@ -694,6 +694,34 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
 
+	// Without it a strip somebody left is begun again from its other end when that is nearer.
+	TEST_F(QueriesTest, AStripIsGoneOnWithFromWhereItsWorkStopped) {
+		behaviorQuery = false;
+		load("", R"(<query id="open_strip"><from goal="strips"/><weigh fact="distance" by="-1"/></query>)");
+		ecs::OpenStrip strip{
+			.key = {.field = 70}, .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(9.0F, 0.0F), .squareMeters = 5.0F
+		};
+		ecs::OpenStrips open;
+		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = &open};
+		QueryRequest	asked = request("open_strip");
+		asked.goal = &goal;
+		asked.claims.kinds = kUseClaim;
+		for (const bool isHeld : {false, true}) {
+			SCOPED_TRACE(isHeld);
+			asked.keepStrip = isHeld ? std::optional(strip.key) : std::nullopt;
+			for (const bool isWorkedToFirst : {false, true}) {
+				for (const bool isWorkedToLast : {false, true}) {
+					strip.isWorkedToFirst = isWorkedToFirst;
+					strip.isWorkedToLast = isWorkedToLast;
+					open.put(strip);
+					const bool isFarther = isWorkedToLast && !isWorkedToFirst;
+					EXPECT_EQ(pickOf(run(asked)).position, isFarther ? strip.lastEnd : strip.firstEnd);
+					EXPECT_NEAR(pickOf(run(asked)).score, isFarther ? -9.0F : -4.0F, 0.01F);
+				}
+			}
+		}
+	}
+
 	// Strips are scored a block at a time, which must never pass by the one that scoring them all would choose, in whatever
 	// order they opened, closed, and were cut again.
 	TEST_F(QueriesTest, TheStripsAskedFirstAreTheBestOfThemAll) {

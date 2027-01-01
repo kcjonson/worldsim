@@ -268,6 +268,36 @@ namespace ecs::test {
 		EXPECT_EQ(strips->openStrips(field).size(), 15U);
 	}
 
+	// Without it nobody can tell where to go on with a strip somebody left, or the next strip's work is taken for its own.
+	TEST_F(StripSystemTest, AStripKnowsAtWhichEndItsWorkStopped) {
+		const EntityID field = drawField();
+		// All of the first segment, and parts of strips in the second and the fourth.
+		worked.join(
+			fields::axesOf(store.all().front()),
+			{{rectangle(0, 0, 10'000, 4000), {}},
+			 {rectangle(10'000, 1000, 13'000, 2000), {}},
+			 {rectangle(16'000, 2000, 20'000, 3000), {}},
+			 {rectangle(30'000, 3000, 33'000, 4000), {}},
+			 {rectangle(38'000, 3000, 40'000, 4000), {}}}
+		);
+		take(field, 0, {{.position = frame.point(geometry::Vec2i64{15'700, 2500})}});
+		settle();
+		const auto expect = [&](std::int32_t band, std::int32_t segment, bool isWorkedToFirst, bool isWorkedToLast) {
+			SCOPED_TRACE(band * 10 + segment);
+			const OpenStrip* strip = strips->find(keyOf(field, band, segment));
+			ASSERT_NE(strip, nullptr);
+			EXPECT_EQ(strip->isWorkedToFirst, isWorkedToFirst);
+			EXPECT_EQ(strip->isWorkedToLast, isWorkedToLast);
+		};
+		expect(0, 1, false, false); // beside the next segment's alone
+		expect(1, 1, true, false);
+		expect(2, 1, false, false); // what lies there is between
+		expect(3, 3, true, true);
+		take(field, 0, {});
+		settle();
+		expect(2, 1, false, true);
+	}
+
 	// Without it what somebody did is lost when he is called away, dies, or has his field changed under him.
 	TEST_F(StripSystemTest, WhatIsDoneOfAStretchIsKeptHoweverItEnds) {
 		enum class Ending : std::uint8_t { LetGo, Death, RowsTurned, FieldRemoved };

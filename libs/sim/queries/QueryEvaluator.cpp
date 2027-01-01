@@ -1520,8 +1520,8 @@ namespace queries {
 			return PassOverReason::None;
 		}
 
-		/// A strip another holds is passed over before anything is asked of the ground. He goes to its nearer end, or to the
-		/// other when he has no way to that one.
+		/// A strip another holds is passed over before anything is asked of the ground. He goes to the end work begins at, or to
+		/// the other when he has no way to that one.
 		[[nodiscard]] PassOverReason passOverStrip(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			if (const PassOverReason claimed = readClaims(candidate, holder); claimed != PassOverReason::None) {
 				return claimed;
@@ -2709,16 +2709,15 @@ namespace queries {
 			}
 		}
 
-		/// A strip of the goal's field, at the end of its open ground nearer him.
+		/// A strip of the goal's field, at the end of its open ground he would begin at.
 		[[nodiscard]] QueryCandidate stripCandidate(const SourcePlan& source, bool fallbackPhase, const ecs::OpenStrip& strip) const {
-			const bool lastIsNearer =
-				ecs::metersApart(request.position, strip.lastEnd) < ecs::metersApart(request.position, strip.firstEnd);
-			return directCandidate(strip.key, source, fallbackPhase, lastIsNearer ? strip.lastEnd : strip.firstEnd);
+			return directCandidate(strip.key, source, fallbackPhase, strip.startFor(request.position));
 		}
 
-		/// The goal's open strips, each scored by its nearer end and asked best first, until none left could do better than what
-		/// is found. A block is scored first, and its strips only once it is the best left: the order they are asked in is the
-		/// one scoring them all would give. One on ground he can't get to is passed by before its claim or a stand point is asked.
+		/// The goal's open strips, each scored by the end he would begin at and asked best first, until none left could do better
+		/// than what is found. A block is scored first, and its strips only once it is the best left: the order they are asked in
+		/// is the one scoring them all would give. One on ground he can't get to is passed by before its claim or a stand point
+		/// is asked.
 		void considerStrips(const SourcePlan& source, bool fallbackPhase) {
 			if (request.goal->strips == nullptr || request.goal->strips->all().empty()) {
 				return;
@@ -2772,15 +2771,14 @@ namespace queries {
 				steps.pop_back();
 				if (step.isBlock) {
 					for (const uint32_t index : blocks[step.index].strips) {
-						const ecs::OpenStrip& strip = strips[index];
-						const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
-						const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
-						const float			  meters = std::min(toFirst, toLast);
+						const ecs::OpenStrip&	strip = strips[index];
+						const world::WorldPoint start = strip.startFor(request.position);
+						const float				meters = ecs::metersApart(request.position, start);
 						if (meters > reach) {
 							pastReach = pastReach || meters > request.withinMeters;
 							continue;
 						}
-						const float score = scoreAt(strip, toLast < toFirst ? strip.lastEnd : strip.firstEnd, meters);
+						const float score = scoreAt(strip, start, meters);
 						steps.push_back({.score = score, .index = index});
 						std::ranges::push_heap(steps, ranksLater);
 					}

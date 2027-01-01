@@ -245,6 +245,15 @@ namespace fields {
 		return strips;
 	}
 
+	bool StripCutter::isWorkedAt(const Vec2i64& point) const {
+		const geometry::TreeBox at = boxOf({point});
+		// No two polygons share ground, so a point in a hole, or on an island in one, tells by how many rings it is in.
+		const auto ringsRound = std::ranges::count_if(worked, [&](const BoxedRing& boxed) {
+			return boxed.box.meets(at) && geometry::pointInPolygon(point, boxed.ring) == geometry::PointInPolygon::Inside;
+		});
+		return ringsRound % 2 != 0;
+	}
+
 	Ring StripCutter::outlineAbout(const StripKey& key) const {
 		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
 		return withoutFarCorners(outline.front().ring, {.low = low, .high = low + Vec2i64{size.lengthMm, size.widthMm}});
