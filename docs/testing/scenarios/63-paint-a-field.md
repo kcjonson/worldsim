@@ -34,7 +34,7 @@ Step 8 needs the settings file, so launch without `--no-settings` for it, note t
 7. With a 1 m brush, scribble without letting go until it reads "too complex": red. Release: "Shape too complex: 1,000 points at most", and nothing placed.
 8. Pick Square and another width, quit, start again, and open Field: Paint is on, with that brush.
 9. Build, then Foundation: Rectangle and Freeform alone are offered.
-10. Hold the button and drag, stop away from the middle of the view, and turn the wheel out and in: the view zooms, the brush stays on its ground, and no band is painted. Drag on: the fill goes on from the brush.
+10. Hold the button and drag, stop away from the middle of the view, turn the wheel out and in, and press Home: the view zooms, the brush stays on its ground, and no band is painted. Drag on: the fill goes on from the brush.
 11. Still holding, drag down under the key guide and the strip, along, and back up beside them: the fill goes where the pointer went. Let go under the strip: placed as shown, and no button of the strip pressed.
 
 ---
