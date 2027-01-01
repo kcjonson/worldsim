@@ -5902,7 +5902,8 @@ namespace ecs::test {
 			return hauler;
 		}
 
-		/// Walk him till he lifts something, `seen` coming into his sight once he is two metres on: its item.
+		/// Walk him till he starts to lift something, `seen` coming into his sight once he is two metres on: its item, or nothing
+		/// if what he does first is no pickup.
 		std::string liftsNext(EntityID hauler, std::optional<Pile> seen) {
 			const world::WorldPoint from = world->getComponent<Location>(hauler)->point;
 			const Task&				task = *getTask(hauler);
@@ -5914,7 +5915,8 @@ namespace ecs::test {
 				world->update(kFrame);
 				walkAFrame(hauler);
 			}
-			return assets::AssetRegistry::Get().getDefName(task.chain.goal.item);
+			const bool lifts = world->getComponent<Action>(hauler)->isActive() && !task.chain.goal.carried && !task.chain.goodsTaken;
+			return lifts ? assets::AssetRegistry::Get().getDefName(task.chain.goal.item) : "";
 		}
 
 		static uint32_t idOf(const char* item) { return assets::AssetRegistry::Get().getDefNameId(item); }
@@ -5971,6 +5973,13 @@ namespace ecs::test {
 			 std::nullopt,
 			 "SmallStone"},
 			{"far Sticks", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, std::nullopt, "PlantFiber"},
+			{"Sticks a hair past the most he walks to add to his load",
+			 {30.0F, 0.0F},
+			 {{"Stick", 6}},
+			 {{34.0F, 0.0F}, "SmallStone", 5},
+			 {{{80.2F, 0.0F}, "Stick", 20}},
+			 std::nullopt,
+			 "SmallStone"},
 			{"many Sticks near by", {-25.25F, 11.64F}, sticksAndFiber, fiber, {farSticks}, Pile{{-19.0F, 6.0F}, "Stick", 40}, "Stick"},
 		};
 		for (const Case& each : cases) {
