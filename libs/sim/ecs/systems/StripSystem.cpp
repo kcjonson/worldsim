@@ -227,6 +227,17 @@ namespace ecs {
 		return worked->moveOn(worker, key, millimeters);
 	}
 
+	geometry::TreeBox StripSystem::halfMetreBox(const StripKey& key, std::int32_t halfMetre) const {
+		const fields::StripSize& size = fieldStore->config().strips;
+		const Vec2i64			 low = lowCornerOf(key, halfMetre, size);
+		return {
+			.lowX = static_cast<double>(low.x),
+			.lowY = static_cast<double>(low.y),
+			.highX = static_cast<double>(low.x + fields::kHalfMetreMm),
+			.highY = static_cast<double>(low.y + size.widthMm)
+		};
+	}
+
 	bool StripSystem::enterHalfMetre(const fields::Stretch& stretch, std::int32_t halfMetre) {
 		if (isTakenNow(stretch.rows, stretch.strip, halfMetre)) {
 			foundInTheWay.push_back({.strip = stretch.strip, .halfMetre = halfMetre});

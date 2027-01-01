@@ -58,6 +58,8 @@ namespace fields {
 
 		/// Where along the row work has come to.
 		[[nodiscard]] std::int64_t reached() const;
+		/// The middle, across the rows, of the widest piece of `ground` that work comes to next.
+		[[nodiscard]] geometry::Vec2i64 middleAhead() const;
 	};
 
 	class WorkedGround {

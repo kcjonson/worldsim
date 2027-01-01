@@ -83,9 +83,10 @@ namespace ecs {
 		[[nodiscard]] const fields::Stretch* stretchOf(EntityID worker, const fields::StripKey& key) const;
 		/// WorkedGround::moveOn.
 		[[nodiscard]] bool moveOn(EntityID worker, const fields::StripKey& key, double millimeters);
-		/// Whoever works `stretch` comes to that half metre of its strip, counted from the strip's start. What grows on his
-		/// ground there is turned under. False when something is in the way: it stays closed then, and is looked at again until
-		/// that is gone.
+		/// That half metre of a strip, counted from the strip's start, in the rows' millimetres.
+		[[nodiscard]] geometry::TreeBox halfMetreBox(const fields::StripKey& key, std::int32_t halfMetre) const;
+		/// Whoever works `stretch` comes to that half metre of its strip. What grows on his ground there is turned under.
+		/// False when something is in the way: it stays closed then, and is looked at again until that is gone.
 		bool enterHalfMetre(const fields::Stretch& stretch, std::int32_t halfMetre);
 		/// The half metres found closed so, the next to be looked at again first.
 		struct FoundClosed {

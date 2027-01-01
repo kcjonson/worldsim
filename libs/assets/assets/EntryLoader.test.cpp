@@ -680,11 +680,11 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<action id=\"drink\"> has no duration; give seconds, workFrom with skill, or an open-ended effect"},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" seconds="5" interruptable="true" pays="along"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
-		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound, "
+		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work> or <till> effect or an upTo bound) runs until its bound, "
 		 "got \"5\""},
 		{std::string(kThirst) +
 			 R"(<action id="sip" seconds="2" interruptable="false"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/></action>)",
-		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound, "
+		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work> or <till> effect or an upTo bound) runs until its bound, "
 		 "got \"2\""},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" interruptable="true" pays="end"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
@@ -1087,6 +1087,8 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 		 "<action id=\"lift\"> motion must be letters, digits, and underscores, got \"\""},
 		{R"(<action id="lay_by" seconds="1" interruptable="true"><undress what="boots"/></action>)",
 		 "<action id=\"lay_by\"> effect 1 <undress> what must be one of gear, got \"boots\""},
+		{R"(<action id="till" interruptable="true"><till squareMetersPerHour="0" skill="Farming"/></action>)",
+		 "<action id=\"till\"> effect 1 <till> squareMetersPerHour must be a number above 0, got \"0\""},
 		{R"(<action id="lift" on="tree" seconds="1" interruptable="false"><take/></action>)",
 		 "<action id=\"lift\"> on must be a capability (" + capabilityNames() + "), loose_item, packaged, clothes, or armour, got \"tree\""},
 	};

@@ -309,7 +309,12 @@ namespace ecs {
 				ChecksumPart::Tasks,
 				{[](Action& action) { action.restored += 1.0F; },
 				 [](Action& action) { action.rowTarget = TakeSource{}; },
-				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
+				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; },
+				 [](Action& action) { action.rowTarget = WorkedStrip{.strip = {.field = 7}}; },
+				 [](Action& action) { action.workedStrip()->stand = pointFromLanding({0.5F, 0.5F}); },
+				 [](Action& action) { action.workedStrip()->standMm = 100.0; },
+				 [](Action& action) { action.workedStrip()->halfMetre = 1; },
+				 [](Action& action) { action.workedStrip()->isAtStart = true; }}
 			);
 			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);
 			for (const auto& [part, change] : changes) {

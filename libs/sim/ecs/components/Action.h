@@ -3,7 +3,7 @@
 // Action Component for Colonist Activities
 //
 // An action is what a colonist is doing at a location: a chain's `do` step running an action entry. The entry's rows
-// are applied in the order written; the one row that acts on a target (take, put, work, craft, install) reads that
+// are applied in the order written; the one row that acts on a target (take, put, work, craft, install, till) reads that
 // target from `Action::rowTarget`, which the `do` fills when the action starts.
 //
 // Related docs:
@@ -15,10 +15,14 @@
 #include "../EntityID.h"
 #include "Needs.h"
 
+#include <fields/StripKey.h>
 #include <world/coordinates/WorldPoint.h>
+
+#include <glm/vec2.hpp>
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -195,6 +199,20 @@ namespace ecs {
 		float skillLevel = 0.0F;
 	};
 
+	/// The strip of a field a `<till>` works. How far it has come is the strip's Stretch.
+	struct WorkedStrip {
+		fields::StripKey strip;
+		double			 millimetersPerSecond = 0.0; // along the row, of game time
+		glm::vec2		 ahead{0.0F};				 // the way work goes, in metres from where it began
+		/// Where he stands for the ground work has come to, found when it had come `standMm` of its way.
+		world::WorldPoint stand;
+		double			  standMm = 0.0;
+		std::int32_t	  halfMetre = -1; // the last looked at
+		/// Work begins once he is at his first stand, or gets no nearer to it than he was.
+		bool   isAtStart = false;
+		double metersToStart = std::numeric_limits<double>::max();
+	};
+
 	/// Units of a thing a craft makes, and for a garment the material each is made of.
 	struct CraftOutput {
 		std::string defName;
@@ -268,10 +286,10 @@ namespace ecs {
 		EntityID item = kInvalidEntity;
 	};
 
-	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, `kill`, `wear`, or
-	/// `undress`), by its kind. A row names no target; the chain's `do` supplies it when the action starts.
+	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, `kill`, `wear`,
+	/// `undress`, or `till`), by its kind. A row names no target; the chain's `do` supplies it when the action starts.
 	using ActionRowTarget =
-		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, KilledCreature, ChangedGarment>;
+		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, KilledCreature, ChangedGarment, WorkedStrip>;
 
 	// ============================================================================
 	// Action Component
@@ -383,6 +401,10 @@ namespace ecs {
 
 		/// The garment put on or taken off; none for any other action.
 		[[nodiscard]] const ChangedGarment* changedGarment() const { return std::get_if<ChangedGarment>(&rowTarget); }
+
+		/// The strip tilled; none for any other action.
+		[[nodiscard]] const WorkedStrip* workedStrip() const { return std::get_if<WorkedStrip>(&rowTarget); }
+		[[nodiscard]] WorkedStrip*		 workedStrip() { return std::get_if<WorkedStrip>(&rowTarget); }
 
 		// --- Mutation methods ---
 

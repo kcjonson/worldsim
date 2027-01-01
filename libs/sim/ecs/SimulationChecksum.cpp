@@ -145,6 +145,10 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const KilledCreature& killed) { hash.addAll(killed.creature, killed.yieldDefName); }
 		void add(StateHash& hash, const ChangedGarment& garment) { hash.add(garment.item); }
+		void add(StateHash& hash, const WorkedStrip& till) {
+			add(hash, till.strip);
+			hash.addAll(till.millimetersPerSecond, till.stand, till.standMm, till.halfMetre, till.isAtStart, till.metersToStart);
+		}
 
 		template <typename... Alternatives>
 		void add(StateHash& hash, const std::variant<Alternatives...>& value) {
