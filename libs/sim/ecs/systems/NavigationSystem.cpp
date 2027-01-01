@@ -2176,6 +2176,9 @@ namespace ecs {
 		geometry::globe::ReachFrom reach(
 			mesh.view(), ground->place(), places.front().place(), radiusMm(agentRadiusMeters), beliefFrom(*ground, belief, mover).belief
 		);
+		if (!reach.reaches(ground->place())) {
+			return std::nullopt;
+		}
 		// Of every wall built, those near any of the places, so each place looks through only these.
 		const Anchored around{mesh, places.front()};
 		float		   farthest = 0.0F;

@@ -4857,6 +4857,28 @@ TEST_F(NavigationSystemTest, MoveOrderOntoAPlacedObstacleEndsBesideIt) {
 	EXPECT_LT(glm::distance(world::offset(kLanding, position.point), goal), 0.1F) << "stopped on its goal";
 }
 
+// Without it a strip that ends at a trunk, or in the band of a wall he stands outside of, is taken for shut off; or one
+// inside is taken for open.
+TEST_F(NavigationSystemTest, APlaceHeCanStandBesideIsOneHeHasAWayTo) {
+	registerObstacle("Test_NavTrunk", 0.4F);
+	constexpr glm::vec2 kTrunkOutside{10.0F, 15.0F};
+	constexpr glm::vec2 kTrunkInside{20.0F, 24.0F};
+	WalkRig				rig(glm::vec2{20.0F, 20.0F});
+	placeObstacles(rig.executor, "Test_NavTrunk", {kTrunkOutside, kTrunkInside});
+	buildWall(rig.cw, {17000, 20000}, {23000, 20000});
+	buildWall(rig.cw, {23000, 20000}, {23000, 26000});
+	buildWall(rig.cw, {23000, 26000}, {17000, 26000});
+	buildWall(rig.cw, {17000, 26000}, {17000, 20000});
+	settle(rig.nav);
+	const std::vector<world::WorldPoint> open{fromLanding(20.0F, 16.0F), kLanding + kTrunkOutside, fromLanding(20.0F, 20.0F)};
+	const std::vector<world::WorldPoint> shut{fromLanding(21.5F, 22.0F), kLanding + kTrunkInside};
+	std::vector<world::WorldPoint>		 places = open;
+	places.insert(places.end(), shut.begin(), shut.end());
+	EXPECT_EQ(rig.nav.placesWithNoWay(places, fromLanding(20.0F, 15.0F), kAgentRadius, {}, kInvalidEntity), std::optional(shut));
+	EXPECT_EQ(rig.nav.placesWithNoWay(places, kLanding + kUnmeshed, kAgentRadius, {}, kInvalidEntity), std::nullopt)
+		<< "from where he can't stand nothing is known";
+}
+
 // A point inside the mesh's edge by less than a mover's radius snaps to where his disc stands inside
 // it; a point off the mesh has nowhere to snap to.
 TEST_F(NavigationSystemTest, NearestPathablePointStandsClearOfTheMeshEdge) {

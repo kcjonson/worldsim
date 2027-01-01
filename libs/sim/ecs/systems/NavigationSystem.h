@@ -397,7 +397,7 @@ class NavigationSystem : public ISystem {
 
 	// Which of `places` `mover` at `from` has no way to, neither to the place nor to a spot standPointsBeside finds for it: as
 	// requestRoute would find under `belief`, but told at once and with one walk over the ground for all of them
-	// (geometry::globe::ReachFrom). nullopt while his own ground isn't meshed.
+	// (geometry::globe::ReachFrom). nullopt where he can't stand at `from` himself, which tells nothing of them.
 	[[nodiscard]] std::optional<std::vector<world::WorldPoint>> placesWithNoWay(std::span<const world::WorldPoint> places, world::WorldPoint from,
 																				float agentRadiusMeters, const geometry::nav::BeliefFilter& belief,
 																				EntityID mover) const;
