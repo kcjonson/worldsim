@@ -91,6 +91,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -8516,7 +8517,9 @@ namespace ecs::test {
 			arriveEveryone();
 		}
 		ASSERT_TRUE(putting());
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 		while (putting() && action.elapsed < action.duration - (kUpdate * kClockRate)) {
+			ASSERT_LT(std::chrono::steady_clock::now(), giveUp) << "the put never neared its end: " << action.elapsed << " of " << action.duration << " s";
 			update();
 		}
 		ASSERT_TRUE(putting());

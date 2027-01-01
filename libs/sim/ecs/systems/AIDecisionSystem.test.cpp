@@ -109,6 +109,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -14647,7 +14648,12 @@ namespace ecs::test {
 			}
 			std::vector<bool> found(asks.size());
 			std::size_t		  waiting = asks.size();
+			const auto		  giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(5);
 			while (waiting > 0) {
+				if (std::chrono::steady_clock::now() > giveUp) {
+					ADD_FAILURE() << waiting << " of " << asks.size() << " routes never answered";
+					return found;
+				}
 				for (std::size_t index = 0; index < asks.size(); ++index) {
 					if (const auto answer = tickets[index] != 0 ? nav->takeRouteAnswer(tickets[index]) : std::nullopt) {
 						found[index] = answer->outcome == ::nav::RouteOutcome::Routed;
