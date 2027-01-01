@@ -338,7 +338,12 @@ namespace {
 					});
 				} else if (step == 47) {
 					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.setRows(1, 90'000), ""); });
+					shows(ecs::ChecksumPart::Fields, [&] {
+						EXPECT_EQ(drawnFields.setCrop(1, assets::AssetRegistry::Get().getDefNameId("CropOne")), "");
+					});
 					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.rename(1, "North"), ""); });
+				} else if (step == 77) {
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_EQ(drawnFields.setCrop(1, 0), ""); });
 				} else if (step == 78) {
 					ASSERT_NE(drawnFields.get(2), nullptr);
 					EXPECT_GT(entities.getSystem<ecs::MarkSystem>().registry().regionMarkCount(drawnFields.get(2)->entity), 0U);
@@ -471,7 +476,7 @@ namespace {
 		for (const auto& [verb, times] : std::map<std::string, int>{
 				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
 				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4},
-				 {"field", 2}, {"field_rows", 1}, {"field_name", 2}, {"field_remove", 1}
+				 {"field", 2}, {"field_rows", 1}, {"field_crop", 2}, {"field_name", 2}, {"field_remove", 1}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}

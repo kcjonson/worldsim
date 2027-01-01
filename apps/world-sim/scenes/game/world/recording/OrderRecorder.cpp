@@ -44,6 +44,7 @@ namespace world_sim {
 			Reach{"demolish", {ChecksumPart::Construction, ChecksumPart::Goals}},
 			Reach{"field", {ChecksumPart::Positions, ChecksumPart::Fields}},
 			Reach{"field_rows", {ChecksumPart::Fields}},
+			Reach{"field_crop", {ChecksumPart::Fields}},
 			Reach{"field_name", {ChecksumPart::Fields}},
 			Reach{"field_remove", {ChecksumPart::Positions, ChecksumPart::Goals, ChecksumPart::Fields}},
 		};

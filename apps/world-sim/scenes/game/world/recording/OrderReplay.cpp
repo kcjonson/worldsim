@@ -9,6 +9,7 @@
 #include <assets/TurnQuanta.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/FieldSeed.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
@@ -58,7 +59,7 @@ namespace world_sim {
 
 			std::string give() {
 				using Verb = std::string (Giving::*)();
-				static constexpr std::array<std::pair<std::string_view, Verb>, 23> kVerbs = {{
+				static constexpr std::array<std::pair<std::string_view, Verb>, 24> kVerbs = {{
 					{"speed", &Giving::speed},
 					{"mark", &Giving::mark},
 					{"unmark", &Giving::unmark},
@@ -80,6 +81,7 @@ namespace world_sim {
 					{"demolish", &Giving::demolish},
 					{"field", &Giving::field},
 					{"field_rows", &Giving::fieldRows},
+					{"field_crop", &Giving::fieldCrop},
 					{"field_name", &Giving::fieldName},
 					{"field_remove", &Giving::fieldRemove},
 				}};
@@ -540,6 +542,14 @@ namespace world_sim {
 					return kUnreadable;
 				}
 				return to.simulation.fields().setRows(fieldNamed(line.value("field")).value_or(fields::kInvalidField), static_cast<std::int32_t>(*rows));
+			}
+			std::string fieldCrop() {
+				const std::string	plant = text("crop");
+				const std::uint32_t crop = assets::AssetRegistry::Get().getDefNameId(plant);
+				if (!plant.empty() && !ecs::seedOf(crop).has_value()) {
+					return "nobody can grow that";
+				}
+				return to.simulation.fields().setCrop(fieldNamed(line.value("field")).value_or(fields::kInvalidField), crop);
 			}
 			std::string fieldName() {
 				return to.simulation.fields().rename(fieldNamed(line.value("field")).value_or(fields::kInvalidField), text("name"));

@@ -331,9 +331,9 @@ Field marks earn no mark bonus, as a site's and a floor removal's don't (`markBo
 |---|---|
 | `field` | the frame's origin, ring in millimetres there, row direction |
 | `field_rows` | field, direction |
+| `field_crop` | field, and the plant's definition, or nothing for no crop |
 | `field_name` | field, name |
 | `field_remove` | field |
-| `field_crop`, with [Crops](./crops.md) | field, crop |
 
 A place goes back to its millimetres only to within one, so the `field` line carries the ring itself. The other lines name the field by two corners in a row, as a floor is named.
 

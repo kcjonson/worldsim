@@ -285,6 +285,11 @@ namespace world_sim {
 						values.emplace_back("rows", std::to_string(field.rowMillidegrees));
 						write("field_rows", std::move(values));
 					}
+					if (field.crop != (held != nullptr ? held->crop : 0U)) {
+						Values values = which;
+						values.emplace_back("crop", assets::AssetRegistry::Get().getDefName(field.crop)); // empty for none
+						write("field_crop", std::move(values));
+					}
 					if (field.name != (held != nullptr ? held->name : fields::nameGiven(id))) {
 						Values values = which;
 						values.emplace_back("name", field.name);
