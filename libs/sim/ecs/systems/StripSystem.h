@@ -175,6 +175,7 @@ namespace ecs {
 		void cutNext();
 		/// Its open ground, which `strips.open` has from then on.
 		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
+		[[nodiscard]] bool					 isAnyQueued(EntityID field) const;
 		void lookAtStorage();
 		void lookAtGround();
 		void lookAtSeed();

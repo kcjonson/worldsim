@@ -157,10 +157,13 @@ namespace ecs {
 			lookAgain();
 			cutNext();
 		}
-		if (!isJoined && queue.empty()) {
+		if (!isJoined) {
 			for (auto& [field, strips] : stripsOf) {
-				strips.cutter.reset();
-				strips.isCutOnce = strips.isCutOnce || (!strips.tiles.empty() && std::ranges::all_of(strips.tiles, &Tile::isKnown));
+				if (queue.empty()) {
+					strips.cutter.reset();
+				}
+				strips.isCutOnce =
+					strips.isCutOnce || (!strips.tiles.empty() && !isAnyQueued(field) && std::ranges::all_of(strips.tiles, &Tile::isKnown));
 			}
 		}
 		lookAtSeed();
@@ -416,6 +419,7 @@ namespace ecs {
 			if (isNew) {
 				found->second.rows = fields::axesOf(field);
 				found->second.storageVersion = storageVersion;
+				seeds.updatesLeft = 0; // one whose rows were turned has no seed of its own yet
 			}
 			readTilesOf(field, found->second, tilesLeft);
 		}
@@ -732,6 +736,11 @@ namespace ecs {
 			nearest = std::min({nearest, metersApart(strip.firstEnd, place), metersApart(strip.lastEnd, place)});
 		}
 		return nearest;
+	}
+
+	bool StripSystem::isAnyQueued(EntityID field) const {
+		const auto first = queue.lower_bound({.field = field, .rowMillidegrees = std::numeric_limits<std::int32_t>::min()});
+		return first != queue.end() && first->field == field;
 	}
 
 	void StripSystem::forgetQueued(EntityID field) {

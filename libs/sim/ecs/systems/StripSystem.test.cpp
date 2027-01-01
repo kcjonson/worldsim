@@ -720,8 +720,13 @@ namespace ecs::test {
 		EXPECT_FALSE(isOffered()) << "no crop";
 		ASSERT_EQ(store.setCrop(id, crop), "");
 		EXPECT_TRUE(isOffered());
+		while (strips->seedCount().updatesLeft < 2) {
+			step(1);
+		}
 		world->addComponent<Packaged>(seed, Packaged{});
-		EXPECT_FALSE(isOffered()) << "in a crate";
+		step(1);
+		EXPECT_FALSE(strips->mayBeginStrip(field)) << "in a crate, and seen at once";
+		EXPECT_EQ(tillGoal(), nullptr);
 	}
 
 	// Without it ground is tilled that no seed is left for, or whoever is at work on a strip loses it at the limit.
@@ -762,6 +767,37 @@ namespace ecs::test {
 		settle();
 		EXPECT_TRUE(strips->mayBeginStrip(field));
 		EXPECT_NE(tillGoal(), nullptr);
+	}
+
+	// Without it a small field waits for every strip of a large new one.
+	TEST_F(StripSystemTest, AFieldIsBegunOnceItsOwnStripsAreCut) {
+		const EntityID small = drawField();
+		const EntityID large = drawField(
+			rectangle(0, 10'000, 200'000, 110'000),
+			0,
+			{rectangle(0, 10'000, 100'000, 110'000), rectangle(100'000, 10'000, 200'000, 110'000)}
+		);
+		seedStoreAt(*world, kLanding, 1000);
+		settle();
+		EXPECT_TRUE(strips->mayBeginStrip(small));
+		EXPECT_FALSE(strips->mayBeginStrip(large)) << "most of it is still to be cut";
+	}
+
+	// Without it a field whose rows turn while somebody is at work on it has no seed until storage is next counted.
+	TEST_F(StripSystemTest, AFieldWithItsRowsTurnedHasItsSeedAsSoonAsItIsCut) {
+		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
+		strips->setStripsCutPerUpdate(1000);
+		settle();
+		const StripKey key = keyOf(field, 1, 1);
+		const EntityID worker = workerOn(key, kLanding);
+		ASSERT_TRUE(strips->moveOn(worker, key, 4000.0));
+		ASSERT_EQ(store.setRows(store.all().front().id, 90'000), "");
+		step(1);
+		ASSERT_TRUE(worked.stretches().empty());
+		ASSERT_TRUE(strips->openStrips(field).empty()) << "joining took the whole update";
+		step(1);
+		EXPECT_TRUE(strips->mayBeginStrip(field));
 	}
 
 	// Without it each of two fields is tilled for all the seed there is.
