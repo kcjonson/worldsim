@@ -8271,7 +8271,7 @@ TEST_F(NavigationSystemTest, AMoveOrderStopsAtTheNearestPointOfTheGroundHeMayGoT
 	const world::WorldPoint clicked = fromLanding(1.0F, 1.0F);
 	const world::WorldPoint from = fromLanding(12.0F, -5.0F);
 	constexpr float			kEdgeMeters = 10.0F;
-	for (const float slant : {0.0F, 0.6F}) {
+	for (const float slant : {0.0F, 0.2F, 0.4F, 0.6F}) {
 		SCOPED_TRACE(slant);
 		const glm::vec2 inward{std::cos(slant), std::sin(slant)};
 		const auto		isMayGo = [&](world::WorldPoint point) {
