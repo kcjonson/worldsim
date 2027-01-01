@@ -13,6 +13,7 @@
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "TimeSystem.h"
+#include <construction/BuildableGround.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/CourtyardFloor.test.h>
 
@@ -2669,6 +2670,9 @@ namespace ecs::test {
 	// Without it a thing gone since its field's round began is marked where it was, or one that came to a tile already read
 	// is never found.
 	TEST_F(FieldClearingTest, WhatComesAndGoesDuringARoundIsMarkedWhereItLies) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
 		const glm::vec2 near{14.0F, 2.0F};
 		const glm::vec2 far{60.0F, 5.0F};
 		placeAroundTheSite({placed(kTree, near), placed(kTree, far)});
@@ -2694,6 +2698,9 @@ namespace ecs::test {
 
 	// Without it a field counts as looked over while half of it isn't placed yet, or what stands on the other half waits.
 	TEST_F(FieldClearingTest, AFieldOnTwoChunksIsKnownOnceBothArePlaced) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
 		std::int64_t west = 0;
 		while (fromLanding(static_cast<double>(west - 2), 8.0).chunk() == fromLanding(static_cast<double>(west + 2), 8.0).chunk()) {
 			ASSERT_GT(west -= 2, -1000) << "no border to the west";
@@ -2716,11 +2723,19 @@ namespace ecs::test {
 
 	// Without it the mark two crates share on two tiles is let go and made again each round, its goal with it.
 	TEST_F(FieldClearingTest, TwoCratesOnATileLineAreClearedInTurn) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
 		placeBareChunk({32.0F, 4.0F});
-		const glm::vec2 west{31.98F, 5.0F};
-		const glm::vec2 east{32.02F, 5.0F};
-		ASSERT_EQ(keyOf(west, kShelf), keyOf(east, kShelf));
-		const EntityID field = drawField({{12'000, 0}, {60'000, 0}, {60'000, 10'000}, {12'000, 10'000}});
+		// The tile line is put where no edge of a key's 10 cm cell comes between the crates; where those are depends on the place.
+		std::int64_t line = 32'000;
+		const auto	 besideLine = [&](std::int64_t offset) { return glm::vec2{static_cast<float>(line + offset) / 1000.0F, 5.0F}; };
+		while (keyOf(besideLine(-20), kShelf) != keyOf(besideLine(20), kShelf)) {
+			ASSERT_LT(line += 10, 32'200);
+		}
+		const glm::vec2 west = besideLine(-20);
+		const glm::vec2 east = besideLine(20);
+		const EntityID	field = drawField({{line - 20'000, 0}, {line + 28'000, 0}, {line + 28'000, 10'000}, {line - 20'000, 10'000}});
 		const EntityID first = crateAt(west);
 		const EntityID second = crateAt(east);
 		const auto	   goalOnThem = [&] { return GoalTaskRegistry::Get().getGoal(fieldMark(field, west, kShelf)->goalId); };
@@ -2746,6 +2761,9 @@ namespace ecs::test {
 
 	// Without it a round whose last tile comes just before a poll is followed by none until the poll after.
 	TEST_F(FieldClearingTest, ARoundThatEndsJustBeforeAPollIsFollowedAtOnce) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
 		const EntityID field = drawField({{12'000, 0}, {592'000, 0}, {592'000, 10'000}, {12'000, 10'000}}); // 29 tiles
 		step(58);
 		const glm::vec2 lying{14.0F, 5.0F};

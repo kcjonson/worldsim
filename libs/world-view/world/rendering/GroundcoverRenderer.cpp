@@ -111,16 +111,21 @@ void GroundcoverRenderer::buildGroundcoverChunk(const world::ChunkCoordinate& co
 	}
 	auto&		   registry = assets::AssetRegistry::Get();
 	const uint32_t chunkDraws = chunkDrawsOf(coord);
+	// Looked up only where the name changes: a chunk can hold 150,000 tufts, nearly all of one def
+	const std::string*		   lookedUp = nullptr;
+	std::vector<VariantTufts>* variants = nullptr; // null where `lookedUp` isn't groundcover
 	index->forEach([&](const assets::PlacedEntity& placed) {
 		const auto* e = &placed;
-		const auto* def = registry.getDefinition(e->defName);
-		if (def == nullptr || def->role != assets::AssetRole::Groundcover) {
-			return;
+		if (lookedUp == nullptr || *lookedUp != e->defName) {
+			lookedUp = &e->defName;
+			const auto* def = registry.getDefinition(e->defName);
+			variants = def != nullptr && def->role == assets::AssetRole::Groundcover ? &cache.byDef[e->defName] : nullptr;
+			if (variants != nullptr) {
+				variants->resize(std::max<uint32_t>(1, def->variantCount));
+			}
 		}
-		const uint32_t variantCount = std::max<uint32_t>(1, def->variantCount);
-		auto&		   buckets = cache.byDef[e->defName];
-		if (buckets.size() != variantCount) {
-			buckets.resize(variantCount);
+		if (variants == nullptr) {
+			return;
 		}
 		// Kept from the chunk's middle, so the list never changes as the camera moves.
 		const glm::vec2 local(e->offset.meters());
@@ -131,7 +136,7 @@ void GroundcoverRenderer::buildGroundcoverChunk(const world::ChunkCoordinate& co
 		cache.bounds->maxX = std::max(cache.bounds->maxX, local.x);
 		cache.bounds->minY = std::min(cache.bounds->minY, local.y);
 		cache.bounds->maxY = std::max(cache.bounds->maxY, local.y);
-		buckets[variantAt(chunkDraws, local, variantCount)].instances.emplace_back(
+		(*variants)[variantAt(chunkDraws, local, static_cast<uint32_t>(variants->size()))].instances.emplace_back(
 			cedar::Vec2(local.x, local.y), e->rotation, e->scale, cedar::Color(e->colorTint)
 		);
 	});

@@ -17,6 +17,7 @@
 #include "StorageGoalSystem.h"
 #include "TimeSystem.h"
 #include "ToolSearch.h"
+#include "UseRoom.h"
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
@@ -2497,7 +2498,7 @@ namespace ecs {
 					.label = m_navSystem->componentAt(location.point),
 					.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
 				};
-				if ((reach != nullptr && reach->hasVerdict(verdict)) ||
+				if ((reach != nullptr && knowsNoWayTo(*reach, m_navSystem, verdict)) ||
 					(!standsBeside(who.label, who.radiusMeters) &&
 					 !sitesReached.nearestStand(*world, m_constructionWorld, *m_navSystem, destination, at, who).has_value())) {
 					continue;
@@ -2515,7 +2516,7 @@ namespace ecs {
 		}
 		const auto* reach = world->getComponent<SourceReachMemo>(colonist);
 		const PlaceKey key = verdictKeyOf(target.identity, target.position);
-		if (reach != nullptr && (reach->hasVerdict(key) || reach->hasWayToProve(key))) {
+		if (reach != nullptr && (knowsNoWayTo(*reach, m_navSystem, key) || reach->hasWayToProve(key))) {
 			return false;
 		}
 		const auto* radius = world->getComponent<AgentRadius>(colonist);
@@ -2529,9 +2530,12 @@ namespace ecs {
 		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return true;
 		}
-		const bool tried = std::ranges::any_of(listed, [&](const Fetcher& fetcher) { return fetcher.reach->hasVerdict(goods); });
+		const auto toldNoWay = [&](const Fetcher& told) {
+			return std::ranges::any_of(listed, [&](const Fetcher& each) { return tellsOthersNoWayTo(*each.reach, m_navSystem, goods, told.position); });
+		};
 		return std::ranges::any_of(listed, [&](const Fetcher& fetcher) {
-			if (tried && (fetcher.reach->hasVerdict(goods) || (!stored && fetcher.memory->getWorldEntity(goods) == nullptr))) {
+			if (knowsNoWayTo(*fetcher.reach, m_navSystem, goods) ||
+				(!stored && fetcher.memory->getWorldEntity(goods) == nullptr && toldNoWay(fetcher))) {
 				return false;
 			}
 			return standsBesideGoods(fetcher.label, fetcher.radius, at, stored);
@@ -2642,11 +2646,12 @@ namespace ecs {
 		findFetchers(decision, item);
 		// What lies where he can get to it himself is enough though no hauler can, or he would cut for ever beside it.
 		const auto hasWayHimself = [&](const PlaceKey& key, world::WorldPoint at) {
-			if (decision.memory.getWorldEntity(key) == nullptr || !standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false)) {
+			if (decision.memory.getWorldEntity(key) == nullptr || !standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false) ||
+				knowsNoWayTo(decision.sourceReach, m_navSystem, key)) {
 				return false;
 			}
 			for (auto [colonist, reach, member] : world->view<SourceReachMemo, ColonyMember>()) {
-				if (reach.hasVerdict(key)) {
+				if (tellsOthersNoWayTo(reach, m_navSystem, key, decision.position)) {
 					return false;
 				}
 			}
@@ -3192,6 +3197,7 @@ namespace ecs {
 			return offer.goal.quantity >= all ||
 				   (addsToLoad(offer) && offer.goal.quantity >= liftOnceDelivered(decision, gathered.kinds.front(), offer.goal.item));
 		};
+		std::optional<std::pair<uint64_t, uint32_t>> walksToPileOf; // root and item
 		supplyLegs.clear();
 		for (std::size_t at = 0; at < trace.options.size(); ++at) {
 			EvaluatedOption& option = trace.options[at];
@@ -3219,6 +3225,9 @@ namespace ecs {
 				const bool	headingThere = chainMatches(offer, task) && !task.chain.goodsTaken;
 				const float nearer = headingThere ? margin : 0.0F;
 				const float mayAdd = headingThere ? offer.supply->keptMarginSeconds : 0.0F;
+				if (headingThere && offer.gatheringLeg == GatheringLeg::Pile) {
+					walksToPileOf = std::pair(root, item);
+				}
 				supplyLegs.push_back({
 					.root = root,
 					.item = item,
@@ -3262,11 +3271,14 @@ namespace ecs {
 			const bool		 hasSome = gathersFor(task, cheapest.root, cheapest.item);
 			const bool		 gathering = hasSome || addsToLoad(chainOffers[trace.options[cheapest.option].chainOffer]);
 			// With goods in hand he adds more only from a source that adds little enough to his walk in, and costs no more now than
-			// coming back for it would.
-			const bool worthIt =
+			// coming back for it would. While he walks to another pile, a source of what he holds is taken as the in-progress
+			// margin farther off: a step toward the pile may be one toward that source too, and would turn him.
+			const bool	turnsHim = hasSome && walksToPileOf.has_value() && *walksToPileOf != rootAndItem(cheapest);
+			const float nowPerUnit = turnsHim ? tripCostPerUnit(cheapest.trip, -margin) : cheapest.secondsPerUnit;
+			const bool	worthIt =
 				!gathering ||
-				(cheapest.joins &&
-				 queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
+				(cheapest.joins && (!turnsHim || joinsLoad(cheapest.trip, -margin)) &&
+				 queries::costsNoMore(nowPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
 			for (std::size_t at = 0; at < legs.size(); ++at) {
 				// Another kind he had better come back for is still work to weigh against what he could add.
 				const bool		 taken = at == 0 && (worthIt || !hasSome);
@@ -4267,7 +4279,7 @@ namespace ecs {
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
 			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
 				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, {.colonist = decision.entity}) < pile->quantity &&
-				!decision.sourceReach.hasVerdict(verdictKeyOf(TargetIdentity{key}, remembered->position))) {
+				!knowsNoWayTo(decision.sourceReach, m_navSystem, key)) {
 				piles.bound.push_back({.container = pile->boundFor, .key = key, .meters = metersApart(decision.position, remembered->position)});
 			}
 		}
@@ -4524,7 +4536,7 @@ namespace ecs {
 	}
 
 	std::optional<world::WorldPoint> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
-		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+		if (decision.haveMesh && knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
 			return std::nullopt;
 		}
 		const world::WorldPoint here = decision.position;
@@ -4915,12 +4927,15 @@ namespace ecs {
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
 		request.decisionDraws = true;
-		// He is still shut in while no wall stands between him and where that was found.
+		// Shut in as far as his ground tells, or still, while no wall he knows stands between him and where a stroll found it.
 		if (offer.drawsPlace && !offer.searches() && decision.haveMesh) {
 			const std::optional<world::WorldPoint> shutInAt = decision.sourceReach.shutInAt(
 				{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = decision.memory.beliefVersion}, m_tick
 			);
-			request.drawsInsideWalls = shutInAt.has_value() && !m_navSystem->wallBlocksWalking(*shutInAt, decision.position);
+			request.drawsInsideWalls = decision.sourceReach.isShutIn() || (shutInAt.has_value() &&
+				!m_navSystem->wallBlocksWalking(
+					*shutInAt, decision.position, {.knownSegments = &decision.memory.knownSegments, .knownOpenings = &decision.memory.knownOpenings}
+				));
 		}
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;
@@ -5273,7 +5288,8 @@ namespace ecs {
 		// A site that takes deliveries anywhere is reached when any stand of it is.
 		const auto routeEnd = [&](const ChainTarget& target) {
 			const std::optional<world::WorldPoint> own = chainRouteEnd(decision, target);
-			if (own.has_value() || !decision.haveMesh || decision.sourceReach.hasVerdict(verdictKeyOf(target.identity, target.position))) {
+			if (own.has_value() || !decision.haveMesh ||
+				knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
 				return own;
 			}
 			return sitesReached.nearestStand(

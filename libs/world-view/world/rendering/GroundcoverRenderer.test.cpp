@@ -286,4 +286,29 @@ namespace {
 		EXPECT_EQ(sorted(drawn), drawnAfresh());
 	}
 
+#ifdef DEVELOPMENT_BUILD
+	// A chunk of dense grassland holds 150,000 tufts, so building its lists must not look a name up for each.
+	TEST_F(GroundcoverRendererTest, BuildingAChunkLooksNoNameUpPerTuft) {
+		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const auto			   lookupsWith = [&](int tufts) {
+			std::vector<assets::PlacedEntity> placed;
+			for (int tuft = 0; tuft < tufts; ++tuft) {
+				placed.push_back(tuftAt({static_cast<double>(tuft), 0.0}));
+			}
+			store(placed);
+			worldview::GroundcoverRenderer renderer(executor);
+			const std::uint64_t			   before = registry.nameLookups();
+			EXPECT_EQ(draw(renderer).size(), placed.size());
+			return registry.nameLookups() - before;
+		};
+		(void)lookupsWith(1); // makes the meshes
+		registry.countNameLookups(true);
+		const std::uint64_t one = lookupsWith(1);
+		const std::uint64_t hundred = lookupsWith(100);
+		registry.countNameLookups(false);
+		EXPECT_GT(one, 0U);
+		EXPECT_EQ(hundred, one);
+	}
+#endif
+
 } // namespace

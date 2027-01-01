@@ -47,6 +47,7 @@
 #include "StandPoints.h"
 
 #include <assets/placement/RemovalCursor.h>
+#include <globe/GroundExtent.h>
 #include <globe/PatchableMesh.h>
 #include <globe/Place.h>
 #include <globe/SpaceGrid.h>
@@ -348,8 +349,16 @@ class NavigationSystem : public ISystem {
 	// thickness, round past a joined end, open across a built window and a built door that isn't locked.
 	[[nodiscard]] bool wallBlocksReach(world::WorldPoint first, world::WorldPoint second) const;
 
-	// As wallBlocksReach, for walking the straight line: open across a built door that isn't locked, alone.
-	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second) const;
+	// As wallBlocksReach, for walking the straight line, by the walls `belief` knows alone. A door it doesn't know is wall, as to
+	// a route. One it knows is read as people pass it, open unless locked, whoever asks: for an animal too, though its routes
+	// pass only one that is always open or held open.
+	[[nodiscard]] bool wallBlocksWalking(world::WorldPoint first, world::WorldPoint second, const geometry::nav::BeliefFilter& belief) const;
+
+	// Answers, for a point no more than `reachMeters` from `from`, how many metres a disc of `agentRadiusMeters` walks straight at
+	// it from `from` before it is against the first built wall in the way, the whole way when none is. Walls and doors are read
+	// as wallBlocksWalking reads them, and once, here: ask it at once, and keep it for no later tick.
+	[[nodiscard]] std::function<float(world::WorldPoint)> clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
+																		const geometry::nav::BeliefFilter& belief) const;
 
 	// The meshed faces that meet the box from `lowMeters` to `highMeters` in `frame`, reached from those under `seeds`
 	// (nav::globe::groundNear). The faces only the rings of `openUnder` cover read as the ground beneath them, as if those
@@ -380,6 +389,11 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] std::optional<world::WorldPoint> moveOrderPoint(world::WorldPoint clicked, world::WorldPoint from, float agentRadiusMeters,
 																  const geometry::nav::BeliefFilter& belief = {}, EntityID mover = kInvalidEntity,
 																  const std::function<bool(world::WorldPoint)>& mayGo = {}) const;
+
+	// How far all the ground reaches that `mover` can walk to from `from` under `belief`, worked out at once
+	// (geometry::globe::ReachFrom::extent, in 2000 steps at the most): ground past it he has no way to.
+	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
+	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.

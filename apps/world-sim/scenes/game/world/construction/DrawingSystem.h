@@ -519,6 +519,15 @@ namespace world_sim {
 			construction::FoundationId			 host,
 			bool								 built
 		);
+		/// The same of a chain in `frame`'s millimetres.
+		DevWallCommit devCommitWalls(
+			const world::Frame&		   frame,
+			const geometry::Ring&	   chain,
+			const std::string&		   material,
+			const std::string&		   thicknessPreset,
+			construction::FoundationId host,
+			bool					   built
+		);
 
 		/// Commit an opening straight to the topology and spawn its mirror entity,
 		/// bypassing the draw tool and the soft validator (the opening analogue of the

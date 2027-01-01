@@ -6,6 +6,7 @@
 #include "../PlaceKeyChangeLog.h"
 #include "../TargetIdentity.h"
 
+#include <globe/GroundExtent.h>
 #include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
@@ -58,12 +59,17 @@ namespace ecs {
 				key			 = now;
 				staleBefore	 = 0;
 				sweepPending = false;
+				refusals	 = 0;
+				forgetGround();
 				return;
 			}
 			if (key->connectivityEpoch != now.connectivityEpoch) {
 				key->connectivityEpoch = now.connectivityEpoch;
 				staleBefore			   = tick;
 				sweepPending		   = !verdicts.empty();
+			}
+			if (ground.has_value() && ground->tick < staleBefore && tick - ground->tick >= kVerdictMinTicks) {
+				forgetGround();
 			}
 			if (!sweepPending) {
 				return;
@@ -121,12 +127,74 @@ namespace ecs {
 			return holds ? std::optional(shutIn->at) : std::nullopt;
 		}
 
-		/// The changes to the set of verdicts: its version moves whenever one is found or forgotten, so a query's
+		/// How far the ground he can get to reaches from `at`, walked over from his side at AI update `tick`; no extent when
+		/// that found no end to it, so he is not known to be shut in.
+		struct Ground {
+			world::WorldPoint							 at;
+			std::uint64_t								 tick = 0;
+			float										 radius = 0.0F; ///< his, which it was walked over with
+			std::optional<geometry::globe::GroundExtent> extent;
+		};
+
+		/// So many routes in a row with no known way, and his ground is walked over. They never say themselves he is shut in.
+		static constexpr std::uint8_t kRefusalsToMeasure = 3;
+
+		/// A route's search found no known way to what he was after. Whether to walk over his ground now (recordGround): a door
+		/// locked on him since moves no epoch, so what was found kVerdictMinTicks ago is found afresh.
+		[[nodiscard]] bool noteRefusal(const Key& now, std::uint64_t tick) {
+			keep(now, tick);
+			refusals = std::min<std::uint8_t>(static_cast<std::uint8_t>(refusals + 1), kRefusalsToMeasure);
+			return refusals == kRefusalsToMeasure && (!ground.has_value() || tick - ground->tick >= kVerdictMinTicks);
+		}
+
+		/// Held as a verdict is, until noteRefusal asks for another.
+		void recordGround(Ground found) {
+			forgetGround();
+			ground = std::move(found);
+			if (isShutIn()) {
+				changes.recordAll();
+			}
+		}
+
+		[[nodiscard]] bool isShutIn() const { return ground.has_value() && ground->extent.has_value(); }
+
+		/// A route goes to `end`; `wanted` when it is to something he was after, not to a point drawn for a walk.
+		void noteWay(world::WorldPoint end, bool wanted) {
+			refusals = wanted ? std::uint8_t{0} : refusals;
+			if (isShutIn() && ground->extent->isPast(world::offsetExact(ground->at, end), kPastGroundMeters)) {
+				forgetGround();
+			}
+		}
+
+		/// Whether somebody at `stand` is off all the ground he can get to, as of the last keep. Within a radius he may only have
+		/// been pushed into a wall's band.
+		[[nodiscard]] bool isOffHisGround(world::WorldPoint stand) const {
+			return isShutIn() && ground->extent->isPast(world::offsetExact(ground->at, stand), ground->radius);
+		}
+
+		/// He stands at `stand`, which no route need have taken him to: a push through a door held open, or the player, does too.
+		void noteStand(world::WorldPoint stand) {
+			if (isOffHisGround(stand)) {
+				forgetGround();
+			}
+		}
+
+		static constexpr double kArmMeters = 0.4; ///< ActionSystem::kActionReachMeters
+
+		/// Whether `target` lies past all the ground he can get to, as of the last keep, by more than an arm's length and a step
+		/// aside from where he would stand, `beside` metres from it.
+		[[nodiscard]] bool isPastHisGround(world::WorldPoint target, double beside = 0.0) const {
+			return isShutIn() &&
+				   ground->extent->isPast(world::offsetExact(ground->at, target), beside + 2.0 * ground->radius + kArmMeters);
+		}
+
+		/// The changes to the set of verdicts and to what his ground rules out: its version moves with each, so a query's
 		/// recorded wait can tell by one compare, and a reader that keeps its log (MarkSystem) is told which.
 		[[nodiscard]] const PlaceKeyChangeLog& verdictChanges() const { return changes; }
 		void								   keepVerdictChanges() { changes.keep(); }
 
-		/// A route found no known way to `target`, and the verdict still holds as of the last keep.
+		/// A route found no known way to `target`, and the verdict still holds as of the last keep. Ask knowsNoWayTo (UseRoom.h)
+		/// for whether he has a way to it.
 		[[nodiscard]] bool hasVerdict(PlaceKey target) const {
 			const auto at = std::lower_bound(verdicts.begin(), verdicts.end(), target, [](const Verdict& v, PlaceKey t) { return v.target < t; });
 			return at != verdicts.end() && at->target == target;
@@ -187,12 +255,25 @@ namespace ecs {
 		/// Sorted by target.
 		[[nodiscard]] std::span<const Verdict>	   held() const { return verdicts; }
 		[[nodiscard]] const std::optional<ShutIn>& lastShutIn() const { return shutIn; }
-		/// Verdicts from before this AI update go as each grows old enough; none while none is to go.
+		[[nodiscard]] const std::optional<Ground>& hisGround() const { return ground; }
+		[[nodiscard]] std::uint8_t				   refusalsInARow() const { return refusals; }
+		/// Verdicts and his ground from before this AI update go as each grows old enough; none while none is to go.
 		[[nodiscard]] std::optional<std::uint64_t> forgetsBefore() const {
-			return sweepPending ? std::optional(staleBefore) : std::nullopt;
+			return sweepPending || (ground.has_value() && ground->tick < staleBefore) ? std::optional(staleBefore) : std::nullopt;
 		}
 
 	  private:
+		/// A route's end may be rounded this far off the ground it stands on.
+		static constexpr double kPastGroundMeters = 0.02;
+
+		/// Any target it ruled out may be asked about again, so every wait on the verdicts ends.
+		void forgetGround() {
+			if (isShutIn()) {
+				changes.recordAll();
+			}
+			ground.reset();
+		}
+
 		void forgetAll() {
 			for (const Verdict& verdict : verdicts) {
 				changes.record(verdict.target);
@@ -217,6 +298,8 @@ namespace ecs {
 		}
 
 		std::optional<ShutIn> shutIn;
+		std::optional<Ground> ground;
+		std::uint8_t		  refusals = 0; // in a row, up to kRefusalsToMeasure
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target
 		PlaceKeyChangeLog	 changes;
