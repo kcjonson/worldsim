@@ -621,6 +621,9 @@ private:
 	/// and file them with the claim index. False (logged) when a claim cannot be sized or the task has no room for it.
 	bool takeStepClaims(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target);
 
+	/// A sleeper sees nothing, but forgets the placed bed he lies on once it no longer stands there.
+	void feelBedGone(const ChainActor& actor) const;
+
 	/// Whether one of the events `ends` names has happened to the current step.
 	[[nodiscard]] bool stepEndEvent(const ChainActor& actor, uint8_t ends) const;
 
