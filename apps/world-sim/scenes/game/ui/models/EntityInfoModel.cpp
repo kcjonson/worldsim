@@ -7,11 +7,13 @@
 
 #include <ecs/SpawnedThings.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/TakeApart.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
+#include <ecs/systems/StripSystem.h>
 #include <ecs/systems/WallStandPoint.h>
 
 #include <algorithm>
@@ -238,7 +240,9 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	if (colonistSel != nullptr) {
 		contentData = adaptColonistStatus(world, colonistSel->entityId);
 	} else if (const auto* stationSel = std::get_if<CraftingStationSelection>(&selection)) {
-		contentData = getCraftingStationContent(world, stationSel->entityId, stationSel->defName, callbacks.onOpenCraftingDialog);
+		contentData = getCraftingStationContent(
+			world, stationSel->entityId, stationSel->defName, callbacks
+		);
 		prependUseNote(world, stationSel->entityId, contentData);
 	} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
 		// Create onConfigure callback that captures entity info for storage config dialog
@@ -258,7 +262,8 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		}
 		contentData = adaptFurniture(
 			world, assetRegistry, storageSummary, nowMs, *furnitureSel, callbacks.onPlace, callbacks.onMoveFurniture, onConfigure,
-			callbacks.onOwnerChosen, callbacks.onCommunalChosen, callbacks.onCancelInstall, onOpenItem
+			callbacks.onOwnerChosen, callbacks.onCommunalChosen, callbacks.onCancelInstall, onOpenItem,
+			{.onTakeApart = callbacks.onTakeApart, .onCancel = callbacks.onCancelTakeApart}
 		);
 		prependUseNote(world, furnitureSel->entityId, contentData);
 	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
@@ -337,7 +342,10 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 					});
 				}
 			}
-			contentData = adaptField(world, *field, left, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
+			const auto* strips = world.tryGetSystem<ecs::StripSystem>();
+			const auto	percentTilled = strips != nullptr ? strips->percentWorked(field->entity) : std::nullopt;
+			contentData =
+				adaptField(world, *field, left, percentTilled, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
 		}
 	} else if (const auto* roomSel = std::get_if<RoomSelection>(&selection);
 			   roomSel != nullptr && roomDetection != nullptr && constructionWorld != nullptr) {
@@ -386,8 +394,16 @@ PanelContent EntityInfoModel::getCraftingStationContent(
 	ecs::World& world,
 	ecs::EntityID entityId,
 	const std::string& stationDefName,
-	const OpenCraftingDialogCallback& onOpenCraftingDialog
+	const Callbacks& callbacks
 ) const {
+	const TakeApartActions takeApart{.onTakeApart = callbacks.onTakeApart, .onCancel = callbacks.onCancelTakeApart};
+	if (ecs::isOrderedApart(world, entityId)) {
+		PanelContent ordered;
+		ordered.title = assets::AssetRegistry::Get().labelOf(stationDefName);
+		pushTakeApart(ordered, world, entityId, takeApart);
+		return ordered;
+	}
+
 	// Get base status content (shows queue status, not recipes)
 	PanelContent content = adaptCraftingStatus(world, entityId, stationDefName);
 
@@ -395,12 +411,14 @@ PanelContent EntityInfoModel::getCraftingStationContent(
 	content.slots.push_back(ActionButtonSlot{
 		.role = "open_crafting",
 		.label = "Open Crafting Menu",
-		.onClick = [onOpenCraftingDialog, entityId, stationDefName]() {
-			if (onOpenCraftingDialog) {
-				onOpenCraftingDialog(entityId, stationDefName);
+		.onClick = [open = callbacks.onOpenCraftingDialog, entityId, stationDefName]() {
+			if (open) {
+				open(entityId, stationDefName);
 			}
 		}
 	});
+	content.slots.push_back(ActionButtonSlot{.role = "move", .label = "Move", .onClick = callbacks.onMoveFurniture});
+	pushTakeApart(content, world, entityId, takeApart);
 
 	return content;
 }

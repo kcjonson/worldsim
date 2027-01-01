@@ -838,6 +838,26 @@ namespace ecs::test {
 			EXPECT_EQ(at(table, "fell_trees").idle, 0U);
 		}
 
+		// Without it the table says there is no work on a field that colonists are needed for.
+		TEST_F(WorkHistoryTest, AFieldToTillIsOnePieceOfWorkUnderPlant) {
+			auto&	 goals = GoalTaskRegistry::Get();
+			GoalTask field;
+			field.type = GoalType::Field;
+			field.owner = GoalOwner::ConstructionGoalSystem;
+			field.destinationEntity = world.createEntity();
+			field.destinationPosition = kLanding;
+			field.status = GoalStatus::Blocked;
+			GoalTask till;
+			till.type = GoalType::Till;
+			till.owner = GoalOwner::StripSystem;
+			till.destinationEntity = field.destinationEntity;
+			till.destinationPosition = kLanding;
+			till.status = GoalStatus::Available;
+			till.parentGoalId = goals.createGoal(std::move(field));
+			goals.createGoal(std::move(till));
+			EXPECT_EQ(openIn(history->table()), (std::map<std::string, uint32_t>{{"food", 1}, {"farming", 1}, {"plant", 1}}));
+		}
+
 		// A feller carrying in what he cut is still on the one cut, whether it is for a bench or a container's minimum; what a
 		// hauler holds is the haul's. Either way it comes off what is wanted.
 		TEST_F(WorkHistoryTest, GoodsInHandAreTheWorkOfWhoeverHoldsThem) {

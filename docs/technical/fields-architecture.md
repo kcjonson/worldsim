@@ -168,7 +168,7 @@ The specs give foundations and fields the same snap geometry, each other include
 - least area
 - a point too near a pole
 
-Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). The 0.5 m between a field's points is asked only of points placed by hand (`handPlacedRefusal`), since a painted outline follows its brush; the store asks no more than the 4 mm below. `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
+Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and the size of a strip ([ground-state-and-strips.md](./ground-state-and-strips.md)). The 0.5 m between a field's points is asked only of points placed by hand (`handPlacedRefusal`), since a painted outline follows its brush; the store asks no more than the 4 mm below. `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
 
 A field takes no corner angle or clearance rule, but no corner of it may come within 4 mm (`kFoundationTouchToleranceMm`) of an edge it isn't an end of: that reads as crossing itself. Rounded again in another frame, an outline nearer to itself could touch, and one that touches itself is found to overlap nothing. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
 
@@ -197,13 +197,17 @@ A placed field is turned from its panel. Turn rows puts a handle (`FieldRowHandl
 
 `FieldGeometryCache`, beside `CommittedGeometryCache`, holds each field's fill, outline, and row lines in metres in the field's own frame, and is built again only when that field changes. It draws in the ground sub-layer with unbuilt foundations, under groundcover and everything that stands. The preview (fill, outline, row lines, measurements) goes through `renderPreview`, above the entities.
 
-Row lines are parallel lines 1 m apart cut by the outline, worked out in the frame's millimetres. A large field has hundreds, so they are left out where they would fall closer together on the screen than a few pixels.
+Row lines are the lines between strips, a strip's width apart and counted from the field's first corner as strips are, cut by the outline and worked out in the frame's millimetres. One along the field's own side is left out, as the outline draws there. A large field has hundreds, so they are left out where they would fall closer together on the screen than a few pixels.
 
 A placed field always shows its outline and a faint fill, as an unbuilt foundation does (`renderCommitted`). Its row lines show while it is selected or any field is being drawn.
 
 ### Paint
 
 `geometry::PaintedArea` (`libs/geometry/boolean/PaintedArea.h`) holds a stroke: `moveTo` for every pointer event between two frames, so a fast curve is painted as it went, and `outline()`, a polygon simplified as the stroke goes, with its holes. `DrawingSystem` asks for the outline once a frame and only when the pointer's millimetre has changed; the fill, the verdict, and the preview of what stands there follow it. While the button is held, what the shape would clear is counted a few times a second.
+
+- **Misses** (`fillMisses`): each pair of edges that face across no more than a tenth of the brush's width marks where bare ground is that narrow. A slit is cut off straight across where it first is, as seen from its mouth, and left alone where part of it further in has room for a circle much wider than that.
+- **A zoom** while painting keeps the ground under the pointer (`WorldCamera::zoomAbout`), and the path is followed to the new zoom's pixel from there on.
+- **Under the interface** the stroke takes the pointer's moves as on the world (`toolReachesGround`, `WorldPointer.h`).
 
 - **Refused** with too many points, with a hole, and as any field is. An area it only touches counts as overlapped (`DrawnAreas::touchRefusal`): nothing snaps in Paint, so flush edges are drawn in the other two.
 - **The release** commits the ring the preview shows, wherever the pointer is then, over the interface or outside the window included. Esc drops the stroke, and so does losing the window's focus, since the player hasn't let go.

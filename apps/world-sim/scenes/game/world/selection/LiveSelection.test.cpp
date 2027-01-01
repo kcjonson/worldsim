@@ -275,5 +275,29 @@ namespace world_sim {
 			EXPECT_TRUE(live(asShelf) == Selection(FurnitureSelection{shelf, kItem, installed, true}));
 		}
 
+		TEST_F(LiveSelectionTest, FurnitureAndStationsAreMovedOnlyWhereTheyStandInstalled) {
+			const ecs::EntityID		shelf = addEntity();
+			const ecs::EntityID		station = addEntity();
+			const world::WorldPoint point = ecs::test::pointFromLanding({3.0F, 4.0F});
+			entities.addComponent<ecs::WorkQueue>(station);
+			const Selection asShelf = FurnitureSelection{shelf, kItem, point, false};
+			const Selection asStation = CraftingStationSelection{station, kItem, point};
+			for (const auto& [selection, entity] : {std::pair{asShelf, shelf}, std::pair{asStation, station}}) {
+				const auto item = installedItem(entities, selection);
+				ASSERT_TRUE(item.has_value());
+				EXPECT_EQ(item->entityId, entity);
+				EXPECT_EQ(item->defName, kItem);
+				EXPECT_EQ(placedItem(entities, selection), entity);
+				ecs::package(entities, entity, ecs::Packaged{});
+				EXPECT_FALSE(installedItem(entities, selection).has_value()) << "in its crate it is placed, not moved";
+				EXPECT_EQ(placedItem(entities, selection), entity) << "a crate is taken apart where it lies";
+				entities.destroyEntity(entity);
+				EXPECT_FALSE(installedItem(entities, selection).has_value()) << "gone";
+				EXPECT_EQ(placedItem(entities, selection), ecs::kInvalidEntity);
+			}
+			EXPECT_FALSE(installedItem(entities, ColonistSelection{addEntity()}).has_value());
+			EXPECT_FALSE(installedItem(entities, NoSelection{}).has_value());
+		}
+
 	} // namespace
 } // namespace world_sim

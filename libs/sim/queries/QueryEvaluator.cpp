@@ -979,6 +979,9 @@ namespace queries {
 		}
 
 		[[nodiscard]] const ecs::OpenStrip* openStrip(const fields::StripKey& key) const {
+			if (stripAtWork.has_value() && stripAtWork->key == key) {
+				return &*stripAtWork;
+			}
 			return request.goal != nullptr && request.goal->strips != nullptr ? request.goal->strips->find(key) : nullptr;
 		}
 
@@ -1269,7 +1272,7 @@ namespace queries {
 		}
 
 		[[nodiscard]] bool knowsNoWayToEnd(const ecs::OpenStrip& strip, world::WorldPoint end) const {
-			return knowsNoWay({}, end) || (haveMesh && request.reach != nullptr && request.reach->hasNoWayToEnd(strip.key.field, end));
+			return knowsNoWay({}, end) || (request.reach != nullptr && request.reach->hasNoWayToEnd(strip.key.field, end));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -1520,13 +1523,17 @@ namespace queries {
 			return PassOverReason::None;
 		}
 
-		/// A strip another holds is passed over before anything is asked of the ground. He goes to its nearer end, or to the
-		/// other when he has no way to that one.
+		/// A strip another holds is passed over before anything is asked of the ground. He goes to the end work begins at, or to
+		/// the other when he has no way to that one.
 		[[nodiscard]] PassOverReason passOverStrip(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			if (const PassOverReason claimed = readClaims(candidate, holder); claimed != PassOverReason::None) {
 				return claimed;
 			}
 			const ecs::OpenStrip& strip = *stripOf(candidate);
+			if (stripAtWork.has_value() && &strip == &*stripAtWork) {
+				candidate.goal = request.position;
+				return PassOverReason::None;
+			}
 			const std::array<world::WorldPoint, 2> ends{
 				candidate.position, candidate.position == strip.firstEnd ? strip.lastEnd : strip.firstEnd
 			};
@@ -1828,6 +1835,12 @@ namespace queries {
 			});
 			if (strip == nullptr || source == plan.sources.end()) {
 				return false;
+			}
+			if (request.keepStripAt.has_value()) {
+				stripAtWork = *strip;
+				stripAtWork->firstEnd = *request.keepStripAt;
+				stripAtWork->lastEnd = *request.keepStripAt;
+				strip = &*stripAtWork;
 			}
 			consider(stripCandidate(*source, false, *strip), nullptr);
 			keptConsidered = KeptTarget{.kind = CandidateKind::Strip, .identity = strip->key};
@@ -2709,16 +2722,15 @@ namespace queries {
 			}
 		}
 
-		/// A strip of the goal's field, at the end of its open ground nearer him.
+		/// A strip of the goal's field, at the end of its open ground he would begin at.
 		[[nodiscard]] QueryCandidate stripCandidate(const SourcePlan& source, bool fallbackPhase, const ecs::OpenStrip& strip) const {
-			const bool lastIsNearer =
-				ecs::metersApart(request.position, strip.lastEnd) < ecs::metersApart(request.position, strip.firstEnd);
-			return directCandidate(strip.key, source, fallbackPhase, lastIsNearer ? strip.lastEnd : strip.firstEnd);
+			return directCandidate(strip.key, source, fallbackPhase, strip.startFor(request.position));
 		}
 
-		/// The goal's open strips, each scored by its nearer end and asked best first, until none left could do better than what
-		/// is found. A block is scored first, and its strips only once it is the best left: the order they are asked in is the
-		/// one scoring them all would give. One on ground he can't get to is passed by before its claim or a stand point is asked.
+		/// The goal's open strips, asked best first until none left could do better than what is found, so that is the best of
+		/// them all. Which end of one he goes to is known only once it is asked, so until then it goes by the better of the two,
+		/// and by the nearer for the limit. A block is scored first, and its strips only once it is the best left. One on ground
+		/// he can't get to is passed by before its claim or a stand point is asked.
 		void considerStrips(const SourcePlan& source, bool fallbackPhase) {
 			if (request.goal->strips == nullptr || request.goal->strips->all().empty()) {
 				return;
@@ -2775,12 +2787,12 @@ namespace queries {
 						const ecs::OpenStrip& strip = strips[index];
 						const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
 						const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
-						const float			  meters = std::min(toFirst, toLast);
-						if (meters > reach) {
-							pastReach = pastReach || meters > request.withinMeters;
+						const float			  nearer = std::min(toFirst, toLast);
+						if (nearer > reach) {
+							pastReach = pastReach || nearer > request.withinMeters;
 							continue;
 						}
-						const float score = scoreAt(strip, toLast < toFirst ? strip.lastEnd : strip.firstEnd, meters);
+						const float score = std::max(scoreAt(strip, strip.firstEnd, toFirst), scoreAt(strip, strip.lastEnd, toLast));
 						steps.push_back({.score = score, .index = index});
 						std::ranges::push_heap(steps, ranksLater);
 					}
@@ -3327,6 +3339,7 @@ namespace queries {
 		const KnownStorageContainer*  consideredStorage = nullptr;
 		/// The strip candidate being scored or considered, so its facts need no search for it.
 		const ecs::OpenStrip*		  consideredStrip = nullptr;
+		std::optional<ecs::OpenStrip> stripAtWork; // the kept one, both its ends where his work has come to
 		/// Those whose ends this evaluation was the first to ask about, and that were on no ground joined to his.
 		std::size_t					  stripsShut = 0;
 		std::optional<QueryCandidate> waitingOn;

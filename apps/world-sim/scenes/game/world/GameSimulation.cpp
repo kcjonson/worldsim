@@ -14,7 +14,9 @@
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/PointText.h>
+#include <ecs/TakeApart.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -270,7 +272,7 @@ namespace world_sim {
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 			.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 		});
-		ecs::followDestroyedHoldersAndOwners(ecsWorld);
+		ecs::followDestroyedHoldersAndOwners(ecsWorld, [this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		ecs::setUpColonyOutfits(ecsWorld, rules.clothingConditions);
 		ecsWorld.addDestroyObserver([evaluator = &evaluator](ecs::EntityID entity) { evaluator->forget(entity); });
 
@@ -308,6 +310,12 @@ namespace world_sim {
 		auto& stripSystem = ecsWorld.getSystem<ecs::StripSystem>();
 		stripSystem.setFields(&fieldStore, &worked);
 		stripSystem.setGroundTaken([&constructionSystem](ecs::EntityID field) { return constructionSystem.groundTaken(field); });
+		stripSystem.setTakenNow([&constructionSystem](ecs::EntityID field, const world::PointRing& about) {
+			return constructionSystem.takenNow(field, about);
+		});
+		stripSystem.setTurnUnder([&constructionSystem](const world::PointRing& about, const auto& isWorked) {
+			constructionSystem.turnUnder(about, isWorked);
+		});
 		placing->setConstructionWorld(&drawing->world());
 		areas.emplace(drawing->world(), fieldStore);
 		placing->setDrawnAreas(&*areas);
@@ -428,6 +436,10 @@ namespace world_sim {
 	void GameSimulation::structureDeconstructed(ecs::EntityID blueprintEntity) {
 		const auto*		structure = ecsWorld.getComponent<ecs::Structure>(blueprintEntity);
 		const world::WorldPoint dropPos = ecs::placeOf(ecsWorld, blueprintEntity);
+
+		if (ecs::isOrderedApart(ecsWorld, blueprintEntity)) {
+			putDownContentsOf(blueprintEntity);
+		}
 
 		// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 		// then, and the order is destroyed only then: refused, it stays and waits again.
@@ -716,6 +728,29 @@ namespace world_sim {
 			.partsBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::partsBeingCleared(ecsWorld, built); }),
 			.fields = [this] { return ecs::fieldFootprints(fieldStore); },
 		};
+	}
+
+	bool GameSimulation::takeApart(ecs::EntityID item) {
+		if (!ecs::orderApart(ecsWorld, item)) {
+			return false;
+		}
+		if (!ecs::isMadeOfNothing(ecsWorld.getComponent<ecs::Appearance>(item)->defName)) {
+			return true;
+		}
+		// At once rather than by pendingRemovals, which an update drains: in a pause its ground is free for the next order.
+		putDownContentsOf(item);
+		ecsWorld.getSystem<ecs::PlacedItemSystem>().items().takeOut(item);
+		notices.destroying(item);
+		ecs::destroyWorldEntity(ecsWorld, item);
+		return true;
+	}
+
+	bool GameSimulation::cancelTakeApart(ecs::EntityID item) { return ecs::cancelApart(ecsWorld, item); }
+
+	void GameSimulation::putDownContentsOf(ecs::EntityID item) {
+		ecs::putDownContents(ecsWorld, item, [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+			dropOffStructure(std::move(goods), at, fallback);
+		});
 	}
 
 	/// Queue what comes off a structure, taken down or cancelled: it keeps off a part of a floor being taken up, where it

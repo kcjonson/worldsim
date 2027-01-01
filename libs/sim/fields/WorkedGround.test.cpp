@@ -1,5 +1,7 @@
 #include "WorkedGround.h"
 
+#include "FieldConfig.h"
+
 #include <construction/ConstructionPoints.test.h>
 
 #include <gtest/gtest.h>
@@ -90,6 +92,103 @@ namespace fields {
 			EXPECT_EQ(since[1].box.lowX, 5000.0);
 			EXPECT_EQ(since[1].box.highY, 3000.0);
 			EXPECT_TRUE(worked.takeJoined().empty()) << "they pile up for as long as the game lasts";
+		}
+
+		// What is drawn of a patch is made again when its revision moves, and only then.
+		TEST(WorkedGroundTest, AJoinMovesTheRevisionOfItsOwnPatchAlone) {
+			const RowAxes first{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+			const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 30'000};
+			WorkedGround  worked;
+			worked.join(first, {{rectangle(0, 0, 1000, 1000), {}}});
+			worked.join(turned, {{rectangle(0, 2000, 1000, 3000), {}}});
+			const std::uint64_t firstBefore = worked.patches()[0].revision;
+			const std::uint64_t turnedBefore = worked.patches()[1].revision;
+			worked.join(first, {});
+			EXPECT_EQ(worked.patches()[0].revision, firstBefore);
+			worked.join(first, {{rectangle(1000, 0, 2000, 1000), {}}});
+			EXPECT_NE(worked.patches()[0].revision, firstBefore);
+			EXPECT_EQ(worked.patches()[1].revision, turnedBefore);
+		}
+
+		// The first strip of a band, in a field of 20 by 5 m.
+		Stretch stretchIn(std::int32_t band, bool isBackward) {
+			return {
+				.strip = {.field = 7, .band = band},
+				.worker = 1,
+				.rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
+				.ground = {rectangle(0, band * 1000, 10'000, (band + 1) * 1000), {}},
+				.outline = rectangle(0, 0, 20'000, 5000),
+				.from = isBackward ? 10'000 : 0,
+				.to = isBackward ? 0 : 10'000,
+			};
+		}
+
+		// Without it whoever works a band half in a pond is sent into it, or to what lies between two pieces of ground.
+		TEST(WorkedGroundTest, TheMiddleAheadIsOfTheWidestGroundThere) {
+			// A metre wide as far as 4 m, then the far third of it and a narrower piece at the near side.
+			const Ring ground{{0, 0}, {10'000, 0}, {10'000, 100}, {4000, 100}, {4000, 700}, {10'000, 700}, {10'000, 1000}, {0, 1000}};
+			Stretch	   stretch{.ground = {ground, {}}, .to = 10'000};
+			EXPECT_EQ(stretch.middleAhead(), (geometry::Vec2i64{20, 500}));
+			stretch.workedMm = 3990.0;
+			EXPECT_EQ(stretch.middleAhead(), (geometry::Vec2i64{4010, 850}));
+			stretch.workedMm = 10'000.0;
+			EXPECT_EQ(stretch.middleAhead().y, 850);
+
+			stretch = {.ground = {ground, {}}, .from = 10'000, .to = 0};
+			EXPECT_EQ(stretch.middleAhead(), (geometry::Vec2i64{9980, 850}));
+			stretch.workedMm = 10'000.0;
+			EXPECT_EQ(stretch.middleAhead().y, 500);
+		}
+
+		// Without it work under half a millimetre a tick never gets anywhere, or goes at another pace at another game speed.
+		TEST(WorkedGroundTest, AStretchGoesAsFarInManySmallSteps) {
+			for (const bool isBackward : {false, true}) {
+				SCOPED_TRACE(isBackward);
+				WorkedGround   worked;
+				const StripKey strip = stretchIn(0, isBackward).strip;
+				worked.begin(stretchIn(0, isBackward));
+				for (int step = 0; step < 10'000; ++step) {
+					ASSERT_TRUE(worked.moveOn(1, strip, 0.3));
+				}
+				EXPECT_EQ(worked.stretchOn(strip)->reached(), isBackward ? 7000 : 3000);
+				EXPECT_FALSE(worked.moveOn(2, strip, 1.0)) << "it is another's";
+				worked.end(strip);
+				EXPECT_FALSE(worked.moveOn(1, strip, 1.0)) << "it is ended";
+				EXPECT_EQ(worked.joinEnded({}), strip);
+				EXPECT_FALSE(worked.moveOn(1, strip, 1.0)) << "it is joined";
+				ASSERT_EQ(worked.patches().size(), 1U);
+				ASSERT_EQ(worked.patches().front().ground.size(), 1U);
+				const geometry::TreeBox box = boxOf(worked.patches().front().ground.front().outer);
+				EXPECT_EQ(box.lowX, isBackward ? 7000.0 : 0.0);
+				EXPECT_EQ(box.highX, isBackward ? 10'000.0 : 3000.0);
+				EXPECT_DOUBLE_EQ(areaOf(worked.patches().front()), 3.0);
+
+				worked.begin(stretchIn(1, isBackward));
+				EXPECT_TRUE(worked.moveOn(1, stretchIn(1, isBackward).strip, 1.0e9));
+				EXPECT_EQ(worked.stretches().front().reached(), worked.stretches().front().to);
+			}
+		}
+
+		// Without it twenty colonists who stop at once are all joined in one update, or one at work is joined with them.
+		TEST(WorkedGroundTest, EndedStretchesAreJoinedOneAtATime) {
+			WorkedGround worked;
+			for (const std::int32_t band : {3, 0, 2, 1}) {
+				worked.begin(stretchIn(band, false));
+				EXPECT_TRUE(worked.moveOn(1, stretchIn(band, false).strip, band == 2 ? 10.0 : 5000.0));
+			}
+			EXPECT_EQ(worked.joinEnded({}), std::nullopt);
+			for (const std::int32_t band : {1, 2, 3}) {
+				worked.end(stretchIn(band, false).strip);
+			}
+			EXPECT_EQ(worked.joinEnded({}), stretchIn(3, false).strip) << "the first begun";
+			EXPECT_DOUBLE_EQ(areaOf(worked.patches().front()), 5.0);
+			EXPECT_EQ(worked.joinEnded({}), stretchIn(2, false).strip);
+			EXPECT_DOUBLE_EQ(areaOf(worked.patches().front()), 5.0) << "a centimetre is no work";
+			EXPECT_EQ(worked.joinEnded({}), stretchIn(1, false).strip);
+			EXPECT_DOUBLE_EQ(areaOf(worked.patches().front()), 10.0);
+			EXPECT_EQ(worked.joinEnded({}), std::nullopt);
+			ASSERT_EQ(worked.stretches().size(), 1U);
+			EXPECT_EQ(worked.stretches().front().strip, stretchIn(0, false).strip);
 		}
 
 		TEST(WorkedGroundTest, AHoleTooSmallToWorkIsFilled) {

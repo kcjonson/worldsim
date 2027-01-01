@@ -47,7 +47,7 @@ One table: a row for each category the container can hold, and under it one for 
 | Minimum | a number; a category's is a total for everything under it |
 | Maximum | a number, a category's being a total too, or "No limit", which is slightly greyed so that the limits somebody set stand out |
 
-**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum.
+**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum. Its own values are kept and do nothing until it is ticked again, by itself, with its category, or with the whole table: Wood set to High with a minimum of 50 comes back as High and 50. An item with nothing of its own comes back following its category.
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
@@ -74,7 +74,7 @@ Everything in the container, under its categories in the same order as Configura
 | Column | What it holds |
 |---|---|
 | Item | a garment's [picture](../../game-systems/colonists/clothing/garments.md#in-a-list), in that garment's own colours, and the thing's name |
-| Count | how many are in the stack |
+| Count | how many are in the stack, and for a category how many of everything under it, the number Configuration has under Current |
 | Material | what it was made of; a dash for a thing that isn't made of one material |
 | Quality | Terrible, Poor, Normal, Good, or Excellent; a dash for a thing that has none |
 | Durability | how much of it is left, as a percentage; a dash for a thing that doesn't wear |
@@ -84,7 +84,7 @@ Everything in the container, under its categories in the same order as Configura
 
 A column with only dashes is left out. An empty container's tab says "Empty".
 
-**One garment or tool.** Clicking the row of a garment or tool closes the dialog and opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. From a row of several it opens one of them, since they are all the same. An arrow above the panel's title goes back to the container. If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. Rows of materials can't be clicked.
+**One garment or tool.** Clicking the row of a garment or tool closes the dialog and opens that thing's own panel, the same one it has on the ground: its owner, and for a garment who is to wear it. From a row of several it opens one of them, since they are all the same. An arrow above the panel's title goes back to the container. If the thing leaves the container while its panel is open, the panel stays on it wherever it goes, and the arrow is gone. While the thing is in a container, that container is outlined in the world, in its crate too, as when it is selected itself. On the ground the thing has its own outline, and on a colonist none. Rows of materials can't be clicked.
 
 ## A container somebody owns
 

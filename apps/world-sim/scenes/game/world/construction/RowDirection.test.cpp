@@ -69,19 +69,24 @@ namespace world_sim {
 		}
 
 		TEST(RowDirectionTest, RowLinesAreCutByTheOutline) {
-			const std::vector<RowLine> square = rowLines({{0, 0}, {10'000, 0}, {10'000, 4000}, {0, 4000}}, 0, 1.0);
-			ASSERT_EQ(square.size(), 4U);
-			EXPECT_NEAR(square[0][0].y, 0.5F, 1e-4F);
-			EXPECT_NEAR(square[3][0].y, 3.5F, 1e-4F);
+			const std::vector<RowLine> square = rowLines({{0, 0}, {10'000, 0}, {10'000, 4000}, {0, 4000}}, 0, 1000);
+			ASSERT_EQ(square.size(), 3U) << "none along its two sides";
+			EXPECT_NEAR(square[0][0].y, 1.0F, 1e-4F);
+			EXPECT_NEAR(square[2][0].y, 3.0F, 1e-4F);
 			for (const RowLine& line : square) {
 				EXPECT_NEAR(std::abs(line[1].x - line[0].x), 10.0F, 1e-4F);
 			}
 
-			// A U open to the south: the rows below its bar are in two pieces.
+			// Strips are counted from the first corner, so here the one half as wide is the farthest from it.
+			const std::vector<RowLine> fromTheSouth = rowLines({{0, 4500}, {0, 0}, {10'000, 0}, {10'000, 4500}}, 0, 1000);
+			ASSERT_EQ(fromTheSouth.size(), 4U);
+			EXPECT_NEAR(fromTheSouth[0][0].y, 0.5F, 1e-4F);
+
+			// A U open to the south: the rows from its bar down are in two pieces.
 			const geometry::Ring notched{{0, 0}, {9000, 0}, {9000, 4000}, {6000, 4000}, {6000, 2000}, {3000, 2000}, {3000, 4000}, {0, 4000}};
-			EXPECT_EQ(rowLines(notched, 0, 1.0).size(), 6U);
+			EXPECT_EQ(rowLines(notched, 0, 1000).size(), 5U);
 			// The other way they run at x = 8, 6, 4, and 2, one of them along the side of the notch.
-			const std::vector<RowLine> across = rowLines(notched, 90'000, 2.0);
+			const std::vector<RowLine> across = rowLines(notched, 90'000, 2000);
 			EXPECT_EQ(across.size(), 4U);
 			for (const RowLine& line : across) {
 				EXPECT_GE(line[0].x, -1e-3F);

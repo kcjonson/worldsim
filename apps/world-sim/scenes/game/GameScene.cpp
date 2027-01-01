@@ -88,8 +88,10 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/components/Location.h>
 #include <ecs/Goods.h>
+#include <ecs/TakeApart.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/EntityPosition.h>
@@ -264,6 +266,8 @@ namespace {
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.onTakeApart = [this]() { handleTakeApart(false); },
+				.onCancelTakeApart = [this]() { handleTakeApart(true); },
 				.onTurnFieldRows = [this](fields::FieldId field) { rowHandle->toggle(field); },
 				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
 				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
@@ -789,8 +793,8 @@ namespace {
 			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 
 			// Every move of a stroke counts, where update() sees only where a frame leaves the pointer.
-			if (event.type == Type::PointerMove && m_drawingSystem->hasPendingPress() &&
-				pointerTargetOf(event.position) == world_sim::PointerTarget::World) {
+			if (event.type == Type::PointerMove && m_drawingSystem->isPainting() &&
+				world_sim::toolReachesGround(pointerTargetOf(event.position), /*strokeHeld=*/true)) {
 				m_drawingSystem->paintTo(event.position.x, event.position.y, logicalW, logicalH);
 				return false;
 			}
@@ -976,6 +980,7 @@ namespace {
 			}
 			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
 				orderTool.leftButtonUp();
+				m_drawingSystem->leftButtonUp();
 			}
 			updateOrderPreview(frame.input.pointer, (frame.input.mods & sitka::ModControl) != 0);
 			// Likewise a placement press whose release the interface took or the lost focus swallowed.
@@ -1000,12 +1005,12 @@ namespace {
 			pointerWasWithTool = withTool;
 
 			// The drawing tool's and placement's previews follow the pointer every frame, so they track the world
-			// moving under a still cursor, but not while the pointer is over the ui. Placement settles again only when
+			// moving under a still cursor, but not while the pointer is over the ui, unless a stroke is held. Placement settles again only when
 			// the pointer, Alt, the press, or a world revision moved, and every few frames for items placed nearby.
 			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world and
 			// no tool has it.
 			markPointer.reset();
-			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
+			if (windowPresence.pointerInWindow && world_sim::toolReachesGround(pointer, m_drawingSystem->isPainting())) {
 				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive() && !orderTool.active()) {
 					markPointer = frame.input.pointer;
 				}
@@ -1031,8 +1036,8 @@ namespace {
 				}
 			}
 
-			// Over the interface or outside the window no move reaches a held stroke, and what was painted on the way there
-			// must be seen before the release places it.
+			// Outside the window no move reaches a held stroke, and what was painted on the way there must be seen before the
+			// release places it.
 			m_drawingSystem->refreshStroke();
 
 			// Fade out the player move-order marker, once the walk it marks is given.
@@ -1093,21 +1098,33 @@ namespace {
 			// (Magic Mouse, trackpad), many small deltas a gesture, step once a notch.
 			constexpr float kScrollThreshold = 1.0F;
 			m_scrollAccumulator += std::exchange(m_pendingScroll, 0.0F);
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			const world::CoveredEdges covered = world_sim::GameUI::coveredEdges(ui().getScale());
+			const auto				  zoomTo = [&](std::size_t index) {
+				   if (!m_drawingSystem->isPainting()) {
+					   m_camera->setZoomIndex(index);
+				   } else if (m_camera->zoomAbout(frame.input.pointer, index, viewportWidth, viewportHeight, kPixelsPerMeter, covered)) {
+					   // A stroke goes on from the ground it is on: any other would be painted in on the way to it.
+					   m_drawingSystem->followZoom();
+				   }
+			};
+			if (std::exchange(zoomResetAsked, false)) {
+				zoomTo(world::kDefaultZoomIndex);
+			}
 			while (m_scrollAccumulator >= kScrollThreshold) {
-				m_camera->zoomIn();
+				zoomTo(m_camera->zoomIndex() + 1);
 				m_scrollAccumulator -= kScrollThreshold;
 			}
 			while (m_scrollAccumulator <= -kScrollThreshold) {
-				m_camera->zoomOut();
+				zoomTo(m_camera->zoomIndex() - std::min<std::size_t>(m_camera->zoomIndex(), 1));
 				m_scrollAccumulator += kScrollThreshold;
 			}
 
 			auto updateStart = Clock::now();
 
-			int viewportWidth = 0;
-			int viewportHeight = 0;
-			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
+			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, covered);
 			m_camera->update(dt);
 
 			std::vector<geometry::globe::Place> colonistPlaces;
@@ -1237,6 +1254,7 @@ namespace {
 			// whose view cannot be built draws flat, as bare lines.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
 			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
+			m_entityRenderer->drawTilledGround(simulation->workedGround(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(
 				w, h, m_entityRenderer->wallsDrawnFlat(), {.selected = selectedField(), .turning = rowHandle->turning()}
@@ -1538,7 +1556,7 @@ namespace {
 					timeSystem.setSpeed(ecs::GameSpeed::VeryFast);
 					return true;
 				case sitka::Key::Home:
-					m_camera->setZoomIndex(world::kDefaultZoomIndex);
+					zoomResetAsked = true;
 					return true;
 				default:
 					return false;
@@ -1819,35 +1837,33 @@ namespace {
 			m_placementSystem->cancelInstall(furnitureSel->entityId);
 		}
 
-		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
+		/// Re-package an INSTALLED item (a storage container or a station, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
-		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
-		/// (RimWorld-style). Once the player picks the spot, the placing work carries and installs it (Packaged
-		/// removed, navmesh reclaims the old footprint via the entity-move path).
+		/// immediately enters placement mode. What a storage container holds rides along untouched, and so do a station's
+		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it.
 		void handleMoveFurniture() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		furnitureSel = std::get_if<world_sim::FurnitureSelection>(&sel);
-			if (furnitureSel == nullptr) {
-				LOG_WARNING(Game, "Cannot move furniture: no furniture selected");
+			// One already packaged uses the Place flow.
+			const std::optional<world_sim::InstalledItem> item = world_sim::installedItem(*ecsWorld, m_selectionSystem->current());
+			if (!item.has_value()) {
+				LOG_WARNING(Game, "Cannot move item: no installed item selected");
 				return;
 			}
-			// Only installed furniture is movable here; an already-packaged one uses the Place flow.
-			if (furnitureSel->isPackaged || ecsWorld->hasComponent<ecs::Packaged>(furnitureSel->entityId)) {
-				LOG_WARNING(Game, "Cannot move furniture: entity %u is already packaged", static_cast<uint32_t>(furnitureSel->entityId));
+			if (ecs::isOrderedApart(*ecsWorld, item->entityId)) {
+				LOG_WARNING(Game, "Cannot move '%s': it is to be taken apart", item->defName.c_str());
 				return;
 			}
 
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
-			ecs::package(*ecsWorld, furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
+			ecs::package(*ecsWorld, item->entityId, ecs::Packaged{std::nullopt, false});
 
 			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
 			orderTool.leave();
-			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
+			m_placementSystem->beginRelocation(item->entityId, item->defName);
 			LOG_INFO(
 				Game,
-				"Re-packaged installed furniture '%s' (entity %u) for move - awaiting placement",
-				furnitureSel->defName.c_str(),
-				static_cast<uint32_t>(furnitureSel->entityId)
+				"Re-packaged installed item '%s' (entity %u) for move - awaiting placement",
+				item->defName.c_str(),
+				static_cast<uint32_t>(item->entityId)
 			);
 		}
 
@@ -2189,6 +2205,38 @@ namespace {
 			m_selectionSystem->clearSelection();
 		}
 
+		/// Handle Deconstruct, Remove, or the order's Cancel from a placed item's panel (GameSimulation::takeApart). An item
+		/// that waits for a colonist stays selected, so its Cancel is at hand.
+		void handleTakeApart(bool takesBack) {
+			const ecs::EntityID item = world_sim::placedItem(*ecsWorld, m_selectionSystem->current());
+			const auto*			appearance = ecsWorld->getComponent<ecs::Appearance>(item);
+			if (appearance == nullptr) {
+				LOG_WARNING(Game, "Cannot take apart: no placed item selected");
+				return;
+			}
+			const std::string defName = appearance->defName;
+			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
+			if (takesBack) {
+				if (simulation->cancelTakeApart(item)) {
+					gameUI->pushNotification("Order cancelled", label, sitka::ToastSeverity::Info);
+				}
+				return;
+			}
+			if (!ecs::canBeTakenApart(*ecsWorld, item) || ecs::isOrderedApart(*ecsWorld, item)) {
+				LOG_WARNING(Game, "Cannot take '%s' apart", defName.c_str());
+				return;
+			}
+			m_placementSystem->cancelInstall(item); // and the ghost picking a spot for it
+			if (ecs::isMadeOfNothing(defName)) {
+				m_selectionSystem->clearSelection();
+				simulation->takeApart(item);
+				gameUI->pushNotification("Removed", label, sitka::ToastSeverity::Info);
+				return;
+			}
+			simulation->takeApart(item);
+			gameUI->pushNotification("Marked to be taken apart", label, sitka::ToastSeverity::Info);
+		}
+
 		/// The spawned harvestables the marks are read against (MarkSystem::spawnedHarvestables), brought up to date.
 		[[nodiscard]] const ecs::SpawnedHarvestables& spawnedHarvestables() const {
 			return ecsWorld->getSystem<ecs::MarkSystem>().spawnedHarvestables();
@@ -2470,6 +2518,7 @@ namespace {
 		// Accumulates fractional scroll deltas and triggers zoom only when threshold is crossed
 		float m_scrollAccumulator = 0.0F;
 		float m_pendingScroll = 0.0F; // wheel the ui didn't take, since the last update
+		bool  zoomResetAsked = false; // Home, since the last update
 
 		// The pause menu paused a running game, so closing it resumes
 		bool m_resumeAfterPauseMenu = false;

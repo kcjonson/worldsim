@@ -84,6 +84,9 @@ namespace ecs {
 			std::optional<ColonyHarvest>& harvestThisPoll
 		);
 
+		/// Keeps each storage container's MinimumsBeingMet: what is short enough to begin with, until its minimum is met.
+		void noteMinimums();
+
 		/// Lists in `hauls` each owned thing, loose or in a storage container, that belongs in another. What is on somebody, in
 		/// a pack laid by, or named in a change of clothes stays where it is.
 		void listOwnedHauls();

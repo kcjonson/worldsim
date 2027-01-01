@@ -4,6 +4,7 @@
 // This test creates a crafting station with a job, runs the system multiple
 // times, and checks if goal count stays stable.
 
+#include "BuildGoalSystem.h"
 #include "ColonyHarvest.h"
 #include "CraftingGoalSystem.h"
 #include "GoalSystemHelpers.h"
@@ -16,6 +17,7 @@
 #include "../components/Memory.h"
 #include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/StructureBlueprint.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
@@ -225,6 +227,40 @@ TEST_F(CraftingGoalSystemTest, AStationInItsCrateHasNoCraftGoalAndKeepsItsOrder)
 	EXPECT_NE(registry.getGoalByDestination(station), nullptr) << "installed again, it is worked again";
 }
 
+// The construction system's goal to take a station apart has the station's slot: it is neither worked as a craft's nor
+// taken away.
+TEST_F(CraftingGoalSystemTest, AStationOrderedApartKeepsItsDeconstructGoalAndItsOrder) {
+	const EntityID station = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 1);
+	runUpdates(kPass);
+	auto& registry = GoalTaskRegistry::Get();
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
+	world->getComponent<WorkQueue>(station)->jobs.front().workDone = 40.0F;
+
+	registry.removeGoalWithChildren(registry.getGoalByDestination(station)->id);
+	world->addComponent<StructureBlueprint>(station, StructureBlueprint{}).demolishing = true;
+	GoalTask deconstruct;
+	deconstruct.type = GoalType::Deconstruct;
+	deconstruct.owner = GoalOwner::ConstructionGoalSystem;
+	deconstruct.destinationEntity = station;
+	deconstruct.destinationPosition = kLanding;
+	const std::uint64_t id = registry.createGoal(std::move(deconstruct));
+	world->getSystem<CraftingGoalSystem>().craftEnded(station);
+	runUpdates(3 * kPass);
+	const GoalTask* kept = registry.getGoalByDestination(station);
+	ASSERT_NE(kept, nullptr);
+	EXPECT_EQ(kept->id, id);
+	EXPECT_EQ(kept->type, GoalType::Deconstruct);
+	EXPECT_EQ(kept->owner, GoalOwner::ConstructionGoalSystem);
+	EXPECT_EQ(registry.goalCount(), 1U);
+
+	registry.removeGoalWithChildren(id);
+	world->removeComponent<StructureBlueprint>(station);
+	runUpdates(kPass);
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr) << "the order taken back, it is worked again";
+	EXPECT_EQ(registry.getGoalByDestination(station)->type, GoalType::Craft);
+	EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.front().workDone, 40.0F) << "from where it was left";
+}
+
 // =============================================================================
 // Multi-System Interaction Tests
 // =============================================================================
@@ -351,6 +387,41 @@ TEST_F(MultiSystemGoalTest, RecipeWithInputsCreatesChildGoals) {
 
 	EXPECT_EQ(craftGoalsAfter, craftGoals) << "Craft goal count changed - regeneration bug!";
 	EXPECT_EQ(haulGoalsAfter, haulGoals) << "Haul goal count changed - regeneration bug!";
+}
+
+// Installed just before the stations' poll, the station still has its placement goal when the poll looks at it.
+TEST_F(MultiSystemGoalTest, AStationInstalledAsItsPollComesGetsACraftGoalOfItsOwn) {
+	world->registerSystem<BuildGoalSystem>();
+	assets::RecipeDef recipeWithInputs;
+	recipeWithInputs.defName = "RecipeWithInputs";
+	recipeWithInputs.label = "Recipe With Inputs";
+	recipeWithInputs.workAmount = 100.0F;
+	recipeWithInputs.inputs.push_back(assets::RecipeInput{.defName = "Stick", .count = 2});
+	assets::RecipeRegistry::Get().registerTestRecipe(recipeWithInputs);
+	const EntityID station = createCraftingStation({0.0F, 0.0F}, "RecipeWithInputs");
+	runUpdates(kPass);
+
+	auto& registry = GoalTaskRegistry::Get();
+	world->addComponent<Packaged>(station, Packaged{.targetPosition = fromLanding(6.0F, 0.0F)});
+	runUpdates(2 * kPass - 1);
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
+	ASSERT_EQ(registry.getGoalByDestination(station)->type, GoalType::PlacePackaged);
+
+	world->removeComponent<Packaged>(station);
+	runUpdates(1 + kPass);
+	const GoalTask* craft = registry.getGoalByDestination(station);
+	ASSERT_NE(craft, nullptr);
+	EXPECT_EQ(craft->type, GoalType::Craft);
+	EXPECT_EQ(craft->owner, GoalOwner::CraftingGoalSystem);
+	EXPECT_EQ(registry.goalCount(GoalType::PlacePackaged), 0U);
+	const uint64_t craftId = craft->id;
+	const size_t   goals = registry.goalCount();
+	EXPECT_EQ(registry.getChildGoals(craftId).size(), goals - 1) << "no goal is left over from the placement";
+
+	runUpdates(3 * kPass);
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
+	EXPECT_EQ(registry.getGoalByDestination(station)->id, craftId);
+	EXPECT_EQ(registry.goalCount(), goals);
 }
 
 // Materials already sitting in the station's store count as delivered: the craft goal is born
@@ -1010,6 +1081,32 @@ TEST_F(MultiSystemGoalTest, ACategoryShortOfItsMinimumAsksForWhatOtherStorageHol
 	EXPECT_EQ(asked(), 1);
 	addItem(*world->getComponent<Inventory>(taker), "Wood", 5);
 	EXPECT_EQ(asked(), 0) << "at its minimum";
+}
+
+TEST_F(MultiSystemGoalTest, AContainerOrderedApartAsksForNothingUntilItIsTakenBack) {
+	const EntityID container = createStorage({0.0F, 0.0F});
+	auto&		   registry = GoalTaskRegistry::Get();
+	runUpdates(StorageGoalSystem::updateFrameInterval);
+	ASSERT_NE(registry.getGoalByDestination(container), nullptr);
+	world->addComponent<StructureBlueprint>(container, StructureBlueprint{}).demolishing = true;
+	runUpdates(StorageGoalSystem::updateFrameInterval);
+	EXPECT_EQ(registry.goalCount(), 0U);
+
+	GoalTask deconstruct;
+	deconstruct.type = GoalType::Deconstruct;
+	deconstruct.owner = GoalOwner::ConstructionGoalSystem;
+	deconstruct.destinationEntity = container;
+	deconstruct.destinationPosition = kLanding;
+	const uint64_t deconstructId = registry.createGoal(std::move(deconstruct));
+	runUpdates(StorageGoalSystem::updateFrameInterval);
+	ASSERT_NE(registry.getGoal(deconstructId), nullptr) << "another system's goal";
+	EXPECT_EQ(registry.getGoal(deconstructId)->type, GoalType::Deconstruct);
+	EXPECT_EQ(registry.goalCount(), 1U);
+
+	registry.removeGoal(deconstructId);
+	world->removeComponent<StructureBlueprint>(container);
+	runUpdates(StorageGoalSystem::updateFrameInterval);
+	EXPECT_NE(registry.getGoalByDestination(container), nullptr);
 }
 
 // Once the storage container already holds at least minAmount, no stocking Harvest is emitted.

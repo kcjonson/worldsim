@@ -45,6 +45,7 @@ namespace world_sim {
 			bool							 packaged = false;
 			std::optional<world::WorldPoint> installAt;
 			std::optional<float>			 installRotation;
+			bool							 orderedApart = false;
 		};
 		struct Colonist {
 			std::vector<ecs::WorkPriorities::SetRow> priorities;

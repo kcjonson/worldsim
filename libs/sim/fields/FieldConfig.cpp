@@ -20,12 +20,9 @@ namespace fields {
 		constexpr const char* kMostPoints = "mostPoints";
 		constexpr const char* kLeastPointDistance = "leastPointDistanceMeters";
 		constexpr const char* kLeastArea = "leastAreaSquareMeters";
-		constexpr const char* kRowLineSpacing = "rowLineSpacingMeters";
 		constexpr const char* kStripWidth = "stripWidthMeters";
 		constexpr const char* kStripLength = "stripLengthMeters";
-		constexpr std::initializer_list<std::string_view> kNumbers{
-			kMostPoints, kLeastPointDistance, kLeastArea, kRowLineSpacing, kStripWidth, kStripLength
-		};
+		constexpr std::initializer_list<std::string_view> kNumbers{kMostPoints, kLeastPointDistance, kLeastArea, kStripWidth, kStripLength};
 
 		// A smaller strip is no more than a few of the crumbs that count as done.
 		constexpr float kLeastStripMeters = 0.1F;
@@ -64,7 +61,6 @@ namespace fields {
 		outline.maxPoints = reader.childInteger(root, kRoot, kMostPoints, 3);
 		const double leastPointDistanceMeters = moreThanNone(kLeastPointDistance);
 		outline.leastAreaSquareMeters = moreThanNone(kLeastArea);
-		load.config.rowLineSpacingMeters = moreThanNone(kRowLineSpacing);
 		const double stripWidthMeters = stripSide(kStripWidth);
 		const double stripLengthMeters = stripSide(kStripLength);
 		if (stripLengthMeters > static_cast<double>(kMostStripMeters)) {

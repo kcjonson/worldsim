@@ -45,6 +45,7 @@
 #include <numeric>
 #include <span>
 #include <tuple>
+#include <utility>
 
 namespace world_sim {
 
@@ -640,6 +641,9 @@ namespace world_sim {
 		if (state_ != DrawingState::Drawing || camera_ == nullptr) {
 			return false;
 		}
+		if (std::exchange(cancelledPress_, false)) {
+			return true;
+		}
 
 		// Refresh snap/validity at the exact click position so a click commits the
 		// same point the preview showed, and Modify reads Ctrl as it is at the click.
@@ -747,6 +751,7 @@ namespace world_sim {
 		if (!points_.empty() || stroke_) {
 			// Esc / right-click with a shape in progress: discard it, stay in
 			// the tool (matches the design: a second Esc, now empty, exits).
+			cancelledPress_ = hasPendingPress();
 			endShape();
 			return true;
 		}
@@ -831,6 +836,7 @@ namespace world_sim {
 		if (points_.empty()) {
 			// Once empty, the next first click re-picks the chain's host. A rectangle's first corner was its
 			// only point.
+			cancelledPress_ = hasPendingPress();
 			clearWallChain();
 			clearRectangle();
 			forgetTurnedRows();
@@ -851,6 +857,7 @@ namespace world_sim {
 		if ((!isRectangleTool() && !paintLimit) || camera_ == nullptr) {
 			return false;
 		}
+		cancelledPress_ = false;
 		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
 		if (paintLimit) {
 			const DrawingSettings&			setting = UserSettings::Get().drawing;
@@ -858,7 +865,7 @@ namespace world_sim {
 			const geometry::PaintedAreaArgs brush{
 				.shape = setting.brushShape,
 				.widthMm = std::llround(static_cast<double>(setting.brushWidthMeters) * geometry::kMillimetersPerMeter),
-				.pixelMm = std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter())),
+				.pixelMm = pixelMillimeters(),
 				.touchMm = ec::kFoundationTouchToleranceMm,
 				.maxPoints = *paintLimit,
 			};
@@ -934,6 +941,17 @@ namespace world_sim {
 				followPointer(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter))) {
 			sweepTo(*followed);
 		}
+	}
+
+	void DrawingSystem::followZoom() {
+		if (stroke_) {
+			stroke_->painted.setPixel(pixelMillimeters());
+			stroke_->hasMoved = true;
+		}
+	}
+
+	std::int64_t DrawingSystem::pixelMillimeters() const {
+		return std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter()));
 	}
 
 	void DrawingSystem::sweepTo(cedar::Vec2 world) {
@@ -2151,7 +2169,12 @@ namespace world_sim {
 		const std::vector<WallHome>& homes = wallHomes_.back();
 		SnapMemoKey					 key = snapMemoKey(pointer, freeform, preset);
 		key.wallHost = ec::kInvalidFoundation;
-		if (!wallHomeChoice_ || wallHomeChoice_->key != key || !closesStillAnswer(wallHomeChoice_->closesAsked)) {
+		std::vector<bool> demolishing;
+		for (const WallHome& home : homes) {
+			demolishing.push_back(foundationIsDemolishing(home.foundation));
+		}
+		if (!wallHomeChoice_ || wallHomeChoice_->key != key || wallHomeChoice_->demolishing != demolishing ||
+			!closesStillAnswer(wallHomeChoice_->closesAsked)) {
 			std::vector<ec::FoundationId> among;
 			for (const WallHome& home : homes) {
 				among.push_back(home.foundation);
@@ -2197,7 +2220,11 @@ namespace world_sim {
 				taker = landed != preference.end() ? *landed : 0;
 			}
 			wallHomeChoice_ = WallHomeChoice{
-				.key = key, .foundation = order[*taker]->foundation, .check = std::move(checks[*taker]), .closesAsked = std::move(closesAsked)
+				.key = key,
+				.foundation = order[*taker]->foundation,
+				.check = std::move(checks[*taker]),
+				.closesAsked = std::move(closesAsked),
+				.demolishing = std::move(demolishing),
 			};
 		}
 		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);
@@ -3503,7 +3530,7 @@ namespace world_sim {
 	void DrawingSystem::drawRowLines(
 		const world::Frame&			frame,
 		std::span<const RowLine>	lines,
-		double						spacingMeters,
+		std::int64_t				stripWidthMm,
 		cedar::Color				color,
 		int							key,
 		const world::VisibleGround& visible,
@@ -3511,7 +3538,8 @@ namespace world_sim {
 		int							viewportH
 	) const {
 		const assets::FieldStyle& style = ConstructionRegistry::Get().rendering().field;
-		if (static_cast<float>(spacingMeters) * pixelsPerWorldMeter() < style.rowLineMinGapPx) {
+		if (static_cast<float>(stripWidthMm) / static_cast<float>(geometry::kMillimetersPerMeter) * pixelsPerWorldMeter() <
+			style.rowLineMinGapPx) {
 			return;
 		}
 		const cedar::Rect shown = visibleIn(frame, visible, 0.0F);
@@ -3543,10 +3571,16 @@ namespace world_sim {
 		}
 		const std::int32_t direction = rows->directionOver(shape);
 		if (rowPreview_.shape != shape || rowPreview_.rowMillidegrees != direction) {
-			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->lineSpacingMeters())};
+			rowPreview_ = {.shape = shape, .rowMillidegrees = direction, .lines = rowLines(shape, direction, rows->stripWidthMm())};
 		}
 		drawRowLines(
-			frame_, rowPreview_.lines, rows->lineSpacingMeters(), color, key, camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter), viewportW,
+			frame_,
+			rowPreview_.lines,
+			rows->stripWidthMm(),
+			color,
+			key,
+			camera_->visibleGround(viewportW, viewportH, kPixelsPerMeter),
+			viewportW,
 			viewportH
 		);
 	}
@@ -3583,9 +3617,7 @@ namespace world_sim {
 				.key = 47,
 			});
 			if (drawingOne || shownRows.selected == field.id) {
-				drawRowLines(
-					field.frame, field.rowLines, fieldStore_->config().rowLineSpacingMeters, color, 48, visible, viewportW, viewportH
-				);
+				drawRowLines(field.frame, field.rowLines, fieldStore_->config().strips.widthMm, color, 48, visible, viewportW, viewportH);
 			}
 			for (std::size_t corner = 0; corner < field.outline.size(); ++corner) {
 				cedar::Primitives::drawLine({

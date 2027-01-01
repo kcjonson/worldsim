@@ -901,7 +901,7 @@ TEST_F(ConstructionRegistryTest, ABadFileLoadsNothingAndNamesItsProblems) {
 	const RenderingLoad partial = registry.loadRendering(
 		writeTempFile("<ConstructionRendering><RoomShade><fillAlpha>0.3</fillAlpha></RoomShade></ConstructionRendering>", ".xml")
 	);
-	EXPECT_EQ(partial.problems.size(), 8U) << "seven blocks, and the shade's colour";
+	EXPECT_EQ(partial.problems.size(), 9U) << "eight blocks, and the shade's colour";
 	expectPatternRejected(woodPatterns(std::string(kWoodFloor) + "<grain>1</grain>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <grain>");
 	expectPatternRejected(woodPatterns("<boardWidthMeters>0.2</boardWidthMeters>"), "<Foundation> <Material name=\"Wood\"> <pattern>: unknown element <boardWidthMeters>");
 }
@@ -1031,6 +1031,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<outlineAlpha>-1</outlineAlpha>", "Opening outlineAlpha", "Opening");
 	expectLookRejected("<fillAlpha>1.5</fillAlpha>", "Field fillAlpha", "Field");
 	expectLookRejected("<rowLineMinGapPx>0</rowLineMinGapPx>", "rowLineMinGapPx", "Field");
+	expectLookRejected("<furrowStrength>1.5</furrowStrength>", "TilledGround furrowStrength", "TilledGround");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
 	expectLookRejected("<jambWidth>0.5</jambWidth>", "Opening jambWidth", "Opening");
 	expectLookRejected("<jambDarken>2</jambDarken>", "Opening jambDarken", "Opening");

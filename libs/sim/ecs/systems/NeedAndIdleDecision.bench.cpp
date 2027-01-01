@@ -51,6 +51,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "QuietLogs.bench.h"
 #include "ShippedPriorityConfig.test.h"
 
 #include "TimeSystem.h"
@@ -82,12 +83,10 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/ShippedEntries.test.h>
 #include <test-support/TempFolder.h>
-#include <cedar/utils/Log.h>
 
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -107,29 +106,6 @@ using ecs::test::kLanding;
 namespace {
 
 	using Clock = std::chrono::steady_clock;
-
-	// Every log category at Warning for a bench's run, the levels before it put back after. Initialized
-	// first, so the levels don't depend on whether another bench initialized the logger.
-	class QuietLogs {
-	  public:
-		QuietLogs() {
-			cedar::Logger::initialize();
-			for (std::size_t category = 0; category < saved.size(); ++category) {
-				saved[category] = cedar::Logger::getLevel(static_cast<cedar::LogCategory>(category));
-				cedar::Logger::setLevel(static_cast<cedar::LogCategory>(category), cedar::LogLevel::Warning);
-			}
-		}
-		~QuietLogs() {
-			for (std::size_t category = 0; category < saved.size(); ++category) {
-				cedar::Logger::setLevel(static_cast<cedar::LogCategory>(category), saved[category]);
-			}
-		}
-		QuietLogs(const QuietLogs&) = delete;
-		QuietLogs& operator=(const QuietLogs&) = delete;
-
-	  private:
-		std::array<cedar::LogLevel, static_cast<std::size_t>(cedar::LogCategory::Count)> saved{};
-	};
 
 #ifdef DEVELOPMENT_BUILD
 	// Reads AIDecisionSystem's private needSourceVisits without editing its class: a member pointer named
@@ -331,7 +307,7 @@ namespace {
 		constexpr int	kWaters = 500;
 		const int		colonistCount = static_cast<int>(state.range(0));
 		const bool		freshPick = state.range(1) == 1;
-		const QuietLogs quiet;
+		const ecs::testing::QuietLogs quiet;
 		registerDefs();
 		if (!ecs::loadShippedPriorityConfig()) {
 			state.SkipWithError("priority-tuning.xml did not load");
@@ -446,7 +422,7 @@ namespace {
 		const int		colonistCount = static_cast<int>(state.range(0));
 		const int		remembered = static_cast<int>(state.range(1));
 		const int		waters = remembered / 10;
-		const QuietLogs quiet;
+		const ecs::testing::QuietLogs quiet;
 		registerDefs();
 		if (!ecs::loadShippedPriorityConfig()) {
 			state.SkipWithError("priority-tuning.xml did not load");
@@ -576,7 +552,7 @@ namespace {
 	void BM_EpisodeRoll(benchmark::State& state) {
 		const int		colonistCount = static_cast<int>(state.range(0));
 		const bool		looking = state.range(1) == 1;
-		const QuietLogs quiet;
+		const ecs::testing::QuietLogs quiet;
 		registerDefs();
 		if (!ecs::loadShippedPriorityConfig()) {
 			state.SkipWithError("priority-tuning.xml did not load");

@@ -58,7 +58,7 @@ namespace world_sim {
 
 			std::string give() {
 				using Verb = std::string (Giving::*)();
-				static constexpr std::array<std::pair<std::string_view, Verb>, 23> kVerbs = {{
+				static constexpr std::array<std::pair<std::string_view, Verb>, 24> kVerbs = {{
 					{"mark", &Giving::mark},
 					{"unmark", &Giving::unmark},
 					{"craft", &Giving::craft},
@@ -72,6 +72,8 @@ namespace world_sim {
 					{"move", &Giving::move},
 					{"place", &Giving::place},
 					{"pack", &Giving::pack},
+					{"take_apart", &Giving::takeApart},
+					{"cancel_take_apart", &Giving::cancelTakeApart},
 					{"foundation", &Giving::foundation},
 					{"wall", &Giving::wall},
 					{"opening", &Giving::opening},
@@ -427,6 +429,21 @@ namespace world_sim {
 					ecs::package(world, *item, packaged);
 				}
 				return {};
+			}
+
+			std::string takeApart() {
+				const auto item = thing();
+				if (!item) {
+					return kNoThing;
+				}
+				return to.simulation.takeApart(*item) ? std::string() : "it can't be taken apart";
+			}
+			std::string cancelTakeApart() {
+				const auto item = thing();
+				if (!item) {
+					return kNoThing;
+				}
+				return to.simulation.cancelTakeApart(*item) ? std::string() : "there is no order to take back, or its work has begun";
 			}
 
 			std::string foundation() {

@@ -8,12 +8,14 @@
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
 #include "../StorageLevels.h"
+#include "../TakeApart.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/LaidByPack.h"
 #include "../components/Location.h"
+#include "../components/MinimumsBeingMet.h"
 #include "../components/Owner.h"
 #include "../components/Packaged.h"
 #include "../components/ResourceStack.h"
@@ -21,12 +23,14 @@
 #include "../components/Transform.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/PriorityConfig.h>
 
 #include <algorithm>
 #include <compare>
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -85,6 +89,56 @@ namespace ecs {
 			const auto keeps = [](const StorageRule& rule) { return rule.isWildcard() && rule.keptMinimum() > 0; };
 			return std::ranges::any_of(config.rules, keeps) || std::ranges::any_of(config.untakenCategories, keeps);
 		}
+
+		/// The minimums `container` is being refilled to now, `before` being those at the last poll.
+		[[nodiscard]] MinimumsBeingMet minimumsBeingMet(
+			const World&				 world,
+			const assets::AssetRegistry& registry,
+			EntityID					 container,
+			const StorageConfiguration&	 config,
+			const MinimumsBeingMet*		 before
+		) {
+			MinimumsBeingMet met;
+			const auto		 keep = [&](MinimumsBeingMet::Minimum minimum) {
+				  if (minimum.mostMissing <= 0.0F) {
+					  return;
+				  }
+				  bool begun = minimum.mostMissing >= assets::PriorityConfig::Get().getRefillStartsAt();
+				  for (const MinimumsBeingMet::Minimum& known :
+					   before != nullptr ? std::span(before->minimums) : std::span<const MinimumsBeingMet::Minimum>()) {
+					  if (known.item == minimum.item && known.category == minimum.category && known.units == minimum.units) {
+						  begun = true;
+						  minimum.mostMissing = std::max(minimum.mostMissing, known.mostMissing);
+					  }
+				  }
+				  if (begun) {
+					  met.minimums.push_back(minimum);
+				  }
+			};
+			const auto share = [](uint32_t lacking, uint32_t kept) {
+				return static_cast<float>(lacking) / static_cast<float>(kept);
+			};
+			std::optional<CategoryTotals> totals;
+			for (const StorageRule& rule : config.rules) {
+				const uint32_t item = rule.isWildcard() || rule.keptMinimum() == 0 ? 0U : registry.getDefNameId(rule.defName);
+				if (item != 0) {
+					keep(
+						{.item = item,
+						 .category = rule.category,
+						 .units = rule.keptMinimum(),
+						 .mostMissing = share(storageLevelOf(world, registry, container, item, &totals).itemShort(), rule.keptMinimum())}
+					);
+				}
+			}
+			for (const StorageLevel& level : categoriesKept(world, registry, container, &totals)) {
+				keep(
+					{.category = level.category,
+					 .units = level.categoryMinimum,
+					 .mostMissing = share(level.categoryShort(), level.categoryMinimum)}
+				);
+			}
+			return met;
+		}
 	} // namespace
 
 	bool isStillToHaul(const World& world, const OwnedHaul& haul) {
@@ -113,6 +167,7 @@ namespace ecs {
 		updatesSincePass = 0;
 		ownersSeen = owners;
 		listOwnedHauls();
+		noteMinimums();
 
 		auto& registry = GoalTaskRegistry::Get();
 		auto& assetRegistry = assets::AssetRegistry::Get();
@@ -146,8 +201,9 @@ namespace ecs {
 		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
 			 world->view<StorageConfiguration, Inventory, Location>()) {
-			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
-			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
+			// A storage container with no rules, or one that wants nothing (packaged, being placed or moved, or ordered taken
+			// apart), has no storage goal
+			if (!config.hasRules() || world->hasComponent<Packaged>(entity) || isOrderedApart(*world, entity)) {
 				removeStorageGoalTree(entity);
 				storagesWithGoals.erase(entity);
 				continue;
@@ -256,6 +312,28 @@ namespace ecs {
 		// Remove goals (and stocking children) for storages that no longer exist
 		for (EntityID oldStorage : storagesWithGoals) {
 			removeStorageGoalTree(oldStorage);
+		}
+	}
+
+	void StorageGoalSystem::noteMinimums() {
+		const assets::AssetRegistry&					   registry = assets::AssetRegistry::Get();
+		std::vector<std::pair<EntityID, MinimumsBeingMet>> changed;
+		for (auto [container, config, store] : world->view<StorageConfiguration, Inventory>()) {
+			const auto*		 before = world->getComponent<MinimumsBeingMet>(container);
+			MinimumsBeingMet now = world->hasComponent<Packaged>(container) ? MinimumsBeingMet{}
+																			: minimumsBeingMet(*world, registry, container, config, before);
+			if (before != nullptr ? now != *before : !now.minimums.empty()) {
+				changed.emplace_back(container, std::move(now));
+			}
+		}
+		for (auto& [container, now] : changed) {
+			if (now.minimums.empty()) {
+				world->removeComponent<MinimumsBeingMet>(container);
+			} else if (auto* known = world->getComponent<MinimumsBeingMet>(container)) {
+				*known = std::move(now);
+			} else {
+				world->addComponent<MinimumsBeingMet>(container, std::move(now));
+			}
 		}
 	}
 

@@ -204,6 +204,24 @@ TEST_F(FieldTargetTest, AFastStrokeGoesWhereThePointerWent) {
 	EXPECT_NEAR(areaOfOnlyField(), 36.0, 0.3) << lastToast().second;
 }
 
+// As GameScene zooms while painting. The view's middle is over other ground, so without it a band would be painted.
+TEST_F(FieldTargetTest, AZoomWhilePaintingPaintsNoBand) {
+	pickPaint(geometry::BrushShape::Square, 2.0F);
+	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
+	const double	painted = drawing->status().areaSquareMeters;
+	const glm::vec2 pointer = seen.screenOf({4.0F, 0.0F});
+	for (const std::size_t index : {std::size_t{5}, std::size_t{11}, world::kDefaultZoomIndex}) {
+		ASSERT_TRUE(seen.camera.zoomAbout(pointer, index, kViewportWidth, kViewportHeight, world::kBasePixelsPerMeter, {}));
+		drawing->followZoom();
+		drawing->handleMouseMove(pointer.x, pointer.y, kViewportWidth, kViewportHeight, false);
+		EXPECT_NEAR(drawing->status().areaSquareMeters, painted, 0.05) << seen.camera.zoom();
+	}
+	dragTo({4.0F, 4.0F});
+	EXPECT_NEAR(drawing->status().areaSquareMeters, painted + 8.0, 0.1) << "and goes on from there";
+	place({{4.0F, 4.0F}});
+	EXPECT_NEAR(areaOfOnlyField(), painted + 8.0, 0.1) << lastToast().second;
+}
+
 // Whatever is given as one is drawn as a building, and every place asked for on the screen is held against its outline.
 TEST_F(FieldTargetTest, AFieldBeingDrawnIsNoBuildingToTheView) {
 	pickPaint(geometry::BrushShape::Circle, 4.0F);
@@ -499,7 +517,7 @@ TEST_F(FieldTargetTest, OnlyAChangedFieldIsWorkedOutAgain) {
 	world_sim::FieldGeometryCache cache;
 	cache.refresh(store, std::nullopt);
 	ASSERT_EQ(cache.all().size(), 2U);
-	EXPECT_EQ(cache.all().front().rowLines.size(), 4U);
+	EXPECT_EQ(cache.all().front().rowLines.size(), 3U);
 	EXPECT_EQ(cache.outlineBuilds(), 2U);
 	EXPECT_EQ(cache.rowBuilds(), 2U);
 
@@ -507,10 +525,10 @@ TEST_F(FieldTargetTest, OnlyAChangedFieldIsWorkedOutAgain) {
 	cache.refresh(store, std::nullopt);
 	EXPECT_EQ(cache.rowBuilds(), 2U) << "a name is not drawn on the ground";
 	cache.refresh(store, world_sim::FieldRowTurn{.field = first, .rowMillidegrees = 90'000});
-	EXPECT_EQ(cache.all().front().rowLines.size(), 6U);
+	EXPECT_EQ(cache.all().front().rowLines.size(), 5U);
 	EXPECT_EQ(cache.rowBuilds(), 3U);
 	cache.refresh(store, std::nullopt);
-	EXPECT_EQ(cache.all().front().rowLines.size(), 4U) << "let go of without being set";
+	EXPECT_EQ(cache.all().front().rowLines.size(), 3U) << "let go of without being set";
 	EXPECT_EQ(cache.outlineBuilds(), 2U);
 
 	ASSERT_EQ(fields::removeField(seen.world, store, first), "");

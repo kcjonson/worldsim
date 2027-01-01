@@ -22,9 +22,7 @@ namespace fields {
 
 	struct FieldConfig {
 		construction::OutlineLimits outline;
-		/// Between the lines that show which way the rows run.
-		double	  rowLineSpacingMeters = 1.0;
-		StripSize strips;
+		StripSize					strips;
 	};
 
 	struct FieldConfigLoad {

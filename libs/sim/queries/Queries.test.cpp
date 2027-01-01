@@ -690,12 +690,46 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(held).identity, ecs::TargetIdentity{keyOfBand(1)}) << "his own, whatever else is open";
 		EXPECT_EQ(pickOf(held).position, strips[1].lastEnd) << "by its nearer end";
 		EXPECT_EQ(held.visits, 1U);
+		const world::WorldPoint reached = fromLanding(9.0F, 1.0F);
+		asked.keepStripAt = reached;
+		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(1)}) << "at work on it, and both its ends are nearer";
+		EXPECT_EQ(pickOf(run(asked)).position, reached);
+		EXPECT_EQ(pickOf(run(asked)).goal, asked.position) << "he goes nowhere for it";
+		asked.keepStripAt.reset();
 		asked.keepStrip = keyOfBand(9);
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
 
-	// Strips are scored a block at a time, which must never pass by the one that scoring them all would choose, in whatever
-	// order they opened, closed, and were cut again.
+	// Without it a strip somebody left is begun again from its other end when that is nearer.
+	TEST_F(QueriesTest, AStripIsGoneOnWithFromWhereItsWorkStopped) {
+		behaviorQuery = false;
+		load("", R"(<query id="open_strip"><from goal="strips"/><weigh fact="distance" by="-1"/></query>)");
+		ecs::OpenStrip strip{
+			.key = {.field = 70}, .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(9.0F, 0.0F), .squareMeters = 5.0F
+		};
+		ecs::OpenStrips open;
+		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = &open};
+		QueryRequest	asked = request("open_strip");
+		asked.goal = &goal;
+		asked.claims.kinds = kUseClaim;
+		for (const bool isHeld : {false, true}) {
+			SCOPED_TRACE(isHeld);
+			asked.keepStrip = isHeld ? std::optional(strip.key) : std::nullopt;
+			for (const bool isWorkedToFirst : {false, true}) {
+				for (const bool isWorkedToLast : {false, true}) {
+					strip.isWorkedToFirst = isWorkedToFirst;
+					strip.isWorkedToLast = isWorkedToLast;
+					open.put(strip);
+					const bool isFarther = isWorkedToLast && !isWorkedToFirst;
+					EXPECT_EQ(pickOf(run(asked)).position, isFarther ? strip.lastEnd : strip.firstEnd);
+					EXPECT_NEAR(pickOf(run(asked)).score, isFarther ? -9.0F : -4.0F, 0.01F);
+				}
+			}
+		}
+	}
+
+	// Strips are scored a block at a time, and by both their ends, which must never pass by the one that scoring them all by
+	// the end he goes to would choose, in whatever order they opened, closed, and were cut again.
 	TEST_F(QueriesTest, TheStripsAskedFirstAreTheBestOfThemAll) {
 		behaviorQuery = false;
 		load("", R"(<query id="shipped"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
@@ -746,6 +780,8 @@ namespace queries::test {
 							{.key = {.field = field, .band = band, .segment = segment},
 							 .firstEnd = kLanding + first,
 							 .lastEnd = kLanding + last,
+							 .isWorkedToFirst = generator() % 3 == 0,
+							 .isWorkedToLast = generator() % 3 == 0,
 							 .squareMeters = generator() % 3 == 0 ? open : 10.0F,
 							 .storageMeters = std::min(glm::distance(first, storage), glm::distance(last, storage))}
 						);
@@ -805,21 +841,41 @@ namespace queries::test {
 				if (layout % 2 == 1) {
 					asked.withinMeters = 60.0F;
 				}
+				std::vector<world::WorldPoint> shut;
+				for (const ecs::OpenStrip& strip : strips) {
+					for (const world::WorldPoint& end : {strip.firstEnd, strip.lastEnd}) {
+						if (generator() % 3 == 0) {
+							shut.push_back(end);
+						}
+					}
+				}
+				std::ranges::sort(shut);
+				ecs::SourceReachMemo reach;
+				reach.recordFieldEnds(field, asked.position, 0, shut);
+				asked.reach = &reach;
 
 				std::vector<std::pair<float, fields::StripKey>> bestFirst;
 				for (const ecs::OpenStrip& strip : strips) {
 					const float toFirst = ecs::metersApart(asked.position, strip.firstEnd);
 					const float toLast = ecs::metersApart(asked.position, strip.lastEnd);
-					const float meters = std::min(toFirst, toLast);
-					if (meters > asked.withinMeters) {
+					if (std::min(toFirst, toLast) > asked.withinMeters) {
 						continue;
 					}
+					const bool isOneWorked = strip.isWorkedToFirst != strip.isWorkedToLast;
+					bool	   isToLast = isOneWorked ? strip.isWorkedToLast : toLast < toFirst;
+					if (std::ranges::binary_search(shut, isToLast ? strip.lastEnd : strip.firstEnd)) {
+						isToLast = !isToLast;
+						if (std::ranges::binary_search(shut, isToLast ? strip.lastEnd : strip.firstEnd)) {
+							continue;
+						}
+					}
+					const float		 meters = isToLast ? toLast : toFirst;
 					const SupplyTrip trip{
 						.source = {.holds = strip.squareMeters, .harvested = false},
 						.walkToSourceSeconds = meters * kTilling.secondsPerMeter,
 						.wanted = static_cast<float>(kTilling.wanted),
 					};
-					const float toDestination = ecs::metersApart(kLanding, toLast < toFirst ? strip.lastEnd : strip.firstEnd);
+					const float toDestination = ecs::metersApart(kLanding, isToLast ? strip.lastEnd : strip.firstEnd);
 					bestFirst.emplace_back(
 						(weights.trip * tripCostSeconds(trip)) + (weights.storage * strip.storageMeters) + (weights.distance * meters) +
 							(weights.destination * toDestination),

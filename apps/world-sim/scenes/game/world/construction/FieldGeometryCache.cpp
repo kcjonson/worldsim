@@ -55,7 +55,7 @@ namespace world_sim {
 			const std::int32_t rows = turning && turning->field == field.id ? turning->rowMillidegrees : field.rowMillidegrees;
 			if (!stands || geom.rowMillidegrees != rows) {
 				geom.rowMillidegrees = rows;
-				geom.rowLines = rowLines(field.ring, rows, store.config().rowLineSpacingMeters);
+				geom.rowLines = rowLines(field.ring, rows, store.config().strips.widthMm);
 				++rowsBuilt;
 			}
 		}

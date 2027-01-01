@@ -37,9 +37,7 @@ namespace {
 	void BM_VerdictOnAFullOutline(benchmark::State& state) {
 		const world::Frame				frame = construction::test::drawing::landingFrame();
 		construction::ConstructionWorld foundations;
-		fields::FieldStore				store(
-			 {.outline = {.maxPoints = kPoints, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}, .rowLineSpacingMeters = 1.0}
-		 );
+		fields::FieldStore store({.outline = {.maxPoints = kPoints, .leastPointDistanceMm = 500, .leastAreaSquareMeters = 4.0}});
 		const construction::DrawnAreas areas(foundations, store);
 		if (state.range(0) == 1) {
 			const auto away = std::llround((2.0 * (kRadiusMm + kWaveMm) + static_cast<double>(kGapMm)) / std::numbers::sqrt2);

@@ -24,7 +24,7 @@ The numeric bands of the earlier design (`Critical 30000`, `Needs 10000`, etc.) 
 The player sets, per colonist, a priority for each row of the work tree, or forbids it ([Work priorities](./work-priorities.md)). The player sees 1 to 9 (1 first) or on/off; the sim keeps a finer value behind it.
 
 - Forbid removes the row's options from that colonist's selection at every work rung
-- A priority is a score term within the rung the option is on (`committed_work`, `opportunistic_work`); it never moves an option between rungs
+- A priority is a score term within the rung the option is on (`committed_work`, `opportunistic_work`); it never moves an option between rungs, though it counts when a refill is weighed against committed work ([Against other work](./hauling-priority.md#against-other-work))
 - The colonist's own [preferences](./preferences.md) (likes and dislikes) add a smaller term in the same place
 - Setting a row sets everything under it; a row with nothing set reads the nearest one above it that has something, and with nothing set anywhere it is on at the middle, 5, which is worth 0 points
 - What a colonist has on their way when their row is forbidden is still delivered
@@ -96,6 +96,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 | `<Bonuses><InProgress><bonus>` (50) | `getInProgressBonus` | the hysteresis term, and the 10 m head start of the source he is walking to |
 | `<Bonuses><HarvestedLean><share>` (0.2) | `getHarvestedLean` | how much less than their time goods already harvested count when a colonist picks where to get them |
 | `<Bonuses><BelowMinimum>` (`bonus` 900, `missing` 150) | `calculateBelowMinimumBonus` | the below-minimum term |
+| `<Bonuses><RefillAgainstWork>` (`bonus` 60, `missing` 465, `startsAt` 0.25) | `calculateRefillAgainstWork`, `getRefillStartsAt` | no term of the score: what a refill counts for, in place of the below-minimum and cut-for-it terms, when it is weighed against tilling, building, and marked work ([Against other work](./hauling-priority.md#against-other-work)) |
 | `<Bonuses><BoundGoods><bonus>` (1500) | `getBoundGoodsBonus` | the cut-for-it term |
 | `<Bonuses><SameGoods><bonus>` (150) | `getSameGoodsBonus` | the more-of-the-same term |
 | `<Bonuses><Waiting>` (`bonusPerHour` 10, `maxBonus` 200) | `calculateWaitingBonus` | the waiting term |
@@ -159,7 +160,7 @@ A haul, a cut, or a delivery into storage has four terms no other work has. [Hau
 
 The "hauling problem" (from RimWorld) is colonists hauling everything before other work, walking across the map for low-value items. Nothing hauling-specific guards against it; the general `(tier, score)` key does, as follows.
 
-1. **Tier.** A haul or a cut serving an active work order (its root goal a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`. Placing a packaged thing is on `committed_work` too. `opportunistic_work` loses to every need (`ordinary_need`, `urgent_need`, or `critical_need`, by its level) and to work orders, so an opportunistic haul only happens when nothing above it is available.
+1. **Tier.** A haul or a cut serving an active work order (its root goal a build or a craft) is on `committed_work`; any other, storage stocking included, is on `opportunistic_work`, but for one filling a container short of its minimum, which goes up to `committed_work` where it wins over the tilling, building, and marked work on offer ([Against other work](./hauling-priority.md#against-other-work)). Placing a packaged thing is on `committed_work` too. `opportunistic_work` loses to every need (`ordinary_need`, `urgent_need`, or `critical_need`, by its level) and to work orders, so an opportunistic haul only happens when nothing above it is available.
 2. **Gathering rank, within a tier and before the score** (`EvaluatedOption::gatheringRank`): the carry-in the colonist has already chosen to walk (2, `kGatheringRankChosenDelivery`), then the source he adds to the goods in his hands (1, `kGatheringRankTopUp`), or in its place the carry-in once he adds no more (1, `kGatheringRankBringsIn`), then everything else, a carry-in not yet chosen included (0), then a source some other way to the goods beats (-1, `kGatheringRankDearerSource`; not a cut whose row has a better number than every cheaper source's as he sets out, which stays at 0 for the score to decide), and last the haul to storage of a tool a cut open to him would fetch from that very pile, unless the player put the haul's row before the cut's (-2, `kGatheringRankHaulsHisTool`). Cuts, loose piles, and stored goods for one goal are compared by what the whole trip costs, the walk and the work, with a small lean toward goods already harvested ([What a source costs](../../../technical/queries-and-chains.md#what-a-source-costs)). A colonist fills its trip before walking it in, unless coming back would cost less than the detour. Toward storage he also adds only what lies near enough to his way in (`calculateMostAddedMeters`), and the source he would add from keeps its rank only while it also outscores all other work he could do on its rung; when something else does, he brings in what he holds and takes that next (`AIDecisionSystem::weighTopUps`).
 3. **What goes first, within a tier and gathering rank** (`EvaluatedOption::leadRank`): installing a placed item, whose work entry says `goesFirst`, comes before every other work at its own number or a worse one, whatever the scores. Work at a better number than Install furniture is weighed against it by score, so with Build one step above it a colonist builds first at a like distance, and still installs the crate at his feet before a site far off. Goods he is carrying for a site, a station, or storage are delivered first, those put aside for a drink on the way included; a piece of building or a craft he is at is finished first. An item in his arms goes on to its spot whatever the numbers and distances: only an urgent need, a higher rung, or the player cancelling the placement or forbidding Install furniture takes him off it. Forbidden, it ranks by score like any other work, so he sets it down for work that outscores it and doesn't lift it again until it's allowed. A crate the player places while he is carrying it off a site is first set down where he was taking it, then lifted again and installed. An item he found no way to, or no way to the spot of, isn't offered him again until a route finds one; he does other work meanwhile, and goes for it soon after a way he knows of opens. With none to install, nothing here changes any order.
 4. **Score, within a tier and those ranks** (`populatePriorityBonuses`, `EvaluatedOption::computeScore`), the sum of:
@@ -194,6 +195,8 @@ public:
     // Within-tier score terms
     float   calculateDistanceFactor(float distance) const; // -300*log2(1+d/60)
     float   calculateBelowMinimumBonus(float missingShare) const;
+    float   calculateRefillAgainstWork(float missingShare) const; // what it is worth against committed work
+    float   getRefillStartsAt() const;
     int16_t getBoundGoodsBonus() const;
     int16_t getSameGoodsBonus() const;
     float   calculateWaitingBonus(double gameHours) const;
@@ -205,6 +208,7 @@ private:
     DistanceFactorConfig  distanceFactorConfig;
     InProgressBonusConfig inProgressConfig;
     BelowMinimumConfig    belowMinimumConfig;
+    RefillAgainstWorkConfig refillAgainstWorkConfig;
     BoundGoodsConfig      boundGoodsConfig;
     SameGoodsConfig       sameGoodsConfig;
     WaitingConfig         waitingConfig;

@@ -354,6 +354,9 @@ namespace world_sim {
 		/// painted as it was drawn.
 		void paintTo(float screenX, float screenY, int viewportW, int viewportH);
 
+		/// Paint tool: the view has zoomed, so the path is followed as closely as the screen now shows it.
+		void followZoom();
+
 		/// Paint tool: works out what is painted, and whether it may be placed, when either can have changed, and a few
 		/// times a second. Once a frame, wherever the pointer is.
 		void refreshStroke(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
@@ -368,6 +371,9 @@ namespace world_sim {
 		/// a later click. Paint tool: drops the stroke.
 		void cancelPress();
 		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending() || stroke_.has_value(); }
+		/// The left button is up, so no release of a press dropped under it is still to come. Once a frame while it is.
+		void leftButtonUp() { cancelledPress_ = false; }
+		[[nodiscard]] bool isPainting() const { return stroke_.has_value(); }
 
 		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
 		/// committing the segments). When nothing is in progress, exits the tool.
@@ -421,12 +427,12 @@ namespace world_sim {
 		/// The row lines of the shape being drawn, over its fill; nothing for a use that has none.
 		void renderRowPreview(int viewportW, int viewportH, cedar::Color color, int key);
 
-		/// `lines`, metres in `frame` and `spacingMeters` apart, but for those off the screen, and none where they would be
+		/// `lines`, metres in `frame` and `stripWidthMm` apart, but for those off the screen, and none where they would be
 		/// closer together there than the Field style's least gap.
 		void drawRowLines(
 			const world::Frame&			frame,
 			std::span<const RowLine>	lines,
-			double						spacingMeters,
+			std::int64_t				stripWidthMm,
 			cedar::Color				color,
 			int							key,
 			const world::VisibleGround& visible,
@@ -1021,6 +1027,7 @@ namespace world_sim {
 
 		void handlePaintMove(cedar::Vec2 world);
 		void sweepTo(cedar::Vec2 world);
+		[[nodiscard]] std::int64_t pixelMillimeters() const;
 		void outlineStroke();
 		/// Whether releasing would place what is painted.
 		[[nodiscard]] CloseVerdict strokeVerdict() const;
@@ -1238,6 +1245,10 @@ namespace world_sim {
 
 		bool keyGuideCollapsed_ = false;
 
+		// A press was held when its shape was dropped, and its release is still to come. By then the tool may be another one,
+		// which takes a release for a click.
+		bool cancelledPress_ = false;
+
 		// True when the opening tool's snapped opening is not all on seen ground.
 		bool openingUnexplored_ = false;
 
@@ -1259,6 +1270,7 @@ namespace world_sim {
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
 			std::vector<CloseGround>   closesAsked; // the ground every home's check and wallHomeTakes read on the way to the choice
+			std::vector<bool>		   demolishing; // each open home's foundation, which no version moves with
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 

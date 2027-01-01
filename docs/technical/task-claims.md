@@ -164,7 +164,7 @@ remembered things use the key every colonist computes for the same object. A pil
 
 | Kind | Counts | Target | Lifetime |
 |---|---|---|---|
-| Use | exclusive use, quantity 1 | WorldKey, Entity, Animal, or Strip | until the work on it ends (harvest done, item picked up) |
+| Use | exclusive use, quantity 1 | WorldKey, Entity, Animal, or Strip | until the work on it ends (harvest done, item picked up). A strip's keeps its stretch alive: once no claim of the worker's is on it, the stretch ends, and what was done is joined |
 | Source quantity | units to be taken from a source | pile (WorldKey), storage container (Entity) | until pickup or withdraw |
 | Slot | one slot, optionally a numbered one | station, a foundation's builder spot (numbered); planned for bed, toilet, interaction spot | while the task that took it lives |
 | Inbound | units to be deposited at a destination | storage container, station store, blueprint manifest | until deposit, or until the goods are dropped |
@@ -922,7 +922,8 @@ at its taken category's priority with no numbers has no rule of its own, whichev
 setting them takes nothing, moves the items taken in it that were at its old priority to the new one, and its numbers
 hold for them. An item can also be ruled out
 by name while its category is taken (`StorageConfiguration::refuseItem`): no rule governs it, so the storage container needs none of it, and what is
-already inside counts as the lowest priority with no minimum, as for any item no rule takes. A packaged storage container (crafted and not
+already inside counts as the lowest priority with no minimum, as for any item no rule takes. Values of its own are kept beside
+an untaken category's, where nothing reads them until it is taken again. A packaged storage container (crafted and not
 yet placed, or being moved) needs nothing, is no pull source, and has no umbrella. Each goal system
 touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is
 packaged, a packaged storage container with a spot holds only `BuildGoalSystem`'s PlacePackaged goal, and once the

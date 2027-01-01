@@ -17,6 +17,7 @@ add_library(sim
     ecs/systems/ActionSystem.cpp
     ecs/systems/action/NeedActions.cpp
     ecs/systems/action/DressActions.cpp
+    ecs/systems/action/FieldActions.cpp
     ecs/systems/action/HarvestActions.cpp
     ecs/systems/action/HuntActions.cpp
     ecs/systems/action/CraftActions.cpp
@@ -83,6 +84,7 @@ add_library(sim
     ecs/StorageChanges.cpp
     ecs/StorageLevels.cpp
     ecs/StoreOrDrop.cpp
+    ecs/TakeApart.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/Wearing.cpp

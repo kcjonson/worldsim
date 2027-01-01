@@ -16,6 +16,7 @@
 #include "components/Knowledge.h"
 #include "components/LowMood.h"
 #include "components/Memory.h"
+#include "components/MinimumsBeingMet.h"
 #include "components/Mood.h"
 #include "components/Movement.h"
 #include "components/NavPath.h"
@@ -25,6 +26,7 @@
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
+#include "components/StructureBlueprint.h"
 #include "components/Task.h"
 #include "components/Thoughts.h"
 #include "components/Traits.h"
@@ -116,6 +118,19 @@ namespace ecs {
 				mover = entity;
 				return false;
 			});
+			const geometry::Ring strip{{0, 0}, {10'000, 0}, {10'000, 1000}, {0, 1000}};
+			fields::Stretch		 stretch{
+				.strip = {.field = 7},
+				.worker = mover,
+				.rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
+				.ground = {strip, {}},
+				.outline = strip,
+				.to = 10'000,
+			};
+			const auto begin = [&] {
+				worked = {};
+				worked.begin(stretch);
+			};
 			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
 				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().skipTime(1.0); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
@@ -132,6 +147,11 @@ namespace ecs {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
 									 .ok());
 				 }},
+				// A placed item's order to be taken apart, which has no Structure.
+				{ChecksumPart::Construction, [&] { world.addComponent<StructureBlueprint>(mover, StructureBlueprint{}).workDone = 5.0F; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->demolishing = true; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->teardownBegun = true; }},
+				{ChecksumPart::Construction, [&] { world.removeComponent<StructureBlueprint>(mover); }},
 				{ChecksumPart::Fields,
 				 [&] {
 					 ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, 0).refusal, "");
@@ -141,12 +161,45 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
 				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
+				{ChecksumPart::Fields,
+				 [&] {
+					 auto& strips = world.getSystem<StripSystem>();
+					 strips.setFields(&store, &worked);
+					 strips.setTakenNow([](EntityID, const world::PointRing&) {
+						 return std::vector<GroundTaken>{{.position = pointFromLanding({0.2F, 0.5F}), .outline = {}}};
+					 });
+					 EXPECT_FALSE(strips.enterHalfMetre(stretch, 0));
+				 }},
 				{ChecksumPart::Ground, [&] { till(0); }},
 				{ChecksumPart::Ground,
 				 [&] {
 					 worked = {};
 					 till(1);
 				 }},
+				{ChecksumPart::Ground, [&] { worked.begin(stretch); }},
+				{ChecksumPart::Ground, begin}, // the patch goes, and then one thing at a time is another
+				{ChecksumPart::Ground,
+				 [&] {
+					 ++stretch.worker;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.from = 1;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 --stretch.to;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.outline.push_back({0, 500});
+					 begin();
+				 }},
+				{ChecksumPart::Ground, [&] { EXPECT_TRUE(worked.moveOn(stretch.worker, {.field = 7}, 0.001)); }},
+				{ChecksumPart::Ground, [&] { worked.end({.field = 7}); }},
 			};
 			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
 				if (!world.hasComponent<T>(mover)) {
@@ -221,6 +274,14 @@ namespace ecs {
 					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
 				 }}
 			);
+			edits.operator()<MinimumsBeingMet>(
+				ChecksumPart::Goals,
+				{[](MinimumsBeingMet& met) { met.minimums.emplace_back(); },
+				 [](MinimumsBeingMet& met) { met.minimums[0].item = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].category = assets::ItemCategory::Food; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].units = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].mostMissing = 0.5F; }}
+			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
 				{[](DecisionTrace& trace) { trace.next = DecisionTrace::NextWork{}; },
@@ -263,7 +324,14 @@ namespace ecs {
 				ChecksumPart::Tasks,
 				{[](Action& action) { action.restored += 1.0F; },
 				 [](Action& action) { action.rowTarget = TakeSource{}; },
-				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
+				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; },
+				 [](Action& action) { action.rowTarget = WorkedStrip{.strip = {.field = 7}}; },
+				 [](Action& action) { action.workedStrip()->stand = pointFromLanding({0.5F, 0.5F}); },
+				 [](Action& action) { action.workedStrip()->standMm = 100.0; },
+				 [](Action& action) { action.workedStrip()->halfMetre = 1; },
+				 [](Action& action) { action.workedStrip()->isAtStart = true; },
+				 [](Action& action) { action.workedStrip()->millimetersPerSecond = 2.0; },
+				 [](Action& action) { action.workedStrip()->metersToStart = 1.0; }}
 			);
 			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);
 			for (const auto& [part, change] : changes) {

@@ -11,6 +11,7 @@
 #include "../../Ownership.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
+#include "../../WorkingStation.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
@@ -127,6 +128,7 @@ namespace ecs {
 		bool kills = false;
 		bool wears = false;
 		bool undresses = false;
+		bool tills = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -140,6 +142,7 @@ namespace ecs {
 			wears = wears || std::holds_alternative<WearRow>(row);
 			const auto* undress = std::get_if<UndressRow>(&row);
 			undresses = undresses || (undress != nullptr && !undress->gear);
+			tills = tills || std::holds_alternative<TillRow>(row);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -203,6 +206,11 @@ namespace ecs {
 			const DoStart change = buildChangeOfClothes(actor, target, wears, started);
 			if (change != DoStart::Started) {
 				return change;
+			}
+		} else if (tills) {
+			const DoStart till = buildTill(actor, target, started);
+			if (till != DoStart::Started) {
+				return till;
 			}
 		}
 		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {
@@ -552,12 +560,12 @@ namespace ecs {
 	}
 
 	ActionSystem::DoStart ActionSystem::buildCraft(const ChainTarget& target, Action& started) {
-		const auto*				  queue = target.entity() != kInvalidEntity ? world->getComponent<WorkQueue>(target.entity()) : nullptr;
+		const auto*				  queue = isWorkingStation(*world, target.entity()) ? world->getComponent<WorkQueue>(target.entity()) : nullptr;
 		const CraftingJob*		  job = queue != nullptr ? queue->getNextJob() : nullptr;
 		std::optional<CraftReady> ready =
 			job != nullptr ? craftReady(*job, static_cast<uint64_t>(target.entity())) : std::nullopt;
 		if (!ready) {
-			// Its inputs left the station on the way, or its job went: nothing to make, so he decides again at once.
+			// Its inputs left the station on the way, its job went, or the station was packed up: nothing to make, so he decides again at once.
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");
 			return DoStart::Ended;
 		}

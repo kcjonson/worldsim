@@ -38,6 +38,11 @@ namespace fields {
 			}
 		};
 
+		Rectangle areaOf(const StripKey& key, const StripSize& size) {
+			const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
+			return {.low = low, .high = low + Vec2i64{size.lengthMm, size.widthMm}};
+		}
+
 		// Without the corners that lie, with both their neighbours, beyond one side of the rectangle: taking such a corner out
 		// moves no edge that comes into it.
 		Ring withoutFarCorners(const Ring& ring, const Rectangle& near) {
@@ -87,28 +92,49 @@ namespace fields {
 	} // namespace
 
 	StripCutter::StripCutter(const Field& ofField, const WorkedGround& ground, const StripSize& stripSize)
-		: field(ofField.entity),
-		  rows(axesOf(ofField)),
+		: StripCutter(
+			  ofField.entity,
+			  axesOf(ofField),
+			  movedToRows({.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0}, axesOf(ofField), ofField.ring).value().outer,
+			  stripSize
+		  ) {
+		keepWorked(ground, outline.front().box);
+	}
+
+	StripCutter::StripCutter(const Stretch& stretch, const WorkedGround& ground, const StripSize& stripSize)
+		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, stripSize) {
+		keepWorked(ground, boxOf(areaOf(stretch.strip, stripSize).ring()));
+	}
+
+	StripCutter::StripCutter(ecs::EntityID ofField, const RowAxes& ofRows, Ring outlineInRows, const StripSize& stripSize)
+		: field(ofField),
+		  rows(ofRows),
 		  size(stripSize) {
-		const RowAxes drawnIn{.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0};
-		RegionPolygon drawn = movedToRows(drawnIn, rows, ofField.ring).value();
-		const auto	  outlineBox = boxOf(drawn.outer);
-		outline.push_back({.ring = std::move(drawn.outer), .box = outlineBox});
+		const auto outlineBox = boxOf(outlineInRows);
+		outline.push_back({.ring = std::move(outlineInRows), .box = outlineBox});
+	}
+
+	void StripCutter::keepWorked(const WorkedGround& ground, const geometry::TreeBox& about) {
+		const auto keep = [&](const Ring& ring) {
+			if (const geometry::TreeBox box = boxOf(ring); box.meets(about)) {
+				worked.push_back({.ring = ring, .box = box});
+			}
+		};
 		for (const GroundPatch& patch : ground.patches()) {
 			if (!canMeet(rows.frame, patch.rows.frame)) {
 				continue;
 			}
 			for (const RegionPolygon& polygon : patch.ground) {
-				std::optional<RegionPolygon> moved = movedToRows(patch.rows, rows, polygon);
-				if (!moved || !boxOf(moved->outer).meets(outlineBox)) {
-					continue;
+				std::optional<RegionPolygon> moved;
+				if (patch.rows != rows) {
+					moved = movedToRows(patch.rows, rows, polygon);
+					if (!moved) {
+						continue;
+					}
 				}
-				const auto box = boxOf(moved->outer);
-				worked.push_back({.ring = std::move(moved->outer), .box = box});
-				for (Ring& hole : moved->holes) {
-					const auto holeBox = boxOf(hole);
-					worked.push_back({.ring = std::move(hole), .box = holeBox});
-				}
+				const RegionPolygon& inRows = moved ? *moved : polygon;
+				keep(inRows.outer);
+				std::ranges::for_each(inRows.holes, keep);
 			}
 		}
 	}
@@ -164,7 +190,8 @@ namespace fields {
 		return keys;
 	}
 
-	std::vector<ClosedStrip> StripCutter::closedBy(const Ring& outline) const {
+	std::vector<ClosedStrip>
+	closedBy(ecs::EntityID field, std::int32_t rowMillidegrees, const StripSize& size, const Ring& outline) {
 		const geometry::TreeBox	 box = boxOf(outline);
 		const auto				 lowX = std::llround(box.lowX);
 		const auto				 highX = std::max(std::llround(box.highX), lowX + 1);
@@ -221,12 +248,25 @@ namespace fields {
 				}
 				if (closed != 0) {
 					strips.push_back(
-						{.key = {.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment}, .halfMetres = closed}
+						{.key = {.field = field, .rowMillidegrees = rowMillidegrees, .band = band, .segment = segment}, .halfMetres = closed}
 					);
 				}
 			}
 		}
 		return strips;
+	}
+
+	bool StripCutter::isWorkedAt(const Vec2i64& point) const {
+		const geometry::TreeBox at = boxOf({point});
+		// No two polygons share ground, so a point in a hole, or on an island in one, tells by how many rings it is in.
+		const auto ringsRound = std::ranges::count_if(worked, [&](const BoxedRing& boxed) {
+			return boxed.box.meets(at) && geometry::pointInPolygon(point, boxed.ring) == geometry::PointInPolygon::Inside;
+		});
+		return ringsRound % 2 != 0;
+	}
+
+	Ring StripCutter::outlineAbout(const StripKey& key) const {
+		return withoutFarCorners(outline.front().ring, areaOf(key, size));
 	}
 
 	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {

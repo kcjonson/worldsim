@@ -108,7 +108,7 @@ namespace fields {
 			const test_support::TempFolder folder("field-config");
 			const std::filesystem::path	   file = folder.path() / "fields.xml";
 			std::ofstream(file) << "<Fields><mostPoints>9</mostPoints><leastPointDistanceMeters>1</leastPointDistanceMeters>"
-								   "<leastAreaSquareMeters>4</leastAreaSquareMeters><rowLineSpacingMeters>1</rowLineSpacingMeters>"
+								   "<leastAreaSquareMeters>4</leastAreaSquareMeters>"
 								   "<stripWidthMeters>1.5</stripWidthMeters><stripLengthMeters>7</stripLengthMeters></Fields>";
 			const FieldConfigLoad loaded = loadFieldConfig(file);
 			ASSERT_TRUE(loaded.errors.empty()) << loaded.errors.front();
@@ -122,7 +122,7 @@ namespace fields {
 			const std::filesystem::path	   file = folder.path() / "fields.xml";
 			const auto					   errorsAt = [&file](const char* length) {
 				std::ofstream(file) << "<Fields><mostPoints>9</mostPoints><leastPointDistanceMeters>1</leastPointDistanceMeters>"
-									   "<leastAreaSquareMeters>4</leastAreaSquareMeters><rowLineSpacingMeters>1</rowLineSpacingMeters>"
+									   "<leastAreaSquareMeters>4</leastAreaSquareMeters>"
 									   "<stripWidthMeters>1</stripWidthMeters><stripLengthMeters>"
 									<< length << "</stripLengthMeters></Fields>";
 				return loadFieldConfig(file).errors.size();
@@ -138,8 +138,8 @@ namespace fields {
 				file
 			) << "<Fields><mostPoints>1000</mostPoints><leastAreaSquareMeters>0</leastAreaSquareMeters><stripWidthMeters>0.05</stripWidthMeters>"
 				 "<rows>1</rows></Fields>";
-			EXPECT_EQ(loadFieldConfig(file).errors.size(), 6U)
-				<< "no point distance, no row spacing, no strip length, no area, a strip of 5 cm, and an element nothing reads";
+			EXPECT_EQ(loadFieldConfig(file).errors.size(), 5U)
+				<< "no point distance, no strip length, no area, a strip of 5 cm, and an element nothing reads";
 		}
 
 	} // namespace

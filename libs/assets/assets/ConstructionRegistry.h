@@ -494,6 +494,13 @@ namespace assets {
 		float rowHandleRadiusPx = 7.0F;
 	};
 
+	/// Ground colonists have worked, drawn by worldview::TilledGroundRenderer: one flat colour, and the furrows over it that
+	/// much darker and lighter than it.
+	struct TilledGroundStyle {
+		StyleColor soilColor{0.333F, 0.255F, 0.192F, 1.0F}; // rgb only, the ground under it never shows
+		float	   furrowStrength = 0.17F;
+	};
+
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is
 	/// a cap's colour when its material has no palette, and outlineWidthBuilt the
 	/// centrelines of walls whose view cannot be built.
@@ -617,14 +624,15 @@ namespace assets {
 
 	/// All construction rendering style, loaded from rendering.xml.
 	struct RenderingConfig {
-		BlueprintStyle	 blueprint;
-		FoundationStyle	 foundation;
-		FieldStyle		 field;
-		WallStyle		 wall;
-		OpeningStyle	 opening;
-		RoomShadeStyle	 roomShade;
-		PreviewStyle	 preview;
-		ItemOverlayStyle itemOverlays;
+		BlueprintStyle		blueprint;
+		FoundationStyle		foundation;
+		FieldStyle			field;
+		TilledGroundStyle	tilledGround;
+		WallStyle			wall;
+		OpeningStyle		opening;
+		RoomShadeStyle		roomShade;
+		PreviewStyle		preview;
+		ItemOverlayStyle	itemOverlays;
 	};
 
 	/// What reading rendering.xml gave: a candidate config, whole only when there are no problems, what in the file

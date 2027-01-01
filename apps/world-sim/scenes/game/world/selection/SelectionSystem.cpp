@@ -19,14 +19,18 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/FacingDirection.h>
+#include <ecs/components/Inventory.h>
+#include <ecs/components/LaidByPack.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/SpawnedThings.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/MoverSight.h>
 #include <ecs/PointText.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -334,6 +338,31 @@ namespace {
 			out.push_back(std::move(worldRing));
 		}
 	}
+
+	// ecs::findItem of one holder alone.
+	std::optional<ecs::ItemWhere> findItemIn(const ecs::World& world, ecs::EntityID holder, ecs::EntityID item) {
+		std::optional<ecs::ItemWhere> where;
+		if (item == ecs::kInvalidEntity) {
+			return where;
+		}
+		const auto lookIn = [&](const ecs::Inventory& inventory) {
+			ecs::forEachStackIn(holder, inventory, [&](const ecs::PlacedStack& stack) {
+				if (stack.uniqueItem == item) {
+					where = ecs::ItemWhere{.holder = holder, .place = stack.place};
+				}
+			});
+		};
+		if (const auto* inventory = world.getComponent<ecs::Inventory>(holder)) {
+			lookIn(*inventory);
+		}
+		if (const auto* pile = world.getComponent<ecs::ResourceStack>(holder); pile != nullptr && pile->uniqueItem == item) {
+			where = ecs::ItemWhere{.holder = holder, .place = ecs::ItemPlace::Pile};
+		}
+		if (const auto* laidBy = world.getComponent<ecs::LaidByPack>(holder)) {
+			lookIn(laidBy->goods);
+		}
+		return where;
+	}
 } // namespace
 
 const std::vector<geometry::Ring>& SelectionSystem::unionCompositeRings(std::vector<geometry::Ring> ringsMm) const {
@@ -606,7 +635,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	SelectionPick station;
 	for (auto [entity, location, appearance, workQueue] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::WorkQueue>()) {
 		const glm::vec2 meters = view.meters(location.point);
-		if (!ecs::isWorkingStation(*ecsWorld, entity) || movers->carries(entity)) {
+		if (!ecs::isInstalledStation(*ecsWorld, entity) || movers->carries(entity)) {
 			continue;
 		}
 		if (!selectableAt(entity, location.point)) {
@@ -653,7 +682,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			continue;
 		}
 		// Installed stations are picked above.
-		if (ecs::isWorkingStation(*ecsWorld, entity)) {
+		if (ecs::isInstalledStation(*ecsWorld, entity)) {
 			continue;
 		}
 		// A thing drawn in a colonist's arms is not drawn here (DynamicEntityRenderSystem skips it), so it isn't picked
@@ -1116,6 +1145,15 @@ void SelectionSystem::renderIndicator(int viewportW, int viewportH) {
 	// nearer entity correctly occludes a farther selection's outline.
 }
 
+std::optional<ecs::ItemWhere> SelectionSystem::whereItemIs(ecs::EntityID item) const {
+	std::optional<ecs::ItemWhere> where = findItemIn(*ecsWorld, lastItemHolder, item);
+	if (!where.has_value()) {
+		where = ecs::findItem(*ecsWorld, item);
+		lastItemHolder = where.has_value() ? where->holder : ecs::kInvalidEntity;
+	}
+	return where;
+}
+
 worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	worldview::SelectionOutline outline;
 	if (ecsWorld == nullptr) {
@@ -1138,6 +1176,20 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 	// Everything but a parts item is one piece of closed rings.
 	std::vector<std::vector<cedar::Vec2>> worldRings;
 
+	ecs::EntityID pile = ecs::kInvalidEntity;
+	ecs::EntityID container = ecs::kInvalidEntity; // the storage container a selected item is in
+	if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
+		pile = pileSel->entityId;
+	} else if (const auto* itemSel = std::get_if<ItemSelection>(&selection)) {
+		if (const std::optional<ecs::ItemWhere> where = whereItemIs(itemSel->entityId); where.has_value()) {
+			if (where->place == ecs::ItemPlace::Pile) {
+				pile = where->holder;
+			} else if (ecsWorld->hasComponent<ecs::StorageConfiguration>(where->holder)) {
+				container = where->holder;
+			}
+		}
+	}
+
 	// World entities: re-resolve the live PlacedEntity by defName + position and
 	// build its silhouette at the static/baked transform. A felled or unloaded
 	// entity resolves to nullptr -> invalid outline (draws nothing).
@@ -1156,30 +1208,30 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			return outline;
 		}
 		appendWorldRings(sil->rings, assets::InstanceTransform(drawn.position, drawn.rotation, drawn.scale), worldRings);
-	} else if (const auto* pileSel = std::get_if<ResourcePileSelection>(&selection)) {
+	} else if (pile != ecs::kInvalidEntity) {
 		// Loose pile: every sprite of the shared pile layout at its instance
 		// transform, unioned into one outline around the heap as drawn. A drained (destroyed)
 		// pile -> invalid outline.
 		outline.origin = renderOrigin;
-		const std::optional<worldview::DrawnMover> shown = drawn(pileSel->entityId);
-		const auto*								   appearance = ecsWorld->getComponent<ecs::Appearance>(pileSel->entityId);
-		const auto*								   stack = ecsWorld->getComponent<ecs::ResourceStack>(pileSel->entityId);
+		const std::optional<worldview::DrawnMover> shown = drawn(pile);
+		const auto*								   appearance = ecsWorld->getComponent<ecs::Appearance>(pile);
+		const auto*								   stack = ecsWorld->getComponent<ecs::ResourceStack>(pile);
 		if (!shown.has_value() || appearance == nullptr || stack == nullptr) {
 			return outline;
 		}
-		const worldview::PileLayout pile = pileLayoutFor(*ecsWorld, *appearance, *stack, view.meters(shown->place));
-		const auto*					sil = assetRegistry.getSilhouette(pile.sprites[0].templateId);
+		const worldview::PileLayout heap = pileLayoutFor(*ecsWorld, *appearance, *stack, view.meters(shown->place));
+		const auto*					sil = assetRegistry.getSilhouette(heap.sprites[0].templateId);
 		if (sil == nullptr || !sil->valid) {
 			return outline;
 		}
-		for (std::size_t i = 0; i < pile.count; ++i) {
-			const assets::EntitySprite& sprite = pile.sprites[i];
+		for (std::size_t i = 0; i < heap.count; ++i) {
+			const assets::EntitySprite& sprite = heap.sprites[i];
 			appendWorldRingsMm(sil->rings, assets::InstanceTransform(sprite.position, sprite.rotation, sprite.scale), compositeMm);
 		}
-		anchorY = pile.sprites[pile.count - 1].anchorY; // the front-most sprite's key
+		anchorY = heap.sprites[heap.count - 1].anchorY; // the front-most sprite's key
 	} else {
 		// Colonists, animals, crafting stations, and placed furniture all resolve from the ECS.
-		ecs::EntityID entityId = 0;
+		ecs::EntityID entityId = container;
 		if (const auto* colonistSel = std::get_if<ColonistSelection>(&selection)) {
 			entityId = colonistSel->entityId;
 		} else if (const auto* animalSel = std::get_if<AnimalSelection>(&selection)) {
@@ -1192,7 +1244,7 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 			entityId = groundSel->entityId;
 		}
 		if (entityId == 0) {
-			return outline; // construction / room / an item by itself / no selection: nothing of its own drawn
+			return outline; // construction / room / an item someone has on them / no selection: nothing of its own drawn
 		}
 		// An animal selected by its held hunt badge is out of sight: an outline would show where it has gone.
 		if (std::holds_alternative<AnimalSelection>(selection) && !PlayerSight::of(*ecsWorld).seesCreature(*ecsWorld, *movers, entityId)) {

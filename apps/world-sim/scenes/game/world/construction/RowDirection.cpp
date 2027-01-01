@@ -26,6 +26,8 @@ namespace world_sim {
 
 		constexpr double kDegreesPerRadian = 180.0 / std::numbers::pi;
 
+		// A line this near the field's own side would be drawn on top of its outline.
+		constexpr double kAlongTheSideMm = 20.0;
 		constexpr double kMillimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 
 		struct Offset {
@@ -159,10 +161,10 @@ namespace world_sim {
 		return std::to_string(degrees % 180) + "\xC2\xB0"; // the degree sign in UTF-8
 	}
 
-	std::vector<RowLine> rowLines(const geometry::Ring& ring, std::int32_t rowMillidegrees, double spacingMeters) {
+	std::vector<RowLine> rowLines(const geometry::Ring& ring, std::int32_t rowMillidegrees, std::int64_t stripWidthMm) {
 		std::vector<RowLine> lines;
-		const double		 spacing = spacingMeters * kMillimetersPerMeter;
-		if (ring.size() < 3 || spacing <= 0.0) {
+		const auto			 spacing = static_cast<double>(stripWidthMm);
+		if (ring.size() < 3 || stripWidthMm <= 0) {
 			return lines;
 		}
 		const double radians = static_cast<double>(rowMillidegrees) / fields::kMillidegreesPerDegree / kDegreesPerRadian;
@@ -177,13 +179,15 @@ namespace world_sim {
 		std::vector<Corner> corners;
 		corners.reserve(ring.size());
 		double nearSide = std::numeric_limits<double>::infinity();
+		double farSide = -std::numeric_limits<double>::infinity();
 		for (const geometry::Vec2i64& point : ring) {
 			const double x = static_cast<double>(point.x);
 			const double y = static_cast<double>(point.y);
 			corners.push_back({.along = x * east + y * south, .across = y * east - x * south});
 			nearSide = std::min(nearSide, corners.back().across);
+			farSide = std::max(farSide, corners.back().across);
 		}
-		const double firstLine = nearSide + spacing / 2.0;
+		const double firstLine = corners.front().across;
 		// The first line at `across` or past it. An edge meets the lines from its lower end's up to its upper end's, so two
 		// edges that share a corner never both count the line through it, and every line is met an even number of times.
 		const auto lineFrom = [firstLine, spacing](double across) {
@@ -208,11 +212,14 @@ namespace world_sim {
 		lines.reserve(crossings.size() / 2);
 		for (std::size_t index = 0; index + 1 < crossings.size(); index += 2) {
 			const double across = firstLine + static_cast<double>(crossings[index].first) * spacing;
-			const auto	 meters = [&](double along) {
-				  return cedar::Vec2{
-					  static_cast<float>((along * east - across * south) / kMillimetersPerMeter),
-					  static_cast<float>((along * south + across * east) / kMillimetersPerMeter),
-				  };
+			if (across - nearSide < kAlongTheSideMm || farSide - across < kAlongTheSideMm) {
+				continue;
+			}
+			const auto meters = [&](double along) {
+				return cedar::Vec2{
+					static_cast<float>((along * east - across * south) / kMillimetersPerMeter),
+					static_cast<float>((along * south + across * east) / kMillimetersPerMeter),
+				};
 			};
 			lines.push_back({meters(crossings[index].second), meters(crossings[index + 1].second)});
 		}

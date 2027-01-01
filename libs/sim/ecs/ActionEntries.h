@@ -85,12 +85,19 @@ namespace ecs {
 		bool gear = false;
 	};
 
-	/// One effect row as the engine applies it. `<damage>` has no row: the sim has no condition for it to lower.
-	using EffectRow = std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow, WearRow, UndressRow>;
+	/// A `<till>` row: the strip of a field the step acts on, tilled along its rows.
+	struct TillRow {
+		float		squareMetersPerHour = 0.0F;
+		std::string skill;
+	};
 
-	/// What an open-ended action runs until: its `<work>` reaching its bound, or the `<restore>` or `<consume>` with
-	/// an upTo bringing its need there.
-	enum class ActionBound : uint8_t { None, Work, Restore, Consume };
+	/// One effect row as the engine applies it. `<damage>` has no row: the sim has no condition for it to lower.
+	using EffectRow =
+		std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow, WearRow, UndressRow, TillRow>;
+
+	/// What an open-ended action runs until: its `<work>` reaching its bound, its `<till>` the end of
+	/// the strip, or the `<restore>` or `<consume>` with an upTo bringing its need there.
+	enum class ActionBound : uint8_t { None, Work, Restore, Consume, Till };
 
 	inline constexpr uint8_t kNoRow = std::numeric_limits<uint8_t>::max();
 

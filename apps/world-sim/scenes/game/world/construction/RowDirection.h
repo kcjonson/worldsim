@@ -37,8 +37,8 @@ namespace world_sim {
 
 	using RowLine = std::array<cedar::Vec2, 2>;
 
-	/// Lines along the rows cut by `ring`, `spacingMeters` apart and the first half of that in from the ring's side, in
-	/// frame metres.
-	[[nodiscard]] std::vector<RowLine> rowLines(const geometry::Ring& ring, std::int32_t rowMillidegrees, double spacingMeters);
+	/// The lines between strips of `stripWidthMm`, counted from the ring's first corner as strips are (fields::axesOf), cut by
+	/// `ring`, in frame metres. One along the ring's own side is left out.
+	[[nodiscard]] std::vector<RowLine> rowLines(const geometry::Ring& ring, std::int32_t rowMillidegrees, std::int64_t stripWidthMm);
 
 } // namespace world_sim

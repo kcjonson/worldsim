@@ -17,6 +17,7 @@
 namespace fields {
 
 	struct Field;
+	struct Stretch;
 	class WorkedGround;
 
 	/// From `first` up to `end`, which isn't one.
@@ -31,10 +32,17 @@ namespace fields {
 		std::uint64_t halfMetres = 0;
 	};
 
+	/// The half metres of a field's strips that `outline`, in its rows, lies over, which closes the whole width of each; one it
+	/// only borders isn't closed. A single point closes the one it is on. Strips outside the field may be among them.
+	[[nodiscard]] std::vector<ClosedStrip>
+	closedBy(ecs::EntityID field, std::int32_t rowMillidegrees, const StripSize& size, const geometry::Ring& outline);
+
 	/// Reads the field and the worked ground as they are when it is made, so it goes when either changes.
 	class StripCutter {
 	  public:
 		StripCutter(const Field& field, const WorkedGround& worked, const StripSize& size);
+		/// For the strip of `stretch` alone, in the field as it was when work began: it may be gone now, or its rows turned.
+		StripCutter(const Stretch& stretch, const WorkedGround& worked, const StripSize& size);
 
 		/// The bands and segments the field may reach into. Some strips among them have no ground.
 		[[nodiscard]] IndexRange bands() const;
@@ -42,10 +50,6 @@ namespace fields {
 
 		/// Every strip among those that `box` lies over, in key order. One it only borders isn't.
 		[[nodiscard]] std::vector<StripKey> keysTouching(const geometry::TreeBox& box) const;
-
-		/// The half metres `outline` lies over, which closes the whole width of each; one it only borders isn't closed. A
-		/// single point closes the one it is on. Strips outside the field may be among them.
-		[[nodiscard]] std::vector<ClosedStrip> closedBy(const geometry::Ring& outline) const;
 
 		/// The strip's ground that is in the field and not yet worked, less its closed half metres, a bit for each from its
 		/// start: none when it is done, or when the key is not of the field as it lies now. The same for a strip whatever
@@ -59,7 +63,18 @@ namespace fields {
 		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
 
+		/// Whether the ground there, in the field's rows, is worked. None on the edge of it is.
+		[[nodiscard]] bool isWorkedAt(const geometry::Vec2i64& point) const;
+
+		/// The field's outline in its rows, with the corners about that strip and not all the others.
+		[[nodiscard]] geometry::Ring outlineAbout(const StripKey& key) const;
+
 	  private:
+		StripCutter(ecs::EntityID field, const RowAxes& rows, geometry::Ring outlineInRows, const StripSize& size);
+
+		/// Keeps the rings that meet `about`.
+		void keepWorked(const WorkedGround& ground, const geometry::TreeBox& about);
+
 		struct BoxedRing {
 			geometry::Ring	  ring;
 			geometry::TreeBox box;
