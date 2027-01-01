@@ -3107,6 +3107,24 @@ TEST_F(DrawingJoiningWallTest, JoiningWallsThatWouldLeadToNothingAreLeftOut) {
 	}
 }
 
+// The same two built by then: one is put in for them that keeps what they cost, for nothing that stands is taken back.
+TEST_F(DrawingJoiningWallTest, JoiningWallsThatStandAreNotTakenBack) {
+	ASSERT_NO_FATAL_FAILURE(draw(squareHouses()));
+	for (const std::size_t house : {1U, 3U, 2U}) {
+		ASSERT_NO_FATAL_FAILURE(buildFloor(house));
+	}
+	const std::vector<construction::SegmentId> old = joiningWallsAt({0.0F, 0.0F});
+	ASSERT_EQ(old.size(), 2U);
+	for (const construction::SegmentId wall : old) {
+		ASSERT_NO_FATAL_FAILURE(buildWall(wall));
+	}
+	const Goods before = allGoods();
+	ASSERT_NO_FATAL_FAILURE(buildFloor(0));
+	ASSERT_EQ(drawing->world().foundations().size(), 1U);
+	EXPECT_EQ(allGoods(), before);
+	EXPECT_EQ(joiningWallsAt({0.0F, 0.0F}).size(), 1U);
+}
+
 // Whatever of the walls stands by then: a joining wall between two that stand is built at once for nothing, so what was
 // brought to a plan lies on the ground, and what is in a wall that stood stays in the one that stands.
 TEST_F(DrawingJoiningWallTest, AJoiningWallPutInAfreshLosesNoGoodsWhateverIsBuilt) {

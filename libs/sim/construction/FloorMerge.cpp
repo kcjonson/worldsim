@@ -821,8 +821,14 @@ namespace construction {
 		}
 
 		// Takes out again what this merge put in to a corner no other wall is at any longer, where short walls join all it
-		// leads to without it.
+		// leads to without it. One that takes the place of a wall that stood stays, or that wall would be taken back.
 		void leaveOutNeedless() {
+			const auto takesOverBuilt = [this](SegmentId id) {
+				return std::ranges::any_of(changes.handovers, [&](const WallHandover& handover) {
+					return handover.reason == WallHandover::Reason::PutInAfresh && handover.fromBuilt &&
+						   std::ranges::find(replaced.at(handover.gone).by, id) != replaced.at(handover.gone).by.end();
+				});
+			};
 			for (const SegmentId link : std::vector<SegmentId>(changes.links)) {
 				const WallSegment* wall = world.getSegment(link);
 				if (wall == nullptr) {
@@ -833,8 +839,10 @@ namespace construction {
 					const VertexId				 first = otherEnd(*world.getSegment(here.front()), corner);
 					if (!std::ranges::all_of(here, [&](SegmentId id) {
 							const WallSegment& other = *world.getSegment(id);
-							return std::ranges::find(changes.links, id) != changes.links.end() && !isBuilt(other) &&
-								   joinedByShort(first, otherEnd(other, corner), [corner](const WallSegment& way) { return way.v0 != corner && way.v1 != corner; });
+							return std::ranges::find(changes.links, id) != changes.links.end() && !isBuilt(other) && !takesOverBuilt(id) &&
+								   joinedByShort(first, otherEnd(other, corner), [corner](const WallSegment& way) {
+									   return way.v0 != corner && way.v1 != corner && (way.madeByMerge || isBuilt(way));
+								   });
 						})) {
 						continue;
 					}
