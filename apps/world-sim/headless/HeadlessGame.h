@@ -5,6 +5,7 @@
 // use it. Only what the game draws is left out, and the ground the camera would hold.
 
 #include "scenes/game/world/GameSimulation.h"
+#include "scenes/game/world/GameTicks.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/recording/OrderReplay.h"
@@ -101,6 +102,7 @@ namespace world_sim {
 		std::unique_ptr<DrawingSystem>					  drawing;
 		std::unique_ptr<PlacementSystem>				  placing;
 		std::unique_ptr<OrderReplay>					  replay;
+		std::optional<GameTicks>						  ticks;
 		std::unique_ptr<assets::AsyncChunkProcessor>	  plantPlacing; // last: its jobs read the rest
 		world::WorldPoint								  landed;
 		double											  secondsRun = 0.0;
