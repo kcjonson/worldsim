@@ -869,6 +869,8 @@ namespace world_sim::testing {
 		// The prototype modal's cap, which a dialog sized to its content keeps to.
 		constexpr float kDialogMaxWidthShare = 0.92F;
 		constexpr float kDialogMaxHeightShare = 0.88F;
+		// An interface size at which the reference window is tall enough for a Storage Box with every category open.
+		constexpr float kRoomForEveryRow = 0.8F;
 
 		// Makes room in `holder` for `ofEach` axes of each of `kinds` stones and puts them there, all `owner`'s.
 		void storeAxesOf(ecs::World& world, ecs::EntityID holder, ecs::EntityID owner, std::uint32_t kinds, std::uint32_t ofEach) {
@@ -3957,8 +3959,13 @@ namespace world_sim::testing {
 	// As tall as Configuration needs with every category open, it keeps that size as a category is closed and opened again,
 	// rows are unticked, and the container becomes somebody's with a long name. Only the rows ever scroll.
 	TEST_F(SceneLayout, TheStorageDialogIsSizedByItsOpenRowsAndHoldsIt) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
+		HudScene& scene = openHud();
+		app->setUiScale(kRoomForEveryRow);
+		frame();
 		const ecs::EntityID				   box = scene.entities().storageContainer;
+		scene.hud().showStorageConfigDialog(box, "StorageBox");
+		frame();
+		frame();
 		const sitka::Ref<sitka::Rectangle> panel = dialogPanel("storage_dialog");
 		ASSERT_NE(panel.get(), nullptr);
 		const cedar::Vec2 opened = panel.get()->getSize();
@@ -3970,6 +3977,8 @@ namespace world_sim::testing {
 			EXPECT_EQ(panel.get()->getSize().y, opened.y);
 			EXPECT_EQ(unexpectedScrollbars({{.id = "configuration_rows", .belowCanvasHeight = opened.y / kDialogMaxHeightShare}}), "");
 			EXPECT_EQ(lintEverywhere(), "");
+			app->setUiScale(kRoomForEveryRow);
+			frame();
 		};
 		holds("as it opened");
 		EXPECT_EQ(shown("configuration_rows")->getScrollMax().y, 0.0F);
@@ -4219,6 +4228,20 @@ namespace world_sim::testing {
 		const ecs::EntityID box = scene.entities().storageContainer;
 		auto&				stored = *world.getComponent<ecs::Inventory>(box);
 		using Words = std::vector<std::string>;
+		// As tall as it opens where there is room for all of it.
+		const auto opensAt = [&] {
+			app->setUiScale(kRoomForEveryRow);
+			frame();
+			scene.hud().showStorageConfigDialog(box, "StorageBox");
+			frame();
+			frame();
+			const float height = dialogPanel("storage_dialog").get()->getSize().y;
+			scene.hud().hideStorageConfigDialog();
+			app->setUiScale(theme::kDefaultInterfaceSize);
+			frame();
+			return height;
+		};
+		const float withNothingInIt = opensAt();
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
 		frame();
@@ -4315,12 +4338,12 @@ namespace world_sim::testing {
 
 		scene.hud().hideStorageConfigDialog();
 		frame();
+		EXPECT_GT(opensAt(), withNothingInIt) << "Contents is the larger tab";
 		scene.hud().showStorageConfigDialog(box, "StorageBox");
 		frame();
 		frame();
 		const cedar::Vec2 taller = dialogPanel("storage_dialog").get()->getSize();
 		EXPECT_EQ(taller.x, opened.x);
-		EXPECT_GT(taller.y, opened.y) << "Contents is the larger tab";
 		press("tab_storage_contents");
 		frame();
 		EXPECT_EQ(dialogPanel("storage_dialog").get()->getSize().y, taller.y);
