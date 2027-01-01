@@ -74,16 +74,16 @@ All of it is worked ground, so a patch has no state until there are two: step 4 
 - **Row axes.** Shapes are kept and cut in millimetres along the rows and across them. A band's lines and the place work stops are then whole numbers, so two bands, or two halves of a strip, share an edge exactly. In the frame's own axes every line of a turned field is slanted, and every stop on one rounds.
 - **Uncleared and Cleared** are never stored. They come from `RegionClearing`.
 - **Removing or turning a field changes nothing here.** A patch has its own axes. A field drawn later over the same ground finds it tilled.
-- **Nothing overlaps** by more than rounding, since a strip is cut from what no patch and no stretch covers.
+- **Nothing overlaps** by more than rounding. A strip is cut from what no patch covers, and the cutter knows nothing of stretches. Ground with a stretch on it is kept from others by the claim on its strip, by `queueCut`, which cuts no strip that has one, and by `isUnderEnded`, which lets no work begin on a strip that one still to be joined lies over.
 - **Precision** is a structure's: whole millimetres in a flat frame within 2 km of its origin, the limit a field already has. Another field's patch is read through `movedToRows`: rounded once where the frames are one, and otherwise by way of places, good to a millimetre or two.
 
 ### Finishing a stretch
 
 The work moves on every tick, as a blueprint's `workDone` does, so no code has to save progress when a task ends, however it ends. A tick's work is 0.56 mm at 2 m2 an hour and normal speed, so the fraction of a millimetre is kept: rounded each time it would never move, or its pace would hang on the tick. Where work has come to, `reached()`, is the nearest whole millimetre.
 
-Nothing reports the end of it either. `StripSystem` looks at the start of each update, and a stretch is ended once its worker is dead or no longer claims the strip, or the field is gone or has other rows. Hunger, an order, and work switched off all take the claim away, and so does coming to the end.
+`WorkedGround::moveOn` answers false once the stretch is ended or gone, which the player can bring about between two ticks of the work. Nothing reports the end of it either. `StripSystem` looks at the start of each update, and a stretch is ended once its worker is dead or no longer claims the strip, or the field is gone or has other rows. Hunger, an order, and work switched off all take the claim away, and so does coming to the end.
 
-The ground from `from` to `reached()` of a stretch that is ended joins the patch with those axes, and the stretch goes. One is joined an update, the first begun of those ended, so twenty who stop at once take twenty updates. Until then its strip is offered to nobody, and no work begins on a strip that lies over it: the field may have been turned, or removed and another drawn there. With [Crops](./crops.md), the ground also leaves the patch it was cut from.
+The ground from `from` to `reached()` of a stretch that is ended joins the patch with those axes, and the stretch goes. One is joined an update, the first begun of those ended, so twenty who stop at once take twenty updates. Until then its strip is offered to nobody. When the field was turned, or removed and another drawn there, new strips lie over that ground, and those are offered: only beginning work on one is refused. With [Crops](./crops.md), the ground also leaves the patch it was cut from.
 
 ### Growth
 
@@ -120,7 +120,7 @@ Rows run along the field's direction from its first corner, `ring.front()`, so a
 struct StripKey { ecs::EntityID field; std::int32_t rowMillidegrees; std::int32_t band; std::int32_t segment; };
 ```
 
-The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch and stretch, less the lengths where something is in the way. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and one that blocks nothing (a pile, a plant) closes the half metre it lies on. So that a strip's half metres fit one 64-bit mask, it can be 32 m long at most. The action looks at the ground again by the same half metres. With [Crops](./crops.md), the key also names its work (till, sow, or harvest), and which ground is open depends on that.
+The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch, less the lengths where something is in the way. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and one that blocks nothing (a pile, a plant) closes the half metre it lies on. So that a strip's half metres fit one 64-bit mask, it can be 32 m long at most. The action looks at the ground again by the same half metres. With [Crops](./crops.md), the key also names its work (till, sow, or harvest), and which ground is open depends on that.
 
 - **Concave fields.** An outline that leaves a band and comes back gives two open lengths. A notch that only narrows it leaves one.
 - **Slivers** under the size that counts as done are none of the strip. A rectangle has them: its rows are rounded to a millidegree, up to 0.9 mm off its side over 100 m. Wider ones need no rule. Work goes by area, so a band a third inside the field takes a third of the time.
@@ -129,9 +129,9 @@ The key names a place in the field's layout and not a piece of ground, so cuttin
 
 At 2 m2 an hour a strip of new ground is five hours' work, so it is a few sittings.
 
-A stretch closes its strip to everyone **but its worker**, by the claim. A colonist at work decides again every half second of play, and must be offered the strip they are on, or the decision would send them elsewhere. So while a strip has a stretch it stays as it was offered: it isn't cut again, and it doesn't close when a tile under it is unknown for a moment. What changed meanwhile counts once the stretch is joined. The action (WOR-1890's second part) has it offered at the place the work has reached.
+A stretch closes its strip to everyone **but its worker**, by the claim. A colonist at work decides again every half second of play, and must be offered the strip they are on, or the decision would send them elsewhere. So while a strip has a stretch it stays as it was offered: it isn't cut again, and it doesn't close when a tile under it is unknown for a moment. What changed meanwhile counts once the stretch is joined. So what is offered of it can't be made again from the ground as it is now. The action (WOR-1890's second part) has it offered at the place the work has reached.
 
-Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it starts from the ground as it is then, whoever stopped there since the strip was chosen.
+Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it starts from the ground as it is then, whoever stopped there since the strip was chosen. Somebody at work on it already goes on from where they have come to.
 
 ### Keeping them
 
@@ -203,7 +203,7 @@ On each tick with time in it, `advanceTill`:
 1. Stops, keeping what is done, if the strip's field or direction has gone, or the worker is farther than `kActionReachMeters` (0.4 m) plus their body radius from the current stand point, the one rule 5 steers to. It is measured from there and not from the work, since a walk may end 0.4 m short of a stand point that is itself off the work beside a trunk or a wall, and they would stop where they arrived, over and over.
 2. On coming to each new half metre, looks at what lies there now, since what the strip was cut round is up to a round old, and removes its groundcover. If something lies there, the action ends.
 3. Waits while a colonist the player controls stands in that half metre.
-4. Moves `reached` on by `rate x skill x time / width`, where the width is the stretch's area over its length, so the pace along one stretch is even.
+4. Moves `workedMm` on by `rate x skill x time / width`, where the width is the stretch's area over its length, so the pace along one stretch is even. It stops if `WorkedGround::moveOn` answers false: they have no stretch there any more.
 5. Moves the worker with `setPosition`, no faster than they walk, toward the stand point for the middle of the strip's own ground there. A new stretch does this first, and `reached` waits until they are at its start or can get no nearer. The middle is of the ground and not of the band, so a band half in a pond never puts them in it.
 
 **Other movers** need nothing new: `CollisionSystem` pushes any two that overlap apart, and the worker steers back by rule 5.
@@ -258,7 +258,7 @@ The ground stays bare, with the field or without it: `PlacementExecutor` keeps w
 
 The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Ground` has the patches and the stretches, in the order they were begun. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
 
-A save is the patches and the stretches. The rest is made again.
+A save is the patches, the stretches, and the open strip (`OpenStrip`) of each that isn't ended, which stays as it was when work on it began. The rest is made again.
 
 ## The seam to the crop
 

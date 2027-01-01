@@ -73,8 +73,10 @@ namespace fields {
 		/// Null for none. Good until one is begun or joined.
 		[[nodiscard]] const Stretch* stretchOn(const StripKey& strip) const;
 		void						 begin(Stretch stretch);
-		/// Moves the work on a strip on by that much of its way, as far as its end. These two are for a strip with a stretch.
-		void moveOn(const StripKey& strip, double millimeters);
+		/// Moves `worker`'s work on a strip on by that much of its way, as far as its end. False when they have none there any
+		/// more: it can be ended, and joined, between two ticks of it.
+		[[nodiscard]] bool moveOn(ecs::EntityID worker, const StripKey& strip, double millimeters);
+		/// The strip has a stretch.
 		void end(const StripKey& strip);
 		/// Joins what was worked of the first stretch that is ended, and lets the stretch go. Its strip, or nothing when none is.
 		std::optional<StripKey> joinEnded(const StripSize& size);
@@ -87,8 +89,6 @@ namespace fields {
 		[[nodiscard]] std::vector<Joined> takeJoined() { return std::exchange(joins, {}); }
 
 	  private:
-		[[nodiscard]] Stretch& stretchOf(const StripKey& strip);
-
 		std::vector<GroundPatch> records;
 		std::vector<Stretch>	 begun;
 		std::vector<Joined>		 joins; // not yet taken

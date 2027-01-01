@@ -65,8 +65,10 @@ namespace ecs {
 		[[nodiscard]] GroundAsks& groundAsks() { return asks; }
 		[[nodiscard]] const OpenStrip*			 find(const fields::StripKey& key) const;
 		/// Begins the work of `worker`, who claims that strip, at the end of its open ground nearest `from` along the row, and up
-		/// to the far end of that length. The strip is cut first, so it may end elsewhere than when he chose it. False when
-		/// nothing is open there, somebody is at work on it, or ground worked there is still to be joined.
+		/// to the far end of that length. `from` is the end he was offered and not where he stands, which may be nearer another.
+		/// The strip is cut first, so it may end elsewhere than when he chose it. True as well when he is at work on it already,
+		/// and then he goes on from Stretch::reached(). False when nothing is open there, somebody else is at work on it, or
+		/// ground worked there is still to be joined.
 		bool beginStretch(EntityID worker, const fields::StripKey& key, const world::WorldPoint& from);
 		/// Of a strip with all its ground open.
 		[[nodiscard]] float wholeStripSquareMeters() const;

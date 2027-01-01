@@ -131,11 +131,14 @@ namespace fields {
 				const StripKey strip = stretchIn(0, isBackward).strip;
 				worked.begin(stretchIn(0, isBackward));
 				for (int step = 0; step < 10'000; ++step) {
-					worked.moveOn(strip, 0.3);
+					ASSERT_TRUE(worked.moveOn(1, strip, 0.3));
 				}
 				EXPECT_EQ(worked.stretchOn(strip)->reached(), isBackward ? 7000 : 3000);
+				EXPECT_FALSE(worked.moveOn(2, strip, 1.0)) << "it is another's";
 				worked.end(strip);
+				EXPECT_FALSE(worked.moveOn(1, strip, 1.0)) << "it is ended";
 				EXPECT_EQ(worked.joinEnded({}), strip);
+				EXPECT_FALSE(worked.moveOn(1, strip, 1.0)) << "it is joined";
 				ASSERT_EQ(worked.patches().size(), 1U);
 				ASSERT_EQ(worked.patches().front().ground.size(), 1U);
 				const geometry::TreeBox box = boxOf(worked.patches().front().ground.front().outer);
@@ -144,7 +147,7 @@ namespace fields {
 				EXPECT_DOUBLE_EQ(areaOf(worked.patches().front()), 3.0);
 
 				worked.begin(stretchIn(1, isBackward));
-				worked.moveOn(stretchIn(1, isBackward).strip, 1.0e9);
+				EXPECT_TRUE(worked.moveOn(1, stretchIn(1, isBackward).strip, 1.0e9));
 				EXPECT_EQ(worked.stretches().front().reached(), worked.stretches().front().to);
 			}
 		}
@@ -154,7 +157,7 @@ namespace fields {
 			WorkedGround worked;
 			for (const std::int32_t band : {3, 0, 2, 1}) {
 				worked.begin(stretchIn(band, false));
-				worked.moveOn(stretchIn(band, false).strip, band == 2 ? 10.0 : 5000.0);
+				EXPECT_TRUE(worked.moveOn(1, stretchIn(band, false).strip, band == 2 ? 10.0 : 5000.0));
 			}
 			EXPECT_EQ(worked.joinEnded({}), std::nullopt);
 			for (const std::int32_t band : {1, 2, 3}) {

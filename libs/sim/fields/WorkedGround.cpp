@@ -86,24 +86,24 @@ namespace fields {
 		return found != begun.end() ? &*found : nullptr;
 	}
 
-	Stretch& WorkedGround::stretchOf(const StripKey& strip) {
-		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
-		assert(found != begun.end() && "nobody began that strip");
-		return *found;
-	}
-
 	void WorkedGround::begin(Stretch stretch) {
 		assert(stretchOn(stretch.strip) == nullptr && "a strip is worked by one at a time");
 		begun.push_back(std::move(stretch));
 	}
 
-	void WorkedGround::moveOn(const StripKey& strip, double millimeters) {
-		Stretch& stretch = stretchOf(strip);
-		stretch.workedMm = std::min(stretch.workedMm + millimeters, static_cast<double>(std::abs(stretch.to - stretch.from)));
+	bool WorkedGround::moveOn(ecs::EntityID worker, const StripKey& strip, double millimeters) {
+		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
+		if (found == begun.end() || found->isEnded || found->worker != worker) {
+			return false;
+		}
+		found->workedMm = std::min(found->workedMm + millimeters, static_cast<double>(std::abs(found->to - found->from)));
+		return true;
 	}
 
 	void WorkedGround::end(const StripKey& strip) {
-		stretchOf(strip).isEnded = true;
+		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
+		assert(found != begun.end() && "nobody began that strip");
+		found->isEnded = true;
 	}
 
 	std::optional<StripKey> WorkedGround::joinEnded(const StripSize& size) {

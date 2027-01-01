@@ -163,9 +163,11 @@ namespace ecs {
 	}
 
 	bool StripSystem::beginStretch(EntityID worker, const StripKey& key, const world::WorldPoint& from) {
+		if (const fields::Stretch* begun = worked->stretchOn(key)) {
+			return begun->worker == worker && !begun->isEnded;
+		}
 		const auto found = stripsOf.find(key.field);
-		if (found == stripsOf.end() || !found->second.closed.contains(key) || worked->stretchOn(key) != nullptr ||
-			isUnderEnded(found->second, key)) {
+		if (found == stripsOf.end() || !found->second.closed.contains(key) || isUnderEnded(found->second, key)) {
 			return false;
 		}
 		FieldStrips&	   strips = found->second;

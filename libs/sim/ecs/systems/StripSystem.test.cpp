@@ -300,8 +300,8 @@ namespace ecs::test {
 
 	// Without it what somebody did is lost when he is called away, dies, or has his field changed under him.
 	TEST_F(StripSystemTest, WhatIsDoneOfAStretchIsKeptHoweverItEnds) {
-		enum class Ending : std::uint8_t { LetGo, Death, RowsTurned, FieldRemoved };
-		for (const Ending ending : {Ending::LetGo, Ending::Death, Ending::RowsTurned, Ending::FieldRemoved}) {
+		enum class Ending : std::uint8_t { LetGo, TakenByAnother, Death, RowsTurned, FieldRemoved };
+		for (const Ending ending : {Ending::LetGo, Ending::TakenByAnother, Ending::Death, Ending::RowsTurned, Ending::FieldRemoved}) {
 			SCOPED_TRACE(static_cast<int>(ending));
 			const EntityID field = drawField();
 			const auto	   id = store.all().back().id;
@@ -309,8 +309,11 @@ namespace ecs::test {
 			const fields::RowAxes rows = fields::axesOf(store.all().back());
 			const StripKey		  key = keyOf(field, 1, 1);
 			const EntityID		  worker = workerOn(key, kLanding);
-			EXPECT_FALSE(strips->beginStretch(worker, key, kLanding)) << "it is being worked";
-			worked.moveOn(key, 4000.0);
+			const EntityID		  another = world->createEntity();
+			EXPECT_FALSE(strips->beginStretch(another, key, kLanding)) << "it is being worked";
+			EXPECT_TRUE(worked.moveOn(worker, key, 4000.0));
+			EXPECT_TRUE(strips->beginStretch(worker, key, kLanding)) << "it is his own";
+			EXPECT_EQ(worked.stretches().front().reached(), 14'000);
 			settle();
 			ASSERT_EQ(worked.stretches().size(), 1U);
 			EXPECT_TRUE(worked.patches().empty());
@@ -319,6 +322,11 @@ namespace ecs::test {
 			switch (ending) {
 				case Ending::LetGo:
 					letGo(worker);
+					break;
+				case Ending::TakenByAnother:
+					letGo(worker);
+					ASSERT_TRUE(world->addComponent<Task>(another).claims.push(Claim::use(key)));
+					EXPECT_FALSE(strips->beginStretch(another, key, kLanding)) << "the first's work on it isn't joined";
 					break;
 				case Ending::Death:
 					world->destroyEntity(worker);
@@ -332,12 +340,18 @@ namespace ecs::test {
 			}
 			step(1);
 			EXPECT_TRUE(worked.stretches().empty());
+			EXPECT_FALSE(worked.moveOn(worker, key, 1.0)) << "his next tick comes after the update that ended it";
 			ASSERT_EQ(worked.patches().size(), 1U);
 			EXPECT_EQ(worked.patches().front().rows, rows);
 			EXPECT_NEAR(squareMetersWorked(), 4.0, kRounding);
-			if (ending == Ending::LetGo || ending == Ending::Death) {
+			if (ending != Ending::RowsTurned && ending != Ending::FieldRemoved) {
 				ASSERT_NE(strips->find(key), nullptr);
 				EXPECT_NEAR(metersAlong(strips->find(key)->firstEnd), 14.0F, kRounding) << "where he stopped";
+			}
+			if (ending == Ending::TakenByAnother) {
+				ASSERT_TRUE(strips->beginStretch(another, key, strips->find(key)->firstEnd));
+				EXPECT_EQ(worked.stretches().front().worker, another);
+				EXPECT_EQ(worked.stretches().front().from, 14'000);
 			}
 			if (ending != Ending::FieldRemoved) {
 				ASSERT_EQ(store.remove(id), "");
@@ -353,7 +367,7 @@ namespace ecs::test {
 		settle();
 		const StripKey key = keyOf(field, 0, 3);
 		const EntityID worker = workerOn(key, kLanding);
-		worked.moveOn(key, 4000.0);
+		EXPECT_TRUE(worked.moveOn(worker, key, 4000.0));
 		take(field, 1, {{.position = frame.point(geometry::Vec2i64{39'700, 500})}});
 		settle();
 		ASSERT_NE(strips->find(key), nullptr);
@@ -388,7 +402,7 @@ namespace ecs::test {
 		std::vector<EntityID> workers;
 		for (std::int32_t band = 0; band < 3; ++band) {
 			workers.push_back(workerOn(keyOf(field, band, 0), kLanding));
-			worked.moveOn(keyOf(field, band, 0), band == 0 ? 1.0e9 : 4000.0);
+			EXPECT_TRUE(worked.moveOn(workers.back(), keyOf(field, band, 0), band == 0 ? 1.0e9 : 4000.0));
 		}
 		std::ranges::for_each(workers, [this](EntityID worker) { letGo(worker); });
 		take(field, 0, {{.position = frame.point(geometry::Vec2i64{200, 3500})}});
@@ -493,7 +507,7 @@ namespace ecs::test {
 						worker = addWorker();
 						continue;
 					}
-					worked.moveOn(stretch->strip, 0.37 + below(400));
+					EXPECT_TRUE(worked.moveOn(worker, stretch->strip, 0.37 + below(400)));
 					if (stretch->reached() == stretch->to || below(12) == 0) {
 						letGo(worker);
 					}
@@ -536,7 +550,7 @@ namespace ecs::test {
 				}
 				takeOne(workers[0]);
 				if (const fields::Stretch* stretch = stretchOf(workers[0]); stretch != nullptr) {
-					worked.moveOn(stretch->strip, 1.0e9);
+					EXPECT_TRUE(worked.moveOn(workers[0], stretch->strip, 1.0e9));
 				}
 				letGo(workers[0]);
 			}

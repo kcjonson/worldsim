@@ -108,7 +108,7 @@ namespace {
 		for (std::size_t each = 0; each < kWorkers; ++each) {
 			const OpenStrip& strip = open[each * open.size() / kWorkers];
 			(void)strips.beginStretch(worker, strip.key, strip.startFor(strip.firstEnd));
-			worked.moveOn(strip.key, 2000.0);
+			(void)worked.moveOn(worker, strip.key, 2000.0);
 		}
 	}
 

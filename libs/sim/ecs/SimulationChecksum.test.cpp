@@ -116,6 +116,19 @@ namespace ecs {
 				mover = entity;
 				return false;
 			});
+			const geometry::Ring strip{{0, 0}, {10'000, 0}, {10'000, 1000}, {0, 1000}};
+			fields::Stretch		 stretch{
+				.strip = {.field = 7},
+				.worker = mover,
+				.rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
+				.ground = {strip, {}},
+				.outline = strip,
+				.to = 10'000,
+			};
+			const auto begin = [&] {
+				worked = {};
+				worked.begin(stretch);
+			};
 			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
 				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
@@ -147,19 +160,29 @@ namespace ecs {
 					 worked = {};
 					 till(1);
 				 }},
+				{ChecksumPart::Ground, [&] { worked.begin(stretch); }},
+				{ChecksumPart::Ground, begin}, // the patch goes, and then one thing at a time is another
 				{ChecksumPart::Ground,
 				 [&] {
-					 const geometry::Ring strip{{0, 0}, {10'000, 0}, {10'000, 1000}, {0, 1000}};
-					 worked.begin(
-						 {.strip = {.field = 7},
-						  .worker = mover,
-						  .rows = {.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0},
-						  .ground = {strip, {}},
-						  .outline = strip,
-						  .to = 10'000}
-					 );
+					 ++stretch.worker;
+					 begin();
 				 }},
-				{ChecksumPart::Ground, [&] { worked.moveOn({.field = 7}, 0.001); }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.from = 1;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 --stretch.to;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.outline.push_back({0, 500});
+					 begin();
+				 }},
+				{ChecksumPart::Ground, [&] { EXPECT_TRUE(worked.moveOn(stretch.worker, {.field = 7}, 0.001)); }},
 				{ChecksumPart::Ground, [&] { worked.end({.field = 7}); }},
 			};
 			const auto edits = [&]<typename T>(ChecksumPart part, std::vector<void (*)(T&)> each) {
