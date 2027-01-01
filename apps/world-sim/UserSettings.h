@@ -20,7 +20,7 @@ namespace world_sim {
 	/// and Round lengths reach the snap engine through drawingAids(); guide
 	/// distances, the angle readout, and the key guide are display only. The
 	/// modes are what Build > Foundation and Zones > Field open: a preset sets both, and
-	/// the config strip's tool cards the one of what is being drawn.
+	/// the config strip's tool cards the one of what is being drawn. The brush is Paint's.
 	struct DrawingSettings {
 		bool				   angleSteps = false;
 		bool				   guidesFromShape = false;
@@ -34,6 +34,8 @@ namespace world_sim {
 		bool				   showKeyGuide = false;
 		assets::DrawingMode	   foundationMode = assets::DrawingMode::Rectangle;
 		assets::DrawingMode	   fieldMode = assets::DrawingMode::Rectangle;
+		geometry::BrushShape   brushShape = geometry::BrushShape::Circle;
+		float				   brushWidthMeters = 4.0F;
 
 		bool operator==(const DrawingSettings&) const = default;
 	};
@@ -49,8 +51,10 @@ namespace world_sim {
 	/// lengths on, and both modes; Show key guide stays as it is.
 	[[nodiscard]] DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset);
 
-	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a mode.
+	/// "Rectangle", "Paint", or "Freeform": the settings file's and the state view's word for a mode.
 	[[nodiscard]] const char* drawingModeName(assets::DrawingMode mode);
+	/// "Circle" or "Square", as drawingModeName.
+	[[nodiscard]] const char* brushShapeName(geometry::BrushShape shape);
 
 	/// The world creator's options (landing-sites.md section 6).
 	struct LandingSettings {
@@ -120,6 +124,8 @@ namespace world_sim {
 				.showKeyGuide = defaults.showKeyGuide,
 				.foundationMode = defaults.foundationMode,
 				.fieldMode = defaults.fieldMode,
+				.brushShape = defaults.brushShape,
+				.brushWidthMeters = defaults.brushWidthMeters,
 			};
 		}
 	};

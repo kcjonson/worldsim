@@ -1,0 +1,414 @@
+#include "StripSystem.h"
+
+#include "AIDecisionSystem.h"
+
+#include "../EntityPosition.h"
+#include "../GoalTaskRegistry.h"
+#include "../UniqueItems.h"
+#include "../World.h"
+#include "../components/Location.h"
+#include "../components/Packaged.h"
+#include "../components/StorageConfiguration.h"
+#include "../components/Task.h"
+#include "../components/WorkQueue.h"
+
+#include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
+#include <polygon/Polygon.h>
+#include <polygon/Region.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <limits>
+#include <utility>
+
+namespace ecs {
+
+	using fields::StripKey;
+	using geometry::Vec2i64;
+
+	namespace {
+
+		// The clearing's round reads one an update, so this falls behind only when rows are turned.
+		constexpr std::size_t kTilesReadPerUpdate = 4;
+
+		geometry::Ring ringOf(const geometry::TreeBox& box) {
+			const Vec2i64 low{static_cast<std::int64_t>(box.lowX), static_cast<std::int64_t>(box.lowY)};
+			const Vec2i64 high{static_cast<std::int64_t>(box.highX), static_cast<std::int64_t>(box.highY)};
+			return {low, {high.x, low.y}, high, {low.x, high.y}};
+		}
+
+		geometry::TreeBox widened(const geometry::TreeBox& box, const fields::StripSize& size) {
+			const auto along = static_cast<double>(size.lengthMm);
+			const auto across = static_cast<double>(size.widthMm);
+			return {.lowX = box.lowX - along, .lowY = box.lowY - across, .highX = box.highX + along, .highY = box.highY + across};
+		}
+
+		bool liesOver(const geometry::TreeBox& box, const StripKey& key, const fields::StripSize& size) {
+			const auto startX = static_cast<double>(key.segment * size.lengthMm);
+			const auto startY = static_cast<double>(key.band * size.widthMm);
+			return box.lowX < startX + static_cast<double>(size.lengthMm) && box.highX > startX &&
+				   box.lowY < startY + static_cast<double>(size.widthMm) && box.highY > startY;
+		}
+
+		/// Strips told of more than once made one, in key order.
+		void mergeByKey(std::vector<fields::ClosedStrip>& closed) {
+			std::ranges::sort(closed, {}, &fields::ClosedStrip::key);
+			std::size_t kept = 0;
+			for (const fields::ClosedStrip& each : closed) {
+				if (kept > 0 && closed[kept - 1].key == each.key) {
+					closed[kept - 1].halfMetres |= each.halfMetres;
+				} else {
+					closed[kept++] = each;
+				}
+			}
+			closed.resize(kept);
+		}
+
+		/// The two ends of `ground` along the row, each in the middle of the ground there.
+		std::pair<Vec2i64, Vec2i64> endsOf(const std::vector<geometry::RegionPolygon>& ground) {
+			std::int64_t low = std::numeric_limits<std::int64_t>::max();
+			std::int64_t high = std::numeric_limits<std::int64_t>::min();
+			for (const geometry::RegionPolygon& piece : ground) {
+				for (const Vec2i64& corner : piece.outer) {
+					low = std::min(low, corner.x);
+					high = std::max(high, corner.x);
+				}
+			}
+			const auto middleAt = [&ground](std::int64_t end) {
+				std::int64_t near = std::numeric_limits<std::int64_t>::max();
+				std::int64_t far = std::numeric_limits<std::int64_t>::min();
+				for (const geometry::RegionPolygon& piece : ground) {
+					for (const Vec2i64& corner : piece.outer) {
+						if (std::abs(corner.x - end) < fields::kLeastWorkedMm) { // rounding may leave its two corners apart
+							near = std::min(near, corner.y);
+							far = std::max(far, corner.y);
+						}
+					}
+					if (near <= far) { // the middle across two pieces may lie between them
+						break;
+					}
+				}
+				return Vec2i64{end, near + (far - near) / 2};
+			};
+			return {middleAt(low), middleAt(high)};
+		}
+
+		float squareMetersOf(const std::vector<geometry::RegionPolygon>& ground) {
+			double squareMeters = 0.0;
+			for (const geometry::RegionPolygon& piece : ground) {
+				squareMeters += std::abs(geometry::signedAreaSquareMeters(piece.outer));
+				for (const geometry::Ring& hole : piece.holes) {
+					squareMeters -= std::abs(geometry::signedAreaSquareMeters(hole));
+				}
+			}
+			return static_cast<float>(squareMeters);
+		}
+
+		std::vector<world::WorldPoint> sharedStorage(const World& world) {
+			std::vector<world::WorldPoint> places;
+			world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
+				const auto* at = world.getComponent<Location>(container);
+				// A crate isn't set down yet, and a station's store only takes its recipe's bill.
+				if (at != nullptr && !world.hasComponent<Packaged>(container) && !world.hasComponent<WorkQueue>(container) &&
+					ownerOf(world, container) == kInvalidEntity) {
+					places.push_back(at->point);
+				}
+				return true;
+			});
+			std::ranges::sort(places);
+			return places;
+		}
+
+	} // namespace
+
+	void StripSystem::update(float /*deltaTime*/) {
+		if (fieldStore == nullptr || worked == nullptr || !groundTaken) {
+			return;
+		}
+		dropLostFields();
+		lookAtStorage();
+		cutAgainUnderJoined();
+		std::size_t tilesLeft = kTilesReadPerUpdate;
+		for (const fields::Field& field : fieldStore->all()) {
+			if (field.entity == kInvalidEntity) {
+				continue;
+			}
+			const auto [found, isNew] = stripsOf.try_emplace(field.entity);
+			if (isNew) {
+				found->second.rows = fields::axesOf(field);
+				found->second.storageVersion = storageVersion;
+			}
+			readTiles(field, found->second, tilesLeft);
+		}
+		cutNext();
+		for (auto& [field, strips] : stripsOf) {
+			if (queue.empty()) {
+				strips.cutter.reset();
+			}
+			keepGoal(field, strips);
+		}
+	}
+
+	std::span<const OpenStrip> StripSystem::openStrips(EntityID field) const {
+		const auto found = stripsOf.find(field);
+		return found != stripsOf.end() ? std::span<const OpenStrip>(found->second.open) : std::span<const OpenStrip>{};
+	}
+
+	const OpenStrip* StripSystem::find(const StripKey& key) const {
+		const std::span<const OpenStrip> open = openStrips(key.field);
+		const auto						 found = std::ranges::lower_bound(open, key, {}, &OpenStrip::key);
+		return found != open.end() && found->key == key ? &*found : nullptr;
+	}
+
+	std::uint64_t StripSystem::openVersion(EntityID field) const {
+		const auto found = stripsOf.find(field);
+		return found != stripsOf.end() ? found->second.openVersion : 0;
+	}
+
+	float StripSystem::wholeStripSquareMeters() const {
+		if (fieldStore == nullptr) {
+			return 0.0F;
+		}
+		const fields::StripSize& size = fieldStore->config().strips;
+		return static_cast<float>(size.lengthMm * size.widthMm) / 1.0e6F;
+	}
+
+	// A field removed, or with its rows turned, which makes all its strips others.
+	void StripSystem::dropLostFields() {
+		for (auto each = stripsOf.begin(); each != stripsOf.end();) {
+			const fields::Field* field = fieldOf(each->first);
+			if (field != nullptr && fields::axesOf(*field) == each->second.rows) {
+				++each;
+				continue;
+			}
+			endGoal(each->second); // whoever has a claim on a strip of it too
+			forgetQueued(each->first);
+			each = stripsOf.erase(each);
+		}
+	}
+
+	void StripSystem::cutAgainUnderJoined() {
+		const std::vector<fields::WorkedGround::Joined> joined = worked->takeJoined();
+		if (joined.empty()) {
+			return;
+		}
+		for (auto& [entity, strips] : stripsOf) {
+			strips.cutter.reset();
+			for (const fields::WorkedGround::Joined& each : joined) {
+				const auto moved = fields::movedToRows(worked->patches()[each.patch].rows, strips.rows, ringOf(each.box));
+				if (!moved) {
+					continue;
+				}
+				const geometry::TreeBox box = fields::boxOf(moved->outer);
+				if (std::ranges::none_of(strips.tiles, [&box](const Tile& tile) { return tile.box.meets(box); })) {
+					continue;
+				}
+				for (const StripKey& key : cutterOf(*fieldOf(entity), strips).keysTouching(box)) {
+					if (strips.closed.contains(key)) {
+						queue.insert(key);
+					}
+				}
+			}
+		}
+	}
+
+	void StripSystem::readTiles(const fields::Field& field, FieldStrips& strips, std::size_t& tilesLeft) {
+		const std::span<const TileGround> ground = groundTaken(field.entity);
+		if (ground.size() != strips.tiles.size()) {
+			strips.tiles.clear();
+			strips.closed.clear();
+			strips.open.clear();
+			++strips.openVersion;
+			forgetQueued(field.entity);
+			for (const TileGround& each : ground) {
+				strips.tiles.push_back({.box = fields::boxOf(fields::inRows(strips.rows, each.corners))});
+			}
+		}
+		for (std::size_t index = 0; index < ground.size() && tilesLeft > 0; ++index) {
+			const Tile& seen = strips.tiles[index];
+			if (ground[index].known != seen.isKnown || (seen.isKnown && ground[index].revision != seen.revision)) {
+				readTile(field, strips, index, ground[index]);
+				--tilesLeft;
+			}
+		}
+	}
+
+	void StripSystem::readTile(const fields::Field& field, FieldStrips& strips, std::size_t index, const TileGround& ground) {
+		const fields::StripCutter& cutter = cutterOf(field, strips);
+		const fields::StripSize&   size = fieldStore->config().strips;
+		Tile&					   tile = strips.tiles[index];
+		tile.revision = ground.revision;
+		tile.isKnown = ground.known;
+		tile.closed.clear();
+		if (ground.known) {
+			for (const GroundTaken& taken : ground.taken) {
+				const world::PointRing& outline = taken.outline;
+				std::ranges::move(
+					cutter.closedBy(fields::inRows(strips.rows, outline.empty() ? world::PointRing{taken.position} : outline)),
+					std::back_inserter(tile.closed)
+				);
+			}
+			mergeByKey(tile.closed);
+		}
+
+		std::vector<const Tile*> near;
+		for (const Tile& each : strips.tiles) {
+			if (each.box.meets(widened(tile.box, size))) {
+				near.push_back(&each);
+			}
+		}
+		for (const StripKey& key : cutter.keysTouching(tile.box)) {
+			bool		  isKnown = true;
+			std::uint64_t closed = 0;
+			for (const Tile* each : near) {
+				if (!liesOver(each->box, key, size)) {
+					continue;
+				}
+				isKnown = isKnown && each->isKnown;
+				const auto found = std::ranges::lower_bound(each->closed, key, {}, &fields::ClosedStrip::key);
+				closed |= found != each->closed.end() && found->key == key ? found->halfMetres : 0U;
+			}
+			if (!isKnown) {
+				strips.closed.erase(key);
+				queue.erase(key);
+				const auto open = std::ranges::lower_bound(strips.open, key, {}, &OpenStrip::key);
+				if (open != strips.open.end() && open->key == key) {
+					strips.open.erase(open);
+					++strips.openVersion;
+				}
+				continue;
+			}
+			const auto [known, isNew] = strips.closed.try_emplace(key, closed);
+			if (isNew || known->second != closed) {
+				known->second = closed;
+				queue.insert(key);
+			}
+		}
+	}
+
+	void StripSystem::cutNext() {
+		for (std::size_t count = 0; count < stripsCutPerUpdate && !queue.empty(); ++count) {
+			const StripKey key = queue.extract(queue.begin()).value();
+			FieldStrips&   strips = stripsOf.at(key.field);
+			++stripsCutCount;
+			const std::vector<geometry::RegionPolygon> ground = cutterOf(*fieldOf(key.field), strips).open(key, strips.closed.at(key));
+
+			auto	   place = std::ranges::lower_bound(strips.open, key, {}, &OpenStrip::key);
+			const bool wasOpen = place != strips.open.end() && place->key == key;
+			if (ground.empty()) {
+				if (wasOpen) {
+					strips.open.erase(place);
+					++strips.openVersion;
+				}
+				continue;
+			}
+			++strips.openVersion;
+			if (!wasOpen) {
+				place = strips.open.insert(place, OpenStrip{.key = key});
+			}
+			const auto [first, last] = endsOf(ground);
+			place->firstEnd = fields::placeOf(strips.rows, first);
+			place->lastEnd = fields::placeOf(strips.rows, last);
+			place->squareMeters = squareMetersOf(ground);
+			place->storageMeters = storageMetersFrom(*place);
+		}
+	}
+
+	// One field an update, so a container set down never has every strip there is measured at once.
+	void StripSystem::lookAtStorage() {
+		if (stripsOf.empty()) {
+			return;
+		}
+		if (std::vector<world::WorldPoint> now = sharedStorage(*world); now != storage) {
+			storage = std::move(now);
+			++storageVersion;
+		}
+		const auto behind =
+			std::ranges::find_if(stripsOf, [this](const auto& each) { return each.second.storageVersion != storageVersion; });
+		if (behind != stripsOf.end()) {
+			behind->second.storageVersion = storageVersion;
+			++behind->second.openVersion;
+			for (OpenStrip& strip : behind->second.open) {
+				strip.storageMeters = storageMetersFrom(strip);
+			}
+		}
+	}
+
+	void StripSystem::keepGoal(EntityID field, FieldStrips& strips) {
+		auto&	   registry = GoalTaskRegistry::Get();
+		const bool isHeld = strips.goalId != 0 && registry.getGoal(strips.goalId) != nullptr; // it goes with the field's own
+		if (strips.open.empty()) {
+			if (isHeld && !isAnyClaimed(field, strips.rows.rowMillidegrees)) {
+				endGoal(strips);
+			}
+			return;
+		}
+		const GoalTask* root = registry.getGoalByDestination(field);
+		if (isHeld || root == nullptr || root->type != GoalType::Field) {
+			return;
+		}
+		GoalTask goal;
+		goal.type = GoalType::Till;
+		goal.owner = GoalOwner::StripSystem;
+		goal.destinationEntity = field;
+		goal.destinationPosition = root->destinationPosition;
+		goal.parentGoalId = root->id;
+		goal.status = GoalStatus::Available;
+		strips.goalId = registry.createGoal(std::move(goal));
+	}
+
+	void StripSystem::endGoal(FieldStrips& strips) {
+		GoalTaskRegistry::Get().removeGoal(strips.goalId);
+		strips.goalId = 0;
+	}
+
+	bool StripSystem::isAnyClaimed(EntityID field, std::int32_t rowMillidegrees) const {
+		const auto claimsOne = [&](const Task& task) {
+			return std::ranges::any_of(task.claims, [&](const Claim& claim) {
+				const StripKey* strip = claim.target().stripKey();
+				return strip != nullptr && strip->field == field && strip->rowMillidegrees == rowMillidegrees;
+			});
+		};
+		bool isAny = false;
+		world->visitEach<Task>([&](EntityID, const Task& task) {
+			isAny = claimsOne(task);
+			return !isAny;
+		});
+		// A job waiting for its colonist to dress is claimed by nobody's task.
+		if (const auto* decisions = world->tryGetSystem<AIDecisionSystem>()) {
+			decisions->visitHeldJobs([&](EntityID, const Task& job) { isAny = isAny || claimsOne(job); });
+		}
+		return isAny;
+	}
+
+	const fields::StripCutter& StripSystem::cutterOf(const fields::Field& field, FieldStrips& strips) {
+		if (!strips.cutter) {
+			strips.cutter.emplace(field, *worked, fieldStore->config().strips);
+		}
+		return *strips.cutter;
+	}
+
+	const fields::Field* StripSystem::fieldOf(EntityID entity) const {
+		const auto found = std::ranges::find(fieldStore->all(), entity, &fields::Field::entity);
+		return found != fieldStore->all().end() ? &*found : nullptr;
+	}
+
+	float StripSystem::storageMetersFrom(const OpenStrip& strip) const {
+		if (storage.empty()) {
+			return 0.0F;
+		}
+		float nearest = std::numeric_limits<float>::max();
+		for (const world::WorldPoint& place : storage) {
+			nearest = std::min({nearest, metersApart(strip.firstEnd, place), metersApart(strip.lastEnd, place)});
+		}
+		return nearest;
+	}
+
+	void StripSystem::forgetQueued(EntityID field) {
+		std::erase_if(queue, [field](const StripKey& key) { return key.field == field; });
+	}
+
+} // namespace ecs

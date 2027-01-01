@@ -29,6 +29,7 @@ namespace fields {
 
 		// A smaller strip is no more than a few of the crumbs that count as done.
 		constexpr float kLeastStripMeters = 0.1F;
+		constexpr float kMostStripMeters = 64.0F * static_cast<float>(kHalfMetreMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 
 		std::int64_t millimeters(double meters) {
 			return std::llround(meters * static_cast<double>(geometry::kMillimetersPerMeter));
@@ -66,6 +67,9 @@ namespace fields {
 		load.config.rowLineSpacingMeters = moreThanNone(kRowLineSpacing);
 		const double stripWidthMeters = stripSide(kStripWidth);
 		const double stripLengthMeters = stripSide(kStripLength);
+		if (stripLengthMeters > static_cast<double>(kMostStripMeters)) {
+			reader.refuseChild(root, kRoot, kStripLength, "at most 32");
+		}
 		assets::onlyChildren(root, kNumbers, std::string("<") + kRoot + ">", source, load.errors);
 		for (const std::string_view name : kNumbers) {
 			if (root.child(name.data()).next_sibling(name.data())) {

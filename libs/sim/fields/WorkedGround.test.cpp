@@ -74,6 +74,24 @@ namespace fields {
 			}
 		}
 
+		// Without it what is kept from the ground is made again whole at every join, or not at all.
+		TEST(WorkedGroundTest, TellsWhereGroundWasJoinedSince) {
+			const RowAxes	first{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+			const RowAxes	turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 30'000};
+			WorkedGround	worked;
+			worked.join(first, {{rectangle(0, 0, 1000, 1000), {}}});
+			EXPECT_EQ(worked.takeJoined().size(), 1U);
+			worked.join(first, {});
+			EXPECT_TRUE(worked.takeJoined().empty());
+			worked.join(turned, {{rectangle(0, 2000, 1000, 3000), {}}, {rectangle(5000, 2000, 6000, 3000), {}}});
+			const std::vector<WorkedGround::Joined> since = worked.takeJoined();
+			ASSERT_EQ(since.size(), 2U);
+			EXPECT_EQ(worked.patches()[since[1].patch].rows, turned);
+			EXPECT_EQ(since[1].box.lowX, 5000.0);
+			EXPECT_EQ(since[1].box.highY, 3000.0);
+			EXPECT_TRUE(worked.takeJoined().empty()) << "they pile up for as long as the game lasts";
+		}
+
 		TEST(WorkedGroundTest, AHoleTooSmallToWorkIsFilled) {
 			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
 			WorkedGround  worked;

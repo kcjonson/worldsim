@@ -124,7 +124,7 @@ Item category, used for storage matching.
 
 | Attribute | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
-| (text) | enum | - | unset | RawMaterial, Food, Tool, Furniture, Clothing | no | Any other text logs a warning and leaves the category unset. |
+| (text) | enum | - | unset | RawMaterial, Food, Tool, Furniture, Clothing, Waste | no | Any other text logs a warning and leaves the category unset. |
 
 ### handsRequired
 
@@ -178,8 +178,8 @@ A storage container. Its rules start as every item in the categories it lists, a
 | Element | Type | Unit | Default | Values | Required | Description |
 |---|---|---|---|---|---|---|
 | capacity | integer | stacks | 50 | - | no | How many stacks it holds. |
-| acceptedCategories | element | - | every category | - | no | The item categories it holds, one `<category>` child for each. A storage with no `<acceptedCategories>` holds every category. When the element is there it has at least one `<category>` and no other child, and a storage has at most one of it. |
-| category | string | - | - | RawMaterial, Food, Tool, Furniture, Clothing | yes | Child of `<acceptedCategories>`: one item category the container holds. |
+| acceptedCategories | element | - | every category | - | no | The item categories it holds, one `<category>` child for each. Waste needs no listing: every storage holds it, and starts with it unticked. A storage with no `<acceptedCategories>` holds every category. When the element is there it has at least one `<category>` and no other child, and a storage has at most one of it. |
+| category | string | - | - | RawMaterial, Food, Tool, Furniture, Clothing, Waste | yes | Child of `<acceptedCategories>`: one item category the container holds. |
 
 `<storage>` takes no other child element.
 
@@ -556,7 +556,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `Missing <AssetDefinitions> root element in %s` | The file's root element has another name. Logged as an error; the file is skipped. |
 | `Skipping asset definition with empty defName` | An AssetDef has no defName. |
 | `Skipping biome placement with empty name` | A `<biome>` has no name attribute. |
-| `Unknown item category '%s' in %s` | category is not one of the five values. |
+| `Unknown item category '%s' in %s` | category is not one of the six values. |
 | `AssetDef '%s' has <harvestable> without valid 'yield' attribute; skipping capability` | harvestable has no yield. |
 | `AssetDef '%s' harvestable: amountMax (%u) < amountMin (%u); swapping values` | amountMax is below amountMin. |
 | `AssetDef '%s' harvestable: totalResourceMax (%u) < totalResourceMin (%u); swapping` | totalResourceMax is below totalResourceMin. |
@@ -565,7 +565,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' <storage> has more than one <acceptedCategories>` | storage has two or more acceptedCategories elements. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <acceptedCategories> has an unknown element <%s>` | acceptedCategories has a child other than category; element names are case sensitive. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <acceptedCategories> lists no <category>; a <storage> without the element holds every category` | acceptedCategories is there with no category in it. Logged as an error and listed in the validation report. |
-| `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture, Clothing)` | A storage `<category>` is not one of the five values, which the message ends with. Logged as an error and listed in the validation report. |
+| `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture, Clothing, Waste)` | A storage `<category>` is not one of the six values, which the message ends with. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality, or a sittable comfort, is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
 | `AssetDef '%s' <item> <color> must be #RRGGBB, got "%s", in %s` | An item's color is written any other way. Logged as an error and listed in the validation report, naming the file; the item then has no color. |
 | `AssetDef '%s' <item> <color> needs a 'name', what the colour is called, in %s` | The `name` is missing or blank. Logged and listed the same way, and the item has no color. |

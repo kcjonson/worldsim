@@ -46,13 +46,23 @@
 // and small stones 4 m, all of which they remember. range(3) is whose marks are on it: 0 nobody's, 1 the player's, 2 a
 // field's. The player can't have a stone carried off, so bushes stand in the stones' place for 0 and 1, as many marks for the
 // one as for the other. With marks, the run fails if a colonist is offered none.
+//
+// BM_FieldStripsDecision: range(0) colonists beside range(1) fields of a hectare with all 1,000 strips of each open, and work
+// that tills them. range(2) is how each stands before every decision: 0 idle, so he chooses; 1 holding the strip he chose; 2
+// idle with the fields past the ground he can walk, which is the one case with a nav mesh. firstUpdateUs is the first decision
+// of all, which in the last case asks every strip and those after it wait. The run fails if somebody holds no strip, or in
+// the last case if somebody does.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "NavigationSystem.h"
+#include "OpenLand.test.h"
+#include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 
 #include "../ActionEntries.h"
@@ -90,6 +100,12 @@
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/ShippedEntries.test.h>
+#include <construction/ConstructionPoints.test.h>
+#include <construction/ConstructionWorld.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/StripKey.h>
+#include <fields/WorkedGround.h>
 
 #include "../ItemCounts.test.h"
 
@@ -105,10 +121,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
@@ -644,8 +664,8 @@ namespace {
 	constexpr const char* kChainCreature = "BenchChain";
 
 	/// What a run wires: BM_ChainWorkDecision's resting creature and cut, or BM_ChainGatheringDecision's shipped work
-	/// entries for a creature with no chain of its own.
-	enum class BenchChains : uint8_t { RestingAndCutting, Gathering };
+	/// entries, or BM_FieldStripsDecision's tilling, for a creature with no chain of its own.
+	enum class BenchChains : uint8_t { RestingAndCutting, Gathering, Tilling };
 
 	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired) {
 		auto loaded = std::make_unique<ChainLibrary>();
@@ -673,6 +693,14 @@ namespace {
 			// The shipped work names the shipped marks, which the orders folder holds
 			std::filesystem::copy(shipped / "work", root / "work", std::filesystem::copy_options::recursive);
 			std::filesystem::copy(shipped / "orders", root / "orders", std::filesystem::copy_options::recursive);
+		} else if (wired == BenchChains::Tilling) {
+			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
+  <row id="farming" label="Farming"/>
+  <work id="till" goal="till" category="farming" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+</colonyWork>)";
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
   <row id="farming" label="Farming"/>
@@ -681,7 +709,7 @@ namespace {
   <chain id="cut_and_carry"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
 </colonyWork>)";
 		}
-		const std::string behavior = wired == BenchChains::Gathering ? "bench/working" : "bench/resting";
+		const std::string behavior = wired == BenchChains::RestingAndCutting ? "bench/resting" : "bench/working";
 		std::ofstream(root / "creatures" / "BenchChain" / "BenchChain.xml")
 			<< R"(<AssetDefinitions><AssetDef><defName>BenchChain</defName><assetType>simple</assetType><creature mood="false"><behavior id=")" << behavior
 			<< R"("/></creature></AssetDef></AssetDefinitions>)";
@@ -826,6 +854,26 @@ namespace {
 		return std::ranges::count_if(colonists, [&](ecs::EntityID e) { return world.getComponent<ecs::Action>(e)->isActive(); });
 	}
 
+	/// A BenchChain of the colony at `home`, who remembers what is in `known`.
+	ecs::EntityID addWorker(ecs::World& world, glm::vec2 home, const ecs::Memory& known) {
+		const ecs::EntityID e = world.createEntity();
+		ecs::setPosition(world, e, kLanding + home);
+		world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
+		world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
+		world.addComponent<ecs::NeedsComponent>(e, ecs::testing::shippedNeeds());
+		world.addComponent<ecs::Memory>(e, known);
+		world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
+		world.addComponent<ecs::Task>(e, ecs::Task{});
+		world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
+		world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
+		world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Worker"});
+		ecs::joinColony(world, e);
+		world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{0.3F, 1.0F});
+		world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world.addComponent<ecs::Action>(e, ecs::Action{});
+		return e;
+	}
+
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
@@ -891,21 +939,7 @@ namespace {
 			std::vector<glm::vec2>	   homes;
 			for (int c = 0; c < colonistCount; ++c) {
 				const glm::vec2		home{static_cast<float>(c) * 2.0F, 0.0F};
-				const ecs::EntityID e = world.createEntity();
-				ecs::setPosition(world, e, kLanding + home);
-				world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
-				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{fromLanding(0.0F, 0.0F), 2.0F, false});
-				world.addComponent<ecs::NeedsComponent>(e, ecs::testing::shippedNeeds());
-				world.addComponent<ecs::Memory>(e, trees);
-				world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
-				world.addComponent<ecs::Task>(e, ecs::Task{});
-				world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
-				world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
-				world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Worker"});
-				ecs::joinColony(world, e);
-				world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{0.3F, 1.0F});
-				world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-				world.addComponent<ecs::Action>(e, ecs::Action{});
+				const ecs::EntityID e = addWorker(world, home, trees);
 				if (wiredChains == BenchChains::RestingAndCutting) {
 					world.getComponent<ecs::NeedsComponent>(e)->get("recreation").value = 20.0F;
 				}
@@ -1116,6 +1150,139 @@ namespace {
 		);
 	}
 
+	enum class Tiller : std::uint8_t { Idle, Holding, CutOff };
+
+	/// A hectare each, in rows of five, the first `away` metres north of the landing; told to `strips` and every strip cut.
+	struct HectareFields {
+		fields::FieldStore									store{fields::test::kRules};
+		fields::WorkedGround								worked;
+		std::map<ecs::EntityID, std::vector<ecs::TileGround>> ground;
+		std::vector<ecs::EntityID>							entities;
+
+		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away) {
+			constexpr std::int64_t kSideMm = 100'000;
+			const world::Frame&	   frame = construction::test::landingFrame();
+			for (int index = 0; index < count; ++index) {
+				const std::int64_t			  x = (index % 5) * (kSideMm + 1000);
+				const std::int64_t			  y = (away * 1000) + (index / 5 * (kSideMm + 1000));
+				const geometry::Ring		  outline{{x, y}, {x + kSideMm, y}, {x + kSideMm, y + kSideMm}, {x, y + kSideMm}};
+				const fields::FieldStore::Added added = store.add(frame, outline, 0);
+				const ecs::EntityID			  entity = world.createEntity();
+				store.setEntity(added.id, entity);
+				ecs::GoalTask root;
+				root.type = ecs::GoalType::Field;
+				root.owner = ecs::GoalOwner::ConstructionGoalSystem;
+				root.destinationEntity = entity;
+				root.destinationPosition = frame.point(outline.front());
+				root.status = ecs::GoalStatus::Blocked;
+				ecs::GoalTaskRegistry::Get().createGoal(std::move(root));
+				ground[entity] = {{.corners = frame.ring(outline), .known = true}};
+				entities.push_back(entity);
+			}
+			strips.setFields(&store, &worked);
+			strips.setGroundTaken([this](ecs::EntityID field) { return std::span<const ecs::TileGround>(ground[field]); });
+			strips.setStripsCutPerUpdate(100'000);
+			for (int update = 0; update < 10; ++update) {
+				strips.update(0.0F);
+			}
+		}
+	};
+
+	void BM_FieldStripsDecision(benchmark::State& state) {
+		const int	 colonistCount = static_cast<int>(state.range(0));
+		const int	 fieldCount = static_cast<int>(state.range(1));
+		const Tiller tiller = static_cast<Tiller>(state.range(2));
+		registerWorkDefs();
+		if (!ecs::loadShippedPriorityConfig()) {
+			state.SkipWithError("priority-tuning.xml did not load");
+			return;
+		}
+		const std::unique_ptr<ChainLibrary> chains = loadChainLibrary(BenchChains::Tilling);
+		if (!chains->errors.empty()) {
+			state.SkipWithError(chains->errors.front().c_str());
+			return;
+		}
+		for (auto _ : state) {
+			ecs::GoalTaskRegistry::Get().clear();
+			ecs::EmptyPlacement				placement;
+			construction::ConstructionWorld construction;
+			HectareFields					hectares;
+			ecs::World						world;
+			ecs::AIDecisionSystem& ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+			world.registerSystem<ecs::ActionSystem>(chains->actions);
+			ecs::testing::wireChains(world, chains->library, chains->wired);
+			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
+			hectares.draw(world, strips, fieldCount, tiller == Tiller::CutOff ? 150 : 5);
+			std::size_t open = 0;
+			for (const ecs::EntityID field : hectares.entities) {
+				open += strips.openStrips(field).size();
+			}
+			if (open != static_cast<std::size_t>(fieldCount) * 1000U) {
+				state.SkipWithError("a field has strips that aren't open");
+				break;
+			}
+
+			std::vector<ecs::EntityID> colonists;
+			for (int c = 0; c < colonistCount; ++c) {
+				colonists.push_back(addWorker(world, {230.0F + (static_cast<float>(c) * 2.0F), 0.0F}, ecs::Memory{}));
+			}
+			if (tiller == Tiller::CutOff) {
+				ecs::NavigationSystem& nav = world.registerSystem<ecs::NavigationSystem>();
+				nav.setGround(ecs::testing::openLand());
+				nav.setPlacementData(&placement.executor);
+				nav.setConstructionWorld(&construction);
+				ai.setNavigationSystem(&nav);
+				nav.finishPendingBuilds();
+			}
+
+			const auto stripsHeld = [&] {
+				return std::ranges::count_if(colonists, [&](ecs::EntityID e) {
+					const ecs::ChainProgress& chain = world.getComponent<ecs::Task>(e)->chain;
+					return chain.active() && std::holds_alternative<fields::StripKey>(chain.source.identity);
+				});
+			};
+			const std::ptrdiff_t heldExpected = tiller == Tiller::CutOff || fieldCount == 0 ? 0 : colonistCount;
+			// One update deciding every colonist, its time in us; nullopt if one did not decide, or holds what he shouldn't.
+			const auto decide = [&]() -> std::optional<double> {
+				for (const ecs::EntityID e : colonists) {
+					ecs::Task& task = *world.getComponent<ecs::Task>(e);
+					if (tiller != Tiller::Holding) {
+						task = ecs::Task{};
+					}
+					ecs::requestDecision(task);
+				}
+				ai.resetDecisionCounts();
+				const Clock::time_point start = Clock::now();
+				world.updateOnly(ai, kTickSeconds);
+				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+				const bool	 allDecided = ai.decisionCounts().total(ecs::MoverKind::Colonist).made == static_cast<std::uint64_t>(colonistCount);
+				return allDecided && stripsHeld() == heldExpected ? std::optional(us) : std::nullopt;
+			};
+
+			constexpr int				kUpdates = 200;
+			const std::optional<double> first = decide();
+			std::vector<double>			updateUs;
+			updateUs.reserve(kUpdates);
+			bool allWell = first.has_value();
+			for (int update = 0; update < kUpdates && allWell; ++update) {
+				const std::optional<double> us = decide();
+				allWell = us.has_value();
+				updateUs.push_back(us.value_or(0.0));
+			}
+			if (!allWell) {
+				state.SkipWithError("a colonist didn't decide, or holds a strip he shouldn't or none where he should");
+				break;
+			}
+			state.counters["open"] = static_cast<double>(open);
+			state.counters["firstUpdateUs"] = *first;
+			state.counters["updateMeanUs"] = meanOf(updateUs);
+			state.counters["updateP99Us"] = atPercentile(updateUs, 0.99);
+			state.counters["perColonistMeanUs"] = meanOf(updateUs) / static_cast<double>(colonistCount);
+		}
+		ecs::GoalTaskRegistry::Get().clear();
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
@@ -1141,5 +1308,13 @@ BENCHMARK(BM_ColonyHaulersDecision)->Args({10, 1000, 60, 2000, 3})->Iterations(1
 BENCHMARK(BM_FieldMarksDecision)
 	->ArgsProduct({{10}, {1000}, {600, 5000}, {0, 1, 2}})
 	->ArgNames({"colonists", "trees", "squareMeters", "marksOf"})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_FieldStripsDecision)
+	->Args({20, 0, 0})
+	->Args({20, 10, 0})
+	->Args({20, 10, 1})
+	->Args({20, 10, 2})
+	->ArgNames({"colonists", "fields", "tiller"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);

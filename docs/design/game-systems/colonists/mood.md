@@ -303,7 +303,7 @@ Hoard's stash is the colonist's own pack: he takes food from colony storage and 
 | Soil someone's bed | 25 / 15 | 4 | someone else's bed within 15 m, owner not present | dislikes owner x4, unobserved x2 | 15 min | done | 3 days | medium; strong hit to the owner on discovery |
 | Dirty hands in the food | 25 / 15 | 4 | prepared food or food storage within 5 m, low hygiene | unobserved x2 | 5 min | done | 1 day | small |
 
-What a colonist leaves on the ground (a bio pile at a station, in the open) stays where it is; cleaning is not part of this design.
+What a colonist leaves on the ground (a bio pile at a station, in the open) stays where it is until it is hauled to a storage container the player has ticked Waste on, or cleared off a site, a field, or a doorway as any loose thing is.
 
 ### Behaviors that need other systems
 

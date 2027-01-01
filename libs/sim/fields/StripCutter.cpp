@@ -6,11 +6,14 @@
 #include <boolean/RingBoolean.h>
 #include <core/IntegerDivision.h>
 #include <globe/StructureJoin.h>
+#include <predicates/Predicates.h>
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -68,6 +71,10 @@ namespace fields {
 				shared += geometry::regionAreaSquareMeters(each);
 			}
 			return shared > 0.5 * geometry::regionAreaSquareMeters(part);
+		}
+
+		bool isClosed(std::uint64_t closed, std::int64_t halfMetre) {
+			return (closed >> static_cast<std::uint64_t>(halfMetre) & 1U) != 0;
 		}
 
 		IndexRange rangeOver(std::int64_t low, std::int64_t high, std::int64_t length) {
@@ -139,12 +146,112 @@ namespace fields {
 		return low < high ? rangeOver(low, high, size.lengthMm) : IndexRange{};
 	}
 
-	std::vector<RegionPolygon> StripCutter::open(const StripKey& key) const {
+	std::vector<StripKey> StripCutter::keysTouching(const geometry::TreeBox& box) const {
+		const auto over = [](double low, double high, std::int64_t length) {
+			const auto first = std::llround(low);
+			return rangeOver(first, std::max(std::llround(high), first + 1), length);
+		};
+		const IndexRange	  across = over(box.lowY, box.highY, size.widthMm);
+		const IndexRange	  along = over(box.lowX, box.highX, size.lengthMm);
+		const IndexRange	  all = bands();
+		std::vector<StripKey> keys;
+		for (std::int32_t band = std::max(across.first, all.first); band < std::min(across.end, all.end); ++band) {
+			const IndexRange there = segments(band);
+			for (std::int32_t segment = std::max(along.first, there.first); segment < std::min(along.end, there.end); ++segment) {
+				keys.push_back({.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment});
+			}
+		}
+		return keys;
+	}
+
+	std::vector<ClosedStrip> StripCutter::closedBy(const Ring& outline) const {
+		const geometry::TreeBox	 box = boxOf(outline);
+		const auto				 lowX = std::llround(box.lowX);
+		const auto				 highX = std::max(std::llround(box.highX), lowX + 1);
+		const auto				 lowY = std::llround(box.lowY);
+		const IndexRange		 across = rangeOver(lowY, std::max(std::llround(box.highY), lowY + 1), size.widthMm);
+		const IndexRange		 along = rangeOver(lowX, highX, size.lengthMm);
+		std::vector<ClosedStrip> strips;
+		struct Reach {
+			double low = 0.0;
+			double high = 0.0;
+		};
+		std::vector<Reach> edges; // what each edge covers along the row while it is in the band
+		for (std::int32_t band = across.first; band < across.end; ++band) {
+			const std::int64_t near = band * size.widthMm;
+			const std::int64_t far = near + size.widthMm;
+			edges.clear();
+			for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+				const Vec2i64& start = outline[corner];
+				const Vec2i64& end = outline[(corner + 1) % outline.size()];
+				if (outline.size() > 1 && (std::max(start.y, end.y) <= near || std::min(start.y, end.y) >= far)) {
+					continue;
+				}
+				const auto alongAt = [&](const Vec2i64& each) {
+					const std::int64_t line = std::clamp(each.y, near, far);
+					return line == each.y ? static_cast<double>(each.x)
+										  : static_cast<double>(each.x) + static_cast<double>(end.x - start.x) *
+																			  static_cast<double>(line - each.y) /
+																			  static_cast<double>(end.y - start.y);
+				};
+				const double first = alongAt(start);
+				const double second = alongAt(end);
+				edges.push_back({.low = std::min(first, second), .high = std::max(first, second)});
+			}
+			for (std::int32_t segment = along.first; segment < along.end; ++segment) {
+				const std::int64_t start = segment * size.lengthMm;
+				const std::int64_t stop = start + size.lengthMm;
+				std::uint64_t	   closed = 0;
+				for (std::int64_t low = start; low < stop; low += kHalfMetreMm) {
+					const std::int64_t high = std::min(low + kHalfMetreMm, stop);
+					if (high <= lowX || low >= highX) {
+						continue;
+					}
+					// With no edge in it, all of it is under the outline or none is.
+					const bool isPoint = outline.size() == 1;
+					const bool isUnder =
+						isPoint ||
+						std::ranges::any_of(
+							edges, [&](const Reach& edge) { return edge.high > static_cast<double>(low) && edge.low < static_cast<double>(high); }
+						) ||
+						geometry::pointInPolygon({low + (high - low) / 2, near + size.widthMm / 2}, outline) == geometry::PointInPolygon::Inside;
+					if (isUnder) {
+						closed |= std::uint64_t{1} << static_cast<std::uint64_t>((low - start) / kHalfMetreMm);
+					}
+				}
+				if (closed != 0) {
+					strips.push_back(
+						{.key = {.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment}, .halfMetres = closed}
+					);
+				}
+			}
+		}
+		return strips;
+	}
+
+	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {
 		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
 			return {};
 		}
-		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
-		std::vector<RegionPolygon> ground = openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+		const Vec2i64			   low{key.segment * size.lengthMm, key.band * size.widthMm};
+		const std::int64_t		   halfMetres = geometry::ceilDiv(size.lengthMm, kHalfMetreMm);
+		std::vector<RegionPolygon> ground;
+		for (std::int64_t first = 0; first < halfMetres; ++first) {
+			if (isClosed(closed, first)) {
+				continue;
+			}
+			std::int64_t end = first + 1;
+			while (end < halfMetres && !isClosed(closed, end)) {
+				++end;
+			}
+			std::ranges::move(
+				openIn(
+					low + Vec2i64{first * kHalfMetreMm, 0}, low + Vec2i64{std::min(end * kHalfMetreMm, size.lengthMm), size.widthMm}
+				),
+				std::back_inserter(ground)
+			);
+			first = end;
+		}
 		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}
@@ -187,14 +294,18 @@ namespace fields {
 		if (std::abs(stop - from) < kLeastWorkedMm) {
 			return {};
 		}
-		// An end of the piece is a rounded corner, so there the cut goes on to the strip's end, as open()'s did.
+		// An end of the piece may be a rounded corner, so there the cut goes on to the next half metre, the nearest place that
+		// open() can have cut it.
 		const geometry::TreeBox	   box = boxOf(piece.outer);
 		const std::int64_t		   start = key.segment * size.lengthMm;
+		const std::int64_t		   lineBefore = start + geometry::floorDiv(std::llround(box.lowX) - start, kHalfMetreMm) * kHalfMetreMm;
+		const std::int64_t		   lineAfter =
+			std::min(start + geometry::ceilDiv(std::llround(box.highX) - start, kHalfMetreMm) * kHalfMetreMm, start + size.lengthMm);
 		const std::int64_t		   near = key.band * size.widthMm;
 		const auto				   between = [&](std::int64_t low, std::int64_t high) {
 			std::vector<RegionPolygon> ground = openIn(
-				{static_cast<double>(low) <= box.lowX ? start : low, near},
-				{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
+				{static_cast<double>(low) <= box.lowX ? lineBefore : low, near},
+				{static_cast<double>(high) >= box.highX ? lineAfter : high, near + size.widthMm}
 			);
 			std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
 			return ground;

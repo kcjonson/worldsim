@@ -43,6 +43,7 @@
 
 #include <array>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -199,7 +200,15 @@ namespace ecs {
 					 geometry::globe::GroundExtent extent;
 					 extent.add({1.0, 0.0});
 					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = extent});
-				 }}
+				 },
+				 [](SourceReachMemo& memo) { memo.putOffField(7, 0); },
+				 [](SourceReachMemo& memo) { memo.putOffField(7, 1); },
+				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 0, {}); },
+				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {}); },
+				 [](SourceReachMemo& memo) {
+					 memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 7, {pointFromLanding(kPlaces[0])});
+				 },
+				 [](SourceReachMemo& memo) { memo.noteOnFieldsGround(7, pointFromLanding(kPlaces[1]), 7); }}
 			);
 			edits.operator()<StorageConfiguration>(
 				ChecksumPart::Goals,
@@ -243,7 +252,9 @@ namespace ecs {
 				{[](Task& task) { task.load.push_back({.itemDefNameId = 7}); },
 				 [](Task& task) { task.load.push_back({.itemDefNameId = 8}); },
 				 [](Task& task) { std::swap(task.load[0], task.load[1]); },
-				 [](Task& task) { task.load[1].letGo = true; }}
+				 [](Task& task) { task.load[1].letGo = true; },
+				 [](Task& task) { (void)task.claims.push(Claim::use(fields::StripKey{.field = 7, .segment = 1})); },
+				 [](Task& task) { *std::prev(task.claims.end()) = Claim::use(fields::StripKey{.field = 7, .segment = 2}); }}
 			);
 			edits.operator()<Action>(
 				ChecksumPart::Tasks,

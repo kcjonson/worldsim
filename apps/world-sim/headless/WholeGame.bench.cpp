@@ -71,7 +71,7 @@ namespace world_sim {
 		void playWith(benchmark::State& state, std::size_t rooms) {
 			const auto colonists = static_cast<std::size_t>(state.range(0));
 			const auto deer = static_cast<std::size_t>(state.range(1));
-			const auto speed = state.range(2) == 10 ? ecs::GameSpeed::VeryFast : ecs::GameSpeed::Normal;
+			const auto speed = state.range(2) == 10 ? ecs::GameSpeed::VeryFast : state.range(2) == 3 ? ecs::GameSpeed::Fast : ecs::GameSpeed::Normal;
 			if (!shared().data.errors().empty()) {
 				state.SkipWithError(shared().data.errors().front());
 				return;
@@ -177,7 +177,7 @@ namespace world_sim {
 		->Unit(benchmark::kMillisecond);
 	BENCHMARK(BM_WholeGameWithRooms)
 		->ArgNames({"colonists", "deer", "speed", "rooms"})
-		->ArgsProduct({{10, 30, 50}, {0}, {1, 10}, {8}})
+		->ArgsProduct({{10, 30, 50}, {0}, {1, 3, 10}, {8}})
 		->Iterations(1)
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);

@@ -3004,7 +3004,7 @@ namespace world_sim {
 
 		// Openings: the wall each is on, where along it, that point in meters from the landing, its build state and, with an entity, its phase and progress.
 		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
-			<< ",\"fields\":" << fieldsJson(m_ctx.simulation->fields()) << "}";
+			<< ",\"fields\":" << fieldsJson(m_ctx.simulation->fields(), m_ctx.world->getSystem<ecs::StripSystem>()) << "}";
 	}
 
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {

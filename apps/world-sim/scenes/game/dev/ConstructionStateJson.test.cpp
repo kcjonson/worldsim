@@ -178,12 +178,13 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 
 TEST_F(ConstructionStateJsonTest, AFieldSaysItsNameItsRowsAndItsCorners) {
 	fields::FieldStore		  store(fields::test::kRules);
-	EXPECT_EQ(world_sim::fieldsJson(store), "[]");
+	const ecs::StripSystem strips;
+	EXPECT_EQ(world_sim::fieldsJson(store, strips), "[]");
 	ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}, 30'500).refusal, "");
 	ASSERT_EQ(store.rename(1, "The \"big\" one"), "");
 	EXPECT_EQ(
-		world_sim::fieldsJson(store),
-		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"corners\":" +
+		world_sim::fieldsJson(store, strips),
+		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"openStrips\":0,\"corners\":" +
 			world_sim::cornersJson(store.get(1)->outline) + "}]"
 	);
 }

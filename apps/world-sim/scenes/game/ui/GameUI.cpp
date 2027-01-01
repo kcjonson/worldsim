@@ -88,6 +88,8 @@ namespace world_sim {
 		configStrip = dock.addChild<ConstructionConfigStrip>({
 			.id = "construction_config_strip",
 			.onDrawingModeSelected = args.onDrawingModeSelected,
+			.onBrushShapeSelected = args.onBrushShapeSelected,
+			.onBrushStepped = args.onBrushStepped,
 			.onMaterialSelected = args.onConstructionMaterialSelected,
 			.onThicknessSelected = args.onConstructionThicknessSelected,
 			.onOpeningThicknessSelected = args.onOpeningThicknessSelected,

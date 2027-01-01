@@ -396,6 +396,13 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
 	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
+	// Which of `places` `mover` at `from` has no way to, neither to the place nor to a spot standPointsBeside finds for it: as
+	// requestRoute would find under `belief`, but told at once and with one walk over the ground for all of them
+	// (geometry::globe::ReachFrom). nullopt where he can't stand at `from` himself, which tells nothing of them.
+	[[nodiscard]] std::optional<std::vector<world::WorldPoint>> placesWithNoWay(std::span<const world::WorldPoint> places, world::WorldPoint from,
+																				float agentRadiusMeters, const geometry::nav::BeliefFilter& belief,
+																				EntityID mover) const;
+
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;

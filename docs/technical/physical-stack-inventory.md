@@ -35,7 +35,7 @@ A container holds N slots; each slot is one stack; multiple slots may hold the s
 | Container | slots | notes |
 |---|---|---|
 | Colonist backpack | 10 | weight (`carryCapacityKg`) usually binds first |
-| Shelf | 20 | accepts Tool category |
+| Shelf | 20 | accepts Tool, and Waste where the player ticks it |
 | StorageBox | 50 | accepts RawMaterial; up to 50 stacks (e.g. 2000 wood) |
 | Build-site delivery | sized from manifest | `sum_i ceil(required_i / stackSize_i)` + headroom; retires the `100000` hack |
 

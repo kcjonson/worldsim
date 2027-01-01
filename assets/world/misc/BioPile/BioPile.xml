@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Bio Pile Asset Definition
-     Waste marker created when colonists relieve themselves outdoors.
-     Its only capability is waste, which makes it selectable and marks it for clustering toilet locations.
-     Future: attracts flies, mood penalty if near base, can be cleaned up.
+     Left where colonists relieve themselves outdoors, and hauled like any other loose thing. Waste is the one category a
+     storage container starts out without, so a pile goes into storage only where the player ticks it.
+     Future: attracts flies, mood penalty if near base.
 -->
 <AssetDefinitions>
   <AssetDef>
@@ -16,9 +16,17 @@
       <complexity>simple</complexity>
     </rendering>
 
+    <category>Waste</category>
+
+    <item>
+      <stackSize>20</stackSize>
+      <mass>0.5</mass>
+    </item>
+
     <!-- Waste capability - used for clustering toilet locations -->
     <capabilities>
       <waste/>
+      <carryable quantity="1"/>
     </capabilities>
 
     <!-- Where a pile lands is the human/place_to_relieve query's (config/behaviors/human/relieving.xml): -->

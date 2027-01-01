@@ -34,7 +34,7 @@ the window.
 
 ## Steps
 
-1. Click the Crafting Area, then Open Crafting Menu: the dialog lists Primitive Axe, Storage Box and Workbench, and Primitive Axe's work time reads "6 hours".
+1. Click the Crafting Area, then Open Crafting Menu: the dialog lists Primitive Axe, Primitive Shovel, Storage Box, and Workbench, and the work time of the axe and the shovel reads "6 hours". The shovel requires 1x Small Stone, 2x Stick, and 1x Plant Fiber.
 2. Click Storage Box: its work time reads "30 min".
 3. Click Workbench: the dialog is the size it opened at, with no scrollbar and room for one more line under Add to Queue (the blocked note's). Its work time reads "4 hours", its row in the list is dim, and under Requires "6x Wood [no Axe]" is red while "4x Stick [OK]" and "4x Plant Fiber [OK]" are green.
 4. Click Add to Queue: the Queue column reads "Blocked: needs a tool" over "Workbench", with no progress bar under it.

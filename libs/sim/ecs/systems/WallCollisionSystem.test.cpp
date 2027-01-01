@@ -117,22 +117,33 @@ namespace {
 		EntityID spawnWalker(World& world, glm::vec2 from, const std::vector<glm::vec2>& way) {
 			const EntityID colonist = spawnAgent(world, from);
 			world.addComponent<Velocity>(colonist, Velocity{});
-			world.addComponent<MovementTarget>(colonist, MovementTarget{kLanding + way.back(), 2.0F, true});
-			NavPath route;
-			route.waypoints = test::pointsFromLanding(way);
-			route.valid = true;
-			world.addComponent<NavPath>(colonist, route);
+			world.addComponent<MovementTarget>(colonist, MovementTarget{});
+			world.addComponent<NavPath>(colonist, NavPath{});
+			walkOn(world, colonist, way);
 			return colonist;
 		}
 
-		// Runs until each has stopped, or for `updates`, and expects each to have stopped where he was going.
-		void expectAllArrive(World& world, const std::vector<EntityID>& walkers, int updates) {
+		void walkOn(World& world, EntityID walker, const std::vector<glm::vec2>& way) {
+			*world.getComponent<MovementTarget>(walker) = MovementTarget{kLanding + way.back(), 2.0F, true};
+			NavPath route;
+			route.waypoints = test::pointsFromLanding(way);
+			route.valid = true;
+			*world.getComponent<NavPath>(walker) = route;
+		}
+
+		// Runs until each has stopped, or for `updates`.
+		void runUntilAllStop(World& world, const std::vector<EntityID>& walkers, int updates) {
 			const auto		active = [&](EntityID walker) { return world.getComponent<MovementTarget>(walker)->active; };
 			for (int update = 0; update < updates && std::ranges::any_of(walkers, active); ++update) {
 				world.update(ticks::kSeconds);
 			}
+		}
+
+		// The same, and expects each to have stopped where he was going.
+		void expectAllArrive(World& world, const std::vector<EntityID>& walkers, int updates) {
+			runUntilAllStop(world, walkers, updates);
 			for (const EntityID walker : walkers) {
-				EXPECT_FALSE(active(walker));
+				EXPECT_FALSE(world.getComponent<MovementTarget>(walker)->active);
 				EXPECT_LT(metersApart(placeOf(world, walker), world.getComponent<MovementTarget>(walker)->target), 2.0F * MovementSystem::kArrivalMeters);
 			}
 		}
@@ -502,11 +513,9 @@ TEST_F(WallCollisionSystemTest, TwoMeetingHeadOnInADoorwayBothGetThrough) {
 }
 
 // One meeting three in a corridor too narrow to pass in is pushed back out of it by them, though his id is the lowest, and
-// all arrive: he doesn't hold the three off until everyone gives up.
+// all arrive: he doesn't hold the three off until everyone gives up. Left outside, he may be held on the end of a wall between
+// him and where he was going, for which the game gives him a new route (NavigationSystemTest.ShovedOntoAKnownWallsEndHeAsksForHisRouteAgainAndWalksOn).
 TEST_F(WallCollisionSystemTest, OneMeetingThreeInANarrowCorridorIsPushedBackOut) {
-	if (world::test::isAtPlace({1, 5, 6})) {
-		GTEST_SKIP() << "WOR-1954: one meeting three stays stuck";
-	}
 	for (const int wallAt : {550, 450}) { // mm each side of the middle: 0.9 m and 0.7 m between the faces
 		SCOPED_TRACE(::testing::Message() << "walls " << wallAt << " mm off");
 		ConstructionWorld cw;
@@ -518,6 +527,12 @@ TEST_F(WallCollisionSystemTest, OneMeetingThreeInANarrowCorridorIsPushedBackOut)
 		std::vector<EntityID> walkers{spawnWalker(world, {2.0F, -2.5F}, {{2.0F, 2.3F}, {2.0F, 6.5F}})};
 		for (const float behind : {0.0F, 0.7F, 1.4F}) {
 			walkers.push_back(spawnWalker(world, {2.0F, 2.5F + behind}, {{2.0F, -2.3F}, {2.0F, -6.5F + behind}}));
+		}
+		runUntilAllStop(world, walkers, ticks::updatesFor(21.0));
+		const glm::vec2 stoodAt = world::offset(kLanding, placeOf(world, walkers.front()));
+		if (stoodAt.y < 6.0F) {
+			EXPECT_LT(stoodAt.y, -2.0F) << "held in the corridor";
+			walkOn(world, walkers.front(), {{2.0F, -2.5F}, {2.0F, 2.3F}, {2.0F, 6.5F}});
 		}
 		expectAllArrive(world, walkers, ticks::updatesFor(21.0));
 	}

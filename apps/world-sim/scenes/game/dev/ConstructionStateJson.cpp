@@ -73,7 +73,7 @@ namespace world_sim {
 		return out.str();
 	}
 
-	std::string fieldsJson(const fields::FieldStore& store) {
+	std::string fieldsJson(const fields::FieldStore& store, const ecs::StripSystem& strips) {
 		std::ostringstream out;
 		out << "[";
 		bool first = true;
@@ -81,7 +81,7 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"id\":" << field.id << ",\"name\":\"" << jsonEscape(field.name)
 				<< "\",\"entity\":" << static_cast<unsigned long long>(field.entity)
 				<< ",\"rowDegrees\":" << jsonNumber(field.rowMillidegrees / fields::kMillidegreesPerDegree)
-				<< ",\"corners\":" << cornersJson(field.outline) << "}";
+				<< ",\"openStrips\":" << strips.openStrips(field.entity).size() << ",\"corners\":" << cornersJson(field.outline) << "}";
 			first = false;
 		}
 		out << "]";

@@ -23,10 +23,10 @@
 
 namespace ecs {
 
-	/// One target of a chain: a thing it remembers, a storage container the colony knows (with one item), a creature, a place, or an
-	/// entity the option names (a goal's destination, a station, a blueprint, a packaged thing).
+	/// One target of a chain: a thing it remembers, a storage container the colony knows (with one item), a creature, a place, an
+	/// entity the option names (a goal's destination, a station, a blueprint, a packaged thing), or a strip of a field.
 	struct ChainTarget {
-		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity };
+		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity, Strip };
 		/// Which one it is (QueryCandidate::identity), and so its kind.
 		TargetIdentity identity;
 		uint32_t	   defNameId = 0;
@@ -61,6 +61,8 @@ namespace ecs {
 						return Kind::Mover;
 					} else if constexpr (std::is_same_v<Alternative, EntityKey>) {
 						return Kind::Entity;
+					} else if constexpr (std::is_same_v<Alternative, fields::StripKey>) {
+						return Kind::Strip;
 					} else {
 						return Kind::Place;
 					}
@@ -74,7 +76,7 @@ namespace ecs {
 		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
 		[[nodiscard]] EntityID entity() const { return entityOf(identity); }
 
-		/// What a use or source claim on it is on: the query's claim target, else a thing by its place key, else its entity;
+		/// What a use or source claim on it is on: the query's claim target, else a thing or a strip by its key, else its entity;
 		/// none for a place or a creature the query named no claim on (a wild animal's entity is no name for it), or an
 		/// unresolved target.
 		[[nodiscard]] std::optional<ClaimTarget> claimedTarget() const {
@@ -83,6 +85,9 @@ namespace ecs {
 			}
 			if (thing() != nullptr) {
 				return ClaimTarget::worldKey(*thing());
+			}
+			if (const auto* strip = std::get_if<fields::StripKey>(&identity)) {
+				return ClaimTarget::strip(*strip);
 			}
 			return entity() != kInvalidEntity && kind() != Kind::Mover ? std::optional(ClaimTarget::entity(entity())) : std::nullopt;
 		}

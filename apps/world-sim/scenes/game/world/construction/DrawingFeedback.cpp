@@ -1101,6 +1101,7 @@ namespace world_sim {
 					case ToolKind::Modify:
 						return construction::AngleReadoutTool::Wall;
 					case ToolKind::Rectangle:
+					case ToolKind::Paint:
 					case ToolKind::Opening:
 						return std::nullopt;
 				}

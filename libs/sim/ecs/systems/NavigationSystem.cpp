@@ -28,6 +28,7 @@
 #include <globe/StructureJoin.h>
 #include <nav/globe/NavOutlines.h>
 #include <nav/globe/StructureOutlines.h>
+#include <polygon/RingEdges.h>
 #include <predicates/Predicates.h>
 
 #include <cedar/utils/Log.h>
@@ -45,6 +46,7 @@
 #include <condition_variable>
 #include <exception>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -681,17 +683,9 @@ namespace ecs {
 		}
 
 		// Whether segment (a, b) and the closed polygon share a point.
-		bool segmentMeetsPolygon(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const std::vector<geometry::Vec2i64>& polygon) {
+		bool segmentMeetsPolygon(const geometry::Vec2i64& a, const geometry::Vec2i64& b, const geometry::RingEdges& polygon) {
 			// With `a` outside, `b` inside means the segment crosses an edge, so the edges settle it.
-			if (geometry::pointInPolygon(a, polygon) != geometry::PointInPolygon::Outside) {
-				return true;
-			}
-			for (std::size_t i = 0; i < polygon.size(); ++i) {
-				if (geometry::intersectSegments(a, b, polygon[i], polygon[(i + 1) % polygon.size()]).relation != geometry::SegmentRelation::Disjoint) {
-					return true;
-				}
-			}
-			return false;
+			return polygon.locate(a) != geometry::PointInPolygon::Outside || polygon.touchedBy(a, b);
 		}
 
 		// A triangle's corners in a frame's whole millimetres, counter-clockwise by the flat tests as the mesh doesn't hold
@@ -705,7 +699,7 @@ namespace ecs {
 
 		// Whether the closed triangle (counter-clockwise by the flat tests) and the closed
 		// polygon share a point.
-		bool triangleMeetsPolygon(const std::array<geometry::Vec2i64, 3>& corners, const std::vector<geometry::Vec2i64>& polygon) {
+		bool triangleMeetsPolygon(const std::array<geometry::Vec2i64, 3>& corners, const geometry::RingEdges& polygon) {
 			for (std::size_t e = 0; e < 3; ++e) {
 				if (segmentMeetsPolygon(corners[e], corners[(e + 1) % 3], polygon)) {
 					return true;
@@ -714,7 +708,7 @@ namespace ecs {
 			// No side of the triangle touches the polygon, so the polygon is wholly inside the triangle
 			// or wholly outside it, and one of its points tells which.
 			for (std::size_t e = 0; e < 3; ++e) {
-				if (geometry::orientation(corners[e], corners[(e + 1) % 3], polygon.front()) == geometry::Orientation::Clockwise) {
+				if (geometry::orientation(corners[e], corners[(e + 1) % 3], polygon.corners().front()) == geometry::Orientation::Clockwise) {
 					return false;
 				}
 			}
@@ -815,7 +809,7 @@ namespace ecs {
 				first = mesh.locate(polygon[corner].place());
 			}
 			const world::Frame	 frame = world::Frame::at(polygon.front());
-			const geometry::Ring footprint = frame.millimeters(polygon);
+			const geometry::RingEdges footprint(frame.millimeters(polygon));
 			const auto meetsSegment = [&](const geometry::Vec2i64& a, const geometry::Vec2i64& b) { return segmentMeetsPolygon(a, b, footprint); };
 			const auto meetsTriangle = [&](const std::array<geometry::Vec2i64, 3>& corners) { return triangleMeetsPolygon(corners, footprint); };
 			const Buildability found = shapeOnFaces(mesh, frame.globe(), first, meetsSegment, meetsTriangle, face);
@@ -2176,6 +2170,57 @@ namespace ecs {
 		);
 		constexpr std::size_t kMostExtentSteps = 2000;
 		return reach.extent(kMostExtentSteps);
+	}
+
+	std::optional<std::vector<world::WorldPoint>>
+	NavigationSystem::placesWithNoWay(std::span<const world::WorldPoint> places, world::WorldPoint from, float agentRadiusMeters,
+									  const gnav::BeliefFilter& belief, EntityID mover) const {
+		join();
+		std::vector<world::WorldPoint> noWayTo;
+		if (places.empty()) {
+			return noWayTo;
+		}
+		// Inside a placed obstacle the ground nearest him is where he steps out, as in moveOrderPoint.
+		std::optional<world::WorldPoint> ground = from;
+		if (componentAt(from) == geometry::nav::kNoComponent) {
+			ground = nearestPathablePoint(from, agentRadiusMeters);
+		}
+		if (!ground.has_value()) {
+			return std::nullopt;
+		}
+		geometry::globe::ReachFrom reach(
+			mesh.view(), ground->place(), places.front().place(), radiusMm(agentRadiusMeters), beliefFrom(*ground, belief, mover).belief
+		);
+		if (!reach.reaches(ground->place())) {
+			return std::nullopt;
+		}
+		// Of every wall built, those near any of the places, so each place looks through only these.
+		const Anchored around{mesh, places.front()};
+		float		   farthest = 0.0F;
+		for (const world::WorldPoint& place : places) {
+			farthest = std::max(farthest, glm::length(around.meters(place)));
+		}
+		const float					 touched = agentRadiusMeters + kClearMarginMeters;
+		const std::vector<BuiltBand> bands = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), farthest + 2.0F * touched);
+		const auto isWalkedTo = [&](const world::WorldPoint& place) {
+			if (reach.reaches(place.place())) {
+				return true;
+			}
+			// Where his disc fits he would stand on the place itself, so only the others are worth a spot beside them.
+			const Anchored at{mesh, place};
+			if (pushedClear(at, kAsked, agentRadiusMeters, bandsNear(at, bands, touched)) == std::optional<glm::vec2>(kAsked)) {
+				return false;
+			}
+			const WorldStandPoints stands = standPointsBeside(place, from, agentRadiusMeters);
+			for (std::size_t index = 0; index < stands.size(); ++index) {
+				if (reach.reaches(stands[index].place())) {
+					return true;
+				}
+			}
+			return false;
+		};
+		std::ranges::remove_copy_if(places, std::back_inserter(noWayTo), isWalkedTo);
+		return noWayTo;
 	}
 
 	std::optional<world::WorldPoint>

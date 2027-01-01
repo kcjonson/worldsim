@@ -48,5 +48,27 @@ namespace world_sim {
 			EXPECT_NEAR(till(necked, worked, {}, 0.1).squareMeters, 0.1, 0.002);
 		}
 
+		// Past the square lies a neck 5 mm wide with a small end. Stopped at the square, both come with it, and stopped
+		// further on the end is left, so the area goes down as the stop moves on.
+		TEST(TillCommandTest, TillsNearlyTheAreaAskedForWhereItGoesDownAsTheStopMovesOn) {
+			const fields::Field necked{
+				.frame = construction::test::landingFrame(),
+				.ring = {{0, 0}, {1000, 0}, {1000, 500}, {9800, 500}, {9800, 0}, {9900, 0}, {9900, 1000}, {9800, 1000}, {9800, 505}, {1000, 505}, {1000, 1000}, {0, 1000}},
+				.rowMillidegrees = 0,
+				.entity = 7,
+			};
+			for (const double amount : {0.3, 0.9, 0.99, 1.02, 1.05, 1.08, 1.1, 1.12, 1.14}) {
+				SCOPED_TRACE(amount);
+				fields::WorkedGround worked;
+				const double		 done = till(necked, worked, {}, amount).squareMeters;
+				EXPECT_NEAR(done, amount, 0.085); // half of what comes with the square, and of the least stretch
+				double onTheGround = 0.0;
+				for (const geometry::RegionPolygon& piece : worked.patches().front().ground) {
+					onTheGround += geometry::regionAreaSquareMeters(piece);
+				}
+				EXPECT_NEAR(onTheGround, done, 0.001);
+			}
+		}
+
 	} // namespace
 } // namespace world_sim

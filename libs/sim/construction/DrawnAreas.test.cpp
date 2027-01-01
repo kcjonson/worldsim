@@ -47,6 +47,16 @@ namespace construction {
 			EXPECT_EQ(areas.overlapRefusal(frame, square(102'000, 2000, 5000), AreaKind::Foundation), "overlaps Field 1");
 		}
 
+		TEST_P(DrawnAreasTest, WhatOnlyTouchesIsFoundByEdgeAndByCorner) {
+			ASSERT_TRUE(floors.commitFoundation(frame, square(0, 0, 10'000), "Wood").ok());
+			ASSERT_EQ(store.add(frame, square(100'000, 0, 10'000), 0).refusal, "");
+			EXPECT_EQ(areas.touchRefusal(frame, square(10'000, 2000, 5000)), "overlaps a foundation") << "along its edge";
+			EXPECT_EQ(areas.touchRefusal(frame, square(110'000, 2000, 5000)), "overlaps Field 1") << "along its edge";
+			EXPECT_EQ(areas.touchRefusal(frame, square(110'000, -5000, 20'000)), "overlaps Field 1") << "with its corners on ours";
+			EXPECT_EQ(areas.touchRefusal(frame, square(110'000, 10'000, 5000)), "overlaps Field 1") << "at its corner";
+			EXPECT_EQ(areas.touchRefusal(frame, square(110'010, 2000, 5000)), "") << "a centimetre off";
+		}
+
 		TEST_P(DrawnAreasTest, AnAreaDrawnInAnotherFrameIsJudgedWhereItLies) {
 			ASSERT_EQ(store.add(frame, square(0, 0, 10'000), 0).refusal, "");
 			const world::Frame other = world::Frame::at(frame.point(geometry::Vec2i64{400'000, -300'000}));

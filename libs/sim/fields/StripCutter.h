@@ -25,7 +25,13 @@ namespace fields {
 		std::int32_t end = 0;
 	};
 
-	/// Reads the field and the worked ground as they are when it is made, so it is made for one cut and dropped.
+	/// A strip and what is closed of it, a bit for each half metre from its start.
+	struct ClosedStrip {
+		StripKey	  key;
+		std::uint64_t halfMetres = 0;
+	};
+
+	/// Reads the field and the worked ground as they are when it is made, so it goes when either changes.
 	class StripCutter {
 	  public:
 		StripCutter(const Field& field, const WorkedGround& worked, const StripSize& size);
@@ -34,9 +40,17 @@ namespace fields {
 		[[nodiscard]] IndexRange bands() const;
 		[[nodiscard]] IndexRange segments(std::int32_t band) const;
 
-		/// The strip's ground that is in the field and not yet worked: none when it is done, or when the key is not of the
-		/// field as it lies now. The same for a strip whatever others were cut.
-		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key) const;
+		/// Every strip among those that `box` lies over, in key order. One it only borders isn't.
+		[[nodiscard]] std::vector<StripKey> keysTouching(const geometry::TreeBox& box) const;
+
+		/// The half metres `outline` lies over, which closes the whole width of each; one it only borders isn't closed. A
+		/// single point closes the one it is on. Strips outside the field may be among them.
+		[[nodiscard]] std::vector<ClosedStrip> closedBy(const geometry::Ring& outline) const;
+
+		/// The strip's ground that is in the field and not yet worked, less its closed half metres, a bit for each from its
+		/// start: none when it is done, or when the key is not of the field as it lies now. The same for a strip whatever
+		/// others were cut.
+		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key, std::uint64_t closed = 0) const;
 
 		/// The part of `piece`, one of open(key), worked by going along the row from `from`, one of its ends, to `to`. It is
 		/// cut on the field's own edge as open() is, so what is open afterwards begins at the stop. A stop within

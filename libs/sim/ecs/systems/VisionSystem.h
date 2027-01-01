@@ -202,6 +202,8 @@ class VisionSystem : public ISystem {
 		// The pace his lead was taken for on his last pass walking; 0 until he has walked.
 		float				  walkMetersPerSecond = 0.0F;
 		const geometry::Ring* polygon = nullptr;  // set on the polygon path
+		// The part of the polygon within `ranges`: what is in sight, and not only in reach. Null without a polygon.
+		const geometry::Ring* inSight = nullptr;
 		// The forest shape of his reach the polygon was cut to; null when nothing cut it.
 		const geometry::Ring* polygonRim = nullptr;
 		std::uint64_t		  polygonRevision = 0;
@@ -277,7 +279,7 @@ class VisionSystem : public ISystem {
 
 	/// Whether his shape has to be built again, but for a door.
 	[[nodiscard]] bool
-	isDue(const world::WorldPoint& standing, float sightRadius, const Stride& stride, const PassTerms& terms, const VisibilityCache& entry);
+	isDue(const world::WorldPoint& standing, float sightRadius, const Stride& stride, const PassTerms& terms, VisibilityCache& entry);
 	void buildSight(const world::WorldPoint& standing, const Stride& stride, const PassTerms& terms, Memory& memory, VisibilityCache& entry);
 
 	/// Takes the doors as they stand into the walls.
@@ -406,10 +408,16 @@ class VisionSystem : public ISystem {
 		std::uint64_t	  tunablesVersion = 0;
 		// The sorted serials of the placed rings within reach of the build.
 		std::vector<std::uint64_t> placedSerials;
+		// The placed things as they were when last found to be the build's, how far round its eye they were searched, and the
+		// opaque among them.
+		std::uint64_t			  placedVersion = 0;
+		std::int64_t			  placedSearchedMm = 0;
+		std::vector<std::int32_t> opaqueSlots;
 		SightPath				   path = SightPath::Open;
 		geometry::SightSideValues  ranges{};	// the forest shape of his sight round the build
 		geometry::ForestHalfPlanes forest;		// its half-planes, off the open path
 		geometry::Ring	  polygon;			 // empty when hasPolygon == false (outdoors)
+		geometry::Ring	  inSight;			 // the polygon cut to `ranges`
 		geometry::Ring	  polygonRim;		 // the forest shape of his reach that cut it; empty when none did
 		std::vector<construction::SegmentId> segmentsSeen; // what the structure pass found for the polygon
 		std::vector<construction::OpeningId> openingsSeen;

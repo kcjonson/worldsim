@@ -878,6 +878,94 @@ namespace {
 		}
 	}
 
+	// Which of the 1,100 ends of a hectare's strips a colonist beside it has no way to, in the obstacle field, as one refused route to
+	// a strip asks it on the main thread. range(0): 0 with walls all round the hectare, 1 with half the far one left out, so
+	// it can be reached after all, 2 as 0 with 180 walls more, along the ends of the strips, so 720 of them lie in a wall.
+	void BM_FieldEndsWithNoWay(benchmark::State& state) {
+		constexpr int	kAsks = 50;
+		constexpr float kSide = 100.0F;
+		const bool		isOpen = state.range(0) == 1;
+		const bool		isBuiltUp = state.range(0) == 2;
+		for (auto _ : state) {
+			Rig rig(0);
+			rig.addMover(kLanding + kColony, sightMeshing(160.0F));
+			const glm::vec2 field = kColony + glm::vec2{-0.5F * kSide, -kSide - 10.0F};
+			const glm::vec2 low = field - glm::vec2{2.0F};
+			const glm::vec2 high = field + glm::vec2{kSide + 2.0F};
+			rig.wall(low, {isOpen ? kColony.x : high.x, low.y}, false);
+			rig.wall({high.x, low.y}, high, false);
+			rig.wall(high, {low.x, high.y}, false);
+			rig.wall({low.x, high.y}, low, false);
+			for (int line = 1; isBuiltUp && line < 10; ++line) {
+				for (int along = 0; along < 20; ++along) {
+					const glm::vec2 start = field + glm::vec2{static_cast<float>(line) * 10.0F, static_cast<float>(along) * 5.0F};
+					rig.wall(start, start + glm::vec2{0.0F, 4.0F}, false);
+				}
+			}
+			if (rig.construction.segments().size() != (isBuiltUp ? 184U : 4U)) {
+				state.SkipWithError("a wall was refused");
+				return;
+			}
+			rig.settle();
+			std::vector<world::WorldPoint> ends;
+			for (int row = 0; row < 100; ++row) {
+				for (int end = 0; end <= 10; ++end) {
+					ends.push_back(kLanding + (field + glm::vec2{static_cast<float>(end) * 10.0F, static_cast<float>(row) + 0.5F}));
+				}
+			}
+			const std::optional<world::WorldPoint> from = rig.nav.nearestPathablePoint(kLanding + kColony, kAgentRadius);
+			if (!from.has_value()) {
+				state.SkipWithError("no ground to stand on");
+				return;
+			}
+			std::vector<double> askUs;
+			std::size_t			noWay = 0;
+			for (int ask = 0; ask < kAsks; ++ask) {
+				const Clock::time_point start = Clock::now();
+				const auto				found = rig.nav.placesWithNoWay(ends, *from, kAgentRadius, {}, rig.movers.front());
+				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+				noWay = found.has_value() ? found->size() : 0;
+			}
+			if (isOpen ? noWay > ends.size() / 10 : noWay != ends.size()) {
+				state.SkipWithError("he has a way to most of the ends exactly when a wall is left open, and here he hadn't");
+				return;
+			}
+			state.counters["medianUs"] = atPercentile(askUs, 0.5);
+			state.counters["maxUs"]	   = atPercentile(askUs, 1.0);
+			state.counters["noWay"]	   = static_cast<double>(noWay);
+		}
+	}
+
+	// Whether a colonist 305 m from where he stood is still on the same ground, in the obstacle field: placesWithNoWay for the
+	// one place.
+	void BM_StillOnHisGroundFarOff(benchmark::State& state) {
+		constexpr int kAsks = 50;
+		for (auto _ : state) {
+			Rig rig(0);
+			rig.addMover(kLanding + kColony, sightMeshing(340.0F));
+			rig.settle();
+			const std::optional<world::WorldPoint> stood = rig.nav.nearestPathablePoint(kLanding + kColony, kAgentRadius);
+			const std::optional<world::WorldPoint> stands =
+				rig.nav.nearestPathablePoint(kLanding + (kColony + glm::vec2{-200.0F, -230.0F}), kAgentRadius);
+			if (!stood.has_value() || !stands.has_value()) {
+				state.SkipWithError("no ground to stand on");
+				return;
+			}
+			std::vector<double> askUs;
+			for (int ask = 0; ask < kAsks; ++ask) {
+				const Clock::time_point start = Clock::now();
+				const auto				noWay = rig.nav.placesWithNoWay(std::array{*stands}, *stood, kAgentRadius, {}, rig.movers.front());
+				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+				if (!noWay.has_value() || !noWay->empty()) {
+					state.SkipWithError("he has no way there");
+					return;
+				}
+			}
+			state.counters["medianUs"] = atPercentile(askUs, 0.5);
+			state.counters["maxUs"]	   = atPercentile(askUs, 1.0);
+		}
+	}
+
 	// Two colonists 160 m apart on connected ground.
 	void BM_TwoGroupsApart(benchmark::State& state) {
 		for (auto _ : state) {
@@ -964,6 +1052,8 @@ BENCHMARK(BM_RouteSlice)->Arg(1)->Arg(20)->Arg(200)->Iterations(1)->Unit(benchma
 BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_MoveOrderPoint)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_FieldEndsWithNoWay)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_StillOnHisGroundFarOff)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_TwoGroupsApart)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_WallEditMeshedChunks)->Args({500, 0})->Args({1500, 0})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RealChunksGround)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);

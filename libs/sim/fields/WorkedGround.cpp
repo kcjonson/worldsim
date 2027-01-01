@@ -87,6 +87,7 @@ namespace fields {
 		std::vector<Ring>			   added;
 		for (const RegionPolygon& polygon : ground) {
 			addedBoxes.push_back(boxOf(polygon.outer));
+			joins.push_back({.patch = static_cast<std::size_t>(std::distance(records.begin(), patch)), .box = addedBoxes.back()});
 			added.push_back(polygon.outer);
 			added.insert(added.end(), polygon.holes.begin(), polygon.holes.end());
 		}

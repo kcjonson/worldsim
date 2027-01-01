@@ -10,6 +10,7 @@
 #include "../ChainWiring.test.h"
 #include "../DeliveryStands.h"
 #include "../../ColonyMembership.h"
+#include "../../Goods.h"
 #include "../FootprintRectangle.test.h"
 #include "../MarkSystem.h"
 #include "../MeshBand.test.h"
@@ -19,10 +20,12 @@
 #include "../PhysicsSystem.h"
 #include "../PlacedNothing.test.h"
 #include "../ShippedPriorityConfig.test.h"
+#include "../StripSystem.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
 
 #include "../../ChainEntries.h"
+#include "../../ClothesChange.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
@@ -61,8 +64,13 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/figure/FigureDef.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/CourtyardFloor.test.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/StripKey.h>
+#include <fields/WorkedGround.h>
 #include <ecs/EntityPosition.h>
 #include <queries/QueryEvaluator.h>
 #include <ticks/Tick.h>
@@ -85,6 +93,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -419,6 +429,26 @@ namespace ecs::test {
   <chain id="text_pull_up"><have item="goal" fetch="text_withdraw"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
 </colonyWork>)xml";
 
+		/// A field's strips, each taken by what it costs, and one whose start fails: what it does names goods' claims, and
+		/// tilling brings none.
+		constexpr const char* kTillWork = R"(<colonyWork>
+  <row id="tilling" label="Tilling"/>
+  <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+</colonyWork>)";
+		constexpr const char* kDoomedTillWork = R"(<colonyWork>
+  <row id="tilling" label="Tilling"/>
+  <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use inbound in_flight"/></chain>
+  <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+</colonyWork>)";
+		constexpr const char* kFieldhand = R"(<AssetDefinitions><AssetDef><defName>Fieldhand</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="human/sleeping"/><behavior id="human/dressing"/><behavior id="common/drinking_at_water"/></creature>
+</AssetDef></AssetDefinitions>)";
+
 		/// The tests' thought, and the one the shipped hold it together's chain gives, which the shipped behaviors bring.
 		constexpr std::string_view kThoughts = R"(
   <thought id="sipped" label="Sipped" importance="trivial"><feeling is="content"/></thought>
@@ -440,7 +470,7 @@ namespace ecs::test {
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer", "TwoLegger", "Wanderer"},
+						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer", "TwoLegger", "Wanderer", "Fieldhand"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -464,6 +494,7 @@ namespace ecs::test {
 				entries->write("behaviors/test/two_legs.xml", kTwoLegs);
 				entries->write("creatures/TwoLegger/TwoLegger.xml", kTwoLegger);
 				entries->write("creatures/Wanderer/Wanderer.xml", kWanderer);
+				entries->write("creatures/Fieldhand/Fieldhand.xml", kFieldhand);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
 					entries->write("work/test_supply.xml", kSupplyWork);
@@ -2936,6 +2967,11 @@ namespace ecs::test {
   <work id="fetch_by_trip" goal="haul" category="tripping" rung="committed_work"><source query="pile_trip"/><chain id="haul_from_pile"/></work>
   <work id="build_by_trip" goal="build" category="tripping" rung="committed_work"><source query="cut_trip"/><chain id="test/build"/></work>
   <work id="take_elsewhere" goal="haul" category="tripping" rung="committed_work"><source query="pile_trip"/><chain id="pick_elsewhere"/></work>
+  <work id="till_by_trip" goal="till" category="tripping" rung="committed_work"><source query="strip_trip"/><chain id="till_source"/></work>
+  <work id="till_elsewhere" goal="till" category="tripping" rung="committed_work"><source query="field_trip"/><chain id="till_source"/></work>
+  <query id="field_trip"><from goal="destination"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="till_source"><go to="source"/><do action="test/dawdle" claims="use"/></chain>
+  <query id="strip_trip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <query id="cut_trip"><from yields="goal"/><weigh fact="trip_seconds" by="-1"/></query>
   <query id="pile_trip"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>
   <query id="any_pile"><from pile="Pebble"/><weigh fact="distance" by="-1"/></query>
@@ -2949,7 +2985,12 @@ namespace ecs::test {
 			 return "[work] test_trips.xml: <work id=\"" + work + "\"> <source> query \"" + query +
 					"\" reads trip_seconds, which only work whose first action takes from its source has";
 		};
-		EXPECT_EQ(chains.errors, (std::vector<std::string>{refused("build_by_trip", "cut_trip"), refused("take_elsewhere", "pile_trip")}));
+		EXPECT_EQ(
+			chains.errors,
+			(std::vector<std::string>{
+				refused("build_by_trip", "cut_trip"), refused("take_elsewhere", "pile_trip"), refused("till_elsewhere", "field_trip")
+			})
+		);
 	}
 
 	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
@@ -3290,6 +3331,46 @@ namespace ecs::test {
 		world->destroyEntity(colonist);
 		world->update(kTick);
 		EXPECT_TRUE(indexedClaims(instance).empty()) << "its creature destroyed";
+	}
+
+	// Without it two colonists till one strip, or nobody may take one whose worker the player called away.
+	TEST_F(ChainsTest, AStripIsOneColonistsUntilHeLetsGo) {
+		const EntityID first = createColonist();
+		const EntityID second = createColonist({0.0F, 2.0F});
+		const auto	   strip = [](std::int32_t band) {
+			ChainTarget target = placeTarget({8.0F, static_cast<float>(band)});
+			target.identity = fields::StripKey{.field = 7, .band = band};
+			return target;
+		};
+		const auto holder = [&](std::int32_t band, ClaimExclusion asking = {}) {
+			return ai->claimIndex().useHolder(ClaimTarget::strip({.field = 7, .band = band}), asking);
+		};
+		ASSERT_TRUE(startChainAt(first, "dawdle_claimed", 0, strip(0)));
+		ASSERT_TRUE(startChainAt(second, "dawdle_claimed", 0, strip(1)));
+		world->update(kTick);
+		world->update(kTick);
+		EXPECT_TRUE(running(first, "dawdle_claimed") && running(second, "dawdle_claimed")) << "a strip each";
+		ASSERT_TRUE(holder(0).has_value() && holder(1).has_value());
+		EXPECT_EQ(holder(0)->colonist, first);
+		EXPECT_EQ(holder(1)->colonist, second);
+
+		// What a decision asks before it offers a target. A chain started here is past that, and would end the first's walk.
+		const std::optional<ClaimHolder> met = holder(0, {.colonist = second});
+		ASSERT_TRUE(met.has_value()) << "the second finds it held";
+		EXPECT_EQ(met->colonist, first);
+		EXPECT_FALSE(holder(0, {.colonist = first}).has_value()) << "his own claim is not in his way";
+
+		ai->enterControl(first);
+		world->update(kTick);
+		EXPECT_FALSE(holder(0).has_value());
+
+		ASSERT_TRUE(startChainAt(second, "dawdle_claimed", 0, strip(0)));
+		world->update(kTick);
+		world->update(kTick);
+		EXPECT_TRUE(running(second, "dawdle_claimed"));
+		ASSERT_TRUE(holder(0).has_value());
+		EXPECT_EQ(holder(0)->colonist, second);
+		EXPECT_FALSE(holder(1).has_value()) << "he let go of the strip he left";
 	}
 
 	TEST_F(ChainsTest, AHaulClaimsItsAmountAtTheSourceAndItsAmountWithTheCargoForTheGoods) {
@@ -7897,5 +7978,589 @@ namespace ecs::test {
 		EXPECT_EQ(again.gathererTargets, base.gathererTargets);
 		EXPECT_EQ(again.bits, base.bits);
 	}
+
+	// --- The strips of a field ---
+
+	namespace {
+
+		/// Colonists beside a field whose rows run east from the landing, each strip 10 m along them and 1 m across. What is
+		/// taken on the field is the test's to set.
+		class ChainStripTest : public ChainDeliveryTest {
+		  protected:
+			void SetUp() override {
+				extraWork = tillWork;
+				ChainDeliveryTest::SetUp();
+				ground.clear();
+				store.emplace(fields::test::kRules);
+				strips = &world->registerSystem<StripSystem>();
+				strips->setFields(&*store, &worked);
+				strips->setGroundTaken([this](EntityID) { return std::span<const TileGround>(ground); });
+				meshBand(*world, {{-5.0F, -12.0F}, {45.0F, -12.0F}});
+			}
+
+			/// `length` metres along the rows and `width` across, its strips cut. Returns its till goal.
+			uint64_t drawField(std::int64_t length, std::int64_t width) {
+				const geometry::Ring			outline = metersRectangle(0, 0, length, width);
+				const fields::FieldStore::Added added = store->add(frame, outline, 0);
+				EXPECT_EQ(added.refusal, "");
+				const EntityID field = world->createEntity();
+				store->setEntity(added.id, field);
+				GoalTask root;
+				root.type = GoalType::Field;
+				root.owner = GoalOwner::ConstructionGoalSystem;
+				root.destinationEntity = field;
+				root.destinationPosition = kLanding;
+				root.status = GoalStatus::Blocked;
+				GoalTaskRegistry::Get().createGoal(std::move(root));
+				ground = {{.corners = frame.ring(outline), .known = true}};
+				EXPECT_TRUE(runUntil([&] { return strips->openStrips(field).size() == static_cast<std::size_t>(length / 10 * width); }, 10.0F));
+				const std::vector<const GoalTask*> goals = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till);
+				EXPECT_EQ(goals.size(), 1U);
+				return goals.empty() ? 0 : goals.front()->id;
+			}
+
+			struct Meters {
+				std::int64_t lowX = 0;
+				std::int64_t lowY = 0;
+				std::int64_t highX = 0;
+				std::int64_t highY = 0;
+			};
+			/// Something lies on the ground in each of `places`, just short of its edges, and on nothing else.
+			void lieOver(const std::vector<Meters>& places) {
+				constexpr std::int64_t kShortMm = 100;
+				std::vector<GroundTaken>& taken = ground.front().taken;
+				taken.clear();
+				for (const Meters& place : places) {
+					const geometry::Vec2i64 low{(place.lowX * 1000) + kShortMm, (place.lowY * 1000) + kShortMm};
+					const geometry::Vec2i64 high{(place.highX * 1000) - kShortMm, (place.highY * 1000) - kShortMm};
+					taken.push_back({.position = kLanding, .outline = frame.ring({low, {high.x, low.y}, high, {low.x, high.y}})});
+				}
+				std::ranges::sort(taken);
+				++ground.front().revision;
+				run(1.0F);
+			}
+			void clearGround() { lieOver({}); }
+
+			EntityID createFieldhand(glm::vec2 at) { return createTester(at, "Fieldhand"); }
+
+			/// Ground to walk on all round a field as big as 50 m square.
+			void meshAllRound() {
+				meshBand(*world, {{-8.0F, -8.0F}, {58.0F, -8.0F}, {58.0F, 25.0F}, {-8.0F, 25.0F}, {-8.0F, 58.0F}, {58.0F, 58.0F}});
+			}
+
+			/// Walls round a field 20 m square that leave out its corner past 11 m along and 10 m across, known to `colonist`.
+			void wallInAllButACorner(EntityID colonist) {
+				constexpr std::array<glm::vec2, 6> kCorners{
+					{{-2.0F, -2.0F}, {11.0F, -2.0F}, {11.0F, 10.0F}, {22.0F, 10.0F}, {22.0F, 22.0F}, {-2.0F, 22.0F}}
+				};
+				for (std::size_t corner = 0; corner < kCorners.size(); ++corner) {
+					wall(kCorners[corner], kCorners[(corner + 1) % kCorners.size()], construction::FoundationState::Built);
+				}
+				knowTheBuiltWalls(colonist);
+			}
+
+			/// A built door in `wall`, locked.
+			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
+				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
+				EXPECT_NE(door, construction::kInvalidOpening);
+				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+				EXPECT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+				return door;
+			}
+
+			/// In a wall nobody knows, out of everybody's way.
+			construction::OpeningId lockedDoorFarOff() {
+				return lockedDoorIn(wall({-20.0F, -14.0F}, {-20.0F, -10.0F}, construction::FoundationState::Built));
+			}
+			/// Unlocks or locks it once a second, and each unlocking moves the connectivity epoch.
+			void turnTheKeyNowAndThen(construction::OpeningId door, int update) {
+				if (update % 10 == 0) {
+					const auto setting = update % 20 == 0 ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary;
+					EXPECT_TRUE(construction.setDoorSetting(door, setting));
+				}
+			}
+
+			/// How long what was found of a field stands at the least, as runUntil counts: an AI update is kTick of it.
+			static constexpr float kFindingSeconds = static_cast<float>(SourceReachMemo::kVerdictMinTicks) * kTick;
+
+			/// What became of a colonist's tries at the one field, by the updates look() was called after.
+			struct Tries {
+				std::optional<fields::StripKey> strip;
+				std::uint64_t					tick = 0;
+				bool							isPutOff = false;
+				std::size_t						strips = 0;	  // he set out for
+				std::size_t						searches = 0; // for the ends he has no way to
+				std::size_t						putOffs = 0;
+			};
+			void look(EntityID colonist, Tries& tries) {
+				const std::optional<fields::StripKey> strip = stripOf(colonist);
+				tries.strips += strip.has_value() && strip != tries.strip ? 1 : 0;
+				tries.strip = strip;
+				for (const SourceReachMemo::FieldEnds& field : world->getComponent<SourceReachMemo>(colonist)->fieldsLookedOver()) {
+					tries.searches += !field.isPutOff && field.tick != tries.tick ? 1 : 0;
+					tries.putOffs += field.isPutOff && !tries.isPutOff ? 1 : 0;
+					tries.tick = field.tick;
+					tries.isPutOff = field.isPutOff;
+				}
+			}
+			/// The ends of the one field's strips he was last found to have no way to, in metres from the landing.
+			std::vector<glm::vec2> noWayTo(EntityID colonist) {
+				std::vector<glm::vec2> ends;
+				for (const SourceReachMemo::FieldEnds& field : world->getComponent<SourceReachMemo>(colonist)->fieldsLookedOver()) {
+					for (const world::WorldPoint& end : field.noWayTo) {
+						ends.push_back(world::offset(kLanding, end));
+					}
+				}
+				return ends;
+			}
+
+			[[nodiscard]] bool walksToAStrip(EntityID colonist) {
+				return stripOf(colonist).has_value() && task(colonist).navState == NavState::Traveling;
+			}
+
+			/// Found to have no way to the one field, `colonist` is set down at `to` past the walls, and goes to work there. Neither
+			/// what he knows nor the ground moves.
+			void expectHeWorksOnceSetDownAt(EntityID colonist, glm::vec2 to) {
+				ASSERT_TRUE(runUntil([&] { return !noWayTo(colonist).empty(); }, 10.0F));
+				EXPECT_FALSE(walksToAStrip(colonist));
+				const std::uint64_t belief = memory(colonist).beliefVersion;
+				const std::uint64_t epoch = nav->connectivityEpoch();
+				ecs::setPosition(*world, colonist, kLanding + to);
+				EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, kFindingSeconds + 10.0F));
+				EXPECT_EQ(memory(colonist).beliefVersion, belief);
+				EXPECT_EQ(nav->connectivityEpoch(), epoch);
+			}
+
+			/// The strip `colonist` has a claim on.
+			[[nodiscard]] std::optional<fields::StripKey> stripOf(EntityID colonist) {
+				for (const Claim& claim : task(colonist).claims) {
+					if (const fields::StripKey* strip = claim.target().stripKey()) {
+						return *strip;
+					}
+				}
+				return std::nullopt;
+			}
+
+			[[nodiscard]] std::size_t jobsHeld() const {
+				std::size_t held = 0;
+				ai->visitHeldJobs([&held](EntityID, const Task&) { ++held; });
+				return held;
+			}
+
+			static geometry::Ring metersRectangle(std::int64_t lowX, std::int64_t lowY, std::int64_t highX, std::int64_t highY) {
+				return {{lowX * 1000, lowY * 1000}, {highX * 1000, lowY * 1000}, {highX * 1000, highY * 1000}, {lowX * 1000, highY * 1000}};
+			}
+
+			const char*						  tillWork = kTillWork;
+			world::Frame					  frame = construction::test::landingFrame();
+			std::optional<fields::FieldStore> store;
+			fields::WorkedGround			  worked;
+			std::vector<TileGround>			  ground;
+			StripSystem*					  strips = nullptr;
+		};
+
+		class ChainDoomedStripTest : public ChainStripTest {
+		  protected:
+			void SetUp() override {
+				tillWork = kDoomedTillWork;
+				ChainStripTest::SetUp();
+			}
+		};
+
+	} // namespace
+
+	// Without it two colonists walk to one strip, or the second stands by while others are open.
+	TEST_F(ChainStripTest, OneStripGoesToOneOfTwoColonistsAndTwoStripsToBoth) {
+		drawField(10, 2);
+		lieOver({{.lowX = -1, .lowY = 1, .highX = 11, .highY = 3}});
+		const EntityID first = createFieldhand({-3.0F, 0.0F});
+		const EntityID second = createFieldhand({-3.0F, 1.0F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return stripOf(first).has_value() || stripOf(second).has_value(); }));
+		for (const EntityID colonist : {first, second}) {
+			decideAtOnce(colonist);
+		}
+		run(1.0F);
+		EXPECT_NE(stripOf(first).has_value(), stripOf(second).has_value());
+
+		clearGround();
+		ASSERT_TRUE(runUntil([&] { return stripOf(first).has_value() && stripOf(second).has_value(); }));
+		EXPECT_NE(*stripOf(first), *stripOf(second));
+	}
+
+	// Without it a colonist turns back each time something nearer is cleared, and never gets to any strip.
+	TEST_F(ChainStripTest, HeKeepsHisStripWhenANearerOneOpens) {
+		drawField(40, 1);
+		lieOver({{.lowX = -1, .lowY = -1, .highX = 30, .highY = 2}});
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }));
+		const fields::StripKey strip = *stripOf(colonist);
+		const uint64_t		   instance = task(colonist).instanceId;
+		EXPECT_EQ(strip.segment, 3);
+
+		clearGround();
+		ASSERT_EQ(strips->openStrips(strip.field).size(), 4U);
+		ASSERT_GT(glm::distance(position(colonist), glm::vec2(30.0F, 0.5F)), 20.0F) << "the nearer ones opened too late to tell";
+		decideAtOnce(colonist);
+		run(1.0F);
+		EXPECT_EQ(stripOf(colonist), strip);
+		EXPECT_EQ(task(colonist).instanceId, instance) << "he began it again";
+	}
+
+	// Without it a strip nobody is working stays closed to everybody else.
+	TEST_F(ChainStripTest, AStripIsFreeOnceWhoeverHeldItIsCalledAway) {
+		enum class Away : uint8_t { Dead, Controlled, Asleep, Drinking };
+		for (const Away away : {Away::Dead, Away::Controlled, Away::Asleep, Away::Drinking}) {
+			SCOPED_TRACE(static_cast<int>(away));
+			TearDown();
+			SetUp();
+			drawField(10, 1);
+			const EntityID holder = createFieldhand({-6.0F, 0.0F});
+			remember(holder, {-12.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return stripOf(holder).has_value(); }));
+			const ClaimTarget strip = ClaimTarget::strip(*stripOf(holder));
+			const EntityID	  waiting = createFieldhand({-6.0F, 2.0F});
+			settle();
+			run(1.0F);
+			ASSERT_FALSE(stripOf(waiting).has_value());
+
+			switch (away) {
+				case Away::Dead:
+					world->destroyEntity(holder);
+					break;
+				case Away::Controlled:
+					ai->enterControl(holder);
+					break;
+				case Away::Asleep:
+					setNeed(holder, "energy", 5.0F);
+					decideAtOnce(holder);
+					break;
+				case Away::Drinking:
+					setNeed(holder, "thirst", 5.0F);
+					decideAtOnce(holder);
+					break;
+			}
+			world->update(kTick);
+			const std::optional<ClaimHolder> now = ai->claimIndex().useHolder(strip, {});
+			EXPECT_TRUE(!now.has_value() || now->colonist == waiting);
+			EXPECT_TRUE(runUntil([&] { return stripOf(waiting).has_value(); }, 3.0F));
+		}
+	}
+
+	// Without it the strip he changes for is another's by the time he is ready.
+	TEST_F(ChainStripTest, AStripIsKeptForWhoeverIsChangingForIt) {
+		assets::AssetDefinition coatDefinition;
+		coatDefinition.defName = "Coat";
+		coatDefinition.label = "Coat";
+		coatDefinition.handsRequired = 1;
+		coatDefinition.category = assets::ItemCategory::Clothing;
+		coatDefinition.capabilities.carryable = assets::CarryableCapability{1};
+		coatDefinition.itemProperties = assets::ItemProperties{};
+		coatDefinition.itemProperties->stackSize = 1;
+		coatDefinition.itemProperties->massKg = 1.0F;
+		auto garment = std::make_shared<assets::GarmentDef>();
+		garment->wornIn = {assets::ClothingSlot::Outerwear};
+		coatDefinition.garment = std::move(garment);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coatDefinition));
+
+		drawField(10, 1);
+		const EntityID changing = createFieldhand({-6.0F, 0.0F});
+		world->addComponent<Colonist>(changing, Colonist{"Ada"});
+		Goods		   goods = makeGoods(*world, "Coat", 1);
+		const EntityID coat = goods.uniqueItems().front();
+		ASSERT_TRUE(putOn(*world, changing, std::move(goods)).empty());
+		ASSERT_TRUE(changeClothes(*world, changing, std::array{ClothesStep{.kind = ClothesStep::Kind::TakeOff, .item = coat}}).empty());
+		// A job is held for somebody who would otherwise lie down.
+		setNeed(changing, "energy", 25.0F);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return jobsHeld() == 1; }, 3.0F));
+
+		const EntityID other = createFieldhand({-1.0F, 0.5F});
+		const float before = world->getComponent<DecisionTrace>(other)->lastEvaluationTime;
+		world->update(kTick);
+		ASSERT_NE(world->getComponent<DecisionTrace>(other)->lastEvaluationTime, before);
+		ASSERT_EQ(jobsHeld(), 1U) << "the change was over too soon to tell";
+		bool wasTaken = stripOf(other).has_value();
+		EXPECT_TRUE(runUntil([&] {
+			wasTaken = wasTaken || stripOf(other).has_value();
+			return stripOf(changing).has_value();
+		}));
+		EXPECT_FALSE(wasTaken);
+		EXPECT_FALSE(isChanging(*world, changing));
+	}
+
+	// Without it a colonist starts the strip that failed him over and over, or gives up the whole field for it.
+	TEST_F(ChainDoomedStripTest, ARefusedStripGivesWayToTheNext) {
+		const uint64_t goal = drawField(10, 2);
+		const EntityID colonist = createFieldhand({-3.0F, 0.0F});
+		settle();
+		const auto till = [&]() -> std::optional<EvaluatedOption> {
+			const std::vector<EvaluatedOption> options = tracedOptionsOf(colonist);
+			const auto						   found = std::ranges::find(options, goal, &EvaluatedOption::chainGoalId);
+			return found != options.end() ? std::optional(*found) : std::nullopt;
+		};
+		const auto isOfferedAt = [&](float across) {
+			const std::optional<EvaluatedOption> option = till();
+			return option.has_value() && option->status == OptionStatus::Selected && option->targetPosition.has_value() &&
+				   glm::distance(world::offset(kLanding, *option->targetPosition), glm::vec2(0.0F, across)) < 0.4F;
+		};
+		ASSERT_TRUE(runUntil([&] { return isOfferedAt(0.5F); }, 3.0F));
+		EXPECT_FALSE(task(colonist).isActive()) << "it began";
+		EXPECT_TRUE(runUntil([&] { return isOfferedAt(1.5F); }, 3.0F));
+		EXPECT_TRUE(runUntil([&] { return !till().has_value() || till()->status != OptionStatus::Selected; }, 3.0F));
+	}
+
+	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the
+	// walls leave out its one corner, which every outline round the rest takes in.
+	TEST_F(ChainStripTest, AFieldPartlyWalledInIsTilledInTheCornerLeftOut) {
+		drawField(20, 20);
+		meshAllRound();
+		const EntityID colonist = createFieldhand({-6.0F, 15.0F});
+		wallInAllButACorner(colonist);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return !noWayTo(colonist).empty(); }, 10.0F));
+		const std::vector<glm::vec2> shut = noWayTo(colonist);
+		EXPECT_EQ(shut.size(), 50U) << "the ends of the 30 strips behind the walls, and the near ones of the corner's 10";
+		EXPECT_TRUE(std::ranges::none_of(shut, [](glm::vec2 end) { return end.x > 11.5F && end.y < 9.0F; })) << "nothing bars these";
+		ASSERT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, 10.0F));
+		const glm::vec2 end = world::offset(kLanding, task(colonist).targetPosition);
+		EXPECT_GT(end.x, 11.0F);
+		EXPECT_LT(end.y, 10.0F);
+	}
+
+	// Without it one shut out of a field keeps others off it, or never comes back to it. The other knows of no wall, which
+	// stands for anybody with a way in.
+	TEST_F(ChainStripTest, AFieldIsWorkedWhileAnotherIsShutOutAndByHimOnceTheWallsAreDown) {
+		drawField(10, 4);
+		const EntityID shutOut = createFieldhand({-6.0F, 0.0F});
+		const EntityID other = createFieldhand({-6.0F, 3.0F});
+		const std::vector<construction::SegmentId> ring = knownRing(shutOut, {5.0F, 2.0F}, 8.0F);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return !noWayTo(shutOut).empty() && stripOf(other).has_value() && position(other).x > -1.0F; }));
+		EXPECT_FALSE(stripOf(shutOut).has_value());
+
+		takeDown(shutOut, ring);
+		EXPECT_TRUE(runUntil([&] { return walksToAStrip(shutOut); }, 10.0F));
+		EXPECT_TRUE(stripOf(other).has_value());
+	}
+
+	// Without it somebody let out of a room he was shut in, far from the field, never works it.
+	TEST_F(ChainStripTest, ShutInThenSetOutsideHeGoesToTheField) {
+		drawField(10, 4);
+		meshBand(*world, {{-9.0F, 2.0F}, {-4.0F, -5.0F}}); // so his going moves no ground
+		const EntityID colonist = createFieldhand({-9.0F, 2.0F});
+		knownRing(colonist, {-9.0F, 2.0F}, 3.0F);
+		settle();
+		expectHeWorksOnceSetDownAt(colonist, {-4.0F, -5.0F});
+	}
+
+	// Without it somebody let into a yard larger than the field, and not in among its strips, never works it.
+	TEST_F(ChainStripTest, ShutOutThenSetInsideTheWallsHeGoesToTheField) {
+		drawField(10, 4);
+		meshBand(*world, {{-8.0F, 2.0F}, {-3.0F, 9.0F}}); // so his going moves no ground
+		const EntityID colonist = createFieldhand({-8.0F, 2.0F});
+		knownRing(colonist, {5.0F, 2.0F}, 11.0F);
+		settle();
+		expectHeWorksOnceSetDownAt(colonist, {-3.0F, 9.0F});
+	}
+
+	// Without it somebody who stood between the shut strips as they were looked for never works them once let in.
+	TEST_F(ChainStripTest, ShutOutInTheCornerLeftOutThenSetInsideHeGoesToTheField) {
+		drawField(20, 20);
+		lieOver({{.lowX = 10, .lowY = -1, .highX = 21, .highY = 10}});
+		meshAllRound();
+		meshBand(*world, {{15.0F, 5.0F}, {5.0F, 15.0F}}); // so his going moves no ground
+		const EntityID colonist = createFieldhand({15.0F, 5.0F});
+		wallInAllButACorner(colonist);
+		settle();
+		expectHeWorksOnceSetDownAt(colonist, {5.0F, 15.0F});
+	}
+
+	// Without it a colony where doors are locked and unlocked all the time, or ground changes, has him forever trying a field he
+	// can't get to and never at the work below it.
+	TEST_F(ChainStripTest, HeDoesLowerWorkBetweenTriesAtAFieldWhileTheGroundKeepsChanging) {
+		drawField(10, 4);
+		const Root	   site = gatheringSite("Stick", 20, {-12.0F, 4.0F});
+		const EntityID colonist = createFieldhand({-6.0F, 0.0F});
+		pileAt(colonist, {-9.0F, 2.0F}, "Stick", 6, 2);
+		knownRing(colonist, {5.0F, 2.0F}, 8.0F);
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		settle();
+		Tries					  tries;
+		std::set<std::uint64_t> epochs;
+		int						  update = 0;
+		ASSERT_TRUE(runUntil(
+			[&] {
+				look(colonist, tries);
+				epochs.insert(nav->connectivityEpoch());
+				turnTheKeyNowAndThen(farDoor, ++update);
+				return tries.searches >= 2;
+			},
+			kFindingSeconds + 20.0F
+		));
+		EXPECT_GT(epochs.size(), 5U);
+		EXPECT_EQ(tries.strips, tries.searches) << "one refusal and he is past the field";
+		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(deliveredTo(site, "Stick"), 6U);
+	}
+
+	// Without it everybody shut out of part of a field at once walks over the ground in the same update, or only the first
+	// of them does and the others leave the whole field alone, while the ground keeps changing for good.
+	TEST_F(ChainStripTest, SeveralShutOutTogetherLookForAWayOneAnUpdateAndEachWorksThePartOpenToHim) {
+		drawField(40, 4);
+		std::array<EntityID, 4> colonists{};
+		std::array<Tries, 4>	tries;
+		for (std::size_t index = 0; index < colonists.size(); ++index) {
+			colonists[index] = createFieldhand({-4.0F, 0.5F + static_cast<float>(index)});
+		}
+		knownRing(colonists.front(), {10.0F, 2.0F}, 12.0F);
+		for (const EntityID colonist : colonists) {
+			knowTheBuiltWalls(colonist);
+		}
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		settle();
+		const auto total = [&tries](std::size_t Tries::*count) {
+			std::size_t sum = 0;
+			for (const Tries& his : tries) {
+				sum += his.*count;
+			}
+			return sum;
+		};
+		std::size_t				most = 0;
+		int						update = 0;
+		std::set<std::uint64_t> epochs;
+		ASSERT_TRUE(runUntil(
+			[&] {
+				turnTheKeyNowAndThen(farDoor, ++update);
+				epochs.insert(nav->connectivityEpoch());
+				const std::size_t before = total(&Tries::searches);
+				for (std::size_t index = 0; index < colonists.size(); ++index) {
+					look(colonists[index], tries[index]);
+				}
+				most = std::max(most, total(&Tries::searches) - before);
+				// Past when what the first of them found goes again, the ground having changed.
+				const bool isLater = update > static_cast<int>(SourceReachMemo::kVerdictMinTicks) + 20;
+				return isLater && std::ranges::all_of(colonists, [&](EntityID colonist) {
+					const std::optional<fields::StripKey> strip = stripOf(colonist);
+					return strip.has_value() && strip->segment >= 2;
+				});
+			},
+			kFindingSeconds + 20.0F
+		));
+		EXPECT_EQ(most, 1U);
+		EXPECT_GT(epochs.size(), 1U);
+		EXPECT_GT(total(&Tries::putOffs), 0U) << "no two were refused in one update, so this showed nothing";
+		for (const Tries& his : tries) {
+			EXPECT_EQ(his.strips, 2U) << "the one he was refused, and the one he works";
+		}
+	}
+
+	// Without it what was learned of one strip's ground is read as another's once a strip opens before it.
+	TEST_F(ChainStripTest, AStripThatOpensIsNotTakenForTheOneWhosePlaceInTheListItHas) {
+		drawField(40, 1);
+		shutOff({15.0F, 0.5F}, 7.0F);
+		lieOver({{.lowX = -1, .lowY = -1, .highX = 10, .highY = 2}, {.lowX = 20, .lowY = -1, .highX = 30, .highY = 2}});
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+		settle();
+		ASSERT_FALSE(nav->connected(fromLanding(-3.0F, 0.5F), fromLanding(10.0F, 0.5F)));
+		ASSERT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }));
+		ASSERT_EQ(stripOf(colonist)->segment, 3) << "the second is shut off";
+		const auto epoch = nav->connectivityEpoch();
+
+		lieOver({{.lowX = 20, .lowY = -1, .highX = 41, .highY = 2}});
+		ASSERT_EQ(strips->openStrips(store->all().front().entity).size(), 2U);
+		decideAtOnce(colonist);
+		EXPECT_TRUE(runUntil([&] { return stripOf(colonist).has_value() && stripOf(colonist)->segment == 0; }, 3.0F));
+		EXPECT_EQ(nav->connectivityEpoch(), epoch) << "the ground changed too, which hides what this is for";
+	}
+
+#ifdef DEVELOPMENT_BUILD
+	// Without it every decision asks about every strip of a field he can't get to.
+	TEST_F(ChainStripTest, AFieldNobodyCanGetToIsOneWaitUntilTheGroundChanges) {
+		const uint64_t goal = drawField(10, 4);
+		const std::vector<EntityID> things = shutOff({5.0F, 2.0F}, 8.0F);
+		run(1.0F);
+		const EntityID colonist = createFieldhand({-8.0F, 0.0F});
+		settle();
+		ASSERT_FALSE(nav->connected(fromLanding(-8.0F, 0.0F), fromLanding(5.0F, 2.0F)));
+		ASSERT_TRUE(runUntil([&] { return wired.evaluator->waits(colonist); }, 3.0F));
+		for (int decision = 0; decision < 10; ++decision) {
+			decideAtOnce(colonist);
+			world->update(kTick);
+			EXPECT_FALSE(task(colonist).chain.active());
+			EXPECT_TRUE(wired.evaluator->waits(colonist));
+		}
+		EXPECT_EQ(wired.evaluator->recordCount(goal), 1U);
+
+		for (const EntityID thing : things) {
+			world->destroyEntity(thing);
+		}
+		EXPECT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }, 60.0F));
+	}
+
+	// Without it he tries one strip after another, forgets the first once more than the memo's verdicts have failed, and never
+	// gets to the work below.
+	TEST_F(ChainStripTest, ALargeFieldBehindWallsIsOneRefusalAndOneWaitUntilItsDoorIsUnlocked) {
+		const uint64_t goal = drawField(50, 50);
+		meshAllRound();
+		const Root	   site = gatheringSite("Stick", 20, {-14.0F, -6.0F});
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		pileAt(colonist, {-10.0F, -6.0F}, "Stick", 6, 2);
+		const construction::OpeningId door = lockedDoorIn(knownRing(colonist, {25.0F, 25.0F}, 27.0F).front());
+		knowTheBuiltWalls(colonist);
+		memory(colonist).rememberOpening(static_cast<std::uint64_t>(door));
+		settle();
+		Tries tries;
+		ASSERT_TRUE(runUntil(
+			[&] {
+				look(colonist, tries);
+				return deliveredTo(site, "Stick") == 6U && wired.evaluator->waits(colonist);
+			},
+			60.0F
+		));
+		EXPECT_GT(noWayTo(colonist).size(), SourceReachMemo::kMaxVerdicts);
+		for (int decision = 0; decision < 10; ++decision) {
+			decideAtOnce(colonist);
+			world->update(kTick);
+			look(colonist, tries);
+		}
+		EXPECT_EQ(tries.strips, 1U);
+		EXPECT_EQ(tries.searches, 1U);
+		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(wired.evaluator->recordCount(goal), 1U);
+
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
+		EXPECT_TRUE(runUntil([&] { return walksToAStrip(colonist); }, kFindingSeconds + 10.0F));
+	}
+
+	// Without it every colony pays for fields it has none of.
+	TEST_F(ChainStripTest, AnEntryForStripsCostsAColonyWithNoFieldNothing) {
+		const auto workDone = [&] {
+			gatheringSite("Stick", 6, {8.0F, 0.0F});
+			const EntityID colonist = createTester();
+			pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
+			remember(colonist, {4.0F, 2.0F}, "StickBush", assets::CapabilityType::Harvestable);
+			settle();
+			world->update(kTick);
+			EXPECT_TRUE(task(colonist).chain.active());
+			return std::array<uint64_t, 5>{
+				wired.evaluator->evaluations,
+				wired.evaluator->memoryWalks,
+				wired.evaluator->recordCount(),
+				tracedOptionsOf(colonist).size(),
+				ai->decisionCounts().total(MoverKind::Colonist).made,
+			};
+		};
+		const std::array<uint64_t, 5> withTilling = workDone();
+		TearDown();
+		tillWork = nullptr;
+		SetUp();
+		EXPECT_EQ(withTilling, workDone());
+		EXPECT_GT(withTilling[0], 0U);
+	}
+#endif
 
 } // namespace ecs::test

@@ -223,6 +223,8 @@ namespace ecs {
 
 		/// What the field `field` stands for still had on it when it was last looked over whole; not known before that.
 		[[nodiscard]] FieldLeft leftOn(EntityID field) const { return clearing.leftOn(field); }
+		/// The ground taken on it, by tile (RegionClearing::groundTaken).
+		[[nodiscard]] std::span<const TileGround> groundTaken(EntityID field) const { return clearing.groundTaken(field); }
 		/// What a field of `outline` would have to clear, looked over now.
 		[[nodiscard]] FieldLeft wouldClear(const world::PointRing& outline) { return clearing.wouldClear(*world, outline); }
 

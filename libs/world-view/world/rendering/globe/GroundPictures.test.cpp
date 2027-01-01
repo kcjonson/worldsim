@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -148,9 +149,16 @@ TEST_P(GroundPicturesTests, APictureIsMadeAgainWithItsGroundAndTheOldOneStaysTil
 	pictures.update();
 	EXPECT_EQ(pictures.of(shown), before);
 	draw(2);
+	// The last of them is counted before its worker hands it over.
+	const auto isAnOldOneShown = [&] {
+		const auto now = pictures.of(shown);
+		return !std::ranges::equal(now, before, std::not_equal_to{});
+	};
+	while (isAnOldOneShown() && !isLate()) {
+		update();
+	}
 	for (int updates = 0; updates < 5; ++updates) {
-		land.keeper().update();
-		pictures.update();
+		update();
 	}
 	const auto after = pictures.of(shown);
 	ASSERT_EQ(after.size(), shown.size());

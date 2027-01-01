@@ -8,7 +8,9 @@
 #include <core/BoxTree.h>
 #include <polygon/Region.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace fields {
@@ -42,8 +44,16 @@ namespace fields {
 		/// Adds `ground`, in `rows`, to the patch with those axes, or begins one. Fills the holes too small to work.
 		void join(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
 
+		struct Joined {
+			std::size_t		  patch = 0; // among patches()
+			geometry::TreeBox box;		 // in its rows
+		};
+		/// Each piece joined since this was last asked. They are told once, so only one may ask: StripSystem.
+		[[nodiscard]] std::vector<Joined> takeJoined() { return std::exchange(joins, {}); }
+
 	  private:
 		std::vector<GroundPatch> records;
+		std::vector<Joined>		 joins; // not yet taken
 	};
 
 } // namespace fields

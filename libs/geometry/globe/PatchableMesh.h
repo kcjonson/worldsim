@@ -285,6 +285,7 @@ namespace geometry::globe {
 
 		std::vector<Link>		  links;
 		std::vector<std::int32_t> freeLinks;
+		SpaceGrid				  groundEdges{8'000}; // the links the ground ends along
 		IdsByHash				  linkAt; // by hashOf its ends
 
 		std::vector<Place>		   places;

@@ -46,7 +46,7 @@ namespace {
 				asked.workers = Workers::WaitedFor;
 			} else if (word == "--help") {
 				asked.help = true;
-			} else if (word == "--seconds" || word == "--colonists" || word == "--deer") {
+			} else if (word == "--seconds" || word == "--colonists" || word == "--deer" || word == "--rooms") {
 				if (!number || *number < 0.0) {
 					std::fprintf(stderr, "%s takes a number\n", word.c_str());
 					return std::nullopt;
@@ -56,6 +56,8 @@ namespace {
 					asked.seconds = *number;
 				} else if (word == "--colonists") {
 					asked.work.colonists = static_cast<std::size_t>(*number);
+				} else if (word == "--rooms") {
+					asked.work.rooms = static_cast<std::size_t>(*number);
 				} else {
 					asked.work.deer = static_cast<std::size_t>(*number);
 				}
@@ -94,7 +96,7 @@ int main(int argc, char* argv[]) {
 	const std::optional<Asked> asked = read(std::span(argv, static_cast<std::size_t>(argc)));
 	if (!asked || asked->help) {
 		std::printf("world-sim-replay [recording] [--seconds n] [--wait-for-workers]\n"
-					"                 [--colonists n] [--deer n]   the made-up game's, without a recording\n"
+					"                 [--colonists n] [--deer n] [--rooms n]   the made-up game's, without a recording\n"
 					"The planet is planets/quickstart.wsplanet, or the one WORLDSIM_PLANET names.\n"
 					"Exit code: 0 the two were the same, 1 they weren't, 2 there was nothing to play.\n");
 		return asked ? 0 : 2;

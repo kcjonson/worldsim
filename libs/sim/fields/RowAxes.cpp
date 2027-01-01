@@ -34,6 +34,15 @@ namespace fields {
 			return {static_cast<double>(point.x), static_cast<double>(point.y)};
 		}
 
+		world::WorldPoint placeAt(const RowAxes& rows, const Turn& out, const geometry::Vec2i64& point) {
+			return rows.frame.point((asDoubles(rows.origin) + out(asDoubles(point))) / kMillimeters);
+		}
+
+		geometry::Vec2i64 pointAt(const RowAxes& rows, const Turn& back, const world::WorldPoint& place) {
+			const glm::dvec2 at = back(rows.frame.metersExact(place) * kMillimeters - asDoubles(rows.origin));
+			return geometry::offsetRounded({}, at.x, at.y);
+		}
+
 		std::optional<geometry::Ring> movedRing(const RowAxes& from, const RowAxes& to, const geometry::Ring& ring) {
 			const bool		 sameFrame = from.frame == to.frame;
 			const Turn		 out(sameFrame ? from.rowMillidegrees - to.rowMillidegrees : from.rowMillidegrees);
@@ -42,17 +51,16 @@ namespace fields {
 			geometry::Ring	 moved;
 			moved.reserve(ring.size());
 			for (const geometry::Vec2i64& corner : ring) {
-				glm::dvec2 at = out(asDoubles(corner));
 				if (sameFrame) {
-					at += start;
-				} else {
-					const world::WorldPoint place = from.frame.point((asDoubles(from.origin) + at) / kMillimeters);
-					if (!to.frame.reaches(place)) {
-						return std::nullopt;
-					}
-					at = back(to.frame.metersExact(place) * kMillimeters - asDoubles(to.origin));
+					const glm::dvec2 at = out(asDoubles(corner)) + start;
+					moved.push_back(geometry::offsetRounded({}, at.x, at.y));
+					continue;
 				}
-				moved.push_back(geometry::offsetRounded({}, at.x, at.y));
+				const world::WorldPoint place = placeAt(from, out, corner);
+				if (!to.frame.reaches(place)) {
+					return std::nullopt;
+				}
+				moved.push_back(pointAt(to, back, place));
 			}
 			return moved;
 		}
@@ -61,6 +69,20 @@ namespace fields {
 
 	RowAxes axesOf(const Field& field) {
 		return {.frame = field.frame, .origin = field.ring.front(), .rowMillidegrees = field.rowMillidegrees};
+	}
+
+	geometry::Ring inRows(const RowAxes& rows, const world::PointRing& places) {
+		const Turn	   back(-rows.rowMillidegrees);
+		geometry::Ring ring;
+		ring.reserve(places.size());
+		for (const world::WorldPoint& place : places) {
+			ring.push_back(pointAt(rows, back, place));
+		}
+		return ring;
+	}
+
+	world::WorldPoint placeOf(const RowAxes& rows, const geometry::Vec2i64& point) {
+		return placeAt(rows, Turn(rows.rowMillidegrees), point);
 	}
 
 	std::optional<geometry::RegionPolygon> movedToRows(const RowAxes& from, const RowAxes& to, const geometry::RegionRings& ground) {

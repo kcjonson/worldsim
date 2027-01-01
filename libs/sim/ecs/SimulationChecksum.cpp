@@ -97,6 +97,7 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
+		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -146,7 +147,7 @@ namespace ecs {
 		void add(StateHash& hash, const std::optional<ClaimTarget>& target) {
 			hash.add(target.has_value());
 			if (target.has_value()) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(*target));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey, fields::StripKey>&>(*target));
 			}
 		}
 
@@ -163,7 +164,7 @@ namespace ecs {
 		void add(StateHash& hash, const BasicClaimList<Capacity>& claims) {
 			hash.add(claims.size());
 			for (const Claim& claim : claims) {
-				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey>&>(claim.target()));
+				add(hash, static_cast<const std::variant<PlaceKey, EntityID, GoalId, AnimalKey, fields::StripKey>&>(claim.target()));
 				hash.addAll(claim.itemDefNameId(), claim.quantity(), claim.slotIndex(), claim.kind());
 			}
 		}
@@ -240,6 +241,9 @@ namespace ecs {
 							   std::ranges::for_each(ground->extent->millimeters(), [&hash](std::int64_t reach) { hash.add(reach); });
 						   }
 					   }
+					   addEach(hash, memo.fieldsLookedOver(), [](StateHash& into, const SourceReachMemo::FieldEnds& field) {
+						   into.addAll(field.field, field.at, field.tick, field.noWayTo, field.isPutOff, field.dueAt, field.stoodAt);
+					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
 						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
@@ -614,7 +618,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);

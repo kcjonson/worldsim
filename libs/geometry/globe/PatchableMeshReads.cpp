@@ -307,24 +307,8 @@ namespace geometry::globe {
 		return found == blockerGroupOutlines.end() ? nullptr : &outline(found->second).blockerGroup;
 	}
 
-	// By the triangles, one for each such link: by the outlines' lines, a link along a wall would come once for every line on it.
 	std::vector<std::int32_t> PatchableMesh::edgeLinksNear(const SpaceBox& box) const {
-		std::vector<std::int32_t> found;
-		triangleGrid.any(box, [&](std::int32_t triangle) {
-			for (const std::int32_t id : edgeLinks[index(triangle)]) {
-				if (id < 0) {
-					continue;
-				}
-				const Link& link = links[index(id)];
-				if (link.groundLeft != link.groundRight && boxRound(planet, std::array{link.from, link.to}).meets(box)) {
-					found.push_back(id);
-				}
-			}
-			return false;
-		});
-		std::ranges::sort(found);
-		found.erase(std::ranges::unique(found).begin(), found.end()); // a triangle near an edge of the cube can come twice
-		return found;
+		return groundEdges.idsIn(box);
 	}
 
 	std::vector<Segment> PatchableMesh::meshEdgesNear(const SpaceBox& box) const {

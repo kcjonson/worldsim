@@ -3573,6 +3573,26 @@ namespace ecs::test {
 			<< "wood " << stored(container, "Wood") << ", flour " << stored(container, "Flour");
 	}
 
+	// A Bio Pile is hauled as anything else is, but a storage container starts without its category: it lies there until the
+	// player ticks Waste, and then goes in.
+	TEST_F(ChainFlowTest, WasteGoesIntoStorageOnlyWhereThePlayerTakesIt) {
+		registerItem("BioPile", 1, 0.5F, 1, false, assets::ItemCategory::Waste);
+		const StorageConfiguration starting = StorageConfiguration::createDefault(assets::StorageCapability{});
+		const EntityID			   container = ruledStorageContainer({0.0F, 8.0F}, starting.rules);
+		makePile({3.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("BioPile"), 1);
+		makePile({-3.0F, 0.0F}, woodId, 3);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {3.0F, 0.0F}, "BioPile", assets::CapabilityType::Carryable);
+		remember(colonist, {-3.0F, 0.0F}, "Wood", assets::CapabilityType::Carryable);
+
+		ASSERT_TRUE(runUntil([&] { return stored(container, "Wood") == 3; }));
+		EXPECT_FALSE(runUntil([&] { return stored(container, "BioPile") > 0; }));
+
+		world->getComponent<StorageConfiguration>(container)->takeCategory(assets::ItemCategory::Waste);
+		storageChanged(*world);
+		EXPECT_TRUE(runUntil([&] { return stored(container, "BioPile") == 1; }));
+	}
+
 	// Ruled out by name, Wood goes in neither from the ground nor from his hands, though its category is taken and short of a
 	// minimum, and nothing waits on it. The rest of the category is stocked as before.
 	TEST_F(ChainFlowTest, AnItemRuledOutByNameIsLeftOutOfItsCategorysStocking) {

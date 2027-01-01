@@ -18,6 +18,8 @@ namespace world_sim {
 			switch (*tool) {
 				case ToolKind::Freeform: return "freeform";
 				case ToolKind::Rectangle: return "rectangle";
+				case ToolKind::Paint:
+					return "paint";
 				case ToolKind::Modify: return "modify";
 				case ToolKind::Wall: return "wall";
 				case ToolKind::Opening: return "opening";
@@ -151,7 +153,7 @@ namespace world_sim {
 		std::string settingsJson(const DrawingSettings& settings) {
 			const auto flag = [](bool value) { return value ? "true" : "false"; };
 			// Binding every member fails to compile when DrawingSettings gains one, so a new setting cannot go unreported.
-			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationMode, fieldMode] =
+			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromNorthAndSouth, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, foundationMode, fieldMode, brushShape, brushWidthMeters] =
 				settings;
 			std::ostringstream out;
 			out << "{\"angleSteps\":" << flag(angleSteps) << ",\"guidesFromShape\":" << flag(guidesFromShape)
@@ -160,7 +162,8 @@ namespace world_sim {
 				<< ",\"commonLengths\":" << flag(commonLengths) << ",\"guideDistances\":" << flag(guideDistances)
 				<< ",\"angleReadout\":" << flag(angleReadout) << ",\"roundLengths\":" << flag(roundLengths)
 				<< ",\"showKeyGuide\":" << flag(showKeyGuide) << ",\"foundationMode\":\"" << drawingModeName(foundationMode)
-				<< "\",\"fieldMode\":\"" << drawingModeName(fieldMode) << "\"}";
+				<< "\",\"fieldMode\":\"" << drawingModeName(fieldMode) << "\",\"brushShape\":\"" << brushShapeName(brushShape)
+				<< "\",\"brushWidthMeters\":" << jsonNumber(static_cast<double>(brushWidthMeters)) << "}";
 			return out.str();
 		}
 
@@ -179,6 +182,11 @@ namespace world_sim {
 			out << ",\"rectangle\":{\"pressPending\":" << (snapshot.pressPending ? "true" : "false") << ",\"firstCorner\":"
 				<< (snapshot.points.empty() ? "null" : pointJson(snapshot.frame, snapshot.points.front())) << ",\"corners\":" << pointListJson(snapshot.frame, snapshot.rectangleCorners)
 				<< ",\"sizeLabel\":\"" << jsonEscape(snapshot.rectangleLabel) << "\"}";
+		}
+		if (snapshot.tool == ToolKind::Paint) {
+			const DrawingSnapshot::Stroke stroke = snapshot.stroke.value_or(DrawingSnapshot::Stroke{});
+			out << ",\"paint\":{\"held\":" << (snapshot.stroke ? "true" : "false") << ",\"points\":" << stroke.points
+				<< ",\"holes\":" << stroke.holes << "}";
 		}
 		if (snapshot.tool == ToolKind::Modify) {
 			out << ",\"modify\":{\"target\":" << static_cast<unsigned long long>(snapshot.modifyTarget)

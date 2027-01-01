@@ -9,7 +9,7 @@
 // - WorldEntitySelection: A placed world entity (bush, tree, etc.)
 // - CraftingStationSelection / FurnitureSelection: ECS stations and storage furniture
 // - ResourcePileSelection: A loose ground pile (ECS entity with a ResourceStack)
-// - GroundThingSelection: A loose ECS thing that is not a pile, furniture or station (a bio pile)
+// - GroundThingSelection: A loose ECS thing that is not a pile, furniture or station
 // - ItemSelection: One garment or tool, opened from a storage container's contents, wherever it has gone since
 // - WallSegmentSelection: A construction wall segment (ConstructionWorld topology)
 // - FoundationSelection: A construction foundation (ConstructionWorld topology)
@@ -84,11 +84,11 @@ struct ResourcePileSelection {
 	bool operator==(const ResourcePileSelection&) const = default;
 };
 
-/// A loose ECS thing with a capability and no ResourceStack (a bio pile) is selected. Selectable for the
+/// A loose ECS thing with a capability and no ResourceStack is selected. Selectable for the
 /// same reason a placed world entity is: its definition has capabilities.
 struct GroundThingSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
-	std::string		 defName;  // Asset definition name (e.g., "Misc_BioPile")
+	std::string		 defName;  // Asset definition name
 	world::WorldPoint point; // Where it stands
 
 	bool operator==(const GroundThingSelection&) const = default;

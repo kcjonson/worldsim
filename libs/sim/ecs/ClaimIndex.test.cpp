@@ -119,6 +119,27 @@ namespace ecs::test {
 		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(back), {}).has_value()) << "an animal's entity names no claim";
 	}
 
+	// Without it two colonists till one strip, or one stays taken after whoever had it is gone.
+	TEST(ClaimIndexTest, AStripIsClaimedByItsKeyUntilItsHolderLetsGo) {
+		const fields::StripKey first{.field = 7, .rowMillidegrees = 0, .band = 2, .segment = 1};
+		const fields::StripKey next{.field = 7, .rowMillidegrees = 0, .band = 2, .segment = 2};
+		const fields::StripKey turned{.field = 7, .rowMillidegrees = 90'000, .band = 2, .segment = 1};
+		World				   world;
+		addColonist(world, {.instanceId = 1, .claims = {Claim::use(first)}});
+		addColonist(world, {.instanceId = 2, .claims = {Claim::use(next)}});
+		ClaimIndex index;
+		index.rebuild(world);
+		ASSERT_TRUE(index.useHolder(ClaimTarget::strip(first), {}).has_value());
+		EXPECT_EQ(index.useHolder(ClaimTarget::strip(first), {})->instanceId, 1U);
+		ASSERT_TRUE(index.useHolder(ClaimTarget::strip(next), {}).has_value());
+		EXPECT_EQ(index.useHolder(ClaimTarget::strip(next), {})->instanceId, 2U);
+		EXPECT_FALSE(index.useHolder(ClaimTarget::strip(turned), {}).has_value());
+		EXPECT_FALSE(index.useHolder(ClaimTarget::entity(7), {}).has_value()) << "the field itself is nobody's";
+		index.retire(1);
+		EXPECT_FALSE(index.useHolder(ClaimTarget::strip(first), {}).has_value());
+		EXPECT_TRUE(index.useHolder(ClaimTarget::strip(next), {}).has_value());
+	}
+
 	TEST(ClaimIndexTest, QueriesLeaveOutTheExcludedColonist) {
 		World		   world;
 		const EntityID first = addColonist(world, {.instanceId = 1, .claims = {Claim::sourceQuantity(kPile, kWood, 5), Claim::use(kTree)}});

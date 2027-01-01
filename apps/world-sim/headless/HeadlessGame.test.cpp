@@ -44,12 +44,14 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -87,11 +89,13 @@ namespace {
 		return ecs::kInvalidEntity;
 	}
 
-	// In a frame of its own, with corners off every metre: each must come back to the very millimetre.
-	bool drawField(HeadlessGame& game, glm::vec2 from, bool overAPlant = false) {
+	// Corners off every metre: each must come back to the very millimetre.
+	geometry::Ring placedByHand() { return {{0, 0}, {3333, 17}, {3401, 2999}, {-7, 3101}}; }
+
+	// In a frame of its own.
+	bool drawField(HeadlessGame& game, glm::vec2 from, const geometry::Ring& ring, bool overAPlant = false) {
 		for (int index = 0; index < 60; ++index) {
-			const world::Frame	 frame = world::Frame::at(game.home() + from + glm::vec2(0.0F, static_cast<float>(index)));
-			const geometry::Ring ring{{0, 0}, {3333, 17}, {3401, 2999}, {-7, 3101}};
+			const world::Frame frame = world::Frame::at(game.home() + from + glm::vec2(0.0F, static_cast<float>(index)));
 			if (overAPlant && game.entities().getSystem<ecs::ConstructionSystem>().wouldClear(frame.ring(ring)).standing.empty()) {
 				continue;
 			}
@@ -171,7 +175,7 @@ namespace {
 				[&] { EXPECT_NE(drawFloor(game, corner), construction::kInvalidFoundation) << "where the canceled one was"; },
 				[&] { EXPECT_TRUE(built.setDoorSetting(built.openings().front().id, construction::DoorSetting::LockedClosed)); },
 				[&] { EXPECT_TRUE(game.plans().demolishWall(built.segments().back().id).given); },
-				[&] { EXPECT_TRUE(drawField(game, {20.0F, -30.0F})); },
+				[&] { EXPECT_TRUE(drawField(game, {20.0F, -30.0F}, placedByHand())); },
 				[&] { EXPECT_EQ(drawnFields.rename(drawnFields.all().front().id, "North"), ""); },
 				[&] {
 					ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
@@ -420,12 +424,18 @@ namespace {
 			ecs::EntityID					 ownBed = ecs::kInvalidEntity;
 			ecs::EntityID					 sharedBed = ecs::kInvalidEntity;
 			fields::FieldStore&				 drawnFields = game.running().fields();
+			// As many corners as a painted field may have.
+			geometry::Ring painted;
+			for (int corner = 0; corner < drawnFields.config().outline.maxPoints; ++corner) {
+				const double angle = 2.0 * std::numbers::pi * corner / drawnFields.config().outline.maxPoints;
+				painted.push_back({std::llround(2500.0 * std::cos(angle)), std::llround(2500.0 * std::sin(angle))});
+			}
 			for (int step = 0; step < kSteps; ++step) {
 				if (step == 45) {
-					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_TRUE(drawField(game, {-20.0F, -30.0F})); });
+					shows(ecs::ChecksumPart::Fields, [&] { EXPECT_TRUE(drawField(game, {-20.0F, -30.0F}, painted)); });
 				} else if (step == 46) {
 					shows(ecs::ChecksumPart::Fields, [&] {
-						EXPECT_TRUE(drawField(game, {20.0F, -30.0F}, true));
+						EXPECT_TRUE(drawField(game, {20.0F, -30.0F}, placedByHand(), true));
 						EXPECT_EQ(drawnFields.rename(2, "By the creek = 50%"), "");
 					});
 				} else if (step == 47) {
