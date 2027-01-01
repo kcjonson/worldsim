@@ -1,9 +1,9 @@
 #pragma once
 
 // Taking a placed item, or its crate, apart. An item under the order carries a StructureBlueprint and no Structure, for as
-// long as the order stands: the materials its recipe takes count as delivered, and the work of making it is what there is to
-// undo, so the Deconstruct work tears it down and its refund falls as a wall's does. An item made of nothing has nothing to
-// give back, so GameSimulation::takeApart removes it as it is ordered.
+// long as the order stands: the materials its recipe takes count as delivered, and the work to undo takes its craft time at
+// Construction skill 0, less with more, so the Deconstruct work tears it down and its refund falls as a wall's does. An item
+// made of nothing has nothing to give back, so GameSimulation::takeApart removes it as it is ordered.
 
 #include "DropResourceCallback.h"
 #include "EntityID.h"
