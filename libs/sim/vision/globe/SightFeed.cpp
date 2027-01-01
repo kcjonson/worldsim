@@ -126,7 +126,7 @@ namespace vision::globe {
 		if (build.forest) {
 			followEase(build, rimEaseMm, jumped ? 0 : static_cast<std::int64_t>(std::ceil(walked)));
 		}
-		if (build.polygon == nullptr) {
+		if (build.inSight == nullptr) {
 			dropWallSight();
 			followLeg(seen, id, at, {*build.eye, legRangesOf(*build.ranges)}, jumped, newBuild, toleranceMm);
 			return false;
@@ -287,15 +287,14 @@ namespace vision::globe {
 
 	void SightFeed::registerPolygon(SeenArea& seen, const SightBuild& build) {
 		const SightRanges& rim = *build.ranges;
-		Ring			   inSight = geometry::starClippedToConvex(*build.polygon, {0, 0}, rimOf({0, 0}, rim));
 		sweepWanted = build.opaqueWallInReach;
-		if (geometry::simpleAround(inSight, {0, 0})) {
+		if (geometry::simpleAround(*build.inSight, {0, 0})) {
 			// One open for some of the way counts as open for all of it (docs/technical/doors.md section 4).
 			std::vector<construction::OpeningId> openOnTheWay;
 			std::ranges::set_union(openDoors, build.openDoors, std::back_inserter(openOnTheWay));
 			seen.queueSightPolygon(
 				*build.eye,
-				std::move(inSight),
+				*build.inSight,
 				{.sightRadiusMm = build.sightMm,
 				 .rimRanges = rim,
 				 .walk = {.corners = sweepWanted ? std::move(walk) : std::vector<Place>{}, .startRanges = walkStartRanges},

@@ -457,6 +457,7 @@ namespace ecs {
 			.path			 = entry.path,
 			.walkMetersPerSecond = entry.walkMetersPerSecond,
 			.polygon		 = entry.hasPolygon ? &entry.polygon : nullptr,
+			.inSight		 = entry.hasPolygon ? &entry.inSight : nullptr,
 			.polygonRim		 = entry.hasPolygon && !entry.polygonRim.empty() ? &entry.polygonRim : nullptr,
 			.polygonRevision = entry.polygonRevision,
 			.buildRevision	 = entry.buildRevision,
@@ -822,6 +823,7 @@ namespace ecs {
 		if (!polygonPath) {
 			if (entry.hasPolygon) {
 				entry.polygon.clear();
+				entry.inSight.clear();
 				entry.segmentsSeen.clear();
 				entry.openingsSeen.clear();
 				entry.placedSeen.clear();
@@ -924,7 +926,7 @@ namespace ecs {
 		entry.placedSeen.clear();
 		// The polygon may reach a rebuild step past sight; what is seen is the part within its rim, the forest
 		// shape of his sight round the build that the seen record cuts it to (sight-softening.md 6.4).
-		const geometry::Ring polygon = geometry::starClippedToConvex(entry.polygon, {0, 0}, vision::rimOf({0, 0}, entry.ranges));
+		entry.inSight = geometry::starClippedToConvex(entry.polygon, {0, 0}, vision::rimOf({0, 0}, entry.ranges));
 		// Pass 0: structure-as-observable (vision-architecture D4). A wall or
 		// opening that bounds or intersects the visibility polygon is seen, and
 		// its stable construction id enters memory. Runs only for indoor
@@ -936,7 +938,7 @@ namespace ecs {
 		// opening when the stretch of either wall face across it is: a transparent
 		// opening's or an open door's gap mouth, which a steep eye crosses though every ray then ends
 		// on the far jamb, or an opaque opening's or a shut door's face.
-		OutlineView view(polygon);
+		OutlineView view(entry.inSight);
 
 		// From outside the solid a back face is hidden but for its ends (SightBodies.h),
 		// which can touch the polygon where another wall's face meets it.
