@@ -10,7 +10,6 @@
 #include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/recording/PlayerState.h"
 
-#include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>

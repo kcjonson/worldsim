@@ -172,6 +172,7 @@ TEST(CanceledPlanGameTest, ARecordedCancelIsPlayedAgain) {
 			 .world = game.entities(),
 			 .construction = game.plans().world(),
 			 .fields = game.running().fields(),
+			 .worked = game.running().workedGround(),
 			 .entries = data.rules().entries}
 		);
 		ASSERT_NE(recorder, nullptr);
