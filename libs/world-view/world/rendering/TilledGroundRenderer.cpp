@@ -39,13 +39,19 @@ namespace worldview {
 		: TilledGroundRenderer(buildPatch) {}
 
 	TilledGroundRenderer::TilledGroundRenderer(Builder::BuildFn build)
-		: builder(std::move(build)) {}
+		: build(std::move(build)) {}
 
-	void TilledGroundRenderer::draw(const fields::WorkedGround& worked, const assets::RenderFrame& frame, UploadBudget& uploads) {
+	void TilledGroundRenderer::draw(const fields::WorkedGround& worked, const assets::RenderFrame& frame) {
 		const std::vector<fields::GroundPatch>& grounds = worked.patches();
+		if (grounds.empty()) {
+			return;
+		}
+		if (!builder) {
+			builder.emplace(build);
+		}
 		patches.resize(grounds.size());
 		collectFinished();
-		uploadBuilt(uploads);
+		uploadBuilt();
 		for (std::size_t index = 0; index < patches.size(); ++index) {
 			Patch&					   patch = patches[index];
 			const fields::GroundPatch& ground = grounds[index];
@@ -59,34 +65,35 @@ namespace worldview {
 				};
 			}
 			if (patch.building) {
-				builder.want(*patch.building);
+				builder->want(*patch.building);
 			}
 			drawPatch(patch, ground.rows, frame);
 		}
-		builder.endFrame();
+		builder->endFrame();
 	}
 
 	void TilledGroundRenderer::collectFinished() {
-		for (Builder::Finished& done : builder.takeFinished()) {
+		for (Builder::Finished& done : builder->takeFinished()) {
 			Patch& patch = patches[done.key.patch];
 			patch.building.reset();
 			patch.revision = done.key.revision;
-			// A build that threw, the builder logged: the mesh before it draws until the patch changes again.
+			// After a build that failed, which is logged there, the mesh before it draws until the patch changes again.
 			patch.built = std::move(done.result);
 			if (patch.built) {
 				patch.rising.origin = patch.built->origin;
 				patch.rising.reachMeters = patch.built->reachMeters;
+				uploadQueue.push_back(done.key.patch);
 			}
 		}
 	}
 
-	void TilledGroundRenderer::uploadBuilt(UploadBudget& uploads) {
+	void TilledGroundRenderer::uploadBuilt() {
 		std::size_t spent = 0;
 		const auto	upload = [&](const std::vector<cedar::TessellatedMesh>& chunks, std::vector<cedar::InstancedMeshHandle>& handles) {
 			 while (handles.size() < chunks.size()) {
 				 const cedar::TessellatedMesh& chunk = chunks[handles.size()];
 				 const std::size_t			   vertices = chunk.vertices.size();
-				 if ((spent > 0 && spent + vertices > kTilledChunkVertices) || !uploads.take(vertices)) {
+				 if (spent > 0 && spent + vertices > kTilledChunkVertices) {
 					 return false;
 				 }
 				 spent += vertices;
@@ -94,13 +101,12 @@ namespace worldview {
 			 }
 			 return true;
 		};
-		for (Patch& patch : patches) {
-			if (!patch.built) {
-				continue;
-			}
+		while (!uploadQueue.empty()) {
+			Patch& patch = patches[uploadQueue.front()];
 			if (!upload(patch.built->soil, patch.rising.soil) || !upload(patch.built->furrows, patch.rising.furrows)) {
 				return;
 			}
+			uploadQueue.pop_front();
 			patch.drawn = std::exchange(patch.rising, {});
 			patch.built.reset();
 			++laid;
@@ -120,13 +126,21 @@ namespace worldview {
 			return;
 		}
 
-		const assets::TilledGroundStyle&	 style = assets::ConstructionRegistry::Get().rendering().tilledGround;
-		const cedar::Primitives::WorldCamera camera = frame.camera();
-		const double						 turn =
+		// The camera has the turn, not the instance: the shader's sine and cosine would be pixels off at a large patch's end.
+		const double turn =
 			footing.turn + static_cast<double>(rows.rowMillidegrees) / fields::kMillidegreesPerDegree * std::numbers::pi / 180.0;
+		const glm::dvec2 inPatch = world::ViewTurn(turn).toGround(glm::dvec2(frame.cameraPosition()) - glm::dvec2(origin));
+		const cedar::Primitives::WorldCamera camera{
+			.position = {static_cast<float>(inPatch.x), static_cast<float>(inPatch.y)},
+			.zoom = frame.zoom(),
+			.pixelsPerMeter = frame.pixelsPerMeter(),
+			.turn = static_cast<float>(turn),
+		};
+		const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+
 		const auto drawAll = [&](const std::vector<cedar::InstancedMeshHandle>& handles, float alpha) {
 			const cedar::InstanceData instance(
-				origin, static_cast<float>(turn), 1.0F, cedar::Color{style.soilColor.r, style.soilColor.g, style.soilColor.b, alpha}
+				{0.0F, 0.0F}, 0.0F, 1.0F, cedar::Color{style.soilColor.r, style.soilColor.g, style.soilColor.b, alpha}
 			);
 			for (const cedar::InstancedMeshHandle& handle : handles) {
 				cedar::Primitives::drawInstanced(handle, &instance, 1, camera);

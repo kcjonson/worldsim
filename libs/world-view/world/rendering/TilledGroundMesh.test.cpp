@@ -67,14 +67,15 @@ namespace worldview {
 		}
 
 		TEST(TilledGroundMeshTest, SoilAndFurrowsCoverTheGroundAndNoMore) {
-			// Slanted sides, a notch in from the east, a hole with a corner between two furrows, and a piece apart, all but that
-			// one before the rows' origin.
+			// Before the rows' origin, slanted sides, a notch in from the east, and a hole with a corner between two furrows. Past
+			// it, a low piece, and one with two slanted sides that meet on a tone line and a thin spike to the west.
 			const std::vector<RegionPolygon> ground{
 				{{{-9013, -7001}, {-1020, -6310}, {-3100, -4207}, {-777, -2999}, {-8100, -1033}},
 				 {{{-7000, -5000}, {-6400, -3071}, {-5003, -4444}}}},
 				{rectangle(500, 130, 2500, 190), {}},
+				{{{4000, 1010}, {7000, 1010}, {7600, 1625}, {6900, 2240}, {4300, 2240}, {4200, 1640}, {3000, 1633}, {4180, 1620}}, {}},
 			};
-			const TilledGroundMesh mesh = buildTilledGroundMesh(ground);
+			const TilledGroundMesh mesh = buildTilledGroundMesh(ground).value();
 			for (const std::vector<cedar::TessellatedMesh>* chunks : {&mesh.soil, &mesh.furrows}) {
 				const std::vector<Triangle> triangles = trianglesOf(mesh, *chunks);
 				EXPECT_NEAR(areaOf(triangles), areaOf(ground), 1e-3);
@@ -99,7 +100,7 @@ namespace worldview {
 
 		// Faded out, the furrows leave the soil's own colour; were their mean another, the ground would change as they went.
 		TEST(TilledGroundMeshTest, FurrowsAreAsDarkAsTheyAreLight) {
-			const TilledGroundMesh mesh = buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, 3000, 10'000, 5000), {}}});
+			const TilledGroundMesh mesh = buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, 3000, 10'000, 5000), {}}}).value();
 			double				   toned = 0.0;
 			for (const Triangle& triangle : trianglesOf(mesh, mesh.furrows)) {
 				toned += triangle.tone * triangle.area;
@@ -109,7 +110,7 @@ namespace worldview {
 
 		// Ground tilled later, beginning anywhere, goes on with the furrows beside it.
 		TEST(TilledGroundMeshTest, FurrowsLieOnTheSameLinesWhereverTheGroundBegins) {
-			const TilledGroundMesh mesh = buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, -1330, 4000, 1070), {}}});
+			const TilledGroundMesh mesh = buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, -1330, 4000, 1070), {}}}).value();
 			ASSERT_EQ(mesh.furrows.size(), 1U);
 			const cedar::TessellatedMesh& furrows = mesh.furrows.front();
 			for (std::size_t vertex = 0; vertex < furrows.vertices.size(); ++vertex) {
@@ -124,12 +125,24 @@ namespace worldview {
 			for (std::int64_t piece = 0; piece < 1100; ++piece) {
 				ground.push_back({rectangle(piece * 6000, 0, piece * 6000 + 5000, 1000), {}});
 			}
-			const TilledGroundMesh mesh = buildTilledGroundMesh(ground);
+			const TilledGroundMesh mesh = buildTilledGroundMesh(ground).value();
 			EXPECT_EQ(mesh.furrows.size(), 2U);
 			for (const cedar::TessellatedMesh& chunk : mesh.furrows) {
 				EXPECT_LE(chunk.vertices.size(), kTilledChunkVertices);
 			}
 			EXPECT_NEAR(areaOf(trianglesOf(mesh, mesh.furrows)), areaOf(ground), 1.0);
+		}
+
+		// Furrows with no soil under them would look like a fault in the ground.
+		TEST(TilledGroundMeshTest, APolygonWithTooManyCornersToFillMakesNoMesh) {
+			Ring comb{{0, 2000}};
+			for (std::int64_t tooth = 0; tooth < 33'000; ++tooth) {
+				comb.push_back({tooth * 20, 0});
+				comb.push_back({tooth * 20 + 10, 1000});
+			}
+			comb.push_back({660'000, 2000});
+			const std::vector<RegionPolygon> ground{{rectangle(0, 3000, 1000, 4000), {}}, {comb, {}}};
+			EXPECT_FALSE(buildTilledGroundMesh(ground).has_value());
 		}
 
 	} // namespace

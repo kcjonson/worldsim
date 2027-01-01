@@ -26,6 +26,7 @@ namespace world_sim {
 
 		constexpr double kDegreesPerRadian = 180.0 / std::numbers::pi;
 
+		// A line this near the field's own side would be drawn on top of its outline.
 		constexpr double kAlongTheSideMm = 20.0;
 		constexpr double kMillimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 

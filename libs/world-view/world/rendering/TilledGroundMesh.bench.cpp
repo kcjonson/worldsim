@@ -47,7 +47,7 @@ namespace {
 		const std::vector<geometry::RegionPolygon> ground = patchOf(state.range(0), state.range(1) == 1);
 		std::size_t								   vertices = 0;
 		for (auto _ : state) {
-			const worldview::TilledGroundMesh mesh = worldview::buildTilledGroundMesh(ground);
+			const worldview::TilledGroundMesh mesh = worldview::buildTilledGroundMesh(ground).value();
 			vertices = 0;
 			for (const std::vector<cedar::TessellatedMesh>* chunks : {&mesh.soil, &mesh.furrows}) {
 				for (const cedar::TessellatedMesh& chunk : *chunks) {

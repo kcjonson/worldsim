@@ -41,9 +41,11 @@ namespace worldview {
 			return chunks.back();
 		}
 
-		void appendSoil(const RegionPolygon& polygon, const Vec2i64& origin, std::vector<cedar::TessellatedMesh>& chunks) {
+		[[nodiscard]] bool appendSoil(const RegionPolygon& polygon, const Vec2i64& origin, std::vector<cedar::TessellatedMesh>& chunks) {
 			std::vector<cedar::VectorPath> contours;
+			std::size_t					   corners = 0;
 			for (const Ring& ring : geometry::RegionRings(polygon)) {
+				corners += ring.size();
 				cedar::VectorPath& contour = contours.emplace_back();
 				for (const Vec2i64& corner : ring) {
 					contour.addVertex(metersFrom(origin, static_cast<double>(corner.x), static_cast<double>(corner.y)));
@@ -52,8 +54,8 @@ namespace worldview {
 			cedar::TessellatedMesh fill;
 			cedar::Tessellator	   tessellator;
 			if (!tessellator.Tessellate(std::span<const cedar::VectorPath>(contours), fill)) {
-				LOG_ERROR(Engine, "Worked ground of %zu rings could not be filled", contours.size());
-				return;
+				LOG_ERROR(Engine, "Worked ground with a polygon of %zu corners could not be filled", corners);
+				return false;
 			}
 			cedar::TessellatedMesh& chunk = withRoomFor(fill.vertices.size(), chunks);
 			const std::size_t		first = chunk.vertices.size();
@@ -62,6 +64,7 @@ namespace worldview {
 			for (const std::uint16_t index : fill.indices) {
 				chunk.indices.push_back(static_cast<std::uint16_t>(first + index));
 			}
+			return true;
 		}
 
 		/// An edge that goes from one place across the rows to another.
@@ -177,7 +180,7 @@ namespace worldview {
 
 	} // namespace
 
-	TilledGroundMesh buildTilledGroundMesh(std::span<const RegionPolygon> ground) {
+	std::optional<TilledGroundMesh> buildTilledGroundMesh(std::span<const RegionPolygon> ground) {
 		TilledGroundMesh mesh;
 		if (ground.empty()) {
 			return mesh;
@@ -195,7 +198,9 @@ namespace worldview {
 		mesh.reachMeters =
 			static_cast<float>(std::hypot(static_cast<double>(high.x - low.x), static_cast<double>(high.y - low.y)) / 2.0 / kMillimeters);
 		for (const RegionPolygon& polygon : ground) {
-			appendSoil(polygon, mesh.origin, mesh.soil);
+			if (!appendSoil(polygon, mesh.origin, mesh.soil)) {
+				return std::nullopt;
+			}
 			appendFurrows(polygon, mesh.origin, mesh.furrows);
 		}
 		return mesh;

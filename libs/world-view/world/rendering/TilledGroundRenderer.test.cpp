@@ -3,7 +3,6 @@
 #include "world/rendering/TilledGroundRenderer.h"
 
 #include "BaseShader.h"
-#include "world/rendering/RenderBudgets.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <cedar/backend/NullBackend.h>
@@ -55,10 +54,11 @@ namespace {
 	struct Drawn {
 		cedar::InstanceData						instance;
 		std::vector<cedar::InstancedMeshVertex> vertices;
+		glm::dvec2								cameraInPatch{0.0};
+		world::ViewTurn							turn;
 
-		[[nodiscard]] glm::dvec2 inFrame(std::size_t vertex) const {
-			const world::ViewTurn turn(static_cast<double>(instance.rotation));
-			return glm::dvec2(instance.worldPosition) + turn.toView(glm::dvec2(vertices[vertex].position));
+		[[nodiscard]] glm::dvec2 fromCamera(std::size_t vertex) const {
+			return turn.toView(glm::dvec2(vertices[vertex].position) - cameraInPatch);
 		}
 	};
 
@@ -86,8 +86,7 @@ namespace {
 
 		void frame() {
 			backend->clearRecord();
-			worldview::UploadBudget uploads;
-			renderer->draw(worked, view(), uploads);
+			renderer->draw(worked, view());
 		}
 
 		[[nodiscard]] bool framesUntilLaid(std::uint64_t meshes) {
@@ -109,6 +108,9 @@ namespace {
 				std::memcpy(&mesh.instance, instance.data(), sizeof(mesh.instance));
 				mesh.vertices.resize(vertices.size() / sizeof(cedar::InstancedMeshVertex));
 				std::memcpy(mesh.vertices.data(), vertices.data(), mesh.vertices.size() * sizeof(cedar::InstancedMeshVertex));
+				mesh.cameraInPatch = glm::dvec2(draw.uniforms.cameraPosition);
+				mesh.turn.cosine = static_cast<double>(draw.uniforms.cameraTurn.x);
+				mesh.turn.sine = static_cast<double>(draw.uniforms.cameraTurn.y);
 			}
 			return meshes;
 		}
@@ -131,6 +133,7 @@ namespace {
 		world::WorldCamera					  camera;
 		fields::WorkedGround				  worked;
 		std::atomic<bool>					  held = false; // the builds of a renderer made to wait
+		std::atomic<std::uint64_t>			  builds = 0;	// that a renderer made to count them has made
 		std::unique_ptr<TilledGroundRenderer> renderer;
 	};
 
@@ -156,11 +159,13 @@ namespace {
 			const std::vector<Drawn> meshes = drawn();
 			ASSERT_EQ(meshes.size(), 4U) << "the soil and the furrows of each";
 			for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh) {
+				EXPECT_EQ(meshes[mesh].instance.worldPosition, glm::vec2(0.0F));
+				EXPECT_EQ(meshes[mesh].instance.rotation, 0.0F) << "the camera has the turn";
 				for (const Vec2i64& corner : corners) {
-					const glm::dvec2 onGround(view().meters(fields::placeOf(rows[mesh / 2], corner)));
+					const glm::dvec2 onGround(view().meters(fields::placeOf(rows[mesh / 2], corner)) - view().cameraPosition());
 					double			 nearest = std::numeric_limits<double>::infinity();
 					for (std::size_t vertex = 0; vertex < meshes[mesh].vertices.size(); ++vertex) {
-						nearest = std::min(nearest, glm::length(meshes[mesh].inFrame(vertex) - onGround));
+						nearest = std::min(nearest, glm::length(meshes[mesh].fromCamera(vertex) - onGround));
 					}
 					EXPECT_LT(nearest, 0.01) << "mesh " << mesh << ", corner " << corner.x << ", " << corner.y;
 				}
@@ -230,6 +235,72 @@ namespace {
 		}
 		EXPECT_EQ(uploaded, 3U);
 		EXPECT_EQ(drawn().size(), 3U);
+	}
+
+	// The large patch's mesh takes all of a frame's uploads, and its next is ready by every frame after.
+	TEST_F(TilledGroundRendererTest, ALargePatchThatAlwaysChangesHoldsBackNoOther) {
+		constexpr std::size_t kSmall = 3;
+		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+			cedar::TessellatedMesh chunk;
+			chunk.vertices.resize(key.patch == 0 ? worldview::kTilledChunkVertices : kSmall);
+			chunk.indices = {0, 1, 2};
+			TilledGroundMesh mesh;
+			mesh.soil = {chunk};
+			if (key.patch == 0) {
+				++builds;
+			}
+			return mesh;
+		});
+		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 90'000};
+		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
+		worked.join(turned, {{rectangle({5000, 5000}, {9000, 6000}), {}}});
+
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+		const auto hasTime = [giveUp] {
+			return std::chrono::steady_clock::now() < giveUp;
+		};
+		bool smallShows = false;
+		while (!smallShows && hasTime()) {
+			worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
+			frame();
+			smallShows = std::ranges::any_of(drawn(), [](const Drawn& mesh) { return mesh.vertices.size() == kSmall; });
+			// Until the small one shows, every mesh laid is the large one's.
+			while (!smallShows && builds <= renderer->meshesLaid() && hasTime()) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1)); // the builder hands it over
+		}
+		EXPECT_TRUE(smallShows);
+	}
+
+	TEST_F(TilledGroundRendererTest, AfterABuildThatFailsTheOldMeshDrawsUntilTheNextChange) {
+		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+			if (++builds == 2) {
+				return std::nullopt;
+			}
+			return worldview::buildTilledGroundMesh(*key.ground);
+		});
+		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
+		ASSERT_TRUE(framesUntilLaid(1));
+
+		worked.join(rows, {{rectangle({4000, 0}, {8000, 1000}), {}}});
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+		while (builds < 2 && std::chrono::steady_clock::now() < giveUp) {
+			frame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		for (int waited = 0; waited < 5; ++waited) {
+			frame();
+			EXPECT_NEAR(lengthDrawn(), 4.0, 1e-3);
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		EXPECT_EQ(builds.load(), 2U) << "tried again with nothing changed";
+
+		worked.join(rows, {{rectangle({8000, 0}, {12'000, 1000}), {}}});
+		ASSERT_TRUE(framesUntilLaid(2));
+		EXPECT_NEAR(lengthDrawn(), 12.0, 1e-3);
 	}
 
 	TEST_F(TilledGroundRendererTest, FurrowsFadeOutAsTheyCloseUp) {

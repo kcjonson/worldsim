@@ -156,7 +156,7 @@ class EntityRenderer {
 	WallViews				 walls;
 	FloorViews				 floors;
 	TilledGroundRenderer	 tilledGround;
-	/// The frame's uploads of built meshes, over the worked ground, the floors, the walls, and the uprights; a new one after each
+	/// The frame's uploads of built detail levels, over the floors, the walls, and the uprights; a new one after each
 	/// render().
 	UploadBudget			 uploads;
 	/// Floors draw before render(), and would spend the frame's upload budget first every frame: they spend it first

@@ -11,15 +11,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace worldview {
 
-	/// From one furrow to the next, so that a whole number of them fits the strips: 4 to a metre.
+	/// From one furrow to the next. A whole number of them fits a strip only where its width is a multiple of this.
 	inline constexpr std::int64_t kFurrowSpacingMm = 250;
 
-	/// A mesh starts before a piece would take it past this many vertices, so that none is much to upload in one frame.
+	/// A mesh starts before a piece would take it past this many vertices, so that few are much to upload in one frame: the
+	/// soil of one polygon is one piece, of up to 65,535.
 	inline constexpr std::size_t kTilledChunkVertices = 32768;
 
 	/// In metres from `origin`, along the rows and across them.
@@ -33,7 +35,7 @@ namespace worldview {
 		std::vector<cedar::TessellatedMesh> furrows;
 	};
 
-	/// `ground` in the rows, in whole millimetres.
-	[[nodiscard]] TilledGroundMesh buildTilledGroundMesh(std::span<const geometry::RegionPolygon> ground);
+	/// `ground` in the rows, in whole millimetres. Nullopt, and logged, when a polygon of it has too many corners to fill.
+	[[nodiscard]] std::optional<TilledGroundMesh> buildTilledGroundMesh(std::span<const geometry::RegionPolygon> ground);
 
 } // namespace worldview

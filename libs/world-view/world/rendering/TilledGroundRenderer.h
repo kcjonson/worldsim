@@ -8,7 +8,6 @@
 // construction/rendering.xml, and need no mesh made again. Main thread only.
 
 #include "world/rendering/LevelBuilder.h"
-#include "world/rendering/RenderBudgets.h"
 #include "world/rendering/TilledGroundMesh.h"
 
 #include <assets/placement/RenderFrame.h>
@@ -18,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -50,7 +50,7 @@ namespace worldview {
 		explicit TilledGroundRenderer(Builder::BuildFn build);
 
 		/// Every patch in view, drawn at once: nothing may be queued with the primitives that belongs under it.
-		void draw(const fields::WorkedGround& worked, const assets::RenderFrame& frame, UploadBudget& uploads);
+		void draw(const fields::WorkedGround& worked, const assets::RenderFrame& frame);
 
 		/// How many meshes have taken their place on the ground, for tests.
 		[[nodiscard]] std::uint64_t meshesLaid() const { return laid; }
@@ -64,7 +64,7 @@ namespace worldview {
 		};
 
 		struct Patch {
-			std::uint64_t					revision = 0; // that `drawn` shows, or whose build failed
+			std::uint64_t					revision = 0; // of the last build finished
 			std::optional<TilledGroundKey>	building;
 			std::optional<TilledGroundMesh> built; // until all of it is in `rising`
 			Uploaded						rising;
@@ -72,12 +72,15 @@ namespace worldview {
 		};
 
 		void collectFinished();
-		void uploadBuilt(UploadBudget& uploads);
+		/// At most kTilledChunkVertices a frame, or one larger mesh.
+		void uploadBuilt();
 		void drawPatch(const Patch& patch, const fields::RowAxes& rows, const assets::RenderFrame& frame) const;
 
-		std::vector<Patch> patches; // as WorkedGround has them
-		std::uint64_t	   laid = 0;
-		Builder			   builder;
+		std::vector<Patch>		patches;	 // as WorkedGround has them
+		std::deque<std::size_t> uploadQueue; // the patches whose mesh is built, the first built first
+		std::uint64_t			laid = 0;
+		Builder::BuildFn		build;
+		std::optional<Builder>	builder; // made with the first patch, as its threads are
 	};
 
 } // namespace worldview
