@@ -166,6 +166,19 @@ namespace ecs {
 			}
 		}
 
+		/// Whether somebody at `stand` is off all the ground he can get to, as of the last keep. Within a radius he may only have
+		/// been pushed into a wall's band.
+		[[nodiscard]] bool isOffHisGround(world::WorldPoint stand) const {
+			return isShutIn() && ground->extent->isPast(world::offsetExact(ground->at, stand), ground->radius);
+		}
+
+		/// He stands at `stand`, which no route need have taken him to: a push through a door held open, or the player, does too.
+		void noteStand(world::WorldPoint stand) {
+			if (isOffHisGround(stand)) {
+				forgetGround();
+			}
+		}
+
 		static constexpr double kArmMeters = 0.4; ///< ActionSystem::kActionReachMeters
 
 		/// Whether `target` lies past all the ground he can get to, as of the last keep, by more than an arm's length and a step

@@ -163,7 +163,7 @@ namespace ecs {
 	}
 
 	bool tellsOthersNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target, world::WorldPoint other) {
-		return memo.hasVerdict(target) || (!memo.isPastHisGround(other) && knowsNoWayTo(memo, navigation, target));
+		return memo.hasVerdict(target) || (!memo.isOffHisGround(other) && knowsNoWayTo(memo, navigation, target));
 	}
 
 	bool isRouteEndUnknown(

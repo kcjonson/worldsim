@@ -1010,7 +1010,7 @@ private:
 
 	/// Brings a mover's route verdicts up to now. Done for every mover as an update begins, whoever decides in it, since other
 	/// colonists and MarkSystem read them too, and once more for each as he decides.
-	void keepRouteVerdicts(struct SourceReachMemo& sourceReach, const struct Memory& memory);
+	void keepRouteVerdicts(struct SourceReachMemo& sourceReach, const struct Memory& memory, world::WorldPoint position);
 
 	// --- Chain options (ChainOptions.cpp) ---
 

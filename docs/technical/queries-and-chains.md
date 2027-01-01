@@ -2714,7 +2714,7 @@ wanders.
   leaves no verdict. Ground is labelled as if every wall were open, so only a route tells him he is shut in: once a
   wander's finds no known way, his next points are drawn short of the built walls he knows
   (`SourceReachMemo::recordShutIn`), until his belief or the mesh's connectivity moves, or a wall he knows is
-  between him and where it failed. Each is an angle, then a distance up to where his disc would be against the first
+  between him and where it failed, and as long as the ground walked over below says he is shut in. Each is an angle, then a distance up to where his disc would be against the first
   such wall that way (`NavigationSystem::clearWalkFrom`), and an angle with less than `minRadius` clear gives none; he draws until `count`
   points fit, in 16 tries at the most (`kInsideWallsTries`), or `count` when that is more. A door he doesn't know is wall,
   as it is to his routes; one he knows is read as people pass it, open unless locked, for an animal too, though its

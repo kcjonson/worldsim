@@ -489,8 +489,8 @@ namespace ecs {
 			setDownAbandonedCargo(entity, task, inventory);
 		}
 
-		for (auto [entity, sourceReach, memory] : world->view<SourceReachMemo, Memory>()) {
-			keepRouteVerdicts(sourceReach, memory);
+		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
+			keepRouteVerdicts(sourceReach, memory, location.point);
 		}
 
 		const double now = world->getSystem<TimeSystem>().simulationSeconds();
@@ -1093,10 +1093,11 @@ namespace ecs {
 		return hold;
 	}
 
-	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory) {
+	void AIDecisionSystem::keepRouteVerdicts(SourceReachMemo& sourceReach, const Memory& memory, world::WorldPoint position) {
 		if (m_navSystem != nullptr && m_navSystem->hasMesh()) {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
+		sourceReach.noteStand(position);
 		// A creature that has walked out of the place there was no way to may be reached again.
 		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
 			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
@@ -1337,7 +1338,7 @@ namespace ecs {
 		// target (SourceReachMemo), held as SourceReachMemo::keep says (keepRouteVerdicts), and a target with one is
 		// not asked about again. With no mesh nothing is known unreachable.
 		// His own are kept up once more: a route's answer since the update began may have left one that no longer holds.
-		keepRouteVerdicts(sourceReach, memory);
+		keepRouteVerdicts(sourceReach, memory, position);
 		const geometry::nav::ComponentLabel hisLabel =
 			haveMesh ? m_navSystem->componentAt(position) : geometry::nav::kNoComponent;
 		forgetLastDecision();

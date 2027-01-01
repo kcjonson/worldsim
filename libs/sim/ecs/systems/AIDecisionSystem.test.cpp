@@ -14634,6 +14634,10 @@ namespace ecs::test {
 					const bool					  isRuledOut = why == queries::PassOverReason::Verdict;
 					++tally.targets;
 					tally.reachable += reached[index] ? 1 : 0;
+					// Nor is he ever off his ground where he can walk to and stand.
+					SourceReachMemo memo;
+					memo.recordGround(ground);
+					tally.misses += reached[index] && nav->discFitsAt(kLanding + places[index], kRadius) && memo.isOffHisGround(kLanding + places[index]) ? 1 : 0;
 					tally.ruledOut += isRuledOut ? 1 : 0;
 					tally.notJoined += why == queries::PassOverReason::Unreachable ? 1 : 0;
 					tally.leftToAsk += ground.extent.has_value() && !reached[index] && why == queries::PassOverReason::None ? 1 : 0;
@@ -14799,6 +14803,55 @@ namespace ecs::test {
 		addKnownEntity(colonist, kInside, bush, assets::CapabilityType::Harvestable);
 		static_cast<void>(strollsOver(colonist, 100, kTick, [&] { return walksToTheBushAt(colonist, kInside); }));
 		EXPECT_TRUE(walksToTheBushAt(colonist, kInside)) << "now: " << getTask(colonist)->reason;
+	}
+
+	// Found shut in, then set outside by no route of his own (pushed through a door held open, or moved by the player), he goes
+	// for the food there he has never tried.
+	TEST_F(AIDecisionWallTest, ShutInThenSetOutsideHeGoesForTheFoodThere) {
+		constexpr glm::vec2						   kNeverTried{0.0F, -30.0F};
+		const uint32_t							   bush = registerBerryBush(assets::AssetRegistry::Get());
+		const std::vector<construction::SegmentId> walls = buildRoom();
+		const EntityID							   colonist = addIdleHuman(kStart, walls);
+		for (const float x : {-6.0F, 0.0F, 6.0F}) {
+			addKnownEntity(colonist, {x, 12.0F}, bush, assets::CapabilityType::Harvestable);
+		}
+		static_cast<void>(strollsOver(colonist, 300, kTick, [&] { return knownShutIn(colonist); }));
+		ASSERT_TRUE(knownShutIn(colonist));
+		addKnownEntity(colonist, kNeverTried, bush, assets::CapabilityType::Harvestable);
+
+		ecs::setPosition(*world, colonist, kLanding + glm::vec2{0.0F, -12.0F});
+		static_cast<void>(strollsOver(colonist, 100, kTick, [&] { return walksToTheBushAt(colonist, kNeverTried); }));
+		EXPECT_FALSE(knownShutIn(colonist));
+		EXPECT_TRUE(walksToTheBushAt(colonist, kNeverTried)) << "now: " << getTask(colonist)->reason;
+	}
+
+	// In the doorway of the locked door, inside, in the middle, and outside, as when another holds it open: he neither asks
+	// again and again for what he was refused nor walks over his ground again and again.
+	TEST_F(AIDecisionWallTest, StandingInALockedDoorwayHeAsksNoMoreThanElsewhere) {
+		const uint32_t							   bush = registerBerryBush(assets::AssetRegistry::Get());
+		const std::vector<construction::SegmentId> walls = buildRoom();
+		const construction::OpeningId			   door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+		const EntityID colonist = addIdleHuman(kStart, walls);
+		world->getComponent<Memory>(colonist)->rememberOpening(static_cast<std::uint64_t>(door));
+		ASSERT_NO_FATAL_FAILURE(knowSourcesOutside(colonist, bush, 300));
+		static_cast<void>(strollsOver(colonist, 300, kTick, [&] { return knownShutIn(colonist); }));
+		ASSERT_TRUE(knownShutIn(colonist));
+
+		for (const float y : {-2.3F, -2.5F, -2.7F, -2.95F}) {
+			int							 walkedOver = 0;
+			std::optional<std::uint64_t> was;
+			const Strolls				 asked = strollsOver(colonist, 300, kTick, [&] {
+				   ecs::setPosition(*world, colonist, kLanding + glm::vec2{0.0F, y});
+				   const auto& ground = world->getComponent<SourceReachMemo>(colonist)->hisGround();
+				   walkedOver += ground.has_value() && was != ground->tick ? 1 : 0;
+				   was = ground.has_value() ? std::optional(ground->tick) : was;
+				   return false;
+			   });
+			EXPECT_LE(asked.refused, 6) << "at " << y << " in 30 s";
+			EXPECT_LE(walkedOver, 2) << "at " << y << " in 30 s";
+		}
 	}
 
 	// Found shut in behind a locked door, he is off to the food outside within a verdict's life of its unlocking.

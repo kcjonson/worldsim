@@ -613,7 +613,13 @@ TEST(MemoryQueries, SourceReachMemoHoldsHowFarHisGroundReaches) {
 	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "he has a way out";
 	EXPECT_FALSE(refuse(11 * kAge)) << "a way to what he was after starts the count over";
 
-	memo.recordGround({.at = here, .tick = 11 * kAge, .extent = twoMeters});
+	memo.recordGround({.at = here, .tick = 11 * kAge, .radius = 0.3F, .extent = twoMeters});
+	memo.noteStand(kLanding + glm::vec2{2.2F, 0.0F});
+	EXPECT_TRUE(memo.isPastHisGround(outside, 1.0)) << "pushed against the wall";
+	memo.noteStand(kLanding + glm::vec2{2.5F, 0.0F});
+	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "he stands outside";
+
+	memo.recordGround({.at = here, .tick = 11 * kAge, .radius = 0.3F, .extent = twoMeters});
 	++now.beliefVersion;
 	memo.keep(now, 11 * kAge + 1);
 	EXPECT_FALSE(memo.isPastHisGround(outside, 1.0)) << "his belief moved";
