@@ -1,6 +1,6 @@
 # Crops: seed, sowing, growing, and harvest
 
-**Status:** Settled. Item 1, the plant and its grain, is built; the rest isn't.
+**Status:** Settled. Items 1, the plant and its grain, and 2, a field's crop and seed for it, are built; the rest isn't.
 **Created:** 2026-12-27
 **Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
 **Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
@@ -122,7 +122,7 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 
 ## The field's crop
 
-`Field` gains `crop`, none at first. The panel gets a picker, and the row spacing on the ground follows the crop.
+`Field` gains `crop`, none at first. The panel gets a picker, and the row spacing on the ground follows the crop, once sowing makes strips as wide as its rows; until then rows are 1 m apart.
 
 - **What it offers:** each plant with `<cultivation>` that some living colonist has seen (`Knowledge::knownDefs`). This stands in for knowing how to cultivate it, which research (WOR-1222, research basics) will own.
 - **A new choice** affects the next sowing. What stands in the field is harvested first.
@@ -132,7 +132,7 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 
 **On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
 
-The Till goals of the fields growing a crop are open while seed on hand covers more ground than is already Tilled and unsown in them. No share is given to each field, so colonists choose between fields by distance, skill, and priority as for any work. A strip already started is finished, so tilling can pass the limit by one strip a worker. Seed that is only expected isn't counted, since the forecast needs the normals.
+The Till goals of the fields growing a crop are open while seed on hand covers more ground than is already Tilled and unsown in them. No share is given to each field, so colonists choose between fields by distance, skill, and priority as for any work. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come, and a field whose strips aren't all cut yet, as just after its rows are turned, counts as not tilled at all, so in that moment a strip a worker more may be begun. Seed that is only expected isn't counted, since the forecast needs the normals.
 
 Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
 
@@ -143,7 +143,7 @@ Each field with a crop has a seed goal under its root, of a type of its own (`Go
 The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its query and `cut_and_leave` for its chain.
 
 - **What it wants.** `rootNeed` answers for a field: for its crop's seed, the ground not yet Sown times `perM2`, and nothing for any other item. That is all it wants and not what is missing. The path for goods left lying (`stillToCut`) adds up what every root wants, then takes off what is stored, what is coming, and what lies in piles colonists remember.
-- **Leaving the goods.** Today only a chain named by `withoutHauling` leaves its goods. A cut whose own chain ends in `<drop to="ground"/>` will count as one too, for everybody and not only for those who may not haul.
+- **Leaving the goods.** A chain named by `withoutHauling` leaves its goods. A cut whose own chain ends in `<drop to="ground"/>` counts as one too, for everybody and not only for those who may not haul.
 - **No deliveries.** `carry_in` and `mayCarry` pass over a field's root. Its seed comes by the sower.
 - **Who knows.** `wild_seed` reads `<from yields="goal"/>`, so each colonist looks among the plants they remember. The goal is open all year and doesn't wait for warmth. A Harvest mark and a storage container's minimum bring in the same grain through the work that exists.
 
@@ -266,7 +266,7 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 ### 2. A field's crop, and seed for it
 
-The picker, seed on hand, the seed goal, and the limit on tilling.
+**Built (WOR-1894).** The picker, seed on hand, the seed goal, and the limit on tilling.
 
 - **Files:** `libs/sim/fields/FieldStore`, `ecs/systems/ConstructionSystem` (`lookOverNextTile`), `StripSystem` (the limit), `GoalTaskRegistry`, `ChainOptions.cpp`, `AIDecisionSystem`, `WorkRowStats.cpp` (`forGoal` takes the first entry for a goal); `libs/assets/assets/Entries.h` and its readers; `assets/config/work/farming.xml` and `tree.xml`; `ui/adapters/SelectionAdapter`, `GlobalTaskAdapter`, and the field panel; `docs/technical/queries-and-chains.md`; `OrderRecorder`, `PlayerState`, `SimulationChecksum`.
 - **Tests:** no crop, no tilling; tilling stops within a strip a worker of what seed covers, and goes on when more comes; a seed goal is served by `gather_seed` alone, and a container's minimum never by it; a colonist gathers only from plants they remember, and leaves the grain there; with no container gathering stops at what is wanted, and placing one starts the tilling; a replay to the same checksum.

@@ -1755,7 +1755,7 @@ per goal, item, and work entry to every colony member.
 ```
 
 - `goal` names the goal type the entry serves (`haul`, `harvest`, `clear`, `craft`, `build`,
-  `deconstruct`, `place_packaged`, `till`, `care`, with `need` naming the need for a care goal), or `root`
+  `deconstruct`, `place_packaged`, `till`, `seed`, `care`, with `need` naming the need for a care goal), or `root`
   for any root goal (the carry-in). The engine offers the entry once per goal of that type and, for
   goals that take items, once per item the goal still wants; `goal` in the entry's queries is that
   item.
@@ -2450,7 +2450,9 @@ Whoever may haul carries them from there. The whole yield lands beside the plant
 hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut nor keeps part of it.
 
 - **When.** A cut for a goal is left when the row its carry-in falls under, for that item and that root, is off for him:
-  with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. A mark
+  with Supply off and Stock on he carries what he cut for a storage container and leaves what he cut for a bench. Work whose
+  own `<chain>` ends in `<drop to="ground"/>` leaves its goods whoever does it, as `gather_seed` does, whose field nothing is
+  brought to ([Gathering the first seed](./crops.md#gathering-the-first-seed)). A mark
   has no root to carry to, so a marked cut is left when he may carry its goods nowhere. A delivery he is on he finishes first.
 - **When the player changes it in mid-cut** the cut under way goes on, as other work never puts a cut down; still walking to the
   plant, he takes the other chain at his next decision. Switched on in mid-cut, he sets the goods down there and may then

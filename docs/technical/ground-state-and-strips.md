@@ -9,9 +9,9 @@ Colonists till a field, strip by strip, and the ground stays tilled. This is ste
 
 ## Scope
 
-**Sowing is wholly in step 4.** Until there is a crop it has no seed to use up and nothing to show, so building it now would mean a stand-in to delete later. Tilling can be played alone: draw, clear, and till. What sowing will use is in [The seam to the crop](#the-seam-to-the-crop).
+**Sowing is wholly in step 4.** Until there is a crop it has no seed to use up and nothing to show, so building it now would mean a stand-in to delete later. What sowing will use is in [The seam to the crop](#the-seam-to-the-crop).
 
-Not in this step: rain, soil values, stones, unworkable ground, weeds, tools, a field's priority, or tilling only what the seed covers.
+Not in this step: rain, soil values, stones, unworkable ground, weeds, tools, or a field's priority. Tilling only what the seed covers came after it, with [A field's crop, and seed for it](./crops.md#2-a-fields-crop-and-seed-for-it).
 
 ## What exists
 
@@ -147,13 +147,13 @@ At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, 
 
 It keeps the strips of each ten bands in one segment together as a block, for choosing among them, and what ground each strip's ends are on (`OpenStrips`), so both are worked out once for everybody and again only for what changed. An end is asked about when somebody first needs it, and 200 ends an update for the whole colony (`GroundAsks`). What the decisions leave of those goes to the fields somebody is waiting on, one after another, so a hectare of new ground takes some 10 updates. How far that has come is in the checksum of the simulation.
 
-The system also keeps the goal: it is there while a strip is open or claimed, or a stretch is still to be joined.
+The system also keeps the goal: it is there while a strip is open and may be begun, or is claimed, or a stretch is still to be joined.
 
 ## The work
 
 ### Goal, query, and chain
 
-Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip is open or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. With [Crops](./crops.md), a field is tilled only once a crop is chosen, and only as far as the seed in storage covers. Until then every cleared field is tilled, whole; from then on one with no crop waits for the choice.
+Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip may be begun or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. A strip may be begun while the field has a crop and the seed in storage covers more ground than is tilled in all the fields growing it (`StripSystem::mayBeginStrip`, [Seed in storage, and how it limits tilling](./crops.md#seed-in-storage-and-how-it-limits-tilling)). A field with no crop is cleared and waits for the choice. Its strips are cut and kept either way.
 
 ```xml
 <colonyWork>
@@ -285,7 +285,7 @@ Step 4 adds a Sow goal beside Till, with the same strips, claims, and walk, over
 | Its exact ground, frame, and row direction | Where stands go |
 | When it was finished, and by whom | When growth starts, and how well it was sown |
 
-The ground moves from Tilled to Sown in this store, with the planting it carries. Harvest makes it Worked, which tills again at the faster rate. Step 4 also limits the Till goal to the area the seed in storage covers. The sowing rate is the action's, as tilling's is. The design is [Crops](./crops.md).
+The ground moves from Tilled to Sown in this store, with the planting it carries. Harvest makes it Worked, which tills again at the faster rate. The sowing rate is the action's, as tilling's is. The design is [Crops](./crops.md).
 
 ## Cost
 

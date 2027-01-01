@@ -38,6 +38,7 @@ namespace fields {
         geometry::Ring   ring;               // whole millimetres in `frame`, counter-clockwise
         world::PointRing outline;            // the same corners as places, to within a millimetre
         std::int32_t     rowMillidegrees;    // clockwise from the frame's east, 0 up to 180,000
+        std::uint32_t    crop;               // the definition of the plant to grow, 0 until the player picks one
         ecs::EntityID    entity;
     };
 }
@@ -48,7 +49,7 @@ namespace fields {
 - `outline` is worked out from `ring` once, by one function. Everything that compares a field with something outside its own frame reads the places.
 - A field is **not** a structure piece. `ConstructionWorld` joins structures that touch and moves one into the other's frame, and its version makes nav, sight, rooms, and walls work themselves out again. A field blocks nothing and none of those should hear of it.
 
-`fields::FieldStore` (`libs/sim/fields/`) holds the records in id order, the number the next field takes, and a `version()` that moves with every change. It is plain data with no pointers. `GameSimulation` owns it; the drawing tool, the clearing, the panel, the recorder, and the checksum are given it. Its writes are `add`, `setRows`, `rename`, and `remove`, each checking the rules that concern fields alone, so no caller can store a bad ring, and `setEntity`, which only the function that makes the entity calls.
+`fields::FieldStore` (`libs/sim/fields/`) holds the records in id order, the number the next field takes, and a `version()` that moves with every change. It is plain data with no pointers. `GameSimulation` owns it; the drawing tool, the clearing, the panel, the recorder, and the checksum are given it. Its writes are `add`, `setRows`, `setCrop`, `rename`, and `remove`, each checking the rules that concern fields alone, so no caller can store a bad ring, and `setEntity`, which only the function that makes the entity calls.
 
 Names count up and are never given out twice in a game: removing Field 2 doesn't make the next one Field 2.
 
@@ -216,7 +217,7 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 - **Strip.** The shared mode picker, area, and message, then the row direction. With nothing wrong with the shape, the message reads what it would clear: `Clears 12 berry bushes, 3 trees, 2 rocks, 4 loose items`. `countedByNoun` counts for this, the panel, and the order tools alike, so the most come first and a plant that gives food goes by its own name; piles, crates, and small stones are one count, `loose items`, always last. There is no such line with nothing to clear, for a shape that is refused, or while a chunk under it isn't placed. `FieldTarget::describe` asks `ConstructionSystem::wouldClear`, and `KeptLook` keeps the answer until the outline changes or a second has passed. The material and cost controls show for a foundation only, by `DrawingStatus::use`.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
-- **Panel.** The name as its title, area, State, Row direction, Turn rows, Rename, and Remove field, which asks for a second click: its button reads Confirm removal until it is pressed or something else is selected. Rename opens a small dialog, since the HUD takes no keyboard focus and a name typed in the panel would set off the hotkeys. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 12 berry bushes, 3 trees, 2 rocks`. It says `Clear` when the last whole round found nothing left, goods waiting for ordinary hauling included, and isn't there while a chunk under the field isn't placed. The counts are the last whole round's (`ConstructionSystem::leftOn`); a field no round has been over yet, as one drawn while the game is paused, is looked over by `wouldClear`, in full and once a second for as long as it is selected, until its first round is over. A pile set down just after a round noted its piles can leave the panel at `Clear` for up to two rounds. Under it, `Needs a tool` lists what waits for a tool nobody can use, as a foundation's does. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, Seed, Sowing, and Growth rows come with [Crops](./crops.md).
+- **Panel.** The name as its title, area, State, Row direction, Turn rows, Rename, and Remove field, which asks for a second click: its button reads Confirm removal until it is pressed or something else is selected. Rename opens a small dialog, since the HUD takes no keyboard focus and a name typed in the panel would set off the hotkeys. State is the row where a foundation's panel says "Clearing site", and a field's lists what is left by kind and count, in the strip's words: `Clearing: 12 berry bushes, 3 trees, 2 rocks`. It says `Clear` when the last whole round found nothing left, goods waiting for ordinary hauling included, and isn't there while a chunk under the field isn't placed. The counts are the last whole round's (`ConstructionSystem::leftOn`); a field no round has been over yet, as one drawn while the game is paused, is looked over by `wouldClear`, in full and once a second for as long as it is selected, until its first round is over. A pile set down just after a round noted its piles can leave the panel at `Clear` for up to two rounds. Under it, `Needs a tool` lists what waits for a tool nobody can use, as a foundation's does. A share of the area would say little: trunks cover so little ground that a field full of trees would read nearly 100% from the start. Crop, a picker, and Seed are as [Crops](./crops.md#what-the-player-is-told) has them (`FieldCropRows`); the Sowing and Growth rows come with sowing and growing.
 
 ## Clearing
 
@@ -299,7 +300,7 @@ Removing a field drops the region, its goal, and its entity. A mark the player a
 
 ### The root goal
 
-`ConstructionSystem::lookOverNextTile` makes the field's root goal if there is none, reads the tile, and puts its marks under the goal. The goal is `Blocked` for good, since nobody does it themselves. `removeField` calls `letGoOf`, so marks, goal, and the work under way end in the same call. There is no system for fields alone; it would hold no state and need its order kept against this one's.
+`ConstructionSystem::lookOverNextTile` makes the field's root goal if there is none, reads the tile, and puts its marks under the goal. The goal is `Blocked` for good, since nobody does it themselves. With a crop picked it also keeps a goal for the crop's seed under the root (`keepSeedGoal`, [Gathering the first seed](./crops.md#gathering-the-first-seed)). `removeField` calls `letGoOf`, so marks, goal, and the work under way end in the same call. There is no system for fields alone; it would hold no state and need its order kept against this one's.
 
 ## What a colonist sees
 
@@ -315,7 +316,7 @@ What is new is a root: a goal of `GoalType::Field`, and `assets::WorkRoot::Field
 
 Three places take care:
 
-- `AIDecisionSystem::mayCarry` allows an item if carrying is allowed under any root kind. A field's root takes no goods, so it is left out of that loop, or switching storage hauling off would stop working. `rootNeed` answers nothing for it until [Crops](./crops.md), when it answers for the crop's seed. Nothing is delivered to a field even then.
+- `AIDecisionSystem::mayCarry` allows an item if carrying is allowed under any root kind. A field's root takes no goods, so it is left out of that loop, or switching storage hauling off would stop working. `rootNeed` answers for its crop's seed and nothing else, so that colonists know how much to gather. Nothing is delivered to a field even so.
 - `MarkedPlaceGroup` sorts marks by what they clear for (`MarkedFor`). A field's marks have a parent that isn't a Deconstruct goal, so `markedFor` would file them as `BuildSite`, though they fall under other rows with other priorities. So the goal carries its purpose, `MarkedFor::Field` for these.
 - Region marks rank by the distance to one point inside the region. That suits a hut. In a field hundreds of metres across it would send a colonist past near trees, so a field's marks rank by the thing's own place, as the player's do.
 
@@ -385,7 +386,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 - **Step 2** cuts strips round `RegionClearing::groundTaken`, and looks at the ground again as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
 - **Step 3** needs nothing from here but a field's place.
 - **Modify for fields**, its own item after Paint, gives `FieldTarget` its `AreaModify`, the store a `reshape` that keeps the frame, and the recorder a line for the new outline. The driver already follows a changed outline, since foundations change theirs.
-- **Step 4** adds sowing, with a Sow goal beside Till. It adds the crop and the seed credit to the `Field` record, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
+- **Step 4** adds sowing, with a Sow goal beside Till. It adds the seed credit to the `Field` record, which has the crop already, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
 
 ## Build order
 
