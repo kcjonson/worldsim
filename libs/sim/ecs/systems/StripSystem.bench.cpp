@@ -1,5 +1,6 @@
-// BM_StripSystem: what keeping a field's open strips costs an update. range(0) the field's square metres, a square with its
-// rows off its sides, range(1) the trees on it, each a body of 0.4 m, range(2) what happens first:
+// BM_StripSystem: what keeping the open strips of a field with a crop, and its seed in storage, costs an update. range(0)
+// the field's square metres, a square with its rows off its sides, range(1) the trees on it, each a body of 0.4 m, range(2)
+// what happens first:
 // - 0: nothing was known of the field, and all its tiles come known at once.
 // - 1: its rows are turned.
 // - 2: nothing, and 1,000 updates are run.
@@ -9,6 +10,7 @@
 
 #include "StripSystem.h"
 
+#include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 
@@ -128,6 +130,8 @@ namespace {
 			const fields::FieldId id = store.add(frame, square({0, 0}, side), 17'000).id;
 			const EntityID		  field = world.createEntity();
 			store.setEntity(id, field);
+			(void)store.setCrop(id, ecs::test::defineCrop());
+			ecs::test::seedStoreAt(world, frame.point(geometry::Vec2i64{-5000, 0}), 1'000'000);
 			auto& strips = world.registerSystem<StripSystem>();
 			strips.setFields(&store, &worked);
 			strips.setGroundTaken([&tiles](EntityID) { return std::span<const TileGround>(tiles); });
