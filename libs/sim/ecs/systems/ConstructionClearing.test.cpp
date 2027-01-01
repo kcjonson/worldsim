@@ -3144,6 +3144,51 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Seed), 0U) << "at once, with the field";
 	}
 
+	// With the game's own two cuts: without it the one for a container's minimum brings a field's seed in, or what is cut for
+	// the container is left lying.
+	TEST_F(FieldClearingTest, ACutForAMinimumAndACutForAFieldServeTheirOwnGoalsAlone) {
+		world->registerSystem<StorageGoalSystem>();
+		const uint32_t		   crop = defineCrop();
+		std::vector<glm::vec2> wild;
+		std::vector<Placed>	   plants;
+		for (int plant = 0; plant < 6; ++plant) {
+			wild.emplace_back(2.0F * static_cast<float>(plant), -4.0F);
+			plants.push_back(placed(kCrop, wild.back()));
+		}
+		placeAroundTheSite(plants);
+		drawField({{12'000, 0}, {16'000, 0}, {16'000, 5000}, {12'000, 5000}});
+		ASSERT_EQ(store.setCrop(store.all().front().id, crop), "");
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		const EntityID container = storageAt({20.0F, -4.0F}, assets::ItemCategory::Food);
+		world->getComponent<StorageConfiguration>(container)->setRule(
+			StorageRule{.defName = kSeed, .category = assets::ItemCategory::Food, .priority = StoragePriority::Medium, .minAmount = 20}
+		);
+		const EntityID colonist = createColonist({0.0F, -3.0F}, {});
+		for (const glm::vec2 plant : wild) {
+			remember(*world->getComponent<Memory>(colonist), plant, kCrop);
+		}
+
+		const auto&								   library = ecs::testing::shippedEntries();
+		std::set<std::pair<std::string, GoalType>> served;
+		runUntil([&] {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				const GoalTask* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId);
+				for (const char* chain : {"cut_and_carry_in", "cut_and_leave"}) {
+					if (goal != nullptr && option.chain.valid() && option.chain == library.findChain(chain)) {
+						served.emplace(chain, goal->type);
+					}
+				}
+			}
+			return false;
+		});
+		EXPECT_EQ(
+			served, (std::set<std::pair<std::string, GoalType>>{{"cut_and_carry_in", GoalType::Harvest}, {"cut_and_leave", GoalType::Seed}})
+		);
+	}
+
 	// The whole of it with the game's own work: without it seed is cut for ever, or what was gathered before there was anywhere to
 	// put it is never brought in, and the field never tilled.
 	TEST_F(FieldClearingTest, SeedGatheredBeforeThereIsStorageStartsTheTillingOnceThereIs) {

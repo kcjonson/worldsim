@@ -8798,19 +8798,6 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
 	}
 
-	// Without it the cut for a container's minimum brings a field's seed in, or what is cut for the container is left lying.
-	TEST_F(ChainSeedTest, ACutForAMinimumAndACutForAFieldServeTheirOwnGoalsAlone) {
-		addCutter();
-		const StorageRoot root = ruledRoot(cutter, {12.0F, -8.0F}, kSeed, 0, StoragePriority::High, 20);
-		settle();
-		decideAtOnce(cutter);
-		world->update(kTick);
-		EXPECT_EQ(optionsOf(cutter, "gather_seed", seedGoal).size(), 1U);
-		EXPECT_TRUE(optionsOf(cutter, "gather_seed", root.goal).empty());
-		EXPECT_EQ(optionsOf(cutter, "stock_cut", root.goal).size(), 1U);
-		EXPECT_TRUE(optionsOf(cutter, "stock_cut", seedGoal).empty());
-	}
-
 	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the
 	// walls leave out its one corner, which every outline round the rest takes in.
 	TEST_F(ChainStripTest, AFieldPartlyWalledInIsTilledInTheCornerLeftOut) {
