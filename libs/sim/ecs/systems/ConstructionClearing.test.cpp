@@ -2916,15 +2916,21 @@ namespace ecs::test {
 		strips.setFields(&store, &worked);
 		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
 		strips.setStripsCutPerUpdate(100);
+		const auto stepBoth = [&](int updates) {
+			for (int update = 0; update < updates; ++update) {
+				step(1);
+				strips.update(0.0F);
+			}
+		};
 		const EntityID field = drawField({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
-		step(32);
+		stepBoth(32);
 		ASSERT_EQ(construction->groundTaken(field).size(), 2U);
 		EXPECT_FALSE(construction->groundTaken(field)[0].known) << "its chunk isn't placed";
 		placeAroundTheSite({placed(kTree, {32.1F, 5.0F})}, {32.0F, 10.0F});
-		step(29);
+		stepBoth(29);
 		EXPECT_TRUE(construction->groundTaken(field)[0].known);
 		EXPECT_FALSE(construction->groundTaken(field)[1].known) << "not read since";
-		step(1);
+		stepBoth(1);
 		EXPECT_TRUE(construction->groundTaken(field)[1].known);
 		for (const TileGround& tile : construction->groundTaken(field)) {
 			EXPECT_EQ(tile.taken.size(), 1U) << "it stands on one and leans over the other";
