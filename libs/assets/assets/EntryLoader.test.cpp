@@ -1266,7 +1266,7 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
     <weigh fact="distance" by="-1"/>
   </query>
   <query id="builder_spot"><from goal="spots"/><weigh fact="distance" by="-1"/></query>
-  <work id="till" goal="till" category="farming" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <work id="till" goal="till" category="hauling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
   <chain id="till"><go to="source"/><do action="milk" claims="use"/></chain>
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
   <action id="milk" seconds="5" hands="free" interruptable="false">
