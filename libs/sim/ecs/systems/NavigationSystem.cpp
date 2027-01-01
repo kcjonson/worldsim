@@ -517,7 +517,7 @@ namespace ecs {
 					// any slant, comes back within that ring.
 					const glm::vec2 from   = (*best - meters) / before;
 					const float		turns  = (std::sqrt(2.0F * before * step) + kRingMeters) / ring;
-					for (float turned = 0.0F; turned <= std::min(turns, std::numbers::pi_v<float>); turned += kRingMeters * 0.5F / ring) {
+					for (float turned = 0.0F; turned <= std::min(turns, std::numbers::pi_v<float>); turned += step / ring) {
 						const glm::vec2 along = from * std::cos(turned) * ring;
 						const glm::vec2 aside = glm::vec2{-from.y, from.x} * std::sin(turned) * ring;
 						consider(meters + along + aside);
