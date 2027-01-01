@@ -191,16 +191,18 @@ namespace ecs {
 			}
 		}
 
-		// Remove goals for stations that no longer exist, have no WorkQueue, or are in a crate
+		// Remove goals for stations that no longer exist, have no WorkQueue, are in a crate, or are ordered taken apart. A
+		// placing or deconstruct goal that has the station's slot is another system's.
 		for (EntityID oldStation : stationsWithGoals) {
-			if (const auto* existingGoal = goalRegistry.getGoalByDestination(oldStation)) {
+			const auto* existingGoal = goalRegistry.getGoalByDestination(oldStation);
+			if (existingGoal != nullptr && existingGoal->owner == GoalOwner::CraftingGoalSystem) {
 				goalRegistry.removeGoalWithChildren(existingGoal->id);
 			}
 		}
 	}
 
 	bool CraftingGoalSystem::keepStationGoals(EntityID station, ColonySupply& supply, CraftMaterials& materials) {
-		// One gone or crated since its craft ended is the poll's to clear up.
+		// One gone, crated, or ordered taken apart since its craft ended is the poll's to clear up.
 		auto*		queue = world->isAlive(station) && isWorkingStation(*world, station) ? world->getComponent<WorkQueue>(station) : nullptr;
 		const auto* location = queue != nullptr ? world->getComponent<Location>(station) : nullptr;
 		if (location == nullptr) {

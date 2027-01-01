@@ -239,6 +239,23 @@ namespace ecs::test {
 		EXPECT_FALSE(world->getComponent<StructureBlueprint>(blueprint)->teardownBegun);
 	}
 
+	// A placed item ordered taken apart has no Structure: its order alone is what is worked down.
+	TEST_F(BuildActionSystemTest, AnOrderedItemWithNoStructureIsTakenDownOnce) {
+		std::vector<EntityID> takenDown;
+		actionSystem->setStructureDeconstructedCallback([&takenDown](EntityID entity) { takenDown.push_back(entity); });
+		auto builder = createBuilder(0.0F);
+		auto item = createBlueprint(20.0F);
+		world->getComponent<StructureBlueprint>(item)->phase = StructureBlueprint::BuildPhase::Complete;
+		world->getComponent<StructureBlueprint>(item)->workDone = 20.0F;
+		ASSERT_FALSE(world->hasComponent<Structure>(item));
+		startDeconstruct(builder, item);
+		world->update(1.0F);
+		EXPECT_TRUE(world->getComponent<StructureBlueprint>(item)->teardownBegun);
+		EXPECT_TRUE(takenDown.empty());
+		world->update(5.0F);
+		EXPECT_EQ(takenDown, std::vector<EntityID>{item});
+	}
+
 	// Begun means work came off.
 	TEST_F(BuildActionSystemTest, ATeardownBeginsAtItsFirstWork) {
 		auto builder = createBuilder(5.0F);

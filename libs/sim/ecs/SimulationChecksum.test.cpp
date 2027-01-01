@@ -25,6 +25,7 @@
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
+#include "components/StructureBlueprint.h"
 #include "components/Task.h"
 #include "components/Thoughts.h"
 #include "components/Traits.h"
@@ -145,6 +146,10 @@ namespace ecs {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
 									 .ok());
 				 }},
+				// A placed item's order to be taken apart, which has no Structure.
+				{ChecksumPart::Construction, [&] { world.addComponent<StructureBlueprint>(mover, StructureBlueprint{}).workDone = 5.0F; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->demolishing = true; }},
+				{ChecksumPart::Construction, [&] { world.removeComponent<StructureBlueprint>(mover); }},
 				{ChecksumPart::Fields,
 				 [&] {
 					 ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, 0).refusal, "");

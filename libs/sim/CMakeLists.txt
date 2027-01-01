@@ -83,6 +83,7 @@ add_library(sim
     ecs/StorageChanges.cpp
     ecs/StorageLevels.cpp
     ecs/StoreOrDrop.cpp
+    ecs/TakeApart.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/Wearing.cpp

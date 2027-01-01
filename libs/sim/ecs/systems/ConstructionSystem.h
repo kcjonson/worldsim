@@ -247,7 +247,7 @@ namespace ecs {
 		/// left as it was before the order, with no order, no work undone, and nothing refunded, and its
 		/// Deconstruct goal goes, so a colonist on his way to it decides again (the deconstruct work's guards
 		/// refuse a structure not ordered down). False, with nothing changed, when it is not ordered down or
-		/// its teardown has started; started work finishes. A removal's cancel is its one caller.
+		/// its teardown has started; started work finishes. Called by a removal's cancel and a placed item's (cancelApart).
 		bool withdrawDemolition(EntityID blueprintEntity);
 
 		/// Drop what `blueprintEntity` holds beyond its requirement at `at`, through the drop a cancelled
@@ -344,6 +344,16 @@ namespace ecs {
 		/// A structure whose topology record is already gone (cancelled outside a tick by
 		/// cancelBlueprint or a removal's cancel, its entity waiting for the deferred destroy) keeps no goal.
 		void decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
+
+		/// Keep the top-level Deconstruct goal of `entity`, made if it has none, at `status` and where `entity` now is. Its id.
+		uint64_t keepDeconstructGoal(EntityID entity, const StructureBlueprint& blueprint, GoalStatus status);
+
+		/// Keep a Deconstruct goal for every placed item ordered taken apart (TakeApart.h), taking each out of `withGoals`.
+		/// Nobody works on a crate somebody carries.
+		void followItemsOrderedApart(std::unordered_set<EntityID>& withGoals);
+
+		/// Put down what each of them holds once its work has begun: till then the order can be taken back at no cost.
+		void emptyItemsBeingTakenApart();
 
 		/// Remove a demolishing blueprint at once: a wall's openings cancelled with their deliveries returned,
 		/// its own deliveries dumped, its goals dropped, and the deconstructed callback fired. The no-work
@@ -448,6 +458,7 @@ namespace ecs {
 		bool				  structureCompleted = false;
 		std::vector<EntityID> sitesAwaitingHost;
 		std::vector<EntityID> suppliedSites;
+		std::vector<EntityID> itemsOrderedApart; // as the last poll found them
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
 		std::uint32_t m_frameCounter = 0;

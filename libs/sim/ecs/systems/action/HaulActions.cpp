@@ -10,6 +10,7 @@
 #include "../../PointText.h"
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
+#include "../../TakeApart.h"
 #include "../../UniqueItems.h"
 #include "../../WorkServices.h"
 #include "../../WhereItGoes.h"
@@ -83,6 +84,9 @@ namespace ecs {
 					receiver.itemDefName.c_str(),
 					static_cast<unsigned long long>(receiver.receiverEntityId)
 				);
+				return false;
+			}
+			if (isOrderedApart(*world, stationEntity)) {
 				return false;
 			}
 

@@ -3,6 +3,7 @@
 #include "assets/AssetBootstrap.h"
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
+#include "assets/PartsAsset.h"
 #include "assets/Quality.h"
 #include "assets/RecipeRegistry.h"
 #include "assets/figure/FigureDef.h"
@@ -56,6 +57,10 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	}
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->inputs.size(), 3U);
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->inputs[0].count, 2U);
+	EXPECT_EQ(recipes.recipeMaking("StorageBox"), recipes.getRecipe("StorageBox"));
+	EXPECT_EQ(recipes.recipeMaking("SleepingSpot"), recipes.getRecipe("SleepingSpot"));
+	EXPECT_EQ(recipes.recipeMaking("TestPartsBox"), nullptr) << "placeable, and nothing makes it";
+	EXPECT_EQ(recipes.recipeMaking("AxePrimitive"), nullptr) << "made, and not placeable";
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->skillDefName, "Woodworking");
 	EXPECT_TRUE(recipes.getRecipe("StorageBox")->innate);
 	EXPECT_EQ(recipes.getRecipe("Shelf")->stationDefName, "Workbench");
@@ -269,6 +274,26 @@ TEST(AssetBootstrapTest, RecipeMistakesNameTheFileAndTheRecipeAndLoadNoRecipes) 
 			"tools/Bad.xml: <RecipeDef defName=\"Recipe_Bad\"> station \"Test_Bnch\" names no definition"
 		})
 	);
+
+	AssetDefinition table;
+	table.defName = "Test_Table";
+	table.parts = std::make_shared<const PartsAsset>(PartsAsset{});
+	definitions.registerTestDefinition(std::move(table));
+	{
+		const TempAssetFolder twice;
+		for (const char* name : {"Recipe_OneTable", "Recipe_TwoTable"}) {
+			twice.write(
+				std::string(name) + ".xml",
+				"<RecipeDef><defName>" + std::string(name) + "</defName><outputs><output thing=\"Test_Table\"/></outputs>" + work + "</RecipeDef>"
+			);
+		}
+		EXPECT_FALSE(recipes.loadRecipesFromFolder(twice.root));
+		EXPECT_EQ(
+			recipes.problems(),
+			std::vector<std::string>{"Recipe_TwoTable.xml: <RecipeDef defName=\"Recipe_TwoTable\"> makes \"Test_Table\", as \"Recipe_OneTable\" "
+									 "does: a placeable item has one recipe"}
+		);
+	}
 
 	const TempAssetFolder folder;
 	writeAxeRecipe(folder);
