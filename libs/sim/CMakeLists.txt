@@ -151,6 +151,7 @@ add_library(sim
     fields/FieldStore.cpp
     fields/Plantings.cpp
     fields/RowAxes.cpp
+    fields/StandLayout.cpp
     fields/StripCutter.cpp
     fields/WorkedGround.cpp
     nav/ClosedDoors.cpp
