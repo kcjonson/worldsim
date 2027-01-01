@@ -110,6 +110,7 @@ add_library(world-sim-game STATIC
     scenes/game/world/Arrival.cpp
     scenes/game/world/CountedNouns.cpp
     scenes/game/world/GameSimulation.cpp
+    scenes/game/world/HeldOrders.cpp
     scenes/game/world/MoveOrderGoal.cpp
     scenes/game/world/recording/OrderRecorder.cpp
     scenes/game/world/recording/PlayerState.cpp
@@ -314,6 +315,7 @@ if(BUILD_TESTING)
         scenes/game/GameSceneEntry.test.cpp
         scenes/game/world/Arrival.test.cpp
         scenes/game/world/EscapeKey.test.cpp
+        scenes/game/world/HeldOrders.test.cpp
         scenes/game/world/MoveOrderGoal.test.cpp
         scenes/game/world/WorldPointer.test.cpp
         scenes/game/world/construction/AreaTarget.test.cpp
@@ -335,6 +337,7 @@ if(BUILD_TESTING)
         scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PendingSpawns.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
+        scenes/game/world/recording/PlayerState.test.cpp
         scenes/game/world/selection/LiveSelection.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/RelativePlaceText.test.cpp

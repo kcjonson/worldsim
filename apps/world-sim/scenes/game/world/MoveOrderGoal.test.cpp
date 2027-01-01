@@ -380,6 +380,20 @@ TEST_F(MoveOrderTest, AnOrderWithNowhereNearerEndsAnEarlierWalk) {
 	EXPECT_LT(glm::distance(at(), stood), 0.1F);
 }
 
+// Standing where nobody can, with nowhere nearer the click, he is told of the place the order takes him to.
+TEST_F(MoveOrderTest, ThePlaceToldIsTheOneTheOrderSendsHimTo) {
+	visibility.setRevealed(false);
+	const world::WorldPoint inTheWater = pointFromLanding(glm::vec2{0.0F, kNearBankY + 0.5F});
+	const world::WorldPoint clicked = pointFromLanding(glm::vec2{0.0F, 200.0F});
+	ecs::setPosition(world, walker, inTheWater);
+	ASSERT_FALSE(navigation.isValidPosition(inTheWater));
+	ASSERT_FALSE(world_sim::moveOrderGoal(world, walker, clicked).has_value());
+	const std::optional<world::WorldPoint> told = order.placeFor(world, walker, clicked);
+	ASSERT_TRUE(told.has_value());
+	EXPECT_TRUE(navigation.isValidPosition(*told));
+	EXPECT_EQ(order.give(world, walker, clicked), told);
+}
+
 // MovementSystem gives up a way nav still knows, held on it by something else: he stops where he has got to, for a seen click
 // and for an unseen one, whose goal is another from every place he stands at. Held there too, the order is over.
 TEST_F(MoveOrderTest, AWayHeCantFollowEndsTheOrderWhereHeIs) {

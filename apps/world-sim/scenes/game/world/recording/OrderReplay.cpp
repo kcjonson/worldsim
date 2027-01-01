@@ -413,10 +413,10 @@ namespace world_sim {
 				}
 				const std::string	defName = text("thing");
 				const std::uint32_t turn = assets::turnQuantaFromRadians(static_cast<float>(*rotation));
-				to.placement.spawnEntity(defName, *at, turn);
+				const ecs::EntityID item = to.placement.spawnEntity(defName, *at, turn);
 				if (PlacementSystem::isPartsDef(defName)) {
-					world.getSystem<ecs::PlacedItemSystem>().items().hold(
-						defName, *at, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get()
+					world.getSystem<ecs::PlacedItemSystem>().items().setInstalled(
+						item, defName, *at, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get()
 					);
 				}
 				return {};

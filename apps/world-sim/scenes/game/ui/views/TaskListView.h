@@ -30,8 +30,8 @@ namespace world_sim {
 
 		explicit TaskListView(const Args& args);
 
-		// Each frame while it's open: rebuilds when the colonist changes or its trace is evaluated again, and between
-		// decisions rewrites only the current action's line, whose progress runs on.
+		// Each frame while it's open: rebuilds when the colonist changes, he is taken over or let go, or his trace is
+		// evaluated again, and between decisions rewrites only the current action's line, whose progress runs on.
 		void update(const ecs::World& world, ecs::EntityID colonistId);
 
 		[[nodiscard]] const char* typeName() const override { return "TaskListView"; }
@@ -45,6 +45,7 @@ namespace world_sim {
 		std::function<void()>  onClose;
 		sitka::Size			   givenMaxSize; // Component keeps no getter for it
 		ecs::EntityID		   lastColonistId{};
+		bool				   lastControlled = false;
 		bool				   built = false;
 		float				   lastEvaluationTime = -1.0F;
 		sitka::Ref<sitka::Text>	   title;

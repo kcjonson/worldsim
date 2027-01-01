@@ -23,6 +23,7 @@
 #include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
+#include "scenes/game/world/HeldOrders.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/mood/EpisodeMarkers.h"
@@ -195,19 +196,18 @@ namespace {
 					},
 				.onColonistControlToggle =
 					[this](ecs::EntityID entityId) {
-						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 						if (m_controlledColonist == entityId) {
 							releaseControlledColonist();
 						} else {
 							// A colonist in an episode cannot be taken over until it ends; the player is told so, and whoever he
 							// controls stays his.
-							if (ai.enterControl(entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
+							if (heldOrders.control(*ecsWorld, entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
 								toastNeedsAMoment(entityId);
 								return;
 							}
 							// One colonist is controlled at a time; the prior one is let go.
 							if (m_controlledColonist != 0) {
-								ai.releaseControl(m_controlledColonist);
+								heldOrders.release(*ecsWorld, m_controlledColonist);
 							}
 							m_controlledColonist = entityId;
 						}
@@ -881,7 +881,7 @@ namespace {
 			// the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
 				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
-				if (const auto goal = moveOrder.give(*ecsWorld, m_controlledColonist, clicked)) {
+				if (const auto goal = heldOrders.walk(*ecsWorld, m_controlledColonist, clicked)) {
 					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
 				}
@@ -1020,8 +1020,8 @@ namespace {
 			// must be seen before the release places it.
 			m_drawingSystem->refreshStroke();
 
-			// Fade out the player move-order marker.
-			if (m_moveMarkerTtl > 0.0F) {
+			// Fade out the player move-order marker, once the walk it marks is given.
+			if (m_moveMarkerTtl > 0.0F && !heldOrders.holdsWalk(m_controlledColonist)) {
 				m_moveMarkerTtl -= dt;
 			}
 
@@ -1088,6 +1088,9 @@ namespace {
 			}
 
 			auto updateStart = Clock::now();
+			// Asked once, after the frame's input: a pause stops this frame's update. Paused, the simulation isn't updated at
+			// all; the player still looks round and gives orders, and what the simulation makes of them comes after.
+			const bool paused = ecsWorld->getSystem<ecs::TimeSystem>().isPaused();
 
 			int viewportWidth = 0;
 			int viewportHeight = 0;
@@ -1117,18 +1120,29 @@ namespace {
 			buildings.sync(m_drawingSystem->world());
 			buildings.setPreview(m_drawingSystem->previewOutline());
 
+			if (!paused) {
+				placeHerds();
+				giveHeldOrders();
+			}
+			// Each paused frame too, or a pause's orders would be written by kind and not as they were given.
 			if (app::kDevServerCompiledIn && recorder != nullptr) {
 				recorder->beforeUpdate();
 			}
-			ecsWorld->update(dt);
-			collectEntities(dt, viewportWidth, viewportHeight);
-			ground->letGoOfLanding(); // the crew took holds of their own in that update
-			m_drawingSystem->mergeTouchingFloors();
-			if (app::kDevServerCompiledIn && recorder != nullptr) {
-				recorder->afterUpdate(static_cast<double>(dt));
+			if (!paused) {
+				ecsWorld->update(dt);
 			}
-			// After the recorder has looked, so that where he is sent now is written down as a move order.
-			moveOrder.follow(*ecsWorld);
+			collectEntities(dt, viewportWidth, viewportHeight);
+			if (!paused) {
+				ground->letGoOfLanding(); // the crew took holds of their own in that update
+				m_drawingSystem->mergeTouchingFloors();
+			}
+			if (app::kDevServerCompiledIn && recorder != nullptr) {
+				recorder->afterUpdate(paused ? 0.0 : static_cast<double>(dt));
+			}
+			if (!paused) {
+				// After the recorder has looked, so that where he is sent now is written down as a move order.
+				moveOrder.follow(*ecsWorld);
+			}
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(
@@ -1610,9 +1624,17 @@ namespace {
 
 		/// Hands the controlled colonist back to his own decisions; his pending move order goes with it.
 		void releaseControlledColonist() {
-			ecsWorld->getSystem<ecs::AIDecisionSystem>().releaseControl(m_controlledColonist);
+			heldOrders.release(*ecsWorld, m_controlledColonist);
 			m_controlledColonist = 0;
 			m_moveMarkerTtl = 0.0F;
+		}
+
+		/// What the player ordered in a pause. One in whom an episode began meanwhile is not his to drive after all.
+		void giveHeldOrders() {
+			for (const ecs::EntityID colonist : heldOrders.give(*ecsWorld)) {
+				forgetControlOf(colonist);
+				toastNeedsAMoment(colonist);
+			}
 		}
 
 		// The topmost menu, dialog or panel; null when there is none.
@@ -1716,7 +1738,6 @@ namespace {
 		/// cancelling those of chunks that unloaded and dropping their placement data.
 		void processNewChunks() {
 			m_asyncProcessor->update();
-			placeHerds();
 		}
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
@@ -2041,7 +2062,7 @@ namespace {
 
 		/// Handle Demolish foundation, or Cancel on a blueprint, from a foundation's info panel
 		/// (DrawingSystem::demolishFoundation): a colonist tears it down over time, and the deconstructed-completion
-		/// callback removes the topology; a blueprint no work has gone into goes at the next construction tick.
+		/// callback removes the topology; a blueprint no work has gone into goes at once.
 		void handleDemolishFoundation() {
 			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
@@ -2336,6 +2357,7 @@ namespace {
 		world::WorldPoint m_moveMarkerWorld;
 		float		  m_moveMarkerTtl = 0.0F;
 		world_sim::MoveOrder moveOrder;
+		world_sim::HeldOrders heldOrders{moveOrder};
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		std::optional<worldgen::globe::Landing>							landingSite;

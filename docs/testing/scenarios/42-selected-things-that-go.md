@@ -13,7 +13,7 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 
 1. `/api/dev/give?material=AxePrimitive&n=1&where=colonist`. Click a tree near him and press Chop, and leave it selected at `/api/dev/time?speed=3`: when the tree falls, its panel closes.
 2. Click the wood it left: the panel reads Wood and a quantity. `/api/dev/spawn?def=StorageBox&at=<X+9>,<Y>`: the quantity drops as he hauls, and the panel closes with the last of it.
-3. Pause (`time?speed=0`). `/api/dev/foundation?pts=X,Y;X+6,Y;X+6,Y+5;X,Y+5&material=Wood&built=1`, then `/api/dev/walls?pts=X+3,Y+0.1;X+3,Y+4.9&material=Wood&thickness=Standard&built=1&close=0`, then `/api/dev/opening?type=Door&seg=<the wall's id>&t=0.5&thickness=Regular&built=1`: a floor with a wall across it and a door in the wall.
+3. Pause (`time?speed=0`). `/api/dev/foundation?pts=X,Y;X+6,Y;X+6,Y+5;X,Y+5&material=Wood&built=1`, then `/api/dev/walls?pts=X+3,Y+0.1;X+3,Y+4.9&material=Wood&thickness=Standard&built=1&close=0`, then `/api/dev/opening?type=Door&seg=<the wall's id>&t=0.5&thickness=Regular&built=1`: a floor with a wall across it and a door in the wall. Run a second (`time?speed=1`, then `speed=0`).
 4. Click the door and press Demolish: the panel closes. Click the door again: its panel is back, with `Open and close` picked of its three choices and `Door: Closed`.
 5. `time?speed=3`: once he has taken the door down, the panel closes.
 6. The same with the wall (Demolish segment), then the floor (Demolish foundation).

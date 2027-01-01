@@ -49,7 +49,7 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 32. Order Bob to (-18, -67.2): once the door reads `closed`, light leaves through the window only. `door?id=<id>&set=always-open`: it leaves by the doorway too, each beam soft-sided.
 33. Order him to (-18, -65.9): the beam through the door keeps a bright core.
 34. Set the game speed to 0 (`time?speed=0`): no one moves, Bob stays at (-18, -65.9).
-35. Spawn a colonist at (-28, -67.2), 8 m west of the room: along its west wall no dark strip, only the shadows off its two west corners.
+35. Spawn a colonist at (-28, -67.2), 8 m west of the room, and run a second (`time?speed=1`, then `speed=0`): along its west wall no dark strip, only the shadows off its two west corners.
 36. Remove her.
 37. Set the game speed back to 1 (`time?speed=1`): Bob's panel still says Controlled.
 38. Order Bob to (-22, -62.2), out the door and past the room's south-west corner: the room's shadow swings round the corner with no jump.

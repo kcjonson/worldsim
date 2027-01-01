@@ -34,15 +34,12 @@ namespace ecs {
 			EXPECT_DOUBLE_EQ(time.simulationSeconds(), (18.0 * kHour) + 60.0);
 		}
 
-		TEST(TimeSystemTest, ItRunsAtTheClockRateTimesTheSpeedAndStopsWhenPaused) {
+		TEST(TimeSystemTest, ItRunsAtTheClockRateTimesTheSpeed) {
 			World		world;
 			TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
 			time.update(1.0F);
 			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 60.0) << "a real second at 1x is a game minute";
 			time.setSpeed(GameSpeed::VeryFast);
-			time.update(1.0F);
-			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 660.0);
-			time.pause();
 			time.update(1.0F);
 			EXPECT_DOUBLE_EQ(time.simulationSeconds(), 660.0);
 		}

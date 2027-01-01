@@ -5,10 +5,10 @@
 #include <ecs/WorkRowStats.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/HeldControl.h>
 #include <ecs/components/LowMood.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
-#include <ecs/components/PlayerControlled.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
@@ -115,8 +115,9 @@ namespace world_sim::adapters {
 	}
 
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
-		// The card reads "Idle" for an empty label (ColonistListItem).
-		if (ecs::standsIdle(world, colonist)) {
+		// The card reads "Idle" for an empty label (ColonistListItem). One taken over in a pause has his task until the game
+		// runs, and is shown without it already.
+		if (ecs::shownAsControlled(world, colonist) || ecs::standsIdle(world, colonist)) {
 			return {"", -1.0F};
 		}
 		const auto* task = world.getComponent<ecs::Task>(colonist);
@@ -150,7 +151,7 @@ namespace world_sim::adapters {
 				.mood = mood.value,
 				.activity = std::move(activity.label),
 				.activityProgress = activity.progress,
-				.playerControlled = world.getComponent<ecs::PlayerControlled>(entity) != nullptr,
+				.playerControlled = ecs::shownAsControlled(world, entity),
 				.inEpisode = world.getComponent<ecs::LowMoodEpisode>(entity) != nullptr,
 			});
 		}
