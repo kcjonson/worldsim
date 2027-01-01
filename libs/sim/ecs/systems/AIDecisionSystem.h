@@ -1492,8 +1492,8 @@ private:
 	void putOrderDown(EntityID colonist, const Task& task, const EvaluatedOption& selected);
 	/// `task` runs the chain of the order `colonist` holds.
 	[[nodiscard]] bool runsHeldOrder(EntityID colonist, const Task& task) const;
-	/// `task` is interruptable work under way in `action`: a craft at its station, or the work of the order `colonist`
-	/// holds. The switch gate ranks it on own_unfinished_work, whatever rung its option was on.
+	/// `task` is interruptable work under way in `action`: a craft at its station, a strip of a field tilled, or the work
+	/// of the order `colonist` holds. The switch gate ranks it on own_unfinished_work, whatever rung its option was on.
 	[[nodiscard]] bool workUnderWay(EntityID colonist, const Task& task, const struct Action& action) const;
 	/// `selected`, an urgent need's option, serves only needs that were already urgent when the work of the order `task`
 	/// runs went under way: they wait for it (PlayerOrder::urgentAtWork).

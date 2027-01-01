@@ -223,6 +223,11 @@ namespace ecs {
 		return stretch != nullptr && stretch->worker == worker && !stretch->isEnded ? stretch : nullptr;
 	}
 
+	std::optional<world::WorldPoint> StripSystem::placeReached(EntityID worker, const StripKey& key) const {
+		const fields::Stretch* stretch = stretchOf(worker, key);
+		return stretch != nullptr ? std::optional(fields::placeOf(stretch->rows, stretch->middleAhead())) : std::nullopt;
+	}
+
 	bool StripSystem::moveOn(EntityID worker, const StripKey& key, double millimeters) {
 		return worked->moveOn(worker, key, millimeters);
 	}

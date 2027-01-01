@@ -129,7 +129,7 @@ The key names a place in the field's layout and not a piece of ground, so cuttin
 
 At 2 m2 an hour a strip of new ground is five hours' work, so it is a few sittings.
 
-A stretch closes its strip to everyone **but its worker**, by the claim. A colonist at work decides again every half second of play, and must be offered the strip they are on, or the decision would send them elsewhere. So while a strip has a stretch it stays as it was offered: it isn't cut again, and it doesn't close when a tile under it is unknown for a moment. What changed meanwhile counts once the stretch is joined. So what is offered of it can't be made again from the ground as it is now. The action (WOR-1890's second part) has it offered at the place the work has reached.
+A stretch closes its strip to everyone **but its worker**, by the claim. A colonist at work decides again every half second of play, and must be offered the strip they are on, or the decision would send them elsewhere. So while a strip has a stretch it stays as it was offered: it isn't cut again, and it doesn't close when a tile under it is unknown for a moment. What changed meanwhile counts once the stretch is joined. So what is offered of it can't be made again from the ground as it is now. It is offered them where the work has come to (`StripSystem::placeReached`), and nothing is asked of the way there. No other work takes them off it, as with a craft at its station, however near it is; an urgent need does (`AIDecisionSystem::workUnderWay`).
 
 Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it starts from the ground as it is then, whoever stopped there since the strip was chosen. Somebody at work on it already goes on from where they have come to.
 
@@ -214,7 +214,7 @@ Ending the chain files no refusal, so they decide again at once, and the strip a
 
 **Skill.** The rate is for a middling farmer. It takes the shape building has, 8% a level, set so that level 10 of 20 gives the rate as written.
 
-**The pose** is the `work` clip, facing along the row. `poseAtTarget` turns only toward a thing or an entity, so it gains the strip's direction.
+**The pose** is the `work` clip, facing along the row. `creaturePose` takes the direction from the action's target, as the strip is no thing to turn toward.
 
 **No tool is needed, or looked for.** Hands are the first rate, and all ground is new ground in this step. The rate for worked ground (8 m2 an hour) arrives with `Worked`.
 

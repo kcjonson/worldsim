@@ -127,6 +127,13 @@ namespace ecs {
 		if (action == nullptr || !action->isActive() || task == nullptr || task->state != TaskState::Arrived) {
 			return {};
 		}
+		if (const WorkedStrip* till = action->workedStrip()) {
+			CreaturePose pose{.motion = action->values->motion};
+			if (!pose.motion.empty()) {
+				pose.turnRadians = turnToward(till->ahead);
+			}
+			return pose;
+		}
 		return poseAtTarget(world, entity, *task, action->values->motion);
 	}
 

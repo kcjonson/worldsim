@@ -81,6 +81,8 @@ namespace ecs {
 		bool beginStretch(EntityID worker, const fields::StripKey& key, const world::WorldPoint& from);
 		/// The work of `worker` on that strip; null for none, or once it has ended. Good until the next is begun or joined.
 		[[nodiscard]] const fields::Stretch* stretchOf(EntityID worker, const fields::StripKey& key) const;
+		/// Where that work has come to, in the middle of his ground there; nullopt for none.
+		[[nodiscard]] std::optional<world::WorldPoint> placeReached(EntityID worker, const fields::StripKey& key) const;
 		/// WorkedGround::moveOn.
 		[[nodiscard]] bool moveOn(EntityID worker, const fields::StripKey& key, double millimeters);
 		/// That half metre of a strip, counted from the strip's start, in the rows' millimetres.

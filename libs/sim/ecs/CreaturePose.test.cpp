@@ -159,6 +159,15 @@ TEST_F(CreaturePoseTest, AWorkTargetWithNoUsePoseTurnsHimTowardIt) {
 	EXPECT_FALSE(pose().turnRadians.has_value()) << "an action with no motion turns nothing";
 }
 
+// Without it he tills with his back to the work, or sideways, as the strip is no thing to turn to.
+TEST_F(CreaturePoseTest, TillingHeFacesAlongTheRow) {
+	doing(working, TaskState::Arrived);
+	world.getComponent<Action>(creature)->rowTarget = WorkedStrip{.strip = {.field = 7}, .ahead = {-10.0F, 0.0F}};
+	EXPECT_EQ(pose().motion, "work");
+	ASSERT_TRUE(pose().turnRadians.has_value());
+	EXPECT_FLOAT_EQ(*pose().turnRadians, kQuarterTurn) << "the row runs to the screen's left";
+}
+
 TEST(TurnTowardTest, IsTheTurnWhoseFrontIsTheDirection) {
 	EXPECT_NEAR(turnToward({0.0F, 1.0F}), 0.0F, 1e-6F);
 	EXPECT_NEAR(turnToward({-1.0F, 0.0F}), kQuarterTurn, 1e-6F) << "a quarter turn clockwise faces the screen's left";

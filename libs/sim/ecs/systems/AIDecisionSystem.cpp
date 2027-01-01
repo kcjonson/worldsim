@@ -911,7 +911,7 @@ namespace ecs {
 				// Work the player switched off ends the same way.
 				if (shouldSwitch && !leftColonyWork && !bumped && !withdrawn && !switchedOffNow && hasActiveAction &&
 					previousState == TaskState::Arrived) {
-					// Work under way (a craft at its station, an order's work) ranks on own_unfinished_work: no other work
+					// Work under way (a craft at its station, a strip tilled, an order's work) ranks on own_unfinished_work: no other work
 					// order takes him off it, only what outranks finishing (an urgent or critical need, a new order, a mood
 					// episode).
 					const uint8_t runningTier = workUnderWay(entity, task, *action) ? m_rungs.ownUnfinishedWork : currentTier;
