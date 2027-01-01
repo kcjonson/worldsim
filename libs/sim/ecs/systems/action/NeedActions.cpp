@@ -11,6 +11,7 @@
 #include "../../components/Appearance.h"
 #include "../../components/Inventory.h"
 #include "../../components/LowMood.h"
+#include "../../components/Task.h"
 #include "../../components/Transform.h"
 
 #include "assets/AssetRegistry.h"
@@ -69,7 +70,12 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::applySpawn(const SpawnRow& row, world::WorldPoint standing, Inventory& inventory) {
+	bool ActionSystem::applySpawn(const SpawnRow& row, EntityID spawner, world::WorldPoint standing, Inventory& inventory) {
+		// What he walked to says it even when it has been taken away since: he finishes as he began.
+		if (row.unlessAt.has_value() &&
+			assets::AssetRegistry::Get().hasCapability(world->getComponent<Task>(spawner)->chain.stepTarget.defNameId, *row.unlessAt)) {
+			return true;
+		}
 		if (row.intoHands) {
 			auto&		registry = assets::AssetRegistry::Get();
 			const auto* def = registry.getDefinition(row.def);

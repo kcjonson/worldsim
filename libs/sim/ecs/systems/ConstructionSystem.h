@@ -274,6 +274,8 @@ namespace ecs {
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
 		/// Keep the root goal of the field the round is at, and its marks to what lies on its next tile.
 		void lookOverNextTile();
+		/// The goal of the field's crop's seed, under its root; none with no crop.
+		void keepSeedGoal(const fields::Field& field, uint64_t root);
 		/// Whether the wall or opening waits for what it stands on to be built.
 		[[nodiscard]] bool awaitsHost(const Structure& structure) const;
 		/// keepSiteGoals for each site that waited on its host at the last pass and no longer does.

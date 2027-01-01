@@ -120,11 +120,25 @@ namespace ecs {
 					return GoalType::Marked;
 				case assets::WorkGoal::Till:
 					return GoalType::Till;
+				case assets::WorkGoal::Seed:
+					return GoalType::Seed;
 				case assets::WorkGoal::Root:
 				case assets::WorkGoal::Care:
 					break;
 			}
 			return std::nullopt;
+		}
+
+		/// The chain the cut `work` runs to leave its goods where they were cut: the one its entry gives for that, or its own
+		/// when that ends by dropping them. None for a cut that has neither.
+		[[nodiscard]] assets::EntryHandle<assets::ChainEntry>
+		leavingChainOf(const assets::EntryLibrary& entries, const assets::WorkEntry& work) {
+			if (work.chainWithoutHauling.has_value()) {
+				return work.chainWithoutHauling->handle;
+			}
+			const std::vector<assets::ChainStep>& steps = entries.chains[work.chain.handle.index].steps;
+			const auto*							  drop = !steps.empty() ? std::get_if<assets::DropStep>(&steps.back().step) : nullptr;
+			return drop != nullptr && drop->toGround ? work.chain.handle : assets::EntryHandle<assets::ChainEntry>{};
 		}
 
 		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a storage container's key
@@ -1017,7 +1031,7 @@ namespace ecs {
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
-				.leaving = cuts && work.chainWithoutHauling.has_value() ? work.chainWithoutHauling->handle : assets::EntryHandle<assets::ChainEntry>{},
+				.leaving = cuts ? leavingChainOf(entries, work) : assets::EntryHandle<assets::ChainEntry>{},
 				.texts = texts,
 				.carrying = given(work.carrying, label),
 				.awaiting = given(work.awaiting, label),
@@ -2293,8 +2307,7 @@ namespace ecs {
 		storageRoots.clear();
 		readGathered(decision.currentTask);
 		m_needs.goodsAbout.clear();
-		// Only a colonist the player has set something for can be on such a cut, so with nothing set this walks nobody.
-		for (auto [cutter, priorities, task] : world->view<WorkPriorities, Task>()) {
+		for (auto [cutter, member, task] : world->view<ColonyMember, Task>()) {
 			const bool lands = leavesItsGoods(task) && task.navState != NavState::CantFindWayTo && task.bumpedBy == kInvalidEntity;
 			const assets::AssetDefinition* source = lands ? m_registry.getDefinitionById(task.chain.source.defNameId) : nullptr;
 			if (source != nullptr && source->capabilities.harvestable.has_value()) {
@@ -2624,7 +2637,8 @@ namespace ecs {
 		StoredUnits stored = countStored(decision, item);
 		for (const uint64_t goalId : nearGoals) {
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(goalId);
-			if (root == nullptr || root->parentGoalId.has_value() || !takesGoods(*root) || root->status == GoalStatus::NowhereToStand) {
+			if (root == nullptr || root->parentGoalId.has_value() || !workRootOf(*root).has_value() ||
+				root->status == GoalStatus::NowhereToStand) {
 				continue;
 			}
 			if (root->owner != GoalOwner::StorageGoalSystem) {
@@ -2692,7 +2706,8 @@ namespace ecs {
 				if (!countedPiles.insert(key).second) {
 					continue;
 				}
-				const world::WorldPoint at = placeKeyCentre(key);
+				// Not the middle of its key's cell: that can lie in the next one, where no pile is found.
+				const world::WorldPoint at = memory.getWorldEntity(key)->position;
 				const EntityID			pile = m_loosePiles->find(*world, item, at, kInvalidEntity, {.index = &m_claims, .self = self});
 				if (pile == kInvalidEntity || metersApart(decision.position, at) > kWorkDistanceLimitMeters) {
 					continue;
@@ -3891,8 +3906,9 @@ namespace ecs {
 		// so he leaves those only when he may carry them to none.
 		const bool	   marked = goal.type == GoalType::Marked;
 		const uint32_t gives = marked ? m_registry.harvestYieldId(goal.destinationDefNameId) : item;
-		const bool	   leaves = resolved.leaving.valid() && decision.priorities != nullptr && gives != 0 &&
-							(marked ? !mayCarry(*decision.priorities, gives) : carryingForbidden(decision.priorities, root, item));
+		const bool	   forbidden = decision.priorities != nullptr && gives != 0 &&
+							   (marked ? !mayCarry(*decision.priorities, gives) : carryingForbidden(decision.priorities, root, item));
+		const bool leaves = resolved.leaving.valid() && (forbidden || resolved.leaving == work.chain.handle);
 		// He finishes a delivery he has begun first.
 		if (leaves && carriesLoad(decision.currentTask)) {
 			return;
@@ -4124,6 +4140,11 @@ namespace ecs {
 			}
 		}
 		if (goal.type == GoalType::Till) {
+			const auto* strips = world->tryGetSystem<StripSystem>();
+			if ((strips == nullptr || !strips->mayBeginStrip(goal.destinationEntity)) &&
+				!heldStrip(decision.currentTask, offer).has_value()) {
+				return;
+			}
 			offer.supply = tillingSupply(*world, decision.secondsPerMeter);
 		}
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);

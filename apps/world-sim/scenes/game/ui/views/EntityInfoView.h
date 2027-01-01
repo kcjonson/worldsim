@@ -71,6 +71,7 @@ namespace world_sim {
 			std::function<void()>				   onCancelRemoval;
 			std::function<void()>				   onTakeApart;
 			std::function<void()>				   onCancelTakeApart;
+			std::function<void(fields::FieldId field, std::uint32_t crop)> onCropChosen; // grows that plant in it, or nothing (0)
 			std::function<void(fields::FieldId field)> onTurnFieldRows; // puts the handle that turns its rows on it, or takes it off
 			std::function<void(fields::FieldId field, const std::string& name)> onRenameField; // asks for another name than the one it has
 			std::function<void(fields::FieldId field)> onRemoveField;						   // on the button's second press

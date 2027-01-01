@@ -112,7 +112,7 @@ namespace world_sim {
 				 .needLevels = rules.needLevels},
 			.ground = *keeper,
 			.placement = *placement,
-			.orbit = std::make_shared<const worldgen::PlanetOrbit>(args.planet->orbit),
+			.planet = args.planet,
 			.clockStart = start.clockStart,
 			.sessionSeed = start.sessionSeed,
 		});

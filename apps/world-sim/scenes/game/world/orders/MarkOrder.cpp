@@ -31,6 +31,21 @@ namespace world_sim {
 		return {};
 	}
 
+	bool isForSitesOnly(const assets::AssetRegistry& registry, const assets::MarkEntry& kind) {
+		bool isOfASite = false;
+		for (const std::string& defName : registry.getDefinitionNames()) {
+			const assets::AssetDefinition& def = *registry.getDefinition(defName);
+			if (!def.capabilities.harvestable.has_value() || def.capabilities.harvestable->orderKind != kind.id) {
+				continue;
+			}
+			if (!def.isSite()) {
+				return false;
+			}
+			isOfASite = true;
+		}
+		return isOfASite;
+	}
+
 	std::optional<MarkButton>
 	markButton(const assets::EntryLibrary& entries, assets::EntryHandle<assets::MarkEntry> kind, const ecs::Mark* mark) {
 		if (!kind.valid()) {

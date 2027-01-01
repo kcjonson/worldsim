@@ -3,6 +3,7 @@
 #include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/DevJson.h"
 
+#include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
@@ -81,6 +82,7 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"id\":" << field.id << ",\"name\":\"" << jsonEscape(field.name)
 				<< "\",\"entity\":" << static_cast<unsigned long long>(field.entity)
 				<< ",\"rowDegrees\":" << jsonNumber(field.rowMillidegrees / fields::kMillidegreesPerDegree)
+				<< ",\"crop\":\"" << jsonEscape(assets::AssetRegistry::Get().getDefName(field.crop)) << "\""
 				<< ",\"openStrips\":" << strips.openStrips(field.entity).size() << ",\"corners\":" << cornersJson(field.outline) << "}";
 			first = false;
 		}

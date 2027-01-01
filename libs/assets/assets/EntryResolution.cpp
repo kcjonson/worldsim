@@ -808,7 +808,18 @@ namespace assets::entry_loading {
 
 		// A cut whose goods are left claims nothing toward its goal: a claim would hold the goal's need from whoever may
 		// carry while the goods lie where nobody is bringing them.
+		const auto endsInADrop = [&library](uint32_t chain) {
+			const auto& steps = library.chains[chain].steps;
+			const auto* last = steps.empty() ? nullptr : std::get_if<DropStep>(&steps.back().step);
+			return last != nullptr && last->toGround;
+		};
+		const std::string claimsANeed =
+			" names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal";
 		for (const WorkEntry& work : library.work) {
+			if (const uint32_t own = work.chain.handle.index; !anyCycle && work.chain.handle.valid() && cuts(firstActionOf(library, own)) &&
+															  endsInADrop(own) && claimTotal(claimTotal, own).second > 0) {
+				fail(work.file + ": " + entryLabel("work", work.id) + " <chain> " + inQuotes(work.chain.written) + claimsANeed);
+			}
 			if (!work.chainWithoutHauling || !work.chainWithoutHauling->handle.valid()) {
 				continue;
 			}
@@ -820,13 +831,11 @@ namespace assets::entry_loading {
 			} else if (!anyCycle && !cuts(firstActionOf(library, leaving))) {
 				fail(label + " does not start by harvesting, so the plant is never cut");
 			}
-			const auto& steps = library.chains[leaving].steps;
-			const auto* last = steps.empty() ? nullptr : std::get_if<DropStep>(&steps.back().step);
-			if (last == nullptr || !last->toGround) {
+			if (!endsInADrop(leaving)) {
 				fail(label + " does not end in <drop to=\"ground\"/>, so the goods stay with a colonist forbidden to carry them in");
 			}
 			if (!anyCycle && claimTotal(claimTotal, leaving).second > 0) {
-				fail(label + " names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal");
+				fail(label + claimsANeed);
 			}
 		}
 	}

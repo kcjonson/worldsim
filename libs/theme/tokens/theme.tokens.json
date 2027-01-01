@@ -785,6 +785,18 @@
           "hex": "#8fb0e0"
         }
       },
+      "mark-dig": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.851,
+            0.6157,
+            0.3686
+          ],
+          "hex": "#d99d5e"
+        }
+      },
       "mark-hunt": {
         "$type": "color",
         "$value": {

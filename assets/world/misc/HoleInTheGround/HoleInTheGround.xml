@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hole In The Ground - a pit about 0.8 m across to relieve yourself in, with the earth dug out of it lying in an uneven
+     rim round its edge. It is one flat part drawn with no part outline, so it has no body: colonists walk and see over it.
+     Placing one puts down HoleInTheGroundSite, which becomes this once it is dug. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>HoleInTheGround</defName>
+    <label>Hole In The Ground</label>
+    <assetType>parts</assetType>
+
+    <capabilities>
+      <toilet/>
+    </capabilities>
+
+    <parts>
+      <part name="pit" outline="none">
+        <footprint><rect minX="-0.5" minY="-0.5" maxX="0.5" maxY="0.5"/></footprint>
+        <height bottom="0" top="0"/>
+        <top drawing="pit-top.svg"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="pit"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-0.5" minY="-0.5" maxX="0.5" maxY="0.5"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-0.5" minY="-0.5" maxX="0.5" maxY="0.5"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>

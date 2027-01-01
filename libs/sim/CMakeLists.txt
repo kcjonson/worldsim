@@ -45,6 +45,7 @@ add_library(sim
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
     ecs/systems/WallStandPoint.cpp
+    ecs/systems/WeatherSystem.cpp
     ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
@@ -67,6 +68,7 @@ add_library(sim
     ecs/ClothesChange.cpp
     ecs/ChunkHolds.cpp
     ecs/EntityPosition.cpp
+    ecs/FieldSeed.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/GroundOffSites.cpp
@@ -219,7 +221,10 @@ if(BUILD_TESTING)
         )
         # MSVC: per-config defaults (/O2 in Release); forcing /O2 collides with
         # Debug's /RTC1 (D8016).
-        if(NOT MSVC)
+        # /bigobj: AIDecision.bench.cpp outgrows the default section count in Debug.
+        if(MSVC)
+            target_compile_options(sim-benchmarks PRIVATE /bigobj)
+        else()
             target_compile_options(sim-benchmarks PRIVATE -O3)
         endif()
     endif()

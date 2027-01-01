@@ -97,6 +97,8 @@ namespace ecs {
 	///   - a mark, a structure to raise or take down, a thing to place, a station with a job, and a field to till: one each
 	///   - an item a build site or a station is short of: one supply while some of it is in stock, and one cut while it is
 	///     still short after that and a colonist knows where to cut some
+	///   - a field's seed, while what is stored and lies known covers less than the field wants of it: one cut, once a colonist
+	///     knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes
 	///     from, and one cut while it is short of its minimum after that; what only its category is short of is one cut,
 	///     whatever it could be of, in a row somebody is allowed if there is one, or one for each item somebody is already
