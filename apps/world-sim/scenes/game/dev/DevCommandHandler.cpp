@@ -3076,7 +3076,7 @@ namespace world_sim {
 			};
 			out << ",\"rules\":[";
 			writeRules(storageConfig.rules);
-			// The values kept for categories that aren't taken; none of these takes anything.
+			// The values kept for categories and items that aren't taken; none of these takes anything.
 			out << "],\"untakenCategories\":[";
 			writeRules(storageConfig.untakenCategories);
 			out << "],\"refused\":[";

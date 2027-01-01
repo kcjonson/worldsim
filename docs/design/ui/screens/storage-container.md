@@ -47,7 +47,7 @@ One table: a row for each category the container can hold, and under it one for 
 | Minimum | a number; a category's is a total for everything under it |
 | Maximum | a number, a category's being a total too, or "No limit", which is slightly greyed so that the limits somebody set stand out |
 
-**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum.
+**Ticks.** A ticked item is taken and an unticked one isn't. A category's tick sets every item under it, and shows a dash when only some are ticked. A tick in the Takes heading does the same for the whole table, so taking everything or nothing is one click. An unticked row is dim, with a dash for its priority, minimum, and maximum. Its own values are kept and do nothing until it is ticked again, by itself, with its category, or with the whole table: Wood set to High with a minimum of 50 comes back as High and 50. An item with nothing of its own comes back following its category.
 
 **Closing a category.** An arrow beside a category's name closes and opens its rows. Every category is open when the dialog opens.
 
