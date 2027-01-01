@@ -1,4 +1,4 @@
-# Scenario 67: Dig a hole
+# Scenario 69: Dig a hole
 
 **Status:** draft  
 **Last verified:** not run yet

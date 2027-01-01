@@ -383,7 +383,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 64 | The look of tilled ground | [scenarios/64-the-look-of-tilled-ground.md](./scenarios/64-the-look-of-tilled-ground.md) |
 | 65 | True pause | [scenarios/65-true-pause.md](./scenarios/65-true-pause.md) |
 | 66 | Take placed items apart | [scenarios/66-take-apart.md](./scenarios/66-take-apart.md) |
-| 67 | Dig a hole | [scenarios/67-dig-a-hole.md](./scenarios/67-dig-a-hole.md) |
+| 69 | Dig a hole | [scenarios/69-dig-a-hole.md](./scenarios/69-dig-a-hole.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 
