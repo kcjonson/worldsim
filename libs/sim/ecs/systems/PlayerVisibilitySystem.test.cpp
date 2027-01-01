@@ -561,7 +561,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 		ASSERT_TRUE(shape.has_value());
 		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
 		ASSERT_TRUE(drawn.has_value()) << "frame " << frame;
-		drawnChecked += shape->polygon != nullptr ? 1 : 0;
+		drawnChecked += shape->polygon != nullptr ? 1U : 0U;
 		for (int sample = 0; sample < 24; ++sample) {
 			const float	  alongX = unit(random);
 			const float	  alongY = unit(random);
@@ -1384,12 +1384,12 @@ TEST(PlayerVisibilitySystem, OnlyAnOpaqueWallInReachSweepsThePolygonPath) {
 		colony.visibility.setConstructionWorld(&walls);
 		colony.place({10.0F, 4.0F}, 1.6F);
 		const EntityID colonist		 = colony.addColonist({0.0F, 0.0F});
-		int			   polygonFrames = 0;
+		std::uint32_t  polygonUpdates = 0;
 		while (world::offset(kLanding, colony.world.getComponent<ecs::Location>(colonist)->point).x < 8.0F) {
 			colony.step(colonist, 0.0F);
-			polygonFrames += colony.vision.sightShape(colonist)->polygon != nullptr ? 1 : 0;
+			polygonUpdates += colony.vision.sightShape(colonist)->polygon != nullptr ? 1U : 0U;
 		}
-		EXPECT_GT(polygonFrames, 100) << "the tall body puts him on the polygon path";
+		EXPECT_GT(polygonUpdates, ticks::updatesFor(3.0)) << "the tall body puts him on the polygon path";
 		colony.remove(colonist);
 		return colony.visibility.seenArea().sweepsBuilt();
 	};
