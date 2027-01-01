@@ -91,6 +91,8 @@ namespace ecs {
 
 // The built walls' collision bands, resolved once per ConstructionWorld version (NavigationSystem.cpp).
 struct BuiltWallBands;
+// What patches have changed since a WayLook last asked (NavigationSystem.cpp).
+struct LandedPatches;
 
 // Whether something can be built on an area. NotMeshed is an area with nothing against it on the ground that is
 // meshed, and some of it, or all, where no mover has been near: nobody can say what is there.
@@ -217,6 +219,9 @@ class NavigationSystem : public ISystem {
 	// off meshed ground, in water, or inside a placed obstacle in the mesh. One locate. Two points with the
 	// same label other than kNoComponent are connected.
 	[[nodiscard]] geometry::nav::ComponentLabel componentAt(world::WorldPoint point) const;
+	// Moves whenever ground that componentAt tells of is joined up otherwise. Doors are open to it, so no setting of one does.
+	// Values never repeat.
+	[[nodiscard]] std::uint64_t labelsEpoch() const;
 	// The nav mesh's label epoch, or that of the last door setting to open a way when it is the later. It moves whenever
 	// a way may have opened (ground arriving, a placed obstacle leaving, a wall or door removed or added, a door unlocked
 	// or set always open, water re-derived) and when labels split or merge; a placed obstacle landing in open ground
@@ -395,13 +400,6 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
 	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
-	// Which of `places` `mover` at `from` has no way to, neither to the place nor to a spot standPointsBeside finds for it: as
-	// requestRoute would find under `belief`, but told at once and with one walk over the ground for all of them
-	// (geometry::globe::ReachFrom). nullopt where he can't stand at `from` himself, which tells nothing of them.
-	[[nodiscard]] std::optional<std::vector<world::WorldPoint>> placesWithNoWay(std::span<const world::WorldPoint> places, world::WorldPoint from,
-																				float agentRadiusMeters, const geometry::nav::BeliefFilter& belief,
-																				EntityID mover) const;
-
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;
@@ -471,6 +469,8 @@ class NavigationSystem : public ISystem {
 	static constexpr std::int64_t kOffRouteMm = 2000;
 
   private:
+	friend class WayLook;
+
 	// A mover's sight, and the pass that last saw him.
 	struct TrackedMover {
 		float		  sightMeters = 0.0F;
@@ -634,6 +634,7 @@ class NavigationSystem : public ISystem {
 
 	nav::globe::RouteQueue							   routes;
 	mutable std::vector<geometry::globe::PatchReport> routeReports; // since the last slice
+	mutable std::vector<std::weak_ptr<LandedPatches>>  landedFor;	 // each WayLook there is
 
 	std::unique_ptr<Worker> patchWorker;
 	// Declared after the mesh and the queue, so they stop before what they read is destroyed.

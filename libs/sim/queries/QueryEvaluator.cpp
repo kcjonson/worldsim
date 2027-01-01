@@ -58,6 +58,8 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <ranges>
+#include <span>
 #include <string_view>
 #include <tuple>
 
@@ -753,8 +755,8 @@ namespace queries {
 				for (const world::WorldPoint& spot : goal.builderSpots) {
 					stamp = combined(stamp, point(spot));
 				}
-				if (!goal.strips.empty()) {
-					stamp = combined(stamp, goal.stripsVersion);
+				if (goal.strips != nullptr) {
+					stamp = combined(stamp, goal.strips->version());
 				}
 			}
 			if (!request.toolType.empty()) {
@@ -977,12 +979,7 @@ namespace queries {
 		}
 
 		[[nodiscard]] const ecs::OpenStrip* openStrip(const fields::StripKey& key) const {
-			if (request.goal == nullptr) {
-				return nullptr;
-			}
-			const std::span<const ecs::OpenStrip> strips = request.goal->strips;
-			const auto							  found = std::ranges::lower_bound(strips, key, {}, &ecs::OpenStrip::key);
-			return found != strips.end() && found->key == key ? &*found : nullptr;
+			return request.goal != nullptr && request.goal->strips != nullptr ? request.goal->strips->find(key) : nullptr;
 		}
 
 		[[nodiscard]] float itemFact(uint16_t factIndex, const QueryCandidate& candidate) {
@@ -2719,13 +2716,14 @@ namespace queries {
 			return directCandidate(strip.key, source, fallbackPhase, lastIsNearer ? strip.lastEnd : strip.firstEnd);
 		}
 
-		/// The goal's open strips, each scored by its nearer end and then asked best first, until none left could do better
-		/// than what is found. One on ground he can't get to is passed by before its claim or a stand point is asked.
+		/// The goal's open strips, each scored by its nearer end and asked best first, until none left could do better than what
+		/// is found. A block is scored first, and its strips only once it is the best left: the order they are asked in is the
+		/// one scoring them all would give. One on ground he can't get to is passed by before its claim or a stand point is asked.
 		void considerStrips(const SourcePlan& source, bool fallbackPhase) {
-			const std::span<const ecs::OpenStrip> strips = request.goal->strips;
-			if (strips.empty()) {
+			if (request.goal->strips == nullptr || request.goal->strips->all().empty()) {
 				return;
 			}
+			const std::span<const ecs::OpenStrip> strips = request.goal->strips->all();
 			if (counting) {
 				for (const ecs::OpenStrip& strip : strips) {
 					consider(stripCandidate(source, fallbackPhase, strip), nullptr);
@@ -2733,43 +2731,92 @@ namespace queries {
 				return;
 			}
 			anyCandidate = true;
+			if (haveMesh && passesFieldBy(source, fallbackPhase)) {
+				return;
+			}
 			std::vector<StripStep>& steps = evaluator.stripSteps;
 			steps.clear();
-			const float	   reach = fallbackPhase ? request.withinMeters : distanceAbove;
-			QueryCandidate asked = directCandidate(strips.front().key, source, fallbackPhase, strips.front().firstEnd);
-			for (uint32_t index = 0; index < strips.size(); ++index) {
-				const ecs::OpenStrip& strip = strips[index];
-				const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
-				const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
+			const float									  reach = fallbackPhase ? request.withinMeters : distanceAbove;
+			const std::span<const ecs::OpenStrips::Block> blocks = request.goal->strips->blocks();
+			const bool		   isBounded = fartherStripsScoreNoBetter();
+			QueryCandidate	   asked = directCandidate(strips.front().key, source, fallbackPhase, strips.front().firstEnd);
+			const auto		   scoreAt = [&](const ecs::OpenStrip& strip, world::WorldPoint end, float meters) {
+				consideredStrip = &strip;
 				asked.identity = strip.key;
-				asked.position = toLast < toFirst ? strip.lastEnd : strip.firstEnd;
-				asked.distance = std::min(toFirst, toLast);
-				if (asked.distance > reach) {
-					pastReach = pastReach || asked.distance > request.withinMeters;
+				asked.position = end;
+				asked.distance = meters;
+				return itemScore(asked);
+			};
+			for (uint32_t index = 0; index < blocks.size(); ++index) {
+				const ecs::OpenStrips::Block& block = blocks[index];
+				const double				  toMiddle = world::distanceMeters(request.position, block.atBest.firstEnd);
+				const auto					  nearest = static_cast<float>(std::max(toMiddle - block.radiusMeters, 0.0));
+				if (nearest > reach) {
+					pastReach = pastReach || toMiddle + block.radiusMeters > request.withinMeters;
 					continue;
 				}
-				consideredStrip = &strip;
-				steps.push_back({.score = itemScore(asked), .strip = index});
+				const float atMost = isBounded ? scoreAt(block.atBest, block.atBest.firstEnd, nearest) : kInfinity;
+				steps.push_back({.score = atMost, .index = index, .isBlock = true});
 			}
+			// A block goes before a strip of the same score, as it may hold one of a lower index.
 			const auto ranksLater = [](const StripStep& first, const StripStep& second) {
-				return first.score != second.score ? first.score < second.score : first.strip > second.strip;
+				if (first.score != second.score) {
+					return first.score < second.score;
+				}
+				return first.isBlock != second.isBlock ? second.isBlock : first.index > second.index;
 			};
 			std::ranges::make_heap(steps, ranksLater);
 			while (!steps.empty() && steps.front().score >= thresholdFor(fallbackPhase, false)) {
 				const StripStep step = steps.front();
 				std::ranges::pop_heap(steps, ranksLater);
 				steps.pop_back();
-				const ecs::OpenStrip& strip = strips[step.strip];
+				if (step.isBlock) {
+					for (const uint32_t index : blocks[step.index].strips) {
+						const ecs::OpenStrip& strip = strips[index];
+						const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
+						const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
+						const float			  meters = std::min(toFirst, toLast);
+						if (meters > reach) {
+							pastReach = pastReach || meters > request.withinMeters;
+							continue;
+						}
+						const float score = scoreAt(strip, toLast < toFirst ? strip.lastEnd : strip.firstEnd, meters);
+						steps.push_back({.score = score, .index = index});
+						std::ranges::push_heap(steps, ranksLater);
+					}
+					continue;
+				}
+				const ecs::OpenStrip& strip = strips[step.index];
 				consideredStrip = &strip;
 				QueryCandidate candidate = stripCandidate(source, fallbackPhase, strip);
-				if (const PassOverReason noWay = noWayToEitherEnd(strip, step.strip); noWay != PassOverReason::None) {
+				if (const std::optional<PassOverReason> noWay = noWayToEitherEnd(strip, step.index); noWay != PassOverReason::None) {
 					candidate.score = step.score;
-					notePassedOver(candidate, noWay, std::nullopt);
+					if (!noWay.has_value()) {
+						passByUntilLookedOver(candidate);
+						break;
+					}
+					notePassedOver(candidate, *noWay, std::nullopt);
 					continue;
 				}
 				consider(candidate, nullptr);
 			}
 			consideredStrip = nullptr;
+		}
+
+		/// Whether a strip farther off, farther from storage, or with less ground never scores better, whatever else it is: only
+		/// then is OpenStrips::Block::atBest the best of its block.
+		[[nodiscard]] bool fartherStripsScoreNoBetter() const {
+			for (std::size_t index = 0; index < rows.size(); ++index) {
+				const uint16_t factIndex = rows[index].fact;
+				if (rows[index].kind != assets::FactRowKind::Weigh || kFactSpecs[factIndex].scope != FactScope::Item) {
+					continue;
+				}
+				const bool isOfStrips = factIndex == fact::kDistance || factIndex == fact::kTripSeconds || factIndex == fact::kStorageDistance;
+				if (!isOfStrips || evaluator.rowWeights[index] > 0.0F) {
+					return false;
+				}
+			}
+			return true;
 		}
 
 		/// What the rows that weigh a fact of the one candidate add to its score.
@@ -2783,49 +2830,70 @@ namespace queries {
 			return score;
 		}
 
-		/// Why he has no way to either end of the goal's strip `index`, as far as what ground is joined to his and his verdicts
-		/// tell; None when he may have one.
-		[[nodiscard]] PassOverReason noWayToEitherEnd(const ecs::OpenStrip& strip, std::size_t index) {
+		/// Why he has no way to either end of the goal's strip `index`, as far as his verdicts and what ground is joined to his
+		/// tell; None when he may have one. Nothing when that ground isn't known and this evaluation may ask about no more: it was
+		/// the first to ask about kMostStripsShut strips not joined to his, or about one and this update's asks are spent. So the
+		/// best strip is always asked about, whatever shut fields have cost, and a field with a way in never waits for them.
+		[[nodiscard]] std::optional<PassOverReason> noWayToEitherEnd(const ecs::OpenStrip& strip, std::size_t index) {
+			constexpr std::size_t kMostStripsShut = 16;
 			if (!haveMesh) {
 				return PassOverReason::None;
 			}
-			StripEnds::OfStrip&					   grounds = stripEndsNow().strips[index];
+			ecs::OpenStrips&					   open = *request.goal->strips;
+			ecs::GroundAsks&					   asks = *request.goal->groundAsks;
 			const std::array<world::WorldPoint, 2> ends{strip.firstEnd, strip.lastEnd};
 			PassOverReason						   reason = PassOverReason::Verdict;
+			bool								   isNew = false;
 			for (std::size_t end = 0; end < ends.size(); ++end) {
-				std::optional<StripEnds::Ground>& ground = grounds[end];
-				if (!ground.has_value()) {
-					const geometry::nav::ComponentLabel label = world.navigation->componentAt(ends[end]);
-					ground = StripEnds::Ground{
-						.label = label, .isOnMesh = label != geometry::nav::kNoComponent || world.navigation->isOnMesh(ends[end])
-					};
+				if (knowsNoWayToEnd(strip, ends[end])) {
+					continue;
 				}
-				// Ground with no label may still be stood beside (ecs::routeEndAt).
-				const bool isJoined =
-					hisLabel != geometry::nav::kNoComponent &&
-					(ground->label != geometry::nav::kNoComponent ? ground->label == hisLabel : ground->isOnMesh);
-				if (!isJoined) {
-					reason = PassOverReason::Unreachable;
-				} else if (!knowsNoWayToEnd(strip, ends[end])) {
+				if (open.groundAt(index, end) == nullptr && !isNew) {
+					if (stripsShut == kMostStripsShut || (stripsShut > 0 && asks.left <= 0)) {
+						return std::nullopt;
+					}
+					isNew = true;
+				}
+				if (open.askGround(index, end, *world.navigation, asks).isJoinedTo(hisLabel)) {
 					return PassOverReason::None;
 				}
+				reason = PassOverReason::Unreachable;
 			}
+			stripsShut += isNew ? 1 : 0;
 			return reason;
 		}
 
-		[[nodiscard]] StripEnds& stripEndsNow() const {
-			const QueryGoal& goal = *request.goal;
-			const uint64_t	 epoch = world.navigation->connectivityEpoch();
-			auto			 kept = std::ranges::find(evaluator.stripEnds, goal.goalId, &StripEnds::goal);
-			if (kept == evaluator.stripEnds.end()) {
-				kept = evaluator.stripEnds.insert(kept, StripEnds{.goal = goal.goalId});
-			} else if (kept->stripsVersion == goal.stripsVersion && kept->connectivityEpoch == epoch) {
-				return *kept;
+		/// Passes the whole field by, before any strip is scored, when what is known tells that none will do or none can be asked.
+		[[nodiscard]] bool passesFieldBy(const SourcePlan& source, bool fallbackPhase) {
+			ecs::OpenStrips&	  open = *request.goal->strips;
+			const ecs::OpenStrip& first = open.all().front();
+			const QueryCandidate  asWhole = stripCandidate(source, fallbackPhase, first);
+			if (request.reach != nullptr && request.reach->isPutOff(first.key.field)) {
+				notePassedOver(asWhole, PassOverReason::Verdict, std::nullopt);
+				return true;
 			}
-			kept->stripsVersion = goal.stripsVersion;
-			kept->connectivityEpoch = epoch;
-			kept->strips.assign(goal.strips.size(), {});
-			return *kept;
+			open.keepGrounds(*world.navigation);
+			if (open.isAnyJoinedTo(hisLabel)) {
+				return false;
+			}
+			if (open.isLookedOver()) {
+				notePassedOver(asWhole, PassOverReason::Unreachable, std::nullopt);
+				return true;
+			}
+			if (open.isAwaitedFrom(hisLabel) && request.goal->groundAsks->left <= 0) {
+				passByUntilLookedOver(asWhole);
+				return true;
+			}
+			return false;
+		}
+
+		/// The field is no source until StripSystem has asked about all its strips' ends, a few updates from now. A worse strip
+		/// that happens to be known would be his to the end, so where he works would hang on who asked what before him. And this
+		/// must not be a wait, since nothing a wait goes by moves when the look is done.
+		void passByUntilLookedOver(const QueryCandidate& candidate) {
+			request.goal->strips->awaitLook(hisLabel);
+			notePassedOver(candidate, PassOverReason::Unreachable, std::nullopt);
+			waitable = false;
 		}
 
 		/// The best a remembered thing of `definition` could add apart from distance: `marked` only while some thing of it is
@@ -3259,6 +3327,8 @@ namespace queries {
 		const KnownStorageContainer*  consideredStorage = nullptr;
 		/// The strip candidate being scored or considered, so its facts need no search for it.
 		const ecs::OpenStrip*		  consideredStrip = nullptr;
+		/// Those whose ends this evaluation was the first to ask about, and that were on no ground joined to his.
+		std::size_t					  stripsShut = 0;
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
 		std::optional<QueryCandidate> bestRefused;

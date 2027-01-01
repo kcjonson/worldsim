@@ -190,7 +190,7 @@ namespace ecs {
 			world::WorldPoint			   at;		  ///< where they were looked for from
 			std::uint64_t				   tick = 0;  ///< the AI update they were looked for in
 			std::vector<world::WorldPoint> noWayTo;	  ///< sorted
-			bool						   isPutOff = false; ///< refused again since: he passes by every end until they are looked for at `dueAt`
+			bool						   isPutOff = false; ///< refused since: he passes by every end until they have been looked for, from `dueAt` on
 			std::uint64_t				   dueAt = 0; ///< from when on they are looked for, or whether he still stands on that ground
 			world::WorldPoint			   stoodAt;	  ///< where he last was seen to stand on it
 
@@ -201,8 +201,8 @@ namespace ecs {
 
 		/// The first AI update the field's ends may be looked for in: not twice in kVerdictMinTicks, however many open meanwhile.
 		[[nodiscard]] std::uint64_t looksForFieldFrom(EntityID field) const {
-			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
-			if (found == fields.end()) {
+			const FieldEnds* const found = fieldLookedOver(field);
+			if (found == nullptr) {
 				return 0;
 			}
 			return found->isPutOff ? found->dueAt : found->tick + kVerdictMinTicks;
@@ -233,10 +233,22 @@ namespace ecs {
 			forgetFields([field](const FieldEnds& record) { return record.field == field; });
 		}
 
+		/// Null for a field nothing is known of.
+		[[nodiscard]] const FieldEnds* fieldLookedOver(EntityID field) const {
+			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
+			return found != fields.end() ? &*found : nullptr;
+		}
+
+		/// He passes by every end of `field`'s strips, as of the last keep.
+		[[nodiscard]] bool isPutOff(EntityID field) const {
+			const FieldEnds* const found = fieldLookedOver(field);
+			return found != nullptr && found->isPutOff;
+		}
+
 		/// Whether `end`, of a strip of `field`, is one he has no way to, as of the last keep.
 		[[nodiscard]] bool hasNoWayToEnd(EntityID field, world::WorldPoint end) const {
-			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
-			return found != fields.end() && (found->isPutOff || std::ranges::binary_search(found->noWayTo, end));
+			const FieldEnds* const found = fieldLookedOver(field);
+			return found != nullptr && (found->isPutOff || std::ranges::binary_search(found->noWayTo, end));
 		}
 
 		static constexpr double kArmMeters = 0.4; ///< ActionSystem::kActionReachMeters

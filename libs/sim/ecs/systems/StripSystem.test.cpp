@@ -123,11 +123,11 @@ namespace ecs::test {
 		settle();
 		EXPECT_EQ(strips->openStrips(field).size(), 16U);
 		EXPECT_TRUE(std::ranges::is_sorted(strips->openStrips(field), {}, &OpenStrip::key));
-		const std::uint64_t before = strips->openVersion(field);
+		const std::uint64_t before = strips->stripsToChoose(field)->version();
 		tiles[field][0].known = false;
 		step(1);
 		EXPECT_EQ(strips->openStrips(field).size(), 4U) << "gone at once";
-		EXPECT_NE(strips->openVersion(field), before);
+		EXPECT_NE(strips->stripsToChoose(field)->version(), before);
 	}
 
 	// Without it one log stops a strip for hours, or the half metre it lay on is never tilled.
@@ -142,10 +142,10 @@ namespace ecs::test {
 		EXPECT_NEAR(strips->find(keyOf(field, 1, 0))->squareMeters, 9.5F, kRounding);
 
 		const std::size_t	cut = strips->stripsCut();
-		const std::uint64_t version = strips->openVersion(field);
+		const std::uint64_t version = strips->stripsToChoose(field)->version();
 		take(field, 0, {});
 		settle();
-		EXPECT_NE(strips->openVersion(field), version);
+		EXPECT_NE(strips->stripsToChoose(field)->version(), version);
 		EXPECT_NEAR(metersAlong(strips->find(keyOf(field, 1, 0))->firstEnd), 0.0F, kRounding);
 		EXPECT_EQ(strips->stripsCut(), cut + 1) << "only the strip it lay on";
 
@@ -187,12 +187,12 @@ namespace ecs::test {
 		const EntityID field = drawField();
 		settle();
 		const std::size_t	cut = strips->stripsCut();
-		const std::uint64_t version = strips->openVersion(field);
+		const std::uint64_t version = strips->stripsToChoose(field)->version();
 		EXPECT_GE(cut, 16U);
 		ASSERT_EQ(store.rename(store.all().front().id, "By the creek"), "");
 		settle();
 		EXPECT_EQ(strips->stripsCut(), cut);
-		EXPECT_EQ(strips->openVersion(field), version);
+		EXPECT_EQ(strips->stripsToChoose(field)->version(), version);
 		EXPECT_EQ(strips->openStrips(field).size(), 16U);
 	}
 
@@ -303,11 +303,11 @@ namespace ecs::test {
 			world->addComponent<StorageConfiguration>(container, StorageConfiguration{});
 			return container;
 		};
-		const std::uint64_t version = strips->openVersion(field);
+		const std::uint64_t version = strips->stripsToChoose(field)->version();
 		const EntityID		west = containerAt(-5000);
 		world->addComponent<Packaged>(containerAt(5000), Packaged{});
 		step(1);
-		EXPECT_NE(strips->openVersion(field), version);
+		EXPECT_NE(strips->stripsToChoose(field)->version(), version);
 		EXPECT_NEAR(meters(0), 5.0F, kRounding);
 		EXPECT_NEAR(meters(3), 35.0F, kRounding);
 		ecs::setPosition(*world, west, frame.point(geometry::Vec2i64{45'000, 500}));
