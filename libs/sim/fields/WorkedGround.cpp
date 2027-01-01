@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
+#include <optional>
 #include <utility>
 
 namespace fields {
@@ -101,6 +102,65 @@ namespace fields {
 			}
 		}
 
+		// What is cut along a line in other axes is off it by the rounding of its corners: at the cut, where two edges cross,
+		// and when it is moved back.
+		constexpr std::int64_t kMostOffLineMm = 3;
+
+		// The lines that the long straight edges of some ground are on, across its rows and along them. In order.
+		struct CutLines {
+			std::vector<std::int64_t> across; // each an x
+			std::vector<std::int64_t> along;  // each a y
+		};
+
+		CutLines linesOf(const std::vector<Ring>& rings) {
+			CutLines lines;
+			for (const Ring& ring : rings) {
+				for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+					const geometry::Vec2i64& start = ring[corner];
+					const geometry::Vec2i64	 run = ring[(corner + 1) % ring.size()] - start;
+					if (isAlongACut(run)) {
+						run.x == 0 ? lines.across.push_back(start.x) : lines.along.push_back(start.y);
+					}
+				}
+			}
+			std::ranges::sort(lines.across);
+			std::ranges::sort(lines.along);
+			return lines;
+		}
+
+		// The nearest of `lines` where that is near enough to have been meant, and `at` itself where none is.
+		std::int64_t onItsLine(std::int64_t at, const std::vector<std::int64_t>& lines) {
+			const auto	 after = std::ranges::lower_bound(lines, at);
+			std::int64_t nearest = at;
+			std::int64_t least = kMostOffLineMm + 1;
+			if (after != lines.begin() && at - *std::prev(after) < least) {
+				nearest = *std::prev(after);
+				least = at - nearest;
+			}
+			if (after != lines.end() && *after - at < least) {
+				nearest = *after;
+			}
+			return nearest;
+		}
+
+		// movedToRows, with the corners that were cut on one of `lines` back on it. Otherwise the ground of one band ends a
+		// millimetre short of the next one's, in a slit as long as the band that nothing fills.
+		std::optional<RegionPolygon>
+		movedOntoLines(const RowAxes& from, const RowAxes& to, const geometry::RegionRings& ground, const CutLines& lines) {
+			std::optional<RegionPolygon> moved = movedToRows(from, to, ground);
+			if (!moved || from == to) {
+				return moved;
+			}
+			const auto settle = [&lines](Ring& ring) {
+				for (geometry::Vec2i64& corner : ring) {
+					corner = {onItsLine(corner.x, lines.across), onItsLine(corner.y, lines.along)};
+				}
+			};
+			settle(moved->outer);
+			std::ranges::for_each(moved->holes, settle);
+			return moved;
+		}
+
 		// Takes out of the patch what it has under `ground`, which is in `rows`, and so is what it gives. Each side of the cut is
 		// cut in the axes it is kept in: what goes keeps to the lines its strip was cut on, and what stays isn't rounded again
 		// at every cut.
@@ -117,13 +177,15 @@ namespace fields {
 			if (parted.met.empty()) {
 				return {};
 			}
+			std::vector<Ring> groundRings = ringsOf(ground);
+			const CutLines	  lines = linesOf(groundRings);
 			std::vector<Ring> metInRows;
 			for (const Ring& ring : parted.met) {
-				if (auto moved = movedToRows(patch.rows, rows, ring)) {
+				if (auto moved = movedOntoLines(patch.rows, rows, ring, lines)) {
 					metInRows.push_back(std::move(moved->outer));
 				}
 			}
-			const std::vector<std::vector<Ring>> goes = geometry::snapRounded({std::move(metInRows), ringsOf(ground)});
+			const std::vector<std::vector<Ring>> goes = geometry::snapRounded({std::move(metInRows), std::move(groundRings)});
 			std::vector<RegionPolygon> taken = geometry::regionOfFills({goes[0], goes[1]}, {}, FillRule::NonZero, OutlineDetail::Exact);
 			if (taken.empty()) {
 				return taken;
@@ -137,7 +199,9 @@ namespace fields {
 			const auto crumbs =
 				std::stable_partition(rest.begin(), rest.end(), [](const RegionPolygon& polygon) { return !tooSmallToWork(polygon); });
 			for (auto crumb = crumbs; crumb != rest.end(); ++crumb) {
-				if (auto moved = movedToRows(patch.rows, rows, *crumb)) {
+				// One that was only rounding comes down to a line.
+				if (auto moved = movedOntoLines(patch.rows, rows, *crumb, lines);
+					moved && geometry::signedAreaDoubled(moved->outer).sign() > 0) {
 					taken.push_back(std::move(*moved));
 				}
 			}
