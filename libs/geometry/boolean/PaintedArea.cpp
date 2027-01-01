@@ -228,7 +228,7 @@ namespace geometry {
 		  maxPoints(args.maxPoints),
 		  anchor(press),
 		  last(press) {
-		assert(args.widthMm > 0 && args.touchMm >= 0 && args.maxPoints >= kCircleSides / 2);
+		assert(args.widthMm > 0 && args.touchMm >= 0 && args.maxPoints >= 3);
 		const std::int64_t toleranceMm = std::max(kLeastToleranceMm, args.widthMm / kWidthsPerTolerance);
 		outlineToleranceMm = toleranceMm / 2;
 		pathToleranceMm = std::max(toleranceMm - outlineToleranceMm, std::min(args.pixelMm, args.widthMm / kWidthsPerPixel));

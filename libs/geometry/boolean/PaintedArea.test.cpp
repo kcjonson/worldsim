@@ -58,6 +58,13 @@ namespace geometry {
 		}
 	}
 
+	TEST(PaintedArea, ABrushWithMoreCornersThanTheLimitIsRefused) {
+		const std::vector<Vec2i64> along{{0, 0}, {9000, 0}};
+		EXPECT_FALSE(paintedAlong(brushOf(BrushShape::Square, 2000, 4), along).outline().tooManyPoints);
+		EXPECT_TRUE(paintedAlong(brushOf(BrushShape::Square, 2000, 3), along).outline().tooManyPoints);
+		EXPECT_TRUE(paintedAlong(brushOf(BrushShape::Circle, 2000, 4), along).outline().tooManyPoints);
+	}
+
 	TEST(PaintedArea, AFastStrokeLeavesNoGap) {
 		const std::vector<Vec2i64> path{{0, 0}, {30000, 4000}, {31000, 40000}};
 		const PaintedOutline	   stroke = paintedAlong(brushOf(BrushShape::Circle, 2000), path).outline();
