@@ -465,7 +465,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 TEST_F(WorkConfigTest, PriorityConfig_TheHarvestedLeanIsAShareBelowOne) {
 	const auto loadWith = [this](const std::string& share) {
 		std::string xml = priorityTuningWith("<scale>60</scale>");
-		xml.replace(xml.find("0.2"), 3, share);
+		xml.replace(xml.find("<share>0.2") + 7, 3, share);
 		return loadTemp(PriorityConfig::Get(), writeTempFile(xml, ".xml"));
 	};
 	for (const char* share : {"0", "0.99"}) {
