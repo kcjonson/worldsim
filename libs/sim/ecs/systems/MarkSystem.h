@@ -17,6 +17,8 @@
 #include <assets/Entries.h>
 #include <assets/placement/RemovalCursor.h>
 
+#include <ticks/Tick.h>
+
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <cstdint>
@@ -38,6 +40,10 @@ namespace ecs {
 	/// Priority 54: before the goal systems and the decision, after vision.
 	class MarkSystem : public ISystem {
 	  public:
+		/// Updates from one asking after the tools marks wait for to the next: once a colonist could have one, its marks are
+		/// offered up to half a second of play later.
+		static constexpr std::uint32_t kToolUpdates = ticks::updatesFor(0.5);
+
 		void update(float deltaTime) override;
 
 		[[nodiscard]] int		  priority() const override { return 54; }
@@ -163,9 +169,6 @@ namespace ecs {
 		/// wild animals simulated, and the placement index.
 		std::vector<MemberSeen>							   membersSeen;
 		std::unordered_map<std::string, std::vector<ToolWays>> waysToTool;
-		/// Updates from one asking after the tools to the next: once a colonist could have a tool that a mark waits for, the mark is
-		/// offered up to half a second of play later.
-		static constexpr std::uint32_t						   kToolUpdates = 10;
 		std::uint32_t										   updatesSinceTools = 0;
 		ReachMemory											   reachMemory;
 		std::vector<MarkRow>							   markRows;

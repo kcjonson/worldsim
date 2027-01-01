@@ -293,6 +293,13 @@ namespace ecs::test {
 				return entity;
 			}
 
+			// Until the marks have asked what tools there are.
+			void untilToolsAreAsked() {
+				for (std::uint32_t update = 0; update < MarkSystem::kToolUpdates; ++update) {
+					marks->update(0.016F);
+				}
+			}
+
 			const Mark& markTree(glm::vec2 at, const char* kind = "chop", const char* def = kTree) {
 				const auto found = ecs::testing::shippedEntries().findMark(kind);
 				return marks->registry().mark(found, assets::AssetRegistry::Get().getDefNameId(def), kLanding + at, 0.0);
@@ -1326,7 +1333,7 @@ namespace ecs::test {
 	}
 
 	// A mark waits for the tool its cut names while no colonist who knows the tree holds one or could get one: an axe in his
-	// pack ends the wait the update it is put there, and one taken out starts it again, as do a colonist joining with one
+	// pack ends the wait the next time tools are asked for, and one taken out starts it again, as do a colonist joining with one
 	// and leaving, one he sees lying about, and one put in a storage container the colony knows.
 	TEST_F(MarkedWorkTest, AMarkWaitsForTheToolItsCutNames) {
 		const glm::vec2 tree{6.0F, 0.0F};
@@ -1334,31 +1341,38 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({0.0F, 0.0F}, {tree}, kAxeTree);
 		markTree(tree, "chop", kAxeTree);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Blocked);
 
 		addItem(*world, *world->getComponent<Inventory>(colonist), "TestAxe", 1);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 		EXPECT_EQ(goalStatusOf(markOn(tree, kAxeTree)), GoalStatus::Available);
 
 		spend(*world, world->getComponent<Inventory>(colonist)->removeItem("TestAxe", 1));
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 
 		const EntityID second = createColonist({0.0F, 2.0F}, {tree}, kAxeTree);
 		addItem(*world, *world->getComponent<Inventory>(second), "TestAxe", 1);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "a colonist joined with an axe";
 		world->destroyEntity(second);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "he left with it";
 
 		looseAxe({60.0F, 0.0F}, colonist);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "he has seen one lying";
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(kLanding + glm::vec2{60.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("TestAxe"));
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was not there";
 
 		assets::AssetDefinition shelf;
@@ -1375,13 +1389,16 @@ namespace ecs::test {
 		addItem(*world, *world->getComponent<Inventory>(container), "TestAxe", 1);
 		ecs::storageChanged(*world);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None) << "one is in storage";
 		const uint64_t waitsRead = marks->reads().waits;
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(marks->reads().waits, waitsRead) << "nothing changed";
 		spend(*world, world->getComponent<Inventory>(container)->removeItem("TestAxe", 1));
 		ecs::storageChanged(*world);
 		world->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "it was taken out";
 	}
 
@@ -1401,16 +1418,16 @@ namespace ecs::test {
 		ownLying({kWorkDistanceLimitMeters + 20.0F, 0.0F}, colonist);
 		ownLying({3.0F, 0.0F}, ann);
 		markTree(tree, "chop", kAxeTree);
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		ecs::setPosition(*world, colonist, kLanding + glm::vec2{30.0F, 0.0F});
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 		ecs::setPosition(*world, colonist, kLanding);
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		looseAxe({40.0F, 0.0F}, colonist);
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 	}
 
@@ -1430,7 +1447,7 @@ namespace ecs::test {
 		markTree(byIt, "chop", kAxeTree);
 		const auto waitsAt = [&](glm::vec2 stands) {
 			ecs::setPosition(*world, colonist, kLanding + stands);
-			marks->update(0.016F);
+			untilToolsAreAsked();
 			return std::pair{markOn(tree, kAxeTree).wait, markOn(byIt, kAxeTree).wait};
 		};
 		EXPECT_EQ(waitsAt({0.0F, 0.0F}), std::pair(MarkWait::NeedsTool, MarkWait::None));
@@ -1441,7 +1458,7 @@ namespace ecs::test {
 		EXPECT_EQ(waitsAt({1.0F, 0.0F}), std::pair(MarkWait::NeedsTool, MarkWait::None));
 		EXPECT_EQ(marks->reads().waits, waitsRead) << "a step changes neither";
 		looseAxe({4.0F, 0.0F}, colonist);
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 	}
 
@@ -1464,10 +1481,10 @@ namespace ecs::test {
 		markTree(plain, "chop", kTree);
 		const auto readsIn = [&] {
 			const uint64_t before = marks->reads().waits;
-			marks->update(0.016F);
+			untilToolsAreAsked();
 			return marks->reads().waits - before;
 		};
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		ASSERT_EQ(markOn(siteTree, kAxeTree).owner(), MarkOwner::Region);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 
@@ -1486,10 +1503,10 @@ namespace ecs::test {
 		EXPECT_EQ(readsIn(), 1U);
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::None);
 		spend(*world, world->getComponent<Inventory>(holder)->removeItem("TestAxe", 1));
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool);
 		setPriority(holder, "fell_trees", kWorkForbidden);
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		EXPECT_EQ(markOn(tree, kAxeTree).wait, MarkWait::NeedsTool) << "forbidden or not, there is none";
 	}
 
@@ -1506,11 +1523,11 @@ namespace ecs::test {
 		for (const glm::vec2 tree : trees) {
 			markTree(tree, "chop", kAxeTree);
 		}
-		marks->update(0.016F);
+		untilToolsAreAsked();
 		ASSERT_EQ(markOn(trees.front(), kAxeTree).wait, MarkWait::NeedsTool);
 		const auto readsIn = [&] {
 			const uint64_t before = marks->reads().waits;
-			marks->update(0.016F);
+			untilToolsAreAsked();
 			return marks->reads().waits - before;
 		};
 		const glm::vec2 axe{60.0F, 0.0F};
