@@ -221,7 +221,8 @@ namespace geometry {
 		struct NarrowGround {
 			std::vector<double>	  lengthBefore; // each corner, and the whole way round at the end
 			std::vector<Crossing> crossings;	// at the ends of each stretch of two edges that face
-			// Along the ring, the middle of each stretch with no edge across from it, if it's too long to be a slit's end.
+			// Along the ring, a place in each stretch with no edge across from it where the ground is too wide to be a slit's end
+			// or its bend.
 			std::vector<double> open;
 			BoxTree				edges;
 		};
@@ -304,12 +305,43 @@ namespace geometry {
 				});
 			}
 
-			// The blunt end of a slit has nothing across from it, and is no longer than this.
-			const double around = out.lengthBefore.back();
-			const auto	 addOpen = [&](double from, double length) {
-				  if (length > 2.0 * miss) {
-					  out.open.push_back(std::fmod(from + length / 2.0, around));
-				  }
+			// A slit's blunt end and the outside of its bends have nothing across from them, but no room for a circle much wider
+			// than the slit: round a square bend one is 1.17 times as wide.
+			constexpr double kWidthsAtABend = 1.2;
+			constexpr double kCirclesPerMiss = 4.0;
+			const double	 radius = miss * kWidthsAtABend / 2.0;
+			const double	 around = out.lengthBefore.back();
+			const auto		 hasRoom = [&](double along) {
+				  const auto		after = std::upper_bound(out.lengthBefore.begin(), out.lengthBefore.end() - 1, along);
+				  const auto		index = static_cast<std::size_t>(after - out.lengthBefore.begin()) - 1;
+				  const Edge&		edge = edges[index];
+				  const double		at = along - out.lengthBefore[index];
+				  const double		middleX = edge.x + edge.alongX * at + edge.alongY * radius; // touching the edge on its right
+				  const double		middleY = edge.y + edge.alongY * at - edge.alongX * radius;
+				  // The edges beside this one, on a round side, come a little nearer.
+				  const double		clear = 0.97 * radius;
+				  bool				fits = true;
+				  out.edges.each({middleX - clear, middleY - clear, middleX + clear, middleY + clear}, [&](std::size_t other) {
+					  const Edge&  its = edges[other];
+					  const double fromX = middleX - its.x;
+					  const double fromY = middleY - its.y;
+					  const double nearest = std::clamp(fromX * its.alongX + fromY * its.alongY, 0.0, its.length);
+					  fits = fits && std::hypot(fromX - its.alongX * nearest, fromY - its.alongY * nearest) >= clear;
+				  });
+				  return fits;
+			};
+			const auto addOpen = [&](double from, double length) {
+				if (length <= 0.0) {
+					return;
+				}
+				const double circles = std::ceil(length * kCirclesPerMiss / miss);
+				for (double circle = 0.5; circle < circles; circle += 1.0) {
+					const double along = std::fmod(from + length * circle / circles, around);
+					if (hasRoom(along)) {
+						out.open.push_back(along);
+						return;
+					}
+				}
 			};
 			if (faced.empty()) {
 				addOpen(0.0, around);
@@ -489,6 +521,15 @@ namespace geometry {
 		  anchor(press),
 		  last(press) {
 		assert(args.widthMm > 0 && args.touchMm >= 0 && args.maxPoints >= 3);
+		const std::int64_t toleranceMm = std::max(kLeastToleranceMm, widthMm / kWidthsPerTolerance);
+		outlineToleranceMm = toleranceMm / 2;
+		leastPathToleranceMm = toleranceMm - outlineToleranceMm;
+		// Keeps the outline from crossing itself: with every gap wider than this, simplifying, which moves each side by no more
+		// than half of it, leaves more than touchMm.
+		gapMm = 2 * leastPathToleranceMm + touchMm;
+		// Two passes side by side can each stray by the path's tolerance, so a gap of twice that may be one the player never left.
+		static_assert(2 * kWidthsPerMiss <= kWidthsPerPixel);
+		missMm = std::max(gapMm, widthMm / kWidthsPerMiss);
 		setPixel(args.pixelMm);
 		for (const Vec2i64& corner : brush) {
 			painted.outer.push_back(press + corner);
@@ -496,14 +537,7 @@ namespace geometry {
 	}
 
 	void PaintedArea::setPixel(std::int64_t pixelMm) {
-		const std::int64_t toleranceMm = std::max(kLeastToleranceMm, widthMm / kWidthsPerTolerance);
-		outlineToleranceMm = toleranceMm / 2;
-		pathToleranceMm = std::max(toleranceMm - outlineToleranceMm, std::min(pixelMm, widthMm / kWidthsPerPixel));
-		// Two passes side by side can each stray by the path's tolerance, so a gap under twice that may be one the player
-		// never left. It is also what keeps the outline from crossing itself: with every gap wider than this, simplifying, which
-		// moves each side by no more than the path's tolerance, leaves more than touchMm.
-		gapMm = 2 * pathToleranceMm + touchMm;
-		missMm = std::max(gapMm, widthMm / kWidthsPerMiss);
+		pathToleranceMm = std::max(leastPathToleranceMm, std::min(pixelMm, widthMm / kWidthsPerPixel));
 	}
 
 	RegionPolygon PaintedArea::paintedTo(const Vec2i64& point) const {

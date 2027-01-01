@@ -204,12 +204,37 @@ namespace geometry {
 	}
 
 	TEST(PaintedArea, BareGroundWithANarrowWayInStaysOpen) {
-		// The way in is 150 mm wide, a miss by itself, on to ground 8 m across.
-		const PaintedOutline ring =
-			paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}, {0, 2150}}).outline();
-		EXPECT_TRUE(storeAccepts(ring.ring));
-		EXPECT_TRUE(ring.holes.empty());
-		EXPECT_EQ(pointInPolygon({5000, 5000}, ring.ring), PointInPolygon::Outside);
+		// The way in is 150 mm wide, a miss by itself, on to ground 8 m across, and zooming out doesn't shut it.
+		PaintedArea area = paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}, {0, 2150}});
+		for (const std::int64_t pixel : {1, 500}) {
+			area.setPixel(pixel);
+			const PaintedOutline ring = area.outline();
+			EXPECT_TRUE(storeAccepts(ring.ring)) << pixel;
+			EXPECT_TRUE(ring.holes.empty()) << pixel;
+			EXPECT_EQ(pointInPolygon({5000, 5000}, ring.ring), PointInPolygon::Outside) << pixel;
+		}
+	}
+
+	TEST(PaintedArea, AMissIsPaintedInRoundABend) {
+		// Round a corner and back inside it, 190 mm off.
+		const PaintedOutline bend =
+			paintedAlong(brushOf(BrushShape::Square, 2000), {{0, 0}, {12000, 0}, {12000, 12000}, {9810, 12000}, {9810, 2190}, {0, 2190}}).outline();
+		EXPECT_TRUE(storeAccepts(bend.ring));
+		EXPECT_TRUE(bend.holes.empty());
+		for (const Vec2i64& between : {Vec2i64{1000, 1095}, Vec2i64{10905, 1095}, Vec2i64{10905, 9000}}) {
+			EXPECT_EQ(pointInPolygon(between, bend.ring), PointInPolygon::Inside);
+		}
+	}
+
+	TEST(PaintedArea, AHoleWithSharpCornersIsAsWideAsItsMiddle) {
+		// Three straight passes round an even-sided triangle whose middle takes a circle 400 mm across, twice a miss.
+		constexpr double	 kOutMm = 1000.0 + 200.0; // from its middle to each pass
+		std::vector<Vec2i64> path;
+		for (int corner = 0; corner <= 3; ++corner) {
+			const double angle = corner * 2.0 * std::numbers::pi / 3.0;
+			path.emplace_back(std::llround(2.0 * kOutMm * std::cos(angle)), std::llround(2.0 * kOutMm * std::sin(angle)));
+		}
+		EXPECT_EQ(paintedAlong(brushOf(BrushShape::Circle, 2000), path).outline().holes.size(), 1U);
 	}
 
 	TEST(PaintedArea, AHoleNoWiderThanAMissIsPaintedIn) {

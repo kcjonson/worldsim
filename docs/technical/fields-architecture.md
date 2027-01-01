@@ -205,7 +205,7 @@ A placed field always shows its outline and a faint fill, as an unbuilt foundati
 
 `geometry::PaintedArea` (`libs/geometry/boolean/PaintedArea.h`) holds a stroke: `moveTo` for every pointer event between two frames, so a fast curve is painted as it went, and `outline()`, a polygon simplified as the stroke goes, with its holes. `DrawingSystem` asks for the outline once a frame and only when the pointer's millimetre has changed; the fill, the verdict, and the preview of what stands there follow it. While the button is held, what the shape would clear is counted a few times a second.
 
-- **Misses** (`fillMisses`): each pair of edges that face across no more than a tenth of the brush's width marks where bare ground is that narrow. A slit is cut off straight across where it first is, as seen from its mouth, and left alone where part of it further in has nothing facing it that near.
+- **Misses** (`fillMisses`): each pair of edges that face across no more than a tenth of the brush's width marks where bare ground is that narrow. A slit is cut off straight across where it first is, as seen from its mouth, and left alone where part of it further in has room for a circle much wider than that.
 - **A zoom** while painting keeps the ground under the pointer (`WorldCamera::zoomAbout`), and the path is followed to the new zoom's pixel from there on.
 - **Under the interface** the stroke takes the pointer's moves as on the world (`toolReachesGround`, `WorldPointer.h`).
 

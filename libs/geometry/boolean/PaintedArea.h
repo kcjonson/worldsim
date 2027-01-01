@@ -60,8 +60,9 @@ namespace geometry {
 		Ring		 brush;
 		std::int64_t widthMm = 0;
 		std::int64_t outlineToleranceMm = 0;
+		std::int64_t leastPathToleranceMm = 0;
 		std::int64_t pathToleranceMm = 0;
-		std::int64_t gapMm = 0;	 // bare ground narrower than this is one the player may never have left
+		std::int64_t gapMm = 0;	 // bare ground no wider than this is shut, whatever it leads to
 		std::int64_t missMm = 0; // bare ground no wider than this all along is painted in
 		std::int64_t touchMm = 0;
 		std::size_t	 maxPoints = 0;

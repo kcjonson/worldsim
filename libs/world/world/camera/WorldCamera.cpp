@@ -141,15 +141,11 @@ namespace world {
 	}
 
 	bool WorldCamera::zoomAbout(
-		cedar::Vec2 screen, bool in, int viewportWidth, int viewportHeight, float pixelsPerMeter, CoveredEdges covered
+		cedar::Vec2 screen, size_t index, int viewportWidth, int viewportHeight, float pixelsPerMeter, CoveredEdges covered
 	) {
 		const WorldCamera before = *this;
 		const WorldPoint  place = screenToWorld(screen.x, screen.y, viewportWidth, viewportHeight, pixelsPerMeter);
-		if (in) {
-			zoomIn();
-		} else {
-			zoomOut();
-		}
+		setZoomIndex(index);
 		if (m_zoom == before.m_zoom) {
 			return false;
 		}

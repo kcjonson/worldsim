@@ -98,6 +98,8 @@ class WorldCamera {
 		setZoom(kZoomLevels[m_zoomIndex]);
 	}
 
+	[[nodiscard]] size_t zoomIndex() const { return m_zoomIndex; }
+
 	/// Get zoom as percentage integer (100 = 3.0x, which is the "normal" view)
 	[[nodiscard]] int zoomPercent() const { return static_cast<int>((m_zoom / 3.0F) * 100.0F); }
 
@@ -123,10 +125,10 @@ class WorldCamera {
 	/// The world point under a screen position (0,0 is the top left).
 	[[nodiscard]] WorldPoint screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
-	/// Zoom one step with the ground under this screen position staying there, and no smoothing. Does nothing at the last
-	/// zoom, and where keepOffPoles would move that ground.
+	/// setZoomIndex, with the ground under this screen position staying there, and no smoothing. Does nothing where
+	/// keepOffPoles would move that ground.
 	/// @return whether it zoomed
-	bool zoomAbout(cedar::Vec2 screen, bool in, int viewportWidth, int viewportHeight, float pixelsPerMeter, CoveredEdges covered);
+	bool zoomAbout(cedar::Vec2 screen, size_t index, int viewportWidth, int viewportHeight, float pixelsPerMeter, CoveredEdges covered);
 
 	/// Where a world point is on the screen.
 	[[nodiscard]] cedar::Vec2 worldToScreen(WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;

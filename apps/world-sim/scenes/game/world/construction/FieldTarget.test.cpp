@@ -210,8 +210,8 @@ TEST_F(FieldTargetTest, AZoomWhilePaintingPaintsNoBand) {
 	hold({{-4.0F, 0.0F}, {4.0F, 0.0F}});
 	const double	painted = drawing->status().areaSquareMeters;
 	const glm::vec2 pointer = seen.screenOf({4.0F, 0.0F});
-	for (const bool in : {false, false, false, true}) {
-		ASSERT_TRUE(seen.camera.zoomAbout(pointer, in, kViewportWidth, kViewportHeight, world::kBasePixelsPerMeter, {}));
+	for (const std::size_t index : {std::size_t{5}, std::size_t{11}, world::kDefaultZoomIndex}) {
+		ASSERT_TRUE(seen.camera.zoomAbout(pointer, index, kViewportWidth, kViewportHeight, world::kBasePixelsPerMeter, {}));
 		drawing->followZoom();
 		drawing->handleMouseMove(pointer.x, pointer.y, kViewportWidth, kViewportHeight, false);
 		EXPECT_NEAR(drawing->status().areaSquareMeters, painted, 0.05) << seen.camera.zoom();

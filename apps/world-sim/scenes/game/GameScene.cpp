@@ -1017,8 +1017,8 @@ namespace {
 				}
 			}
 
-			// Over the interface or outside the window no move reaches a held stroke, and what was painted on the way there
-			// must be seen before the release places it.
+			// Outside the window no move reaches a held stroke, and what was painted on the way there must be seen before the
+			// release places it.
 			m_drawingSystem->refreshStroke();
 
 			// Fade out the player move-order marker.
@@ -1083,24 +1083,23 @@ namespace {
 			int viewportHeight = 0;
 			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
 			const world::CoveredEdges covered = world_sim::GameUI::coveredEdges(ui().getScale());
-			const auto				  zoomStep = [&](bool in) {
-				   if (m_drawingSystem->isPainting()) {
+			const auto				  zoomTo = [&](std::size_t index) {
+				   if (!m_drawingSystem->isPainting()) {
+					   m_camera->setZoomIndex(index);
+				   } else if (m_camera->zoomAbout(frame.input.pointer, index, viewportWidth, viewportHeight, kPixelsPerMeter, covered)) {
 					   // A stroke goes on from the ground it is on: any other would be painted in on the way to it.
-					   if (m_camera->zoomAbout(frame.input.pointer, in, viewportWidth, viewportHeight, kPixelsPerMeter, covered)) {
-						   m_drawingSystem->followZoom();
-					   }
-				   } else if (in) {
-					   m_camera->zoomIn();
-				   } else {
-					   m_camera->zoomOut();
+					   m_drawingSystem->followZoom();
 				   }
 			};
+			if (std::exchange(zoomResetAsked, false)) {
+				zoomTo(world::kDefaultZoomIndex);
+			}
 			while (m_scrollAccumulator >= kScrollThreshold) {
-				zoomStep(true);
+				zoomTo(m_camera->zoomIndex() + 1);
 				m_scrollAccumulator -= kScrollThreshold;
 			}
 			while (m_scrollAccumulator <= -kScrollThreshold) {
-				zoomStep(false);
+				zoomTo(m_camera->zoomIndex() - std::min<std::size_t>(m_camera->zoomIndex(), 1));
 				m_scrollAccumulator += kScrollThreshold;
 			}
 
@@ -1541,7 +1540,7 @@ namespace {
 					timeSystem.setSpeed(ecs::GameSpeed::VeryFast);
 					return true;
 				case sitka::Key::Home:
-					m_camera->setZoomIndex(world::kDefaultZoomIndex);
+					zoomResetAsked = true;
 					return true;
 				default:
 					return false;
@@ -2450,6 +2449,7 @@ namespace {
 		// Accumulates fractional scroll deltas and triggers zoom only when threshold is crossed
 		float m_scrollAccumulator = 0.0F;
 		float m_pendingScroll = 0.0F; // wheel the ui didn't take, since the last update
+		bool  zoomResetAsked = false; // Home, since the last update
 
 		// The pause menu paused a running game, so closing it resumes
 		bool m_resumeAfterPauseMenu = false;
