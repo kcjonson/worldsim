@@ -52,7 +52,9 @@
 
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
 
+#include <algorithm>
 #include <ranges>
 #include <utility>
 #include <variant>
@@ -62,7 +64,7 @@ namespace ecs {
 	namespace {
 
 		constexpr std::array<const char*, kChecksumParts> kPartNames = {
-			"clock", "random", "routes", "positions", "memories", "people", "needs", "tasks", "inventories", "goals", "construction", "fields",
+			"clock", "random", "routes", "positions", "memories", "people", "needs", "tasks", "inventories", "goals", "construction", "fields", "ground",
 		};
 
 		/// A list whose order matters.
@@ -229,6 +231,14 @@ namespace ecs {
 					   hash.add(shutIn.has_value());
 					   if (shutIn.has_value()) {
 						   hash.addAll(shutIn->at, shutIn->tick, shutIn->key.beliefVersion);
+					   }
+					   const std::optional<SourceReachMemo::Ground>& ground = memo.hisGround();
+					   hash.addAll(memo.refusalsInARow(), ground.has_value());
+					   if (ground.has_value()) {
+						   hash.addAll(ground->at, ground->tick, ground->radius, ground->extent.has_value());
+						   if (ground->extent.has_value()) {
+							   std::ranges::for_each(ground->extent->millimeters(), [&hash](std::int64_t reach) { hash.add(reach); });
+						   }
 					   }
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
@@ -721,15 +731,28 @@ namespace ecs {
 		}
 
 		[[nodiscard]] uint64_t fieldsSet(const fields::FieldStore* store) {
-			if (store == nullptr) {
-				return 0;
-			}
 			StateHash hash;
-			hash.add(store->nextId());
-			addEach(hash, store->all(), [](StateHash& into, const fields::Field& field) {
-				into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.entity);
-				addEach(into, field.ring, [](StateHash& corners, const geometry::Vec2i64& corner) { corners.addAll(corner.x, corner.y); });
-			});
+			if (store != nullptr) {
+				hash.add(store->nextId());
+				addEach(hash, store->all(), [](StateHash& into, const fields::Field& field) {
+					into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.entity);
+					add(into, field.ring);
+				});
+			}
+			return hash.value();
+		}
+
+		[[nodiscard]] uint64_t groundWorked(const fields::WorkedGround* worked) {
+			StateHash hash;
+			if (worked != nullptr) {
+				addEach(hash, worked->patches(), [](StateHash& into, const fields::GroundPatch& patch) {
+					into.addAll(patch.rows.frame.origin(), patch.rows.origin.x, patch.rows.origin.y, patch.rows.rowMillidegrees);
+					addEach(into, patch.ground, [](StateHash& polygons, const geometry::RegionPolygon& polygon) {
+						const geometry::RegionRings rings(polygon);
+						addEach(polygons, rings, [](StateHash& corners, const geometry::Ring& ring) { add(corners, ring); });
+					});
+				});
+			}
 			return hash.value();
 		}
 
@@ -749,8 +772,12 @@ namespace ecs {
 		return unlike;
 	}
 
-	SimulationChecksum
-	checksumOf(const World& world, const construction::ConstructionWorld* construction, const fields::FieldStore* fields) {
+	SimulationChecksum checksumOf(
+		const World&						   world,
+		const construction::ConstructionWorld* construction,
+		const fields::FieldStore*			   fields,
+		const fields::WorkedGround*			   worked
+	) {
 		SimulationChecksum sum;
 		sum.of(ChecksumPart::Clock) = clock(world);
 		sum.of(ChecksumPart::Random) = draws(world);
@@ -764,6 +791,7 @@ namespace ecs {
 		sum.of(ChecksumPart::Goals) = goals(world);
 		sum.of(ChecksumPart::Construction) = constructed(world, construction);
 		sum.of(ChecksumPart::Fields) = fieldsSet(fields);
+		sum.of(ChecksumPart::Ground) = groundWorked(worked);
 		return sum;
 	}
 
