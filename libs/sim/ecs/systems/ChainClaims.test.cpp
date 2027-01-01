@@ -8416,13 +8416,34 @@ namespace ecs::test {
 		EXPECT_TRUE(supplied(site));
 	}
 
+	TEST_F(SiteFromStorageTest, WhatHeCarriesForASiteGoesThereBeforeAContainerIsFilledWithSomethingElse) {
+		const EntityID site = foundationWanting({0.0F, 200.0F}, "Stone", 4);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		makePile({0.0F, 0.0F}, stoneId, 4);
+		remember(colonist, {0.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		const auto standFor = [&](int updates) {
+			for (int update = 0; update < updates; ++update) {
+				world->update(0.016F);
+			}
+		};
+		standFor(300);
+		ASSERT_EQ(carried(colonist, "Stone"), 4U);
+		const EntityID container = storageHolding({3.0F, 0.0F}, "Stick", 0, {colonist}, StoragePriority::Critical);
+		setMinimum(container, "Stick", 8);
+		makePile({-3.0F, 0.0F}, stickId, 20);
+		remember(colonist, {-3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		standFor(200);
+		EXPECT_EQ(getTask(colonist)->chain.goal.item, stoneId);
+		EXPECT_TRUE(runUntil([&] { return supplied(site); }));
+	}
+
 	// It would be drawn out again for the site, and carried twice.
 	TEST_F(SiteFromStorageTest, AContainerIsNotFilledWithWhatASiteStillWants) {
-		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 60);
+		const EntityID site = foundationWanting({0.0F, 6.0F}, "Stone", 400);
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		const EntityID container = storageHolding({3.0F, 6.0F}, "Stone", 20, {colonist});
 		setMinimum(container, "Stone", 20);
-		makePile({-15.0F, 0.0F}, stoneId, 100);
+		makePile({-15.0F, 0.0F}, stoneId, 600);
 		remember(colonist, {-15.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
 		uint32_t held = 20;
 		bool	 refilled = false;
@@ -13108,14 +13129,14 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(builder)->chain.destination.entity(), medium);
 	}
 
-	// Twenty beyond the limit cost less apiece than the one near by, which alone is worth leaving his work for.
-	TEST_F(RefillAgainstWorkTest, ACheaperPileBeyondTheLimitDoesNotHideANearOne) {
+	// Twenty beyond the limit cost less apiece than the one to cut near by, which alone is worth leaving his work for.
+	TEST_F(RefillAgainstWorkTest, ACheaperPileBeyondTheLimitDoesNotHideANearCut) {
 		ASSERT_FALSE(leavesToFill(4, StoragePriority::Medium, 200.0F));
 		startOver();
 		const EntityID builder = createBuilder();
-		boxOf({10.0F, 0.0F}, 4, StoragePriority::Medium);
-		makePile({-25.0F, 0.0F}, stoneId, 1);
-		remember(builder, {-25.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		boxOf({10.0F, 0.0F}, 20, StoragePriority::Medium, 40);
+		registerHarvestable("StoneRock", "Stone", 1, 1, /*durability=*/10.0F);
+		remember(builder, {-25.0F, 0.0F}, "StoneRock", assets::CapabilityType::Harvestable);
 		stonesAt(builder, {-95.0F, 0.0F});
 		letHimDecide();
 		EXPECT_TRUE(running(builder, "haul_from_pile"));
@@ -16714,6 +16735,7 @@ namespace ecs::test {
 		EntityID	   crate = kInvalidEntity;
 		const EntityID colonist = carrierOf(crate, {300.0F, 0.0F});
 		addItem(*world->getComponent<Inventory>(colonist), "Stick", 4);
+		getTask(colonist)->abandon(stickId, 4, GoodsBound{.stocks = true}); // left over from a haul he was called away from
 		ruledStorageContainer(
 			{3.0F, 2.0F},
 			{StorageRule{

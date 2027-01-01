@@ -2202,11 +2202,6 @@ namespace ecs {
 			}
 			best = std::max(best.value_or(option.score), option.score);
 		}
-		// What he holds for a craft or a site goes there first: out of a container at its minimum it would go straight back.
-		const bool holdsForOther =
-			(task.chain.active() && !task.chain.goal.stocks &&
-			 (onWorkDelivery(task) || cargoOnClaims(task.claims, task.chain.goal.rootGoalId, task.chain.goal.item) > 0)) ||
-			std::ranges::any_of(task.load, [](const SuspendedWork& record) { return !record.stocks && record.cargo() > 0; });
 		const bool					  holdsCrate = decision.inventory.carryingPackagedEntity.has_value();
 		const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
 		// Of a container's sources the one that costs him least is ranked before the rest, so where any of them is worth leaving work
@@ -2228,7 +2223,7 @@ namespace ecs {
 			}
 			// The options are scored more than once a decision, so one that went up before may have to come down.
 			option.tier = library->work[refill->work.index].rung;
-			if (!best.has_value() || mayCraft || holdsForOther || holdsCrate || option.status != OptionStatus::Available ||
+			if (!best.has_value() || mayCraft || holdsCrate || option.status != OptionStatus::Available ||
 				option.tier <= m_rungs.committedWork) {
 				continue;
 			}
