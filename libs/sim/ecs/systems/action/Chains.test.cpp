@@ -30,6 +30,7 @@
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
 #include "../../ShippedConfig.test.h"
+#include "../../SimulationChecksum.h"
 #include "../../StorageChanges.h"
 #include "../../SyntheticEntries.test.h"
 #include "../../ThoughtTesting.test.h"
@@ -8141,6 +8142,22 @@ namespace ecs::test {
 				return std::nullopt;
 			}
 
+			/// One field of 1,000 strips, and ground beside it that somebody could stand on.
+			EntityID drawLargeField() {
+				strips->setStripsCutPerUpdate(100'000);
+				drawField(100, 100);
+				settle();
+				return store->all().front().entity;
+			}
+			/// How many ends of the field's strips have been asked about.
+			[[nodiscard]] std::size_t endsAsked(EntityID field) {
+				std::size_t asked = 0;
+				for (const OpenStrips::Ends& ends : strips->stripsToChoose(field)->grounds()) {
+					asked += static_cast<std::size_t>(std::ranges::count_if(ends, [](const auto& ground) { return ground.has_value(); }));
+				}
+				return asked;
+			}
+
 			[[nodiscard]] std::size_t jobsHeld() const {
 				std::size_t held = 0;
 				ai->visitHeldJobs([&held](EntityID, const Task&) { ++held; });
@@ -8536,6 +8553,67 @@ namespace ecs::test {
 		));
 		EXPECT_GT(epochs.size(), 1U);
 		EXPECT_TRUE(strips->stripsToChoose(large)->isAwaited()) << "the large one was looked over, which hides what this is for";
+	}
+
+	// Without it a field is never looked over in a colony where doors are locked and unlocked all the time.
+	TEST_F(ChainStripTest, ADoorUnlockedWhileAFieldIsLookedOverLeavesTheLookStanding) {
+		const EntityID				  field = drawLargeField();
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		run(1.0F);
+		settle();
+		const geometry::nav::ComponentLabel his = nav->componentAt(fromLanding(-5.0F, -12.0F));
+		ASSERT_NE(his, geometry::nav::kNoComponent);
+		strips->stripsToChoose(field)->awaitLook(his);
+		ASSERT_TRUE(runUntil([&] { return endsAsked(field) >= 400; }, 10.0F));
+		ASSERT_TRUE(strips->stripsToChoose(field)->isAwaited());
+
+		const std::size_t	asked = endsAsked(field);
+		const std::uint64_t labels = nav->labelsEpoch();
+		const std::uint64_t connectivity = nav->connectivityEpoch();
+		ASSERT_TRUE(construction.setDoorSetting(farDoor, construction::DoorSetting::Ordinary));
+		world->update(kTick);
+		ASSERT_NE(nav->connectivityEpoch(), connectivity) << "the lock hasn't turned yet, which hides what this is for";
+		EXPECT_EQ(nav->labelsEpoch(), labels);
+		EXPECT_GT(endsAsked(field), asked);
+		EXPECT_TRUE(runUntil([&] { return !strips->stripsToChoose(field)->isAwaited(); }, 10.0F));
+	}
+
+	// Without it an update takes as long as the largest field needs, or what one asked too many is never made up for.
+	TEST_F(ChainStripTest, AnUpdateAsksAboutNoMoreEndsThanItMay) {
+		const EntityID field = drawLargeField();
+		strips->stripsToChoose(field)->awaitLook(nav->componentAt(fromLanding(-5.0F, -12.0F)));
+		constexpr std::int32_t kOwed = 50;
+		strips->groundAsks().left = -kOwed;
+		std::vector<std::size_t> asked;
+		std::size_t				 before = endsAsked(field);
+		ASSERT_EQ(before, 0U);
+		for (int update = 0; update < 4; ++update) {
+			world->update(kTick);
+			const std::size_t now = endsAsked(field);
+			asked.push_back(now - before);
+			before = now;
+		}
+		constexpr auto kMost = static_cast<std::size_t>(GroundAsks::kAnUpdate);
+		EXPECT_EQ(asked, (std::vector<std::size_t>{0, kMost - kOwed, kMost, kMost}));
+	}
+
+	// Without it two runs that wait for different looks, or have come to different ends, read as alike until somebody chooses.
+	TEST_F(ChainStripTest, TheChecksumTellsWhichFieldsAreAwaitedAndWhichEndsAskedAbout) {
+		drawField(10, 4);
+		settle();
+		OpenStrips& open = *strips->stripsToChoose(store->all().front().entity);
+		const auto	checksum = [&] {
+			 return checksumOf(*world, &construction, &*store, &worked);
+		};
+		const auto expectFieldsAloneMove = [&](const auto& change) {
+			const SimulationChecksum before = checksum();
+			change();
+			EXPECT_EQ(before.partsUnlike(checksum()), std::vector{ChecksumPart::Fields});
+		};
+		expectFieldsAloneMove([&] { open.awaitLook(nav->componentAt(fromLanding(-5.0F, -12.0F))); });
+		GroundAsks apart; // the system's own count is in the checksum as well
+		expectFieldsAloneMove([&] { open.askGround(1, 0, *nav, apart); });
+		expectFieldsAloneMove([&] { open.askGround(1, 1, *nav, apart); });
 	}
 
 #ifdef DEVELOPMENT_BUILD
