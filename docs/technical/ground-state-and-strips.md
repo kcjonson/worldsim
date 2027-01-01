@@ -5,7 +5,7 @@
 **Tracks:** WOR-1882 (ground that remembers its state, and strip work)
 **Related:** [Fields: drawing and clearing](./fields-architecture.md) (step 1, which this builds on), [Farming](../design/game-systems/world/farming.md) (what the player sees), [Queries and chains](./queries-and-chains.md), [Task claims](./task-claims.md), [Soil](../design/game-systems/world/soil.md)
 
-Colonists till a field, strip by strip, and the ground stays tilled. This is step 2 of the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). The code was read at commit 25892108c. Step 1 isn't built yet, so its classes are read from its design.
+Colonists till a field, strip by strip, and the ground stays tilled. This is step 2 of the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). The code was read at commit 25892108c, before any of it was built; the build order says what is.
 
 ## Scope
 
@@ -68,7 +68,7 @@ struct Stretch {                     // a strip somebody is working; item 4 adds
 };
 ```
 
-All of it is worked ground, so a patch has no state until there are two: step 4 adds Tilled, Sown, and Worked. Item 3 adds what the mesh needs to follow a patch.
+All of it is worked ground, so a patch has no state until there are two: step 4 adds Tilled, Sown, and Worked. A patch also has a `revision`, which moves with every join, so that its mesh can follow it. Patches are never taken away, so one is known by its place among them.
 
 - **Row axes.** Shapes are kept and cut in millimetres along the rows and across them. A band's lines and the place work stops are then whole numbers, so two bands, or two halves of a strip, share an edge exactly. In the frame's own axes every line of a turned field is slanted, and every stop on one rounds.
 - **Uncleared and Cleared** are never stored. They come from `RegionClearing`.
@@ -225,14 +225,15 @@ A row under State: `Tilled: 45%`, the field's area less what is still to till, o
 
 ## The look
 
-`TilledGroundRenderer` (`libs/world-view/world/rendering/`) reads `WorkedGround`, which it is given. It draws after the terrain and before floors and `renderCommitted`, so it lies under a field's fill and outline, under groundcover, and under everything that stands. No layer in [World-space depth sorting](./rendering/world-depth-sorting.md) moves.
+`TilledGroundRenderer` (`libs/world-view/world/rendering/`, one of `EntityRenderer`'s) reads `WorkedGround`, which it is given each frame. It draws after the terrain and before floors and `renderCommitted`, so it lies under a field's fill and outline, under groundcover, and under everything that stands. No layer in [World-space depth sorting](./rendering/world-depth-sorting.md) moves.
 
 - **Soil:** one flat fill, darker than the ground, over a patch's exact shape.
-- **Furrows:** lines along the patch's rows, 0.25 m apart, in a darker and a lighter tone, cut by the shape. They fade out where they would fall closer together than a few pixels, and the fill is their average, so nothing jumps.
-- **Row lines:** a field's start half a spacing in from its nearest side today, so they can miss the strips' edges. Item 3 draws them from the bands.
-- **Edges** are clean, the one at the worker's feet included. Tufts beside the ground lean over its edge and break it up.
+- **Furrows:** along the patch's rows, 0.25 m apart, shading evenly from a darker tone to a lighter one and back. They are pieces cut by the shape's own edges, so none sticks out past a slanted one, and lie on lines counted from the rows' origin, so they go on from strip to strip. They fade with zoom: whole where they are 6 px apart on the screen, gone at 2. The zoom goes in steps, and so does the fade, but the fill is their average, so the ground's tone holds.
+- **Tones** are `<TilledGround>` in `rendering.xml`: the soil's colour, and how much darker and lighter the furrows are. Neither needs a mesh made again. The soil is one colour whatever ground was there.
+- **Row lines:** a field's lie on the strips' edges, counted from its first corner.
+- **Edges** are hard, the one at the worker's feet included, with no smoothing: cedar gives instanced meshes none. Tufts beside the ground lean over its edge and break it up.
 
-A patch's soil and furrows are one mesh, in metres from the patch's frame, uploaded once and drawn through the world camera, as `FloorViews` draws a floor. It is made again when that patch changes, at most one patch a frame. A stretch being worked is a few quads made each frame, up to `reached`. Sown and Worked ground get their looks with [Crops](./crops.md).
+A patch's soil and furrows (`TilledGroundMesh`) are in metres along its rows from the middle of it, since metres from its frame, up to 2 km off, would be coarse. They are drawn through the world camera, as `FloorViews` draws a floor. They are made again when that patch changes, off the main thread and one build a patch at a time, and uploaded in chunks, at most one of 32,768 vertices a frame. The mesh before draws until all of the new one is there. A build that finishes after another join is used all the same, and the next one has the rest. A stretch being worked is a few quads made each frame, up to `reached`. Sown and Worked ground get their looks with [Crops](./crops.md).
 
 ### Grass
 
@@ -319,11 +320,11 @@ Each item merges alone and leaves the game working.
 
 ### 3. The look of tilled ground
 
-The renderer, and row lines that fall on the strips' edges.
+**Built (WOR-1888).** The renderer, and row lines that fall on the strips' edges.
 
-- **Files:** new `libs/world-view/world/rendering/TilledGroundRenderer.h/.cpp` and its test; `WorkedGround`, `GameScene.cpp`, `FieldGeometryCache`, `assets/config/construction/rendering.xml` and its reader, `docs/technical/rendering/world-depth-sorting.md`.
-- **Tests:** the mesh covers the patch and no more; furrows follow the patch's direction and not the field's; a mesh is made again only when its patch changes.
-- **Benchmark:** the perf capture.
+- **Files:** new `libs/world-view/world/rendering/TilledGroundMesh.h/.cpp` and `TilledGroundRenderer.h/.cpp`, their tests, and `TilledGroundMesh.bench.cpp`; `WorkedGround`, `FieldConfig`, `EntityRenderer`, `GameScene.cpp`, `RowDirection`, `FieldGeometryCache`, `FieldTarget`, `DrawingSystem`, `assets/config/construction/rendering.xml` and its reader, `docs/technical/rendering/world-depth-sorting.md`.
+- **Tests:** the mesh covers the patch and no more; furrows follow the patch's direction and not the field's; a mesh is made again only when its patch changes, and the one before it draws until then.
+- **Benchmark:** `TilledGroundMesh.bench.cpp`, and the perf capture.
 - **Depends on:** 1, and step 1's item 4 (draw a field).
 
 ### 4. Strips as something to choose
