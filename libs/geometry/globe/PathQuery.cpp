@@ -14,8 +14,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <queue>
+#include <span>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -50,21 +52,40 @@ namespace geometry::globe {
 			using Open = std::pair<double, std::int64_t>; // how far from `toward`, squared, and the state
 			std::unordered_set<std::int64_t>							 states;
 			std::priority_queue<Open, std::vector<Open>, std::greater<>> open;
+
+			// Each state is gone on from once.
+			std::size_t steps() const { return states.size() - open.size(); }
+		};
+		// What was read besides the states' own triangles and those across their edges.
+		struct Read {
+			nav::search::BeliefClearance clearance;
+			nav::search::Touched		 touched;
 		};
 
 		NavView						mesh;
 		PlainVector3				toward;
 		std::int64_t				radius = 0;
 		nav::SearchBelief			belief;
-		nav::search::BeliefClearance clearance;
-		nav::search::Touched		touched;
+		bool							 isOverPatches = false;
 		std::int32_t				startTriangle = -1;
 		Flood						his;
+		Read							 hisRead;
+		Flood							 goals;		// from the goal last asked about
+		Read							 goalsRead; // over patches alone, where the two sides go stale apart
+		std::optional<std::int32_t>		 halfAsked; // the triangle of a goal not answered yet
 		std::unordered_set<std::int64_t> shut; // states of goals' floods that ran dry: he comes to none of them turned round
+		std::unordered_set<std::int64_t> met;  // and of those that met his, over patches alone: what the answers were read from
 
-		std::int32_t standing(const Place& place) const {
+		Read& readOf(const Flood& flood) { return isOverPatches && &flood != &his ? goalsRead : hisRead; }
+
+		std::int32_t standing(const Place& place, Read& read) const {
 			const nav::search::PathSurface<NavView> surface(mesh, place);
-			const std::int32_t triangle = nav::search::standOn(mesh, surface.locate(mesh, place), place, belief, [](std::int32_t) {});
+			const auto								touch = [&](std::int32_t each) {
+				 if (isOverPatches) {
+					 read.touched.add(each);
+				 }
+			};
+			const std::int32_t triangle = nav::search::standOn(mesh, surface.locate(mesh, place), place, belief, touch);
 			return triangle >= 0 && nav::search::traversable(mesh, triangle, belief) ? triangle : -1;
 		}
 
@@ -77,11 +98,11 @@ namespace geometry::globe {
 			return across >= 0 && !isTooNarrow && nav::search::traversable(mesh, across, belief);
 		}
 
-		bool fitsThrough(std::int32_t triangle, int entry, int leaving) {
+		bool fitsThrough(std::int32_t triangle, int entry, int leaving, Read& read) const {
 			const int		   apex = nav::search::apexVertexOfEdgePair(entry, leaving);
 			const std::int64_t diameter = nav::search::discDiameterMm(radius);
 			return nav::search::widthAdmits(mesh.triangle(triangle), apex, diameter) &&
-				   clearance.admits(mesh, triangle, apex, diameter, radius, belief, touched);
+				   read.clearance.admits(mesh, triangle, apex, diameter, radius, belief, read.touched);
 		}
 
 		double fromToward(std::int32_t triangle, int edge) const {
@@ -122,34 +143,101 @@ namespace geometry::globe {
 			const auto triangle = static_cast<std::int32_t>(state / 3);
 			const auto entry = static_cast<int>(state % 3);
 			bool	   isMet = false;
+			Read&	   read = readOf(flood);
 			for (int edge = 0; edge < 3; ++edge) {
-				if (edge != entry && isCrossed(triangle, edge) && fitsThrough(triangle, entry, edge)) {
+				if (edge != entry && isCrossed(triangle, edge) && fitsThrough(triangle, entry, edge, read)) {
 					isMet = leave(flood, other, triangle, edge) || isMet;
 				}
 			}
 			return isMet;
 		}
 
-		bool reachesTriangle(std::int32_t goal) {
+		bool end(bool isReached) {
+			halfAsked.reset();
+			if (!isReached && goals.open.empty()) {
+				shut.merge(goals.states);
+			} else if (isOverPatches) {
+				met.merge(goals.states);
+			}
+			return isReached;
+		}
+
+		std::optional<bool> reachesTriangle(std::int32_t goal, std::size_t& steps) {
 			if (startTriangle < 0 || goal < 0 || !nav::search::traversable(mesh, goal, belief)) {
 				return false;
 			}
 			if (goal == startTriangle) {
 				return true;
 			}
-			Flood goals;
-			if (start(goals, his, goal)) {
-				return true;
-			}
-			while (!his.open.empty() && !goals.open.empty()) {
-				if (step(goals, his) || step(his, goals)) {
-					return true;
+			if (halfAsked != goal) {
+				goals = {};
+				halfAsked = goal;
+				if (start(goals, his, goal)) {
+					return end(true);
 				}
 			}
-			if (goals.open.empty()) {
-				shut.merge(goals.states);
+			while (!his.open.empty() && !goals.open.empty()) {
+				if (steps == 0) {
+					return std::nullopt;
+				}
+				--steps;
+				if (step(goals, his)) {
+					return end(true);
+				}
+				// Kept for many goals, his side goes on only once the goal's has come as far: what it found for the last one then
+				// saves half the walk for the next.
+				if (!isOverPatches || his.steps() < goals.steps()) {
+					steps -= std::min<std::size_t>(steps, 1);
+					if (step(his, goals)) {
+						return end(true);
+					}
+				}
 			}
-			return false;
+			return end(false);
+		}
+
+		bool reachesTriangle(std::int32_t goal) {
+			std::size_t steps = std::numeric_limits<std::size_t>::max();
+			return reachesTriangle(goal, steps) == true;
+		}
+
+		static bool holds(const std::unordered_set<std::int64_t>& states, std::int32_t triangle) {
+			return states.contains(stateOf(triangle, 0)) || states.contains(stateOf(triangle, 1)) || states.contains(stateOf(triangle, 2));
+		}
+
+		// Whether `isRead` takes a triangle that changed or one beside it. A triangle is read for what lies across its edges
+		// too, and if it stayed as it was, what changed there is beside it still.
+		template <typename IsRead>
+		bool isAnyRead(std::span<const nav::ChangedTriangle> changes, const IsRead& isRead) const {
+			return std::ranges::any_of(changes, [&](const nav::ChangedTriangle& change) {
+				return isRead(change.id) || (mesh.mesh->triangleLive(change.id) &&
+											 std::ranges::any_of(mesh.triangle(change.id).neighbor, [&](std::int32_t across) {
+												 return across >= 0 && isRead(across);
+											 }));
+			});
+		}
+
+		Kept patched(std::span<const nav::ChangedTriangle> changes) {
+			assert(isOverPatches);
+			mesh = mesh.resolved();
+			const auto isHis = [this](std::int32_t triangle) {
+				return triangle == startTriangle || hisRead.touched.has(triangle) || holds(his.states, triangle);
+			};
+			if (isAnyRead(changes, isHis)) {
+				return Kept::Nothing;
+			}
+			const auto isGoals = [this](std::int32_t triangle) {
+				return goalsRead.touched.has(triangle) || holds(goals.states, triangle) || holds(shut, triangle) || holds(met, triangle);
+			};
+			if (isAnyRead(changes, isGoals)) {
+				goals = {};
+				goalsRead = {};
+				halfAsked.reset();
+				shut.clear();
+				met.clear();
+				return Kept::FromStart;
+			}
+			return Kept::All;
 		}
 	};
 
@@ -158,7 +246,8 @@ namespace geometry::globe {
 		const Place&			 start,
 		const Place&			 toward,
 		std::int64_t			 agentRadiusMillimeters,
-		const nav::BeliefFilter& belief
+		const nav::BeliefFilter& belief,
+		Lives					 lives
 	)
 		: impl(std::make_unique<Impl>()),
 		  from(start) {
@@ -167,7 +256,8 @@ namespace geometry::globe {
 		impl->toward = spotOf(impl->mesh.mesh->globe(), toward);
 		impl->radius = agentRadiusMillimeters;
 		impl->belief = nav::copyBelief(belief);
-		impl->startTriangle = impl->standing(start);
+		impl->isOverPatches = lives == Lives::OverPatches;
+		impl->startTriangle = impl->standing(start, impl->hisRead);
 		if (impl->startTriangle >= 0) {
 			impl->start(impl->his, {}, impl->startTriangle);
 		}
@@ -176,7 +266,23 @@ namespace geometry::globe {
 	ReachFrom::~ReachFrom() = default;
 
 	bool ReachFrom::reaches(const Place& goal) {
-		return impl->reachesTriangle(impl->standing(goal));
+		return impl->reachesTriangle(impl->standing(goal, impl->readOf(impl->goals)));
+	}
+
+	std::optional<bool> ReachFrom::reaches(const Place& goal, std::size_t& steps) {
+		return impl->reachesTriangle(impl->standing(goal, impl->readOf(impl->goals)), steps);
+	}
+
+	bool ReachFrom::canStandAtStart() const {
+		return impl->startTriangle >= 0;
+	}
+
+	ReachFrom::Kept ReachFrom::patched(std::span<const nav::ChangedTriangle> changes) {
+		return impl->patched(changes);
+	}
+
+	std::size_t ReachFrom::stepsFromStart() const {
+		return impl->his.steps();
 	}
 
 	bool ReachFrom::reachesTriangle(std::int32_t triangle) {
@@ -187,11 +293,11 @@ namespace geometry::globe {
 		if (impl->startTriangle < 0) {
 			return std::nullopt;
 		}
-		for (std::size_t steps = 0; !impl->his.open.empty(); ++steps) {
-			if (steps == mostSteps) {
-				return std::nullopt;
-			}
+		while (!impl->his.open.empty() && impl->his.steps() < mostSteps) {
 			impl->step(impl->his, {});
+		}
+		if (!impl->his.open.empty() || impl->his.steps() > mostSteps) {
+			return std::nullopt;
 		}
 		const Frame	 frame(impl->mesh.mesh->globe(), from);
 		GroundExtent extent;

@@ -400,6 +400,8 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 	const std::vector<Planet> all = planets();
 	const std::vector<Layout> laidOut = layouts();
 	std::size_t				  turn = 0;
+	std::mt19937_64			  sliced(1969);
+	int						  extents = 0;
 	int						  alike = 0;
 	int						  unlike = 0;
 	int						  found = 0;
@@ -456,6 +458,36 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 							const Place other = laid.frame.toPlace(otherFrom);
 							ASSERT_EQ(reach.reaches(other), pathThrough(laid.round.view(), start, other, radius, belief).reachable) << radius;
 						}
+						ReachFrom inSlices(
+							laid.round.view(),
+							start,
+							laid.frame.toPlace(to),
+							radius,
+							belief,
+							sliced() % 2 == 0 ? ReachFrom::Lives::OnOneMesh : ReachFrom::Lives::OverPatches
+						);
+						for (const auto& [otherFrom, otherTo] : walks) {
+							const Place			other = laid.frame.toPlace(otherTo);
+							std::optional<bool> isReached;
+							while (!isReached.has_value()) {
+								std::size_t steps = 1 + sliced() % 40;
+								isReached = inSlices.reaches(other, steps);
+							}
+							ASSERT_EQ(isReached, pathThrough(laid.round.view(), start, other, radius, belief).reachable) << radius;
+						}
+						// What was asked before is nothing to how far the ground reaches, nor to how many steps are too few to tell.
+						for (const std::size_t mostSteps : {static_cast<std::size_t>(sliced() % 60), std::size_t{2000}}) {
+							ReachFrom						  fresh(laid.round.view(), start, laid.frame.toPlace(to), radius, belief);
+							const std::optional<GroundExtent> expected = fresh.extent(mostSteps);
+							for (ReachFrom* const asked : {&reach, &inSlices}) {
+								const std::optional<GroundExtent> extent = asked->extent(mostSteps);
+								ASSERT_EQ(extent.has_value(), expected.has_value()) << radius << ", " << mostSteps << " steps";
+								if (extent.has_value()) {
+									++extents;
+									ASSERT_EQ(extent->millimeters(), expected->millimeters()) << radius;
+								}
+							}
+						}
 						if (!flat.reachable) {
 							++refused;
 							continue;
@@ -484,6 +516,97 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 	EXPECT_GT(found, 10'000);
 	EXPECT_GT(refused, 1'000);
 	EXPECT_LT(longer, found / 500);
+	EXPECT_GT(extents, 0);
+}
+
+// A few steps at a time, while things are set down and taken away in the middle of it: what it keeps of each patch still
+// holds, so the last answers are those of the last ground.
+TEST(GlobePathQuery, ReachFromOverPatchesTellsOfTheLastGround) {
+	constexpr std::int64_t kRadius = 300;
+	constexpr double	   kSide = 30.0;
+	const Planet		   planet(kEarthRadiusMillimeters);
+	const Frame			   frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	std::mt19937_64		   random(1969);
+	const auto			   between = [&random](double low, double high) {
+		return low + (high - low) * static_cast<double>(random() % 10'000) / 10'000.0;
+	};
+	std::int64_t name = 1;
+	const auto	 thing = [&] {
+		  const Meters middle{between(-kSide, kSide), between(-kSide, kSide)};
+		  const Meters half = random() % 2 == 0 ? Meters{between(1.0, 8.0), 0.15} : Meters{0.15, between(1.0, 8.0)};
+		  ++name;
+		  return outline(
+			  frame,
+			  {middle - half, middle + Meters{half.x, -half.y}, middle + half, middle + Meters{-half.x, half.y}},
+			  true,
+			  random() % 2 == 0 ? name : -name
+		  );
+	};
+	std::vector<NavOutline> first{outline(frame, {{-kSide, -kSide}, {kSide, -kSide}, {kSide, kSide}, {-kSide, kSide}}, false, 1)};
+	for (int count = 0; count < 40; ++count) {
+		first.push_back(thing());
+	}
+	globe::PatchableMesh	   mesh(planet);
+	std::vector<nav::RingId>   standing = mesh.applyPatch({.adds = std::move(first)}).added;
+	std::array<std::size_t, 3> kept{};
+	standing.erase(standing.begin());
+	mesh.refreshWidths();
+
+	for (int round = 0; round < 300; ++round) {
+		const auto anywhere = [&] {
+			return frame.toPlace(Meters{between(-kSide, kSide), between(-kSide, kSide)});
+		};
+		const Place			 start = anywhere();
+		std::array<Place, 6> goals{};
+		std::ranges::generate(goals, anywhere);
+		std::optional<ReachFrom> reach;
+		const auto				 begin = [&] {
+			  reach.emplace(mesh.view(), start, goals.front(), kRadius, nav::BeliefFilter{}, ReachFrom::Lives::OverPatches);
+		};
+		begin();
+		std::vector<bool> answers;
+		int				  patches = static_cast<int>(random() % 4);
+		while (answers.size() < goals.size() || patches > 0) {
+			if (patches > 0 && (answers.size() == goals.size() || random() % 4 == 0)) {
+				--patches;
+				globe::PatchEdits edits;
+				if (!standing.empty() && random() % 2 == 0) {
+					const std::size_t gone = random() % standing.size();
+					edits.removes.push_back(standing[gone]);
+					standing.erase(standing.begin() + static_cast<std::ptrdiff_t>(gone));
+				} else {
+					edits.adds.push_back(thing());
+				}
+				const std::array<PatchReport, 2> reports{mesh.applyPatch(edits), mesh.refreshWidths()};
+				std::ranges::copy_if(reports.front().added, std::back_inserter(standing), [](nav::RingId ring) {
+					return ring != nav::kNoRing;
+				});
+				ReachFrom::Kept least = ReachFrom::Kept::All;
+				for (const PatchReport& report : reports) {
+					least = std::max(least, reach->patched(report.changes));
+				}
+				++kept[static_cast<std::size_t>(least)];
+				if (least != ReachFrom::Kept::All) {
+					answers.clear();
+				}
+				if (least == ReachFrom::Kept::Nothing) {
+					begin();
+				}
+				continue;
+			}
+			std::size_t steps = 1 + random() % 8;
+			if (const std::optional<bool> isReached = reach->reaches(goals[answers.size()], steps)) {
+				answers.push_back(*isReached);
+			}
+		}
+		ASSERT_EQ(mesh.validate(), "");
+		for (std::size_t goal = 0; goal < goals.size(); ++goal) {
+			const bool isReached = answers[goal];
+			ASSERT_EQ(isReached, pathThrough(mesh.view(), start, goals[goal], kRadius).reachable) << "round " << round << ", goal " << goal;
+		}
+	}
+	EXPECT_TRUE(std::ranges::all_of(kept, [](std::size_t count) { return count > 0; }))
+		<< kept[0] << " kept whole, " << kept[1] << " from the start alone, " << kept[2] << " begun again";
 }
 
 // Both by one ReachFrom, asked about each place in turn. Three fins hang from a ceiling to within half a metre of a wall: the
