@@ -440,7 +440,7 @@ namespace {
 			return isSetUp(item) && crate != nullptr && !crate->beingCarried &&
 				   world::distanceMeters(entities.getComponent<ecs::Location>(item)->point, entities.getComponent<ecs::Location>(other)->point) < 0.5;
 		};
-		for (int step = 0; step < 6000 && !(isSetUp(box) && isSetUp(shelf)); ++step) {
+		for (std::uint32_t step = 0; step < ticks::updatesFor(300.0) && !(isSetUp(box) && isSetUp(shelf)); ++step) {
 			game.step();
 			ASSERT_FALSE(isOnACrate(box, shelf) || isOnACrate(shelf, box)) << "step " << step;
 		}
