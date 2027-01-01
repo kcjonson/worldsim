@@ -741,14 +741,15 @@ namespace construction {
 
 		static VertexId otherEnd(const WallSegment& wall, VertexId end) { return wall.v0 == end ? wall.v1 : wall.v0; }
 
-		// Whether two walls that meet at `shared` are in one line: the shorter's far end is on the longer's, since a short
-		// wall's own line, millimetres off at its ends, says little of what is metres away.
-		[[nodiscard]] bool inOneLine(const WallSegment& first, const WallSegment& second, VertexId shared) const {
+		// Whether two walls are in one line: the shorter's ends are on the longer's, since a short wall's own line,
+		// millimetres off at its ends, says little of what is metres away.
+		[[nodiscard]] bool inOneLine(const WallSegment& first, const WallSegment& second) const {
 			const bool		   firstLonger = lengthOf(first) >= lengthOf(second);
 			const WallSegment& longer = firstLonger ? first : second;
 			const WallSegment& shorter = firstLonger ? second : first;
 			const Line		   line(positionOf(longer.v0), positionOf(longer.v1));
-			return line.off(positionOf(otherEnd(shorter, shared))) <= static_cast<double>(kSeamSlackMm);
+			constexpr auto	   kSlack = static_cast<double>(kSeamSlackMm);
+			return line.off(positionOf(shorter.v0)) <= kSlack && line.off(positionOf(shorter.v1)) <= kSlack;
 		}
 
 		[[nodiscard]] Run run(SegmentId of) const {
@@ -756,19 +757,20 @@ namespace construction {
 			std::vector<SegmentId>	 walls{of};
 			std::set<VertexId>		 seen{wall.v0, wall.v1};
 			std::array<VertexId, 2> ends{wall.v0, wall.v1};
+			// Each wall is set against the longest so far: one a few centimetres long is in line with both of two that bend there.
+			SegmentId longest = of;
 			for (VertexId& end : ends) {
-				SegmentId last = of;
 				for (bool further = true; further;) {
 					further = false;
 					for (const SegmentId id : world.getVertex(end)->segments) {
 						const WallSegment& next = *world.getSegment(id);
 						const VertexId	   far = otherEnd(next, end);
-						if (next.hostFoundation != wall.hostFoundation || seen.contains(far) || !inOneLine(*world.getSegment(last), next, end)) {
+						if (next.hostFoundation != wall.hostFoundation || seen.contains(far) || !inOneLine(*world.getSegment(longest), next)) {
 							continue;
 						}
 						seen.insert(far);
 						walls.push_back(id);
-						last = id;
+						longest = lengthOf(next) > lengthOf(*world.getSegment(longest)) ? id : longest;
 						end = far;
 						further = true;
 						break;

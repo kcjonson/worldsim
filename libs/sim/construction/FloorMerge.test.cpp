@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <random>
@@ -1810,6 +1811,70 @@ namespace {
 			ASSERT_EQ(store.foundations().front().holesMillimeters.size(), 1U);
 			EXPECT_EQ(store.segments().size(), 1U) << "two that run on in one line are one" << describe(store);
 		}
+	}
+
+	// Six houses in a block, their corners leaning, each floor built and joined in turn and walls built on what stands by then.
+	// Where the sixth joins, two built walls meet at a bend of 2.4 degrees with a piece 76 mm long between them, in
+	// line with both: they are two walls, not one that runs on round the bend.
+	TEST_F(FloorMergeTest, TwoWallsThatBendAtAShortPieceAreNotOneLine) {
+		struct House {
+			Plan		plan;
+			const char* thickness;
+		};
+		const std::vector<House> houses{
+			{{{{5012.9, 25.1}, {10101.4, 68.7}, {10157.4, 5181.1}, {5015.3, 5181.5}}, {true, true, false, true}}, "Light"},
+			{{{{5231.7, -5149.7}, {9773.9, -5122.2}, {10101.4, 68.7}, {5012.9, 25.1}}, {true, true, true, true}}, "Light"},
+			{{{{-27.9, -129.2}, {5012.9, 25.1}, {5015.3, 5181.5}, {230.4, 4776.7}}, {true, true, true, true}}, "Heavy"},
+			{{{{-5219.9, -163.5}, {-27.9, -129.2}, {230.4, 4776.7}, {-5065.9, 5162.3}}, {true, true, true, true}}, "Standard"},
+			{{{{-5164.9, -4991.8}, {61.0, -4828.1}, {-27.9, -129.2}, {-5219.9, -163.5}}, {true, false, true, false}}, "Light"},
+			{{{{61.0, -4828.1}, {5231.7, -5149.7}, {5012.9, 25.1}, {-27.9, -129.2}}, {true, true, true, true}}, "Heavy"},
+		};
+		// The walls built once so many floors are, by their ends.
+		using Ends = std::pair<Vec2d, Vec2d>;
+		const std::map<std::size_t, std::vector<Ends>> builtAfter{
+			{2, {{{5090, 104}, {10025, 144}}, {{5091, 5105}, {5090, 104}}, {{5305, -5073}, {9702, -5045}}, {{9702, -5045}, {10025, 144}}}},
+			{4, {{{5090, 104}, {5305, -5073}}, {{4863, 5017}, {376, 4636}}, {{-4968, 5054}, {-5115, -60}}}},
+			{5,
+			 {{{10025, 144}, {10080, 5104}}, {{133, 29}, {5090, 180}}, {{-5115, -60}, {-125, -28}}, {{124, 4682}, {-4968, 5054}}, {{-5089, -4913}, {-17, -4752}}}},
+		};
+		ConstructionWorld		  store;
+		std::vector<FoundationId> floors;
+		for (const House& house : houses) {
+			floors.push_back(floorOf(store, house.plan));
+			const world::Frame frame = store.structureFrame(store.get(floors.back())->structure);
+			const Ring		   outline = store.get(floors.back())->ringMillimeters;
+			const std::int64_t half = ConstructionRegistry::Get().getThicknessPreset("Wood", house.thickness)->halfThicknessMm;
+			for (std::size_t edge = 0; edge < outline.size(); ++edge) {
+				if (house.plan.walled[edge]) {
+					const Vec2i64 from = outerFaceFlushCorner(outline, edge, half);
+					const Vec2i64 to = outerFaceFlushCorner(outline, (edge + 1) % outline.size(), half);
+					ASSERT_TRUE(store.commitSegment(frame, from, to, "Wood", house.thickness, floors.back(), store.version()).ok());
+				}
+			}
+		}
+		ASSERT_TRUE(store.joinsWhole(floors));
+		SiteStates sites;
+		sites.wallProgress = [](const WallSegment& wall) { return wall.madeByMerge ? 0.5 : 0.0; };
+		for (std::size_t count = 1; count <= floors.size(); ++count) {
+			store.setState(floors[count - 1], FoundationState::Built);
+			(void)store.mergeTouching(sites);
+			if (!builtAfter.contains(count)) {
+				continue;
+			}
+			for (const auto& [from, to] : builtAfter.at(count)) {
+				const auto isNear = [&](VertexId end, const Vec2d& place) {
+					const Vec2i64 at = construction::test::drawing::landingFrame().millimeters(store.getVertex(end)->point);
+					return std::hypot(static_cast<double>(at.x) - place.x, static_cast<double>(at.y) - place.y) < 5.0;
+				};
+				const auto wall = std::ranges::find_if(store.segments(), [&](const WallSegment& each) {
+					return (isNear(each.v0, from) && isNear(each.v1, to)) || (isNear(each.v1, from) && isNear(each.v0, to));
+				});
+				ASSERT_NE(wall, store.segments().end()) << from.x << "," << from.y << " after " << count << describe(store);
+				store.setSegmentState(wall->id, FoundationState::Built);
+			}
+			(void)store.mergeTouching(sites);
+		}
+		expectOneSoundFloor(store);
 	}
 
 } // namespace
