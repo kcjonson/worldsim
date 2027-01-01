@@ -16,8 +16,6 @@
 #include <functional>
 #include <type_traits>
 #include <memory>
-#include <typeindex>
-#include <unordered_map>
 #include <vector>
 
 namespace ecs {
@@ -190,8 +188,11 @@ public:
         system->setWorld(this);
         T& ref = *system;
 
-        auto typeIndex = std::type_index(typeid(T));
-        systemMap[typeIndex] = system.get();
+        const std::size_t number = TypeNumber<ISystem>::of<T>();
+        if (number >= systemsByType.size()) {
+            systemsByType.resize(number + 1, nullptr);
+        }
+        systemsByType[number] = system.get();
         systems.push_back(std::move(system));
         sorted = false;
 
@@ -201,17 +202,17 @@ public:
     /// Get a registered system by type
     template <typename T>
     [[nodiscard]] T& getSystem() {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        assert(it != systemMap.end() && "System not registered");
-        return *static_cast<T*>(it->second);
+        T* system = tryGetSystem<T>();
+        assert(system != nullptr && "System not registered");
+        return *system;
     }
 
     /// Get a registered system by type (const)
     template <typename T>
     [[nodiscard]] const T& getSystem() const {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        assert(it != systemMap.end() && "System not registered");
-        return *static_cast<const T*>(it->second);
+        const T* system = tryGetSystem<T>();
+        assert(system != nullptr && "System not registered");
+        return *system;
     }
 
     /// Get a registered system by type, or nullptr if it isn't registered.
@@ -220,14 +221,14 @@ public:
     /// register that collaborator.
     template <typename T>
     [[nodiscard]] T* tryGetSystem() {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        return it == systemMap.end() ? nullptr : static_cast<T*>(it->second);
+        const std::size_t number = TypeNumber<ISystem>::of<T>();
+        return number < systemsByType.size() ? static_cast<T*>(systemsByType[number]) : nullptr;
     }
 
     template <typename T>
     [[nodiscard]] const T* tryGetSystem() const {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        return it == systemMap.end() ? nullptr : static_cast<const T*>(it->second);
+        const std::size_t number = TypeNumber<ISystem>::of<T>();
+        return number < systemsByType.size() ? static_cast<const T*>(systemsByType[number]) : nullptr;
     }
 
     /// Update all systems in priority order
@@ -361,7 +362,7 @@ private:
     LiveAnimals animalsByKey;
     std::vector<std::function<void(EntityID)>> destroyObservers;
     std::vector<std::unique_ptr<ISystem>> systems;
-    std::unordered_map<std::type_index, ISystem*> systemMap;
+    std::vector<ISystem*> systemsByType; // By TypeNumber; null for one not registered
     std::vector<SystemTiming> systemTimings;
     std::vector<SystemCost> costs;
     SystemCost* runningCost = nullptr;
