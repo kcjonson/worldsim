@@ -472,6 +472,9 @@ TEST(GlobePathQuery, FlatLayoutsOnTheGround) {
 							while (!isReached.has_value()) {
 								std::size_t steps = 1 + sliced() % 40;
 								isReached = inSlices.reaches(other, steps);
+								if (sliced() % 4 == 0) {
+									(void)inSlices.extent(sliced() % 60);
+								}
 							}
 							ASSERT_EQ(isReached, pathThrough(laid.round.view(), start, other, radius, belief).reachable) << radius;
 						}
@@ -606,6 +609,67 @@ TEST(GlobePathQuery, ReachFromOverPatchesTellsOfTheLastGround) {
 	}
 	EXPECT_TRUE(std::ranges::all_of(kept, [](std::size_t count) { return count > 0; }))
 		<< kept[0] << " kept whole, " << kept[1] << " from the start alone, " << kept[2] << " begun again";
+}
+
+// Without it each place he has a way to is walked to anew, or each shut one costs his side of the walk again.
+TEST(GlobePathQuery, ReachFromOverPatchesWalksHisSideOnceForAllItIsAsked) {
+	constexpr std::int64_t	kRadius = 300;
+	constexpr double		kSide = 30.0;
+	constexpr double		kApart = 2.5; // the things, and the places asked about between them
+	constexpr double		kShutAt = 15.0;
+	constexpr double		kShutHalf = 8.0;
+	const Planet			planet(kEarthRadiusMillimeters);
+	const Frame				frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	std::vector<NavOutline> outlines;
+	const auto				lay = [&](const Meters& middle, const Meters& half, bool isBlocked) {
+		 const auto name = static_cast<std::int64_t>(outlines.size()) + 1;
+		 outlines.push_back(outline(
+			 frame, {middle - half, middle + Meters{half.x, -half.y}, middle + half, middle + Meters{-half.x, half.y}}, isBlocked, name
+		 ));
+	};
+	lay({0.0, 0.0}, {kSide, kSide}, false);
+	for (const double at : {-kShutAt, kShutAt}) {
+		for (const double side : {-kShutHalf, kShutHalf}) {
+			lay({at + side, 0.0}, {0.15, kShutHalf + 0.15}, true);
+			lay({at, side}, {kShutHalf + 0.15, 0.15}, true);
+		}
+	}
+	for (int column = -11; column <= 11; ++column) {
+		for (int row = -11; row <= 11; ++row) {
+			lay({column * kApart, row * kApart}, {0.2, 0.2}, true);
+		}
+	}
+	globe::PatchableMesh mesh(planet);
+	(void)mesh.applyPatch({.adds = std::move(outlines)});
+	(void)mesh.refreshWidths();
+	ASSERT_EQ(mesh.validate(), "");
+
+	const Place start = frame.toPlace(Meters{1.25, -28.75});
+	const auto	stepsTo = [&](ReachFrom& reach, const Meters& goal, bool isOpen) {
+		 constexpr std::size_t kPlenty = std::numeric_limits<std::size_t>::max();
+		 std::size_t		   steps = kPlenty;
+		 EXPECT_EQ(reach.reaches(frame.toPlace(goal), steps), isOpen) << goal.x << ", " << goal.y;
+		 return kPlenty - steps;
+	};
+	const auto begun = [&] {
+		return ReachFrom(mesh.view(), start, start, kRadius, nav::BeliefFilter{}, ReachFrom::Lives::OverPatches);
+	};
+	ReachFrom whole = begun();
+	(void)whole.extent(std::numeric_limits<std::size_t>::max());
+
+	ReachFrom	open = begun();
+	std::size_t spent = 0;
+	for (int column = -11; column <= 10; ++column) {
+		for (const int row : {-11, -10, -9, -8, -7, -6, 5, 6, 7, 8, 9, 10}) {
+			spent += stepsTo(open, {(column + 0.5) * kApart, (row + 0.5) * kApart}, true);
+		}
+	}
+	EXPECT_LT(spent, 3 * whole.stepsFromStart()) << "264 places";
+
+	ReachFrom		  shut = begun();
+	const std::size_t first = stepsTo(shut, {-kShutAt - 1.25, 1.25}, false);
+	const std::size_t second = stepsTo(shut, {kShutAt + 1.25, 1.25}, false);
+	EXPECT_LT(10 * second, 7 * first) << second << " steps after " << first;
 }
 
 // Both by one ReachFrom, asked about each place in turn. Three fins hang from a ceiling to within half a metre of a wall: the

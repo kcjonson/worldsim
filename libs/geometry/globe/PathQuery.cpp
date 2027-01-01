@@ -75,6 +75,7 @@ namespace geometry::globe {
 		std::optional<std::int32_t>		 halfAsked; // the triangle of a goal not answered yet
 		std::unordered_set<std::int64_t> shut; // states of goals' floods that ran dry: he comes to none of them turned round
 		std::unordered_set<std::int64_t> met;  // and of those that met his, over patches alone: what the answers were read from
+		std::size_t						 metSteps = 0; // those floods took, all together
 
 		Read& readOf(const Flood& flood) { return isOverPatches && &flood != &his ? goalsRead : hisRead; }
 
@@ -157,6 +158,7 @@ namespace geometry::globe {
 			if (!isReached && goals.open.empty()) {
 				shut.merge(goals.states);
 			} else if (isOverPatches) {
+				metSteps += goals.steps();
 				met.merge(goals.states);
 			}
 			return isReached;
@@ -184,9 +186,9 @@ namespace geometry::globe {
 				if (step(goals, his)) {
 					return end(true);
 				}
-				// Kept for many goals, his side goes on only once the goal's has come as far: what it found for the last one then
-				// saves half the walk for the next.
-				if (!isOverPatches || his.steps() < goals.steps()) {
+				// Kept for many goals, his side goes on only once theirs have come as far: a shut one then finds it there already.
+				// Those that met it count all together, so that it grows with each and soon holds the ground they are on.
+				if (!isOverPatches || his.steps() < metSteps + goals.steps()) {
 					steps -= std::min<std::size_t>(steps, 1);
 					if (step(his, goals)) {
 						return end(true);
@@ -235,6 +237,7 @@ namespace geometry::globe {
 				halfAsked.reset();
 				shut.clear();
 				met.clear();
+				metSteps = 0;
 				return Kept::FromStart;
 			}
 			return Kept::All;
@@ -293,6 +296,7 @@ namespace geometry::globe {
 		if (impl->startTriangle < 0) {
 			return std::nullopt;
 		}
+		impl->halfAsked.reset(); // his side goes on here without looking for that goal
 		while (!impl->his.open.empty() && impl->his.steps() < mostSteps) {
 			impl->step(impl->his, {});
 		}
