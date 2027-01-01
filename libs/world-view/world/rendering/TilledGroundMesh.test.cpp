@@ -66,6 +66,22 @@ namespace worldview {
 			return {{west, north}, {east, north}, {east, south}, {west, south}};
 		}
 
+		/// Of the strips that go along every edge, over both sides of it.
+		double hemAreaOf(const std::vector<RegionPolygon>& ground) {
+			constexpr double kHemMeters = static_cast<double>(kSoilHemMm) / 1000.0;
+			double			 area = 0.0;
+			for (const RegionPolygon& polygon : ground) {
+				for (const Ring& ring : geometry::RegionRings(polygon)) {
+					for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+						const geometry::Vec2i64 run = ring[(corner + 1) % ring.size()] - ring[corner];
+						const double			length = std::hypot(static_cast<double>(run.x), static_cast<double>(run.y)) / 1000.0;
+						area += (length + 2.0 * kHemMeters) * 2.0 * kHemMeters;
+					}
+				}
+			}
+			return area;
+		}
+
 		TEST(TilledGroundMeshTest, SoilAndFurrowsCoverTheGroundAndNoMore) {
 			// Before the rows' origin, slanted sides, a notch in from the east, and a hole with a corner between two furrows. Past
 			// it, a low piece, and one with two slanted sides that meet on a tone line and a thin spike to the west.
@@ -78,7 +94,9 @@ namespace worldview {
 			const TilledGroundMesh mesh = buildTilledGroundMesh(ground).value();
 			for (const std::vector<cedar::TessellatedMesh>* chunks : {&mesh.soil, &mesh.furrows}) {
 				const std::vector<Triangle> triangles = trianglesOf(mesh, *chunks);
-				EXPECT_NEAR(areaOf(triangles), areaOf(ground), 1e-3);
+				const bool					isSoil = chunks == &mesh.soil;
+				const std::int64_t			past = isSoil ? kSoilHemMm + 1 : 1;
+				EXPECT_NEAR(areaOf(triangles), areaOf(ground) + (isSoil ? hemAreaOf(ground) : 0.0), 1e-3);
 				for (const Triangle& triangle : triangles) {
 					if (triangle.area < 1e-5) {
 						continue; // its middle may round off the ground
@@ -87,8 +105,8 @@ namespace worldview {
 					EXPECT_TRUE(
 						std::ranges::any_of(
 							ground,
-							[&middle](const RegionPolygon& polygon) {
-								return geometry::vertexTouchesRegion(middle, polygon, 1) ||
+							[&middle, past](const RegionPolygon& polygon) {
+								return geometry::vertexTouchesRegion(middle, polygon, past) ||
 									   geometry::pointInRegion(middle, polygon) == geometry::PointInPolygon::Inside;
 							}
 						)
@@ -150,7 +168,8 @@ namespace worldview {
 			const TilledGroundMesh strip =
 				buildTilledGroundMesh(std::vector<RegionPolygon>{{rectangle(0, 0, 4000, 1000), {trunk}}}).value();
 			const TilledGroundMesh begun = partBetween(strip, 0, 2000);
-			EXPECT_NEAR(areaOf(trianglesOf(begun, begun.soil)), 1.75, 1e-4);
+			// With the hem: 4 mm wide on 5.5 m of edges, and 2 mm on the metre it is cut along.
+			EXPECT_NEAR(areaOf(trianglesOf(begun, begun.soil)), 1.774, 1e-3);
 			EXPECT_NEAR(areaOf(trianglesOf(begun, begun.furrows)), 1.75, 1e-4);
 			liesBetween(begun, 0.0, 2.0);
 			for (const cedar::TessellatedMesh& chunk : begun.furrows) {
@@ -164,11 +183,13 @@ namespace worldview {
 			// Slanted sides: two parts make the whole.
 			const std::vector<RegionPolygon> slanted{{{{0, 0}, {9000, 300}, {7000, 1000}, {1200, 900}}, {}}};
 			const TilledGroundMesh			 whole = buildTilledGroundMesh(slanted).value();
-			const TilledGroundMesh			 west = partBetween(whole, 0, 777);
-			const TilledGroundMesh			 east = partBetween(whole, 777, 9000);
-			liesBetween(west, 0.0, 0.777);
-			liesBetween(east, 0.777, 9.0);
-			EXPECT_NEAR(areaOf(trianglesOf(west, west.soil)) + areaOf(trianglesOf(east, east.soil)), areaOf(slanted), 1e-4);
+			const TilledGroundMesh			 west = partBetween(whole, -10, 777);
+			const TilledGroundMesh			 east = partBetween(whole, 777, 9010);
+			liesBetween(west, -0.003, 0.777);
+			liesBetween(east, 0.777, 9.003);
+			EXPECT_NEAR(
+				areaOf(trianglesOf(west, west.soil)) + areaOf(trianglesOf(east, east.soil)), areaOf(slanted) + hemAreaOf(slanted), 1e-4
+			);
 			EXPECT_NEAR(areaOf(trianglesOf(west, west.furrows)) + areaOf(trianglesOf(east, east.furrows)), areaOf(slanted), 1e-4);
 		}
 

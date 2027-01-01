@@ -45,7 +45,8 @@ namespace {
 	using worldview::TilledGroundMesh;
 	using worldview::TilledGroundRenderer;
 
-	constexpr int kViewport = 2000;
+	constexpr int	 kViewport = 2000;
+	constexpr double kHemMeters = static_cast<double>(worldview::kSoilHemMm) / 1000.0;
 
 	geometry::Ring rectangle(Vec2i64 low, Vec2i64 high) {
 		return {low, {high.x, low.y}, high, {low.x, high.y}};
@@ -71,6 +72,7 @@ namespace {
 		glm::dvec2								cameraInPatch{0.0};
 		world::ViewTurn							turn;
 
+		[[nodiscard]] bool		 isSoil() const { return instance.colorTint.a == 1.0F; }
 		[[nodiscard]] glm::dvec2 fromCamera(std::size_t vertex) const {
 			return turn.toView(glm::dvec2(vertices[vertex].position) - cameraInPatch);
 		}
@@ -139,16 +141,19 @@ namespace {
 			return meshes;
 		}
 
-		/// How far along its rows the soil of the first mesh drawn goes, in metres.
+		/// How far along its rows the first ground drawn goes, in metres.
 		[[nodiscard]] double lengthDrawn() const {
-			const std::vector<double> lengths = lengthsDrawn();
+			const std::vector<double> lengths = lengthsDrawn(false);
 			return lengths.empty() ? 0.0 : lengths.front();
 		}
 
-		/// The same of every mesh drawn: each soil, and its furrows after it.
-		[[nodiscard]] std::vector<double> lengthsDrawn() const {
+		/// The same of all ground drawn, the patches first: by its soil, or by its furrows.
+		[[nodiscard]] std::vector<double> lengthsDrawn(bool isSoil) const {
 			std::vector<double> lengths;
 			for (const Drawn& mesh : drawn()) {
+				if (mesh.isSoil() != isSoil) {
+					continue;
+				}
 				const auto [west, east] =
 					std::ranges::minmax(mesh.vertices, {}, [](const cedar::InstancedMeshVertex& vertex) { return vertex.position.x; });
 				lengths.push_back(static_cast<double>(east.position.x - west.position.x));
@@ -157,10 +162,13 @@ namespace {
 		}
 
 		void expectLengths(const std::vector<double>& expected) const {
-			const std::vector<double> lengths = lengthsDrawn();
-			ASSERT_EQ(lengths.size(), expected.size());
-			for (std::size_t mesh = 0; mesh < lengths.size(); ++mesh) {
-				EXPECT_NEAR(lengths[mesh], expected[mesh], 1e-3) << "mesh " << mesh;
+			const std::vector<double> soils = lengthsDrawn(true);
+			const std::vector<double> furrows = lengthsDrawn(false);
+			ASSERT_EQ(soils.size(), expected.size());
+			ASSERT_EQ(furrows.size(), expected.size());
+			for (std::size_t ground = 0; ground < expected.size(); ++ground) {
+				EXPECT_NEAR(furrows[ground], expected[ground], 1e-3) << "ground " << ground;
+				EXPECT_NEAR(soils[ground], expected[ground] + kHemMeters, kHemMeters + 1e-3) << "ground " << ground;
 			}
 		}
 
@@ -209,12 +217,12 @@ namespace {
 			frame();
 
 			const std::vector<Drawn> meshes = drawn();
-			ASSERT_EQ(meshes.size(), 4U) << "the soil and the furrows of each";
+			ASSERT_EQ(meshes.size(), 4U) << "the soil of each, then the furrows of each";
 			for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh) {
 				EXPECT_EQ(meshes[mesh].instance.worldPosition, glm::vec2(0.0F));
 				EXPECT_EQ(meshes[mesh].instance.rotation, 0.0F) << "the camera has the turn";
 				for (const Vec2i64& corner : corners) {
-					const glm::dvec2 onGround(view().meters(fields::placeOf(rows[mesh / 2], corner)) - view().cameraPosition());
+					const glm::dvec2 onGround(view().meters(fields::placeOf(rows[mesh % 2], corner)) - view().cameraPosition());
 					double			 nearest = std::numeric_limits<double>::infinity();
 					for (std::size_t vertex = 0; vertex < meshes[mesh].vertices.size(); ++vertex) {
 						nearest = std::min(nearest, glm::length(meshes[mesh].fromCamera(vertex) - onGround));
@@ -344,14 +352,14 @@ namespace {
 		}
 		for (int waited = 0; waited < 5; ++waited) {
 			frame();
-			expectLengths({4.0, 4.0, 3.0, 3.0});
+			expectLengths({4.0, 3.0});
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		EXPECT_EQ(builds.load(), 2U) << "tried again with nothing changed";
 
 		worked.join(rows, {{rectangle({7000, 0}, {12'000, 1000}), {}}});
 		ASSERT_TRUE(framesUntilLaid(2));
-		expectLengths({12.0, 12.0});
+		expectLengths({12.0});
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchShowsAsFarAsWorkHasCome) {
@@ -366,15 +374,47 @@ namespace {
 			for (const double meters : {3.0, 4.5, 10.0}) {
 				ASSERT_TRUE(worked.moveOn(1, stretch.strip, meters * 1000.0 - worked.stretches().front().workedMm));
 				frame();
-				expectLengths({meters, meters});
+				expectLengths({meters});
 				// The end work began at stays where it is: 5 m from the middle of the strip.
 				const std::vector<Drawn> meshes = drawn();
 				ASSERT_FALSE(meshes.empty());
-				const auto [west, east] = std::ranges::minmax(meshes.front().vertices, {}, [](const cedar::InstancedMeshVertex& vertex) {
+				const auto [west, east] = std::ranges::minmax(meshes.back().vertices, {}, [](const cedar::InstancedMeshVertex& vertex) {
 					return vertex.position.x;
 				});
 				EXPECT_NEAR(isBackward ? east.position.x : west.position.x, isBackward ? 5.0F : -5.0F, 1e-3F);
 			}
+		}
+	}
+
+	// Two meshes that only meet can leave a line of grass a pixel wide between them.
+	TEST_F(TilledGroundRendererTest, SoilGoesUnderTheSoilItMeetsAndNotPastTheWork) {
+		for (const bool isBackward : {false, true}) {
+			SCOPED_TRACE(isBackward);
+			const fields::Stretch stretch = isBackward ? stretchAlong(5000, 0) : stretchAlong(5000, 10'000);
+			worked = {};
+			worked.join(stretch.rows, {{isBackward ? rectangle({5000, 0}, {10'000, 1000}) : rectangle({0, 0}, {5000, 1000}), {}}});
+			renderer = std::make_unique<TilledGroundRenderer>();
+			ASSERT_TRUE(framesUntilLaid(1));
+			worked.begin(stretch);
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 2000.0));
+			frame();
+
+			const std::vector<Drawn> meshes = drawn();
+			ASSERT_EQ(meshes.size(), 4U);
+			EXPECT_TRUE(meshes[0].isSoil() && meshes[1].isSoil()) << "soil over the furrows it meets";
+			// From the middle of the stretch's ground, with work going east.
+			const double way = isBackward ? -1.0 : 1.0;
+			double		 begun = 0.0;
+			double		 reached = -10.0;
+			double		 side = 0.0;
+			for (const cedar::InstancedMeshVertex& vertex : meshes[1].vertices) {
+				begun = std::min(begun, way * static_cast<double>(vertex.position.x));
+				reached = std::max(reached, way * static_cast<double>(vertex.position.x));
+				side = std::max(side, std::abs(static_cast<double>(vertex.position.y)));
+			}
+			EXPECT_NEAR(begun, -2.5 - kHemMeters, 1e-4);
+			EXPECT_NEAR(side, 0.5 + kHemMeters, 1e-4);
+			EXPECT_NEAR(reached, -0.5, 1e-4);
 		}
 	}
 
@@ -386,22 +426,22 @@ namespace {
 		worked.begin(first);
 		ASSERT_TRUE(worked.moveOn(1, first.strip, 5000.0));
 		frame();
-		expectLengths({5.0, 5.0});
+		expectLengths({5.0});
 
 		held = true;
 		worked.end(first.strip);
-		expectLengthsWhileHeld({5.0, 5.0});
+		expectLengthsWhileHeld({5.0});
 		finish(first.strip);
 		worked.begin(second);
 		ASSERT_TRUE(worked.moveOn(1, second.strip, 2000.0));
-		expectLengthsWhileHeld({5.0, 5.0, 2.0, 2.0});
+		expectLengthsWhileHeld({5.0, 2.0});
 		finish(second.strip);
-		expectLengthsWhileHeld({5.0, 5.0, 2.0, 2.0});
+		expectLengthsWhileHeld({5.0, 2.0});
 		held = false;
 		ASSERT_TRUE(framesUntilLaid(1));
-		expectLengths({5.0, 5.0, 2.0, 2.0}); // the first from its patch now, which has yet to get the second
+		expectLengths({5.0, 2.0}); // the first from its patch now, which has yet to get the second
 		ASSERT_TRUE(framesUntilLaid(2));
-		expectLengths({7.0, 7.0});
+		expectLengths({7.0});
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchIsCutAgainOnceItsEndHasMovedOnTheScreen) {
@@ -412,28 +452,28 @@ namespace {
 		worked.begin(stretch);
 		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
 		frame();
-		expectLengths({3.0, 3.0});
+		expectLengths({3.0});
 		const std::size_t meshes = backend->live().geometries;
 
 		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 25.0));
 		frame();
-		expectLengths({3.0, 3.0}); // it moved by 0.4 pixels
+		expectLengths({3.0}); // it moved by 0.4 pixels
 		camera.setZoom(4.0F);
 		frame();
-		expectLengths({3.025, 3.025});
+		expectLengths({3.025});
 		EXPECT_EQ(backend->live().geometries, meshes);
 
 		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 10.0));
 		frame();
-		expectLengths({3.025, 3.025});
+		expectLengths({3.025});
 		finish(stretch.strip);
 		frame();
-		expectLengths({3.035, 3.035}); // exact once joined
+		expectLengths({3.035}); // exact once joined
 		EXPECT_EQ(backend->live().geometries, meshes);
 
 		held = false;
 		ASSERT_TRUE(framesUntilLaid(1));
-		expectLengths({3.035, 3.035});
+		expectLengths({3.035});
 		EXPECT_EQ(backend->live().geometries, meshes) << "the patch's two, and none of the stretch's";
 	}
 

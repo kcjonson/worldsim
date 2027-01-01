@@ -34,6 +34,15 @@ namespace worldview {
 			}
 		}
 
+		void drawAll(const std::vector<cedar::InstancedMeshHandle>& handles, float alpha, const cedar::Primitives::WorldCamera& camera) {
+			const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+			const cedar::Color				 tint{style.soilColor.r, style.soilColor.g, style.soilColor.b, alpha};
+			const cedar::InstanceData		 instance({0.0F, 0.0F}, 0.0F, 1.0F, tint);
+			for (const cedar::InstancedMeshHandle& handle : handles) {
+				cedar::Primitives::drawInstanced(handle, &instance, 1, camera);
+			}
+		}
+
 		bool isSameStretch(const fields::Stretch& one, const fields::Stretch& other) {
 			return one.strip == other.strip && one.from == other.from && one.to == other.to && one.rows == other.rows &&
 				   one.ground == other.ground;
@@ -65,6 +74,11 @@ namespace worldview {
 			collectFinished();
 			uploadBuilt();
 		}
+		struct InView {
+			const Uploaded*				   mesh;
+			cedar::Primitives::WorldCamera camera;
+		};
+		std::vector<InView> inView;
 		for (std::size_t index = 0; index < patches.size(); ++index) {
 			Patch&					   patch = patches[index];
 			const fields::GroundPatch& ground = grounds[index];
@@ -81,7 +95,7 @@ namespace worldview {
 				builder->want(*patch.building);
 			}
 			if (const auto camera = cameraOver(patch.drawn, ground.rows, frame)) {
-				drawGround(patch.drawn, *camera, frame);
+				inView.push_back({&patch.drawn, *camera});
 			}
 		}
 		if (builder) {
@@ -89,7 +103,21 @@ namespace worldview {
 		}
 		followStretches(worked);
 		for (ShownStretch& shown : stretches) {
-			drawStretch(shown, frame);
+			if (const auto camera = cameraOver(shown.drawn, shown.stretch.rows, frame)) {
+				cutToReached(shown, frame.scale());
+				inView.push_back({&shown.drawn, *camera});
+			}
+		}
+
+		// All of the soil first, so that no hem lies over furrows.
+		for (const InView& ground : inView) {
+			drawAll(ground.mesh->soil, 1.0F, ground.camera);
+		}
+		const float strength = assets::ConstructionRegistry::Get().rendering().tilledGround.furrowStrength * furrowShare(frame.scale());
+		if (strength > 0.0F) {
+			for (const InView& ground : inView) {
+				drawAll(ground.mesh->furrows, strength, ground.camera);
+			}
 		}
 	}
 
@@ -172,25 +200,25 @@ namespace worldview {
 		}
 	}
 
-	void TilledGroundRenderer::drawStretch(ShownStretch& shown, const assets::RenderFrame& frame) {
-		const auto camera = cameraOver(shown.drawn, shown.stretch.rows, frame);
-		if (!camera) {
-			return;
-		}
+	void TilledGroundRenderer::cutToReached(ShownStretch& shown, float pixelsPerMeter) {
 		constexpr double   kLeastMovePx = 0.5;
 		const std::int64_t reached = shown.stretch.reached();
-		const double	   pixelsPerMm = static_cast<double>(frame.scale()) / static_cast<double>(geometry::kMillimetersPerMeter);
+		const double	   pixelsPerMm = static_cast<double>(pixelsPerMeter) / static_cast<double>(geometry::kMillimetersPerMeter);
 		// Once joined it is cut where it ends, since somebody may go on from there.
 		const bool isMoved = !shown.cutAt || static_cast<double>(std::abs(reached - *shown.cutAt)) * pixelsPerMm >= kLeastMovePx ||
 							 (shown.joined && reached != *shown.cutAt);
 		if (isMoved) {
-			const auto [low, high] = std::minmax(shown.stretch.from, reached);
+			// Past the end work began at is the hem, and past the place it has come to is nothing.
+			std::int64_t begun = shown.stretch.from;
+			if (reached != begun) {
+				begun += reached > begun ? -kSoilHemMm : kSoilHemMm;
+			}
+			const auto [low, high] = std::minmax(begun, reached);
 			const TilledGroundMesh part = partBetween(shown.whole, low, high);
 			uploadAll(part.soil, shown.drawn.soil);
 			uploadAll(part.furrows, shown.drawn.furrows);
 			shown.cutAt = reached;
 		}
-		drawGround(shown.drawn, *camera, frame);
 	}
 
 	std::optional<cedar::Primitives::WorldCamera>
@@ -214,25 +242,6 @@ namespace worldview {
 			.pixelsPerMeter = frame.pixelsPerMeter(),
 			.turn = static_cast<float>(turn),
 		};
-	}
-
-	void
-	TilledGroundRenderer::drawGround(const Uploaded& mesh, const cedar::Primitives::WorldCamera& camera, const assets::RenderFrame& frame) {
-		const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
-
-		const auto drawAll = [&](const std::vector<cedar::InstancedMeshHandle>& handles, float alpha) {
-			const cedar::InstanceData instance(
-				{0.0F, 0.0F}, 0.0F, 1.0F, cedar::Color{style.soilColor.r, style.soilColor.g, style.soilColor.b, alpha}
-			);
-			for (const cedar::InstancedMeshHandle& handle : handles) {
-				cedar::Primitives::drawInstanced(handle, &instance, 1, camera);
-			}
-		};
-		drawAll(mesh.soil, 1.0F);
-		const float strength = style.furrowStrength * furrowShare(frame.scale());
-		if (strength > 0.0F) {
-			drawAll(mesh.furrows, strength);
-		}
 	}
 
 } // namespace worldview

@@ -67,6 +67,39 @@ namespace worldview {
 			return true;
 		}
 
+		/// A strip along each edge, over both sides of it and round its ends.
+		void appendHem(const RegionPolygon& polygon, const Vec2i64& origin, std::vector<cedar::TessellatedMesh>& chunks) {
+			for (const Ring& ring : geometry::RegionRings(polygon)) {
+				for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+					const Vec2i64& from = ring[corner];
+					const Vec2i64& to = ring[(corner + 1) % ring.size()];
+					const auto	   along = static_cast<double>(to.x - from.x);
+					const auto	   across = static_cast<double>(to.y - from.y);
+					const double   length = std::hypot(along, across);
+					if (length == 0.0) {
+						continue;
+					}
+					const double			hemAlong = along / length * static_cast<double>(kSoilHemMm);
+					const double			hemAcross = across / length * static_cast<double>(kSoilHemMm);
+					cedar::TessellatedMesh& chunk = withRoomFor(4, chunks);
+					const std::size_t		first = chunk.vertices.size();
+					for (const auto& [end, past] : {std::pair{from, -1.0}, std::pair{to, 1.0}}) {
+						for (const double side : {-1.0, 1.0}) {
+							chunk.vertices.push_back(metersFrom(
+								origin,
+								static_cast<double>(end.x) + past * hemAlong - side * hemAcross,
+								static_cast<double>(end.y) + past * hemAcross + side * hemAlong
+							));
+							chunk.colors.push_back(cedar::Color::white());
+						}
+					}
+					for (const std::size_t vertex : {0U, 2U, 3U, 0U, 3U, 1U}) {
+						chunk.indices.push_back(static_cast<std::uint16_t>(first + vertex));
+					}
+				}
+			}
+		}
+
 		/// An edge that goes from one place across the rows to another.
 		struct Edge {
 			Vec2i64 top; // the lower across
@@ -256,6 +289,7 @@ namespace worldview {
 			if (!appendSoil(polygon, mesh.origin, mesh.soil)) {
 				return std::nullopt;
 			}
+			appendHem(polygon, mesh.origin, mesh.soil);
 			appendFurrows(polygon, mesh.origin, mesh.furrows);
 		}
 		return mesh;

@@ -95,11 +95,10 @@ namespace worldview {
 		void followStretches(const fields::WorkedGround& worked);
 		/// False once it need not be drawn.
 		[[nodiscard]] bool follow(ShownStretch& shown, const fields::WorkedGround& worked) const;
-		static void		   drawStretch(ShownStretch& shown, const assets::RenderFrame& frame);
+		static void		   cutToReached(ShownStretch& shown, float pixelsPerMeter);
 		/// The camera for a mesh that lies in `rows`, or nullopt when none of it is in view.
 		[[nodiscard]] static std::optional<cedar::Primitives::WorldCamera>
-					cameraOver(const Uploaded& mesh, const fields::RowAxes& rows, const assets::RenderFrame& frame);
-		static void drawGround(const Uploaded& mesh, const cedar::Primitives::WorldCamera& camera, const assets::RenderFrame& frame);
+		cameraOver(const Uploaded& mesh, const fields::RowAxes& rows, const assets::RenderFrame& frame);
 
 		std::vector<Patch>		  patches; // as WorkedGround has them
 		std::vector<ShownStretch> stretches;
