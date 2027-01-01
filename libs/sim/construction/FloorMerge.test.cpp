@@ -1813,47 +1813,17 @@ namespace {
 		}
 	}
 
+	struct House {
+		Plan		plan;
+		const char* thickness;
+	};
+	using Ends = std::pair<Vec2d, Vec2d>;
+
 	// Six houses in a block, their corners leaning, each floor built and joined in turn and walls built on what stands by then.
-	// Where the sixth joins, two built walls meet at a bend of 2.4 degrees with a piece 76 mm long between them, in
-	// line with both: they are two walls, not one that runs on round the bend.
-	TEST_F(FloorMergeTest, TwoWallsThatBendAtAShortPieceAreNotOneLine) {
-		struct House {
-			Plan		plan;
-			const char* thickness;
-		};
-		const std::vector<House> houses{
-			{{{{5012.9, 25.1}, {10101.4, 68.7}, {10157.4, 5181.1}, {5015.3, 5181.5}}, {true, true, false, true}}, "Light"},
-			{{{{5231.7, -5149.7}, {9773.9, -5122.2}, {10101.4, 68.7}, {5012.9, 25.1}}, {true, true, true, true}}, "Light"},
-			{{{{-27.9, -129.2}, {5012.9, 25.1}, {5015.3, 5181.5}, {230.4, 4776.7}}, {true, true, true, true}}, "Heavy"},
-			{{{{-5219.9, -163.5}, {-27.9, -129.2}, {230.4, 4776.7}, {-5065.9, 5162.3}}, {true, true, true, true}}, "Standard"},
-			{{{{-5164.9, -4991.8}, {61.0, -4828.1}, {-27.9, -129.2}, {-5219.9, -163.5}}, {true, false, true, false}}, "Light"},
-			{{{{61.0, -4828.1}, {5231.7, -5149.7}, {5012.9, 25.1}, {-27.9, -129.2}}, {true, true, true, true}}, "Heavy"},
-		};
-		// The walls built once so many floors are, by their ends.
-		using Ends = std::pair<Vec2d, Vec2d>;
-		const std::map<std::size_t, std::vector<Ends>> builtAfter{
-			{2, {{{5090, 104}, {10025, 144}}, {{5091, 5105}, {5090, 104}}, {{5305, -5073}, {9702, -5045}}, {{9702, -5045}, {10025, 144}}}},
-			{4, {{{5090, 104}, {5305, -5073}}, {{4863, 5017}, {376, 4636}}, {{-4968, 5054}, {-5115, -60}}}},
-			{5,
-			 {{{10025, 144}, {10080, 5104}}, {{133, 29}, {5090, 180}}, {{-5115, -60}, {-125, -28}}, {{124, 4682}, {-4968, 5054}}, {{-5089, -4913}, {-17, -4752}}}},
-		};
-		ConstructionWorld		  store;
-		std::vector<FoundationId> floors;
-		for (const House& house : houses) {
-			floors.push_back(floorOf(store, house.plan));
-			const world::Frame frame = store.structureFrame(store.get(floors.back())->structure);
-			const Ring		   outline = store.get(floors.back())->ringMillimeters;
-			const std::int64_t half = ConstructionRegistry::Get().getThicknessPreset("Wood", house.thickness)->halfThicknessMm;
-			for (std::size_t edge = 0; edge < outline.size(); ++edge) {
-				if (house.plan.walled[edge]) {
-					const Vec2i64 from = outerFaceFlushCorner(outline, edge, half);
-					const Vec2i64 to = outerFaceFlushCorner(outline, (edge + 1) % outline.size(), half);
-					ASSERT_TRUE(store.commitSegment(frame, from, to, "Wood", house.thickness, floors.back(), store.version()).ok());
-				}
-			}
-		}
-		ASSERT_TRUE(store.joinsWhole(floors));
-		const auto wallBetween = [&](const Vec2d& from, const Vec2d& to) {
+	class LeaningHousesTest : public FloorMergeTest {
+	  protected:
+		// The wall between two places, or kInvalidSegment.
+		[[nodiscard]] SegmentId wallBetween(const Vec2d& from, const Vec2d& to) const {
 			const auto isNear = [&](VertexId end, const Vec2d& place) {
 				const Vec2i64 at = construction::test::drawing::landingFrame().millimeters(store.getVertex(end)->point);
 				return std::hypot(static_cast<double>(at.x) - place.x, static_cast<double>(at.y) - place.y) < 5.0;
@@ -1862,26 +1832,102 @@ namespace {
 				return (isNear(each.v0, from) && isNear(each.v1, to)) || (isNear(each.v1, from) && isNear(each.v0, to));
 			});
 			return wall != store.segments().end() ? wall->id : kInvalidSegment;
-		};
-		SiteStates sites;
-		sites.wallProgress = [](const WallSegment& wall) { return wall.madeByMerge ? 0.5 : 0.0; };
-		for (std::size_t count = 1; count <= floors.size(); ++count) {
-			store.setState(floors[count - 1], FoundationState::Built);
-			(void)store.mergeTouching(sites);
-			if (!builtAfter.contains(count)) {
-				continue;
-			}
-			for (const auto& [from, to] : builtAfter.at(count)) {
-				const SegmentId wall = wallBetween(from, to);
-				ASSERT_NE(wall, kInvalidSegment) << from.x << "," << from.y << " after " << count << describe(store);
-				store.setSegmentState(wall, FoundationState::Built);
-			}
-			(void)store.mergeTouching(sites);
 		}
+
+		// Draws `houses` with flush walls and builds their floors one by one, and the walls of `builtAfter`, by their ends, once
+		// so many floors are.
+		void build(const std::vector<House>& houses, const std::map<std::size_t, std::vector<Ends>>& builtAfter) {
+			std::vector<FoundationId> floors;
+			for (const House& house : houses) {
+				floors.push_back(floorOf(store, house.plan));
+				const world::Frame frame = store.structureFrame(store.get(floors.back())->structure);
+				const Ring		   outline = store.get(floors.back())->ringMillimeters;
+				const std::int64_t half = ConstructionRegistry::Get().getThicknessPreset("Wood", house.thickness)->halfThicknessMm;
+				for (std::size_t edge = 0; edge < outline.size(); ++edge) {
+					if (house.plan.walled[edge]) {
+						const Vec2i64 from = outerFaceFlushCorner(outline, edge, half);
+						const Vec2i64 to = outerFaceFlushCorner(outline, (edge + 1) % outline.size(), half);
+						ASSERT_TRUE(store.commitSegment(frame, from, to, "Wood", house.thickness, floors.back(), store.version()).ok());
+					}
+				}
+			}
+			ASSERT_TRUE(store.joinsWhole(floors));
+			SiteStates sites;
+			sites.wallProgress = [](const WallSegment& wall) { return wall.madeByMerge ? 0.5 : 0.0; };
+			for (std::size_t count = 1; count <= floors.size(); ++count) {
+				store.setState(floors[count - 1], FoundationState::Built);
+				(void)store.mergeTouching(sites);
+				if (!builtAfter.contains(count)) {
+					continue;
+				}
+				for (const auto& [from, to] : builtAfter.at(count)) {
+					const SegmentId wall = wallBetween(from, to);
+					ASSERT_NE(wall, kInvalidSegment) << from.x << "," << from.y << " after " << count << describe(store);
+					store.setSegmentState(wall, FoundationState::Built);
+				}
+				(void)store.mergeTouching(sites);
+			}
+		}
+
+		ConstructionWorld store;
+	};
+
+	// Where the sixth joins, two built walls meet at a bend of 2.4 degrees with a piece 76 mm long between them, in line with
+	// both: they are two walls, not one that runs on round the bend.
+	TEST_F(LeaningHousesTest, TwoWallsThatBendAtAShortPieceAreNotOneLine) {
+		ASSERT_NO_FATAL_FAILURE(build(
+			{
+				{{{{5012.9, 25.1}, {10101.4, 68.7}, {10157.4, 5181.1}, {5015.3, 5181.5}}, {true, true, false, true}}, "Light"},
+				{{{{5231.7, -5149.7}, {9773.9, -5122.2}, {10101.4, 68.7}, {5012.9, 25.1}}, {true, true, true, true}}, "Light"},
+				{{{{-27.9, -129.2}, {5012.9, 25.1}, {5015.3, 5181.5}, {230.4, 4776.7}}, {true, true, true, true}}, "Heavy"},
+				{{{{-5219.9, -163.5}, {-27.9, -129.2}, {230.4, 4776.7}, {-5065.9, 5162.3}}, {true, true, true, true}}, "Standard"},
+				{{{{-5164.9, -4991.8}, {61.0, -4828.1}, {-27.9, -129.2}, {-5219.9, -163.5}}, {true, false, true, false}}, "Light"},
+				{{{{61.0, -4828.1}, {5231.7, -5149.7}, {5012.9, 25.1}, {-27.9, -129.2}}, {true, true, true, true}}, "Heavy"},
+			},
+			{
+				{2, {{{5090, 104}, {10025, 144}}, {{5091, 5105}, {5090, 104}}, {{5305, -5073}, {9702, -5045}}, {{9702, -5045}, {10025, 144}}}},
+				{4, {{{5090, 104}, {5305, -5073}}, {{4863, 5017}, {376, 4636}}, {{-4968, 5054}, {-5115, -60}}}},
+				{5,
+				 {{{10025, 144}, {10080, 5104}}, {{133, 29}, {5090, 180}}, {{-5115, -60}, {-125, -28}}, {{124, 4682}, {-4968, 5054}}, {{-5089, -4913}, {-17, -4752}}}},
+			}
+		));
 		for (const auto& [from, to] : std::vector<Ends>{{{5091, 5105}, {5090, 180}}, {{5090, 180}, {5090, 104}}, {{5090, 104}, {5305, -5073}}}) {
 			EXPECT_NE(wallBetween(from, to), kInvalidSegment) << from.y << " to " << to.y << describe(store);
 		}
 		expectOneSoundFloor(store);
+	}
+
+	// Where the sixth joins, a corner has to be joined to one 233 mm off, and a third stands between them, 3 mm off the straight
+	// line: the short wall goes by way of it, for past it the wall would cross the one that stands there.
+	TEST_F(LeaningHousesTest, AJoiningWallGoesByWayOfACornerItWouldPass) {
+		ASSERT_NO_FATAL_FAILURE(build(
+			{
+				{{{{-4742.1, 27.8}, {-97.5, 349.2}, {-100.6, 4880.0}, {-4776.8, 5054.6}}, {true, true, true, false}}, "Standard"},
+				{{{{5187.4, -5337.0}, {10097.4, -5460.6}, {10107.3, -433.0}, {4846.5, 427.3}}, {true, true, true, true}}, "Light"},
+				{{{{-4805.6, -5232.7}, {-116.0, -5338.6}, {-97.5, 349.2}, {-4742.1, 27.8}}, {true, true, true, true}}, "Heavy"},
+				{{{{-116.0, -5338.6}, {5187.4, -5337.0}, {4846.5, 427.3}, {-97.5, 349.2}}, {true, false, true, true}}, "Light"},
+				{{{{4846.5, 427.3}, {10107.3, -433.0}, {10060.2, 5205.8}, {4532.5, 5455.9}}, {false, true, false, true}}, "Heavy"},
+				{{{{-97.5, 349.2}, {4846.5, 427.3}, {4532.5, 5455.9}, {-100.6, 4880.0}}, {true, true, true, true}}, "Light"},
+			},
+			{
+				{2, {{{-199, 444}, {-203, 4783}}, {{10031, -498}, {4929, 336}}, {{4929, 336}, {5259, -5262}}}},
+				{4,
+				 {{{-203, 4783}, {-4673, 4949}},
+				  {{5259, -5262}, {10020, -5382}},
+				  {{10020, -5382}, {10031, -498}},
+				  {{-267, -5184}, {-250, 186}},
+				  {{-250, 186}, {-4592, -114}},
+				  {{-4592, -114}, {-4651, -5084}},
+				  {{-39, -5262}, {5105, -5260}},
+				  {{4772, 350}, {-20, 273}}}},
+				{5, {{{-4651, -5084}, {-267, -5184}}, {{9956, -486}, {9909, 5061}}, {{4694, 5297}, {5005, 324}}}},
+			}
+		));
+		// Two joining walls at the block's middle stand as near each other as a merge lets them (mergeLosesNothing).
+		expectOneSoundFloor(store, true);
+		EXPECT_EQ(wallBetween({4772, 350}, {5005, 324}), kInvalidSegment) << "straight past it" << describe(store);
+		EXPECT_NE(wallBetween({4772, 350}, {4929, 336}), kInvalidSegment) << describe(store);
+		EXPECT_NE(wallBetween({4929, 336}, {5005, 324}), kInvalidSegment) << describe(store);
 	}
 
 } // namespace
