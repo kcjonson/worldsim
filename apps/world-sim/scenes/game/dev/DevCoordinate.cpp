@@ -295,6 +295,14 @@ namespace world_sim {
 		return std::isfinite(meters.x) && std::isfinite(meters.y) ? meters : world::directionTo(landing, point) * world::distanceMeters(landing, point);
 	}
 
+	std::string devMetersJson(world::WorldPoint point) {
+		if (!point.isSomewhere()) {
+			return "null";
+		}
+		const glm::vec2 meters(devMetersFromLanding(point));
+		return std::format("[{:g},{:g}]", meters.x, meters.y);
+	}
+
 	std::string devPointJson(world::WorldPoint point) {
 		const world::ChunkCoordinate chunk = point.chunk();
 		const glm::dvec2			 inChunk = point.metersFromMiddle();

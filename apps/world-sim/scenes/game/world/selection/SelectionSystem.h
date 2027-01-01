@@ -18,6 +18,7 @@
 #include "SelectionTypes.h"
 
 #include <assets/placement/SpatialIndex.h>
+#include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <fields/FieldStore.h>
 #include <cedar/math/Types.h>
@@ -114,7 +115,8 @@ class SelectionSystem {
 
 	/// Build the selected entity's silhouette outline in the view's meters for injection
 	/// into the entity depth-sort render pass (so a nearer entity occludes it).
-	/// Returns an invalid outline (valid=false) for construction/room/no selection.
+	/// An item (ItemSelection) has the outline of the storage container it is in or the pile it lies in, and none while
+	/// someone has it on them. Returns an invalid outline (valid=false) for construction/room/no selection.
 	[[nodiscard]] worldview::SelectionOutline buildEntityOutline() const;
 
 	// --- State Queries ---
@@ -183,6 +185,12 @@ class SelectionSystem {
 	// boolean only reruns when the parts change.
 	mutable std::vector<geometry::Ring> compositeOutlineInput;
 	mutable std::vector<geometry::Ring> compositeOutlineRings;
+
+	// ecs::findItem walks every stack in the world, so the holder it last found is looked in first.
+	mutable ecs::EntityID lastItemHolder = ecs::kInvalidEntity;
+
+	/// ecs::findItem, cheap while the item stays with the same holder.
+	[[nodiscard]] std::optional<ecs::ItemWhere> whereItemIs(ecs::EntityID item) const;
 
 	/// One outline for several overlapping sprites: fold `ringsMm` (the view's millimeters) pairwise
 	/// through geometry::unionRegions until no pair merges. A pair it rejects (disjoint or touching at

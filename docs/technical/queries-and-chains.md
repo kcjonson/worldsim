@@ -750,8 +750,10 @@ down is not his food (Scatter's packful is the episode's, never his meal): the `
 does `carried_food`, a condition term for the number of edible units in the creature's pack and hands. The `eat` action's
 Digestion effect is why `human/relieving` brings Digestion.
 
-A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack and the hands, `(harvest)`
-for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
+An option to eat that can be done reads as what the creature does, with no level and no reason: "Eating carried food" for the
+pack and the hands, "Eating harvested food (12m away)" for a cut, and "Eating from a pile (12m away)", "Eating from storage (12m away)",
+or "Eating from the pack (12m away)" for a pack laid down to sleep, by the action the step performs and its target. One that
+can't be done, and every other need's, reads the need's level and why it waits or how far its source is. An idle row may give
 its option's text for each status: `label` while it can be done, `noRoom`, `reserved` (the holder is named after
 it), `regrowing`, and `noSource`; and `card`, the short text the colonist card reads while its chain runs (left out,
 the card reads "Idling"). An idle row whose first `go`'s query draws nothing from the generator is resolved

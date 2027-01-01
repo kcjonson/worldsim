@@ -1,7 +1,7 @@
 # Scenario 62: Clear a field
 
 **Status:** ready  
-**Last verified:** 2026-12-27
+**Last verified:** 2027-01-01
 
 Colonists clear a drawn field of everything standing or lying on it, keep it clear, and leave the grass. The strip and the field's panel say what is to go. Specs: [farming.md](../../design/game-systems/world/farming.md), [area-clearing.md](../../design/game-systems/world/area-clearing.md), [fields-architecture.md](../../technical/fields-architecture.md#clearing).
 
@@ -38,8 +38,8 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 10. `spawn?def=StorageBox&at=-26,6`, have it take wood with `storage?at=-26,6&item=Wood&priority=Medium&min=0&max=0`, then `give?material=Wood&n=8&where=loose&at=-38,6`. The panel reads `Clearing: 1 loose item`, the pile has no badge, and it is hauled to the box, perhaps after the wood lying round the field. Then `Clear` again.
 11. `spawn?def=Flora_BerryBush&at=-38,6`: one badge, one task, and it is cleared.
 12. Take the axes from everybody (`kill` the two and spawn two without), and `spawn?def=Flora_TreeOak&at=-38,6`. With no axe known, the panel lists `Needs a tool` with `Oak Tree: Axe`. Give one an axe: the line goes and the oak is felled.
-13. Pause and press Remove field twice. Spawn three oaks where it was, mark one of them by hand with Orders, Chop, and draw the field again as in step 1. Resume until somebody cuts one of the others, then press Remove field twice: they stop at once, the badges go, and only the oak marked by hand keeps its own.
-14. Pause. On ground that `ground` calls buildable at (-44, -14), (-34, -8), (-37, -3), and (-47, -9) (shift all by the same amount if not), `give?material=SmallStone&n=1&where=loose` at (-39.15, -10.75) and at (-35.75, -5.65). Pick Field, then Freeform, and with Alt held click the four corners and the first again: a slanted field with a stone just inside each of two edges (the three trees there are cleared too, so somebody needs an axe). Resume: each stone is carried off once and lies wholly off the field, no badge comes back on it, and the panel ends at `Clear`.
+13. Pause and press Remove field twice. Spawn three oaks where it was, mark one of them by hand with Orders, Chop (drag over it), and draw the field again as in step 1. Resume until somebody cuts one of the others, then press Remove field twice: they stop at once, the badges go, and only the oak marked by hand keeps its own.
+14. Pause, and take the storage container of step 10 away (`kill`), or it takes the stones. On ground that `ground` calls buildable at (-44, -14), (-34, -8), (-37, -3), and (-47, -9) (shift all by the same amount if not), `give?material=SmallStone&n=1&where=loose` at (-39.15, -10.75) and at (-35.75, -5.65). Pick Field, then Freeform, and with Alt held click the four corners and the first again: a slanted field with a stone just inside each of two edges (the three trees there are cleared too, so somebody needs an axe). Resume: each stone is carried off once and lies wholly off the field, no badge comes back on it, and the panel ends at `Clear`.
 
 ---
 

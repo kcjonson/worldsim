@@ -166,8 +166,9 @@ namespace ecs {
 		// names (the item, the source and its yield, the recipe), which describeOption fills when the
 		// trace is drawn, so evaluating an option builds no string. Need options give a qualifier only.
 		const char* reason = "";
-		// A need's option: where what it uses comes from ("from inventory", "harvest", "from a pile", "from storage"),
-		// shown after the need while it can be done.
+		// A need's option to eat, food being all that a need's shipped chains take or use up: where it comes from ("from inventory",
+		// "harvest", "from a pile", "from storage", "from the pack" he laid down). Empty for every other option. While it can
+		// be done the option reads as the eating and not as its need.
 		const char* fromWhere = "";
 		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
 		// but a holder; a work entry's `{}` names the thing its goal works on, `{source}` its source, and `{item}` its item.
@@ -303,7 +304,7 @@ namespace ecs {
 	/// him: his next decision, or roll for a low mood, works them out again. Allocates nothing.
 	[[nodiscard]] NeedMask needsForbiddenTo(const World& world, EntityID colonist);
 
-	/// The option as the player reads it ("Cutting Oak Tree for Wood", "Hunger at 40% (12m away)"),
+	/// The option as the player reads it ("Cutting Oak Tree for Wood", "Thirst at 40% (12m away)"),
 	/// composed from its fixed reason and ids, naming the holder when it is Reserved. Built when drawn or when the option is accepted, never
 	/// while options are evaluated.
 	[[nodiscard]] std::string describeOption(const World& world, const EvaluatedOption& option);

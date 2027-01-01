@@ -4304,7 +4304,7 @@ namespace world_sim::testing {
 		ecs::setOwner(world, stored.items.back().uniqueItem, scene.entities().colonist);
 		frame();
 		EXPECT_EQ(shownWords("contents_headings").back(), "Owner");
-		EXPECT_EQ(shownWords("contents_category_RawMaterial"), (Words{"Raw Materials", "-", "-", "-"}));
+		EXPECT_EQ(shownWords("contents_category_RawMaterial"), (Words{"Raw Materials", "10", "-", "-"})) << "closed, it still counts them";
 		EXPECT_EQ(shown("contents_category_RawMaterial"), category);
 		EXPECT_TRUE(category->isFocused()) << "as the Owner column comes";
 		ecs::setOwner(world, stored.items.back().uniqueItem, ecs::kInvalidEntity);
@@ -4314,7 +4314,7 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_EQ(
 			shownWords("contents_rows"),
-			(Words{"Raw Materials", "-", "-", "Stick", "3", "-", "Wood", "7", "-", "Clothing", "-", "-", "Shirt", "1", "Material One"})
+			(Words{"Raw Materials", "10", "-", "Stick", "3", "-", "Wood", "7", "-", "Clothing", "1", "-", "Shirt", "1", "Material One"})
 		);
 		holds("three kinds");
 		EXPECT_EQ(unexpectedScrollbars({}), "");

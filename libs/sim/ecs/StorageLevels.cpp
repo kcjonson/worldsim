@@ -51,8 +51,8 @@ namespace ecs {
 	} // namespace
 
 	CategoryTotals::CategoryTotals(const StorageConfiguration& config, const Inventory& inventory, const assets::AssetRegistry& registry) {
-		isCounted = std::ranges::any_of(config.rules, [](const StorageRule& rule) { return rule.isWildcard() && hasNumbers(rule); }) ||
-					std::ranges::any_of(config.untakenCategories, hasNumbers);
+		const auto hasTotals = [](const StorageRule& rule) { return rule.isWildcard() && hasNumbers(rule); };
+		isCounted = std::ranges::any_of(config.rules, hasTotals) || std::ranges::any_of(config.untakenCategories, hasTotals);
 		if (!isCounted) {
 			return;
 		}

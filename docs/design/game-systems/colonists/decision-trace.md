@@ -83,7 +83,7 @@ Options are sorted by a lexicographic key (see [Priority Config](./priority-conf
 
 No score can lift an option across a tier boundary, so a hungry colonist (`ordinary_need`) finishes a work-order delivery (`committed_work`) before eating, and a critically hungry one (`critical_need`) stops for food.
 
-The task queue lists options in ladder order and shows each option's rung label, then its reason and score: `[Need] Hunger at 40% (12m away) - score 240`. The rung's position is not shown; the order of the list carries it. The labels are Survival, Critical need, Low mood, Player order, Urgent need, Own unfinished work, Work order (`committed_work`), Need (`ordinary_need`), Opportunistic, and Idle; a rung without a label shows its name. The `[AI]` log line gives the same tier number.
+The task queue lists options in ladder order and shows each option's rung label, then its reason and score: `[Need] Thirst at 40% (12m away) - score 240`. Eating that can be done reads as what he does, without the level or why: "Eating carried food", "Eating harvested food (12m away)". The rung's position is not shown; the order of the list carries it. The labels are Survival, Critical need, Low mood, Player order, Urgent need, Own unfinished work, Work order (`committed_work`), Need (`ordinary_need`), Opportunistic, and Idle; a rung without a label shows its name. The `[AI]` log line gives the same tier number.
 
 ---
 
@@ -159,7 +159,9 @@ The DecisionTrace respects the memory constraint:
 
 | Scenario | Trace Shows |
 |----------|-------------|
-| Berry bush in memory | "Eat at Berry Bush (12m away)" |
+| Berry bush in memory | "Eating harvested food (12m away)" |
+| Food in his pack | "Eating carried food" |
+| Food in storage | "Eating from storage (12m away)" |
 | No food in memory | Status: `NoSource`, "No known food source"; once urgent, "Looking for food or water" on the need's rung |
 | Food exists but not seen | Status: `NoSource` (colonist doesn't know) |
 | Only known food is regrowing | Status: `Regrowing`, "Hunger at 40% (source regrowing)" |
@@ -194,7 +196,7 @@ The EntityInfoPanel displays the options from the trace:
 │    Thirst at 35% (critical)         │
 ├─────────────────────────────────────┤
 │ ⏳ Eat at Berry Bush                │
-│    Hunger at 48% (12m away)         │
+│    Eating harvested food (12m away) │
 ├─────────────────────────────────────┤
 │ ✓ Sleep                             │
 │    Energy at 72% (satisfied)        │
