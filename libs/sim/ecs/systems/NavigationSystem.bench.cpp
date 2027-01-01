@@ -938,6 +938,36 @@ namespace {
 		}
 	}
 
+	// Whether a colonist 305 m from where he stood is still on the same ground, in the obstacle field: placesWithNoWay for the
+	// one place.
+	void BM_StillOnHisGroundFarOff(benchmark::State& state) {
+		constexpr int kAsks = 50;
+		for (auto _ : state) {
+			Rig rig(0);
+			rig.addMover(kLanding + kColony, sightMeshing(340.0F));
+			rig.settle();
+			const std::optional<world::WorldPoint> stood = rig.nav.nearestPathablePoint(kLanding + kColony, kAgentRadius);
+			const std::optional<world::WorldPoint> stands =
+				rig.nav.nearestPathablePoint(kLanding + (kColony + glm::vec2{-200.0F, -230.0F}), kAgentRadius);
+			if (!stood.has_value() || !stands.has_value()) {
+				state.SkipWithError("no ground to stand on");
+				return;
+			}
+			std::vector<double> askUs;
+			for (int ask = 0; ask < kAsks; ++ask) {
+				const Clock::time_point start = Clock::now();
+				const auto				noWay = rig.nav.placesWithNoWay(std::array{*stands}, *stood, kAgentRadius, {}, rig.movers.front());
+				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+				if (!noWay.has_value() || !noWay->empty()) {
+					state.SkipWithError("he has no way there");
+					return;
+				}
+			}
+			state.counters["medianUs"] = atPercentile(askUs, 0.5);
+			state.counters["maxUs"]	   = atPercentile(askUs, 1.0);
+		}
+	}
+
 	// Two colonists 160 m apart on connected ground.
 	void BM_TwoGroupsApart(benchmark::State& state) {
 		for (auto _ : state) {
@@ -1025,6 +1055,7 @@ BENCHMARK(BM_NeedDecisionRouted)->Arg(1)->Arg(5)->Arg(40)->Iterations(1)->Unit(b
 BENCHMARK(BM_CursorCheck)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_MoveOrderPoint)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_FieldEndsWithNoWay)->Arg(0)->Arg(1)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_StillOnHisGroundFarOff)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_TwoGroupsApart)->Arg(0)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_WallEditMeshedChunks)->Args({500, 0})->Args({1500, 0})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_RealChunksGround)->Arg(0)->Arg(2)->Iterations(1)->Unit(benchmark::kMillisecond);
