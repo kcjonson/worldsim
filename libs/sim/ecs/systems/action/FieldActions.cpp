@@ -14,7 +14,7 @@
 #include "../../components/PlayerControlled.h"
 #include "../../components/Skills.h"
 
-#include <fields/StripCutter.h>
+#include <fields/FieldConfig.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
 

@@ -50,6 +50,8 @@ namespace ecs {
 		using TakenNow = std::function<std::vector<GroundTaken>(EntityID field, const world::PointRing& about)>;
 		using TurnUnder = std::function<void(const world::PointRing& about, const std::function<bool(const world::WorldPoint&)>& isWorked)>;
 
+		static constexpr std::size_t kStripsCutPerUpdate = 4;
+
 		void update(float deltaTime) override;
 
 		[[nodiscard]] int		  priority() const override { return 59; }
@@ -173,7 +175,7 @@ namespace ecs {
 		std::deque<FoundClosed>			foundInTheWay;
 		std::vector<world::WorldPoint>	storage; // every shared container's place, in their order
 		std::uint64_t					storageVersion = 0;
-		std::size_t						stripsCutPerUpdate = 4;
+		std::size_t						stripsCutPerUpdate = kStripsCutPerUpdate;
 		std::size_t						stripsCutCount = 0;
 		GroundAsks						asks;
 		EntityID	  nextLookedAt = kInvalidEntity; // the field whose turn to be looked at comes first, or the next after it

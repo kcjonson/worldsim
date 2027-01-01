@@ -53,13 +53,26 @@
 // StripSystem's and the decision's. firstUpdateUs is the first of all, dearestUpdateUs the dearest of them with the first, and
 // updatesToSettle how many it took until everybody had his strip or had passed by every shut field for good. The run fails
 // if somebody holds no strip, or in case 2 if somebody does, or if they never settle.
+//
+// BM_Tilling: twenty colonists tilling five such fields in long grass, with 200 loose piles elsewhere, on a nav mesh. The
+// whole World::update is timed, of deciding, walking, working, the strips, and the clearing of the fields, and
+// dearestUpdateUs is the one that counts. range(0) is what they do:
+// - 0: work, for 600 updates.
+// - 1: all come to the ends of their strips in one update, which is timed with the 60 after it, in which what they did is
+//   joined and each chooses again. Five times.
+// - 2: all come to another half metre in one update, and it alone is timed. Ten times.
+// The run fails if somebody doesn't get to work, or in case 2 if not all twenty looked at their ground.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "ConstructionSystem.h"
+#include "MarkSystem.h"
+#include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "OpenLand.test.h"
+#include "PhysicsSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
@@ -101,6 +114,7 @@
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/ShippedEntries.test.h>
+#include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <fields/FieldStore.h>
@@ -699,7 +713,7 @@ namespace {
   <work id="till" goal="till" category="farming" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
-  <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
 </colonyWork>)";
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
@@ -1304,6 +1318,165 @@ namespace {
 		ecs::GoalTaskRegistry::Get().clear();
 	}
 
+	constexpr const char* kGrassDef = "BenchGrass";
+
+	/// Grass 0.7 m apart over `fieldCount` of HectareFields' fields, 5 m north of the landing, and nothing anywhere else.
+	void growGrass(assets::PlacementExecutor& executor, int fieldCount) {
+		assets::AssetDefinition grass;
+		grass.defName = kGrassDef;
+		grass.role = assets::AssetRole::Groundcover;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(grass));
+		constexpr float								   kApart = 0.7F;
+		std::vector<assets::AsyncChunkPlacementResult> chunks;
+		for (float y = 5.3F; y < 105.0F; y += kApart) {
+			for (float x = 0.3F; x < static_cast<float>(fieldCount) * 101.0F; x += kApart) {
+				const world::WorldPoint at = fromLanding(x, y);
+				auto					chunk = std::ranges::find(chunks, at.chunk(), &assets::AsyncChunkPlacementResult::coord);
+				if (chunk == chunks.end()) {
+					chunk = chunks.emplace(chunks.end());
+					chunk->coord = at.chunk();
+				}
+				chunk->spatialIndex.insert({.defName = kGrassDef, .offset = assets::ChunkOffset::of(at)});
+			}
+		}
+		for (assets::AsyncChunkPlacementResult& chunk : chunks) {
+			executor.storeChunkResult(std::move(chunk));
+		}
+		ecs::placeNothingElsewhere(executor);
+	}
+
+	enum class AtOnce : std::uint8_t { Nothing, Stop, EnterHalfMetre };
+
+	void BM_Tilling(benchmark::State& state) {
+		constexpr int kColonists = 20;
+		constexpr int kFields = 5;
+		constexpr int kUpdatesToGetToWork = 2000;
+		const auto	  atOnce = static_cast<AtOnce>(state.range(0));
+		registerWorkDefs();
+		if (!ecs::loadShippedPriorityConfig()) {
+			state.SkipWithError("priority-tuning.xml did not load");
+			return;
+		}
+		const std::unique_ptr<ChainLibrary> chains = loadChainLibrary(BenchChains::Tilling);
+		if (!chains->errors.empty()) {
+			state.SkipWithError(chains->errors.front().c_str());
+			return;
+		}
+		for (auto _ : state) {
+			ecs::GoalTaskRegistry::Get().clear();
+			assets::PlacementExecutor placement{assets::AssetRegistry::Get()};
+			growGrass(placement, kFields);
+			construction::ConstructionWorld construction;
+			HectareFields					hectares;
+			ecs::World						world;
+			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+			world.registerSystem<ecs::MarkSystem>().setPlacementData(&placement);
+			ecs::AIDecisionSystem& ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
+			world.registerSystem<ecs::MovementSystem>();
+			world.registerSystem<ecs::PhysicsSystem>();
+			world.registerSystem<ecs::ActionSystem>(chains->actions);
+			ecs::testing::wireChains(world, chains->library, chains->wired);
+			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
+			hectares.draw(world, strips, kFields, 5, 5);
+			strips.setStripsCutPerUpdate(ecs::StripSystem::kStripsCutPerUpdate);
+			ecs::ConstructionSystem& clearing = world.registerSystem<ecs::ConstructionSystem>();
+			clearing.setConstructionWorld(&construction);
+			clearing.setFields(&hectares.store);
+			clearing.setPlacementData(&placement, ecs::testing::openLand());
+			std::size_t looks = 0;
+			strips.setTakenNow([&](ecs::EntityID field, const world::PointRing& about) {
+				++looks;
+				return clearing.takenNow(field, about);
+			});
+			strips.setTurnUnder([&](const world::PointRing& about, const auto& isWorked) { clearing.turnUnder(about, isWorked); });
+
+			for (int pile = 0; pile < 200; ++pile) {
+				const ecs::EntityID		e = world.createEntity();
+				const world::WorldPoint at = fromLanding(static_cast<float>(pile % 50) * 3.0F, -40.0F - static_cast<float>(pile / 50) * 3.0F);
+				ecs::setPosition(world, e, at);
+				world.addComponent<ecs::Appearance>(e, ecs::Appearance{kWoodDef});
+				ecs::makeLoosePile(world, e, assets::AssetRegistry::Get().getDefNameId(kWoodDef), at, 5);
+			}
+			std::vector<ecs::EntityID> colonists;
+			for (int c = 0; c < kColonists; ++c) {
+				colonists.push_back(addWorker(world, {(static_cast<float>(c) * 25.0F) + 5.0F, 0.0F}, ecs::Memory{}));
+			}
+			ecs::NavigationSystem& nav = world.registerSystem<ecs::NavigationSystem>();
+			nav.setGround(ecs::testing::openLand());
+			nav.setPlacementData(&placement);
+			nav.setConstructionWorld(&construction);
+			ai.setNavigationSystem(&nav);
+			nav.finishPendingBuilds();
+
+			const auto stretchOf = [&](ecs::EntityID e) -> const fields::Stretch* {
+				const ecs::WorkedStrip* till = world.getComponent<ecs::Action>(e)->workedStrip();
+				return till != nullptr && till->isAtStart ? strips.stretchOf(e, till->strip) : nullptr;
+			};
+			const auto getToWork = [&] {
+				for (int update = 0; update < kUpdatesToGetToWork; ++update) {
+					if (std::ranges::all_of(colonists, [&](ecs::EntityID e) { return stretchOf(e) != nullptr; })) {
+						return true;
+					}
+					world.update(kTickSeconds);
+				}
+				return false;
+			};
+			// Brings each one's work to just short of the end of his strip, or of the half metre he is on.
+			const auto bringToTheEdge = [&] {
+				constexpr double kShortMm = 0.05;
+				for (const ecs::EntityID e : colonists) {
+					const fields::Stretch& stretch = *stretchOf(e);
+					const auto			   length = static_cast<double>(std::abs(stretch.to - stretch.from));
+					double				   left = length - stretch.workedMm;
+					if (atOnce == AtOnce::EnterHalfMetre) {
+						constexpr auto kHalfMetre = static_cast<double>(fields::kHalfMetreMm);
+						const double   way = stretch.to < stretch.from ? -1.0 : 1.0;
+						const double   place = static_cast<double>(stretch.from) + (way * stretch.workedMm);
+						const double   next = way > 0.0 ? (std::floor(place / kHalfMetre) + 1.0) * kHalfMetre
+														: (std::ceil(place / kHalfMetre) - 1.0) * kHalfMetre;
+						left = std::min(left, std::abs(next - place));
+					}
+					(void)strips.moveOn(e, stretch.strip, std::max(left - kShortMm, 0.0));
+				}
+			};
+
+			// A round over the five fields, so that the clearing knows them all.
+			for (int update = 0; update < 300; ++update) {
+				world.update(kTickSeconds);
+			}
+			const int			rounds = atOnce == AtOnce::Nothing ? 1 : atOnce == AtOnce::Stop ? 5 : 10;
+			const int			updates = atOnce == AtOnce::Nothing ? 600 : atOnce == AtOnce::Stop ? 61 : 1;
+			std::vector<double> updateUs;
+			const char*			problem = nullptr;
+			for (int round = 0; round < rounds && problem == nullptr; ++round) {
+				if (!getToWork()) {
+					problem = "somebody doesn't get to work";
+					break;
+				}
+				if (atOnce != AtOnce::Nothing) {
+					bringToTheEdge();
+				}
+				looks = 0;
+				for (int update = 0; update < updates; ++update) {
+					const Clock::time_point start = Clock::now();
+					world.update(kTickSeconds);
+					updateUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
+				}
+				if (atOnce == AtOnce::EnterHalfMetre && looks != colonists.size()) {
+					problem = "they didn't all come to a half metre at once";
+				}
+			}
+			if (problem != nullptr) {
+				state.SkipWithError(problem);
+				break;
+			}
+			state.counters["dearestUpdateUs"] = std::ranges::max(updateUs);
+			state.counters["updateMeanUs"] = meanOf(updateUs);
+			state.counters["updateP99Us"] = atPercentile(updateUs, 0.99);
+		}
+		ecs::GoalTaskRegistry::Get().clear();
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
@@ -1340,3 +1513,4 @@ BENCHMARK(BM_FieldStripsDecision)
 	->ArgNames({"colonists", "fields", "tiller"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_Tilling)->Arg(0)->Arg(1)->Arg(2)->ArgNames({"atOnce"})->Iterations(1)->Unit(benchmark::kMillisecond);

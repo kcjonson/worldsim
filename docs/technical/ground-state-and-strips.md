@@ -1,6 +1,6 @@
 # Ground state and strips
 
-**Status:** Settled. Items 1 and 2 of the build order are built, and item 4 but for choosing a strip.
+**Status:** Settled. Items 1, 2, and 4 of the build order are built, and of item 5 the action that tills.
 **Created:** 2026-12-27
 **Tracks:** WOR-1882 (ground that remembers its state, and strip work)
 **Related:** [Fields: drawing and clearing](./fields-architecture.md) (step 1, which this builds on), [Farming](../design/game-systems/world/farming.md) (what the player sees), [Queries and chains](./queries-and-chains.md), [Task claims](./task-claims.md), [Soil](../design/game-systems/world/soil.md)
@@ -296,7 +296,7 @@ A field of 3 ha has about 3,000 strips.
 Benchmarks:
 
 - `StripCutter.bench.cpp`: a whole cut, one strip, and one join, at 0.1, 1, and 5 ha, with a plain outline and one of 1,000 points, untouched, with stops staggered along slanted edges, and half worked at another angle. Item 4 adds 500 trees. If joining is too slow at 5 ha, patches are split into blocks of whole bands. The benchmark decides.
-- `AIDecision.bench.cpp`: 20 colonists and ten fields of 1 ha with every strip open, idle and at work, and again with no strip reachable.
+- `AIDecision.bench.cpp`: 20 colonists and ten fields of 1 ha with every strip open, idle and at work, and again with no strip reachable. And 20 colonists tilling 5 ha in long grass, the dearest whole update of them at work, of them all ending their strips at once, and of them all coming to a half metre at once. None may take over about 2 ms; what would has to be spread, by a count an update.
 - `GroundcoverRenderer.bench.cpp`: one half metre bared in a chunk of dense grassland, before and after the change.
 - A perf capture of a tilled hectare in view, on an idle machine.
 
@@ -304,6 +304,9 @@ Benchmarks:
 
 - **Something that can't be cleared** (a BigRock has no harvest). Its lengths stay closed, the rest is tilled, and the panel stops short of 100%.
 - **A strip nobody can reach.** The query passes it over for the next in rank. It also passes over one whose stand point is farther from the work than `kActionReachMeters` plus a body radius: in a corner between two walls the stand point is about 1.4 radii off, and that strip can be worked.
+- **Something is laid in a worker's way.** They stop at the half metre it lies on and choose again. That half metre is closed from then on and looked at again, one such an update, until it is gone.
+- **A worker is moved off their work.** Farther from where they stand to work than `kActionReachMeters` plus a body radius, their chain ends, and what is done is kept.
+- **No spot to stand is clear farther along.** They work on from the last one that was.
 - **The field is removed mid-strip.** The stretch holds its own ground, so what is done is kept.
 - **A foundation built on tilled ground after its field is gone.** The floor draws over it, and it is still tilled if the floor is taken up.
 
@@ -340,7 +343,7 @@ Each item merges alone and leaves the game working.
 
 ### 4. Strips as something to choose
 
-**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`. **Not yet:** no work entry ships, so nobody is offered a strip. `Stretch` is item 5's.
+**Built:** the ground taken by tile ([Fields, Rounds over the fields](./fields-architecture.md#rounds-over-the-fields)), `StripSystem`, the Till goal, claims on a strip, the `strips` source with its rank-first walk, and `storage_distance`. **Not yet:** no work entry ships, so nobody in the game is offered a strip.
 
 - **Files:** new `libs/sim/ecs/systems/StripSystem.h/.cpp`; `systems/RegionClearing.h/.cpp`, `TargetIdentity.h`, `ClaimTarget.h`, `ClaimIndex`, `components/Task.h` (`Claim::use`), `components/ChainProgress.h`, `systems/action/ChainRunner.cpp` (`claimOn`), `GoalTaskRegistry`, `SimulationChecksum`, `systems/ChainOptions.cpp`, `systems/ChainClaims.cpp`, `libs/sim/queries/QueryEvaluator`, `Facts`, and `Queries.test.cpp`, `systems/AIDecision.bench.cpp`. In `libs/assets/assets/`: `Entries.h`, `EntryLoading.h`, `EntryQueryReading.cpp`.
 - **Tests:** ground taken by bodies on, over, and past an edge, its revision moving with every change to the list and with nothing else. With entries made for the test: a colonist who picks a strip holds a claim the index finds, and no other is offered it; a claim lasts through a cut; the held strip is asked first and ends the walk; the walk picks what testing every strip would, and asks one stand point and one route when the best passes; a stretch closes its strip to all but its worker, and the goal lasts while one is held; a strip past the query's distance limit is not offered; a strip opens when its tree falls or its chunk is placed, and closes when a pile lands; the block grows from the storage side.
