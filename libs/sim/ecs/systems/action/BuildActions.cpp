@@ -310,8 +310,9 @@ namespace ecs {
 			}
 			if (raisedBy(task) == blueprintEntity) {
 				shutsInSomeone = true;
-				if (auto* work = world->getComponent<Action>(colonist)) {
-					work->clear();
+				// At work, not on his way out: his whole chain ends, which would else start the work again where he stands.
+				if (task.state == TaskState::Arrived) {
+					endChainOf(colonist, "the wall would shut him in");
 				}
 			} else if (world->getComponent<PlayerControlled>(colonist) == nullptr &&
 					   ((task.navState != NavState::CantFindWayTo && raisesAWall(task)) || leaving(*world, task, closure) ||

@@ -490,6 +490,7 @@ private:
 
 	/// End the chain and the task, its action and claims with it; `why` is logged. The creature decides again at once.
 	void endChain(const ChainActor& actor, const char* why);
+	void endChainOf(EntityID worker, const char* why);
 
 	/// File the task's claims as they now stand with the claim index (a released claim leaves it), so a creature reading
 	/// the index later in the same update sees them.

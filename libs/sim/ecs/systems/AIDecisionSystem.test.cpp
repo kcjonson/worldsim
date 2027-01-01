@@ -10292,32 +10292,114 @@ namespace ecs::test {
 
 	// Others crowding in can push a builder off his spot and over the line of the wall, which doesn't block while it is a
 	// plan. At the last wall of a doorless room he is then the one it would shut in, and he goes back out.
-	TEST_F(AIDecisionWallBuildTest, ABuilderPushedOverTheClosingWallsLineGoesBackOutside) {
-		if (construction::tooCloseToPole(kLanding)) {
-			GTEST_SKIP() << "nobody builds this near a pole";
+	class ClosingWallTest : public AIDecisionWallBuildTest {
+	  protected:
+		void SetUp() override {
+			AIDecisionWallBuildTest::SetUp();
+			if (construction::tooCloseToPole(kLanding)) {
+				GTEST_SKIP() << "nobody builds this near a pole";
+			}
+			runConstruction();
+			world->getSystem<ActionSystem>().addActionObserver([this](const ActionEvent& event) {
+				starts += event.moment == ActionMoment::Started ? 1 : 0;
+			});
+			wall({6.0F, kWallY}, {6.0F, 6.0F}, true);
+			wall({6.0F, 6.0F}, {2.0F, 6.0F}, true);
+			wall({2.0F, 6.0F}, {2.0F, kWallY}, true);
+			closing = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, 20.0F);
 		}
-		runConstruction();
-		wall({6.0F, kWallY}, {6.0F, 6.0F}, true);
-		wall({6.0F, 6.0F}, {2.0F, 6.0F}, true);
-		wall({2.0F, 6.0F}, {2.0F, kWallY}, true);
-		const EntityID closing = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, 20.0F);
-		const EntityID builder = idleColonist({4.0F, 0.5F});
-		nav->finishPendingBuilds();
-		const auto isWorking = [&] { return ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"); };
-		for (int tick = 0; tick < 100 && !isWorking(); ++tick) {
-			world->update(kTick);
-		}
-		ASSERT_TRUE(isWorking());
-		ASSERT_LT(world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point).y, kWallY);
 
-		setPosition(*world, builder, kLanding + glm::vec2{4.0F, kWallY + 0.12F});
-		for (int tick = 0; tick < 600 && !built(closing); ++tick) {
-			world->update(kTick);
+		[[nodiscard]] bool isWorking(EntityID builder) { return ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"); }
+		[[nodiscard]] glm::vec2 at(EntityID who) { return world::offset(kLanding, world->getComponent<ecs::Location>(who)->point); }
+		void					put(EntityID who, glm::vec2 where) { ecs::setPosition(*world, who, kLanding + where); }
+
+		void startWork(const std::vector<EntityID>& builders) {
+			nav->finishPendingBuilds();
+			const auto allWork = [&] { return std::ranges::all_of(builders, [this](EntityID each) { return isWorking(each); }); };
+			for (int tick = 0; tick < 100 && !allWork(); ++tick) {
+				world->update(kTick);
+			}
+			ASSERT_TRUE(allWork());
+			ASSERT_FALSE(built(closing));
+			for (const EntityID builder : builders) {
+				ASSERT_LT(at(builder).y, kWallY);
+			}
 		}
-		const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(builder)->point);
-		const auto* site = world->getComponent<StructureBlueprint>(closing);
-		EXPECT_TRUE(built(closing)) << site->workDone << " of " << site->workTotal << " work, he at (" << at.x << ", " << at.y << ")";
-		EXPECT_FALSE(insideSquare(at));
+
+		// A minute at the most; `each` after every update.
+		void untilBuilt(const std::function<void()>& each = [] {}) {
+			for (int tick = 0; tick < 600 && !built(closing); ++tick) {
+				world->update(kTick);
+				each();
+			}
+			const auto* site = world->getComponent<StructureBlueprint>(closing);
+			EXPECT_TRUE(built(closing)) << site->workDone << " of " << site->workTotal << " work";
+		}
+
+		EntityID closing = kInvalidEntity;
+		int		 starts = 0;
+	};
+
+	// The work is done by the time he is out again, and what he has in his pack stays there.
+	TEST_F(ClosingWallTest, ABuilderPushedOverItsLineGoesBackOutAndFinishesIt) {
+		const EntityID builder = idleColonist({4.0F, 0.5F});
+		auto*		   pack = world->getComponent<Inventory>(builder);
+		addItem(*pack, "Berry", 3);
+		const std::uint32_t held = pack->getQuantity("Berry");
+		ASSERT_GT(held, 0U);
+		ASSERT_NO_FATAL_FAILURE(startWork({builder}));
+		auto* site = world->getComponent<StructureBlueprint>(closing);
+		site->workDone = site->workTotal;
+
+		put(builder, {4.0F, kWallY + 0.12F});
+		untilBuilt();
+		EXPECT_FALSE(insideSquare(at(builder))) << "(" << at(builder).x << ", " << at(builder).y << ")";
+		EXPECT_EQ(world->getComponent<Inventory>(builder)->getQuantity("Berry"), held);
+		EXPECT_LE(starts, 2);
+	}
+
+	// Three over the line at once, one of them pushed in again as he gets out, and one who stays outside all along: he works on
+	// undisturbed.
+	TEST_F(ClosingWallTest, SeveralPushedOverItsLineAllGoBackOut) {
+		const std::vector<EntityID> pushed{idleColonist({3.2F, 0.5F}), idleColonist({4.0F, 0.5F}), idleColonist({4.8F, 0.5F})};
+		const EntityID				outside = idleColonist({4.4F, 0.0F});
+		ASSERT_NO_FATAL_FAILURE(startWork({pushed[0], pushed[1], pushed[2], outside}));
+		const auto his = getTask(outside)->instanceId;
+
+		put(pushed[0], {3.2F, kWallY + 0.01F});
+		put(pushed[1], {4.0F, kWallY + 0.12F});
+		put(pushed[2], {4.8F, kWallY + 2.5F});
+		bool again = false;
+		untilBuilt([&] {
+			if (!again && at(pushed[0]).y < kWallY && !built(closing)) {
+				put(pushed[0], {3.2F, kWallY + 0.12F});
+				again = true;
+			}
+			EXPECT_TRUE(built(closing) || (isWorking(outside) && getTask(outside)->instanceId == his)) << "the one outside was interrupted";
+		});
+		EXPECT_TRUE(again) << "test setup: one pushed in twice";
+		for (const EntityID builder : pushed) {
+			EXPECT_FALSE(insideSquare(at(builder))) << "(" << at(builder).x << ", " << at(builder).y << ")";
+		}
+		EXPECT_LE(starts, 8) << "four at first, and one each time one is back";
+	}
+
+	// Somebody inside who doesn't build it, asleep or with nothing to do, makes its builder start no more often.
+	TEST_F(ClosingWallTest, SomebodyElseInsideDoesNotMakeItsBuilderStartOver) {
+		const EntityID sleeper = idleColonist({4.0F, 4.0F});
+		makeHuman(sleeper);
+		setNeedValue(sleeper, "energy", 1.0F);
+		const EntityID idler = idleColonist({5.0F, 5.0F});
+		setWorkPriority(*world, ecs::testing::shippedEntries().workRows, idler, ecs::testing::shippedEntries().findWorkRow("construction"), kWorkForbidden);
+		const EntityID builder = idleColonist({4.0F, 0.5F});
+		ASSERT_NO_FATAL_FAILURE(startWork({builder}));
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
+		ASSERT_TRUE(insideSquare(at(idler)) && !building(idler));
+		starts = 0;
+		const auto his = getTask(builder)->instanceId;
+		untilBuilt([&] { EXPECT_TRUE(built(closing) || getTask(builder)->instanceId == his); });
+		EXPECT_TRUE(running(sleeper, "human/sleep"));
+		EXPECT_LE(starts, 2) << "what the idle one may do";
 	}
 
 	// The last two walls of a doorless square, each worked from inside by its own builder. The first done
