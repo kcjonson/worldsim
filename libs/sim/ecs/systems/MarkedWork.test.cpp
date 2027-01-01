@@ -706,6 +706,42 @@ namespace ecs::test {
 		EXPECT_EQ(woodHeld(colonist), 0U);
 	}
 
+	// A site gives nothing: the work waits for a shovel, and once dug the site is gone with nothing set down.
+	TEST_F(MarkedWorkTest, ASiteThatGivesNothingWaitsForAShovelAndIsDug) {
+		constexpr const char* kSite = "MarkTestSite";
+		auto&				  registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition site;
+		site.defName = kSite;
+		site.label = "Mark Test Site";
+		site.capabilities.harvestable = assets::HarvestableCapability{
+			.amountMin = 0, .amountMax = 0, .durability = 10.0F, .destructive = true, .requiredToolType = "Shovel", .orderKind = "dig", .becomes = "MarkTestHole"
+		};
+		registry.registerTestDefinition(std::move(site));
+		assets::AssetDefinition shovel = *registry.getDefinition("TestAxe");
+		shovel.defName = "TestShovel";
+		shovel.toolType = "Shovel";
+		registry.registerTestDefinition(std::move(shovel));
+
+		const glm::vec2 dug{6.0F, 0.0F};
+		plantTrees({{12.0F, 0.0F}});
+		const EntityID entity = world->createEntity();
+		ecs::setPosition(*world, entity, kLanding + dug);
+		world->addComponent<Appearance>(entity, Appearance{.defName = kSite});
+		const EntityID colonist = createColonist({0.0F, 0.0F}, {dug}, kSite);
+		markTree(dug, "dig", kSite);
+		EXPECT_FALSE(runUntil([&] { return !world->isAlive(entity); }, 300)) << "dug with no shovel";
+		EXPECT_EQ(markOn(dug, kSite).wait, MarkWait::NeedsTool);
+
+		auto& inventory = *world->getComponent<Inventory>(colonist);
+		addItem(*world, inventory, "TestShovel", 1);
+		ASSERT_TRUE(runUntil([&] { return !world->isAlive(entity); })) << "never dug";
+		runUntil([] { return false; }, 10);
+		EXPECT_FALSE(marks->registry().marked(keyOf(dug, kSite)));
+		EXPECT_EQ(cuts.size(), 1U);
+		EXPECT_TRUE(drops.empty());
+		EXPECT_EQ(inventory.getQuantity("TestShovel"), 1U);
+	}
+
 	// A cut for a goal that wants wood takes the marked tree over a nearer unmarked one: no option of his decision is
 	// on the near tree, the cut for the stocking goal included.
 	TEST_F(MarkedWorkTest, AMarkedTreeBeatsANearerUnmarkedOneForACutThatWantsItsYield) {

@@ -310,11 +310,13 @@ namespace world_sim {
 					}
 				}
 			}
-			/// Only what is made of nothing goes as the player orders it taken apart; the rest wait for a colonist.
+			/// Only what is made of nothing goes as the player orders it taken apart; the rest wait for a colonist. A site goes
+			/// as its order is taken off, which tells of it.
 			void thingsGone() {
 				bool anyOther = false;
 				for (const auto& [id, held] : before.things) {
-					if (after.things.contains(id)) {
+					const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(held.defName);
+					if (after.things.contains(id) || (definition != nullptr && definition->isSite())) {
 						continue;
 					}
 					if (ecs::isMadeOfNothing(held.defName)) {
@@ -351,6 +353,11 @@ namespace world_sim {
 						Values values = which;
 						values.emplace_back("rows", std::to_string(field.rowMillidegrees));
 						write("field_rows", std::move(values));
+					}
+					if (field.crop != (held != nullptr ? held->crop : 0U)) {
+						Values values = which;
+						values.emplace_back("crop", assets::AssetRegistry::Get().getDefName(field.crop)); // empty for none
+						write("field_crop", std::move(values));
 					}
 					if (field.name != (held != nullptr ? held->name : fields::nameGiven(id))) {
 						Values values = which;

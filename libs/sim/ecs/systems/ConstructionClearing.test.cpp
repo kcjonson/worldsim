@@ -12,6 +12,7 @@
 #include "NavigationSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
+#include "StorageGoalSystem.h"
 #include "StripSystem.h"
 #include "TimeSystem.h"
 #include <construction/BuildableGround.h>
@@ -19,6 +20,7 @@
 #include <construction/CourtyardFloor.test.h>
 
 #include "../ColonyMembership.h"
+#include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
 #include "../GroundOffSites.h"
 #include "../InventoryMass.h"
@@ -105,6 +107,7 @@ namespace ecs::test {
 		constexpr const char* kBush = "Flora_ClearTestBush";
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
 		constexpr const char* kRock = "Rock_ClearTestRock";
+		constexpr const char* kDigSite = "Misc_ClearTestDigSite";
 
 		/// Updates from one look at the sites to the next.
 		constexpr int kPoll = static_cast<int>(ConstructionSystem::kPassUpdates);
@@ -325,6 +328,28 @@ namespace ecs::test {
 				}
 				world->addComponent<Memory>(entity, std::move(memory));
 				return entity;
+			}
+
+			/// A site to be dug at `at`, under the player's order; the site.
+			EntityID digSiteAt(glm::vec2 at) {
+				auto&					registry = assets::AssetRegistry::Get();
+				assets::AssetDefinition dug;
+				dug.defName = kDigSite;
+				dug.capabilities.harvestable =
+					assets::HarvestableCapability{.durability = 10.0F, .destructive = true, .orderKind = "dig", .becomes = "Misc_ClearTestHole"};
+				registry.registerTestDefinition(std::move(dug));
+				const EntityID entity = world->createEntity();
+				ecs::setPosition(*world, entity, kLanding + at);
+				world->addComponent<Appearance>(entity, Appearance{kDigSite});
+				marks->registry().mark(ecs::testing::shippedEntries().findMark("dig"), registry.getDefNameId(kDigSite), kLanding + at, 0.0);
+				return entity;
+			}
+
+			void expectPlayersOrder(glm::vec2 at) const {
+				const Mark* mark = marks->registry().find(keyOf(at, kDigSite));
+				ASSERT_NE(mark, nullptr);
+				EXPECT_EQ(mark->owner(), MarkOwner::Player);
+				EXPECT_TRUE(mark->regions.empty());
 			}
 
 			static void remember(Memory& memory, glm::vec2 pos, const char* defName = kTree) {
@@ -872,6 +897,17 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "his clear takes the spawned bush and the site moves on";
 		EXPECT_FALSE(world->isAlive(bush));
+	}
+
+	TEST_F(FootprintClearingTest, ASiteUnderAFoundationStaysWithThePlayersOrder) {
+		const glm::vec2 at{6.0F, 6.0F};
+		placeBareChunk(at);
+		const EntityID dug = digSiteAt(at);
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
+		EXPECT_EQ(siteMarkGoals(), 0U);
+		expectPlayersOrder(at);
+		EXPECT_TRUE(world->isAlive(dug));
 	}
 
 	// A crate, a pile, and a mover of a harvestable kind are no spawned harvestables (ecs::isSpawnedThing): nothing cuts
@@ -2317,6 +2353,12 @@ namespace ecs::test {
 				return entity;
 			}
 
+			/// Gives the field drawn last a crop and, far off, seed for any size of field.
+			void giveCropAndSeed() {
+				EXPECT_EQ(store.setCrop(store.all().back().id, defineCrop()), "");
+				seedStoreAt(*world, kLanding + glm::vec2{0.0F, 300.0F}, 100'000);
+			}
+
 			void poll(EntityID held = kInvalidEntity) {
 				runUntil([] { return false; }, kPoll + 1, held);
 			}
@@ -3089,12 +3131,28 @@ namespace ecs::test {
 		EXPECT_EQ(taken(false), Places({{160, 80}, {180, 20}}));
 	}
 
+	TEST_F(FieldClearingTest, ASiteOnAFieldStaysWithThePlayersOrderAndItsStripsGoRoundIt) {
+		const glm::vec2 at{18.0F, 5.0F};
+		placeBareChunk(at);
+		const EntityID dug = digSiteAt(at);
+		const EntityID field = drawField();
+		poll();
+
+		expectPlayersOrder(at);
+		EXPECT_TRUE(world->isAlive(dug));
+		ASSERT_EQ(construction->groundTaken(field).size(), 1U);
+		const auto& taken = construction->groundTaken(field).front().taken;
+		ASSERT_EQ(taken.size(), 1U);
+		EXPECT_EQ(taken.front().position, kLanding + at);
+	}
+
 	// Without it strips are offered under what leans in or can't be cleared, or are never offered again once goods are gone.
 	TEST_F(FieldClearingTest, AFieldsStripsOpenRoundWhatIsInTheWay) {
 		// A square rock reaches further along the rows where north turns: kept within the first half metre whichever way it lies.
 		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, {12.15F, 2.5F})});
 		const EntityID		 lying = pileAt({12.2F, 7.5F}, "Pebble");
 		const EntityID		 field = drawField();
+		giveCropAndSeed();
 		fields::WorkedGround worked;
 		auto&				 strips = world->registerSystem<StripSystem>();
 		strips.setFields(&store, &worked);
@@ -3122,6 +3180,128 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U);
 		ASSERT_EQ(fields::removeField(*world, store, store.all().front().id), "");
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U) << "at once, with the field";
+	}
+
+	// Without it nobody gathers the seed of the crop picked, or they go on with the last one's.
+	TEST_F(FieldClearingTest, AFieldHasAGoalForItsCropsSeed) {
+		placeAroundTheSite({});
+		const EntityID field = drawField();
+		const auto	   id = store.all().front().id;
+		const auto	   goalsAfter = [&](uint32_t picked) {
+			EXPECT_EQ(store.setCrop(id, picked), "");
+			poll();
+			poll();
+			return GoalTaskRegistry::Get().getGoalsOfType(GoalType::Seed);
+		};
+		EXPECT_TRUE(goalsAfter(0).empty());
+		const uint32_t crop = defineCrop();
+		auto&		   registry = assets::AssetRegistry::Get();
+		auto		   goals = goalsAfter(crop);
+		ASSERT_EQ(goals.size(), 1U);
+		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(field);
+		ASSERT_NE(root, nullptr);
+		EXPECT_EQ(goals.front()->parentGoalId, root->id);
+		EXPECT_EQ(goals.front()->yieldDefNameId, registry.getDefNameId(kSeed));
+		const uint64_t first = goals.front()->id;
+		goals = goalsAfter(crop);
+		ASSERT_EQ(goals.size(), 1U);
+		EXPECT_EQ(goals.front()->id, first);
+
+		assets::AssetDefinition other = *registry.getDefinition(kCrop);
+		other.defName = "Test_OtherCrop";
+		other.cultivation->seed.itemDefName = "Berry";
+		registry.registerTestDefinition(std::move(other));
+		goals = goalsAfter(registry.getDefNameId("Test_OtherCrop"));
+		ASSERT_EQ(goals.size(), 1U);
+		EXPECT_EQ(goals.front()->yieldDefNameId, registry.getDefNameId("Berry"));
+		EXPECT_TRUE(goalsAfter(0).empty());
+		EXPECT_EQ(goalsAfter(crop).size(), 1U);
+		ASSERT_EQ(fields::removeField(*world, store, id), "");
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Seed), 0U) << "at once, with the field";
+	}
+
+	// With the game's own two cuts: without it the one for a container's minimum brings a field's seed in, or what is cut for
+	// the container is left lying.
+	TEST_F(FieldClearingTest, ACutForAMinimumAndACutForAFieldServeTheirOwnGoalsAlone) {
+		world->registerSystem<StorageGoalSystem>();
+		const uint32_t		   crop = defineCrop();
+		std::vector<glm::vec2> wild;
+		std::vector<Placed>	   plants;
+		for (int plant = 0; plant < 6; ++plant) {
+			wild.emplace_back(2.0F * static_cast<float>(plant), -4.0F);
+			plants.push_back(placed(kCrop, wild.back()));
+		}
+		placeAroundTheSite(plants);
+		drawField({{12'000, 0}, {16'000, 0}, {16'000, 5000}, {12'000, 5000}});
+		ASSERT_EQ(store.setCrop(store.all().front().id, crop), "");
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		const EntityID container = storageAt({20.0F, -4.0F}, assets::ItemCategory::Food);
+		world->getComponent<StorageConfiguration>(container)->setRule(
+			StorageRule{.defName = kSeed, .category = assets::ItemCategory::Food, .priority = StoragePriority::Medium, .minAmount = 20}
+		);
+		const EntityID colonist = createColonist({0.0F, -3.0F}, {});
+		for (const glm::vec2 plant : wild) {
+			remember(*world->getComponent<Memory>(colonist), plant, kCrop);
+		}
+
+		const auto&								   library = ecs::testing::shippedEntries();
+		std::set<std::pair<std::string, GoalType>> served;
+		runUntil([&] {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				const GoalTask* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId);
+				for (const char* chain : {"cut_and_carry_in", "cut_and_leave"}) {
+					if (goal != nullptr && option.chain.valid() && option.chain == library.findChain(chain)) {
+						served.emplace(chain, goal->type);
+					}
+				}
+			}
+			return false;
+		});
+		EXPECT_EQ(
+			served, (std::set<std::pair<std::string, GoalType>>{{"cut_and_carry_in", GoalType::Harvest}, {"cut_and_leave", GoalType::Seed}})
+		);
+	}
+
+	// The whole of it with the game's own work: without it seed is cut for ever, or what was gathered before there was anywhere to
+	// put it is never brought in, and the field never tilled.
+	TEST_F(FieldClearingTest, SeedGatheredBeforeThereIsStorageStartsTheTillingOnceThereIs) {
+		world->registerSystem<StorageGoalSystem>();
+		const uint32_t		   crop = defineCrop();
+		std::vector<glm::vec2> wild;
+		std::vector<Placed>	   plants;
+		for (int plant = 0; plant < 6; ++plant) { // three units each
+			wild.emplace_back(2.0F * static_cast<float>(plant), -4.0F);
+			plants.push_back(placed(kCrop, wild.back()));
+		}
+		placeAroundTheSite(plants);
+		const EntityID field = drawField({{12'000, 0}, {16'000, 0}, {16'000, 5000}, {12'000, 5000}}); // wants ten
+		ASSERT_EQ(store.setCrop(store.all().front().id, crop), "");
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		const EntityID colonist = createColonist({0.0F, -3.0F}, {});
+		for (const glm::vec2 plant : wild) {
+			remember(*world->getComponent<Memory>(colonist), plant, kCrop);
+		}
+		const auto gathered = [this] {
+			uint32_t units = 0;
+			for (const Laid& each : laid) {
+				units += each.quantity;
+			}
+			return units;
+		};
+		ASSERT_TRUE(runUntil([&] { return gathered() >= 10; }, 20'000));
+		runUntil([] { return false; }, 3000);
+		EXPECT_EQ(gathered(), 12U) << "two plants are left standing";
+		EXPECT_FALSE(strips.openStrips(field).empty());
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+
+		storageAt({20.0F, -4.0F}, assets::ItemCategory::Food);
+		EXPECT_TRUE(runUntil([] { return GoalTaskRegistry::Get().goalCount(GoalType::Till) == 1; }, 20'000));
 	}
 
 	// Without it a colonist works over what was laid down since the last round, is sent to it over and over, or its ground is
@@ -3231,6 +3411,7 @@ namespace ecs::test {
 		for (const auto& [outline, squareMeters] : outlines) {
 			SCOPED_TRACE(squareMeters);
 			const EntityID field = drawField(outline);
+			giveCropAndSeed();
 			run();
 			const fields::Field&	  drawn = store.all().front();
 			const fields::StripCutter cutter(drawn, worked, store.config().strips);

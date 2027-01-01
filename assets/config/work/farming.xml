@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Tilling a field, a strip at a time. A field's goal is offered while it has open ground to till. Of its strips a
-  colonist takes the one that costs the least walking for the ground there is to work on it, and, of two alike, the one
-  nearer a storage container: a metre from storage counts as a fifth of a metre walked. The strip is held from
-  selection to the end of the work on it. See /docs/technical/ground-state-and-strips.md (The work).
+  Tilling a field, a strip at a time. A field's goal is offered while it has open ground to till and its share of the seed
+  in storage covers more than is tilled of it. Of its strips a colonist takes the one that costs the least walking for
+  the ground there is to work on it, and, of two alike, the one nearer a storage container: a metre from storage counts
+  as a fifth of a metre walked. The strip is held from selection to the end of the work on it. See
+  /docs/technical/ground-state-and-strips.md (The work).
+
+  Gathering seed for a field's crop from the wild plants that give it. Of those he knows a colonist cuts the one that is
+  the shortest trip, and leaves the seed where he cut it, which is then hauled to storage like any item. See
+  /docs/technical/crops.md (The field's crop).
 -->
 <colonyWork>
   <work id="till" goal="till" category="plant" rung="committed_work" skill="Farming"
@@ -16,6 +21,17 @@
     <go to="source"/>
     <do action="till" claims="use"/>
   </chain>
+
+  <work id="gather_seed" goal="seed" category="gathering" rung="opportunistic_work" skill="Farming"
+        label="Gathering seed" card="Gathering seed">
+    <source query="wild_seed"/>
+    <chain id="cut_and_leave"/>
+  </work>
+
+  <query id="wild_seed">
+    <from yields="goal"/>
+    <weigh fact="trip_seconds" by="-1"/>
+  </query>
 
   <query id="open_strip">
     <from goal="strips"/>

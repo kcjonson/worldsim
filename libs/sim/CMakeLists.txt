@@ -45,6 +45,7 @@ add_library(sim
     ecs/systems/CollisionSystem.cpp
     ecs/systems/WallCollisionSystem.cpp
     ecs/systems/WallStandPoint.cpp
+    ecs/systems/WeatherSystem.cpp
     ecs/systems/WorkHistorySystem.cpp
     ecs/systems/PlacedItemSystem.cpp
     ecs/systems/UseRoom.cpp
@@ -67,6 +68,7 @@ add_library(sim
     ecs/ClothesChange.cpp
     ecs/ChunkHolds.cpp
     ecs/EntityPosition.cpp
+    ecs/FieldSeed.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/GroundOffSites.cpp

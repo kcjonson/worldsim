@@ -1,6 +1,6 @@
 #pragma once
 
-// The colony's marks: the things to be chopped, harvested, mined, or hunted, each by the thing it is on: a placed thing by
+// The colony's marks: the things to be chopped, harvested, mined, dug, or hunted, each by the thing it is on: a placed thing by
 // its place key, a creature by its animal key, which outlasts its entity. The player marks things, and a region (a foundation blueprint) marks the placed
 // things that stand on the ground it clears.
 // Each mark is a Marked goal in GoalTaskRegistry, made with the mark and removed with it, so the work is offered the way
@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -110,6 +111,9 @@ namespace ecs {
 		/// Take the player's mark off `target`; false when it had none. A region's mark on it stays: only reshaping or
 		/// removing the region takes that off.
 		bool unmark(const MarkTarget& target);
+
+		/// Called with each mark of the player's that unmark has taken off, and never for one whose work is done (settle).
+		void setUnmarkedCallback(std::function<void(const Mark& mark)> callback) { onUnmarked = std::move(callback); }
 
 		/// Take every player's mark off, as unmark does each; how many there were.
 		std::size_t unmarkAll();
@@ -229,6 +233,7 @@ namespace ecs {
 		std::unordered_map<uint32_t, uint32_t>						   byDefinition;
 		std::unordered_map<world::ChunkCoordinate, std::set<PlaceKey>> byChunk;
 		uint64_t													   changes = 0;
+		std::function<void(const Mark& mark)>						   onUnmarked;
 		std::vector<Change>											   drawChanges;
 		std::vector<MarkTarget>										   unread;
 		/// The goal registry's removals and clears when forgetOrphans last looked.

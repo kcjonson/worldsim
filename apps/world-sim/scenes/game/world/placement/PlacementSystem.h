@@ -175,8 +175,15 @@ class PlacementSystem {
 	// --- Entity Spawning (public for ActionSystem callback) ---
 
 	/// Spawn a placed entity with appropriate components, turned `turnQuanta` (rotatable-placed-items 3).
-	/// Used by the placement workflow, the dev verbs, and spawnCrate
+	/// Used by setUp and spawnCrate
 	ecs::EntityID spawnEntity(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta);
+
+	/// Spawns `defName` as spawnEntity does and holds its place, so nothing else is set up there before the placed item
+	/// index next looks. A site comes with its order, which everybody in the colony knows of.
+	ecs::EntityID setUp(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta);
+
+	/// What the player's click puts down: `defName`, or its site when it has to be worked for where it is to stand.
+	ecs::EntityID place(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta);
 
 	/// Whether `point` lies inside a construction site: a foundation that is not built yet (a blueprint
 	/// being cleared, awaiting materials, or under construction), or a part of a floor being removed.
@@ -310,6 +317,9 @@ class PlacementSystem {
 
 	/// Entity being relocated (0 = spawning new, non-zero = relocating)
 	ecs::EntityID relocatingEntityId{0};
+
+	/// Marks the site `defName` at `point` for its work.
+	void orderWork(const std::string& defName, world::WorldPoint point);
 
 	/// Ends placement when the entity being relocated has been installed or is gone.
 	void cancelIfCrateGone();

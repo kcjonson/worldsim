@@ -161,10 +161,14 @@ namespace ecs {
 		if (found == marks.end() || !found->second.byPlayer) {
 			return false;
 		}
+		const Mark taken = found->second;
 		if (found->second.regions.empty()) {
 			erase(found, true);
 		} else {
 			found->second.byPlayer = false;
+		}
+		if (onUnmarked) {
+			onUnmarked(taken);
 		}
 		return true;
 	}

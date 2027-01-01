@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,7 +31,7 @@ TEST(PendingSpawnsTest, DropsQueuedWhenTheSceneEndsAreSpent) {
 
 	int			landed = 0;
 	const auto count = [&landed](auto&&...) { ++landed; };
-	pending.land(count, count);
+	pending.land(count, count, count);
 	EXPECT_EQ(landed, 0);
 }
 
@@ -39,11 +40,13 @@ TEST(PendingSpawnsTest, LandsWhatWasQueuedInOrderAndOnce) {
 	world_sim::PendingSpawns pending;
 	pending.addDrop(ecs::makeGoods(world, "Wood", 5), {}, {}, ecs::DropOrder::CloseFirst, /*keepsOffParts=*/true);
 	pending.addCrate("Shelf", {});
+	pending.addThing("Hole", {}, 3);
 
 	std::vector<std::string> landed;
 	for (int drain = 0; drain < 2; ++drain) {
 		pending.land(
 			[&](const std::string& crate, world::WorldPoint) { landed.push_back(crate); },
+			[&](const std::string& thing, world::WorldPoint, std::uint32_t turnQuanta) { landed.push_back(thing + std::to_string(turnQuanta)); },
 			[&](ecs::Goods goods, world::WorldPoint, world::WorldPoint, ecs::DropOrder order, bool keepsOffParts) {
 				EXPECT_EQ(order, ecs::DropOrder::CloseFirst);
 				EXPECT_TRUE(keepsOffParts);
@@ -52,5 +55,5 @@ TEST(PendingSpawnsTest, LandsWhatWasQueuedInOrderAndOnce) {
 			}
 		);
 	}
-	EXPECT_EQ(landed, (std::vector<std::string>{"Wood", "Shelf"}));
+	EXPECT_EQ(landed, (std::vector<std::string>{"Wood", "Shelf", "Hole3"}));
 }

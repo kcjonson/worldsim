@@ -6,6 +6,7 @@
 // into generic slot descriptions that EntityInfoView can render.
 // This decouples the panel from specific data sources.
 
+#include "scenes/game/ui/adapters/FieldCropRows.h"
 #include "scenes/game/ui/adapters/OwnerChoice.h"
 #include "scenes/game/ui/adapters/WornByChoice.h"
 #include "scenes/game/ui/components/InfoSlot.h"
@@ -156,6 +157,7 @@ struct FoundationActions {
 
 /// What a field's panel can do with it; a null callback drops its button.
 struct FieldActions {
+	CropChosenCallback	  onCropChosen;
 	std::function<void()> onTurnRows;
 	std::function<void()> onRename;
 	std::function<void()> onRemove;
@@ -164,7 +166,7 @@ struct FieldActions {
 };
 
 /// `left` is what is still to be cleared off it, its State row; with none known there is no such row. `percentTilled` is the
-/// row under it, left out while that isn't known.
+/// row under it, left out while that isn't known. What seed there is for its crop is read from `world`.
 [[nodiscard]] PanelContent adaptField(
 	ecs::World&			  world,
 	const fields::Field&  field,

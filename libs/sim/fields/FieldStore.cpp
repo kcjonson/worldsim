@@ -121,6 +121,18 @@ namespace fields {
 		return {};
 	}
 
+	std::string FieldStore::setCrop(FieldId id, std::uint32_t crop) {
+		Field* field = find(id);
+		if (field == nullptr) {
+			return kNoSuchField;
+		}
+		if (field->crop != crop) {
+			field->crop = crop;
+			++changes;
+		}
+		return {};
+	}
+
 	std::string FieldStore::remove(FieldId id) {
 		const Field* field = find(id);
 		if (field == nullptr) {

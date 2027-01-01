@@ -153,7 +153,7 @@ namespace ecs {
 		}
 		const auto*			  actions = world.tryGetSystem<ActionSystem>();
 		const LoosePileIndex* piles = actions != nullptr ? &actions->loosePiles() : nullptr;
-		return (piles != nullptr && piles->holding(world, item, placeKeyCentre(key), tool) != kInvalidEntity) ||
+		return (piles != nullptr && piles->holding(world, key, tool) != kInvalidEntity) ||
 			   (std::ranges::any_of(memory.ownToolPlaces, [&](const Memory::OwnToolPlace& each) { return each.tool == tool && each.place == key; }) &&
 				looksForOwnToolAt(world, piles, colonist, memory, key));
 	}
@@ -177,11 +177,11 @@ namespace ecs {
 	bool ObtainableTools::liesAt(const PlaceKey& key, EntityID colonist, const Memory& memory, bool ownOnly) {
 		const auto*			  actions = world.tryGetSystem<ActionSystem>();
 		const LoosePileIndex* piles = actions != nullptr ? &actions->loosePiles() : nullptr;
-		const EntityID		  found = piles != nullptr ? piles->find(world, key.defNameId, placeKeyCentre(key), colonist) : kInvalidEntity;
+		const EntityID		  found = piles != nullptr ? piles->find(world, key, colonist) : kInvalidEntity;
 		if (ownOnly) {
 			return (found != kInvalidEntity && ownerOf(world, found) == colonist) || looksForOwnToolAt(world, piles, colonist, memory, key);
 		}
-		return found != kInvalidEntity || piles == nullptr || piles->any(world, key.defNameId, placeKeyCentre(key)) == kInvalidEntity;
+		return found != kInvalidEntity || piles == nullptr || piles->any(world, key) == kInvalidEntity;
 	}
 
 	ToolAccess ObtainableTools::accessOf(const std::string& toolType, EntityID colonist, const Memory* memory) {
@@ -238,9 +238,8 @@ namespace ecs {
 		return std::ranges::none_of(memory.definitionsWith(assets::CapabilityType::Carryable), [&](uint32_t item) {
 			return registry.getToolType(item) == toolType && !itemIsTwoHand(registry, item) &&
 				   std::ranges::any_of(memory.worldEntitiesOfDef(item), [&](const PlaceKey& key) {
-					   const world::WorldPoint at = placeKeyCentre(key);
-					   const EntityID		   found = actions->loosePiles().find(world, item, at, colonist, byId);
-					   if (found == kInvalidEntity && actions->loosePiles().any(world, item, at) != kInvalidEntity) {
+					   const EntityID found = actions->loosePiles().find(world, key, colonist, byId);
+					   if (found == kInvalidEntity && actions->loosePiles().any(world, key) != kInvalidEntity) {
 						   return false;
 					   }
 					   const auto*	  pile = world.getComponent<ResourceStack>(found);

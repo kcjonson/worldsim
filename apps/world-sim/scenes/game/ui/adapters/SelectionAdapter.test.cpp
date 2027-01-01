@@ -929,6 +929,14 @@ namespace world_sim {
 		EXPECT_EQ(state({.standing = {}, .loose = 0, .isKnown = true}), "Clear");
 		EXPECT_EQ(textOf(adaptField(world, field, {}, std::nullopt, 0, {}), "Tilled"), "(none)");
 		EXPECT_EQ(textOf(adaptField(world, field, {}, 45, 0, {}), "Tilled"), "45%");
+		EXPECT_EQ(textOf(adaptField(world, field, {}, std::nullopt, 0, {}), "Seed"), "(none)") << "it has no crop";
+		FieldActions actions;
+		actions.onCropChosen = [](fields::FieldId, std::uint32_t) {};
+		const PanelContent content = adaptField(world, field, {}, std::nullopt, 0, actions);
+		EXPECT_TRUE(std::ranges::any_of(content.slots, [](const InfoSlot& slot) {
+			const auto* choice = std::get_if<ChoiceSlot>(&slot);
+			return choice != nullptr && choice->label == "Crop";
+		}));
 
 		auto&				   marks = world.registerSystem<ecs::MarkSystem>().registry();
 		const ecs::RegionThing thing{.kind = {.index = 0}, .defNameId = tree, .position = ecs::test::fromLanding(22.0F, 2.0F)};

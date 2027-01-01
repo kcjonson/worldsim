@@ -1,6 +1,7 @@
 #include "WorkRowNeeds.h"
 
 #include "ChainEntries.h"
+#include "FieldSeed.h"
 #include "InventoryMass.h"
 
 #include <assets/AssetRegistry.h>
@@ -22,11 +23,14 @@ namespace ecs {
 			}
 		}
 
-		/// What a work entry's cut can be for: the roots a goal it gathers for has, or, for a marked thing, a site or a field
-		/// it stands on or nothing.
+		/// What a work entry's cut can be for: the roots a goal it gathers for has, a field for seed, or, for a marked thing, a site or a
+		/// field it stands on or nothing.
 		std::vector<std::optional<assets::WorkRoot>> rootsOf(const assets::WorkEntry& work) {
 			if (work.goal == assets::WorkGoal::Marked) {
 				return {std::nullopt, assets::WorkRoot::Build, assets::WorkRoot::Field};
+			}
+			if (work.goal == assets::WorkGoal::Seed) {
+				return {assets::WorkRoot::Field};
 			}
 			return {assets::WorkRoot::Build, assets::WorkRoot::Craft, assets::WorkRoot::Storage};
 		}
@@ -37,10 +41,17 @@ namespace ecs {
 			std::optional<uint32_t>				   item;
 			std::optional<assets::ItemCategory>	   itemCategory;
 			std::string							   tool;
+			bool								   givesSeed = false; // some crop is sown with its item
 		};
 
 		std::vector<Harvestable> harvestablesOf(const assets::EntryLibrary& library) {
 			const auto&				 definitions = assets::AssetRegistry::Get();
+			std::vector<uint32_t>	 seeds;
+			for (const std::string& name : definitions.getDefinitionNames()) {
+				if (const auto seed = seedOf(definitions.getDefNameId(name)); seed.has_value()) {
+					seeds.push_back(seed->item);
+				}
+			}
 			std::vector<Harvestable> harvestables;
 			for (const std::string& name : definitions.getDefinitionNames()) {
 				const assets::AssetDefinition* definition = definitions.getDefinition(name);
@@ -50,6 +61,7 @@ namespace ecs {
 				Harvestable cut{.kind = library.findMark(definition->capabilities.harvestable->orderKind), .tool = toolToCut(definition)};
 				if (const uint32_t item = definitions.harvestYieldId(definitions.getDefNameId(name)); item != 0) {
 					cut.item = item;
+					cut.givesSeed = std::ranges::find(seeds, item) != seeds.end();
 					const assets::AssetDefinition* given = definitions.getDefinitionById(item);
 					if (given != nullptr && given->category != assets::ItemCategory::None) {
 						cut.itemCategory = given->category;
@@ -74,7 +86,7 @@ namespace ecs {
 			const assets::WorkEntry& work = library.work[index];
 			const std::string*		 skill = scoredSkillOf(library, work);
 			// Only a cut takes a tool; a hunted creature is marked, and no harvestable.
-			const bool cuts = work.goal == assets::WorkGoal::Harvest ||
+			const bool cuts = work.goal == assets::WorkGoal::Harvest || work.goal == assets::WorkGoal::Seed ||
 							  (work.goal == assets::WorkGoal::Marked && std::ranges::any_of(harvestables, [&](const Harvestable& each) {
 								   return !work.mark.has_value() || work.mark->handle == each.kind;
 							   }));
@@ -94,7 +106,7 @@ namespace ecs {
 				continue;
 			}
 			for (const Harvestable& cut : harvestables) {
-				if (work.mark.has_value() && work.mark->handle != cut.kind) {
+				if ((work.mark.has_value() && work.mark->handle != cut.kind) || (work.goal == assets::WorkGoal::Seed && !cut.givesSeed)) {
 					continue;
 				}
 				assets::WorkTask task{.work = {index}, .item = cut.item, .itemCategory = cut.itemCategory, .cut = cut.kind};

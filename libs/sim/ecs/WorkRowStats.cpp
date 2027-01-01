@@ -164,6 +164,7 @@ namespace ecs {
 				countGoals(GoalType::Deconstruct, assets::WorkGoal::Deconstruct);
 				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
 				countTilling();
+				countSeed();
 				// What a craft or a build needs of the stock is theirs before a storage container's.
 				stockContainers();
 				countOwnedHauls();
@@ -539,6 +540,54 @@ namespace ecs {
 					const GoalTask* field = goal.parentGoalId.has_value() ? goals.getGoal(*goal.parentGoalId) : nullptr;
 					open(work, goal, field != nullptr ? *field : goal);
 				});
+			}
+
+			/// A field's seed is open to gather while what is stored, is carried to storage, and lies known, less what other fields
+			/// take of it, is short of what the field wants.
+			void countSeed() {
+				const WorkHandle			 work = kinds.forGoal(assets::WorkGoal::Seed);
+				std::vector<const GoalTask*> wanting;
+				goals.forEachGoalOfType(GoalType::Seed, [&](const GoalTask& goal) { wanting.push_back(&goal); });
+				count.reads.goals += static_cast<uint32_t>(wanting.size());
+				std::ranges::sort(wanting, {}, &GoalTask::id);
+				std::map<uint32_t, uint32_t> inStock;
+				for (const GoalTask* goal : wanting) {
+					const GoalTask* field = goal->parentGoalId.has_value() ? goals.getGoal(*goal->parentGoalId) : nullptr;
+					const uint32_t	item = goal->yieldDefNameId;
+					if (field == nullptr || !work.valid()) {
+						continue;
+					}
+					const auto [stock, isNew] = inStock.try_emplace(item, 0U);
+					if (isNew) {
+						stock->second = looseUnits(item);
+						if (const auto held = stored.find(item); held != stored.end()) {
+							for (const Stored& each : held->second) {
+								stock->second += each.units;
+							}
+						}
+						for (const auto& [toward, loads] : carried) {
+							const GoalTask* root = toward.second == item ? goals.getGoal(toward.first) : nullptr;
+							if (root != nullptr && root->owner == GoalOwner::StorageGoalSystem) {
+								for (const Load& load : loads) {
+									stock->second += load.units;
+								}
+							}
+						}
+					}
+					const uint32_t need = goals.remainingNeed(world, field->id, item, NeedBasis::Stock);
+					const uint32_t covered = std::min(need, stock->second);
+					stock->second -= covered;
+					const uint32_t source = covered < need ? sourceOf(item) : 0U;
+					if (source != 0) {
+						openIn({
+							.row = goalWorkRow(reading, {.work = work, .goal = *goal, .root = *field, .item = item, .source = source}),
+							.goalId = goal->id,
+							.rootGoalId = field->id,
+							.item = item,
+							.source = source,
+						});
+					}
+				}
 			}
 
 			/// What `root`, a station's craft or a build site, is still short of.
@@ -1237,7 +1286,9 @@ namespace ecs {
 				case assets::WorkGoal::Craft: return {Craft};
 				case assets::WorkGoal::Build: return {Build};
 				case assets::WorkGoal::Marked: return {std::nullopt, Build, Field};
-				case assets::WorkGoal::Till: return {Field};
+				case assets::WorkGoal::Till:
+				case assets::WorkGoal::Seed:
+					return {Field};
 				case assets::WorkGoal::Deconstruct:
 				case assets::WorkGoal::PlacePackaged:
 				case assets::WorkGoal::Care: break;
@@ -1256,7 +1307,7 @@ namespace ecs {
 			std::vector<assets::EntryHandle<assets::MarkEntry>> cuts;
 			if (work.goal == assets::WorkGoal::Marked && work.mark.has_value()) {
 				cuts.push_back(work.mark->handle);
-			} else if (work.goal == assets::WorkGoal::Harvest) {
+			} else if (work.goal == assets::WorkGoal::Harvest || work.goal == assets::WorkGoal::Seed) {
 				for (uint32_t mark = 0; mark < library.marks.size(); ++mark) {
 					if (library.marks[mark].on == assets::CapabilityType::Harvestable) {
 						cuts.push_back({mark});

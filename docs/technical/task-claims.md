@@ -166,7 +166,7 @@ remembered things use the key every colonist computes for the same object. A pil
 |---|---|---|---|
 | Use | exclusive use, quantity 1 | WorldKey, Entity, Animal, or Strip | until the work on it ends (harvest done, item picked up). A strip's keeps its stretch alive: once no claim of the worker's is on it, the stretch ends, and what was done is joined |
 | Source quantity | units to be taken from a source | pile (WorldKey), storage container (Entity) | until pickup or withdraw |
-| Slot | one slot, optionally a numbered one | station, a foundation's builder spot (numbered); planned for bed, toilet, interaction spot | while the task that took it lives |
+| Slot | one slot, optionally a numbered one | station, a foundation's builder spot (numbered); planned for bed, interaction spot | while the task that took it lives |
 | Inbound | units to be deposited at a destination | storage container, station store, blueprint manifest | until deposit, or until the goods are dropped |
 | In-flight | units on their way toward a root goal | Goal (with item) | until deposit, or until the goods are dropped |
 
@@ -243,7 +243,7 @@ Built, each by a chain that runs:
   or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed. The claim is also what
   keeps two colonists from both coming to own a shared bed, since only the one holding it can fall asleep there.
 
-Planned, none of which needs a new kind: toilet and medical slots,
+Planned, none of which needs a new kind: medical slots,
 Chain_Rescue's patient and medical bed, taming (on the animal's own key, as a hunt's Use claim is), slots on deconstruction, and colonist death and
 incapacitation, which do not exist in `libs/` yet.
 
@@ -785,7 +785,8 @@ built, the next route asked for it finds the band and its two sides.
 A need chain's claims are named on its `do` steps. `human/fetch_food`'s take claims Use on a bush, or SourceQuantity
 of one meal on a pile or storage container; `human/eat_a_meal`'s own steps take none, since food in the pack is possessed;
 and `human/gather_food`, an idle row's chain, claims its bush the same way. Drinking takes no claim from unbounded
-water. Sleep claims Use on the bed it walks to and none on the ground. Planned: toilet slots come with toilets.
+water. Sleep claims Use on the bed it walks to and none on the ground. Relieving claims Use on the toilet it walks to and
+none on the ground.
 
 A hungry colonist with no food in its pack asks one query (`human/food_to_eat`, the `human/fetch_food` chain's),
 which weighs each food's distance against its quality ([Food preference](./queries-and-chains.md#food-preference)): a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,

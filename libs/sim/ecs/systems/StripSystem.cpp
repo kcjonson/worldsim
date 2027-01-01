@@ -5,13 +5,10 @@
 
 #include "../EntityPosition.h"
 #include "../GoalTaskRegistry.h"
-#include "../UniqueItems.h"
 #include "../World.h"
 #include "../components/Location.h"
-#include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
-#include "../components/WorkQueue.h"
 
 #include <fields/FieldStore.h>
 #include <fields/WorkedGround.h>
@@ -34,6 +31,8 @@ namespace ecs {
 
 		// The clearing's round reads one an update, so this falls behind only when rows are turned.
 		constexpr std::size_t kTilesReadPerUpdate = 4;
+
+		constexpr double kSquareMillimetersPerSquareMeter = 1.0e6;
 
 		geometry::Ring ringOf(const geometry::TreeBox& box) {
 			const Vec2i64 low{static_cast<std::int64_t>(box.lowX), static_cast<std::int64_t>(box.lowY)};
@@ -119,7 +118,7 @@ namespace ecs {
 			return apart.x * apart.x + apart.y * apart.y;
 		}
 
-		float squareMetersOf(const std::vector<geometry::RegionPolygon>& ground) {
+		double squareMetersOf(const std::vector<geometry::RegionPolygon>& ground) {
 			double squareMeters = 0.0;
 			for (const geometry::RegionPolygon& piece : ground) {
 				squareMeters += std::abs(geometry::signedAreaSquareMeters(piece.outer));
@@ -127,17 +126,14 @@ namespace ecs {
 					squareMeters -= std::abs(geometry::signedAreaSquareMeters(hole));
 				}
 			}
-			return static_cast<float>(squareMeters);
+			return squareMeters;
 		}
 
 		std::vector<world::WorldPoint> sharedStorage(const World& world) {
 			std::vector<world::WorldPoint> places;
 			world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
-				const auto* at = world.getComponent<Location>(container);
-				// A crate isn't set down yet, and a station's store only takes its recipe's bill.
-				if (at != nullptr && !world.hasComponent<Packaged>(container) && !world.hasComponent<WorkQueue>(container) &&
-					ownerOf(world, container) == kInvalidEntity) {
-					places.push_back(at->point);
+				if (isSharedStorage(world, container)) {
+					places.push_back(world.getComponent<Location>(container)->point);
 				}
 				return true;
 			});
@@ -161,11 +157,17 @@ namespace ecs {
 			lookAgain();
 			cutNext();
 		}
-		for (auto& [field, strips] : stripsOf) {
-			if (!isJoined && queue.empty()) {
-				strips.cutter.reset();
-				strips.isCutOnce = strips.isCutOnce || (!strips.tiles.empty() && std::ranges::all_of(strips.tiles, &Tile::isKnown));
+		if (!isJoined) {
+			for (auto& [field, strips] : stripsOf) {
+				if (queue.empty()) {
+					strips.cutter.reset();
+				}
+				strips.isCutOnce =
+					strips.isCutOnce || (!strips.tiles.empty() && !isAnyQueued(field) && std::ranges::all_of(strips.tiles, &Tile::isKnown));
 			}
+		}
+		lookAtSeed();
+		for (auto& [field, strips] : stripsOf) {
 			keepGoal(field, strips);
 		}
 		lookAtGround();
@@ -284,19 +286,90 @@ namespace ecs {
 			return std::nullopt;
 		}
 		const FieldStrips& strips = found->second;
-		double			   left = 0.0;
-		for (const auto& [key, squareMeters] : strips.unworked) {
-			left += squareMeters;
-		}
+		const double	   whole = std::abs(geometry::signedAreaSquareMeters(drawn->ring));
+		const double	   done = squareMetersTilled(*drawn, strips, squareMetersUnderWay());
+		const auto		   percent = static_cast<int>(std::floor(100.0 * done / whole));
+		return std::clamp(percent, 0, strips.unworked.empty() ? 100 : 99);
+	}
+
+	std::map<EntityID, double> StripSystem::squareMetersUnderWay() const {
+		std::map<EntityID, double> squareMeters;
 		for (const fields::Stretch& stretch : worked->stretches()) {
-			if (stretch.strip.field == field && stretch.rows == strips.rows) {
-				left -= geometry::regionAreaSquareMeters(stretch.ground) * stretch.workedMm /
-						static_cast<double>(std::abs(stretch.to - stretch.from));
+			if (const auto found = stripsOf.find(stretch.strip.field); found != stripsOf.end() && stretch.rows == found->second.rows) {
+				squareMeters[stretch.strip.field] += geometry::regionAreaSquareMeters(stretch.ground) * stretch.workedMm /
+													 static_cast<double>(std::abs(stretch.to - stretch.from));
 			}
 		}
-		const double whole = std::abs(geometry::signedAreaSquareMeters(drawn->ring));
-		const auto	 percent = static_cast<int>(std::floor(100.0 * (whole - left) / whole));
-		return std::clamp(percent, 0, strips.unworked.empty() ? 100 : 99);
+		return squareMeters;
+	}
+
+	double
+	StripSystem::squareMetersTilled(const fields::Field& field, const FieldStrips& strips, const std::map<EntityID, double>& underWay) {
+		const auto its = underWay.find(field.entity);
+		return std::abs(geometry::signedAreaSquareMeters(field.ring)) -
+			   static_cast<double>(strips.unworkedInAll) / kSquareMillimetersPerSquareMeter + (its != underWay.end() ? its->second : 0.0);
+	}
+
+	void StripSystem::setUnworked(FieldStrips& strips, const StripKey& key, std::int64_t squareMillimeters) {
+		const auto known = strips.unworked.find(key);
+		strips.unworkedInAll += squareMillimeters - (known != strips.unworked.end() ? known->second : 0);
+		if (squareMillimeters > 0) {
+			strips.unworked[key] = squareMillimeters;
+		} else if (known != strips.unworked.end()) {
+			strips.unworked.erase(known);
+		}
+	}
+
+	bool StripSystem::mayBeginStrip(EntityID field) const {
+		const auto found = stripsOf.find(field);
+		return found != stripsOf.end() && found->second.mayBegin;
+	}
+
+	std::optional<StripSystem::SeedShare> StripSystem::seedShareOf(const fields::Field& field) const {
+		const std::optional<CropSeed> seed = seedOf(field.crop);
+		if (fieldStore == nullptr || worked == nullptr || !seed.has_value()) {
+			return std::nullopt;
+		}
+		const auto					  counted = seeds.onHand.find(seed->item);
+		const std::uint32_t			  onHand = counted != seeds.onHand.end() ? counted->second : unitsInStorage(*world, seed->item);
+		const std::vector<SharedSeed> shares = shareSeed(seed->item, onHand);
+		const auto its = std::ranges::find_if(shares, [&](const SharedSeed& share) { return share.field->id == field.id; });
+		return SeedShare{.onHand = onHand, .squareMeters = its != shares.end() ? its->covered : 0.0};
+	}
+
+	std::vector<StripSystem::SharedSeed> StripSystem::shareSeed(std::uint32_t item, std::uint32_t units) const {
+		const std::map<EntityID, double> underWay = squareMetersUnderWay();
+		std::vector<SharedSeed>			 shares;
+		auto							 left = static_cast<double>(units);
+		const auto						 cover = [&left](SharedSeed& share, double squareMeters) {
+			  const double taken = std::min(left, std::max(squareMeters, 0.0) * share.unitsPerSquareMeter);
+			  share.covered += taken / share.unitsPerSquareMeter;
+			  left -= taken;
+		};
+		for (const fields::Field& field : fieldStore->all()) {
+			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value() && seed->item == item) {
+				const auto	 found = stripsOf.find(field.entity);
+				const bool	 isKnown = found != stripsOf.end() && found->second.isCutOnce;
+				const double tilled = isKnown ? squareMetersTilled(field, found->second, underWay) : 0.0;
+				shares.push_back({.field = &field, .unitsPerSquareMeter = seed->unitsPerSquareMeter, .tilled = tilled});
+				cover(shares.back(), tilled);
+			}
+		}
+		for (SharedSeed& share : shares) {
+			cover(share, std::abs(geometry::signedAreaSquareMeters(share.field->ring)) - share.tilled);
+		}
+		return shares;
+	}
+
+	std::uint32_t StripSystem::seedWanted(EntityID field, std::uint32_t item) const {
+		const fields::Field* drawn = fieldStore != nullptr ? fieldOf(field) : nullptr;
+		const auto			 seed = drawn != nullptr ? seedOf(drawn->crop) : std::nullopt;
+		return seed.has_value() && seed->item == item ? ecs::seedWanted(*drawn) : 0U;
+	}
+
+	bool StripSystem::isSeedAwaited(std::uint32_t item) const {
+		const auto wanted = seeds.wanted.find(item);
+		return wanted != seeds.wanted.end() && seeds.onHand.at(item) < wanted->second;
 	}
 
 	float StripSystem::wholeStripSquareMeters() const {
@@ -399,6 +472,7 @@ namespace ecs {
 			strips.closed.clear();
 			strips.open.clear();
 			strips.unworked.clear();
+			strips.unworkedInAll = 0;
 			strips.isCutOnce = false;
 			forgetQueued(field.entity);
 			for (const TileGround& each : ground) {
@@ -503,11 +577,7 @@ namespace ecs {
 			}
 		}
 		std::vector<geometry::RegionPolygon> ground = cutter.open(key, closed);
-		if (const float unworked = squareMetersOf(closed != 0 ? cutter.open(key) : ground); unworked > 0.0F) {
-			strips.unworked[key] = unworked;
-		} else {
-			strips.unworked.erase(key);
-		}
+		setUnworked(strips, key, std::llround(squareMetersOf(closed != 0 ? cutter.open(key) : ground) * kSquareMillimetersPerSquareMeter));
 		if (ground.empty()) {
 			strips.open.erase(key);
 			return ground;
@@ -524,7 +594,7 @@ namespace ecs {
 			.lastEnd = fields::placeOf(strips.rows, last),
 			.isWorkedToFirst = beforeFirst.x > start && cutter.isWorkedAt(beforeFirst),
 			.isWorkedToLast = pastLast.x < start + length && cutter.isWorkedAt(pastLast),
-			.squareMeters = squareMetersOf(ground),
+			.squareMeters = static_cast<float>(squareMetersOf(ground)),
 		};
 		strip.storageMeters = storageMetersFrom(strip);
 		strips.open.put(strip);
@@ -579,10 +649,42 @@ namespace ecs {
 		asks.left = std::min(asks.left, 0) + GroundAsks::kAnUpdate;
 	}
 
+	void StripSystem::lookAtSeed() {
+		if (--seeds.updatesLeft <= 0 || fieldsCounted != fieldStore->version() || storageCounted != storageVersion) {
+			countSeed();
+		}
+		for (auto& [entity, strips] : stripsOf) {
+			strips.mayBegin = false;
+		}
+		for (const auto& [item, units] : seeds.onHand) {
+			for (const SharedSeed& share : shareSeed(item, units)) {
+				if (const auto found = stripsOf.find(share.field->entity); found != stripsOf.end()) {
+					found->second.mayBegin =
+						found->second.isCutOnce && (share.covered - share.tilled) * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
+				}
+			}
+		}
+	}
+
+	void StripSystem::countSeed() {
+		seeds.updatesLeft = SeedCount::kUpdatesBetweenCounts;
+		fieldsCounted = fieldStore->version();
+		storageCounted = storageVersion;
+		seeds.onHand.clear();
+		seeds.wanted.clear();
+		for (const fields::Field& field : fieldStore->all()) {
+			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value()) {
+				seeds.onHand.try_emplace(seed->item, 0U);
+				seeds.wanted[seed->item] += ecs::seedWanted(field);
+			}
+		}
+		countInStorage(*world, seeds.onHand);
+	}
+
 	void StripSystem::keepGoal(EntityID field, FieldStrips& strips) {
 		auto&	   registry = GoalTaskRegistry::Get();
 		const bool isHeld = strips.goalId != 0 && registry.getGoal(strips.goalId) != nullptr; // it goes with the field's own
-		if (strips.open.all().empty()) {
+		if (!strips.mayBegin || strips.open.all().empty()) {
 			if (isHeld && !isAnyHeld(field, strips.rows.rowMillidegrees)) {
 				endGoal(strips);
 			}
@@ -667,6 +769,11 @@ namespace ecs {
 			nearest = std::min({nearest, metersApart(strip.firstEnd, place), metersApart(strip.lastEnd, place)});
 		}
 		return nearest;
+	}
+
+	bool StripSystem::isAnyQueued(EntityID field) const {
+		const auto first = queue.lower_bound({.field = field, .rowMillidegrees = std::numeric_limits<std::int32_t>::min()});
+		return first != queue.end() && first->field == field;
 	}
 
 	void StripSystem::forgetQueued(EntityID field) {

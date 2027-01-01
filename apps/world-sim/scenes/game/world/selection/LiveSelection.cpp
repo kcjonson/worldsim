@@ -2,7 +2,9 @@
 
 #include "WorldEntityResolve.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/TakeApart.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -70,17 +72,25 @@ namespace world_sim {
 		return itemState(entities, item) != ItemState::Gone ? item : ecs::kInvalidEntity;
 	}
 
-	std::optional<InstalledItem> installedItem(const ecs::World& entities, const Selection& selection) {
-		std::optional<InstalledItem> item;
+	std::optional<MovableItem> movableItem(const ecs::World& entities, const Selection& selection) {
+		MovableItem item;
 		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
-			item = InstalledItem{.entityId = furniture->entityId, .defName = furniture->defName};
+			item = {.entityId = furniture->entityId, .defName = furniture->defName};
 		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
-			item = InstalledItem{.entityId = station->entityId, .defName = station->defName};
+			item = {.entityId = station->entityId, .defName = station->defName};
 		} else {
 			return std::nullopt;
 		}
-		const ItemState state = itemState(entities, item->entityId);
-		return state == ItemState::Furniture || state == ItemState::Station ? item : std::nullopt;
+		const ItemState state = itemState(entities, item.entityId);
+		if ((state != ItemState::Furniture && state != ItemState::Station) || ecs::isOrderedApart(entities, item.entityId)) {
+			return std::nullopt;
+		}
+		const auto&					   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* definition = registry.getDefinition(item.defName);
+		if ((definition != nullptr && definition->isSite()) || registry.siteOf(item.defName) != nullptr) {
+			return std::nullopt;
+		}
+		return item;
 	}
 
 	Selection furnitureSelection(const ecs::World& entities, ecs::EntityID item) {

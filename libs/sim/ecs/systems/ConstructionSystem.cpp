@@ -4,23 +4,24 @@
 #include "Doorway.h"
 #include "NavigationSystem.h"
 
+#include "../ChunkHolding.h"
+#include "../EntityPosition.h"
+#include "../FieldSeed.h"
 #include "../GoalTaskRegistry.h"
 #include "../GroundOffSites.h"
 #include "../PointText.h"
 #include "../StorageChanges.h"
 #include "../TakeApart.h"
-#include "../ChunkHolding.h"
-#include "../EntityPosition.h"
-#include <construction/StructureFrame.h>
-#include "../components/Location.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
+#include "../components/Location.h"
 #include "../components/Packaged.h"
 #include "../components/ResourceStack.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Structure.h"
 #include "../components/Transform.h"
+#include <construction/StructureFrame.h>
 
 #include <construction/BuilderSpots.h>
 #include <construction/ConstructionValidator.h>
@@ -182,12 +183,39 @@ namespace ecs {
 			goal.status = GoalStatus::Blocked;
 			root = registry.createGoal(std::move(goal));
 		}
+		keepSeedGoal(field, root);
 		const bool isWhole = clearing.followField(*world, field.entity, field.outline, root);
 		if (isWhole && std::next(next) == fieldStore->all().end()) {
 			fieldLookedOver.reset(); // now, or a round that ends just before a poll would wait for the one after
 			return;
 		}
 		fieldLookedOver = isWhole ? field.id + 1 : field.id;
+	}
+
+	void ConstructionSystem::keepSeedGoal(const fields::Field& field, uint64_t root) {
+		auto&			registry = GoalTaskRegistry::Get();
+		const GoalTask* known = nullptr;
+		registry.forEachGoalOfType(GoalType::Seed, [&](const GoalTask& goal) { known = goal.parentGoalId == root ? &goal : known; });
+		const std::optional<CropSeed> seed = seedOf(field.crop);
+		if (known != nullptr && seed.has_value() && known->yieldDefNameId == seed->item) {
+			return;
+		}
+		if (known != nullptr) {
+			registry.removeGoal(known->id);
+		}
+		if (!seed.has_value()) {
+			return;
+		}
+		GoalTask goal;
+		goal.type = GoalType::Seed;
+		goal.owner = GoalOwner::ConstructionGoalSystem;
+		goal.destinationEntity = field.entity;
+		goal.destinationPosition = placeOf(*world, field.entity);
+		goal.parentGoalId = root;
+		goal.acceptedDefNameIds = {seed->item};
+		goal.yieldDefNameId = seed->item;
+		goal.status = GoalStatus::Available;
+		registry.createGoal(std::move(goal));
 	}
 
 	void ConstructionSystem::openHostedSites() {

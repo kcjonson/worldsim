@@ -15,7 +15,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 
 ## Setup
 
-1. `time?speed=0`, then `reveal?on=1`, and `work-priority?colonist=everyone&row=plant&set=forbid`, so that nobody tills what is clear ([scenario 65](./65-till-a-field.md)).
+1. `time?speed=0`, then `reveal?on=1`. Pick no crop for any field here: one without a crop is cleared and never tilled.
 2. `ground?pts=-46,0;-30,0;-30,12;-46,12` reads `buildable` true at all four. If not, shift every x (or y) below by the same amount.
 3. `/api/control?action=camera&x=-38&y=6&zoom=3`.
 4. Pick Zones, then Field, and with Alt held press at (-46, 0) and move to (-30, 12) without a click. Note what the strip counts there already, `Ready` if nothing, then press Esc twice.
@@ -34,7 +34,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 6. `time?speed=3`: tasks read `Clearing Oak Tree from field`, `Clearing Berry Bush from field`, and the like. Two colonists are never on one thing, each goes for what is near them first, and the panel's counts fall.
 7. The small stones are set down just outside the field, not on it. The wood of the felled oaks is carried off too, as no storage container takes it.
 8. `work-priority?colonist=everyone&row=fell_trees&set=forbid` while trees still stand: bushes and loose things go on being cleared, the trees wait. Set it to `inherit`: they are felled.
-9. Wait until nothing is left: `State: Clear`. Grass still stands on the field, and the oak off the edge too.
+9. Wait until nothing is left: `State: Clear`. Grass still stands on the field, as nobody tills it, and the oak off the edge too.
 10. `spawn?def=StorageBox&at=-26,6`, have it take wood with `storage?at=-26,6&item=Wood&priority=Medium&min=0&max=0`, then `give?material=Wood&n=8&where=loose&at=-38,6`. The panel reads `Clearing: 1 loose item`, the pile has no badge, and it is hauled to the box, perhaps after the wood lying round the field. Then `Clear` again.
 11. `spawn?def=Flora_BerryBush&at=-38,6`: one badge, one task, and it is cleared.
 12. Take the axes from everybody (`kill` the two and spawn two without), and `spawn?def=Flora_TreeOak&at=-38,6`. With no axe known, the panel lists `Needs a tool` with `Oak Tree: Axe`. Give one an axe: the line goes and the oak is felled.

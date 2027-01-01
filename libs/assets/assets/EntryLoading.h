@@ -63,8 +63,8 @@ namespace assets::entry_loading {
 	inline constexpr std::array<std::string_view, 5> kStepAmountNames = {"for_goal", "meal", "carried", "full", "pack"};
 	inline constexpr std::array<std::string_view, 1> kDropToNames = {"ground"};
 	inline constexpr std::array<std::string_view, 3> kRecipientNames = {"self", "target", "witnesses"};
-	inline constexpr std::array<std::string_view, 10> kWorkGoalNames =
-		{"haul", "harvest", "craft", "build", "deconstruct", "place_packaged", "marked", "care", "root", "till"};
+	inline constexpr std::array<std::string_view, 11> kWorkGoalNames =
+		{"haul", "harvest", "craft", "build", "deconstruct", "place_packaged", "marked", "care", "root", "till", "seed"};
 	inline constexpr std::array<std::string_view, kWorkRootKinds> kWorkRootNames = {"build", "craft", "storage", "field"};
 	inline constexpr std::array<std::string_view, 4> kReliefNames = {"none", "small", "medium", "large"};
 	inline constexpr std::string_view				 kReservedRung = "survival";

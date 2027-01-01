@@ -336,7 +336,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   <action id="tinker" hands="free" interruptable="true">
     <craft/>
     <damage amount="2"/>
-    <spawn def="Berry" into="hands"/>
+    <spawn def="Berry" into="hands" unlessAt="toilet"/>
     <consume capability="edible" count="1" seconds="2" upTo="95" need="hunger"/>
   </action>
 </behavior>)");
@@ -472,6 +472,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_FLOAT_EQ(std::get<DamageEffect>(tinkerAction.effects[1]).amount, 2.0F);
 	ASSERT_TRUE(std::holds_alternative<SpawnEffect>(tinkerAction.effects[2]));
 	EXPECT_TRUE(std::get<SpawnEffect>(tinkerAction.effects[2]).intoHands);
+	EXPECT_EQ(std::get<SpawnEffect>(tinkerAction.effects[2]).unlessAt, CapabilityType::Toilet);
 	ASSERT_TRUE(std::holds_alternative<ConsumeEffect>(tinkerAction.effects[3]));
 	EXPECT_EQ(std::get<ConsumeEffect>(tinkerAction.effects[3]).need, hunger.id);
 	EXPECT_EQ(tinkerAction.duration, ActionDuration::OpenEnded);
@@ -700,6 +701,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{std::string(kThirst) +
 			 R"(<action id="drink" seconds="1" interruptable="false"><restore need="thirst" amount="1" from="nutrition" scale="1"/></action>)",
 		 "<action id=\"drink\"> effect 1 <restore> gives both amount and from; give exactly one"},
+		{R"(<action id="forage" seconds="1" interruptable="false"><spawn def="Berry" unlessAt="latrine"/></action>)",
+		 "<action id=\"forage\"> effect 1 <spawn> unlessAt must be a capability (" + capabilityNames() + "), got \"latrine\""},
 		// An action with no effect is time alone: it lasts its seconds and pays nothing.
 		{R"(<action id="dawdle" interruptable="true"/>)", "<action id=\"dawdle\"> has no effect and no seconds; an action with no effect lasts its seconds"},
 		{R"(<action id="dawdle" workFrom="durability" skill="harvesting" interruptable="true"/>)",
@@ -1333,8 +1336,8 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, got "
-		 "\"mine\""},
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, seed, "
+		 "got \"mine\""},
 		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
 		{R"(<work id="w" goal="haul" category="farming" rung="survival"><chain id="c"/></work>)",
@@ -1400,6 +1403,38 @@ TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
 			EXPECT_NO_FATAL_FAILURE(static_cast<void>(clean()));
 		} else {
 			EXPECT_EQ(onlyError(), "[work] w.xml: <work id=\"w\"> <chain> withoutHauling \"leave\"" + entry.expected);
+		}
+	}
+}
+
+// The same claim on a cut that leaves its goods whoever does it, whether or not it names a chain for who may not haul.
+TEST_F(WorkLoaderTest, ACutWhoseOwnChainLeavesItsGoodsHoldsNoNeed) {
+	write("config/actions/shared.xml", kSharedActions);
+	struct Case {
+		std::string claims;
+		std::string withoutHauling;
+	};
+	const std::string other = R"( withoutHauling="leave")";
+	for (const auto& [claims, withoutHauling] :
+		 std::vector<Case>{{"use", ""}, {"use in_flight", ""}, {"use", other}, {"use in_flight", other}}) {
+		SCOPED_TRACE(claims + withoutHauling);
+		write(
+			"config/work/w.xml",
+			R"(<colonyWork><row id="farming" label="Farming"/><query id="q"><from yields="goal"/><weigh fact="distance" by="-1"/></query>)"
+			R"(<chain id="c"><go to="source"/><do action="harvest" claims=")" +
+				claims +
+				R"("/><drop to="ground"/></chain><chain id="leave"><go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>)"
+				R"(<work id="w" goal="harvest" category="farming" rung="committed_work"><source query="q"/><chain id="c")" +
+				withoutHauling + R"(/></work></colonyWork>)"
+		);
+		if (claims == "use") {
+			EXPECT_NO_FATAL_FAILURE(static_cast<void>(clean()));
+		} else {
+			EXPECT_EQ(
+				onlyError(),
+				"[work] w.xml: <work id=\"w\"> <chain> \"c\" names an inbound or in_flight claim; its goods are left where they were cut, "
+				"on their way to no goal"
+			);
 		}
 	}
 }
@@ -2255,7 +2290,7 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 	const EntryLibrary& library = loaded.library;
-	for (const std::string_view kind : {"chop", "harvest", "mine"}) {
+	for (const std::string_view kind : {"chop", "harvest", "mine", "dig"}) {
 		const EntryHandle<MarkEntry> mark = library.findMark(kind);
 		ASSERT_TRUE(mark.valid()) << kind;
 		EXPECT_EQ(library.marks[mark.index].on, CapabilityType::Harvestable) << kind;
@@ -2299,6 +2334,9 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 		const EntryHandle<MarkEntry> mark = library.findMark(order);
 		EXPECT_TRUE(mark.valid() && library.marks[mark.index].on == CapabilityType::Harvestable) << name << " names \"" << order << "\"";
 		kindOf[name] = order;
+		if (definition->isSite()) {
+			continue; // it gives nothing, so nobody cuts it for its goods
+		}
 		const AssetDefinition* yield = registry.getDefinitionById(registry.harvestYieldId(registry.getDefNameId(name)));
 		ASSERT_NE(yield, nullptr) << name;
 		const EntryHandle<WorkRow> row = workRowOf(library, {.work = library.findWork("cut_for_goal"), .itemCategory = yield->category, .cut = mark});
@@ -2309,6 +2347,7 @@ TEST_F(ShippedEntriesTest, EveryShippedHarvestableNamesAMarkKindThatTakesIt) {
 	EXPECT_EQ(kindOf["Flora_TreeOak"], "chop");
 	EXPECT_EQ(kindOf["Granite"], "mine");
 	EXPECT_EQ(kindOf["Flora_BerryBush"], "harvest");
+	EXPECT_EQ(kindOf["HoleInTheGroundSite"], "dig");
 	EXPECT_EQ(rowOf["Flora_TreeOak"], "fell_trees");
 	EXPECT_EQ(rowOf["Granite"], "mine");
 	EXPECT_EQ(rowOf["Flora_BerryBush"], "foraging");
@@ -2342,8 +2381,11 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"build"}, {.root = WorkRoot::Build}, "raise_structures"},
 		{{"deconstruct"}, {}, "deconstruct"},
 		{{"till"}, {.root = WorkRoot::Field}, "plant"},
+		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::Food, .cut = harvest}, "foraging"},
+		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::RawMaterial, .cut = harvest}, "foraging"},
 		{{"place_packaged"}, {}, "furniture_install"},
 		{{"hunt_marked"}, {.cut = library.findMark("hunt")}, "hunting"},
+		{{"dig_marked"}, {.cut = library.findMark("dig")}, "dig"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &woodwork}, "woodworking"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &weaving}, "tailoring"},
 		{{"craft"}, {.root = WorkRoot::Craft, .recipe = &unskilled}, "crafting"},

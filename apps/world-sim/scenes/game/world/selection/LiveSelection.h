@@ -48,13 +48,14 @@ namespace world_sim {
 	/// The selected furniture or station, installed or in its crate; kInvalidEntity when it is gone, or for any other selection.
 	[[nodiscard]] ecs::EntityID placedItem(const ecs::World& entities, const Selection& selection);
 
-	struct InstalledItem {
+	struct MovableItem {
 		ecs::EntityID entityId;
 		std::string	  defName;
 	};
 
-	/// The selected furniture or station where it stands installed, which is what Move takes: none for one in its crate or
-	/// gone, or for any other selection.
-	[[nodiscard]] std::optional<InstalledItem> installedItem(const ecs::World& entities, const Selection& selection);
+	/// The selected furniture or station when the player can move it, which the panel's Move and its press both ask: it
+	/// stands installed, isn't ordered taken apart, and is neither a site nor a thing made at one, which can't be lifted out
+	/// of the ground. None for any other selection.
+	[[nodiscard]] std::optional<MovableItem> movableItem(const ecs::World& entities, const Selection& selection);
 
 } // namespace world_sim

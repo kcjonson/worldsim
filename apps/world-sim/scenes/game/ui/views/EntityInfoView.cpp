@@ -130,6 +130,7 @@ namespace world_sim {
 			  .onCancelRemoval = args.onCancelRemoval,
 			  .onTakeApart = args.onTakeApart,
 			  .onCancelTakeApart = args.onCancelTakeApart,
+			  .onCropChosen = args.onCropChosen,
 			  .onTurnFieldRows = args.onTurnFieldRows,
 			  .onRenameField = args.onRenameField,
 			  .onRemoveField = args.onRemoveField,

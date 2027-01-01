@@ -217,6 +217,8 @@ namespace world_sim::testing {
 							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
 							drawingSystem->world().setDoorSetting(door, setting);
 						},
+					.onCropChosen =
+						[this](fields::FieldId field, std::uint32_t crop) { EXPECT_EQ(fieldStore.setCrop(field, crop), ""); },
 					.onTurnFieldRows = [this](fields::FieldId field) { calls.push_back("turn rows " + std::to_string(field)); },
 					.onFieldRenamed =
 						[this](fields::FieldId field, const std::string& name) { EXPECT_EQ(fieldStore.rename(field, name), ""); },
