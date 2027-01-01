@@ -110,7 +110,7 @@ namespace ecs {
 			if (!suppliedSites.empty()) {
 				startSuppliedSites();
 			}
-			lookOverNextTile();
+			lookOverTiles();
 			return;
 		}
 		m_updatesSincePass = 0;
@@ -159,6 +159,14 @@ namespace ecs {
 		clearing.clearDoorways(*world);
 		clearing.endPass();
 		bareSites();
+	}
+
+	void ConstructionSystem::lookOverTiles() {
+		const auto			dearLooks = [this] { return clearing.placedReads() + clearing.setDownSearches(); };
+		const std::uint64_t before = dearLooks();
+		for (int tile = 0; tile < kTilesPerUpdate && fieldLookedOver.has_value() && dearLooks() == before; ++tile) {
+			lookOverNextTile();
+		}
 	}
 
 	void ConstructionSystem::lookOverNextTile() {
