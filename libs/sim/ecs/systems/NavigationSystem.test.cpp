@@ -8318,19 +8318,32 @@ TEST_F(NavigationSystemTest, AMoveOrderGoesAsNearAsTheMoverHimselfCanWalk) {
 TEST_F(NavigationSystemTest, AMoveOrderStopsAtTheNearestPointOfTheGroundHeMayGoTo) {
 	DoorRig rig;
 	rig.set(DoorSetting::LockedClosed);
-	const world::WorldPoint clicked = fromLanding(1.0F, 1.0F);
-	const world::WorldPoint from = fromLanding(12.0F, -5.0F);
-	constexpr float			kEdgeMeters = 10.0F;
-	for (const float slant : {0.0F, 0.6F}) {
-		SCOPED_TRACE(slant);
-		const glm::vec2 inward{std::cos(slant), std::sin(slant)};
-		const auto		isMayGo = [&](world::WorldPoint point) {
-			 return glm::dot(world::offset(clicked, point), inward) > kEdgeMeters;
-		};
-		const std::optional<world::WorldPoint> goal = rig.nav.moveOrderPoint(clicked, from, kAgentRadius, {}, kInvalidEntity, isMayGo);
-		ASSERT_TRUE(goal.has_value());
-		EXPECT_TRUE(isMayGo(*goal));
-		EXPECT_LT(world::distanceMeters(clicked, *goal), kEdgeMeters + 0.1);
+	struct Edge {
+		glm::vec2 clicked;
+		glm::vec2 from;
+		float	  meters; // of the edge from the click
+		float	  heading; // from the click square to the edge, before the slant
+		float	  deep; // how far past the edge he may go
+	};
+	constexpr float kAnyDepth = 1000.0F;
+	for (const Edge& edge : {
+			 Edge{{1.0F, 1.0F}, {12.0F, -5.0F}, 10.0F, 0.0F, kAnyDepth}, Edge{{1.0F, 1.0F}, {12.0F, -5.0F}, 10.0F, 0.0F, 0.2F},
+			 Edge{{0.25F, 1.0F}, {-8.0F, 1.0F}, 0.9F, std::numbers::pi_v<float>, kAnyDepth}
+		 }) {
+		for (const float slant : {0.0F, 0.2F, 0.4F, 0.6F}) {
+			SCOPED_TRACE(std::to_string(edge.meters) + " m off, " + std::to_string(edge.deep) + " m deep, slant " + std::to_string(slant));
+			const world::WorldPoint clicked = kLanding + edge.clicked;
+			const glm::vec2			inward{std::cos(edge.heading + slant), std::sin(edge.heading + slant)};
+			const auto				isMayGo = [&](world::WorldPoint point) {
+				 const float past = glm::dot(world::offset(clicked, point), inward) - edge.meters;
+				 return past > 0.0F && past < edge.deep;
+			};
+			const std::optional<world::WorldPoint> goal =
+				rig.nav.moveOrderPoint(clicked, kLanding + edge.from, kAgentRadius, {}, kInvalidEntity, isMayGo);
+			ASSERT_TRUE(goal.has_value());
+			EXPECT_TRUE(isMayGo(*goal));
+			EXPECT_LT(world::distanceMeters(clicked, *goal), edge.meters + 0.1);
+		}
 	}
 }
 

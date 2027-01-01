@@ -74,10 +74,6 @@ namespace ecs {
 	/// from it. A creature moves, and a site, filed under its point alone, is worked from all round: a route alone tells there.
 	[[nodiscard]] bool knowsNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target);
 
-	/// Whether that tells another, who is at `other`, the same: a route was tried in vain, or he is shut in on that ground too.
-	[[nodiscard]] bool
-	tellsOthersNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target, world::WorldPoint other);
-
 	/// Whether that says nothing yet of the way to `target`: he is joined to nothing himself, as inside a placed obstacle, or
 	/// the ground to stand on there isn't meshed.
 	[[nodiscard]] bool isRouteEndUnknown(

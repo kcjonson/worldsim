@@ -857,7 +857,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().clearDefinitions();
 	}
 
-	// A builder the closing wall would shut in holds it: his work ends, so he decides again and goes to the
+	// A builder the closing wall would shut in holds it: his whole job ends, so he decides again and goes to the
 	// side it allows, and it completes once he works it from outside.
 	TEST_F(WallBandHoldTest, AClosingWallWaitsForItsBuilderInsideTheRoom) {
 		const EntityID blueprint = wallSite(closingWallOfASquare(), {2.0F, 0.6F});
@@ -865,9 +865,11 @@ namespace ecs::test {
 		world->update(0.5F);
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::UnderConstruction);
-		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive()) << "his work ends so he decides again";
+		EXPECT_FALSE(world->getComponent<Action>(builder)->isActive());
+		EXPECT_FALSE(world->getComponent<Task>(builder)->isActive()) << "his job ends so he decides again";
 
 		ecs::setPosition(*world, builder, fromLanding(2.0F, -0.6F));
+		startBuild(builder, blueprint);
 		world->getComponent<Task>(builder)->targetPosition = fromLanding(2.0F, -0.6F);
 		world->update(0.5F);
 		world->update(0.5F);

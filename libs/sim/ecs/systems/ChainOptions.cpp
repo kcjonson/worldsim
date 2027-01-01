@@ -2530,12 +2530,10 @@ namespace ecs {
 		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return true;
 		}
-		const auto toldNoWay = [&](const Fetcher& told) {
-			return std::ranges::any_of(listed, [&](const Fetcher& each) { return tellsOthersNoWayTo(*each.reach, m_navSystem, goods, told.position); });
-		};
+		const bool toldNoWay = std::ranges::any_of(listed, [&goods](const Fetcher& each) { return each.reach->hasVerdict(goods); });
 		return std::ranges::any_of(listed, [&](const Fetcher& fetcher) {
 			if (knowsNoWayTo(*fetcher.reach, m_navSystem, goods) ||
-				(!stored && fetcher.memory->getWorldEntity(goods) == nullptr && toldNoWay(fetcher))) {
+				(!stored && fetcher.memory->getWorldEntity(goods) == nullptr && toldNoWay)) {
 				return false;
 			}
 			return standsBesideGoods(fetcher.label, fetcher.radius, at, stored);
@@ -2651,7 +2649,7 @@ namespace ecs {
 				return false;
 			}
 			for (auto [colonist, reach, member] : world->view<SourceReachMemo, ColonyMember>()) {
-				if (tellsOthersNoWayTo(reach, m_navSystem, key, decision.position)) {
+				if (reach.hasVerdict(key)) {
 					return false;
 				}
 			}
@@ -3197,6 +3195,7 @@ namespace ecs {
 			return offer.goal.quantity >= all ||
 				   (addsToLoad(offer) && offer.goal.quantity >= liftOnceDelivered(decision, gathered.kinds.front(), offer.goal.item));
 		};
+		std::optional<std::pair<uint64_t, uint32_t>> walksToPileOf; // root and item
 		supplyLegs.clear();
 		for (std::size_t at = 0; at < trace.options.size(); ++at) {
 			EvaluatedOption& option = trace.options[at];
@@ -3224,6 +3223,9 @@ namespace ecs {
 				const bool	headingThere = chainMatches(offer, task) && !task.chain.goodsTaken;
 				const float nearer = headingThere ? margin : 0.0F;
 				const float mayAdd = headingThere ? offer.supply->keptMarginSeconds : 0.0F;
+				if (headingThere && offer.gatheringLeg == GatheringLeg::Pile) {
+					walksToPileOf = std::pair(root, item);
+				}
 				supplyLegs.push_back({
 					.root = root,
 					.item = item,
@@ -3267,11 +3269,14 @@ namespace ecs {
 			const bool		 hasSome = gathersFor(task, cheapest.root, cheapest.item);
 			const bool		 gathering = hasSome || addsToLoad(chainOffers[trace.options[cheapest.option].chainOffer]);
 			// With goods in hand he adds more only from a source that adds little enough to his walk in, and costs no more now than
-			// coming back for it would.
-			const bool worthIt =
+			// coming back for it would. While he walks to another pile, a source of what he holds is taken as the in-progress
+			// margin farther off: a step toward the pile may be one toward that source too, and would turn him.
+			const bool	turnsHim = hasSome && walksToPileOf.has_value() && *walksToPileOf != rootAndItem(cheapest);
+			const float nowPerUnit = turnsHim ? tripCostPerUnit(cheapest.trip, -margin) : cheapest.secondsPerUnit;
+			const bool	worthIt =
 				!gathering ||
-				(cheapest.joins &&
-				 queries::costsNoMore(cheapest.secondsPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
+				(cheapest.joins && (!turnsHim || joinsLoad(cheapest.trip, -margin)) &&
+				 queries::costsNoMore(nowPerUnit, returnTripPerUnit(decision, cheapest.root, cheapest.item, firstOffer, trace)));
 			for (std::size_t at = 0; at < legs.size(); ++at) {
 				// Another kind he had better come back for is still work to weigh against what he could add.
 				const bool		 taken = at == 0 && (worthIt || !hasSome);
