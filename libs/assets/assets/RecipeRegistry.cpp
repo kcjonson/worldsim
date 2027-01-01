@@ -204,6 +204,12 @@ namespace assets {
 			}
 		}
 
+		/// Whether the player places what `output` makes: a parts def (PlacementSystem::isPartsDef).
+		bool isPlaceable(const RecipeOutput& output) {
+			const AssetDefinition* made = AssetRegistry::Get().getDefinitionById(output.defNameId);
+			return made != nullptr && made->parts != nullptr;
+		}
+
 	} // namespace
 
 	RecipeRegistry& RecipeRegistry::Get() {
@@ -219,6 +225,7 @@ namespace assets {
 			m_problems.push_back(*found.error);
 			return false;
 		}
+		std::unordered_map<std::string, std::string> madeBy; // the recipe of each placeable item
 		for (const std::filesystem::path& file : found.files) {
 			const std::string		 source = configFileName(file, folder);
 			std::optional<RecipeDef> recipe = recipeFrom(file, source, m_problems);
@@ -227,6 +234,17 @@ namespace assets {
 			}
 			resolveNames(*recipe, source, m_problems);
 			const std::string defName = recipe->defName;
+			for (const RecipeOutput& output : recipe->outputs) {
+				if (!isPlaceable(output)) {
+					continue;
+				}
+				if (const auto [other, isFirst] = madeBy.emplace(output.defName, defName); !isFirst) {
+					m_problems.push_back(
+						source + ": <RecipeDef defName=\"" + defName + "\"> makes \"" + output.defName + "\", as \"" + other->second +
+						"\" does: a placeable item has one recipe"
+					);
+				}
+			}
 			if (!m_recipes.emplace(defName, std::move(*recipe)).second) {
 				m_problems.push_back(source + ": <RecipeDef defName=\"" + defName + "\"> is declared in another file too");
 			}
@@ -237,20 +255,30 @@ namespace assets {
 			return false;
 		}
 
-		for (auto& [_, recipe] : m_recipes) {
-			m_byStation[recipe.stationDefName].push_back(&recipe);
-			if (recipe.innate) {
-				m_innateRecipes.push_back(&recipe);
-			}
+		for (const auto& [_, recipe] : m_recipes) {
+			index(recipe);
 		}
 		LOG_INFO(Engine, "Loaded %zu recipes from %s", m_recipes.size(), folder.generic_string().c_str());
 		return true;
+	}
+
+	void RecipeRegistry::index(const RecipeDef& recipe) {
+		m_byStation[recipe.stationDefName].push_back(&recipe);
+		if (recipe.innate) {
+			m_innateRecipes.push_back(&recipe);
+		}
+		for (const RecipeOutput& output : recipe.outputs) {
+			if (isPlaceable(output)) {
+				m_byPlaceable.emplace(output.defName, &recipe);
+			}
+		}
 	}
 
 	void RecipeRegistry::clear() {
 		m_recipes.clear();
 		m_byStation.clear();
 		m_innateRecipes.clear();
+		m_byPlaceable.clear();
 		m_problems.clear();
 	}
 
@@ -285,6 +313,11 @@ namespace assets {
 			return &it->second;
 		}
 		return nullptr;
+	}
+
+	const RecipeDef* RecipeRegistry::recipeMaking(const std::string& defName) const {
+		const auto found = m_byPlaceable.find(defName);
+		return found != m_byPlaceable.end() ? found->second : nullptr;
 	}
 
 	std::vector<const RecipeDef*> RecipeRegistry::getRecipesForStation(const std::string& stationDefName) const {
@@ -336,10 +369,7 @@ namespace assets {
 		resolveNames(recipe, "test recipe", undefined);
 		auto [it, inserted] = m_recipes.emplace(defName, std::move(recipe));
 		if (inserted) {
-			m_byStation[it->second.stationDefName].push_back(&it->second);
-			if (it->second.innate) {
-				m_innateRecipes.push_back(&it->second);
-			}
+			index(it->second);
 		}
 	}
 

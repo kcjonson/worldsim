@@ -155,10 +155,7 @@ namespace ecs {
 
 		if (row.down) {
 			blueprint->workDone -= delta;
-			// Begun means work came off: a tick in a paused game starts the action but takes nothing down.
-			if (delta > 0.0F) {
-				blueprint->teardownBegun = true;
-			}
+			blueprint->teardownBegun = true;
 			if (blueprint->workDone <= 0.0F) {
 				blueprint->workDone = 0.0F;
 				action.state = ActionState::Complete;
@@ -168,11 +165,10 @@ namespace ecs {
 			blueprint->workDone += delta;
 			if (blueprint->workDone >= blueprint->workTotal) {
 				blueprint->workDone = blueprint->workTotal;
-				// A wall's work can be done while the wall is not: it waits there until nothing holds it, and
-				// nothing completes or moves on a tick in which no time passes (a paused game).
+				// A wall's work can be done while the wall is not: it waits there until nothing holds it.
 				const auto* structure = world->getComponent<Structure>(blueprintEntity);
 				const bool	isWall = structure != nullptr && structure->kind == StructureKind::Wall;
-				if (!isWall || (deltaTime > 0.0F && clearWallToComplete(blueprintEntity))) {
+				if (!isWall || clearWallToComplete(blueprintEntity)) {
 					blueprint->phase = StructureBlueprint::BuildPhase::Complete;
 					holdAsBuilt(*world, blueprintEntity);
 					action.state = ActionState::Complete;

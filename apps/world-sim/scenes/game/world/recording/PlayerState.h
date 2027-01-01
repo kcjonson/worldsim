@@ -45,6 +45,7 @@ namespace world_sim {
 			bool							 packaged = false;
 			std::optional<world::WorldPoint> installAt;
 			std::optional<float>			 installRotation;
+			bool							 orderedApart = false;
 		};
 		struct Colonist {
 			std::vector<ecs::WorkPriorities::SetRow> priorities;
@@ -57,7 +58,7 @@ namespace world_sim {
 			world::WorldPoint			  origin;
 			std::vector<world::PointRing> holes;
 			std::string					  material;
-			bool						  isExtension = false;
+			construction::FoundationId	  extensionOf = construction::kInvalidFoundation;
 			bool						  orderedDown = false;
 			bool						  removalPending = false;
 		};

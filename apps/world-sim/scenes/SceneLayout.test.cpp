@@ -1329,7 +1329,7 @@ namespace world_sim::testing {
 		};
 		scene.selection = CraftingStationSelection{.entityId = scene.entities().station, .defName = "CraftingArea", .point = {}};
 		frame();
-		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_open_crafting"});
+		EXPECT_EQ(actions(), (std::vector<std::string>{"entity_action_open_crafting", "entity_action_move"}));
 		FurnitureSelection box{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false};
 		scene.selection = box;
 		frame();

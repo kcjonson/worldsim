@@ -234,20 +234,65 @@ TEST_F(PlacedItemIndexTest, APendingTargetIsHeldAtItsTarget) {
 	EXPECT_EQ(index.size(), 1U) << "installed, its pending target gone";
 }
 
-// A target held for a crate not yet spawned answers queries until the next refresh, which by then sees the crate.
-TEST_F(PlacedItemIndexTest, AHeldTargetLastsUntilTheNextRefresh) {
+// An item put in as it is set up is the one entry the next refresh finds, with nothing to tell.
+TEST_F(PlacedItemIndexTest, AnItemSetUpBetweenRefreshesIsSeenOnce) {
 	refresh();
+	const EntityID item = place(world, kItem, {5.0F, 5.0F});
+	index.setInstalled(item, kItem, fromLanding(5.0F, 5.0F), 0.0F, AssetRegistry::Get());
+	ASSERT_NE(index.find(item), nullptr);
+	EXPECT_FALSE(index.find(item)->pending);
 	const std::uint64_t revision = index.revision();
-	index.hold(kItem, fromLanding(5.0F, 5.0F), 0.0F, AssetRegistry::Get());
-	EXPECT_GT(index.revision(), revision);
-	std::vector<const PlacedItemIndex::Entry*> found;
-	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
-	ASSERT_EQ(found.size(), 1U);
-	EXPECT_TRUE(found.front()->pending);
 	refresh();
-	found.clear();
-	index.query(world::Frame::at(kLanding), {4.9F, 4.9F}, {5.1F, 5.1F}, found);
-	EXPECT_TRUE(found.empty());
+	EXPECT_EQ(index.size(), 1U);
+	EXPECT_EQ(index.revision(), revision);
+	EXPECT_EQ(index.changedBoxes().size(), 1U);
+}
+
+// A crate's target given or taken back between refreshes counts at once, and the next refresh tells where, so the use of
+// the items beside it is worked out again.
+TEST_F(PlacedItemIndexTest, ATargetIsSetAndDroppedBetweenRefreshes) {
+	const EntityID crate = place(world, kItem, {50.0F, 50.0F});
+	world.addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(5.0F, 5.0F)});
+	refresh();
+	refresh();
+	ASSERT_TRUE(index.changedBoxes().empty());
+	const auto standsAt = [&](glm::vec2 spot) {
+		std::vector<const PlacedItemIndex::Entry*> found;
+		index.query(world::Frame::at(kLanding), spot - glm::vec2{0.1F, 0.1F}, spot + glm::vec2{0.1F, 0.1F}, found);
+		return !found.empty();
+	};
+
+	std::uint64_t revision = index.revision();
+	world.getComponent<Packaged>(crate)->targetPosition = fromLanding(15.0F, 5.0F);
+	index.setTarget(crate, kItem, fromLanding(15.0F, 5.0F), 0.0F, AssetRegistry::Get());
+	EXPECT_GT(index.revision(), revision);
+	EXPECT_FALSE(standsAt({5.0F, 5.0F}));
+	EXPECT_TRUE(standsAt({15.0F, 5.0F}));
+	refresh();
+	EXPECT_TRUE(standsAt({15.0F, 5.0F}));
+	EXPECT_EQ(index.changedBoxes().size(), 2U) << "where it was and where it is";
+
+	revision = index.revision();
+	world.getComponent<Packaged>(crate)->targetPosition.reset();
+	index.takeOut(crate);
+	EXPECT_GT(index.revision(), revision);
+	EXPECT_FALSE(standsAt({15.0F, 5.0F}));
+	refresh();
+	EXPECT_EQ(index.changedBoxes().size(), 1U);
+	EXPECT_EQ(index.size(), 0U);
+	refresh();
+	EXPECT_TRUE(index.changedBoxes().empty());
+}
+
+// A target the player gives a crate has room to use it, whatever the one before had: nothing may block it before the next
+// refresh.
+TEST_F(PlacedItemIndexTest, ATargetGivenInPlaceOfABlockedOneIsUsable) {
+	const EntityID crate = place(world, kItem, {50.0F, 50.0F});
+	world.addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(5.0F, 5.0F)});
+	refresh();
+	index.setUse(crate, true, UseState::Blocked, {}, false);
+	index.setTarget(crate, kItem, fromLanding(15.0F, 5.0F), 0.0F, AssetRegistry::Get());
+	EXPECT_EQ(index.find(crate)->use, UseState::Usable);
 }
 
 // A reload is seen by the refresh even when placement read the outlines after it first (a pointer move comes before

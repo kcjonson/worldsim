@@ -11,6 +11,7 @@
 #include "../GroundOffSites.h"
 #include "../PointText.h"
 #include "../StorageChanges.h"
+#include "../TakeApart.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
@@ -98,6 +99,7 @@ namespace ecs {
 		}
 
 		refreshWallStands();
+		emptyItemsBeingTakenApart();
 
 		m_frameCounter++;
 		if (m_frameCounter < kUpdateFrameInterval) {
@@ -136,6 +138,7 @@ namespace ecs {
 				entitiesWithGoals.erase(entity);
 			}
 		}
+		followItemsOrderedApart(entitiesWithGoals);
 
 		if (fieldStore != nullptr) {
 			for (const fields::Field& field : fieldStore->all()) {
@@ -965,8 +968,6 @@ namespace ecs {
 		// via the deconstructed-completion callback in GameScene, NOT here at the order tick while the
 		// structure is still standing.
 
-		const world::WorldPoint sitePos = placeOf(*world, blueprintEntity);
-
 		// One top-level Deconstruct goal owns the destination slot. If a stale Build umbrella (and
 		// its children) is still parked there from before the demolish order, drop the whole tree
 		// so the slot is free for the Deconstruct goal.
@@ -1006,37 +1007,67 @@ namespace ecs {
 			return;
 		}
 
-		if (existing != nullptr) {
+		const uint64_t goalId = keepDeconstructGoal(blueprintEntity, blueprint, status);
+		if (!left.nothingLoose) {
+			clearing.mark(*world, blueprintEntity, goalId);
+		}
+	}
+
+	void ConstructionSystem::followItemsOrderedApart(std::unordered_set<EntityID>& withGoals) {
+		itemsOrderedApart.clear();
+		for (auto [item, blueprint] : world->view<StructureBlueprint>()) {
+			if (!isOrderedApart(*world, item)) {
+				continue;
+			}
+			itemsOrderedApart.push_back(item);
+			const auto* crate = world->getComponent<Packaged>(item);
+			const bool	isCarried = crate != nullptr && crate->beingCarried;
+			keepDeconstructGoal(item, blueprint, isCarried ? GoalStatus::Blocked : GoalStatus::Available);
+			withGoals.erase(item);
+		}
+	}
+
+	void ConstructionSystem::emptyItemsBeingTakenApart() {
+		for (const EntityID item : itemsOrderedApart) {
+			const auto* order = world->getComponent<StructureBlueprint>(item);
+			if (order != nullptr && order->teardownBegun) {
+				putDownContents(*world, item, m_onDropResource);
+			}
+		}
+	}
+
+	uint64_t ConstructionSystem::keepDeconstructGoal(EntityID entity, const StructureBlueprint& blueprint, GoalStatus status) {
+		auto&					registry = GoalTaskRegistry::Get();
+		const world::WorldPoint at = placeOf(*world, entity);
+		if (const auto* existing = registry.getGoalByDestination(entity); existing != nullptr) {
 			const uint64_t goalId = existing->id;
-			if (existing->status != status) {
-				registry.updateGoal(goalId, [status](GoalTask& g) { g.status = status; });
+			if (existing->status != status || existing->destinationPosition != at) {
+				registry.updateGoal(goalId, [status, at](GoalTask& goal) {
+					goal.status = status;
+					goal.destinationPosition = at;
+				});
 			}
-			if (!left.nothingLoose) {
-				clearing.mark(*world, blueprintEntity, goalId);
-			}
-			return;
+			return goalId;
 		}
 
 		GoalTask deconstructGoal;
 		deconstructGoal.type = GoalType::Deconstruct;
 		deconstructGoal.owner = GoalOwner::ConstructionGoalSystem;
-		deconstructGoal.destinationEntity = blueprintEntity;
-		deconstructGoal.destinationPosition = sitePos;
+		deconstructGoal.destinationEntity = entity;
+		deconstructGoal.destinationPosition = at;
 		deconstructGoal.status = status;
 		const uint64_t goalId = registry.createGoal(std::move(deconstructGoal));
-		if (!left.nothingLoose) {
-			clearing.mark(*world, blueprintEntity, goalId);
-		}
 
 		LOG_DEBUG(
 			Engine,
 			"[Construction] Deconstruct goal %llu for blueprint %u (status %d, work %.0f/%.0f)",
 			static_cast<unsigned long long>(goalId),
-			static_cast<uint32_t>(blueprintEntity),
+			static_cast<uint32_t>(entity),
 			static_cast<int>(status),
 			static_cast<double>(blueprint.workDone),
 			static_cast<double>(blueprint.workTotal)
 		);
+		return goalId;
 	}
 
 	void ConstructionSystem::completeBlueprintNow(EntityID entity, StructureBlueprint& blueprint) {

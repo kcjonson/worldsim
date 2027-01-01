@@ -6,6 +6,7 @@
 #include <assets/placement/BiomeProvisions.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <test-support/RepoRoot.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/globe/GroundChunks.h>
@@ -166,12 +167,16 @@ namespace world_sim {
 		if (args.workers == Workers::WaitedFor) {
 			finishWorkers();
 		}
+		// Paused, time still runs on for the recording, or its next order would never come.
+		secondsRun += static_cast<double>(args.stepSeconds); // added up as OrderRecorder adds it, so an order falls on its step
+		if (simulation->entities().getSystem<ecs::TimeSystem>().isPaused()) {
+			return;
+		}
 		simulation->entities().update(args.stepSeconds);
 		if (landingHold) {
 			keeper->release(*std::exchange(landingHold, std::nullopt));
 		}
 		drawing->mergeTouchingFloors();
-		secondsRun += static_cast<double>(args.stepSeconds); // added up as OrderRecorder adds it, so an order falls on its step
 	}
 
 	Playthrough playThrough(HeadlessGame::Args args, std::size_t steps, const std::function<void(HeadlessGame&)>& prepare) {

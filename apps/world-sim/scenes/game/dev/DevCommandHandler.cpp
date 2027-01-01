@@ -807,12 +807,10 @@ namespace world_sim {
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, *placed, turn).empty()) {
 				continue;
 			}
-			spawned.push_back(m_ctx.placement->spawnEntity(def, *placed, turn));
-			// The placed item index sees the item only at the next tick: held until then, so the next spot keeps off it.
-			if (PlacementSystem::isPartsDef(def)) {
-				if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
-					items->items().hold(def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
-				}
+			const ecs::EntityID item = spawned.emplace_back(m_ctx.placement->spawnEntity(def, *placed, turn));
+			// The placed item index sees it only at its next refresh, and the next spot has to keep off it.
+			if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
+				items->items().setInstalled(item, def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
 			}
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));
@@ -1782,13 +1780,14 @@ namespace world_sim {
 		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
 		// blueprint takes the same order with down=1.
 		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
+		// Before the order, which would cancel a blueprint with no work in it.
+		blueprint->workDone = done * blueprint->workTotal;
 		if (built || devFlag(param(cmd, "down"))) {
 			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
 				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
 			}
 			blueprint->teardownBegun = blueprint->teardownBegun || built;
 		}
-		blueprint->workDone = done * blueprint->workTotal;
 		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(done));
 		return {};
 	}
@@ -3003,7 +3002,7 @@ namespace world_sim {
 		bool first = true;
 		for (auto [entity, workQueue, location] : m_ctx.world->view<ecs::WorkQueue, ecs::Location>()) {
 			const glm::vec2 meters(devMetersFromLanding(location.point));
-			if (!ecs::isWorkingStation(*m_ctx.world, entity)) {
+			if (!ecs::isInstalledStation(*m_ctx.world, entity)) {
 				continue;
 			}
 			out << (first ? "" : ",");

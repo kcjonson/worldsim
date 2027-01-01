@@ -1274,7 +1274,7 @@ TEST(PlayerVisibilitySystem, TheSpreadEndsALegByHisPacesTolerance) {
 	EXPECT_EQ(vision::legToleranceMm(500, 2.0), 500);
 	EXPECT_EQ(vision::legToleranceMm(500, 20.0), 1667);
 	EXPECT_EQ(vision::legToleranceMm(500, 23.0), 1917) << "10x on a floor of 1.15";
-	EXPECT_EQ(vision::legToleranceMm(500, 0.0), 500) << "paused, or never walked";
+	EXPECT_EQ(vision::legToleranceMm(500, 0.0), 500) << "never walked";
 
 	// The most any side's range spread over the walk, and the legs the spread ended.
 	const auto walkPast = [](GameSpeed speed, int trunks, float framesPerSecond, float metersPerSecond = 2.0F) {

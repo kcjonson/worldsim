@@ -200,7 +200,7 @@ TEST_F(DevWorldRefusalTest, AWallsHostClearsItsGroundOnlyUntilItIsBuiltOn) {
 TEST_F(DevWorldRefusalTest, AWallMayNotCrossAPlacedItemOrItsClearance) {
 	const construction::ConstructionWorld constructionWorld;
 	ecs::PlacedItemIndex				  items;
-	items.hold(kBox, ecs::test::fromLanding(5.0, 5.0), 0.0F, assets::AssetRegistry::Get());
+	items.setInstalled(ecs::EntityID{1}, kBox, ecs::test::fromLanding(5.0, 5.0), 0.0F, assets::AssetRegistry::Get());
 	const auto refusal = [&](const std::vector<world::WorldPoint>& chain) {
 		return world_sim::wallItemsRefusal(items, constructionWorld, chain, 100);
 	};

@@ -3,28 +3,29 @@
 // One test per requirement on the chain runner (queries-and-chains.md, Requirements on the chain runner), numbered
 // R01 to R22, then every step kind, every way a step ends, every primitive started from a `do`, and the claims.
 
+#include "../../ColonyMembership.h"
+#include "../../Goods.h"
 #include "../AIDecisionSystem.h"
-#include <construction/ConstructionPoints.test.h>
 #include "../ActionSystem.h"
 #include "../ChainClaims.h"
 #include "../ChainWiring.test.h"
+#include "../CollisionSystem.h"
 #include "../DeliveryStands.h"
-#include "../../ColonyMembership.h"
-#include "../../Goods.h"
 #include "../FootprintRectangle.test.h"
 #include "../MarkSystem.h"
 #include "../MeshBand.test.h"
 #include "../MovementSystem.h"
 #include "../NavigationSystem.h"
-#include "../CollisionSystem.h"
 #include "../OpenLand.test.h"
-#include "../WallCollisionSystem.h"
 #include "../PhysicsSystem.h"
 #include "../PlacedNothing.test.h"
 #include "../ShippedPriorityConfig.test.h"
+#include "../StorageGoalSystem.h"
 #include "../StripSystem.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
+#include "../WallCollisionSystem.h"
+#include <construction/ConstructionPoints.test.h>
 
 #include "../../ChainEntries.h"
 #include "../../ClothesChange.h"
@@ -450,6 +451,17 @@ namespace ecs::test {
   <row id="tilling" label="Tilling"/>
   <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
+</colonyWork>)";
+		/// Tilling at the real rate beside stocking on its own rung, as shipped.
+		constexpr const char* kTillAndStockWork = R"(<colonyWork>
+  <row id="tilling" label="Tilling"/>
+  <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <work id="stock_pile" goal="haul" category="tilling" rung="opportunistic_work" gathers="true"><source query="pile_by_trip"/><chain id="haul_from_pile"/></work>
+  <work id="stock_in" goal="root" source="carried" category="tilling" rung="opportunistic_work" gathers="true"><chain id="test/deliver_carried"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+  <query id="pile_by_trip"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
   <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
 </colonyWork>)";
@@ -6605,10 +6617,7 @@ namespace ecs::test {
 		/// ChainEntryMeshTest whose colony's goals offer kGatheringWork.
 		class ChainMeshGatheringTest : public ChainEntryMeshTest {
 		  protected:
-			void SetUp() override {
-				gatheringWork = true;
-				ChainEntryMeshTest::SetUp();
-			}
+			ChainMeshGatheringTest() { gatheringWork = true; }
 		};
 
 		/// Deliveries to real blueprints, in metres from the landing.
@@ -8256,8 +8265,8 @@ namespace ecs::test {
 		/// The strips are tilled, by the action itself.
 		class ChainTillingTest : public ChainStripTest {
 		  protected:
+			ChainTillingTest() { tillWork = kRealTillWork; }
 			void SetUp() override {
-				tillWork = kRealTillWork;
 				worked = {};
 				construction = {};
 				ChainStripTest::SetUp();
@@ -8303,7 +8312,57 @@ namespace ecs::test {
 			}
 		};
 
+		/// One who tills a long field, a storage container and a pile for it near by.
+		class ChainFieldAndBoxTest : public ChainTillingTest {
+		  protected:
+			ChainFieldAndBoxTest() {
+				gatheringWork = false;
+				tillWork = kTillAndStockWork;
+			}
+			void SetUp() override {
+				ChainTillingTest::SetUp();
+				world->registerSystem<StorageGoalSystem>();
+			}
+			[[nodiscard]] uint32_t stored(EntityID box) { return ecs::availableQuantity(inventory(box), "Pebble"); }
+		};
+
 	} // namespace
+
+	// A big field takes one person very long, and nobody would fill the container until it was done.
+	TEST_F(ChainFieldAndBoxTest, AShortContainerIsFilledFromTheFieldAndHeGoesBackToIt) {
+		drawField(40, 2);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+		const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, "Pebble", 0, StoragePriority::Medium, 4);
+		pileAt(colonist, {-3.0F, 3.0F}, "Pebble", 12, 12);
+		ASSERT_TRUE(runUntil([&] { return stored(box) >= 4; }, 60.0F));
+		ASSERT_FALSE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till).empty()) << "the field was done first";
+		ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }, 60.0F));
+
+		// One taken out is less than a quarter of what it is to keep.
+		ASSERT_GT(stored(box), 4U);
+		pileAt(colonist, {-3.0F, 4.0F}, "Pebble", 12, 12);
+		world->getComponent<StorageConfiguration>(box)->rules[0].minAmount = stored(box);
+		removeItem(inventory(box), "Pebble", 1);
+		storageChanged(*world);
+		const uint32_t left = stored(box);
+		run(3.0F);
+		EXPECT_TRUE(isTilling(colonist));
+		EXPECT_EQ(stored(box), left);
+	}
+
+	TEST_F(ChainFieldAndBoxTest, OrdinaryStockingWaitsForTheField) {
+		drawField(40, 2);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return isTilling(colonist); }));
+		const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, "Pebble", 0, StoragePriority::Critical);
+		pileAt(colonist, {-3.0F, 3.0F}, "Pebble", 12, 12);
+		run(5.0F);
+		EXPECT_EQ(stored(box), 0U);
+		EXPECT_TRUE(stripOf(colonist).has_value());
+	}
 
 	// Without it two colonists walk to one strip, or the second stands by while others are open.
 	TEST_F(ChainStripTest, OneStripGoesToOneOfTwoColonistsAndTwoStripsToBoth) {

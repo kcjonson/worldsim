@@ -52,6 +52,16 @@ struct WorldEntityPanelArgs {
 /// Convert world entity data into panel content
 [[nodiscard]] PanelContent adaptWorldEntity(const assets::AssetRegistry& registry, const WorldEntitySelection& selection, const WorldEntityPanelArgs& args);
 
+/// The two presses of a placed item's Deconstruct: the order, and its Cancel.
+struct TakeApartActions {
+	std::function<void()> onTakeApart;
+	std::function<void()> onCancel;
+};
+
+/// Adds a placed item's Deconstruct button, or Remove for one made of nothing; none for one no recipe makes or that is being
+/// carried. Once ordered, in its place: how the order stands, its work, what it returns, and Cancel until the work begins.
+void pushTakeApart(PanelContent& content, const ecs::World& world, ecs::EntityID item, const TakeApartActions& actions);
+
 /// Convert furniture entity data into panel content
 /// Shows [Place] button for packaged furniture, [Move] button for placed furniture
 /// Shows [Cancel] button for packaged furniture waiting to be installed at a chosen spot
@@ -66,6 +76,7 @@ struct WorldEntityPanelArgs {
 /// @param onConfigure Callback for opening storage configuration dialog
 /// @param onCancelInstall Callback for taking back the spot packaged furniture was to be installed at (nullable: no button)
 /// @param onOpenItem Callback for a press on an item a storage container holds, with its defName
+/// @param takeApart Its Deconstruct (pushTakeApart); ordered, the other buttons are gone
 [[nodiscard]] PanelContent adaptFurniture(
 	ecs::World& world,
 	const assets::AssetRegistry& registry,
@@ -78,7 +89,8 @@ struct WorldEntityPanelArgs {
 	const OwnerChosenCallback& onOwnerChosen = {},
 	const CommunalChosenCallback& onCommunalChosen = {},
 	const std::function<void()>& onCancelInstall = {},
-	const StorageSlot::OpenItemCallback& onOpenItem = {}
+	const StorageSlot::OpenItemCallback& onOpenItem = {},
+	const TakeApartActions& takeApart = {}
 );
 
 /// Convert a loose ground pile into panel content: the item's label with what it is made of, its live quantity,

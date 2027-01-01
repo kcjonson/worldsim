@@ -6,8 +6,8 @@
 // It runs right after NavigationSystem (51) and before the goal systems (55 on): an item that leaves its crate to be
 // installed (the install action, 350) loses its pending target and is read as installed in the same refresh, the next
 // tick, so it is never in neither. Spawns and removals the tick defers (DeferredEditsSystem, 800) arrive the tick
-// after; an item a dev spawn puts down in between is held (PlacedItemIndex::hold) until then. The world's input, read
-// before World::update, sees the index as of the last tick.
+// after. The world's input, read before World::update, sees the index as of the last tick, with what the player and the dev
+// spawn have placed since.
 //
 // Each refresh it works out again whether a colonist can use an item (section 12, judgeUse) for the items whose use
 // areas meet a box something changed in: an entry added, moved, or removed (the index's changed boxes), a nav mesh

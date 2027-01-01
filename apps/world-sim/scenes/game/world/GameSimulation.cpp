@@ -14,7 +14,9 @@
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/PointText.h>
+#include <ecs/TakeApart.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -424,16 +426,20 @@ namespace world_sim {
 	// destruction. This callback fires from inside ActionSystem::update's live view
 	// iteration; destroying here would swap-and-pop the shared component pools and corrupt
 	// that iteration, so entities go on the queue drainDeferredEdits empties (see
-	// DeferredEditsSystem). This is the SINGLE removal path: the demolish buttons only mark
-	// structures; the work-driven deconstruct lands here. The SAME lambda is wired to
-	// ConstructionSystem for the no-work edge case (a marked blueprint with workDone <= 0
-	// is removed immediately through here). Material return splits by path: a built teardown
+	// DeferredEditsSystem). This is the SINGLE removal path: a demolish button only marks a
+	// structure with work in it, whose worked teardown lands here. A blueprint with none
+	// (workDone <= 0) is removed through here as the button is pressed, outside the update
+	// (ConstructionSystem::cancelBlueprint). Material return splits by path: a built teardown
 	// salvages refundPercent% of its delivered[] HERE at completion (below); a no-work cancel
 	// dumps 100% at order-time inside ConstructionSystem and clears delivered[] (so the salvage
 	// below reads empty for it).
 	void GameSimulation::structureDeconstructed(ecs::EntityID blueprintEntity) {
 		const auto*		structure = ecsWorld.getComponent<ecs::Structure>(blueprintEntity);
 		const world::WorldPoint dropPos = ecs::placeOf(ecsWorld, blueprintEntity);
+
+		if (ecs::isOrderedApart(ecsWorld, blueprintEntity)) {
+			putDownContentsOf(blueprintEntity);
+		}
 
 		// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 		// then, and the order is destroyed only then: refused, it stays and waits again.
@@ -722,6 +728,29 @@ namespace world_sim {
 			.partsBeingCleared = read([this](const construction::ConstructionWorld& built) { return ecs::partsBeingCleared(ecsWorld, built); }),
 			.fields = [this] { return ecs::fieldFootprints(fieldStore); },
 		};
+	}
+
+	bool GameSimulation::takeApart(ecs::EntityID item) {
+		if (!ecs::orderApart(ecsWorld, item)) {
+			return false;
+		}
+		if (!ecs::isMadeOfNothing(ecsWorld.getComponent<ecs::Appearance>(item)->defName)) {
+			return true;
+		}
+		// At once rather than by pendingRemovals, which an update drains: in a pause its ground is free for the next order.
+		putDownContentsOf(item);
+		ecsWorld.getSystem<ecs::PlacedItemSystem>().items().takeOut(item);
+		notices.destroying(item);
+		ecs::destroyWorldEntity(ecsWorld, item);
+		return true;
+	}
+
+	bool GameSimulation::cancelTakeApart(ecs::EntityID item) { return ecs::cancelApart(ecsWorld, item); }
+
+	void GameSimulation::putDownContentsOf(ecs::EntityID item) {
+		ecs::putDownContents(ecsWorld, item, [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+			dropOffStructure(std::move(goods), at, fallback);
+		});
 	}
 
 	/// Queue what comes off a structure, taken down or cancelled: it keeps off a part of a floor being taken up, where it

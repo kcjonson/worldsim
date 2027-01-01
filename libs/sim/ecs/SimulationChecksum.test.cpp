@@ -17,6 +17,7 @@
 #include "components/Knowledge.h"
 #include "components/LowMood.h"
 #include "components/Memory.h"
+#include "components/MinimumsBeingMet.h"
 #include "components/Mood.h"
 #include "components/Movement.h"
 #include "components/NavPath.h"
@@ -26,6 +27,7 @@
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
+#include "components/StructureBlueprint.h"
 #include "components/Task.h"
 #include "components/Thoughts.h"
 #include "components/Traits.h"
@@ -175,6 +177,11 @@ namespace ecs {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
 									 .ok());
 				 }},
+				// A placed item's order to be taken apart, which has no Structure.
+				{ChecksumPart::Construction, [&] { world.addComponent<StructureBlueprint>(mover, StructureBlueprint{}).workDone = 5.0F; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->demolishing = true; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->teardownBegun = true; }},
+				{ChecksumPart::Construction, [&] { world.removeComponent<StructureBlueprint>(mover); }},
 				{ChecksumPart::Fields,
 				 [&] {
 					 ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, 0).refusal, "");
@@ -297,6 +304,14 @@ namespace ecs {
 				 [](StorageConfiguration& storage) {
 					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
 				 }}
+			);
+			edits.operator()<MinimumsBeingMet>(
+				ChecksumPart::Goals,
+				{[](MinimumsBeingMet& met) { met.minimums.emplace_back(); },
+				 [](MinimumsBeingMet& met) { met.minimums[0].item = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].category = assets::ItemCategory::Food; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].units = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].mostMissing = 0.5F; }}
 			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,

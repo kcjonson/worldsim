@@ -524,11 +524,9 @@ namespace ecs {
 
 		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
 		// measured frame interval times the interval's frames times the player's speed, never the clock rate.
-		// While the game is paused an arriving ring keeps no build due, since the next build would be the same.
 		const double	timeScale = static_cast<double>(time.speedScale());
 		const PassTerms terms{
 			.clockMs		 = walkingMilliseconds(*world),
-			.clockRuns		 = timeScale > 0.0,
 			.intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale,
 			.forest			 = tunables.forest(),
 			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
@@ -699,7 +697,7 @@ namespace ecs {
 		EntityID observer, const world::WorldPoint& standing, float sightRadius, const PassTerms& terms, VisibilityCache& entry
 	) const {
 		const auto* movement  = world->getComponent<MovementTarget>(observer);
-		const bool	isWalking = terms.clockRuns && movement != nullptr && movement->active;
+		const bool	isWalking = movement != nullptr && movement->active;
 		if (isWalking) {
 			entry.walkMetersPerSecond = walkMetersPerSecond(*world, terms.movementSystem, observer, standing, *movement, terms.intervalSeconds);
 		}
@@ -734,9 +732,9 @@ namespace ecs {
 			due = !wallSight.within(at.globe(), stride.reachMm).empty();
 		}
 		// A ring in sight of the build, so one that adds forest depth, recorded while still arriving
-		// rebuilds each pass the clock runs, until the build that records it whole. One between sight
+		// rebuilds each pass, until the build that records it whole. One between sight
 		// and reach weighs nothing and waits for a step.
-		due = due || (terms.clockRuns && entry.isArriving);
+		due = due || entry.isArriving;
 		if (!due) {
 			// He is within the rebuild step of the build, so a step more holds every ring in his reach.
 			const std::int64_t queryMm = entry.hasPolygon ? entry.reachMm : std::max(entry.reachMm, stride.reachMm) + kSightRebuildStepMm;

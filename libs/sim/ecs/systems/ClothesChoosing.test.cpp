@@ -546,7 +546,7 @@ namespace ecs::test {
 		TEST_F(ChoosingClothesTest, WithWoodToBringInSheStillLooksBetweenOneTreeAndTheNext) {
 			world->registerSystem<StorageGoalSystem>();
 			dress(ada);
-			stoneStore({0.0F, 4.0F}, 20);
+			stoneStore({0.0F, 4.0F}, 0);
 			const EntityID gloves = store(wardrobe({6.0F, 0.0F}), "Gloves");
 			when("activity", outfitOf("Felling", {{ClothingSlot::Hands, "Gloves"}}), "fell_trees");
 			realTreeToChop(ada, {58.0F, 0.0F});

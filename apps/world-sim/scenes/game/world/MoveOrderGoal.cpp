@@ -29,6 +29,11 @@ namespace world_sim {
 				[visibility](world::WorldPoint goal) { return visibility == nullptr || visibility->isSeen(goal); }
 			);
 		}
+
+		// With nowhere to go he is sent to where he stands. He has a place.
+		world::WorldPoint placeSentTo(const ecs::World& world, ecs::EntityID colonist, std::optional<world::WorldPoint> to) {
+			return to.value_or(world.getComponent<ecs::Location>(colonist)->point);
+		}
 	} // namespace
 
 	std::optional<world::WorldPoint> moveOrderGoal(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clicked) {
@@ -71,6 +76,17 @@ namespace world_sim {
 		return send(world, colonist, moveOrderGoal(world, colonist, clicked));
 	}
 
+	std::optional<world::WorldPoint> MoveOrder::placeFor(ecs::World& world, ecs::EntityID colonist, world::WorldPoint clickedAt) const {
+		if (world.getComponent<ecs::Location>(colonist) == nullptr) {
+			return std::nullopt;
+		}
+		const world::WorldPoint place = placeSentTo(world, colonist, moveOrderGoal(world, colonist, clickedAt));
+		// His own spot can be no ground to stand on (inside a placed item): the order then takes him off it.
+		const auto& navigation = world.getSystem<ecs::NavigationSystem>();
+		const auto* body = world.getComponent<ecs::AgentRadius>(colonist);
+		return navigation.isValidPosition(place) ? place : navigation.nearestPathablePoint(place, (body != nullptr ? *body : ecs::AgentRadius{}).radiusMeters);
+	}
+
 	void MoveOrder::follow(ecs::World& world) {
 		if (walker == ecs::kInvalidEntity) {
 			return;
@@ -98,7 +114,7 @@ namespace world_sim {
 
 	std::optional<world::WorldPoint> MoveOrder::send(ecs::World& world, ecs::EntityID colonist, std::optional<world::WorldPoint> to) {
 		isStopping = !to.has_value();
-		goal = to.value_or(world.getComponent<ecs::Location>(colonist)->point);
+		goal = placeSentTo(world, colonist, to);
 		const std::optional<world::WorldPoint> ordered = world.getSystem<ecs::AIDecisionSystem>().issuePlayerMoveOrder(colonist, goal);
 		walker = ordered.has_value() ? colonist : ecs::kInvalidEntity;
 		return ordered;

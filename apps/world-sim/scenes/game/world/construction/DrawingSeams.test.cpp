@@ -12,6 +12,7 @@
 #include <construction/StructureFrame.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <nav/FlatNavMesh.h>
 #include <nav/NavInputBuilder.h>
 
@@ -378,6 +379,30 @@ TEST_F(DrawingWallNeighboursTest, AStillPointersFoundationFollowsTheGroundAsItIs
 	seen.visibility.setRevealed(true);
 	hover(still);
 	EXPECT_EQ(drawing->snapshot().wallHost, unexplored);
+}
+
+// The pointer holds still on the side of a foundation that is then ordered down, and the chain goes to the other one.
+TEST_F(DrawingWallNeighboursTest, AStillPointersChainLeavesAFoundationOrderedDown) {
+	freshTool(96.0F);
+	const Pair			pair = buildPair(Meeting::WholeEdge, 0.0F);
+	const ecs::EntityID site = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(site, ecs::StructureBlueprint{});
+	ASSERT_TRUE(drawing->world().setEntity(pair.first, site));
+	const auto	order = [&](bool down) { seen.world.getComponent<ecs::StructureBlueprint>(site)->demolishing = down; };
+	const float hair = 1.0F / 96.0F;
+	drawing->activateWallTool();
+	clickWith(*drawing, {-hair, -2.0F + hair});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	const glm::vec2 still{-hair, 2.0F - hair};
+	hover(still);
+	ASSERT_EQ(drawing->snapshot().wallHost, pair.first) << "the pointer's side";
+	order(true);
+	hover(still);
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.second);
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
+	order(false);
+	hover(still);
+	EXPECT_EQ(drawing->snapshot().wallHost, pair.first);
 }
 
 // Two clicks at the ends of the shared edge leave the chain open to both foundations. A third at the second

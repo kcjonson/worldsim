@@ -57,7 +57,30 @@ namespace world_sim {
 		if (entities.hasComponent<ecs::Packaged>(item)) {
 			return ItemState::Crated;
 		}
-		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+		return ecs::isInstalledStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+	}
+
+	ecs::EntityID placedItem(const ecs::World& entities, const Selection& selection) {
+		ecs::EntityID item = ecs::kInvalidEntity;
+		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
+			item = furniture->entityId;
+		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
+			item = station->entityId;
+		}
+		return itemState(entities, item) != ItemState::Gone ? item : ecs::kInvalidEntity;
+	}
+
+	std::optional<InstalledItem> installedItem(const ecs::World& entities, const Selection& selection) {
+		std::optional<InstalledItem> item;
+		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
+			item = InstalledItem{.entityId = furniture->entityId, .defName = furniture->defName};
+		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
+			item = InstalledItem{.entityId = station->entityId, .defName = station->defName};
+		} else {
+			return std::nullopt;
+		}
+		const ItemState state = itemState(entities, item->entityId);
+		return state == ItemState::Furniture || state == ItemState::Station ? item : std::nullopt;
 	}
 
 	Selection furnitureSelection(const ecs::World& entities, ecs::EntityID item) {
