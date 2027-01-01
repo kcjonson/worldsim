@@ -8606,6 +8606,9 @@ namespace ecs::test {
 		wall({-0.9F, -1.0F}, {-0.9F, 2.0F}, construction::FoundationState::Built);
 		knowTheBuiltWalls(colonist);
 		ecs::setPosition(*world, colonist, kLanding + glm::vec2{-1.5F, 0.5F});
+		// Each is a step past the wall, so he can't take it; a short one only brings him up against the wall.
+		world->update(2.0F);
+		world->update(2.0F);
 
 		std::set<std::uint64_t> begun{first};
 		ASSERT_TRUE(runUntil([&] {

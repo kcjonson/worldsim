@@ -171,7 +171,8 @@ namespace ecs {
 				return;
 			}
 			if (!isThere && apart - went > reach) {
-				if (AIDecisionSystem* decisions = decisionSystem()) {
+				// Pushed back on a clear way he may get there yet.
+				if (AIDecisionSystem* decisions = decisionSystem(); went <= 0.0 && decisions != nullptr) {
 					decisions->recordNoWayTo(actor.entity, fields::placeOf(stretch->rows, {stretch->reached(), stretch->middleAhead().y}));
 				}
 				endChainOf(actor.entity, "it can't get near enough to begin on the strip");

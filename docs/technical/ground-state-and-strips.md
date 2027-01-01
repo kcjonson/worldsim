@@ -153,7 +153,7 @@ The system also keeps the goal: it is there while a strip is open or claimed, or
 
 ### Goal, query, and chain
 
-Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip is open or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. With [Crops](./crops.md), a field is tilled only once a crop is chosen, and only as far as the seed in storage covers.
+Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip is open or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. With [Crops](./crops.md), a field is tilled only once a crop is chosen, and only as far as the seed in storage covers. Until then every cleared field is tilled, whole; from then on one with no crop waits for the choice.
 
 ```xml
 <colonyWork>
@@ -206,7 +206,7 @@ On each tick with time in it, `advanceTill` (`systems/action/FieldActions.cpp`):
 2. On coming to each new half metre, looks at what lies there now, since what the strip was cut round is up to a round old, and removes its groundcover. If something lies there, their chain ends. Each is come to in its turn, so however long the tick none goes unlooked at.
 3. Waits, without a step, while a colonist the player controls stands in that half metre.
 4. Moves `workedMm` on by `rate x skill x time / width`, where the width is the stretch's area over its length, so the pace along one stretch is even.
-5. Moves the worker with `setPosition`, no faster than they walk and only where the whole way there is clear ground with no built wall across it (`NavigationSystem::isStraightWayClear`), toward the stand point for the middle of the strip's own ground there (`Stretch::middleAhead`, the widest piece across the row). It is found anew each 0.1 m of work, as finding it asks the mesh, and the one before it stays when no spot is clear. In a long tick all of this goes by the half metre, so they walk the way they would in many short ones. An action does this first as it starts, and `reached` waits until they are at their stand point, or within the reach of rule 1 and no nearer than in the last tick. Out of reach and no nearer, nothing is begun, and that end is kept as one they have no way to, with a route's verdicts (`SourceReachMemo`): until what they know of walls and doors changes, or up to 5 s after the ground does. Meanwhile they are offered the strip's other end. The middle is of the ground and not of the band, so a band half in a pond never puts them in it.
+5. Moves the worker with `setPosition`, no faster than they walk and only where the whole way there is clear ground with no built wall across it (`NavigationSystem::isStraightWayClear`), toward the stand point for the middle of the strip's own ground there (`Stretch::middleAhead`, the widest piece across the row). It is found anew each 0.1 m of work, as finding it asks the mesh, and the one before it stays when no spot is clear. In a long tick all of this goes by the half metre, so they walk the way they would in many short ones. An action does this first as it starts, and `reached` waits until they are at their stand point, or within the reach of rule 1 and no nearer than in the last tick. Out of reach and no nearer, nothing is begun and they decide again. If they couldn't step at all, that end is kept as one they have no way to, with a route's verdicts (`SourceReachMemo`): until what they know of walls and doors changes, or up to 5 s after the ground does. Meanwhile they are offered the strip's other end. The middle is of the ground and not of the band, so a band half in a pond never puts them in it.
 
 **Other movers** need nothing new: `CollisionSystem` pushes any two that overlap apart, and the worker steers back by rule 5.
 
@@ -230,9 +230,11 @@ Ending the chain files no refusal, so they decide again at once, and the strip a
 
 Sowing joins Plant. Tend and Harvest Crops come with their work.
 
+Plant is on for everybody, as every row nobody has set is ([Work priorities, Defaults](../design/game-systems/colonists/work-priorities.md#defaults)). Farming wants it on by default only for those who lean to farming, but nothing in the game sets a row from a backstory or a skill yet; skill only adds to the work's score.
+
 ### Panel
 
-A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area, rounded down (`StripSystem::percentWorked`). Ground something lies on is still to till, so a field with a rock nobody can clear stays short of 100%, and a strip somebody is at work on counts by how far along it they are. The row isn't there until all the field has been cut into strips once, which is also so for a moment after its rows are turned. With [Crops](./crops.md), Sown ground counts as tilled and Worked ground as still to till.
+A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area, rounded down (`StripSystem::percentWorked`). Ground something lies on is still to till, so a field with a rock nobody can clear stays short of 100%, and a strip somebody is at work on counts by how far along it they are. The workable area [Farming](../design/game-systems/world/farming.md) measures against leaves out only Unworkable ground (bare rock, or too stony), which no build item makes yet; good ground with a thing lying on it is not that. The row isn't there until all the field has been cut into strips once, which is also so for a moment after its rows are turned. With [Crops](./crops.md), Sown ground counts as tilled and Worked ground as still to till.
 
 ## The look
 
