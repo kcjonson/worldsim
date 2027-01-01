@@ -10034,6 +10034,50 @@ namespace ecs::test {
 		EXPECT_TRUE(cuts()) << asked.refused << " refused, now: " << getTask(feller)->reason;
 	}
 
+	// An L-shaped room with one who carries shut in it, a pile of wood outside, and one who may not carry with a tree: free in the
+	// corner outside the L, he leaves it standing for the wood he can get to; in the room too, he is found shut in and cuts it.
+	TEST_F(CutOrFetchTest, OnlyWhoIsInTheRoomHimselfIsShutInWithAnother) {
+		constexpr std::array<geometry::Vec2i64, 6> kRoom{{{-5000, -5000}, {5000, -5000}, {5000, -1000}, {-1000, -1000}, {-1000, 5000}, {-5000, 5000}}};
+		for (const bool inside : {false, true}) {
+			SCOPED_TRACE(inside ? "in the room" : "in the corner outside it");
+			if (inside) {
+				TearDown();
+				construction = construction::ConstructionWorld{};
+				shippedChains = ecs::testing::WiredChains{};
+				SetUp();
+			}
+			const auto& registry = assets::AssetRegistry::Get();
+			const uint32_t wood = registry.getDefNameId("Wood");
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions());
+			wireShippedChains();
+			const glm::vec2 his = inside ? glm::vec2{-3.0F, 2.0F} : glm::vec2{1.0F, 1.0F};
+			makeStockingHarvest(his, "Wood");
+			const std::vector<construction::SegmentId> walls = buildWalls(kRoom, true);
+			const EntityID							   carrier = addIdleHuman({-3.0F, -3.0F}, walls);
+			const EntityID							   feller = addIdleHuman(his, walls);
+			const assets::EntryLibrary&				   entries = ecs::testing::shippedEntries();
+			setWorkPriority(*world, entries.workRows, carrier, entries.findWorkRow("gathering"), kWorkForbidden);
+			setWorkPriority(*world, entries.workRows, feller, entries.findWorkRow("hauling"), kWorkForbidden);
+			for (const glm::vec2 pile : {glm::vec2{0.0F, -9.0F}, glm::vec2{-9.0F, 0.0F}, glm::vec2{4.0F, -9.0F}, glm::vec2{9.0F, 9.0F}}) {
+				addKnownEntity(carrier, pile, wood, assets::CapabilityType::Carryable);
+				makeLoosePile(*world, world->createEntity(), wood, kLanding + pile, 40);
+			}
+			addKnownEntity(feller, {9.0F, 9.0F}, wood, assets::CapabilityType::Carryable);
+			static_cast<void>(strollsOver(carrier, 300, kTick, [&] { return knownShutIn(carrier); }));
+			ASSERT_TRUE(knownShutIn(carrier));
+			ASSERT_FALSE(world->getComponent<SourceReachMemo>(carrier)->isOffHisGround(kLanding + his)) << "test setup: within its bounds";
+			ASSERT_FALSE(world->getComponent<SourceReachMemo>(carrier)->hasVerdict(placeKey(kLanding + glm::vec2{9.0F, 9.0F}, wood)))
+				<< "test setup: nobody asked about the far pile";
+
+			ecs::setPosition(*world, feller, kLanding + his);
+			addKnownEntity(feller, his + glm::vec2{0.5F, 0.8F}, registry.getDefNameId("Oak"), assets::CapabilityType::Harvestable);
+			bool cut = false;
+			static_cast<void>(strollsOver(feller, 100, kTick, [&] { return cut = cut || running(feller, "cut_and_leave"); }));
+			EXPECT_EQ(knownShutIn(feller), inside);
+			EXPECT_EQ(cut, inside) << "now: " << getTask(feller)->reason;
+		}
+	}
+
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
 	// way to it, it is not weighed against a cut for the site that wants the wood: the tree beside the colonist is cut
 	// ahead of a farther site's work in the same tier, as distance puts it.

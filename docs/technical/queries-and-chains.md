@@ -2735,7 +2735,10 @@ wanders.
   walked over again for as long as a verdict lasts at the least; after that three refusals in a row have it done afresh, as a
   door locked on him since tells nobody. The refusals only say when to look, never that he is shut in, and one that came
   without a search, as for a mover held fast, doesn't count. The record goes when a verdict of its age would, or when a route
-  takes him past it.
+  takes him past it. Nobody else goes by it: the 16 directions bound the ground, and the corner outside an L-shaped room lies
+  within them too. A colonist with no record of his own who stands within another's has his own ground walked over
+  (`AIDecisionSystem::walkOverSharedGround`), so one who never looks for a way himself, as he may not carry, learns that he is
+  shut in too. What others are told is only a route's own verdict.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while he carries
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
