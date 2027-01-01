@@ -1245,6 +1245,13 @@ namespace geometry::globe {
 			for (const Touched& before : touched) {
 				Link& link = mesh.links[index(before.link)];
 				link.touchedAt = kNone;
+				if (const bool was = before.groundLeft != before.groundRight; was != (link.groundLeft != link.groundRight)) {
+					if (was) {
+						mesh.groundEdges.erase(before.link);
+					} else {
+						mesh.groundEdges.insert(before.link, boxRound(mesh.planet, std::array{link.from, link.to}));
+					}
+				}
 				if (link.sources.empty()) {
 					mesh.linkAt.erase(hashOf({link.from, link.to}), before.link);
 					mesh.freeLinks.push_back(before.link);
@@ -1835,6 +1842,7 @@ namespace geometry::globe {
 		}
 		std::vector<std::int32_t> endings(places.size(), 0);
 		std::vector<std::int32_t> openLinks(lines.size(), 0);
+		std::vector<std::int32_t> ends;
 		for (std::int32_t at = 0; at < static_cast<std::int32_t>(links.size()); ++at) {
 			const Link& link = links[index(at)];
 			if (link.sources.empty()) {
@@ -1872,6 +1880,17 @@ namespace geometry::globe {
 				return "ground beside a link has no triangle";
 			}
 			halfEdges -= (link.groundLeft ? 1U : 0U) + (link.groundRight ? 1U : 0U);
+			if (link.groundLeft != link.groundRight) {
+				ends.push_back(at);
+				const SpaceBox box = boxRound(planet, std::array{link.from, link.to});
+				if (const std::vector<std::int32_t> near = edgeLinksNear(box); !std::ranges::binary_search(near, at)) {
+					return "an edge of the ground isn't found where it is";
+				}
+			}
+		}
+		const glm::i64vec3 farthest(2 * planet.radiusMillimeters());
+		if (edgeLinksNear({-farthest, farthest}) != ends) {
+			return "what is kept as the ground's edge isn't it";
 		}
 		if (!std::ranges::equal(openLinks, lines, {}, {}, &Line::openLinks)) {
 			return "an edge has the wrong count of links with a side that isn't ground";
