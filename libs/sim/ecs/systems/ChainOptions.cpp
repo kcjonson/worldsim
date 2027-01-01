@@ -2705,7 +2705,8 @@ namespace ecs {
 				if (!countedPiles.insert(key).second) {
 					continue;
 				}
-				const world::WorldPoint at = placeKeyCentre(key);
+				// Not the middle of its key's cell: that can lie in the next one, where no pile is found.
+				const world::WorldPoint at = memory.getWorldEntity(key)->position;
 				const EntityID			pile = m_loosePiles->find(*world, item, at, kInvalidEntity, {.index = &m_claims, .self = self});
 				if (pile == kInvalidEntity || metersApart(decision.position, at) > kWorkDistanceLimitMeters) {
 					continue;
