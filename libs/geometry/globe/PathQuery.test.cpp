@@ -666,9 +666,10 @@ TEST(GlobePathQuery, ReachFromOverPatchesWalksHisSideOnceForAllItIsAsked) {
 	}
 	EXPECT_LT(spent, 3 * whole.stepsFromStart()) << "264 places";
 
-	ReachFrom		  shut = begun();
-	const std::size_t first = stepsTo(shut, {-kShutAt - 1.25, 1.25}, false);
-	const std::size_t second = stepsTo(shut, {kShutAt + 1.25, 1.25}, false);
+	ReachFrom shut = begun();
+	// Not const: MSVC then takes both products below for 0.
+	std::size_t first = stepsTo(shut, {-kShutAt - 1.25, 1.25}, false);
+	std::size_t second = stepsTo(shut, {kShutAt + 1.25, 1.25}, false);
 	EXPECT_LT(10 * second, 7 * first) << second << " steps after " << first;
 }
 
