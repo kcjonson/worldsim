@@ -20,7 +20,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/CutWork.h>
 #include <ecs/LoosePileIndex.h>
-#include <ecs/OpenStrip.h>
+#include <ecs/OpenStrips.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
@@ -655,13 +655,17 @@ namespace queries::test {
 		behaviorQuery = false;
 		load("", R"(<query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>)");
 		const auto keyOfBand = [](std::int32_t band) { return fields::StripKey{.field = 70, .band = band}; };
-		std::array<ecs::OpenStrip, 3> strips{{
+		const std::array<ecs::OpenStrip, 3> strips{{
 			{.key = keyOfBand(0), .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(14.0F, 0.0F), .squareMeters = 10.0F},
 			{.key = keyOfBand(1), .firstEnd = fromLanding(4.0F, 1.0F), .lastEnd = fromLanding(2.0F, 1.0F), .squareMeters = 2.0F},
 			{.key = keyOfBand(2), .firstEnd = fromLanding(5.0F, 2.0F), .lastEnd = fromLanding(15.0F, 2.0F), .squareMeters = 10.0F},
 		}};
-		QueryGoal	 goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = strips, .stripsVersion = 1};
-		QueryRequest asked = request("open_strip");
+		ecs::OpenStrips						open;
+		for (const ecs::OpenStrip& strip : strips) {
+			open.put(strip);
+		}
+		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = &open};
+		QueryRequest	asked = request("open_strip");
 		asked.goal = &goal;
 		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 10};
 		asked.claims.kinds = kUseClaim;
@@ -673,8 +677,9 @@ namespace queries::test {
 		EXPECT_NEAR(whole.score, -120.0F, 0.5F);
 		EXPECT_EQ(evaluator->count(asked, world).survivors, 3U);
 
-		strips[0].storageMeters = 10.0F;
-		goal.stripsVersion = 2;
+		ecs::OpenStrip farFromStorage = strips[0];
+		farFromStorage.storageMeters = 10.0F;
+		open.put(farFromStorage);
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(2)}) << "a metre nearer storage is worth a fifth of a metre's walk";
 
 		holdClaim(ecs::Claim::use(keyOfBand(2)), Holding::Work, "committed_work");
@@ -689,7 +694,8 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
 
-	// Strips are scored a block at a time, which must never pass by the one that scoring them all would choose.
+	// Strips are scored a block at a time, which must never pass by the one that scoring them all would choose, in whatever
+	// order they opened, closed, and were cut again.
 	TEST_F(QueriesTest, TheStripsAskedFirstAreTheBestOfThemAll) {
 		behaviorQuery = false;
 		load("", R"(<query id="shipped"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
@@ -718,7 +724,6 @@ namespace queries::test {
 			  return least + (static_cast<float>(generator() % 10000) / 10000.0F * (most - least));
 		};
 		ecs::EntityID field = 1000;
-		uint64_t	  version = 0;
 		for (int layout = 0; layout < 24; ++layout) {
 			for (const Weights& weights : kAsked) {
 				SCOPED_TRACE("layout " + std::to_string(layout) + ", " + std::string(weights.query));
@@ -746,9 +751,52 @@ namespace queries::test {
 						);
 					}
 				}
-				const QueryGoal goal{
-					.goalId = 4, .destination = field, .destinationPosition = kLanding, .strips = strips, .stripsVersion = ++version
+				enum class Change : std::uint8_t { OpenElsewhere, Erase, Open };
+				std::vector<std::pair<Change, ecs::OpenStrip>> changes;
+				for (const ecs::OpenStrip& strip : strips) {
+					changes.emplace_back(Change::OpenElsewhere, strip);
+				}
+				for (std::int32_t band = -32; band < 32; ++band) {
+					changes.emplace_back(Change::OpenElsewhere, ecs::OpenStrip{.key = {.field = field, .band = band, .segment = band % 5}});
+				}
+				std::ranges::shuffle(changes, generator);
+				const auto inTurn = [&](Change change, const std::vector<ecs::OpenStrip>& of) {
+					std::vector<ecs::OpenStrip> shuffled = of;
+					std::ranges::shuffle(shuffled, generator);
+					for (const ecs::OpenStrip& strip : shuffled) {
+						changes.emplace_back(change, strip);
+					}
 				};
+				std::vector<ecs::OpenStrip> closed;
+				for (const auto& [change, strip] : changes) {
+					if (!std::ranges::binary_search(strips, strip.key, {}, &ecs::OpenStrip::key) || generator() % 3 == 0) {
+						closed.push_back(strip);
+					}
+				}
+				inTurn(Change::Erase, closed);
+				inTurn(Change::Open, strips);
+				ecs::OpenStrips open;
+				for (auto& [change, strip] : changes) {
+					if (change == Change::Erase) {
+						open.erase(strip.key);
+						continue;
+					}
+					if (change == Change::OpenElsewhere) {
+						strip.firstEnd = strip.lastEnd = kLanding + glm::vec2{between(-90.0F, 90.0F), between(-90.0F, 90.0F)};
+						strip.squareMeters = 20.0F;
+					}
+					strip.storageMeters = 0.0F;
+					open.put(strip);
+				}
+				open.measureStorage([&storage](const ecs::OpenStrip& strip) {
+					return std::min(
+						glm::distance(world::offset(kLanding, strip.firstEnd), storage),
+						glm::distance(world::offset(kLanding, strip.lastEnd), storage)
+					);
+				});
+				ASSERT_TRUE(std::ranges::equal(open.all(), strips, {}, &ecs::OpenStrip::key, &ecs::OpenStrip::key));
+				strips.assign(open.all().begin(), open.all().end());
+				const QueryGoal goal{.goalId = 4, .destination = field, .destinationPosition = kLanding, .strips = &open};
 				QueryRequest asked = request(weights.query);
 				asked.goal = &goal;
 				asked.supply = kTilling;
@@ -806,7 +854,11 @@ namespace queries::test {
 			{.key = keyOfBand(0), .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(14.0F, 0.0F), .squareMeters = 10.0F},
 			{.key = keyOfBand(1), .firstEnd = fromLanding(5.5F, 0.0F), .lastEnd = fromLanding(15.5F, 0.0F), .squareMeters = 10.0F},
 		}};
-		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = strips, .stripsVersion = 1};
+		ecs::OpenStrips						open;
+		for (const ecs::OpenStrip& strip : strips) {
+			open.put(strip);
+		}
+		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = &open};
 		QueryRequest	asked = request("open_strip");
 		asked.goal = &goal;
 		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 10};

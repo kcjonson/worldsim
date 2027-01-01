@@ -76,6 +76,7 @@ add_library(sim
     ecs/UniqueItems.cpp
     ecs/MarkRegistry.cpp
     ecs/NeedLevels.cpp
+    ecs/OpenStrips.cpp
     ecs/PlacedItemIndex.cpp
     ecs/SetDown.cpp
     ecs/SimulationChecksum.cpp

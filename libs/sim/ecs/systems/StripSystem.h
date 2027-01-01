@@ -3,7 +3,8 @@
 // StripSystem - the strips of each field a colonist could work now (docs/technical/ground-state-and-strips.md, Keeping
 // them). It hears what lies on a field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts
 // again only the strips under what changed, a fixed number an update. While a field has one open or claimed it has a Till
-// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it.
+// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. It also shares out how much
+// of the ground at strips' ends is asked about in an update.
 //
 // Priority 59: after ConstructionSystem (58), which reads the tiles, and before the decision (60). RoomDetectionSystem has
 // 59 too, and systems of one priority run in no set order; neither reads anything of the other's.
@@ -12,7 +13,7 @@
 
 #include "../EntityID.h"
 #include "../ISystem.h"
-#include "../OpenStrip.h"
+#include "../OpenStrips.h"
 
 #include <core/BoxTree.h>
 #include <fields/RowAxes.h>
@@ -56,6 +57,10 @@ namespace ecs {
 
 		/// In key order. Good until the next update.
 		[[nodiscard]] std::span<const OpenStrip> openStrips(EntityID field) const;
+		/// Those, for a query to choose among; null for no field. Good until the next update.
+		[[nodiscard]] OpenStrips* stripsToChoose(EntityID field);
+		/// What is left of the ground that may be asked about until the next update.
+		[[nodiscard]] GroundAsks& groundAsks() { return asks; }
 		[[nodiscard]] const OpenStrip*			 find(const fields::StripKey& key) const;
 		/// Moves whenever anything openStrips(field) answers does.
 		[[nodiscard]] std::uint64_t openVersion(EntityID field) const;
@@ -65,6 +70,17 @@ namespace ecs {
 		/// A count and never a timer, so every machine cuts the same strips at the same update.
 		void					  setStripsCutPerUpdate(std::size_t count) { stripsCutPerUpdate = count; }
 		[[nodiscard]] std::size_t stripsCut() const { return stripsCutCount; } // since it was made
+
+		/// How far the looks at the ground at strips' ends have come, for a checksum of the simulation: `add` is called with each
+		/// field and its strips, by entity.
+		template <typename Add>
+		void visitFields(const Add& add) const {
+			for (const auto& [field, strips] : stripsOf) {
+				add(field, strips.open);
+			}
+		}
+		[[nodiscard]] std::int32_t groundAsksLeft() const { return asks.left; }
+		[[nodiscard]] EntityID	   nextFieldToLookAt() const { return nextLookedAt; }
 
 	  private:
 		struct Tile {
@@ -77,8 +93,7 @@ namespace ecs {
 			fields::RowAxes							  rows;
 			std::vector<Tile>						  tiles;
 			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
-			std::vector<OpenStrip>					  open;	  // in key order
-			std::uint64_t							  openVersion = 0;
+			OpenStrips								  open;
 			std::optional<fields::StripCutter>		  cutter; // kept while there are strips to cut and nothing is joined
 			std::uint64_t							  goalId = 0;
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to
@@ -90,6 +105,7 @@ namespace ecs {
 		void readTile(const fields::Field& field, FieldStrips& strips, std::size_t index, const TileGround& ground);
 		void cutNext();
 		void lookAtStorage();
+		void		lookAtGround();
 		void keepGoal(EntityID field, FieldStrips& strips);
 		static void endGoal(FieldStrips& strips);
 		/// Whether anybody has a claim on a strip of that field, as its rows lie now.
@@ -109,6 +125,10 @@ namespace ecs {
 		std::uint64_t					storageVersion = 0;
 		std::size_t						stripsCutPerUpdate = 4;
 		std::size_t						stripsCutCount = 0;
+		GroundAsks						asks;
+		EntityID	  nextLookedAt = kInvalidEntity; // the field whose turn to be looked at comes first, or the next after it
+		bool		  isTurnBegun = false;			 // it has been looked at in part
+		std::uint64_t turnEpoch = 0;				 // NavigationSystem::labelsEpoch the last look was in
 	};
 
 } // namespace ecs

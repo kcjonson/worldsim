@@ -217,6 +217,9 @@ class NavigationSystem : public ISystem {
 	// off meshed ground, in water, or inside a placed obstacle in the mesh. One locate. Two points with the
 	// same label other than kNoComponent are connected.
 	[[nodiscard]] geometry::nav::ComponentLabel componentAt(world::WorldPoint point) const;
+	// Moves whenever ground that componentAt tells of is joined up otherwise. Doors are open to it, so no setting of one does.
+	// Values never repeat.
+	[[nodiscard]] std::uint64_t labelsEpoch() const;
 	// The nav mesh's label epoch, or that of the last door setting to open a way when it is the later. It moves whenever
 	// a way may have opened (ground arriving, a placed obstacle leaving, a wall or door removed or added, a door unlocked
 	// or set always open, water re-derived) and when labels split or merge; a placed obstacle landing in open ground

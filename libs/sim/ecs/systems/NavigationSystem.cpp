@@ -2124,9 +2124,13 @@ namespace ecs {
 		return mesh.components().label(mesh.locate(point.place()));
 	}
 
-	std::uint64_t NavigationSystem::connectivityEpoch() const {
+	std::uint64_t NavigationSystem::labelsEpoch() const {
 		join();
-		return std::max(mesh.components().epoch(), doorsOpenedEpoch);
+		return mesh.components().epoch();
+	}
+
+	std::uint64_t NavigationSystem::connectivityEpoch() const {
+		return std::max(labelsEpoch(), doorsOpenedEpoch);
 	}
 
 	std::optional<world::WorldPoint> NavigationSystem::nearestPathablePoint(world::WorldPoint point) const {

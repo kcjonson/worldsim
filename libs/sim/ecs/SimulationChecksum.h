@@ -9,8 +9,8 @@
 //   has made, and whether the dev tools let building go on for nothing
 // - the counters for the next entity, goal, and claim ids
 // - what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has
-//   come, which owned things wait to be hauled), but for the marks and the jobs held for colonists who are
-//   dressing
+//   come, which owned things wait to be hauled), but for the marks, the jobs held for colonists who are
+//   dressing, and how far the looks at the ground at the ends of fields' strips have come
 // - what is only drawn, shown, or read by the drawing tools
 // - caches, indexes, and version numbers, and the nav mesh, but for the revision of a colonist's thoughts, which their
 //   lines are drawn by
@@ -47,7 +47,7 @@ namespace ecs {
 		Inventories, // what is carried, stored, and lying about, and whose it is
 		Goals,		 // goals, claims, marks, the work done on crafts and part-cut plants, and what the player set that makes them
 		Construction,
-		Fields,
+		Fields, // as they are drawn, and how much is known of the ground at their strips' ends
 		Ground, // what has been worked
 	};
 	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Ground) + 1;

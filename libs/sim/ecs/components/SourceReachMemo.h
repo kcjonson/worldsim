@@ -233,6 +233,12 @@ namespace ecs {
 			forgetFields([field](const FieldEnds& record) { return record.field == field; });
 		}
 
+		/// He passes by every end of `field`'s strips, as of the last keep.
+		[[nodiscard]] bool isPutOff(EntityID field) const {
+			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
+			return found != fields.end() && found->isPutOff;
+		}
+
 		/// Whether `end`, of a strip of `field`, is one he has no way to, as of the last keep.
 		[[nodiscard]] bool hasNoWayToEnd(EntityID field, world::WorldPoint end) const {
 			const auto found = std::ranges::find(fields, field, &FieldEnds::field);

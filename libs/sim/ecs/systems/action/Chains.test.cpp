@@ -8477,6 +8477,67 @@ namespace ecs::test {
 		EXPECT_EQ(nav->connectivityEpoch(), epoch) << "the ground changed too, which hides what this is for";
 	}
 
+	// Without it a field whose nearest strips nobody can get to is given up for good, more of them than one decision asks about.
+	TEST_F(ChainStripTest, AStripPastManyHeCannotGetToIsFoundAndWorked) {
+		drawField(10, 40);
+		meshAllRound();
+		shutOff({15.0F, 15.0F}, 17.5F);
+		run(1.0F);
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		settle();
+		ASSERT_FALSE(nav->connected(fromLanding(-6.0F, -6.0F), fromLanding(0.0F, 20.5F)));
+		ASSERT_TRUE(nav->connected(fromLanding(-6.0F, -6.0F), fromLanding(0.0F, 35.5F)));
+		ASSERT_TRUE(runUntil([&] { return stripOf(colonist).has_value(); }, 10.0F));
+		EXPECT_GE(stripOf(colonist)->band, 32);
+	}
+
+	// Without it one large field keeps every other from being looked at for as long as the ground keeps changing.
+	TEST_F(ChainStripTest, AFieldTooLargeToLookOverBetweenTwoChangesHoldsNoOtherUp) {
+		std::map<EntityID, std::vector<TileGround>> tiles;
+		strips->setGroundTaken([&tiles](EntityID field) { return std::span<const TileGround>(tiles[field]); });
+		strips->setStripsCutPerUpdate(100'000);
+		const auto draw = [&](const geometry::Ring& outline) {
+			const fields::FieldStore::Added added = store->add(frame, outline, 0);
+			EXPECT_EQ(added.refusal, "");
+			const EntityID field = world->createEntity();
+			store->setEntity(added.id, field);
+			tiles[field] = {{.corners = frame.ring(outline), .known = true}};
+			return field;
+		};
+		const EntityID large = draw(metersRectangle(0, 0, 100, 100));
+		const EntityID small = draw(metersRectangle(0, 101, 10, 105));
+		shutOff({20.0F, -12.0F}, 2.0F);
+		run(1.0F);
+		settle();
+		ASSERT_EQ(strips->openStrips(large).size(), 1000U);
+		ASSERT_EQ(strips->openStrips(small).size(), 4U);
+		const geometry::nav::ComponentLabel his = nav->componentAt(fromLanding(-5.0F, -12.0F));
+		ASSERT_NE(his, geometry::nav::kNoComponent);
+
+		strips->stripsToChoose(large)->awaitLook(his);
+		strips->stripsToChoose(small)->awaitLook(his);
+		EntityID				barrier = kInvalidEntity;
+		int						update = 0;
+		std::set<std::uint64_t> epochs;
+		EXPECT_TRUE(runUntil(
+			[&] {
+				epochs.insert(nav->labelsEpoch());
+				if (update % 6 == 0) {
+					barrier = world->createEntity();
+					ecs::setPosition(*world, barrier, kLanding + glm::vec2{5.0F, -12.0F});
+					world->addComponent<Appearance>(barrier, Appearance{"Test_BarrierAcross"});
+				} else if (update % 6 == 3) {
+					world->destroyEntity(barrier);
+				}
+				++update;
+				return !strips->stripsToChoose(small)->isAwaited();
+			},
+			10.0F
+		));
+		EXPECT_GT(epochs.size(), 1U);
+		EXPECT_TRUE(strips->stripsToChoose(large)->isAwaited()) << "the large one was looked over, which hides what this is for";
+	}
+
 #ifdef DEVELOPMENT_BUILD
 	// Without it every decision asks about every strip of a field he can't get to.
 	TEST_F(ChainStripTest, AFieldNobodyCanGetToIsOneWaitUntilTheGroundChanges) {

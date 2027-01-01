@@ -47,6 +47,7 @@
 #include "systems/AIDecisionSystem.h"
 #include "systems/ActionSystem.h"
 #include "systems/MarkSystem.h"
+#include "systems/StripSystem.h"
 #include "systems/ThoughtSystem.h"
 #include "systems/TimeSystem.h"
 
@@ -746,6 +747,22 @@ namespace ecs {
 			return hash.value();
 		}
 
+		// Which ends of strips have been asked about decides what the next query finds out, so it is state. What was told of them
+		// is the ground's.
+		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
+			StateHash hash;
+			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
+				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt());
+				strips->visitFields([&hash](EntityID field, const OpenStrips& open) {
+					hash.addAll(field, open.isAwaited());
+					addEach(hash, open.grounds(), [](StateHash& into, const OpenStrips::Ends& ends) {
+						into.addAll(ends[0].has_value(), ends[1].has_value());
+					});
+				});
+			}
+			return hash.value();
+		}
+
 		[[nodiscard]] uint64_t groundWorked(const fields::WorkedGround* worked) {
 			StateHash hash;
 			if (worked != nullptr) {
@@ -794,7 +811,7 @@ namespace ecs {
 		sum.of(ChecksumPart::Inventories) = inventories(world);
 		sum.of(ChecksumPart::Goals) = goals(world);
 		sum.of(ChecksumPart::Construction) = constructed(world, construction);
-		sum.of(ChecksumPart::Fields) = fieldsSet(fields);
+		sum.of(ChecksumPart::Fields) = fieldsSet(fields) + stripsLookedAt(world);
 		sum.of(ChecksumPart::Ground) = groundWorked(worked);
 		return sum;
 	}
