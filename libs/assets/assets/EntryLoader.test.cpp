@@ -336,7 +336,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   <action id="tinker" hands="free" interruptable="true">
     <craft/>
     <damage amount="2"/>
-    <spawn def="Berry" into="hands"/>
+    <spawn def="Berry" into="hands" unlessAt="toilet"/>
     <consume capability="edible" count="1" seconds="2" upTo="95" need="hunger"/>
   </action>
 </behavior>)");
@@ -472,6 +472,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_FLOAT_EQ(std::get<DamageEffect>(tinkerAction.effects[1]).amount, 2.0F);
 	ASSERT_TRUE(std::holds_alternative<SpawnEffect>(tinkerAction.effects[2]));
 	EXPECT_TRUE(std::get<SpawnEffect>(tinkerAction.effects[2]).intoHands);
+	EXPECT_EQ(std::get<SpawnEffect>(tinkerAction.effects[2]).unlessAt, CapabilityType::Toilet);
 	ASSERT_TRUE(std::holds_alternative<ConsumeEffect>(tinkerAction.effects[3]));
 	EXPECT_EQ(std::get<ConsumeEffect>(tinkerAction.effects[3]).need, hunger.id);
 	EXPECT_EQ(tinkerAction.duration, ActionDuration::OpenEnded);
@@ -700,6 +701,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{std::string(kThirst) +
 			 R"(<action id="drink" seconds="1" interruptable="false"><restore need="thirst" amount="1" from="nutrition" scale="1"/></action>)",
 		 "<action id=\"drink\"> effect 1 <restore> gives both amount and from; give exactly one"},
+		{R"(<action id="forage" seconds="1" interruptable="false"><spawn def="Berry" unlessAt="latrine"/></action>)",
+		 "<action id=\"forage\"> effect 1 <spawn> unlessAt must be a capability (" + capabilityNames() + "), got \"latrine\""},
 		// An action with no effect is time alone: it lasts its seconds and pays nothing.
 		{R"(<action id="dawdle" interruptable="true"/>)", "<action id=\"dawdle\"> has no effect and no seconds; an action with no effect lasts its seconds"},
 		{R"(<action id="dawdle" workFrom="durability" skill="harvesting" interruptable="true"/>)",

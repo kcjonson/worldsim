@@ -86,13 +86,14 @@ namespace assets::entry_loading {
 			return work;
 		}
 		if (element == "spawn") {
-			attributesOnly(node, {"def", "into"}, label);
+			attributesOnly(node, {"def", "into", "unlessAt"}, label);
 			SpawnEffect spawn{.def = node.attribute("def").value()};
 			if (const std::optional<uint32_t> id = definition(node, "def", label)) {
 				spawn.defNameId = *id;
 			}
 			static constexpr std::array<std::string_view, 1> kInto = {"hands"};
 			spawn.intoHands = choice(node, "into", label, kInto, false).has_value();
+			spawn.unlessAt = capability(node, "unlessAt", label, false);
 			return spawn;
 		}
 		if (element == "damage") {

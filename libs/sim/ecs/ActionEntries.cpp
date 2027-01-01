@@ -138,7 +138,7 @@ namespace ecs {
 				return CraftRow{};
 			}
 			if (const auto* spawn = std::get_if<assets::SpawnEffect>(&row)) {
-				return SpawnRow{.def = spawn->def, .intoHands = spawn->intoHands};
+				return SpawnRow{.def = spawn->def, .intoHands = spawn->intoHands, .unlessAt = spawn->unlessAt};
 			}
 			if (std::holds_alternative<assets::InstallEffect>(row)) {
 				return InstallRow{};

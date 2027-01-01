@@ -21,6 +21,7 @@
 #include <cassert>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -70,6 +71,8 @@ namespace ecs {
 	struct SpawnRow {
 		std::string def;
 		bool		intoHands = false;
+		/// Nothing is spawned when the thing the chain last walked to has this capability.
+		std::optional<assets::CapabilityType> unlessAt;
 	};
 
 	struct InstallRow {};
