@@ -13337,15 +13337,17 @@ namespace ecs::test {
 	TEST_F(AIDecisionUseAreaTest, ABioPileInTheStripLeavesTheBenchUsable) {
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
 		nav->finishPendingBuilds();
-		// As shipped: waste, and no collision.
+		// As shipped: waste that can be carried, and no collision.
 		assets::AssetDefinition bioPile;
 		bioPile.defName = "Misc_BioPile";
+		bioPile.category = assets::ItemCategory::Waste;
 		bioPile.capabilities.waste = assets::WasteCapability{};
+		bioPile.capabilities.carryable = assets::CarryableCapability{};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPile));
 		const EntityID station = addStation();
-		const EntityID pile = world->createEntity();
-		ecs::setPosition(*world, pile, kLanding + (kStationAt + glm::vec2{0.0F, 0.7F}));
-		world->addComponent<Appearance>(pile, Appearance{"Misc_BioPile"});
+		makeLoosePile(
+			*world, world->createEntity(), kLanding + (kStationAt + glm::vec2{0.0F, 0.7F}), makeGoods(*world, "Misc_BioPile", 1)
+		);
 		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 3.0F});
 		world->addComponent<Action>(colonist, Action{});
 		satisfyAllNeeds(*getNeeds(colonist));

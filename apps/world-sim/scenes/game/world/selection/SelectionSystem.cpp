@@ -638,7 +638,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 
 	// Priority 1.6: Furniture and placed objects: every placed parts item but an installed station (storage,
 	// a table, a test box, any item on its crate). Packaged ones test the item and the crate under it; placed ones test their
-	// own silhouette. The same loop picks a loose ground thing (a bio pile): a drawn, non-moving entity with no
+	// own silhouette. The same loop picks a loose ground thing: a drawn, non-moving entity with no
 	// stack and no crate whose def has capabilities (the rule placed world entities use). It is a small target, so a
 	// click within kPilePickSlop of its center also hits. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;

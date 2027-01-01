@@ -110,6 +110,8 @@ namespace world_sim {
 			std::function<void(const std::string&)> onStructureSelected; ///< Called when a drawing tool (e.g. "foundation" or "field") is chosen
 			std::function<void(assets::DrawingMode)>
 				onDrawingModeSelected; ///< Called when the config strip's tool picker picks a drawing mode
+			std::function<void(geometry::BrushShape)> onBrushShapeSelected; ///< Called when the config strip picks the Paint brush's shape
+			std::function<void(bool larger)>		  onBrushStepped;		///< Called when the config strip's Smaller or Larger is clicked
 			std::function<void(const std::string&)> onConstructionMaterialSelected; ///< Called when a config-strip material card is clicked
 			std::function<void(const std::string&)> onConstructionThicknessSelected; ///< Called when a wall thickness preset is clicked
 			std::function<void(const std::string&)> onOpeningThicknessSelected;		 ///< Called when a door or window thickness preset is clicked

@@ -21,11 +21,13 @@ add_library(geometry
     polygon/Polygon.cpp
     polygon/ChainSplice.cpp
     polygon/Region.cpp
+    polygon/RingEdges.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
     arrangement/SnapRounding.cpp
     offset/WallOffset.cpp
     offset/WallPrism.cpp
+    boolean/PaintedArea.cpp
     boolean/RingBoolean.cpp
     globe/Arrangement.cpp
     globe/ConstrainedDelaunay.cpp

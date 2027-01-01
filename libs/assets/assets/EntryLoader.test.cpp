@@ -1623,7 +1623,7 @@ TEST_F(WorkLoaderTest, RowMistakesNameTheRowAndWhatIsWrong) {
 		{R"(<row id="b" label="B" doing=" "/>)", "<row id=\"b\"> doing must be what somebody at it is doing, got \" \""},
 		{R"(<row id="b" label="B"><match work="w" cut="chop"/></row>)", "<row id=\"b\"> <match> cut \"chop\" names no mark"},
 		{R"(<row id="b" label="B"><match work="w" itemCategory="Wood"/></row>)",
-		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, Clothing, got \"Wood\""},
+		 "<row id=\"b\"> <match> itemCategory must be one of RawMaterial, Food, Tool, Furniture, Clothing, Waste, got \"Wood\""},
 		{R"(<row id="b" label="B"><match work="w" chain="c"/></row>)",
 		 "<row id=\"b\"> <match> work must be left out; a match naming a need or its chain names no work, got \"w\""},
 		{R"(<row id="b" label="B"><match need="thirst"/></row>)",

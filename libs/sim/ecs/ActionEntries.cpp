@@ -36,8 +36,8 @@ namespace ecs {
 		static_assert(kEffectElements.size() == std::variant_size_v<assets::EffectRow>, "an element for every effect");
 
 		/// The capabilities whose things need components a `<spawn>` on the ground does not build.
-		constexpr std::array<CapabilityType, 4> kBuiltCapabilities =
-			{CapabilityType::Carryable, CapabilityType::Harvestable, CapabilityType::Craftable, CapabilityType::Storage};
+		constexpr std::array<CapabilityType, 3> kBuiltCapabilities =
+			{CapabilityType::Harvestable, CapabilityType::Craftable, CapabilityType::Storage};
 
 		[[nodiscard]] std::string_view shortOf(std::string_view id) {
 			const std::size_t slash = id.rfind('/');
@@ -273,7 +273,7 @@ namespace ecs {
 						errors.push_back(
 							effect + " def \"" + spawn->def + "\" is " + names +
 							", whose components a spawn on the ground does not build; it spawns only a definition that is none of "
-							"carryable, harvestable, craftable, and storage"
+							"harvestable, craftable, and storage"
 						);
 					}
 				} else if (std::holds_alternative<assets::DamageEffect>(row)) {

@@ -5,9 +5,12 @@
 
 #include <core/Vec2i64.h>
 #include <fields/FieldStore.h>
+#include <predicates/Predicates.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <iterator>
 #include <numbers>
 
 namespace construction {
@@ -30,6 +33,48 @@ namespace construction {
 		// And how far its box can, whichever way the frame it is boxed in is turned.
 		double boxReachMetersOf(const geometry::Ring& ring) {
 			return reachMetersOf(ring) * std::numbers::sqrt2;
+		}
+
+		struct TouchBox {
+			geometry::Vec2i64 low;
+			geometry::Vec2i64 high;
+
+			[[nodiscard]] bool holds(const geometry::Vec2i64& point) const {
+				return point.x >= low.x - kFoundationTouchToleranceMm && point.x <= high.x + kFoundationTouchToleranceMm &&
+					   point.y >= low.y - kFoundationTouchToleranceMm && point.y <= high.y + kFoundationTouchToleranceMm;
+			}
+			void add(const geometry::Vec2i64& point) {
+				low = {std::min(low.x, point.x), std::min(low.y, point.y)};
+				high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+			}
+		};
+
+		// Whether a corner of one ring is on an edge of another. The boxes keep a thousand corners against a thousand edges cheap.
+		bool anyCornerTouches(const geometry::Ring& corners, const geometry::Ring& edges) {
+			TouchBox whole{.low = edges.front(), .high = edges.front()};
+			for (const geometry::Vec2i64& point : edges) {
+				whole.add(point);
+			}
+			geometry::Ring close;
+			std::ranges::copy_if(corners, std::back_inserter(close), [&whole](const geometry::Vec2i64& corner) {
+				return whole.holds(corner);
+			});
+			if (close.empty()) {
+				return false;
+			}
+			for (std::size_t index = 0; index < edges.size(); ++index) {
+				const geometry::Vec2i64& start = edges[index];
+				const geometry::Vec2i64& end = edges[(index + 1) % edges.size()];
+				TouchBox				 edge{.low = start, .high = start};
+				edge.add(end);
+				const bool isTouched = std::ranges::any_of(close, [&](const geometry::Vec2i64& corner) {
+					return edge.holds(corner) && geometry::withinDistanceOfSegment(corner, start, end, kFoundationTouchToleranceMm);
+				});
+				if (isTouched) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 	} // namespace
@@ -98,6 +143,22 @@ namespace construction {
 	DrawnAreas::overlapRefusal(const world::Frame& frame, const geometry::RegionRings& region, std::optional<AreaKind> ignoring) const {
 		const DrawnArea* area = conflictWith(frame, region, ignoring);
 		return area != nullptr ? "overlaps " + area->name : std::string();
+	}
+
+	std::string DrawnAreas::touchRefusal(const world::Frame& frame, const geometry::Ring& ring) const {
+		if (ring.empty()) {
+			return {};
+		}
+		const auto meets = [&ring](const geometry::Ring& other) {
+			return anyCornerTouches(ring, other) || anyCornerTouches(other, ring);
+		};
+		for (const DrawnArea* area : areasNear(frame.point(ring.front()), reachMetersOf(ring))) {
+			const std::optional<geometry::RegionPolygon> held = movedToFrame(*area->frame, frame, area->rings);
+			if (held && (meets(held->outer) || std::ranges::any_of(held->holes, meets))) {
+				return "overlaps " + area->name;
+			}
+		}
+		return {};
 	}
 
 } // namespace construction

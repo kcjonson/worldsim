@@ -46,7 +46,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	ASSERT_EQ(recipes.problems(), std::vector<std::string>{});
 	const std::map<std::string, float> workAmounts = {
 		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
-		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
+		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"ShovelPrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
 	for (const auto& [name, workAmount] : workAmounts) {
@@ -463,15 +463,16 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 		return messages;
 	};
 
-	EXPECT_EQ(storageOf("ToolRack").categories(), std::vector<ItemCategory>{ItemCategory::Tool});
+	EXPECT_EQ(storageOf("ToolRack").categories(), (std::vector<ItemCategory>{ItemCategory::Tool, ItemCategory::Waste}));
 	EXPECT_EQ(storageOf("ToolRack").maxCapacity, 20U);
 	EXPECT_TRUE(storageOf("ToolRack").holds(ItemCategory::Tool));
 	EXPECT_FALSE(storageOf("ToolRack").holds(ItemCategory::RawMaterial));
-	EXPECT_EQ(storageOf("Chest").categories(), (std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food}));
+	EXPECT_EQ(storageOf("Chest").categories(), (std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Waste}));
 	EXPECT_EQ(
 		storageOf("Sack").categories(),
 		(std::vector<ItemCategory>{
-			ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture, ItemCategory::Clothing
+			ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture, ItemCategory::Clothing,
+			ItemCategory::Waste
 		})
 	);
 	EXPECT_FALSE(storageOf("Sack").holds(ItemCategory::None));
@@ -483,7 +484,7 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 
 	using Messages = std::vector<std::string>;
 	EXPECT_EQ(storageErrors("Misspelt"), Messages{"<storage> has an unknown element <acceptsCategories>"});
-	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture, Clothing)"});
+	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture, Clothing, Waste)"});
 	const std::string noCategory = "<acceptedCategories> lists no <category>; a <storage> without the element holds every category";
 	EXPECT_EQ(storageErrors("Capitalised"), (Messages{"<acceptedCategories> has an unknown element <Category>", noCategory}));
 	EXPECT_EQ(storageErrors("Mixed"), Messages{"<acceptedCategories> has an unknown element <item>"});

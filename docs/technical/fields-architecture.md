@@ -1,6 +1,6 @@
 # Fields: drawing and clearing
 
-**Status:** settled. All six items of the [build order](#build-order) are written.
+**Status:** settled. All six items of the [build order](#build-order) are written, and [Paint](#paint) after them.
 **Created:** 2026-12-27
 
 The player draws a field, and colonists clear it. This is the first of four steps toward the first farm ([Farming, The first build](../design/game-systems/world/farming.md#the-first-build)). Step 2 gives each spot of ground a state that is remembered (cleared, tilled, sown) and cuts work into strips, step 3 adds air temperature, and step 4 the crop. They appear here only where they attach ([What the next steps attach to](#what-the-next-steps-attach-to)).
@@ -11,7 +11,7 @@ What the player sees is specified in [Drawing system](../design/game-systems/wor
 
 In: Rectangle and Freeform for fields; the shape and ground rules; row direction; the Zones menu entry; the panel with name, area, clearing progress, Row direction, and Remove field; the counts of what a field will clear; clearing released by position; keeping cleared ground clear.
 
-Paint for fields is its own item directly after this step, and Modify for fields its own after Paint. The foundation's Modify moves with the rest of its drawing. Not in this step: the crop picker, suitability overlays, Split and Merge, seed, predicted harvest, the scheduler, pausing, and priority.
+[Paint](#paint) for fields came directly after this step, and Modify for fields is its own item after that. The foundation's Modify moves with the rest of its drawing. Not in this step: the crop picker, suitability overlays, Split and Merge, seed, predicted harvest, the scheduler, pausing, and priority.
 
 ## What exists
 
@@ -98,9 +98,12 @@ class AreaTarget {
     virtual RectangleShape     fittedRectangle(const world::Frame&, const RectangleShape&, bool turns) const = 0;
     virtual std::int64_t       leastPointDistanceMm() const = 0;
     virtual float              sideClearanceMeters() const = 0;
+    virtual optional<size_t>   paintPointLimit() const;           // null for a use that is never painted
     virtual ValidationResult   judgePoint(const world::Frame&, const geometry::Ring& placed, geometry::Vec2i64) const = 0;
     virtual std::string        choiceRefusal() const = 0;
+    virtual std::string        handPlacedRefusal(const geometry::Ring&) const;   // not asked of a painted ring
     virtual std::string        shapeRefusal(const world::Frame&, const geometry::Ring&) const = 0;
+    virtual std::string        paintedRefusal(const world::Frame&, const geometry::Ring&) const;   // asked of one alone
     virtual std::string        groundRefusal(const world::PointRing&) const = 0;
     virtual AreaNotice         refusedNotice(const std::string& reason) const = 0;
     // what a click does
@@ -110,7 +113,7 @@ class AreaTarget {
     // which way its rows run over the shape being drawn; null for a use without rows
     virtual AreaRows*          rows() = 0;
     // the strip
-    virtual void               describe(DrawingStatus&) const = 0;
+    virtual void               describe(const world::Frame&, const DrawnShape&, DrawingStatus&) const = 0;
 };
 ```
 
@@ -165,7 +168,7 @@ The specs give foundations and fields the same snap geometry, each other include
 - least area
 - a point too near a pole
 
-Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
+Its limits are a small struct each use fills. A foundation's come from `constraints.xml` as now, 32 points among them. A field's come from a new `assets/config/fields/fields.xml`: least area 4 m2, 1,000 points, and 1 m between the row lines when there is no crop, which comes with the drawing of them (build item 4). The 0.5 m between a field's points is asked only of points placed by hand (`handPlacedRefusal`), since a painted outline follows its brush; the store asks no more than the 4 mm below. `ConstructionValidator` keeps what is a foundation's: Modify's chain, corner angles, clearances, neighbours, materials, and structure reach. It judges a foundation together with the ones it would join, so it calls each shared rule from the place it checks it now, and the order of its codes and the reasons a player reads stay the same.
 
 A field takes no corner angle or clearance rule, but no corner of it may come within 4 mm (`kFoundationTouchToleranceMm`) of an edge it isn't an end of: that reads as crossing itself. Rounded again in another frame, an outline nearer to itself could touch, and one that touches itself is found to overlap nothing. It does take the 2 km limit from its frame's origin (`withinStructureReach`), since lengths in one flat frame are only trusted that far.
 
@@ -184,7 +187,7 @@ The second and third are `construction::groundRefusal` (`libs/sim/construction/B
 
 ### Row direction
 
-When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. A shape with no straight edge can't be drawn in Rectangle or Freeform, so the long-axis rule arrives with Paint.
+When the outline first closes, or as a rectangle takes its second corner, the direction is the longest straight edge's. Neighbouring edges that run on in one line count as one edge, and of two as long the first in ring order wins. Where that edge is under a third of the shape's length, as round a painted one, it says nothing of how the shape lies: the direction is then the shape's long axis, from the moments of its area, and east for a round one.
 
 Until the player turns it, the direction follows the shape as it changes. **Q** and **E** then set it: to the next multiple of 15 degrees, or by 1 degree with Alt, both read through the stepping that item placement has (`stepItemTurn`), over half a turn. Q and E are taken only while a field is being drawn. `FieldTarget` is its own `AreaRows`, which holds the turn until the shape is placed or dropped.
 
@@ -198,10 +201,18 @@ Row lines are parallel lines 1 m apart cut by the outline, worked out in the fra
 
 A placed field always shows its outline and a faint fill, as an unbuilt foundation does (`renderCommitted`). Its row lines show while it is selected or any field is being drawn.
 
+### Paint
+
+`geometry::PaintedArea` (`libs/geometry/boolean/PaintedArea.h`) holds a stroke: `moveTo` for every pointer event between two frames, so a fast curve is painted as it went, and `outline()`, a polygon simplified as the stroke goes, with its holes. `DrawingSystem` asks for the outline once a frame and only when the pointer's millimetre has changed; the fill, the verdict, and the preview of what stands there follow it. While the button is held, what the shape would clear is counted a few times a second.
+
+- **Refused** with too many points, with a hole, and as any field is. An area it only touches counts as overlapped (`DrawnAreas::touchRefusal`): nothing snaps in Paint, so flush edges are drawn in the other two.
+- **The release** commits the ring the preview shows, wherever the pointer is then, over the interface or outside the window included. Esc drops the stroke, and so does losing the window's focus, since the player hasn't let go.
+- **The brush** is in the Drawing Settings (`brushShape`, `brushWidthMeters`), and its limits, step, and keys in `snapping.xml` ([D12](./building-construction-architecture.md#config)). It stays as it was pressed while a stroke is held.
+
 ### Menu, strip, panel, and picking
 
 - **Zones menu.** The Growing placeholder becomes Field, enabled. Stockpile and Dumping stay disabled.
-- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both.
+- **Mode.** The Drawing Settings keep one mode for each use (`assets::DrawingMode`), Rectangle by default: `foundationMode` and `fieldMode`. A preset sets both. Paint is offered only where `paintPointLimit()` is set.
 - **Strip.** The shared mode picker, area, and message, then the row direction. With nothing wrong with the shape, the message reads what it would clear: `Clears 12 berry bushes, 3 trees, 2 rocks, 4 loose items`. `countedByNoun` counts for this, the panel, and the order tools alike, so the most come first and a plant that gives food goes by its own name; piles, crates, and small stones are one count, `loose items`, always last. There is no such line with nothing to clear, for a shape that is refused, or while a chunk under it isn't placed. `FieldTarget::describe` asks `ConstructionSystem::wouldClear`, and `KeptLook` keeps the answer until the outline changes or a second has passed. The material and cost controls show for a foundation only, by `DrawingStatus::use`.
 - **Key guide.** `keyGuideContent` takes the use as well as the tool, and adds the Q / E row for a field.
 - **Picking.** `FieldSelection` joins the `Selection` variant at the lowest priority, with foundations. The two can't lie under one pointer except on a shared edge, where the foundation wins.
@@ -434,7 +445,7 @@ The field's region and root, the work texts, ranking by each thing's place, set-
 - **Benchmark:** a pass over fields of several sizes, and decisions with a field's marks against as many of the player's.
 - **Depends on:** 3 for the store, 4 for the strip and panel, and 5 for the driver.
 
-Items 5 and 1 to 4 can go side by side. Paint for fields follows as its own item after 4, and Modify for fields after that.
+Items 5 and 1 to 4 can go side by side. [Paint for fields](#paint) followed as its own item after 4, and Modify for fields comes after that.
 
 ## Calls made in this design
 

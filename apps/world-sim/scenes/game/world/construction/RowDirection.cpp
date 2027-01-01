@@ -19,6 +19,10 @@ namespace world_sim {
 
 		// A corner this near the line between two others lies on it: whole millimetres can't put it nearer.
 		constexpr double kStraightToleranceMm = 2.0;
+		// A straight run under this share of a shape's length says nothing of which way the shape lies.
+		constexpr double kLeastRunShare = 1.0 / 3.0;
+		// A shape whose spread differs by less than this share between its two axes is round.
+		constexpr double kRoundShare = 0.02;
 
 		constexpr double kDegreesPerRadian = 180.0 / std::numbers::pi;
 
@@ -40,6 +44,46 @@ namespace world_sim {
 			return length > 0.0 && std::abs(line.x * toCorner.y - line.y * toCorner.x) <= kStraightToleranceMm * length;
 		}
 
+		// The way the ground in a ring lies: along the axis its area is spread farthest on.
+		struct Extent {
+			double lengthMm = 0.0; // a rectangle's own
+			double radians = 0.0;
+			bool   isRound = true;
+		};
+
+		Extent extentOf(const geometry::Ring& ring) {
+			double doubledArea = 0.0;
+			Offset center;
+			double spreadX = 0.0;
+			double spreadY = 0.0;
+			double spreadBoth = 0.0;
+			for (std::size_t index = 0; index < ring.size(); ++index) {
+				const Offset from = between(ring.front(), ring[index]);
+				const Offset to = between(ring.front(), ring[(index + 1) % ring.size()]);
+				const double swept = from.x * to.y - to.x * from.y;
+				doubledArea += swept;
+				center.x += (from.x + to.x) * swept;
+				center.y += (from.y + to.y) * swept;
+				spreadX += (from.x * from.x + from.x * to.x + to.x * to.x) * swept;
+				spreadY += (from.y * from.y + from.y * to.y + to.y * to.y) * swept;
+				spreadBoth += (from.x * to.y + 2.0 * (from.x * from.y + to.x * to.y) + to.x * from.y) * swept;
+			}
+			if (doubledArea == 0.0) {
+				return {};
+			}
+			center = {center.x / (3.0 * doubledArea), center.y / (3.0 * doubledArea)};
+			spreadX = spreadX / (6.0 * doubledArea) - center.x * center.x;
+			spreadY = spreadY / (6.0 * doubledArea) - center.y * center.y;
+			spreadBoth = spreadBoth / (12.0 * doubledArea) - center.x * center.y;
+			const double middle = (spreadX + spreadY) / 2.0;
+			const double apart = std::hypot((spreadX - spreadY) / 2.0, spreadBoth);
+			return {
+				.lengthMm = std::sqrt(12.0 * (middle + apart)),
+				.radians = std::atan2(2.0 * spreadBoth, spreadX - spreadY) / 2.0,
+				.isRound = 2.0 * apart < kRoundShare * (middle + apart),
+			};
+		}
+
 		std::int32_t foldedMillidegrees(double degrees) {
 			const auto millidegrees = static_cast<std::int32_t>(std::llround(degrees * fields::kMillidegreesPerDegree));
 			return (millidegrees % fields::kHalfTurnMillidegrees + fields::kHalfTurnMillidegrees) % fields::kHalfTurnMillidegrees;
@@ -51,7 +95,7 @@ namespace world_sim {
 
 	} // namespace
 
-	std::int32_t rowsAlongLongestEdge(const geometry::Ring& ring) {
+	std::int32_t rowsAlongLength(const geometry::Ring& ring) {
 		const std::size_t count = ring.size();
 		if (count < 2) {
 			return 0;
@@ -87,6 +131,9 @@ namespace world_sim {
 				along = run;
 			}
 			start = last;
+		}
+		if (const Extent extent = extentOf(ring); longest < kLeastRunShare * extent.lengthMm) {
+			return extent.isRound ? 0 : foldedMillidegrees(extent.radians * kDegreesPerRadian);
 		}
 		return foldedMillidegrees(std::atan2(along.y, along.x) * kDegreesPerRadian);
 	}

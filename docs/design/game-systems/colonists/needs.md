@@ -79,7 +79,7 @@ How strongly a colonist wants to sleep is to become a weighted curve over Energy
 - NOT adjacent to water sources
 - PREFER near existing waste (clustering)
 - PREFER away from high-traffic areas
-- Creates "Bio Pile" entity
+- Creates "Bio Pile" entity, a loose thing haulers take to a storage container the player has ticked Waste on
 
 **Accident Consequences:**
 1. Major mood penalty (embarrassment)

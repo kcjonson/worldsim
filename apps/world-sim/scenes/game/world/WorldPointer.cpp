@@ -55,7 +55,18 @@ namespace world_sim {
 		if (!drawingTool) {
 			return std::nullopt;
 		}
-		return *drawingTool == ToolKind::Rectangle ? ToolPointer::Gesture : ToolPointer::Clicks;
+		switch (*drawingTool) {
+			case ToolKind::Rectangle:
+				return ToolPointer::Gesture;
+			case ToolKind::Paint:
+				return ToolPointer::Stroke;
+			case ToolKind::Freeform:
+			case ToolKind::Modify:
+			case ToolKind::Wall:
+			case ToolKind::Opening:
+				return ToolPointer::Clicks;
+		}
+		return ToolPointer::Clicks;
 	}
 
 	PointerAction toolPointerAction(
@@ -66,13 +77,14 @@ namespace world_sim {
 		std::optional<ToolPointer> tool,
 		bool					   pressPending
 	) {
-		const bool rectangleTool = tool == ToolPointer::Gesture;
-		const bool onWorld = withTool && target == PointerTarget::World;
+		const bool			takesPress = tool == ToolPointer::Gesture || tool == ToolPointer::Stroke;
+		const PointerAction offWorldEnd = tool == ToolPointer::Stroke ? PointerAction::EndStroke : PointerAction::CancelPress;
+		const bool			onWorld = withTool && target == PointerTarget::World;
 		switch (input) {
 			case PointerInput::Press:
-				return rectangleTool && button == sitka::MouseButton::Left && onWorld ? PointerAction::DeliverPress : PointerAction::Ignore;
+				return takesPress && button == sitka::MouseButton::Left && onWorld ? PointerAction::DeliverPress : PointerAction::Ignore;
 			case PointerInput::LeftButtonUpThisFrame:
-				return pressPending ? PointerAction::CancelPress : PointerAction::Ignore;
+				return pressPending ? offWorldEnd : PointerAction::Ignore;
 			case PointerInput::Release:
 				if (!tool) {
 					return PointerAction::PassOn;
@@ -86,7 +98,7 @@ namespace world_sim {
 				if (onWorld) {
 					return PointerAction::DeliverClick;
 				}
-				return rectangleTool ? PointerAction::CancelPress : PointerAction::Ignore;
+				return takesPress ? offWorldEnd : PointerAction::Ignore;
 		}
 		return PointerAction::Ignore;
 	}

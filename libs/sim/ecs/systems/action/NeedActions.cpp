@@ -6,6 +6,7 @@
 #include "../../StoreOrDrop.h"
 #include "../../EntityPosition.h"
 #include "../../World.h"
+#include "../../WorldSource.h"
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
 #include "../../components/Inventory.h"
@@ -89,6 +90,9 @@ namespace ecs {
 			setPosition(*world, spawned, spawn.standing);
 			world->addComponent<Rotation>(spawned, Rotation{0.0F});
 			world->addComponent<Appearance>(spawned, Appearance{spawn.def, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			if (def != nullptr && def->capabilities.carryable.has_value()) {
+				makeLoosePile(*world, spawned, spawn.standing, makeGoods(*world, spawn.def, 1));
+			}
 			LOG_INFO(
 				Engine, "[Action] Spawned %s at %s", def != nullptr ? def->label.c_str() : spawn.def.c_str(), pointText(spawn.standing).c_str()
 			);

@@ -36,6 +36,8 @@ namespace world_sim {
 			} else if (!status.clears.empty()) {
 				hint.tone = StatusHintTone::Warn;
 				hint.text = "Clears " + status.clears;
+			} else if (status.mode == assets::DrawingMode::Paint && status.areaSquareMeters == 0.0F) {
+				hint.text = "Drag to paint";
 			}
 		} else if (status.mode == assets::DrawingMode::Rectangle) {
 			hint.text = status.pointCount == 0 ? "Click or drag from a corner" : "Click the opposite corner";

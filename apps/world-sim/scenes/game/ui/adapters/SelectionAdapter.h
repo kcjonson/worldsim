@@ -101,7 +101,7 @@ struct WorldEntityPanelArgs {
 	const WearerChosenCallback& onWearerChosen = {}
 );
 
-/// Convert a loose ground thing (a bio pile) into panel content: its label.
+/// Convert a loose ground thing into panel content: its label.
 [[nodiscard]] PanelContent adaptGroundThing(const assets::AssetRegistry& registry, const GroundThingSelection& selection);
 
 /// A wild animal's panel: its creature's label, that it is wild, what it is doing while `inSight` and "Out of sight"
