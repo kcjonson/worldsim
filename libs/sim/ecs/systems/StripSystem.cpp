@@ -87,6 +87,9 @@ namespace ecs {
 							far = std::max(far, corner.y);
 						}
 					}
+					if (near <= far) { // the middle across two pieces may lie between them
+						break;
+					}
 				}
 				return Vec2i64{end, near + (far - near) / 2};
 			};

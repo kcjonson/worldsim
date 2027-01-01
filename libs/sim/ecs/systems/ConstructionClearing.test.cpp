@@ -59,7 +59,9 @@
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/StripCutter.h>
 #include <fields/WorkedGround.h>
+#include <polygon/Region.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -75,6 +77,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -2908,6 +2911,11 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
 		}
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setStripsCutPerUpdate(100);
 		const EntityID field = drawField({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
 		step(32);
 		ASSERT_EQ(construction->groundTaken(field).size(), 2U);
@@ -2920,6 +2928,58 @@ namespace ecs::test {
 		EXPECT_TRUE(construction->groundTaken(field)[1].known);
 		for (const TileGround& tile : construction->groundTaken(field)) {
 			EXPECT_EQ(tile.taken.size(), 1U) << "it stands on one and leans over the other";
+		}
+		EXPECT_EQ(strips.openStrips(field).size(), 80U) << "opened from tiles first seen unread";
+	}
+
+	// Without it what goes wrong past the first tile, or the first hundred strips, goes unseen: every other field here is small.
+	TEST_F(FieldClearingTest, ALargeFieldAndALongThinOneAreOpenedClaimedAndTilledToTheEnd) {
+		for (const glm::vec2 near : {glm::vec2{12.0F, 0.0F}, {112.0F, 0.0F}, {12.0F, 100.0F}, {112.0F, 100.0F}, {170.0F, 120.0F}}) {
+			placeBareChunk(near);
+		}
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setStripsCutPerUpdate(100);
+		const auto run = [this] { runUntil([] { return false; }, 150); };
+		const std::vector<std::pair<geometry::Ring, double>> outlines{
+			{{{12'000, 0}, {112'000, 0}, {112'000, 100'000}, {12'000, 100'000}}, 10'000.0},
+			{{{12'000, 0}, {172'000, 120'000}, {170'200, 122'400}, {10'200, 2400}}, 600.0}, // 200 m by 3 m, askew
+		};
+		for (const auto& [outline, squareMeters] : outlines) {
+			SCOPED_TRACE(squareMeters);
+			const EntityID field = drawField(outline);
+			run();
+			const fields::Field&	  drawn = store.all().front();
+			const fields::StripCutter cutter(drawn, worked, store.config().strips);
+			double					  open = 0.0;
+			for (const OpenStrip& strip : strips.openStrips(field)) {
+				for (const geometry::RegionPolygon& piece : cutter.open(strip.key)) {
+					open += geometry::regionAreaSquareMeters(piece);
+				}
+			}
+			EXPECT_NEAR(open, squareMeters, squareMeters * 0.005) << "but for what is too small to work";
+
+			ASSERT_FALSE(strips.openStrips(field).empty());
+			const EntityID worker = world->createEntity();
+			ASSERT_TRUE(world->addComponent<Task>(worker).claims.push(Claim::use(strips.openStrips(field).back().key)));
+			std::vector<geometry::RegionPolygon> tilled;
+			for (const OpenStrip& strip : strips.openStrips(field)) {
+				std::ranges::move(cutter.open(strip.key), std::back_inserter(tilled));
+				if (tilled.size() >= 50) {
+					worked.join(fields::axesOf(drawn), std::exchange(tilled, {}));
+				}
+			}
+			worked.join(fields::axesOf(drawn), tilled);
+			run();
+			EXPECT_TRUE(strips.openStrips(field).empty());
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U) << "the last strip is still claimed";
+			world->destroyEntity(worker);
+			run();
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+			ASSERT_EQ(fields::removeField(*world, store, drawn.id), "");
+			worked = {};
 		}
 	}
 
