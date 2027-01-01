@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Primitive Shovel - the tool for digging. Crafted via ShovelPrimitive (1 SmallStone, 2 Stick, 1 PlantFiber). -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>ShovelPrimitive</defName>
+    <label>Primitive Shovel</label>
+    <assetType>simple</assetType>
+    <svgPath>shovel.svg</svgPath>
+    <worldHeight>0.9</worldHeight>
+
+    <rendering>
+      <complexity>simple</complexity>
+    </rendering>
+
+    <!-- Item category: tool (equipment, not cargo - excluded from carry weight) -->
+    <category>Tool</category>
+
+    <!-- The work this tool enables -->
+    <toolType>Shovel</toolType>
+
+    <!-- Item properties (when in inventory) -->
+    <item>
+      <stackSize>1</stackSize>
+      <mass>1.5</mass>
+    </item>
+
+    <!-- Entity capabilities -->
+    <capabilities>
+      <carryable quantity="1"/>
+    </capabilities>
+
+    <!-- No placement - shovels don't spawn naturally, they're crafted -->
+  </AssetDef>
+</AssetDefinitions>

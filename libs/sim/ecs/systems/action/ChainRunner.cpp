@@ -529,6 +529,19 @@ namespace ecs {
 		actor.task.timeSinceEvaluation = 0.0F;
 	}
 
+	void ActionSystem::endChainOf(EntityID worker, const char* why) {
+		const auto* at = world->getComponent<Location>(worker);
+		auto*		task = world->getComponent<Task>(worker);
+		auto*		action = world->getComponent<Action>(worker);
+		auto*		needs = world->getComponent<NeedsComponent>(worker);
+		auto*		memory = world->getComponent<Memory>(worker);
+		auto*		inventory = world->getComponent<Inventory>(worker);
+		if (at == nullptr || task == nullptr || action == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
+			return;
+		}
+		endChain({.entity = worker, .position = at->point, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory}, why);
+	}
+
 	void ActionSystem::fileClaims(const ChainActor& actor) {
 		if (chainWiring.appendClaims && actor.task.instanceId != 0) {
 			chainWiring.appendClaims(actor.entity, actor.task);

@@ -1,6 +1,7 @@
 #include "ForestDepth.h"
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <cstdlib>
 
@@ -38,9 +39,12 @@ namespace geometry {
 			if (distanceSquared >= sightSquared) {
 				return 0;
 			}
-			const std::int64_t rise = std::min(kFractionOne, distanceSquared * kFractionOne / (nearMm * nearMm));
 			const std::int64_t fall = (sightSquared - distanceSquared) * kFractionOne / sightSquared;
-			return rise * fall / kFractionOne;
+			const std::int64_t nearSquared = nearMm * nearMm;
+			if (distanceSquared >= nearSquared) {
+				return fall;
+			}
+			return distanceSquared * kFractionOne / nearSquared * fall / kFractionOne;
 		}
 
 		struct TunableRange {
@@ -121,6 +125,10 @@ namespace geometry {
 		assertWithinRanges(sightMm, tunables);
 		SightSideValues	   depthMm{};
 		const std::int64_t windowUnits = tunables.forestWindowSteps * kFractionOne;
+		// The window is a power of two at its start value, and then a shift does for the slowest step of the loop below, which
+		// divides nothing negative.
+		const bool isShifted = std::has_single_bit(static_cast<std::uint64_t>(windowUnits));
+		const int  windowShift = std::countr_zero(static_cast<std::uint64_t>(windowUnits));
 		for (const ForestBody& body : bodies) {
 			assert(body.widthFactor >= 0 && body.widthFactor <= kFractionOne);
 			assert(body.arrival >= 0 && body.arrival <= kFractionOne);
@@ -140,8 +148,9 @@ namespace geometry {
 			for (std::int64_t side = first; side <= first + 2 * tunables.forestWindowSteps; ++side) {
 				const std::int64_t offsetUnits = std::abs(side * kFractionOne + kFractionOne / 2 - position);
 				if (offsetUnits < windowUnits) {
-					const auto wrapped = static_cast<std::size_t>((side % kSides + kSides) % kSides);
-					depthMm[wrapped] += weightMm * (windowUnits - offsetUnits) / windowUnits;
+					const auto		   wrapped = static_cast<std::size_t>((side % kSides + kSides) % kSides);
+					const std::int64_t share = weightMm * (windowUnits - offsetUnits);
+					depthMm[wrapped] += isShifted ? share >> windowShift : share / windowUnits;
 				}
 			}
 		}

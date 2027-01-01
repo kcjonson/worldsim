@@ -52,13 +52,14 @@ namespace fields {
 			EXPECT_EQ(refusal({{0, 0}, {9000, 0}}), "need at least 3 points");
 			EXPECT_EQ(refusal(circle(1001, 200'000.0)), "too many points");
 			EXPECT_EQ(refusal(rectangle(3'000'000, 10'000)), "area too large");
-			EXPECT_EQ(refusal({{0, 0}, {9000, 0}, {9000, 400}, {9000, 9000}, {0, 9000}}), "points too close");
 			EXPECT_EQ(refusal({{0, 0}, {9000, 9000}, {9000, 0}, {0, 9000}}), "shape crosses itself");
 			EXPECT_EQ(refusal({{0, 0}, {10'000, 0}, {10'000, 8000}, {5000, 4}, {0, 8000}}), "shape crosses itself") << "all but touching";
 			EXPECT_EQ(refusal(rectangle(1500, 1500)), "area too small");
 			EXPECT_TRUE(store.all().empty());
 			EXPECT_EQ(store.version(), 0U) << "a refusal changes nothing";
 			EXPECT_EQ(refusal(circle(1000, 200'000.0)), "");
+			EXPECT_EQ(refusal({{0, 0}, {9000, 0}, {9000, 400}, {9000, 9000}, {0, 9000}}), "")
+				<< "how near points are placed is the tool's to ask";
 		}
 
 		TEST_F(FieldStoreTest, ARingIsKeptAsGivenButForItsWinding) {

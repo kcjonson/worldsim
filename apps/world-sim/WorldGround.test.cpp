@@ -258,7 +258,7 @@ namespace world_sim {
 			const auto bodies = vision.sightBodies(member);
 			ASSERT_TRUE(bodies.has_value());
 			std::vector<world::WorldPoint> seen;
-			for (const vision::SightBody& body : *bodies->bodies) {
+			for (const vision::SightBody& body : bodies->all()) {
 				if (body.defName == kTree) {
 					EXPECT_EQ(body.kind, vision::BodyKind::Soft);
 					seen.push_back(bodies->eye->point(glm::dvec2(body.centre.x, body.centre.y) * 0.001));
@@ -282,7 +282,7 @@ namespace world_sim {
 			EXPECT_LT(std::ranges::min(*vision.sightShape(member)->ranges), 30'000);
 		};
 		const auto bodiesOf = [&](ecs::EntityID member, const char* kind) {
-			return std::ranges::count(*vision.sightBodies(member)->bodies, kind, &vision::SightBody::defName);
+			return std::ranges::count(vision.sightBodies(member)->all(), kind, &vision::SightBody::defName);
 		};
 		ASSERT_NO_FATAL_FAILURE(settle());
 		for (const ecs::EntityID member : crew) {

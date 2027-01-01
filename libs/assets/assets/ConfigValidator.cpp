@@ -614,8 +614,38 @@ bool ConfigValidator::validateConstruction() {
     }
     require(snappingSource, s.doubleClickSeconds > 0.0F, "doubleClickSeconds", s.doubleClickSeconds, "positive");
     require(snappingSource, s.doubleClickDistancePx >= 0.0F, "doubleClickDistancePx", s.doubleClickDistancePx, "non-negative");
+	const BrushConfig& brush = s.brush;
+	require(snappingSource, brush.minimumWidthMeters >= 0.1F, "minimumWidthMeters", brush.minimumWidthMeters, "at least 0.1");
+	require(
+		snappingSource,
+		brush.maximumWidthMeters >= brush.minimumWidthMeters && brush.maximumWidthMeters <= 100.0F,
+		"maximumWidthMeters",
+		brush.maximumWidthMeters,
+		"from minimumWidthMeters to 100"
+	);
+	require(snappingSource, brush.stepFraction > 0.0F && brush.stepFraction < 1.0F, "stepFraction", brush.stepFraction, "between 0 and 1");
+	require(
+		snappingSource,
+		brush.widthRoundingMeters >= 0.01F && brush.widthRoundingMeters <= brush.minimumWidthMeters,
+		"widthRoundingMeters",
+		brush.widthRoundingMeters,
+		"from 0.01 to minimumWidthMeters"
+	);
+	require(snappingSource, brush.previousOutlineSeconds >= 0.0F, "previousOutlineSeconds", brush.previousOutlineSeconds, "non-negative");
+	if (brush.smallerKey == brush.largerKey) {
+		addError(snappingSource, "smallerKey and largerKey must be two characters", "");
+		valid = false;
+	}
+	const float brushWidth = s.drawingSettingsDefaults.brushWidthMeters;
+	require(
+		snappingSource,
+		brushWidth >= brush.minimumWidthMeters && brushWidth <= brush.maximumWidthMeters,
+		"brushWidthMeters",
+		brushWidth,
+		"from minimumWidthMeters to maximumWidthMeters"
+	);
 
-    return valid;
+	return valid;
 }
 
 std::vector<ValidationError> ConfigValidator::validatePatterns(const PatternsRead& patterns) {
