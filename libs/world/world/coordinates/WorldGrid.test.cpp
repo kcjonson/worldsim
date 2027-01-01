@@ -239,6 +239,9 @@ TEST_P(WorldGridAt, RingsOutwardHoldEveryCellOnce) {
 			ASSERT_EQ(found.contains(cell), meters <= wide) << meters;
 		}
 	}
+	std::vector<WorldCell> whole;
+	WorldGrid::active().cellsNear(at.origin, 128.0F, kCell, whole);
+	EXPECT_EQ(found, std::set(whole.begin(), whole.end()));
 }
 
 TEST_P(WorldGridAt, CellsCoveringABoxHoldAllOfIt) {
