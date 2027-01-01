@@ -440,24 +440,16 @@ namespace world_sim {
 			}
 
 			std::string foundation() {
-				world::PointRing ring;
-				for (const std::string_view corner : splitValue(line.value("ring"), ';')) {
-					const auto point = readPoint(corner);
-					if (!point) {
-						return kUnreadable;
-					}
-					ring.push_back(*point);
-				}
-				if (ring.empty()) {
+				const auto origin = readPoint(line.value("origin"));
+				const auto outline = readRing(line.value("ring"));
+				if (!origin || !outline) {
 					return kUnreadable;
 				}
-				construction::ConstructionWorld& built = to.drawing.world();
-				const world::Frame				 frame = built.frameAt(ring.front());
-				const geometry::Ring			 outline = frame.millimeters(ring);
-				if (std::string overlap = to.drawing.foundations().overlapRefusal(frame, outline); !overlap.empty()) {
+				const world::Frame frame = world::Frame::at(*origin);
+				if (std::string overlap = to.drawing.foundations().overlapRefusal(frame, *outline); !overlap.empty()) {
 					return overlap;
 				}
-				const construction::CommitResult result = built.commitFoundation(frame, outline, text("material"));
+				const construction::CommitResult result = to.drawing.world().commitFoundation(frame, *outline, text("material"));
 				if (!result.ok()) {
 					return "the ground is taken, or its shape is refused";
 				}
@@ -465,8 +457,9 @@ namespace world_sim {
 				return {};
 			}
 			std::string wall() {
-				const auto ends = twoPoints(line.value("ends"));
-				if (!ends) {
+				const auto origin = readPoint(line.value("origin"));
+				const auto ends = readRing(line.value("ends"));
+				if (!origin || !ends) {
 					return kUnreadable;
 				}
 				const auto host = floor(line.value("floor"));
@@ -474,7 +467,7 @@ namespace world_sim {
 					return "its floor isn't there";
 				}
 				const auto done = to.drawing.devCommitWalls(
-					{ends->first, ends->second}, text("material"), text("thickness"), host.value_or(construction::kInvalidFoundation), false
+					world::Frame::at(*origin), *ends, text("material"), text("thickness"), host.value_or(construction::kInvalidFoundation), false
 				);
 				return done.committed > 0 ? std::string() : "something is in its way";
 			}

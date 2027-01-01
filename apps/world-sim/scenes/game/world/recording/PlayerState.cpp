@@ -129,15 +129,13 @@ namespace world_sim {
 				}
 			}
 
+			// What is drawn is written in millimetres beside its frame's origin: places alone would give a corner back a
+			// millimetre off.
 			void construction() {
 				for (const auto& [id, floor] : after.floors) {
 					const PlayerState::Floor* held = heldIn(before.floors, id);
 					if (held == nullptr && !floor.isExtension) {
-						std::string ring;
-						for (const world::WorldPoint& corner : floor.ring) {
-							ring += (ring.empty() ? "" : ";") + pointValue(corner);
-						}
-						write("foundation", {{"ring", ring}, {"material", floor.material}});
+						write("foundation", {{"origin", pointValue(floor.origin)}, {"ring", ringValue(floor.ringMillimeters)}, {"material", floor.material}});
 					} else if (held == nullptr || held->ring != floor.ring || held->holes != floor.holes ||
 							   (floor.removalPending && !held->removalPending)) {
 						unrecorded("foundation modified");
@@ -153,7 +151,8 @@ namespace world_sim {
 						const PlayerState::Floor* host = heldIn(after.floors, wall.host);
 						write(
 							"wall",
-							{{"ends", ends(wall)},
+							{{"origin", pointValue(wall.origin)},
+							 {"ends", ringValue(wall.endsMillimeters)},
 							 {"material", wall.material},
 							 {"thickness", wall.thickness},
 							 {"floor", host != nullptr ? corners(host->ring) : ""}}
@@ -275,7 +274,6 @@ namespace world_sim {
 					const fields::Field* held = heldIn(before.drawnFields, id);
 					const Values		 which{{"field", corners(field.outline)}};
 					if (held == nullptr) {
-						// Its places alone would give a corner back a millimetre off.
 						write(
 							"field",
 							{{"origin", pointValue(field.frame.origin())},
@@ -557,6 +555,8 @@ namespace world_sim {
 				floor.id,
 				PlayerState::Floor{
 					.ring = floor.ring,
+					.ringMillimeters = floor.ringMillimeters,
+					.origin = construction.structureFrame(floor.structure).origin(),
 					.holes = floor.holes,
 					.material = floor.material,
 					.isExtension = floor.mergeTarget != construction::kInvalidFoundation,
@@ -571,6 +571,8 @@ namespace world_sim {
 				PlayerState::Wall{
 					.from = construction.getVertex(wall.v0)->point,
 					.to = construction.getVertex(wall.v1)->point,
+					.endsMillimeters = {construction.getVertex(wall.v0)->millimeters, construction.getVertex(wall.v1)->millimeters},
+					.origin = construction.structureFrame(construction.getVertex(wall.v0)->structure).origin(),
 					.material = wall.material,
 					.thickness = wall.thicknessPreset,
 					.host = wall.hostFoundation,
