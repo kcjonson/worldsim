@@ -886,6 +886,11 @@ private:
 	/// (SourceReachMemo::noteRefusal), so what lies past all of it is not asked about.
 	void noteRefusal(EntityID entity, const struct Task& task, world::WorldPoint position, const struct Memory& memory);
 
+	/// Each colonist who seems to stand on the ground another was found shut in on has his own walked over, once for as long as
+	/// a verdict lasts: one who never looks for a way himself learns it too, and one outside its bounds' corner is found free.
+	void walkOverSharedGround();
+	void walkOverHisGround(EntityID entity, struct SourceReachMemo& memo, world::WorldPoint position, const struct Memory& memory);
+
 	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need chain's by the query its
 	/// running `go` asks (resolveChainTarget); null for a task that asks no round.
 	[[nodiscard]] std::uint8_t* roundWideningOf(struct SourceReachMemo& memo, const struct Task& task) const;

@@ -162,10 +162,6 @@ namespace ecs {
 		return stand.has_value() && memo.isPastHisGround(at, kPlaceKeyCentreReachMeters + world::distanceMeters(at, *stand));
 	}
 
-	bool tellsOthersNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target, world::WorldPoint other) {
-		return memo.hasVerdict(target) || (!memo.isOffHisGround(other) && knowsNoWayTo(memo, navigation, target));
-	}
-
 	bool isRouteEndUnknown(
 		const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, geometry::nav::ComponentLabel his, world::WorldPoint target
 	) {

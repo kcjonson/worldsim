@@ -21,8 +21,9 @@ using geometry::Ring;
 using geometry::Vec2i64;
 using geometry::globe::Frame;
 using vision::BodyKind;
-using vision::globe::PlacedOccluder;
+using vision::globe::PlacedRing;
 using vision::globe::PlacedSight;
+using vision::globe::RingInReach;
 using vision::globe::testing::kSpots;
 using vision::globe::testing::LaidGround;
 using vision::globe::testing::Spot;
@@ -49,11 +50,12 @@ namespace {
 			return ground.ringFrom(ground.eyeAt(at), there);
 		}
 
-		std::vector<const PlacedOccluder*> within(const Vec2i64& at, std::int64_t radiusMm) const {
-			std::vector<const PlacedOccluder*> found;
+		std::vector<RingInReach> within(const Vec2i64& at, std::int64_t radiusMm) const {
+			std::vector<RingInReach> found;
 			placed.within(ground.eyeAt(at), radiusMm, found);
 			return found;
 		}
+		const PlacedRing& nearestTo(const Vec2i64& at, std::int64_t radiusMm) const { return placed.ring(within(at, radiusMm).front().slot); }
 
 		LaidGround					 ground{GetParam()};
 		geometry::globe::SightBodies bodies{ground.planet};
@@ -72,17 +74,19 @@ TEST_P(RoundPlacedSight, MeasuresFindsAndForgets) {
 	EXPECT_EQ(within({1'000, 0}, 802).size(), 1U);
 	EXPECT_TRUE(within({1'000, 0}, 798).empty());
 	EXPECT_TRUE(within({1'000, 0}, -1).empty());
-	const PlacedOccluder bush = *within({1'000, 0}, 802).front();
+	const RingInReach found = within({1'000, 0}, 802).front();
+	const PlacedRing  bush = placed.ring(found.slot);
 	EXPECT_EQ(bush.perimeterMm, 1'600);
 	EXPECT_EQ(bush.diameterMm, 565);
 	EXPECT_EQ(bush.kind, BodyKind::Soft);
 	EXPECT_EQ(bush.arrivedMs, 5'000);
-	EXPECT_EQ(bush.defName, "Bush");
+	EXPECT_EQ(placed.shape(found.slot).defName, "Bush");
 
 	const Frame				eye = ground.eyeAt({1'000, 0});
-	const vision::SightBody body = bush.sightBody(eye, 77);
+	const vision::SightBody body = placed.sightBody(found, eye, 77);
 	EXPECT_EQ(body.id, bush.serial);
 	EXPECT_EQ(body.arrival, 77);
+	EXPECT_EQ(body.centre, eye.toMillimeters(bush.centre));
 	EXPECT_EQ(body.edges.size(), 4U);
 	EXPECT_TRUE(body.faces.empty());
 	geometry::Int128 doubled(0);
@@ -92,16 +96,16 @@ TEST_P(RoundPlacedSight, MeasuresFindsAndForgets) {
 	}
 	EXPECT_GT(doubled.sign(), 0) << "the solid is on the left";
 
-	const std::vector<const PlacedOccluder*> boulder = within({50'000, 1'000}, 1'000);
+	const std::vector<RingInReach> boulder = within({50'000, 1'000}, 1'000);
 	ASSERT_EQ(boulder.size(), 1U);
-	EXPECT_EQ(boulder.front()->kind, BodyKind::Opaque);
-	EXPECT_EQ(boulder.front()->sightBody(ground.eyeAt({50'000, 1'000}), 0).faces.size(), 4U);
+	EXPECT_EQ(placed.ring(boulder.front().slot).kind, BodyKind::Opaque);
+	EXPECT_EQ(placed.sightBody(boulder.front(), ground.eyeAt({50'000, 1'000}), 0).faces.size(), 4U);
 	EXPECT_TRUE(bodies.insideSolid(ground.at({50'000, 0})));
 	EXPECT_FALSE(bodies.insideSolid(ground.at({0, 0})));
 
 	placed.add(keyAt({0, 0}), std::vector<Ring>{kSquare}, "Bush", 9'000);
 	EXPECT_EQ(placed.size(), 2U);
-	EXPECT_GT(within({0, 0}, 1'000).front()->serial, bush.serial) << "one put in again is another";
+	EXPECT_GT(within({0, 0}, 1'000).front().serial, bush.serial) << "one put in again is another";
 	placed.remove(keyAt({50'000, 0}));
 	placed.remove(keyAt({70'000, 0}));
 	EXPECT_EQ(placed.size(), 1U);
@@ -112,12 +116,12 @@ TEST_P(RoundPlacedSight, MeasuresFindsAndForgets) {
 
 TEST_P(RoundPlacedSight, KindIsTheWholeBodysAndFollowsTheLeastSize) {
 	placed.add(keyAt({0, 0}), std::vector<Ring>{kChevron}, "Chevron", 0);
-	EXPECT_EQ(within({0, 0}, 2'000).front()->kind, BodyKind::Opaque) << "concave";
+	EXPECT_EQ(nearestTo({0, 0}, 2'000).kind, BodyKind::Opaque) << "concave";
 	// Small ones far enough apart are opaque together.
 	placed.add(keyAt({10'000, 0}), std::vector<Ring>{rectangle({-900, -100}, {-700, 100}), rectangle({700, -100}, {900, 100})}, "Pair", 0);
-	for (const PlacedOccluder* part : within({10'000, 0}, 2'000)) {
-		EXPECT_EQ(part->kind, BodyKind::Opaque);
-		EXPECT_EQ(part->diameterMm, 282);
+	for (const RingInReach& part : within({10'000, 0}, 2'000)) {
+		EXPECT_EQ(placed.ring(part.slot).kind, BodyKind::Opaque);
+		EXPECT_EQ(placed.ring(part.slot).diameterMm, 282);
 	}
 	const auto inPair = ground.eyeAt({10'000, 0}).toPlace(Vec2i64{800, 0});
 	placed.add(keyAt({20'000, 0}), std::vector<Ring>{kSquare}, "Bush", 0);
@@ -125,12 +129,12 @@ TEST_P(RoundPlacedSight, KindIsTheWholeBodysAndFollowsTheLeastSize) {
 	EXPECT_FALSE(bodies.insideSolid(ground.at(inBush)));
 	EXPECT_TRUE(bodies.insideSolid(inPair));
 	placed.setOpaqueLeastDiameterMm(500);
-	EXPECT_EQ(within(inBush, 500).front()->kind, BodyKind::Opaque);
+	EXPECT_EQ(nearestTo(inBush, 500).kind, BodyKind::Opaque);
 	EXPECT_TRUE(bodies.insideSolid(ground.at(inBush)));
 	placed.setOpaqueLeastDiameterMm(5'000);
 	EXPECT_FALSE(bodies.insideSolid(ground.at(inBush)));
 	EXPECT_FALSE(bodies.insideSolid(inPair));
-	EXPECT_EQ(within({0, 0}, 2'000).front()->kind, BodyKind::Opaque) << "concave still";
+	EXPECT_EQ(nearestTo({0, 0}, 2'000).kind, BodyKind::Opaque) << "concave still";
 }
 
 // A wood of trunks and boulders, asked from many spots: those the plain sum over every outline finds, in the order they came,
@@ -190,16 +194,16 @@ TEST_P(RoundPlacedSight, AWoodIsWhatItsOutlinesSay) {
 		if (onTheEdge) {
 			continue;
 		}
-		const std::vector<const PlacedOccluder*> near = within(at, radius);
-		std::vector<std::uint64_t>				 serials;
-		std::ranges::transform(near, std::back_inserter(serials), &PlacedOccluder::serial);
+		const std::vector<RingInReach> near = within(at, radius);
+		std::vector<std::uint64_t>	   serials;
+		std::ranges::transform(near, std::back_inserter(serials), &RingInReach::serial);
 		ASSERT_EQ(serials, expected);
 		found += near.size();
 
 		const Frame						  eye = ground.eyeAt(at);
 		std::vector<geometry::ForestBody> roundBodies;
-		for (const PlacedOccluder* tree : near) {
-			geometry::ForestBody body = tree->forestBody(eye, geometry::kFractionOne, forest);
+		for (const RingInReach& tree : near) {
+			geometry::ForestBody body = placed.forestBody(tree, geometry::kFractionOne, forest);
 			// In the ground's own directions, which over the pole aren't the eye's.
 			body.centre = ground.backFrom(eye, body.centre) - at;
 			roundBodies.push_back(body);
@@ -214,6 +218,41 @@ TEST_P(RoundPlacedSight, AWoodIsWhatItsOutlinesSay) {
 		}
 	}
 	EXPECT_GT(found, 2'000U);
+}
+
+// Whoever was built with a soft ring in reach has its outline after it is gone, though another stands in its place.
+TEST_P(RoundPlacedSight, ASoftRingGoneKeepsItsOutlineUntilItIsForgotten) {
+	const Vec2i64 at{3'000, -1'000};
+	placed.add(keyAt(at), std::vector<Ring>{kSquare}, "Bush", 0);
+	const Frame				eye = ground.eyeAt({0, 0});
+	const RingInReach		found = within({0, 0}, 5'000).front();
+	const vision::SoftRing	soft{.serial = found.serial, .slot = found.slot, .centre = found.centre, .diameterMm = 565, .arrival = 77};
+	const vision::SightBody expected = placed.sightBody(found, eye, 77);
+	const auto				expectOutline = [&](const char* when) {
+		 SCOPED_TRACE(when);
+		 // Lent by an opaque body that had more of everything.
+		 vision::SightBody out{.kind = BodyKind::Opaque, .edges = std::vector<geometry::OccluderSegment>(9), .faces = std::vector<vision::Face>(3)};
+		 placed.outlineOf(soft, eye, out);
+		 EXPECT_EQ(out.kind, BodyKind::Soft);
+		 EXPECT_EQ(out.id, found.serial);
+		 EXPECT_EQ(out.centre, expected.centre);
+		 EXPECT_EQ(out.diameterMm, 565);
+		 EXPECT_EQ(out.arrival, 77);
+		 EXPECT_EQ(out.defName, "Bush");
+		 EXPECT_TRUE(out.faces.empty());
+		 EXPECT_EQ(out.previousEdge, expected.previousEdge);
+		 ASSERT_EQ(out.edges.size(), expected.edges.size());
+		 for (std::size_t edge = 0; edge < out.edges.size(); ++edge) {
+			 EXPECT_EQ(out.edges[edge].a, expected.edges[edge].a);
+			 EXPECT_EQ(out.edges[edge].b, expected.edges[edge].b);
+		 }
+	};
+	expectOutline("standing");
+	placed.remove(keyAt(at));
+	expectOutline("gone");
+	placed.add(keyAt({4'000, 0}), std::vector<Ring>{rectangle({-100, -300}, {100, 300})}, "Sapling", 0);
+	ASSERT_EQ(within({0, 0}, 9'000).front().slot, found.slot);
+	expectOutline("another in its place");
 }
 
 INSTANTIATE_TEST_SUITE_P(Spots, RoundPlacedSight, ::testing::ValuesIn(kSpots), [](const auto& spot) {

@@ -6,6 +6,7 @@
 #include "scenes/game/world/recording/OrderRecorder.h"
 #include "scenes/game/world/recording/PlayerState.h"
 
+#include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
@@ -70,7 +71,7 @@ namespace {
 	}
 
 	RecordedStart startOn(const worldgen::GeneratedWorld& planet) {
-		const world::WorldPoint drop = world::test::origin();
+		const world::WorldPoint drop = world::test::origin(construction::test::buildableAt(world::test::testPlace()).chunk());
 		const worldgen::LatLon	origin = worldgen::globe::latLonOf(drop.place());
 		return {
 			.sessionSeed = 7,

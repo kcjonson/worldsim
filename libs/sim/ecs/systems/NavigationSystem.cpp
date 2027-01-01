@@ -519,11 +519,20 @@ namespace ecs {
 			for (float step = kRingMeters * 0.5F; isAnywhereRefused && best.has_value() && step > kSettledWithinMeters; step *= 0.5F) {
 				// A push along a wall can go on winning a hair: that is as good as settled.
 				for (float before = std::numeric_limits<float>::infinity(); std::sqrt(bestD2) < before - 0.1F * step;) {
-					before				 = std::sqrt(bestD2);
-					const glm::vec2 from = *best;
-					for (int index = 0; index < 8; ++index) {
-						const float angle = std::numbers::pi_v<float> * 0.25F * static_cast<float>(index);
-						consider(from + glm::vec2{std::cos(angle), std::sin(angle)} * step);
+					before			 = std::sqrt(bestD2);
+					const float ring = before - step;
+					if (ring <= 0.0F) {
+						break;
+					}
+					// Round `meters`, `step` nearer, both ways from the best: as far as a straight edge of what he may go to, at
+					// any slant, comes back within that ring.
+					const glm::vec2 from   = (*best - meters) / before;
+					const float		turns  = (std::sqrt(2.0F * before * step) + kRingMeters) / ring;
+					for (float turned = 0.0F; turned <= std::min(turns, std::numbers::pi_v<float>); turned += step / ring) {
+						const glm::vec2 along = from * std::cos(turned) * ring;
+						const glm::vec2 aside = glm::vec2{-from.y, from.x} * std::sin(turned) * ring;
+						consider(meters + along + aside);
+						consider(meters + along - aside);
 					}
 				}
 			}
