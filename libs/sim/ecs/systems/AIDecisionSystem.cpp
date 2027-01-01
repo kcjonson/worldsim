@@ -1686,14 +1686,10 @@ namespace ecs {
 		if (strip == nullptr) {
 			return;
 		}
-		if (const std::uint64_t from = memo->looksForFieldFrom(strip->field); walkedForWaysAt == m_tick || from > m_tick) {
-			memo->putOffField(strip->field, std::max(from, m_tick + 1));
-		} else {
-			lookForWaysTo(strip->field, entity, *memo, position, memory);
-		}
+		memo->putOffField(strip->field, std::max(memo->looksForFieldFrom(strip->field), m_tick + 1));
 	}
 
-	void AIDecisionSystem::lookForWaysTo(EntityID field, EntityID entity, SourceReachMemo& memo, world::WorldPoint position, const Memory& memory) {
+	std::vector<world::WorldPoint> AIDecisionSystem::endsOfStrips(EntityID field) const {
 		std::vector<world::WorldPoint> ends;
 		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
 			for (const OpenStrip& strip : strips->openStrips(field)) {
@@ -1705,22 +1701,35 @@ namespace ecs {
 		std::ranges::sort(ends);
 		const auto repeated = std::ranges::unique(ends);
 		ends.erase(repeated.begin(), repeated.end());
-		if (std::optional<std::vector<world::WorldPoint>> noWayTo = walkForWaysTo(ends, entity, position, memory)) {
-			memo.recordFieldEnds(field, position, m_tick, std::move(*noWayTo));
-		} else {
-			memo.putOffField(field, m_tick + SourceReachMemo::kVerdictMinTicks);
-		}
+		return ends;
 	}
 
 	void AIDecisionSystem::lookForWaysDue() {
 		if (m_navSystem == nullptr || !m_navSystem->hasMesh()) {
 			return;
 		}
+		std::size_t steps = kLookStepsAnUpdate;
+		LookState	state = LookState::Dropped;
+		while (state == LookState::Dropped) {
+			if (!lookUnderWay.has_value()) {
+				lookUnderWay = nextFieldLook();
+				if (!lookUnderWay.has_value()) {
+					return;
+				}
+			}
+			state = goOnWith(*lookUnderWay, steps);
+			if (state != LookState::GoesOn) {
+				lookUnderWay.reset();
+			}
+		}
+	}
+
+	std::optional<AIDecisionSystem::FieldLook> AIDecisionSystem::nextFieldLook() {
 		struct Due {
-			EntityID						   entity = kInvalidEntity;
-			SourceReachMemo*				   memo = nullptr;
-			const Memory*					   memory = nullptr;
-			world::WorldPoint				   stand;
+			EntityID						  entity = kInvalidEntity;
+			const SourceReachMemo*			  memo = nullptr;
+			const Memory*					  memory = nullptr;
+			world::WorldPoint				  stand;
 			const SourceReachMemo::FieldEnds* field = nullptr;
 		};
 		Due		   longest;
@@ -1735,33 +1744,98 @@ namespace ecs {
 			}
 		}
 		if (longest.field == nullptr) {
-			return;
+			return std::nullopt;
 		}
-		const EntityID field = longest.field->field;
-		if (!world->isAlive(field)) {
-			longest.memo->forgetField(field);
-			return;
+		const bool			  isForStand = !longest.field->isPutOff;
+		std::vector<EntityID> fields{longest.field->field};
+		if (!isForStand) {
+			for (const SourceReachMemo::FieldEnds& field : longest.memo->fieldsLookedOver()) {
+				if (field.isPutOff && field.isDue(longest.stand, m_tick) && field.field != fields.front()) {
+					fields.push_back(field.field);
+				}
+			}
 		}
-		if (longest.field->isPutOff) {
-			lookForWaysTo(field, longest.entity, *longest.memo, longest.stand, *longest.memory);
-			return;
-		}
-		const std::optional<std::vector<world::WorldPoint>> noWayTo =
-			walkForWaysTo(std::span(&longest.stand, 1), longest.entity, longest.field->at, *longest.memory);
-		if (noWayTo.has_value() && noWayTo->empty()) {
-			longest.memo->noteOnFieldsGround(field, longest.stand, m_tick);
-		} else {
-			longest.memo->forgetField(field);
-		}
+		const auto*				agentRadius = world->getComponent<AgentRadius>(longest.entity);
+		const float				radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
+		const world::WorldPoint from = isForStand ? longest.field->at : longest.stand;
+		return FieldLook{
+			.colonist = longest.entity,
+			.beliefVersion = longest.memory->beliefVersion,
+			.from = from,
+			.isForStand = isForStand,
+			.fields = std::move(fields),
+			.ways = WayLook(*m_navSystem, from, radius, longest.entity),
+		};
 	}
 
-	std::optional<std::vector<world::WorldPoint>> AIDecisionSystem::walkForWaysTo(
-		std::span<const world::WorldPoint> places, EntityID entity, world::WorldPoint from, const Memory& memory
-	) {
-		walkedForWaysAt = m_tick;
-		const auto* agentRadius = world->getComponent<AgentRadius>(entity);
-		const float radius = agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F;
-		return m_navSystem->placesWithNoWay(places, from, radius, {&memory.knownSegments, &memory.knownOpenings}, entity);
+	AIDecisionSystem::LookState AIDecisionSystem::goOnWith(FieldLook& look, std::size_t& steps) {
+		const bool	isThere = world->isAlive(look.colonist);
+		const auto* location = isThere ? world->getComponent<Location>(look.colonist) : nullptr;
+		const auto* memory = isThere ? world->getComponent<Memory>(look.colonist) : nullptr;
+		auto*		memo = isThere ? world->getComponent<SourceReachMemo>(look.colonist) : nullptr;
+		if (location == nullptr || memory == nullptr || memo == nullptr || memory->beliefVersion != look.beliefVersion) {
+			return LookState::Dropped;
+		}
+		bool	   isAnyDone = false;
+		const auto goToNextField = [&look] {
+			look.fields.erase(look.fields.begin());
+			look.isFieldBegun = false;
+			look.updates = 0;
+		};
+		const auto giveUp = [&](EntityID field) {
+			if (look.isForStand) {
+				memo->forgetField(field);
+			} else {
+				memo->putOffField(field, m_tick + SourceReachMemo::kVerdictMinTicks);
+			}
+		};
+		while (!look.fields.empty()) {
+			const EntityID							field = look.fields.front();
+			const SourceReachMemo::FieldEnds* const record = memo->fieldLookedOver(field);
+			if (!world->isAlive(field)) {
+				memo->forgetField(field);
+			}
+			if (!world->isAlive(field) || record == nullptr || record->isPutOff == look.isForStand) {
+				goToNextField();
+				continue;
+			}
+			if (!look.isFieldBegun) {
+				look.ways.lookFor(look.isForStand ? std::vector<world::WorldPoint>{} : endsOfStrips(field));
+				look.isFieldBegun = true;
+			}
+			const world::WorldPoint stand = location->point;
+			switch (look.ways.goOn({&memory->knownSegments, &memory->knownOpenings}, stand, steps)) {
+				case WayLook::Progress::Looking:
+					if (++look.updates >= kMostUpdatesAField) {
+						giveUp(field);
+						goToNextField();
+					}
+					return look.fields.empty() ? LookState::Over : LookState::GoesOn;
+				case WayLook::Progress::NowhereToStand:
+					std::ranges::for_each(look.fields, giveUp);
+					return LookState::Over;
+				case WayLook::Progress::OnOtherGround:
+					if (!look.isForStand) {
+						const auto* agentRadius = world->getComponent<AgentRadius>(look.colonist);
+						look.from = stand;
+						look.ways = WayLook(*m_navSystem, stand, agentRadius != nullptr ? agentRadius->radiusMeters : 0.3F, look.colonist);
+						look.isFieldBegun = false;
+						continue;
+					}
+					memo->forgetField(field);
+					break;
+				case WayLook::Progress::Done:
+					if (!look.isForStand) {
+						const std::span<const world::WorldPoint> noWayTo = look.ways.noWayTo();
+						memo->recordFieldEnds(field, look.from, m_tick, {noWayTo.begin(), noWayTo.end()});
+					}
+					memo->noteOnFieldsGround(field, stand, m_tick);
+					break;
+			}
+			isAnyDone = true;
+			goToNextField();
+		}
+		return isAnyDone ? LookState::Over : LookState::Dropped;
 	}
 
 	void AIDecisionSystem::walkOverSharedGround() {

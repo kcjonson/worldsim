@@ -28,6 +28,7 @@
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "TimeSystem.h"
+#include "WayLook.h"
 #include "PlacedNothing.test.h"
 #include "QuickStartLanding.bench.h"
 
@@ -75,6 +76,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -881,9 +883,10 @@ namespace {
 	}
 
 	// Which ends of a hectare's strips a colonist beside it has no way to, in the obstacle field, as one refused route to a
-	// strip asks it on the main thread. range(0): 0 with walls all round the hectare, 1 with half the far one left out, so it
-	// can be reached after all, 2 as 0 with 180 walls more, along the ends of the strips, so 720 of them lie in a wall.
-	// range(1): how many of the 1,100 are asked at once.
+	// strip asks it on the main thread: medianUs and maxUs for all of it at once, then how many updates it takes at the steps the
+	// colony has for it in each, and the dearest of them. range(0): 0 with walls all round the hectare, 1 with half the far one
+	// left out, so it can be reached after all, 2 as 0 with 180 walls more, along the ends of the strips, so 720 of them lie in a
+	// wall. range(1): how many of the 1,100 are asked at once.
 	void BM_FieldEndsWithNoWay(benchmark::State& state) {
 		constexpr int	kAsks = 50;
 		constexpr float kSide = 100.0F;
@@ -933,9 +936,21 @@ namespace {
 			std::size_t			noWay = 0;
 			for (int ask = 0; ask < kAsks; ++ask) {
 				const Clock::time_point start = Clock::now();
-				const auto				found = rig.nav.placesWithNoWay(ends, *from, kAgentRadius, {}, rig.movers.front());
+				WayLook					look(rig.nav, *from, kAgentRadius, rig.movers.front());
+				look.lookFor(ends);
+				std::size_t steps = std::numeric_limits<std::size_t>::max();
+				(void)look.goOn({}, *from, steps);
 				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
-				noWay = found.has_value() ? found->size() : 0;
+				noWay = look.noWayTo().size();
+			}
+			std::vector<double> updateUs;
+			WayLook				look(rig.nav, *from, kAgentRadius, rig.movers.front());
+			look.lookFor(ends);
+			for (auto progress = WayLook::Progress::Looking; progress == WayLook::Progress::Looking;) {
+				std::size_t				steps = AIDecisionSystem::kLookStepsAnUpdate;
+				const Clock::time_point start = Clock::now();
+				progress = look.goOn({}, *from, steps);
+				updateUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
 			}
 			if (isOpen ? noWay > (ends.size() + 1) / 2 : noWay != ends.size()) {
 				state.SkipWithError("he has a way to most of the ends exactly when a wall is left open, and here he hadn't");
@@ -944,11 +959,12 @@ namespace {
 			state.counters["medianUs"] = atPercentile(askUs, 0.5);
 			state.counters["maxUs"]	   = atPercentile(askUs, 1.0);
 			state.counters["noWay"]	   = static_cast<double>(noWay);
+			state.counters["updates"] = static_cast<double>(updateUs.size());
+			state.counters["dearestUpdateUs"] = atPercentile(updateUs, 1.0);
 		}
 	}
 
-	// Whether a colonist 305 m from where he stood is still on the same ground, in the obstacle field: placesWithNoWay for the
-	// one place.
+	// Whether a colonist 305 m from where he stood is still on the same ground, in the obstacle field, told at once.
 	void BM_StillOnHisGroundFarOff(benchmark::State& state) {
 		constexpr int kAsks = 50;
 		for (auto _ : state) {
@@ -965,9 +981,11 @@ namespace {
 			std::vector<double> askUs;
 			for (int ask = 0; ask < kAsks; ++ask) {
 				const Clock::time_point start = Clock::now();
-				const auto				noWay = rig.nav.placesWithNoWay(std::array{*stands}, *stood, kAgentRadius, {}, rig.movers.front());
+				WayLook					look(rig.nav, *stood, kAgentRadius, rig.movers.front());
+				std::size_t				steps = std::numeric_limits<std::size_t>::max();
+				const WayLook::Progress progress = look.goOn({}, *stands, steps);
 				askUs.push_back(std::chrono::duration<double, std::micro>(Clock::now() - start).count());
-				if (!noWay.has_value() || !noWay->empty()) {
+				if (progress != WayLook::Progress::Done) {
 					state.SkipWithError("he has no way there");
 					return;
 				}

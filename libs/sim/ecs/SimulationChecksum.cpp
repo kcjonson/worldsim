@@ -615,6 +615,27 @@ namespace ecs {
 			});
 		}
 
+		[[nodiscard]] uint64_t waysLookedFor(const World& world) {
+			const auto* decisions = world.tryGetSystem<AIDecisionSystem>();
+			if (decisions == nullptr || !decisions->fieldLook().has_value()) {
+				return 0;
+			}
+			const AIDecisionSystem::FieldLook& look = *decisions->fieldLook();
+			StateHash						   hash(look.colonist);
+			hash.addAll(
+				look.beliefVersion,
+				look.from,
+				look.isForStand,
+				look.fields,
+				look.isFieldBegun,
+				look.updates,
+				look.ways.placesAsked(),
+				look.ways.noWayTo().size(),
+				look.ways.stepsFromStart()
+			);
+			return hash.value();
+		}
+
 		[[nodiscard]] uint64_t goals(const World& world) {
 			uint64_t sum = 0;
 			for (const GoalType type :
@@ -802,7 +823,7 @@ namespace ecs {
 		SimulationChecksum sum;
 		sum.of(ChecksumPart::Clock) = clock(world);
 		sum.of(ChecksumPart::Random) = draws(world);
-		sum.of(ChecksumPart::Routes) = routes(world);
+		sum.of(ChecksumPart::Routes) = routes(world) + waysLookedFor(world);
 		sum.of(ChecksumPart::Positions) = positions(world);
 		sum.of(ChecksumPart::Memories) = memories(world);
 		sum.of(ChecksumPart::People) = people(world);

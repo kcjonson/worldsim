@@ -38,6 +38,7 @@
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
 #include "ToolSearch.h"
+#include "WayLook.h"
 
 #include <assets/Entries.h>
 #include <assets/MoodConfig.h>
@@ -428,7 +429,10 @@ public:
 	/// Set the NavigationSystem used to resolve a navmesh path when a task picks a destination.
 	/// The running game always wires this; null is only for headless tests, where movement is a
 	/// direct MovementTarget follow (no mesh exists to path over).
-	void setNavigationSystem(NavigationSystem* navSystem) { m_navSystem = navSystem; }
+	void setNavigationSystem(NavigationSystem* navSystem) {
+		m_navSystem = navSystem;
+		lookUnderWay.reset();
+	}
 
 	/// Set the topology a foundation's outline is read from, to judge a lone builder spot's stand point
 	/// (construction::standServesBuilderSpot). Null leaves a lone spot's stand point unjudged.
@@ -466,6 +470,29 @@ public:
 			visit(job.colonist, job.claims);
 		}
 	}
+
+	/// What somebody was refused a way to is looked for a few steps an update, so that no update pays for a whole walk. The ends
+	/// of the strips of each field he had put off when the look began are looked for, or, for a field looked over before, whether
+	/// he still stands on that ground: through a locked door held open, or set down by the player, he comes to other ground with
+	/// neither his belief nor the mesh moving.
+	struct FieldLook {
+		EntityID			  colonist = kInvalidEntity;
+		std::uint64_t		  beliefVersion = 0;
+		world::WorldPoint	  from;
+		bool				  isForStand = false;
+		std::vector<EntityID> fields; // the one being looked over first
+		bool				  isFieldBegun = false;
+		std::uint64_t		  updates = 0; // spent on the first field
+		WayLook				  ways;
+	};
+	/// How many steps of the walk (WayLook) an update takes for the whole colony.
+	static constexpr std::size_t kLookStepsAnUpdate = 2000;
+	/// A field not done with by then is given up until a verdict would be asked about again, so the next in turn is waited for no
+	/// longer than that for each field before it.
+	static constexpr std::uint64_t kMostUpdatesAField = 300;
+
+	/// The one under way, for a checksum of the simulation.
+	[[nodiscard]] const std::optional<FieldLook>& fieldLook() const { return lookUnderWay; }
 
 	/// Why an order or direct control was not given.
 	enum class OrderRefusal : uint8_t {
@@ -886,18 +913,18 @@ private:
 	/// (SourceReachMemo::noteRefusal), so what lies past all of it is not asked about.
 	void noteRefusal(EntityID entity, const struct Task& task, world::WorldPoint position, const struct Memory& memory);
 
-	/// The ends of `field`'s open strips he has no way to, from where he stands, all looked for in one walk over the ground.
-	void lookForWaysTo(EntityID field, EntityID entity, struct SourceReachMemo& memo, world::WorldPoint position, const struct Memory& memory);
-
-	/// The one walk of this update for a field's ends somebody waits to have looked for, whoever has been due longest, or to see
-	/// that he still stands on the ground they were looked for from: through a locked door held open, or set down by the
-	/// player, he comes to other ground with neither his belief nor the mesh moving.
+	/// Goes on with the one look for ways of the whole colony, and begins the next when there is none. One that is dropped makes
+	/// way for the next at once; one that ends with something found takes the update.
 	void lookForWaysDue();
 
-	/// The places `entity` has no way to from `from` (NavigationSystem::placesWithNoWay), with his width and belief. Takes this
-	/// update's walk.
-	[[nodiscard]] std::optional<std::vector<world::WorldPoint>>
-	walkForWaysTo(std::span<const world::WorldPoint> places, EntityID entity, world::WorldPoint from, const struct Memory& memory);
+	/// The look of whoever has been due longest. None when nobody is.
+	[[nodiscard]] std::optional<FieldLook> nextFieldLook();
+
+	enum class LookState : std::uint8_t { GoesOn, Over, Dropped };
+	LookState goOnWith(FieldLook& look, std::size_t& steps);
+
+	/// The ends of the field's open strips, sorted, each once.
+	[[nodiscard]] std::vector<world::WorldPoint> endsOfStrips(EntityID field) const;
 
 	/// Each colonist who seems to stand on the ground another was found shut in on has his own walked over, once for as long as
 	/// a verdict lasts: one who never looks for a way himself learns it too, and one outside its bounds' corner is found free.
@@ -2306,7 +2333,7 @@ private:
 
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
-	std::uint64_t walkedForWaysAt = 0; // the update walkForWaysTo was last asked in
+	std::optional<FieldLook> lookUnderWay;
 
 	/// The number of the last route to land (NavPath::routeNumber)
 	std::uint64_t m_routesLanded = 0;

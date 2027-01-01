@@ -190,7 +190,7 @@ namespace ecs {
 			world::WorldPoint			   at;		  ///< where they were looked for from
 			std::uint64_t				   tick = 0;  ///< the AI update they were looked for in
 			std::vector<world::WorldPoint> noWayTo;	  ///< sorted
-			bool						   isPutOff = false; ///< refused again since: he passes by every end until they are looked for at `dueAt`
+			bool						   isPutOff = false; ///< refused since: he passes by every end until they have been looked for, from `dueAt` on
 			std::uint64_t				   dueAt = 0; ///< from when on they are looked for, or whether he still stands on that ground
 			world::WorldPoint			   stoodAt;	  ///< where he last was seen to stand on it
 
@@ -231,6 +231,12 @@ namespace ecs {
 
 		void forgetField(EntityID field) {
 			forgetFields([field](const FieldEnds& record) { return record.field == field; });
+		}
+
+		/// Null for a field nothing is known of.
+		[[nodiscard]] const FieldEnds* fieldLookedOver(EntityID field) const {
+			const auto found = std::ranges::find(fields, field, &FieldEnds::field);
+			return found != fields.end() ? &*found : nullptr;
 		}
 
 		/// He passes by every end of `field`'s strips, as of the last keep.

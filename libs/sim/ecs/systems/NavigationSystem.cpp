@@ -1,4 +1,5 @@
 #include "NavigationSystem.h"
+#include "WayLook.h"
 
 #include "DoorSystem.h"
 #include "Doorway.h"
@@ -1380,6 +1381,11 @@ namespace ecs {
 		});
 	}
 
+	struct LandedPatches {
+		std::vector<gnav::ChangedTriangle>	   changes;
+		std::vector<geometry::globe::SpaceBox> ground; // PatchReport::changedGround
+	};
+
 	void NavigationSystem::join() const {
 		if (!running) {
 			return;
@@ -1391,6 +1397,14 @@ namespace ecs {
 		// Routes are restamped here, not on the next tick, since a query may join mid-frame and the AI reads them next.
 		if (feed->generation() != before) {
 			restampRoutes();
+		}
+		std::erase_if(landedFor, [](const std::weak_ptr<LandedPatches>& look) { return look.expired(); });
+		for (const std::weak_ptr<LandedPatches>& look : landedFor) {
+			const std::shared_ptr<LandedPatches> landed = look.lock();
+			for (const geometry::globe::PatchReport& report : jobReports) {
+				landed->changes.insert(landed->changes.end(), report.changes.begin(), report.changes.end());
+				landed->ground.insert(landed->ground.end(), report.changedGround.begin(), report.changedGround.end());
+			}
 		}
 		std::ranges::move(jobReports, std::back_inserter(routeReports));
 	}
@@ -2161,55 +2175,260 @@ namespace ecs {
 		return reach.extent(kMostExtentSteps);
 	}
 
-	std::optional<std::vector<world::WorldPoint>>
-	NavigationSystem::placesWithNoWay(std::span<const world::WorldPoint> places, world::WorldPoint from, float agentRadiusMeters,
-									  const gnav::BeliefFilter& belief, EntityID mover) const {
-		join();
+	// Here for what this file alone knows of bands and of standing beside things.
+	struct WayLook::Impl {
+		using Reach = geometry::globe::ReachFrom;
+		using SpaceBox = geometry::globe::SpaceBox;
+
+		// What finding a place's triangle costs beside steps of the walk, and what a spot beside one does.
+		static constexpr std::size_t kStepsAPlace = 20;
+		static constexpr std::size_t kStepsASpot = 200;
+
+		const NavigationSystem*		   navigation = nullptr;
+		world::WorldPoint			   from;
+		float						   radius = 0.0F;
+		EntityID					   mover = kInvalidEntity;
+		std::shared_ptr<LandedPatches> landed;
+		std::vector<world::WorldPoint> places;
+
+		// His side, and what it was begun with.
+		std::optional<Reach>	reach;
+		std::optional<SpaceBox> stepOutGround; // read for where he steps out of what he stands in
+		std::uint64_t			doorsRevision = 0;
+		nav::ClosedDoorList		closedToHim;
+
+		std::uint64_t						  wallsVersion = 0;
+		std::optional<std::vector<BuiltBand>> bands; // near any of the places, so each looks through only these
+
+		std::size_t					   answered = 0; // of places
 		std::vector<world::WorldPoint> noWayTo;
-		if (places.empty()) {
-			return noWayTo;
+		float						   farthestSpot = 0.0F; // in metres, from a place to what it might be stood beside from
+
+		std::optional<world::WorldPoint> standAsked;
+		// Beside the place being asked about, once there is no way to that itself.
+		std::optional<WorldStandPoints> spots;
+		std::size_t						nextSpot = 0;
+
+		static void charge(std::size_t& steps, std::size_t taken) { steps -= std::min(steps, taken); }
+
+		[[nodiscard]] std::uint64_t wallsNow() const {
+			return navigation->constructionWorld != nullptr ? navigation->constructionWorld->version() : 0;
 		}
-		// Inside a placed obstacle the ground nearest him is where he steps out, as in moveOrderPoint.
-		std::optional<world::WorldPoint> ground = from;
-		if (componentAt(from) == geometry::nav::kNoComponent) {
-			ground = nearestPathablePoint(from, agentRadiusMeters);
+
+		[[nodiscard]] const std::vector<BuiltBand>& everyBand() const {
+			return builtBands(navigation->builtWallBands, navigation->constructionWorld, navigation->closedDoors);
 		}
-		if (!ground.has_value()) {
-			return std::nullopt;
+
+		// Past the spot it finds, a search reads no more than an obstacle's width on either side of it, or a doorway's.
+		[[nodiscard]] std::int64_t readPast(float meters) const {
+			constexpr double kDoorwayMeters = 2.0;
+			return static_cast<std::int64_t>(std::ceil(
+				1000.0 *
+				(2.0 * obstacleReachMeters() + (4.0 * static_cast<double>(radius)) + kDoorwayMeters + (2.0 * static_cast<double>(meters)))
+			));
 		}
-		geometry::globe::ReachFrom reach(
-			mesh.view(), ground->place(), places.front().place(), radiusMm(agentRadiusMeters), beliefFrom(*ground, belief, mover).belief
-		);
-		if (!reach.reaches(ground->place())) {
-			return std::nullopt;
+
+		[[nodiscard]] SpaceBox boxRound(std::span<const world::WorldPoint> points) const {
+			std::vector<Place> at;
+			at.reserve(points.size());
+			std::ranges::transform(points, std::back_inserter(at), [](const world::WorldPoint& point) { return point.place(); });
+			return geometry::globe::boxRound(navigation->mesh.globe(), at);
 		}
-		// Of every wall built, those near any of the places, so each place looks through only these.
-		const Anchored around{mesh, places.front()};
-		float		   farthest = 0.0F;
-		for (const world::WorldPoint& place : places) {
-			farthest = std::max(farthest, glm::length(around.meters(place)));
+
+		void nextAsked() {
+			spots.reset();
+			nextSpot = 0;
 		}
-		const float					 touched = agentRadiusMeters + kClearMarginMeters;
-		const std::vector<BuiltBand> bands = bandsNear(around, builtBands(builtWallBands, constructionWorld, closedDoors), farthest + 2.0F * touched);
-		const auto isWalkedTo = [&](const world::WorldPoint& place) {
-			if (reach.reaches(place.place())) {
-				return true;
+
+		void forgetAnswers() {
+			answered = 0;
+			noWayTo.clear();
+			farthestSpot = 0.0F;
+			standAsked.reset();
+			nextAsked();
+		}
+
+		// Forgets what is no longer so.
+		void keepUp() {
+			navigation->join();
+			const LandedPatches news = std::exchange(*landed, {});
+			if (!reach.has_value()) {
+				return;
 			}
-			// Where his disc fits he would stand on the place itself, so only the others are worth a spot beside them.
-			const Anchored at{mesh, place};
-			if (pushedClear(at, kAsked, agentRadiusMeters, bandsNear(at, bands, touched)) == std::optional<glm::vec2>(kAsked)) {
-				return false;
+			const bool areWallsNew = wallsVersion != wallsNow();
+			const auto isChanged = [&news](const SpaceBox& box) {
+				return std::ranges::any_of(news.ground, [&box](const SpaceBox& ground) { return ground.meets(box); });
+			};
+			// He may have left a locked doorway, and the door has closed behind him with no door's setting changed.
+			const nav::ClosedDoorList closed = navigation->doorsClosedTo(mover);
+			const bool areHisDoorsNew = closed != closedToHim && (closed == nullptr || closedToHim == nullptr || *closed != *closedToHim);
+			const bool isStepOutNew = stepOutGround.has_value() && (areWallsNew || isChanged(*stepOutGround));
+			const Reach::Kept kept = reach->patched(news.changes);
+			if (doorsRevision != navigation->closedDoors.revision() || areHisDoorsNew || isStepOutNew || kept == Reach::Kept::Nothing) {
+				reach.reset();
+				return;
 			}
-			const WorldStandPoints stands = standPointsBeside(place, from, agentRadiusMeters);
-			for (std::size_t index = 0; index < stands.size(); ++index) {
-				if (reach.reaches(stands[index].place())) {
-					return true;
+			if (areWallsNew) {
+				wallsVersion = wallsNow();
+				bands.reset();
+			}
+			const bool arePlacesNew = !places.empty() && !news.ground.empty() && isChanged(boxRound(places).grown(readPast(farthestSpot)));
+			if (areWallsNew || kept == Reach::Kept::FromStart || arePlacesNew) {
+				forgetAnswers();
+			} else if (!news.changes.empty() && answered == places.size()) {
+				nextAsked();
+			}
+		}
+
+		// Whether he stands anywhere.
+		bool begin(const gnav::BeliefFilter& belief) {
+			forgetAnswers();
+			bands.reset();
+			stepOutGround.reset();
+			wallsVersion = wallsNow();
+			doorsRevision = navigation->closedDoors.revision();
+			closedToHim = navigation->doorsClosedTo(mover);
+			// Inside a placed obstacle the ground nearest him is where he steps out, as in moveOrderPoint.
+			std::optional<world::WorldPoint> ground = from;
+			if (navigation->componentAt(from) == geometry::nav::kNoComponent) {
+				ground = navigation->nearestPathablePoint(from, radius);
+				if (!ground.has_value()) {
+					return false;
+				}
+				stepOutGround =
+					boxRound(std::array{from, *ground}).grown(readPast(static_cast<float>(world::distanceMeters(from, *ground))));
+			}
+			reach.emplace(
+				navigation->mesh.view(),
+				ground->place(),
+				(places.empty() ? from : places.front()).place(),
+				radiusMm(radius),
+				navigation->beliefFrom(*ground, belief, mover).belief,
+				Reach::Lives::OverPatches
+			);
+			if (!reach->canStandAtStart()) {
+				reach.reset();
+			}
+			return reach.has_value();
+		}
+
+		[[nodiscard]] const std::vector<BuiltBand>& bandsOfPlaces(std::size_t& steps) {
+			if (!bands.has_value()) {
+				const Anchored around{navigation->mesh, places.front()};
+				float		   farthest = 0.0F;
+				for (const world::WorldPoint& place : places) {
+					farthest = std::max(farthest, glm::length(around.meters(place)));
+				}
+				bands = bandsNear(around, everyBand(), farthest + (2.0F * (radius + kClearMarginMeters)));
+				charge(steps, everyBand().size());
+			}
+			return *bands;
+		}
+
+		// None when the steps are too few to tell: asked again of the same place, it goes on.
+		std::optional<bool> isWalkedTo(world::WorldPoint place, std::size_t& steps) {
+			if (!spots.has_value()) {
+				const std::optional<bool> isReached = reach->reaches(place.place(), steps);
+				if (isReached != false) {
+					return isReached;
+				}
+				const bool					  isStand = answered == places.size();
+				const std::vector<BuiltBand>& near = isStand ? everyBand() : bandsOfPlaces(steps);
+				// Where his disc fits he would stand on the place itself, so only the others are worth a spot beside them.
+				const Anchored at{navigation->mesh, place};
+				if (pushedClear(at, kAsked, radius, bandsNear(at, near, radius + kClearMarginMeters)) == std::optional<glm::vec2>(kAsked)) {
+					return false;
+				}
+				// The spots look through every wall there is.
+				charge(steps, kStepsASpot + everyBand().size());
+				spots = navigation->standPointsBeside(place, from, radius);
+				const std::optional<world::WorldPoint> spot = spots->empty() ? navigation->nearestPathablePoint(place) : spots->nearest();
+				if (!isStand && spot.has_value()) {
+					farthestSpot = std::max(farthestSpot, static_cast<float>(world::distanceMeters(place, *spot)));
+				}
+			}
+			for (; nextSpot < spots->size(); ++nextSpot) {
+				const std::optional<bool> isReached = reach->reaches((*spots)[nextSpot].place(), steps);
+				if (isReached != false) {
+					return isReached;
 				}
 			}
 			return false;
-		};
-		std::ranges::remove_copy_if(places, std::back_inserter(noWayTo), isWalkedTo);
-		return noWayTo;
+		}
+
+		Progress goOn(const gnav::BeliefFilter& belief, world::WorldPoint stand, std::size_t& steps) {
+			keepUp();
+			if (!reach.has_value() && !begin(belief)) {
+				return Progress::NowhereToStand;
+			}
+			while (answered < places.size()) {
+				const std::optional<bool> isWalked = steps > 0 ? isWalkedTo(places[answered], steps) : std::nullopt;
+				if (!isWalked.has_value()) {
+					return Progress::Looking;
+				}
+				if (!*isWalked) {
+					noWayTo.push_back(places[answered]);
+				}
+				++answered;
+				nextAsked();
+				charge(steps, kStepsAPlace);
+			}
+			// Everything was asked from `from`, so that he walks on changes none of it. It is true of him where he is now for as
+			// long as he has a way there from `from`, which is asked of the same walk, last, and in the same state.
+			while (stand != from) {
+				if (!standAsked.has_value()) {
+					standAsked = stand;
+				}
+				const std::optional<bool> isWalked = steps > 0 ? isWalkedTo(*standAsked, steps) : std::nullopt;
+				if (!isWalked.has_value()) {
+					return Progress::Looking;
+				}
+				const bool isWhereHeIs = *standAsked == stand;
+				nextAsked();
+				standAsked.reset();
+				charge(steps, kStepsAPlace);
+				if (isWhereHeIs) {
+					return *isWalked ? Progress::Done : Progress::OnOtherGround;
+				}
+			}
+			return Progress::Done;
+		}
+	};
+
+	WayLook::WayLook(const NavigationSystem& navigation, world::WorldPoint from, float agentRadiusMeters, EntityID mover)
+		: impl(std::make_unique<Impl>()) {
+		impl->navigation = &navigation;
+		impl->from = from;
+		impl->radius = agentRadiusMeters;
+		impl->mover = mover;
+		impl->landed = std::make_shared<LandedPatches>();
+		navigation.landedFor.push_back(impl->landed);
+	}
+
+	WayLook::~WayLook() = default;
+	WayLook::WayLook(WayLook&& other) noexcept = default;
+	WayLook& WayLook::operator=(WayLook&& other) noexcept = default;
+
+	void WayLook::lookFor(std::vector<world::WorldPoint> places) {
+		impl->places = std::move(places);
+		impl->bands.reset();
+		impl->forgetAnswers();
+	}
+
+	WayLook::Progress WayLook::goOn(const gnav::BeliefFilter& belief, world::WorldPoint stand, std::size_t& steps) {
+		return impl->goOn(belief, stand, steps);
+	}
+
+	std::span<const world::WorldPoint> WayLook::noWayTo() const {
+		return impl->noWayTo;
+	}
+
+	std::size_t WayLook::placesAsked() const {
+		return impl->answered;
+	}
+
+	std::size_t WayLook::stepsFromStart() const {
+		return impl->reach.has_value() ? impl->reach->stepsFromStart() : 0;
 	}
 
 	std::optional<world::WorldPoint>

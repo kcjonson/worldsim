@@ -38,7 +38,7 @@ namespace ecs {
 	enum class ChecksumPart : uint8_t {
 		Clock,
 		Random, // the session's seed and the number of updates, which every draw is made from (EntityDraws.h)
-		Routes, // what each mover is walking to and along
+		Routes, // what each mover is walking to and along, what he has no way to, and how far the look for that is
 		Positions,
 		Memories,	 // of places and things, and what is known at all
 		People,		 // skills, attributes, traits, the work they have done, and who is of the colony

@@ -8419,7 +8419,7 @@ namespace ecs::test {
 		));
 		EXPECT_GT(epochs.size(), 5U);
 		EXPECT_EQ(tries.strips, tries.searches) << "one refusal and he is past the field";
-		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(tries.putOffs, tries.searches) << "put off until he is looked for, and never again";
 		EXPECT_EQ(deliveredTo(site, "Stick"), 6U);
 	}
 
@@ -8446,6 +8446,7 @@ namespace ecs::test {
 			return sum;
 		};
 		std::size_t				most = 0;
+		std::ptrdiff_t			mostWaiting = 0;
 		int						update = 0;
 		std::set<std::uint64_t> epochs;
 		ASSERT_TRUE(runUntil(
@@ -8457,6 +8458,7 @@ namespace ecs::test {
 					look(colonists[index], tries[index]);
 				}
 				most = std::max(most, total(&Tries::searches) - before);
+				mostWaiting = std::max(mostWaiting, std::ranges::count_if(tries, &Tries::isPutOff));
 				// Past when what the first of them found goes again, the ground having changed.
 				const bool isLater = update > static_cast<int>(SourceReachMemo::kVerdictMinTicks) + 20;
 				return isLater && std::ranges::all_of(colonists, [&](EntityID colonist) {
@@ -8468,10 +8470,70 @@ namespace ecs::test {
 		));
 		EXPECT_EQ(most, 1U);
 		EXPECT_GT(epochs.size(), 1U);
-		EXPECT_GT(total(&Tries::putOffs), 0U) << "no two were refused in one update, so this showed nothing";
+		EXPECT_GT(mostWaiting, 1) << "no two waited at once, so this showed nothing";
 		for (const Tries& his : tries) {
 			EXPECT_EQ(his.strips, 2U) << "the one he was refused, and the one he works";
 		}
+	}
+
+	// Without it one who dies while ways are looked for him keeps everybody else waiting, or stays in the checksum.
+	TEST_F(ChainStripTest, WhoeverIsNextIsLookedForAtOnceWhenTheOneBeforeIsGone) {
+		drawField(50, 50);
+		meshAllRound();
+		const EntityID first = createFieldhand({-6.0F, -6.0F});
+		const EntityID second = createFieldhand({-6.0F, -4.0F});
+		knownRing(first, {25.0F, 25.0F}, 27.0F);
+		knowTheBuiltWalls(second);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 10.0F));
+		const EntityID gone = ai->fieldLook()->colonist;
+		const EntityID next = gone == first ? second : first;
+		world->getComponent<SourceReachMemo>(next)->putOffField(store->all().front().entity, 0);
+		world->destroyEntity(gone);
+		world->update(kTick);
+		ASSERT_TRUE(ai->fieldLook().has_value());
+		EXPECT_EQ(ai->fieldLook()->colonist, next);
+
+		const auto checksum = [&] {
+			return checksumOf(*world, &construction, &*store, &worked);
+		};
+		const SimulationChecksum looking = checksum();
+		ai->setNavigationSystem(nav);
+		EXPECT_FALSE(ai->fieldLook().has_value());
+		EXPECT_EQ(looking.partsUnlike(checksum()), std::vector{ChecksumPart::Routes});
+
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 1.0F));
+		world->destroyEntity(next);
+		world->update(kTick);
+		EXPECT_FALSE(ai->fieldLook().has_value());
+	}
+
+	// Without it a field whose look is begun again and again keeps him and everybody after him waiting for good.
+	TEST_F(ChainStripTest, ALookThatNeverEndsIsGivenUpForAWhile) {
+		drawField(50, 50);
+		meshAllRound();
+		const EntityID colonist = createFieldhand({-6.0F, -6.0F});
+		knownRing(colonist, {25.0F, 25.0F}, 27.0F);
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		settle();
+		bool	   isLocked = true;
+		const auto turnTheKey = [&] {
+			isLocked = !isLocked;
+			EXPECT_TRUE(construction.setDoorSetting(
+				farDoor, isLocked ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary
+			));
+		};
+		ASSERT_TRUE(runUntil([&] { return ai->fieldLook().has_value(); }, 10.0F));
+		EXPECT_TRUE(runUntil(
+			[&] {
+				turnTheKey();
+				return !ai->fieldLook().has_value();
+			},
+			static_cast<float>(AIDecisionSystem::kMostUpdatesAField + 10) * kTick
+		));
+		EXPECT_TRUE(noWayTo(colonist).empty()) << "it was done in spite of the key, which hides what this is for";
+		EXPECT_TRUE(world->getComponent<SourceReachMemo>(colonist)->isPutOff(store->all().front().entity));
+		EXPECT_TRUE(runUntil([&] { return !noWayTo(colonist).empty(); }, kFindingSeconds + 10.0F)) << "nor is it looked for again";
 	}
 
 	// Without it what was learned of one strip's ground is read as another's once a strip opens before it.
@@ -8668,7 +8730,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(tries.strips, 1U);
 		EXPECT_EQ(tries.searches, 1U);
-		EXPECT_EQ(tries.putOffs, 0U);
+		EXPECT_EQ(tries.putOffs, 1U);
 		EXPECT_EQ(wired.evaluator->recordCount(goal), 1U);
 
 		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
