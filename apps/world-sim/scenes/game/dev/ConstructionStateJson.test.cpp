@@ -184,7 +184,7 @@ TEST_F(ConstructionStateJsonTest, AFieldSaysItsNameItsRowsAndItsCorners) {
 	ASSERT_EQ(store.rename(1, "The \"big\" one"), "");
 	EXPECT_EQ(
 		world_sim::fieldsJson(store, strips),
-		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"openStrips\":0,\"corners\":" +
+		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"crop\":\"\",\"openStrips\":0,\"corners\":" +
 			world_sim::cornersJson(store.get(1)->outline) + "}]"
 	);
 }

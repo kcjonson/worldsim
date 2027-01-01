@@ -263,6 +263,8 @@ namespace world_sim {
 		// field?pts=x0,y0;x1,y1;...&rows=<degrees>: a field, by the checks and the function a player's is made by, its rows
 		// clockwise from east; answers ok with its id and entity.
 		DevRefusal devField(const DevCall& cmd);
+		// field-crop?id=<field>&crop=<defName>: picks its crop, seen by a colonist or not; without one it has none.
+		DevRefusal devFieldCrop(const DevCall& cmd);
 		// field-remove?id=<field>: what kill refuses, since a field's entity goes with its record.
 		DevRefusal devFieldRemove(const DevCall& cmd);
 		// till?id=<field>&area=<square metres>: works so much of the field's open ground (TillCommand.h).

@@ -92,6 +92,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/FieldSeed.h>
 #include <world/coordinates/CornerBox.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
@@ -343,6 +344,7 @@ namespace world_sim {
 			 {DevParam::id("id").required(), DevParam::text("pts").required(), DevParam::flag("subtract")},
 			 &DevCommandHandler::devFoundationModify, kModifyLeastPoints);
 		verb("field", {DevParam::text("pts").required(), DevParam::number("rows", 0.0, 180.0)}, &DevCommandHandler::devField, kFieldLeastPoints);
+		verb("field-crop", {DevParam::id("id").required(), DevParam::text("crop")}, &DevCommandHandler::devFieldCrop);
 		verb("field-remove", {DevParam::id("id").required()}, &DevCommandHandler::devFieldRemove);
 		verb("till", {DevParam::id("id").required(), DevParam::number("area", 0.0).required()}, &DevCommandHandler::devTill);
 		verb("walls",
@@ -1880,6 +1882,19 @@ namespace world_sim {
 		const fields::Field& field = *m_ctx.simulation->fields().get(added.id);
 		LOG_INFO(Game, "[DevAPI] field #%llu made (%zu pts)", static_cast<unsigned long long>(field.id), field.ring.size());
 		return {.okFields = ",\"id\":" + std::to_string(field.id) + ",\"entity\":" + std::to_string(field.entity)};
+	}
+
+	DevRefusal DevCommandHandler::devFieldCrop(const DevCall& cmd) {
+		const fields::FieldId id = std::strtoull(param(cmd, "id").c_str(), nullptr, 10);
+		const std::string	  plant = param(cmd, "crop");
+		const std::uint32_t	  crop = assets::AssetRegistry::Get().getDefNameId(plant);
+		if (!plant.empty() && !ecs::seedOf(crop).has_value()) {
+			return refuse("field-crop: '" + plant + "' has no <cultivation>");
+		}
+		if (const std::string refusal = m_ctx.simulation->fields().setCrop(id, crop); !refusal.empty()) {
+			return refuse("field-crop: " + refusal);
+		}
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devFieldRemove(const DevCall& cmd) {
