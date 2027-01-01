@@ -12,6 +12,7 @@
 #include "NavigationSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 #include <construction/BuildableGround.h>
 #include <construction/ConstructionPoints.test.h>
@@ -58,6 +59,7 @@
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -2864,6 +2866,40 @@ namespace ecs::test {
 		poll();
 		EXPECT_EQ(construction->groundTaken(field).front().revision, revision + 1);
 		EXPECT_EQ(taken(false), Places({{160, 80}, {180, 20}}));
+	}
+
+	// Without it strips are offered under what leans in or can't be cleared, or are never offered again once goods are gone.
+	TEST_F(FieldClearingTest, AFieldsStripsOpenRoundWhatIsInTheWay) {
+		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, {12.25F, 2.5F})});
+		const EntityID		 lying = pileAt({12.2F, 7.5F}, "Pebble");
+		const EntityID		 field = drawField();
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setStripsCutPerUpdate(100);
+		const auto startsAt = [&](std::int32_t band) {
+			const OpenStrip* strip = strips.find({.field = field, .rowMillidegrees = 0, .band = band, .segment = 0});
+			return strip != nullptr ? ecs::metersApart(strip->firstEnd, fromLanding(12.0F, static_cast<float>(band) + 0.5F)) : -1.0F;
+		};
+		EXPECT_EQ(startsAt(0), -1.0F);
+		poll();
+		EXPECT_EQ(strips.openStrips(field).size(), 20U);
+		constexpr float kRounding = 0.05F;
+		EXPECT_NEAR(startsAt(0), 0.0F, kRounding);
+		EXPECT_NEAR(startsAt(2), 0.5F, kRounding) << "the rock";
+		EXPECT_NEAR(startsAt(4), 0.5F, kRounding) << "the tree that leans in";
+		EXPECT_NEAR(startsAt(7), 0.5F, kRounding) << "the pile";
+		world->destroyEntity(lying);
+		poll();
+		EXPECT_NEAR(startsAt(7), 0.0F, kRounding);
+		EXPECT_NEAR(startsAt(2), 0.5F, kRounding);
+
+		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(field);
+		ASSERT_NE(root, nullptr);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U);
+		ASSERT_EQ(fields::removeField(*world, store, store.all().front().id), "");
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U) << "at once, with the field";
 	}
 
 	// Without it work begins on ground nobody has looked at, or goes under a trunk that stands on the next tile.

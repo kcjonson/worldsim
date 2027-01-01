@@ -17,6 +17,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -232,6 +233,39 @@ namespace fields {
 					EXPECT_TRUE(cutter.open(key, 0xFFFFFULL).empty());
 				}
 			}
+		}
+
+		// Without it ground is worked under part of a body, or kept from work where nothing is.
+		TEST_F(StripCutterTest, AnOutlineClosesTheHalfMetresItLiesOver) {
+			const Field		   field = fieldOf({{0, 0}, {20'000, 0}, {20'000, 3000}, {0, 3000}}, 0);
+			const WorkedGround nothing;
+			const StripCutter  cutter(field, nothing, kSize);
+			using Closed = std::vector<std::tuple<int, int, std::uint64_t>>; // band, segment, half metres
+			const auto closedBy = [&cutter](const Ring& outline) {
+				Closed closed;
+				for (const ClosedStrip& each : cutter.closedBy(outline)) {
+					closed.emplace_back(each.key.band, each.key.segment, each.halfMetres);
+				}
+				return closed;
+			};
+			EXPECT_EQ(closedBy({{100, 200}, {400, 200}, {400, 800}, {100, 800}}), Closed({{0, 0, 0b1}}));
+			EXPECT_EQ(closedBy({{500, 0}, {1000, 0}, {1000, 1000}, {500, 1000}}), Closed({{0, 0, 0b10}})) << "flush all round";
+			EXPECT_EQ(
+				closedBy({{9700, 900}, {10'600, 900}, {10'600, 1100}, {9700, 1100}}),
+				Closed({{0, 0, 0x80000}, {0, 1, 0b11}, {1, 0, 0x80000}, {1, 1, 0b11}})
+			) << "over the corner of four";
+			EXPECT_EQ(closedBy({{0, 0}, {3000, 0}, {3000, 3000}, {0, 3000}}), Closed({{0, 0, 0x3F}, {1, 0, 0x3F}, {2, 0, 0x3F}}))
+				<< "the middle, which no edge comes into, too";
+			EXPECT_EQ(
+				closedBy({{0, 0}, {2500, 0}, {2500, 3000}, {2000, 3000}, {2000, 1000}, {500, 1000}, {500, 3000}, {0, 3000}}),
+				Closed({{0, 0, 0b11111}, {1, 0, 0b10001}, {2, 0, 0b10001}})
+			) << "open between its arms";
+			EXPECT_EQ(closedBy({{750, 900}, {1750, 1900}, {750, 2900}, {-250, 1900}}).size(), 5U) << "a tip in band 0 and two in the segment before";
+			EXPECT_EQ(closedBy({{3200, 500}}), Closed({{0, 0, 0b1000000}}));
+			EXPECT_EQ(closedBy({{10'000, 1000}}), Closed({{1, 1, 0b1}})) << "on the corner of four";
+
+			const StripKey log = cutter.closedBy({{3200, 500}}).front().key;
+			EXPECT_NEAR(areaOf(cutter.open(log, 0b1000000)), 9.5, 1e-9);
 		}
 
 		// Without it work on a strip beside a trunk goes on under it, for a cut from a piece's end used to run on to the strip's.

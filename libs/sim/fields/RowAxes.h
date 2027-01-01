@@ -7,6 +7,7 @@
 #include <core/Vec2i64.h>
 #include <polygon/Region.h>
 #include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPoint.h>
 
 #include <cstdint>
 #include <optional>
@@ -24,6 +25,10 @@ namespace fields {
 	};
 
 	[[nodiscard]] RowAxes axesOf(const Field& field);
+
+	/// `places`, all within reach of its frame, to the nearest millimetre.
+	[[nodiscard]] geometry::Ring	inRows(const RowAxes& rows, const world::PointRing& places);
+	[[nodiscard]] world::WorldPoint placeOf(const RowAxes& rows, const geometry::Vec2i64& point);
 
 	/// `ground` in other axes: the same numbers where the axes are one, and rounded once where the frames are. Between
 	/// frames it goes by way of places, good to a millimetre or two; nullopt where `to` does not reach all of it.
