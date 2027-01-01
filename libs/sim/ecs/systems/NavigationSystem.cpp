@@ -2076,6 +2076,14 @@ namespace ecs {
 		);
 	}
 
+	bool NavigationSystem::isStraightWayClear(world::WorldPoint first, world::WorldPoint second) const {
+		join();
+		const auto isClear = [](const PatchableMesh& ground, std::int32_t triangle) {
+			return gnav::terrainTraversable(ground.triangles()[static_cast<std::size_t>(triangle)]);
+		};
+		return lineOnFaces(mesh, {first, second}, isClear) && !wallBlocksWalking(first, second, {});
+	}
+
 	std::function<float(world::WorldPoint)> NavigationSystem::clearWalkFrom(world::WorldPoint from, float reachMeters, float agentRadiusMeters,
 																			const gnav::BeliefFilter& belief) const {
 		const Anchored		   around{mesh, from};

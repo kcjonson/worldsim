@@ -12,6 +12,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
+#include <ecs/systems/StripSystem.h>
 #include <ecs/systems/WallStandPoint.h>
 
 #include <algorithm>
@@ -337,7 +338,10 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 					});
 				}
 			}
-			contentData = adaptField(world, *field, left, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
+			const auto* strips = world.tryGetSystem<ecs::StripSystem>();
+			const auto	percentTilled = strips != nullptr ? strips->percentWorked(field->entity) : std::nullopt;
+			contentData =
+				adaptField(world, *field, left, percentTilled, turning ? fieldRowTurn->rowMillidegrees : field->rowMillidegrees, actions);
 		}
 	} else if (const auto* roomSel = std::get_if<RoomSelection>(&selection);
 			   roomSel != nullptr && roomDetection != nullptr && constructionWorld != nullptr) {

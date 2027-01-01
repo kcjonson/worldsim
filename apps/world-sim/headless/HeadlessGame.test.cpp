@@ -179,6 +179,9 @@ namespace {
 		HeadlessGame game({.data = data, .planet = planet, .game = {.start = startOn(*planet), .orders = {}}, .workers = Workers::WaitedFor});
 		ecs::World&	 entities = game.entities();
 		game.step();
+		// Tilling it takes them hours, and the piles are to be gone sooner.
+		const assets::EntryLibrary& entries = data.rules().entries;
+		ecs::setWorkPriority(entities, entries.workRows, ecs::kEveryone, entries.findWorkRow("plant"), ecs::kWorkForbidden);
 
 		const fields::Field* field = nullptr;
 		world::WorldPoint	 corner;

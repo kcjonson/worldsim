@@ -666,6 +666,10 @@ public:
 		return m_claims;
 	}
 
+	/// `place` is one `colonist` got to the walk's end for and still can't work: it is passed by as one with no known way is
+	/// (SourceReachMemo's verdicts), for as long.
+	void recordNoWayTo(EntityID colonist, world::WorldPoint place);
+
 	/// File `task`'s current claims with the index, for claims the chain runner took after this update's decisions, so a
 	/// creature whose query reads the index later in the same update sees them. Nothing to file while nobody has read the
 	/// index: the build reads the task.
@@ -1492,8 +1496,8 @@ private:
 	void putOrderDown(EntityID colonist, const Task& task, const EvaluatedOption& selected);
 	/// `task` runs the chain of the order `colonist` holds.
 	[[nodiscard]] bool runsHeldOrder(EntityID colonist, const Task& task) const;
-	/// `task` is interruptable work under way in `action`: a craft at its station, or the work of the order `colonist`
-	/// holds. The switch gate ranks it on own_unfinished_work, whatever rung its option was on.
+	/// `task` is interruptable work under way in `action`: a craft at its station, a strip of a field tilled, or the work
+	/// of the order `colonist` holds. The switch gate ranks it on own_unfinished_work, whatever rung its option was on.
 	[[nodiscard]] bool workUnderWay(EntityID colonist, const Task& task, const struct Action& action) const;
 	/// `selected`, an urgent need's option, serves only needs that were already urgent when the work of the order `task`
 	/// runs went under way: they wait for it (PlayerOrder::urgentAtWork).

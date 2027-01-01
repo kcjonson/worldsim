@@ -59,7 +59,7 @@ namespace ecs {
 	[[nodiscard]] float handForwardMeters(const std::vector<glm::vec2>& outline, glm::vec2 standing, glm::vec2 ahead);
 
 	/// The pose of `entity`: none unless it runs an action where its task's walk ended. At an installed item whose
-	/// definition has a <usePose>, the item's; otherwise the action's motion, turned toward what it works on.
+	/// definition has a <usePose>, the item's; otherwise the action's motion, turned toward what it works on, or along the row it tills.
 	[[nodiscard]] CreaturePose creaturePose(const World& world, EntityID entity);
 
 	/// The pose `entity`, whose walk to where it will sleep has ended, takes once it sleeps: creaturePose's, before the sleep

@@ -225,6 +225,14 @@ namespace ecs {
 		[[nodiscard]] FieldLeft leftOn(EntityID field) const { return clearing.leftOn(field); }
 		/// The ground taken on it, by tile (RegionClearing::groundTaken).
 		[[nodiscard]] std::span<const TileGround> groundTaken(EntityID field) const { return clearing.groundTaken(field); }
+		/// What is in the way now on a small part of it (RegionClearing::takenNow).
+		[[nodiscard]] std::vector<GroundTaken> takenNow(EntityID field, const world::PointRing& about) {
+			return clearing.takenNow(*world, field, about);
+		}
+		/// The grass there goes (RegionClearing::turnUnder).
+		void turnUnder(const world::PointRing& about, const std::function<bool(const world::WorldPoint&)>& isWorked) {
+			clearing.turnUnder(about, isWorked);
+		}
 		/// What a field of `outline` would have to clear, looked over now.
 		[[nodiscard]] FieldLeft wouldClear(const world::PointRing& outline) { return clearing.wouldClear(*world, outline); }
 

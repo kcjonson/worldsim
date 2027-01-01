@@ -15,8 +15,11 @@
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/StripSystem.h>
+#include <fields/WorkedGround.h>
 
 #include <bit>
+#include <cstdlib>
 #include <string>
 #include <utility>
 
@@ -90,7 +93,7 @@ namespace world_sim::adapters {
 		return library != nullptr ? ecs::taskReason(*library, task) : task.reason;
 	}
 
-	float actionProgress(const ecs::World& world, const ecs::Action& action) {
+	float actionProgress(const ecs::World& world, ecs::EntityID creature, const ecs::Action& action) {
 		if (action.hasWorkedBlueprint()) {
 			// A `<work>` advances its blueprint's workDone, not the action clock. Work counting
 			// down (a teardown) shows the complement (StructureBlueprint::displayProgress), or
@@ -108,6 +111,12 @@ namespace world_sim::adapters {
 			const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(craft.recipeDefName);
 			return job != nullptr && recipe != nullptr && job->isFor(craft.recipeDefName, craft.material) ? job->progress(recipe->workAmount)
 																										 : action.progress();
+		}
+		if (const ecs::WorkedStrip* till = action.workedStrip()) {
+			const auto*			   strips = world.tryGetSystem<ecs::StripSystem>();
+			const fields::Stretch* stretch = strips != nullptr ? strips->stretchOf(creature, till->strip) : nullptr;
+			return stretch != nullptr ? static_cast<float>(stretch->workedMm / static_cast<double>(std::abs(stretch->to - stretch->from)))
+									  : -1.0F;
 		}
 		// A cut taken up part-way runs only the work left, as a craft does; the plant's own is the progress.
 		const auto* actions = world.tryGetSystem<ecs::ActionSystem>();
@@ -132,7 +141,7 @@ namespace world_sim::adapters {
 		float progress = -1.0F;
 		if (const auto* action = world.getComponent<ecs::Action>(colonist);
 			action != nullptr && action->isActive() && world.getComponent<ecs::LowMoodEpisode>(colonist) == nullptr) {
-			progress = actionProgress(world, *action);
+			progress = actionProgress(world, colonist, *action);
 		}
 
 		return {taskLabel(world, colonist, *task), progress};
