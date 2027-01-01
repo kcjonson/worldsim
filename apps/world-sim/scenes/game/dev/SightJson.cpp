@@ -61,10 +61,8 @@ namespace world_sim {
 			}
 			out += "],\"rangeChangeMm\":" + std::to_string(colonist.rangeChangeMm) +
 				   ",\"greatestRangeChangeMm\":" + std::to_string(colonist.greatestRangeChangeMm) + ",\"bodies\":[";
-			if (colonist.bodies != nullptr) {
-				for (std::size_t body = 0; body < colonist.bodies->size(); ++body) {
-					out += (body == 0 ? "" : ",") + bodyJson((*colonist.bodies)[body], *colonist.eye);
-				}
+			for (std::size_t body = 0; body < colonist.bodies.size(); ++body) {
+				out += (body == 0 ? "" : ",") + bodyJson(colonist.bodies[body], *colonist.eye);
 			}
 			out += "],\"shadowEdges\":[";
 			if (colonist.shadowEdges != nullptr) {

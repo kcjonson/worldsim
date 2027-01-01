@@ -96,6 +96,64 @@ TEST(ForestDepth, WidthAndArrivalFractions) {
 	EXPECT_EQ(geometry::forestFloorMm(kSightMm, tunables), 20100);
 }
 
+// Any tunables, windows that are a power of two and not, and rings nearer than forestNearMm, at it, and past it: each side's
+// raw depth is the rule of 4.2 and 4.3 worked out with nothing but whole divisions, side by side.
+TEST(ForestDepth, RawDepthIsTheRulesPlainDivisions) {
+	std::mt19937_64 random(1'839);
+	const auto		between = [&](std::int64_t low, std::int64_t high) { return std::uniform_int_distribution<std::int64_t>(low, high)(random); };
+	constexpr std::int64_t kTurn = static_cast<std::int64_t>(kSightSides) * kFractionOne;
+	for (int scene = 0; scene < 400; ++scene) {
+		const std::int64_t	 sightMm = between(5'000, 60'000);
+		const ForestTunables tunables = geometry::clampedToRanges(
+			{.forestCapMm = between(0, 5'000),
+			 .forestWindowSteps = scene % 2 == 0 ? std::int64_t{1} << between(0, 5) : between(1, 32),
+			 .forestNearMm = between(1'000, 20'000)},
+			sightMm
+		);
+		std::vector<ForestBody> bodies;
+		SightSideValues			expected{};
+		for (int count = 0; count < 30; ++count) {
+			const std::int64_t near = tunables.forestNearMm;
+			ForestBody		   body{{between(-sightMm, sightMm), between(-sightMm, sightMm)}, between(0, kFractionOne), between(0, kFractionOne)};
+			if (count % 5 == 0) {
+				body.centre = {near * 3 / 5 + between(-1, 1), -near * 4 / 5};
+			}
+			bodies.push_back(body);
+			const auto [x, y] = body.centre;
+			const std::int64_t squared = x * x + y * y;
+			if (squared == 0 || squared >= sightMm * sightMm) {
+				continue;
+			}
+			const std::int64_t rise = std::min(kFractionOne, squared * kFractionOne / (near * near));
+			const std::int64_t fall = (sightMm * sightMm - squared) * kFractionOne / (sightMm * sightMm);
+			const std::int64_t weightMm = tunables.forestCapMm * body.widthFactor / kFractionOne * (rise * fall / kFractionOne) / kFractionOne *
+										  body.arrival / kFractionOne;
+			// Its direction as a place in the table: the one whose step holds it, and how far into the step.
+			std::int64_t position = -1;
+			for (std::size_t index = 0; index < kSightSides && position < 0; ++index) {
+				const auto crossOf = [&](std::size_t direction) {
+					const auto& [cosine, sine] = geometry::kSightDirections[direction % kSightSides];
+					return cosine * y - sine * x;
+				};
+				const std::int64_t past = crossOf(index);
+				const std::int64_t left = -crossOf(index + 1);
+				if (past >= 0 && left > 0) {
+					position = static_cast<std::int64_t>(index) * kFractionOne + past * kFractionOne / (past + left);
+				}
+			}
+			ASSERT_GE(position, 0);
+			const std::int64_t window = tunables.forestWindowSteps * kFractionOne;
+			for (std::size_t side = 0; side < kSightSides; ++side) {
+				const std::int64_t gap = std::abs(static_cast<std::int64_t>(side) * kFractionOne + kFractionOne / 2 - position);
+				const std::int64_t off = std::min(gap, kTurn - gap);
+				expected[side] += off < window ? weightMm * (window - off) / window : 0;
+			}
+		}
+		ASSERT_EQ(geometry::forestRawDepth({0, 0}, sightMm, bodies, tunables), expected)
+			<< "a window of " << tunables.forestWindowSteps << " steps, near " << tunables.forestNearMm;
+	}
+}
+
 // One ring's depth across any side is at most forestCapMm x widthFactor x distanceWeight, greatest
 // on the sides either side of its direction and nothing past the tent's window (4.3).
 TEST(ForestDepth, LoneBodyIsCappedByItsWeights) {

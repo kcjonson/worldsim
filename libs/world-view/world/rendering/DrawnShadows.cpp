@@ -158,8 +158,25 @@ namespace worldview {
 		return glm::length(first.centre - second.centre) <= kSameBodyMm && std::abs(first.diameter - second.diameter) <= kSameBodyMm;
 	}
 
-	double DrawnShadows::distanceOf(const vision::SightBody& body, glm::dvec2 eyeMm) {
-		return std::max(0.0, glm::length(toDouble(body.centre) - eyeMm) - static_cast<double>(body.diameterMm) / 2.0);
+	double DrawnShadows::distanceOf(const Extent& extent, glm::dvec2 eyeMm) {
+		return std::max(0.0, glm::length(extent.centre - eyeMm) - extent.diameter / 2.0);
+	}
+
+	template <typename Visit>
+	void DrawnShadows::forEachSoft(const ecs::VisionSystem::SightBodies& bodies, const Visit& visit) {
+		for (const vision::SightBody& body : *bodies.bodies) {
+			if (body.kind == vision::BodyKind::Soft) {
+				visit(SoftBody{.key = keyOf(body), .extent = extentOf(body), .arrival = body.arrival, .outlined = &body});
+			}
+		}
+		for (const vision::SoftRing& ring : *bodies.softRings) {
+			visit(SoftBody{
+				.key = ring.serial,
+				.extent = {.centre = toDouble(ring.centre), .diameter = static_cast<double>(ring.diameterMm)},
+				.arrival = ring.arrival,
+				.ring = &ring
+			});
+		}
 	}
 
 	double DrawnShadows::nearestOf(std::size_t ring) {
@@ -245,7 +262,7 @@ namespace worldview {
 		// Whether a soft body `distanceMm` off can draw anything: within `reachLimit`, and its triangle, at
 		// most its diameter wide and diameter x distance / (ray - diameter) long, a pixel or more on screen.
 		bool softBodyShows(
-			const vision::SightBody&	 body,
+			double						 diameter,
 			double						 distanceMm,
 			double						 reachLimit,
 			double						 pixelsPerMm,
@@ -254,7 +271,6 @@ namespace worldview {
 			if (distanceMm > reachLimit) {
 				return false;
 			}
-			const double diameter = static_cast<double>(body.diameterMm);
 			const double ray = static_cast<double>(tunables.softShadowRayWidthMm);
 			const double length = diameter < ray ? (distanceMm + diameter) * diameter / (ray - diameter) : 0.0;
 			return (diameter + length) * pixelsPerMm >= 1.0;
@@ -268,28 +284,19 @@ namespace worldview {
 		// A body new to his build, or reshaped under the same key, that already lies inside his bright
 		// shape less the feather: one walking brings into reach is past the rim and waits for its ring.
 		const double showsWithin = frameReachLimit - static_cast<double>(frameTunables.sightFeatherMm);
-		for (const vision::SightBody& body : *bodies.bodies) {
-			if (body.kind != vision::BodyKind::Soft) {
-				continue;
-			}
-			const std::uint64_t key = keyOf(body);
-			const Extent		extent = extentOf(body);
-			buildBodies.emplace(key, extent);
-			const auto known = knownBodies.find(key);
-			if (known == knownBodies.end() || !isSame(known->second, extent)) {
-				const double distance = distanceOf(body, frameEye);
+		std::unordered_map<std::uint64_t, std::int64_t> arrivals;
+		forEachSoft(bodies, [&](const SoftBody& body) {
+			buildBodies.emplace(body.key, body.extent);
+			arrivals.emplace(body.key, body.arrival);
+			const auto known = knownBodies.find(body.key);
+			if (known == knownBodies.end() || !isSame(known->second, body.extent)) {
+				const double distance = distanceOf(body.extent, frameEye);
 				if (distance <= showsWithin) {
 					changed |= ringsAt(distance);
 				}
 			}
-		}
+		});
 		// A member dropped or reshaped; its arrival changed while he stands.
-		std::unordered_map<std::uint64_t, std::int64_t> arrivals;
-		for (const vision::SightBody& body : *bodies.bodies) {
-			if (body.kind == vision::BodyKind::Soft) {
-				arrivals.emplace(keyOf(body), body.arrival);
-			}
-		}
 		for (std::size_t ring = 0; ring < kSoftRings; ++ring) {
 			for (const Member& member : softRings[ring].members) {
 				const auto now = buildBodies.find(member.key);
@@ -368,14 +375,12 @@ namespace worldview {
 			// holding a body it takes in or leaves out fall due.
 			const double nearer = std::min(frameReachLimit, lookedReachLimit);
 			const double farther = std::max(frameReachLimit, lookedReachLimit);
-			for (const vision::SightBody& body : *frameBodies.bodies) {
-				if (body.kind == vision::BodyKind::Soft) {
-					const double distance = distanceOf(body, frameEye);
-					if (distance > nearer && distance <= farther) {
-						due |= ringsAt(distance);
-					}
+			forEachSoft(frameBodies, [&](const SoftBody& body) {
+				const double distance = distanceOf(body.extent, frameEye);
+				if (distance > nearer && distance <= farther) {
+					due |= ringsAt(distance);
 				}
-			}
+			});
 		}
 		softTunables = tunables;
 		lookedPixelsPerMm = pixelsPerMm;
@@ -401,9 +406,10 @@ namespace worldview {
 			// A ring never built is taken at its bodies now, kDueBodyLeastPieces a body.
 			std::size_t bodies = ring.members.size();
 			if (!ring.built) {
-				bodies = static_cast<std::size_t>(std::ranges::count_if(*frameBodies.bodies, [&](const vision::SightBody& body) {
-					return body.kind == vision::BodyKind::Soft && (ringsAt(distanceOf(body, frameEye)) & (1U << index)) != 0U;
-				}));
+				bodies = 0;
+				forEachSoft(frameBodies, [&](const SoftBody& body) {
+					bodies += (ringsAt(distanceOf(body.extent, frameEye)) & (1U << index)) != 0U ? 1 : 0;
+				});
 			}
 			const double turn = ring.built ? glm::length(frameEye - ring.builtFrom) / nearestOf(index) : 1.0;
 			out.push_back(
@@ -419,46 +425,46 @@ namespace worldview {
 		ring.members.clear();
 		std::swap(ring.memberKeys, heldKeys);
 		ring.memberKeys.clear();
-		for (const vision::SightBody& body : *frameBodies.bodies) {
-			if (body.kind != vision::BodyKind::Soft) {
-				continue;
-			}
+		forEachSoft(frameBodies, [&](const SoftBody& body) {
 			// One distance decides the ring, the reach, and the pixel: a body that shows is built, and one
 			// that does not is a member all the same, so its ring's cadence brings it in when it does.
 			// A body that has left this ring's band stays in it until a ring whose band now holds it has
 			// been built with it, so a starved queue never leaves a body in no ring.
-			const double		distance = distanceOf(body, frameEye);
+			const double		distance = distanceOf(body.extent, frameEye);
 			const std::uint32_t owners = ringsAt(distance);
-			const std::uint64_t key = keyOf(body);
 			if ((owners & (1U << index)) == 0U) {
-				bool held = heldKeys.contains(key);
+				bool held = heldKeys.contains(body.key);
 				for (std::size_t other = 0; held && other < kSoftRings; ++other) {
-					held = (owners & (1U << other)) == 0U || !softRings[other].memberKeys.contains(key);
+					held = (owners & (1U << other)) == 0U || !softRings[other].memberKeys.contains(body.key);
 				}
 				if (!held) {
-					continue;
+					return;
 				}
 			}
-			ring.memberKeys.insert(key);
-			ring.members.push_back({.key = key, .extent = extentOf(body), .arrival = body.arrival});
-			if (!softBodyShows(body, distance, frameReachLimit, framePixelsPerMm, frameTunables)) {
-				continue;
+			ring.memberKeys.insert(body.key);
+			ring.members.push_back({.key = body.key, .extent = body.extent, .arrival = body.arrival});
+			if (!softBodyShows(body.extent.diameter, distance, frameReachLimit, framePixelsPerMm, frameTunables)) {
+				return;
 			}
+			if (body.ring != nullptr) {
+				frameBodies.outlineOf(*body.ring, outlinedRing);
+			}
+			const vision::SightBody&		outlined = body.ring != nullptr ? outlinedRing : *body.outlined;
 			const std::size_t				before = ring.pieces.size();
-			const std::optional<SoftShadow> shadow = appendSoftShadow(body, frameEye, frameTunables, frameBright, ring.pieces);
+			const std::optional<SoftShadow> shadow = appendSoftShadow(outlined, frameEye, frameTunables, frameBright, ring.pieces);
 			if (shadow.has_value()) {
 				const bool home =
 					distance >= kSoftRingStartMm[index] && (index + 1 == kSoftRings || distance < kSoftRingStartMm[index + 1]);
 				ring.drawn.push_back(
-					{.bodyId = body.id,
-					 .diameterMm = body.diameterMm,
+					{.bodyId = outlined.id,
+					 .diameterMm = outlined.diameterMm,
 					 .shadow = *shadow,
 					 .pieces = ring.pieces.size() - before,
 					 .home = home}
 				);
 			}
 			++frameCounts.bodiesBuilt;
-		}
+		});
 		ring.builtFrom = frameEye;
 		ring.built = true;
 		ring.dueSince = 0;
