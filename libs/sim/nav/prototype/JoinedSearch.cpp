@@ -32,15 +32,15 @@ namespace prototype {
 
 	namespace {
 
-		// What the rest costs beside an expansion of the path search are guesses, to be measured by WorkTally.
+		// What the rest costs beside an expansion of the path search. Solids, lookups, footings and legs are measured by WorkTally.
 		constexpr std::int64_t kParts = kPartsOfWork;
-		constexpr std::int64_t kPartsForSolidEdge = 4;
+		constexpr std::int64_t kPartsForSolidEdge = 2;
 		constexpr std::int64_t kPartsForGate = 8;
 		constexpr std::int64_t kPartsForEntry = 4;
-		constexpr std::int64_t kPartsForLookup = 2;
+		constexpr std::int64_t kPartsForLookup = 4;
 		constexpr std::int64_t kPartsForBox = 2 * kParts; // a look for gates in one
-		constexpr std::int64_t kPartsForFooting = 4 * kParts;
-		constexpr std::int64_t kPartsForLeg = 8 * kParts; // to begin one, and to know where its ends are
+		constexpr std::int64_t kPartsForFooting = 8 * kParts;
+		constexpr std::int64_t kPartsForLeg = 45 * kParts; // to begin one, and to know where its ends are
 		constexpr std::int64_t kPartsForBelief = 1;		  // to copy one wall or opening, and sort it
 
 		constexpr double	  kBesideMillimeters = 8'000.0; // how far from the way over sparse ground a gate is tried first
