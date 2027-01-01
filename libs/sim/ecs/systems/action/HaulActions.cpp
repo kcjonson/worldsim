@@ -201,7 +201,8 @@ namespace ecs {
 		const auto& lifted = action.packagedThing();
 		const auto	packagedEntity = static_cast<EntityID>(lifted.packagedEntityId);
 		const auto* packaged = world->getComponent<Packaged>(packagedEntity);
-		if (packaged == nullptr || packaged->beingCarried) {
+		// It can be ordered taken apart while he is lifting it.
+		if (packaged == nullptr || packaged->beingCarried || isOrderedApart(*world, packagedEntity)) {
 			return false;
 		}
 

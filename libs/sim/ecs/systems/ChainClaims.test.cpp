@@ -17,6 +17,7 @@
 #include "../Ownership.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
+#include "../TakeApart.h"
 #include "../UniqueItems.h"
 #include "../Wearing.h"
 #include "../WorkPriorities.h"
@@ -74,6 +75,7 @@
 #include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
+#include "assets/PartsAsset.h"
 #include "assets/PriorityConfig.h"
 #include "assets/figure/FigureDef.h"
 #include "assets/RecipeDef.test.h"
@@ -921,6 +923,57 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_TRUE(isNear(getTask(colonist)->chain.target.position, stoodAt)) << "picked up where it was set down";
+	}
+
+	// A crate ordered taken apart while it is being lifted stays where it lies, in nobody's hands, for the work of taking it
+	// apart.
+	TEST_F(ChainClaimsTest, ACrateOrderedApartWhileItIsLiftedStaysWhereItLies) {
+		auto&					sites = world->registerSystem<ConstructionSystem>();
+		assets::AssetDefinition cabinet;
+		cabinet.defName = "Test_Cabinet";
+		cabinet.label = "Cabinet";
+		cabinet.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(cabinet));
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_Cabinet";
+		recipe.workAmount = assets::kTestRecipeWorkAmount;
+		recipe.inputs.push_back({.defName = "Stick", .count = 5});
+		recipe.outputs.push_back({.defName = "Test_Cabinet"});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		ecs::setPosition(*world, crate, kLanding + itemPos);
+		world->addComponent<Appearance>(crate, Appearance{"Test_Cabinet"});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(8.0F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		ecs::setPosition(*world, colonist, kLanding + itemPos);
+		getTask(colonist)->state = TaskState::Arrived;
+		actions->update(0.25F);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup_packaged"));
+
+		ASSERT_TRUE(orderApart(*world, crate));
+		act(colonist, itemPos);
+		const auto& inventory = *world->getComponent<Inventory>(colonist);
+		EXPECT_FALSE(inventory.carryingPackagedEntity.has_value());
+		EXPECT_FALSE(inventory.leftHand.has_value());
+		EXPECT_FALSE(inventory.rightHand.has_value());
+		ASSERT_TRUE(world->hasComponent<Packaged>(crate));
+		EXPECT_FALSE(world->getComponent<Packaged>(crate)->beingCarried);
+		EXPECT_EQ(world->getComponent<ecs::Location>(crate)->point, kLanding + itemPos);
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+
+		for (std::uint32_t update = 0; update < ConstructionSystem::kUpdateFrameInterval; ++update) {
+			sites.update(0.016F);
+		}
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(crate);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->type, GoalType::Deconstruct);
+		EXPECT_EQ(goal->status, GoalStatus::Available);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "deconstruct"));
 	}
 
 	// A packaged storage container with goods in it, set down where its carrier stands, is listed there in the storage
