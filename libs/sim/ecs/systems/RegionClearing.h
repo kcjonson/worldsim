@@ -2,10 +2,10 @@
 
 // RegionClearing - keeps ground clear through marks (MarkRegistry): a building site's, a field's, a part of a floor's
 // being taken up, a built door's doorway, and the spot a crate is to be installed at. A region goes by the entity it
-// belongs to. Every look at any but a field reads its ground in full, and all the looks of one pass share one walk over the loose piles and crates. Between
-// passes only what the last look found is kept. A field can be of any size, so it is looked over a tile at a time, each
-// tile's marks matched as it is read, and what is placed on one is read again only once something it was read from moved
-// (fields-architecture.md, Rounds over the fields).
+// belongs to. Every look at any but a field reads its ground in full, and all the looks of one pass share one walk over
+// the loose piles and crates. Between passes only what the last look found is kept. A field can be of any size, so it is
+// looked over a tile at a time, each tile's marks matched as it is read, and what is placed on one is read again only
+// once something it was read from moved (fields-architecture.md, Rounds over the fields).
 
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
@@ -323,9 +323,9 @@ namespace ecs {
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
 		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing.
 		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at);
-		/// Any but one to be installed there or where it lies; on a placement, any but its own. One in
-		/// somebody's arms is still where he lifted it, until he sets it down or carries it to its placement: work begun before then would have him set it down off that ground,
-		/// metres away.
+		/// Any but one to be installed there or where it lies; on a placement, any but its own. One in somebody's arms is
+		/// still where he lifted it, until he sets it down or carries it to its placement: work begun before then would have
+		/// him set it down off that ground, metres away.
 		void findCrate(World& world, Region& region, const Lying& crate) const;
 		/// Whether `crate`, carried to `at`, would land on the spot another is to be installed at.
 		[[nodiscard]] bool landsOnAPlacement(EntityID crate, const world::WorldPoint& at) const;
