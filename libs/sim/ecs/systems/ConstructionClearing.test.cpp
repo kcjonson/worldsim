@@ -81,6 +81,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <tuple>
@@ -272,14 +273,13 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(rock));
 			}
 
-			/// Place the ground within 30 m of `at`, on whichever chunks it is, with `things` standing on it and nothing
-			/// else, as the game does once a chunk's ground is made.
-			void placeAroundTheSite(const std::vector<Placed>& things, glm::vec2 at = {4.0F, 4.0F}) {
-				constexpr float					   kPlacedMeters = 30.0F;
+			/// Place the ground within `reach` metres of `at`, on whichever chunks it is, with `things` standing on it and
+			/// nothing else, as the game does once a chunk's ground is made.
+			void placeAroundTheSite(const std::vector<Placed>& things, glm::vec2 at = {4.0F, 4.0F}, float reach = 30.0F) {
 				std::vector<world::ChunkCoordinate> around;
-				world::WorldGrid::active().chunksNear(kLanding + at, kPlacedMeters, around);
+				world::WorldGrid::active().chunksNear(kLanding + at, reach, around);
 				world::globe::GroundKeeper& ground = land.keeper();
-				land.stand((kLanding + at).place(), kPlacedMeters * 2.0F);
+				land.stand((kLanding + at).place(), reach * 2.0F);
 				std::size_t stood = 0;
 				for (const world::ChunkCoordinate& coord : around) {
 					assets::AsyncChunkPlacementResult result{};
@@ -2340,6 +2340,9 @@ namespace ecs::test {
 				table.defName = kTable;
 				table.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.8F, 0.4F}});
 				registry.registerTestDefinition(std::move(table));
+				assets::AssetDefinition shelf;
+				shelf.defName = kShelf;
+				registry.registerTestDefinition(std::move(shelf));
 				assets::AssetDefinition sapling = *registry.getDefinition(kTree);
 				sapling.defName = kSapling;
 				sapling.collisions = {assets::CollisionShape{}, registry.getDefinition(kTree)->collisions.front()};
@@ -2465,6 +2468,10 @@ namespace ecs::test {
 			}
 			void plant(const Placed& made) {
 				changeChunk(made.chunk, [&made](assets::SpatialIndex& index) { index.insert(made.thing); });
+			}
+
+			bool fell(const Placed& standing) {
+				return executor.removeEntity(standing.chunk, standing.thing.point(standing.chunk), standing.thing.defName);
 			}
 
 			EntityID standAt(const char* defName, glm::vec2 at) {
@@ -3196,6 +3203,243 @@ namespace ecs::test {
 		EXPECT_TRUE(kept.groundTaken(field.entity)[0].known);
 		EXPECT_EQ(readsAfter([&] { kept.setPlacementData(&executor, &land.keeper()); }), 2U) << "other ground, for all it knows";
 		EXPECT_EQ(readsAfter([] {}), 0U);
+	}
+
+	// Without it one tree felled anywhere in a chunk has every tile of every field there read through, or one felled on a tile stays.
+	TEST_F(KeptClearingTest, WhatIsRemovedFarFromATileHasItReadNoMore) {
+		const Placed on = placed(kTree, {20.0F, 5.0F});
+		const Placed beside = placed(kTree, {22.0F, 5.0F});
+		const Placed grass = placed(kGrass, {21.0F, 5.0F});
+		const Placed far = placed(kTree, {32.0F, -25.0F});
+		const Placed alsoFar = placed(kRock, {30.0F, -25.0F});
+		placeAroundTheSite({on, beside, grass, far, alsoFar, placed(kTree, {45.0F, 5.0F})}, {32.0F, 0.0F}, 45.0F);
+		readsAfter([] {});
+		EXPECT_EQ(readsAfter([&] { ASSERT_TRUE(fell(far)); }), 0U);
+		EXPECT_EQ(readsAfter([&] { ASSERT_TRUE(fell(grass)); }), 0U);
+		EXPECT_GE(readsAfter([&] { ASSERT_TRUE(fell(on)); }), 1U);
+		EXPECT_EQ(fieldMark(field.entity, {20.0F, 5.0F}), nullptr);
+		const auto farOneLast = [&] {
+			ASSERT_TRUE(fell(beside));
+			ASSERT_TRUE(fell(alsoFar));
+		};
+		EXPECT_GE(readsAfter(farOneLast), 1U);
+		const auto toNoRemovalsVersion = [&] {
+			plant(beside);
+			ASSERT_TRUE(fell(beside));
+			plant(far);
+		};
+		EXPECT_GE(readsAfter(toNoRemovalsVersion), 1U);
+		EXPECT_EQ(readsAfter([&] { ASSERT_TRUE(fell(far)); }), 0U);
+
+		kept.drop(*world, field.entity);
+		ASSERT_TRUE(fell(placed(kTree, {45.0F, 5.0F})));
+		letSystemsSee();
+		EXPECT_EQ(executor.removalsHeld(), 0U) << "held for a field that is gone";
+	}
+
+	// Without it some change nobody thought of leaves a tile as it was for good: a plant standing in the field, or ground never opened.
+	TEST_F(KeptClearingTest, WhateverChangesAFieldIsClearedAsOneBegunAnew) {
+		std::vector<Placed> standing;
+		for (int index = 0; index < 20; ++index) {
+			standing.push_back(placed(index % 2 == 0 ? kTree : kGrass, {12.5F + 2.0F * static_cast<float>(index), -25.0F}));
+			standing.push_back(placed(index % 4 == 0 ? kBush : kSapling, {12.5F + 2.0F * static_cast<float>(index), 7.0F}));
+		}
+		placeAroundTheSite(standing, {32.0F, 0.0F}, 45.0F);
+		std::vector<EntityID>					 plants;
+		std::vector<EntityID>					 piles;
+		std::vector<EntityID>					 crates;
+		std::vector<EntityID>					 tables;
+		std::vector<EntityID>					 containers;
+		std::optional<world::ChunkCoordinate>	 away;
+		assets::AsyncChunkPlacementResult		 unloaded{};
+		std::array<world::PointRing, 2>			 outlines{outline, construction::test::points({{14'000, 1000}, {50'000, 1000}, {50'000, 19'000}, {20'000, 19'000}})};
+		std::mt19937							 draws(1970); // NOLINT(cert-msc51-cpp): the same changes in every run
+		const auto								 pick = [&draws](std::size_t count) { return static_cast<std::size_t>(draws()) % count; };
+		const auto								 meters = [&pick](float low, float high) { return low + (high - low) * static_cast<float>(pick(1001)) / 1000.0F; };
+		// Every third one leans over an edge of the field, or over the line between its tiles.
+		const auto somewhere = [&] {
+			constexpr std::array<float, 4> kLines{12.0F, 32.0F, 52.0F, 34.0F};
+			const bool					   isAtALine = pick(3) == 0;
+			const float					   line = kLines[pick(kLines.size())];
+			const float					   x = isAtALine ? line + meters(-0.25F, 0.25F) : meters(11.0F, 53.0F);
+			return glm::vec2{x, meters(-1.0F, 21.0F)};
+		};
+		const auto takeOne = [&pick](auto& from) {
+			const auto one = from.begin() + static_cast<std::ptrdiff_t>(pick(from.size()));
+			const auto taken = *one;
+			from.erase(one);
+			return taken;
+		};
+		const auto isThere = [&away](const Placed& thing) { return away != thing.chunk; };
+		const auto otherAge = [](std::uint8_t ageClass) { return static_cast<std::uint8_t>(ageClass == 0 ? 1 : 0); };
+		const auto destroyOne = [&](std::vector<EntityID>& from) {
+			if (!from.empty()) {
+				world->destroyEntity(takeOne(from));
+			}
+		};
+		const auto cutOne = [&]() -> std::optional<glm::vec2> {
+			if (standing.size() < 10) {
+				return std::nullopt;
+			}
+			const Placed thing = takeOne(standing);
+			if (!isThere(thing) || !fell(thing)) {
+				standing.push_back(thing);
+				return std::nullopt;
+			}
+			return world::offset(kLanding, thing.thing.point(thing.chunk));
+		};
+		const auto putCrate = [&](glm::vec2 at) {
+			const EntityID crate = standAt(kShelf, at);
+			world->addComponent<Packaged>(crate, Packaged{});
+			return crate;
+		};
+		struct Change {
+			const char*			  name;
+			std::function<void()> make;
+		};
+		const std::vector<Change> changes{
+			{"things come up",
+			 [&] {
+				 constexpr std::array<const char*, 6> kKinds{kTree, kBush, kSapling, kRock, kGrass, "Pebble"};
+				 for (int index = 0; index < 4; ++index) {
+					 const char* const kind = kKinds[pick(kKinds.size())];
+					 const glm::vec2   at = somewhere();
+					 const Placed	   made = placed(kind, at, meters(0.0F, 3.0F));
+					 if (isThere(made)) {
+						 plant(made);
+						 standing.push_back(made);
+					 }
+				 }
+			 }},
+			{"a thing is removed", [&] { (void)cutOne(); }},
+			{"two are removed",
+			 [&] {
+				 (void)cutOne();
+				 (void)cutOne();
+			 }},
+			{"a tree is cut to a pile",
+			 [&] {
+				 if (const std::optional<glm::vec2> at = cutOne()) {
+					 piles.push_back(pileAt(*at, "Pebble"));
+				 }
+			 }},
+			{"a plant is cut and stands on, its goods beside it",
+			 [&] {
+				 const Placed&	 thing = standing[pick(standing.size())];
+				 const glm::vec2 at = world::offset(kLanding, thing.thing.point(thing.chunk));
+				 marks->harvested(placeKey(kLanding + at, assets::AssetRegistry::Get().getDefNameId(thing.thing.defName)), false);
+				 piles.push_back(pileAt(at, "Pebble"));
+			 }},
+			{"a placed plant grows",
+			 [&] {
+				 Placed& thing = standing[pick(standing.size())];
+				 if (isThere(thing)) {
+					 changeChunk(thing.chunk, [&](assets::SpatialIndex& index) {
+						 EXPECT_TRUE(index.remove(thing.thing.offset, thing.thing.defName));
+						 thing.thing.traits.ageClass = otherAge(thing.thing.traits.ageClass);
+						 index.insert(thing.thing);
+					 });
+				 }
+			 }},
+			{"a plant is put down",
+			 [&] {
+				 const char* const kind = pick(2) == 0 ? kTree : kSapling;
+				 plants.push_back(standAt(kind, somewhere()));
+			 }},
+			{"a plant that was put down grows, smaller or larger",
+			 [&] {
+				 if (!plants.empty()) {
+					 auto& appearance = *world->getComponent<Appearance>(plants[pick(plants.size())]);
+					 appearance.traits.ageClass = otherAge(appearance.traits.ageClass);
+					 appearance.scale = meters(0.4F, 1.0F);
+				 }
+			 }},
+			{"a plant that was put down goes", [&] { destroyOne(plants); }},
+			{"goods are dropped", [&] { piles.push_back(pileAt(somewhere(), "Pebble")); }},
+			{"goods are taken", [&] { destroyOne(piles); }},
+			{"goods lie elsewhere",
+			 [&] {
+				 if (!piles.empty()) {
+					 ecs::setPosition(*world, piles[pick(piles.size())], kLanding + somewhere());
+				 }
+			 }},
+			{"a crate is set down", [&] { crates.push_back(putCrate(somewhere())); }},
+			{"a crate is lifted, or set down where it was",
+			 [&] {
+				 if (!crates.empty()) {
+					 auto& packaged = *world->getComponent<Packaged>(crates[pick(crates.size())]);
+					 packaged.beingCarried = !packaged.beingCarried;
+				 }
+			 }},
+			{"a crate goes", [&] { destroyOne(crates); }},
+			{"a table is installed", [&] { tables.push_back(standAt(kTable, somewhere())); }},
+			{"a table is turned",
+			 [&] {
+				 if (!tables.empty()) {
+					 world->getComponent<Rotation>(tables[pick(tables.size())])->radians = meters(0.0F, 3.0F);
+				 }
+			 }},
+			{"a table goes", [&] { destroyOne(tables); }},
+			{"storage is built", [&] { containers.push_back(storageAt({30.0F, -5.0F})); }},
+			{"storage goes", [&] { destroyOne(containers); }},
+			{"a mark is lost",
+			 [&] {
+				 if (!marks->registry().empty()) {
+					 const auto		  nth = static_cast<std::ptrdiff_t>(pick(marks->registry().size()));
+					 const MarkTarget target = std::next(marks->registry().all().begin(), nth)->first;
+					 marks->registry().settle(target);
+				 }
+			 }},
+			{"the player marks a thing, or takes his marks off",
+			 [&] {
+				 if (marks->registry().unmarkAll() == 0) {
+					 const Placed& thing = standing[pick(standing.size())];
+					 marks->registry().mark(
+						 ecs::testing::shippedEntries().findMark("harvest"),
+						 assets::AssetRegistry::Get().getDefNameId(thing.thing.defName),
+						 thing.thing.point(thing.chunk),
+						 0.0
+					 );
+				 }
+			 }},
+			{"a chunk is unloaded, or loaded again",
+			 [&] {
+				 if (away.has_value()) {
+					 executor.storeChunkResult(std::move(unloaded));
+					 away.reset();
+				 } else {
+					 away = (kLanding + somewhere()).chunk();
+					 unloaded = {};
+					 unloaded.coord = *away;
+					 unloaded.spatialIndex = executor.unloadChunk(*away);
+				 }
+			 }},
+			{"the field is drawn anew",
+			 [&] {
+				 std::swap(outlines[0], outlines[1]);
+				 outline = outlines[0];
+			 }},
+		};
+
+		std::uint64_t looks = 0;
+		for (int step = 0; step < 400 && !HasFailure(); ++step) {
+			const Change& change = changes[pick(changes.size())];
+			SCOPED_TRACE(std::to_string(step) + ": " + change.name);
+			const auto make = [&] {
+				change.make();
+				letSystemsSee();
+			};
+			// Half of them come between two tiles of a round.
+			const bool isMidway = pick(2) == 0;
+			round(kept, field, isMidway ? std::function<void()>(make) : nullptr);
+			if (!isMidway) {
+				make();
+			}
+			round(kept, field);
+			looks += 2 * kept.groundTaken(field.entity).size();
+			expectAsAnew();
+		}
+		EXPECT_LT(kept.placedReads(), looks * 3 / 4) << "nothing was kept";
 	}
 
 	// Without it a mark that went while its thing stands is never made again, since nothing on its tile changed.

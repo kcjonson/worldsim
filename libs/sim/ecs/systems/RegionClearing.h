@@ -13,6 +13,7 @@
 #include "../MarkRegistry.h"
 #include "../SpawnedThings.h"
 
+#include <assets/placement/RemovalCursor.h>
 #include <globe/SpaceGrid.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldPoint.h>
@@ -108,9 +109,10 @@ namespace ecs {
 			fieldStore = newFieldStore;
 			offFields.reset();
 		}
-		void setPlacementData(const assets::PlacementExecutor* placement, const world::globe::GroundKeeper* chunkGround) {
+		void setPlacementData(assets::PlacementExecutor* placement, const world::globe::GroundKeeper* chunkGround) {
 			placementExecutor = placement;
 			ground = chunkGround;
+			removals = {};
 			for (auto& [owner, field] : followedFields) {
 				for (KeptTile& tile : field.kept) {
 					tile.from.reset();
@@ -250,6 +252,7 @@ namespace ecs {
 
 		struct KeptTile {
 			std::optional<ReadFrom>	 from; // none before the first read
+			geometry::globe::SpaceBox reached{}; // the tile, and all that something could stand on and reach it, as of that read
 			Placed					 placed;
 			std::vector<GroundTaken> takenBesides; // Region::taken of its last look
 			SpotTriggers			 spotsFoundAt; // its own, since tiles are matched at different updates
@@ -272,6 +275,10 @@ namespace ecs {
 		};
 
 		static void addLeft(FieldLeft& left, const Region& region);
+
+		/// Felling and clearing go on all the time, and a chunk has one version for its 512 m: each removal since the last
+		/// call that no tile but those it stood near could have read moves the version they were read from on past it.
+		void passOverRemovals();
 
 		/// The doorway `thing`, a pile or a crate, is to be carried out of; none where it reaches into none, or the door is
 		/// ordered down.
@@ -322,8 +329,10 @@ namespace ecs {
 
 		const construction::ConstructionWorld* constructionWorld = nullptr;
 		const fields::FieldStore*			   fieldStore = nullptr;
-		const assets::PlacementExecutor*	   placementExecutor = nullptr;
+		assets::PlacementExecutor*			   placementExecutor = nullptr;
 		const world::globe::GroundKeeper*	   ground = nullptr;
+		/// What passOverRemovals has read. Held only while a field is followed, since the executor keeps what is unread.
+		assets::RemovalCursor				   removals;
 
 		std::map<EntityID, Region>		  regions; // all but the fields
 		LooseThings						  passLoose;
