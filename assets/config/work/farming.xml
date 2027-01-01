@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Tilling a field, a strip at a time. A field's goal is offered while it has open ground to till and there is seed in
-  storage for more than is tilled. Of its strips a colonist takes the one that costs the least walking for the ground
-  there is to work on it, and, of two alike, the one nearer a storage container: a metre from storage counts as a fifth
-  of a metre walked. The strip is held from selection to the end of the work on it. See
+  Tilling a field, a strip at a time. A field's goal is offered while it has open ground to till and its share of the seed
+  in storage covers more than is tilled of it. Of its strips a colonist takes the one that costs the least walking for
+  the ground there is to work on it, and, of two alike, the one nearer a storage container: a metre from storage counts
+  as a fifth of a metre walked. The strip is held from selection to the end of the work on it. See
   /docs/technical/ground-state-and-strips.md (The work).
 
   Gathering seed for a field's crop from the wild plants that give it. Of those he knows a colonist cuts the one that is

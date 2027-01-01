@@ -153,7 +153,7 @@ The system also keeps the goal: it is there while a strip is open and may be beg
 
 ### Goal, query, and chain
 
-Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip may be begun or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. A strip may be begun while the field has a crop and the seed in storage covers more ground than is tilled in all the fields growing it (`StripSystem::mayBeginStrip`, [Seed in storage, and how it limits tilling](./crops.md#seed-in-storage-and-how-it-limits-tilling)). A field with no crop is cleared and waits for the choice. Its strips are cut and kept either way.
+Each field has one Till goal (`GoalType::Till`) under its root goal, with the field's entity as its destination, while any strip may be begun or any stretch is held. So the colonist on the last strip keeps their goal to the end of it. A strip may be begun while the field has a crop and its share of the seed in storage covers more ground than is tilled of it (`StripSystem::mayBeginStrip`, [Seed in storage, and how it limits tilling](./crops.md#seed-in-storage-and-how-it-limits-tilling)). A field with no crop is cleared and waits for the choice. Its strips are cut and kept either way.
 
 ```xml
 <colonyWork>

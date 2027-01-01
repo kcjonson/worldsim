@@ -8,8 +8,10 @@
 #include <ecs/World.h>
 #include <ecs/components/Knowledge.h>
 #include <ecs/components/Memory.h>
+#include <ecs/systems/StripSystem.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 
 #include <gtest/gtest.h>
 
@@ -30,6 +32,7 @@ namespace world_sim::test {
 			const auto added = store.add(construction::test::landingFrame(), {{0, 0}, {10'000, 0}, {10'000, 8000}, {0, 8000}}, 0);
 			ASSERT_EQ(added.refusal, "");
 			id = added.id;
+			world.registerSystem<ecs::StripSystem>().setFields(&store, &worked);
 		}
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
@@ -64,10 +67,11 @@ namespace world_sim::test {
 		}
 		std::optional<std::string> seed() { return seedText(world, *store.get(id)); }
 
-		ecs::World		   world;
-		fields::FieldStore store{fields::test::kRules};
-		fields::FieldId	   id = fields::kInvalidField;
-		std::uint32_t	   crop = 0;
+		ecs::World			 world;
+		fields::FieldStore	 store{fields::test::kRules};
+		fields::WorkedGround worked;
+		fields::FieldId		 id = fields::kInvalidField;
+		std::uint32_t		 crop = 0;
 	};
 
 	// Without it the player is offered what nobody has met, or can't be rid of a choice.
@@ -111,6 +115,13 @@ namespace world_sim::test {
 		EXPECT_EQ(seed(), "none in storage");
 		const ecs::EntityID container = ecs::test::seedStoreAt(world, kLanding, 11);
 		EXPECT_EQ(seed(), "covers about 22 of 80 m\xC2\xB2");
+		const auto second = store.add(construction::test::landingFrame(), {{0, 9000}, {10'000, 9000}, {10'000, 13'000}, {0, 13'000}}, 0);
+		ASSERT_EQ(second.refusal, "");
+		ASSERT_EQ(store.setCrop(second.id, crop), "");
+		EXPECT_EQ(seedText(world, *store.get(second.id)), "covers about 0 of 40 m\xC2\xB2");
+		ecs::test::setSeedIn(world, container, 50);
+		EXPECT_EQ(seed(), "covers about 80 of 80 m\xC2\xB2");
+		EXPECT_EQ(seedText(world, *store.get(second.id)), "covers about 20 of 40 m\xC2\xB2");
 		ecs::test::setSeedIn(world, container, 1000);
 		EXPECT_EQ(seed(), "covers about 80 of 80 m\xC2\xB2");
 	}

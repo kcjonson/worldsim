@@ -132,7 +132,7 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 
 **On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
 
-The Till goals of the fields growing a crop are open while seed on hand covers more ground than is already Tilled and unsown in them. No share is given to each field, so colonists choose between fields by distance, skill, and priority as for any work. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. In that time its own tilled ground isn't counted against the other fields of its crop, so each worker who chooses then may begin strips there past the limit, until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
+The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to its own area. A field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
 
 Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
 
@@ -205,7 +205,7 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 | Row in the panel | Says |
 |---|---|
 | Crop | The picker |
-| Seed | `covers about 45 of 120 m²`. With none on hand, `none in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
+| Seed | `covers about 45 of 120 m²`, by the field's own share, which is 0 while the other fields of its crop take all there is. With none on hand, `none in storage`, or `No known source` when no living colonist remembers a pile of it or a plant that gives it |
 | Sowing | `Too cold to sow` while that is what holds it up |
 | Growth | The stage of each planting and its share of the field: `Growing, 60%`. When it is losing grain, `Past ripe, losing grain` |
 
