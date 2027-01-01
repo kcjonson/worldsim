@@ -22,7 +22,6 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/MarkSystem.h>
-#include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
@@ -413,14 +412,7 @@ namespace world_sim {
 				if (!at || !rotation) {
 					return kUnreadable;
 				}
-				const std::string	defName = text("thing");
-				const std::uint32_t turn = assets::turnQuantaFromRadians(static_cast<float>(*rotation));
-				const ecs::EntityID item = to.placement.spawnEntity(defName, *at, turn);
-				if (PlacementSystem::isPartsDef(defName)) {
-					world.getSystem<ecs::PlacedItemSystem>().items().setInstalled(
-						item, defName, *at, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get()
-					);
-				}
+				to.placement.place(text("thing"), *at, assets::turnQuantaFromRadians(static_cast<float>(*rotation)));
 				return {};
 			}
 			std::string pack() {

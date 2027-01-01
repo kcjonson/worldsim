@@ -25,7 +25,7 @@ namespace world_sim {
 		const std::array kReaches = {
 			Reach{"speed", {ChecksumPart::Clock}},
 			Reach{"mark", {ChecksumPart::Goals}},
-			Reach{"unmark", {ChecksumPart::Goals}},
+			Reach{"unmark", {ChecksumPart::Goals, ChecksumPart::Positions, ChecksumPart::Memories}}, // a site goes with its order
 			Reach{"craft", {ChecksumPart::Goals}},
 			Reach{"uncraft", {ChecksumPart::Goals}},
 			Reach{"store", {ChecksumPart::Goals}},
@@ -35,7 +35,7 @@ namespace world_sim {
 			Reach{"control", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes, ChecksumPart::Memories}},
 			Reach{"release", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes}},
 			Reach{"move", {ChecksumPart::Goals, ChecksumPart::Tasks, ChecksumPart::Routes}},
-			Reach{"place", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals}},
+			Reach{"place", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"pack", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Goals}},
 			Reach{"take_apart", {ChecksumPart::Positions, ChecksumPart::Inventories, ChecksumPart::Construction, ChecksumPart::Goals, ChecksumPart::Memories}},
 			Reach{"cancel_take_apart", {ChecksumPart::Construction, ChecksumPart::Goals}},
