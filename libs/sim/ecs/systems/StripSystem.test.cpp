@@ -800,26 +800,52 @@ namespace ecs::test {
 		EXPECT_TRUE(strips->mayBeginStrip(field));
 	}
 
-	// Without it each of two fields is tilled for all the seed there is.
-	TEST_F(StripSystemTest, FieldsOfACropShareItsSeed) {
-		const EntityID first = drawField();
+	// Without it each of two fields is tilled for all the seed there is, or the later one for seed the earlier is to have.
+	TEST_F(StripSystemTest, FieldsOfACropHaveItsSeedInTheOrderTheyWereDrawn) {
+		const EntityID first = drawField(); // 160 square metres each
 		const EntityID second = drawField(
 			rectangle(0, 10'000, 40'000, 14'000), 0, {rectangle(0, 10'000, 25'000, 14'000), rectangle(25'000, 10'000, 40'000, 14'000)}
 		);
-		seedStoreAt(*world, kLanding, 30); // for 60 square metres
-		const fields::RowAxes rows = fields::axesOf(store.all().front());
-		worked.join(rows, {{rectangle(0, 0, 25'000, 2000), {}}});
+		const fields::FieldId firstId = store.all().front().id;
+		const fields::FieldId secondId = store.all().back().id;
+		const auto			  covered = [&](fields::FieldId id) {
+			   return strips->seedShareOf(*store.get(id))->squareMeters;
+		};
+		const EntityID seed = seedStoreAt(*world, kLanding, 120); // for 240
+		tiles[first][1].known = false;
+		settle();
+		EXPECT_NEAR(covered(firstId), 160.0, 0.01) << "it has its place before it is all cut";
+		EXPECT_NEAR(covered(secondId), 80.0, 0.01);
+		EXPECT_FALSE(strips->mayBeginStrip(first));
+		EXPECT_TRUE(strips->mayBeginStrip(second));
+		tiles[first][1].known = true;
 		settle();
 		EXPECT_TRUE(strips->mayBeginStrip(first));
-		EXPECT_TRUE(strips->mayBeginStrip(second));
-		worked.join(rows, {{rectangle(0, 10'000, 20'000, 11'000), {}}});
+
+		worked.join(fields::axesOf(store.all().front()), {{rectangle(0, 10'000, 20'000, 14'000), {}}});
 		settle();
+		EXPECT_NEAR(covered(firstId), 160.0, 0.01);
+		EXPECT_NEAR(covered(secondId), 80.0, 0.01);
+		EXPECT_TRUE(strips->mayBeginStrip(first));
+		EXPECT_FALSE(strips->mayBeginStrip(second)) << "all it has seed for is tilled";
+
+		setSeedIn(*world, seed, 60); // for 120
+		settle();
+		EXPECT_NEAR(covered(firstId), 40.0, 0.01);
+		EXPECT_NEAR(covered(secondId), 80.0, 0.01) << "what is tilled comes before the first's open ground";
+		EXPECT_TRUE(strips->mayBeginStrip(first));
+		setSeedIn(*world, seed, 30); // for 60
+		settle();
+		EXPECT_NEAR(covered(firstId), 0.0, 0.01);
+		EXPECT_NEAR(covered(secondId), 60.0, 0.01);
 		EXPECT_FALSE(strips->mayBeginStrip(first));
 		EXPECT_FALSE(strips->mayBeginStrip(second));
-		ASSERT_EQ(store.setCrop(store.all().front().id, 0), "");
+
+		setSeedIn(*world, seed, 120);
+		ASSERT_EQ(store.remove(firstId), "");
 		step(1);
-		EXPECT_FALSE(strips->mayBeginStrip(first));
-		EXPECT_TRUE(strips->mayBeginStrip(second)) << "the other's ground is for nothing now";
+		EXPECT_NEAR(covered(secondId), 160.0, 0.01);
+		EXPECT_TRUE(strips->mayBeginStrip(second)) << "the other's seed is for it now";
 	}
 
 	// Without it nothing is gathered for a field, or something it has no use for is.

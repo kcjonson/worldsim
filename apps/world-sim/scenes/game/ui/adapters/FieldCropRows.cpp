@@ -4,6 +4,7 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/FieldSeed.h>
 #include <ecs/components/Knowledge.h>
+#include <ecs/systems/StripSystem.h>
 #include <polygon/Polygon.h>
 
 #include <algorithm>
@@ -47,16 +48,18 @@ namespace world_sim {
 
 	std::optional<std::string> seedText(const ecs::World& world, const fields::Field& field) {
 		const std::optional<ecs::CropSeed> seed = ecs::seedOf(field.crop);
-		if (!seed.has_value()) {
+		const auto*						   strips = world.tryGetSystem<ecs::StripSystem>();
+		const auto						   share = strips != nullptr ? strips->seedShareOf(field) : std::nullopt;
+		if (!seed.has_value() || !share.has_value()) {
 			return std::nullopt;
 		}
-		const std::uint32_t onHand = ecs::unitsInStorage(world, seed->item);
-		if (onHand == 0) {
+		if (share->onHand == 0) {
 			return ecs::isSourceKnown(world, seed->item) ? "none in storage" : "No known source";
 		}
-		const double whole = std::round(std::abs(geometry::signedAreaSquareMeters(field.ring)));
-		const double covered = std::min(std::floor(seed->squareMetersCovered(onHand)), whole);
-		return "covers about " + std::to_string(std::llround(covered)) + " of " + std::to_string(std::llround(whole)) + " m\xC2\xB2";
+		const double area = std::abs(geometry::signedAreaSquareMeters(field.ring));
+		const double covered = share->squareMeters + ecs::CropSeed::kSlackUnits / seed->unitsPerSquareMeter;
+		const double shown = covered < area ? std::floor(covered) : area;
+		return "covers about " + std::to_string(std::llround(shown)) + " of " + std::to_string(std::llround(area)) + " m\xC2\xB2";
 	}
 
 } // namespace world_sim

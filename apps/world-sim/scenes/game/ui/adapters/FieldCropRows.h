@@ -21,7 +21,8 @@ namespace world_sim {
 	/// None, or one of the plants that can be grown and that a colonist has seen, by label. What the field has is always listed.
 	[[nodiscard]] ChoiceSlot cropChoice(const ecs::World& world, const fields::Field& field, const CropChosenCallback& onCropChosen);
 
-	/// How much of the field the seed in storage covers, or why it covers none; nullopt for a field with no crop.
+	/// How much of the field its share of the seed in storage covers (StripSystem::seedShareOf), or why there is none to share;
+	/// nullopt for a field with no crop.
 	[[nodiscard]] std::optional<std::string> seedText(const ecs::World& world, const fields::Field& field);
 
 } // namespace world_sim

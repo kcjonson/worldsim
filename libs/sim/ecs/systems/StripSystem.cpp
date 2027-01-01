@@ -287,9 +287,7 @@ namespace ecs {
 		}
 		const FieldStrips& strips = found->second;
 		const double	   whole = std::abs(geometry::signedAreaSquareMeters(drawn->ring));
-		const auto		   underWay = squareMetersUnderWay();
-		const auto		   its = underWay.find(field);
-		const double	   done = squareMetersJoined(*drawn, strips) + (its != underWay.end() ? its->second : 0.0);
+		const double	   done = squareMetersTilled(*drawn, strips, squareMetersUnderWay());
 		const auto		   percent = static_cast<int>(std::floor(100.0 * done / whole));
 		return std::clamp(percent, 0, strips.unworked.empty() ? 100 : 99);
 	}
@@ -305,9 +303,11 @@ namespace ecs {
 		return squareMeters;
 	}
 
-	double StripSystem::squareMetersJoined(const fields::Field& field, const FieldStrips& strips) {
+	double
+	StripSystem::squareMetersTilled(const fields::Field& field, const FieldStrips& strips, const std::map<EntityID, double>& underWay) {
+		const auto its = underWay.find(field.entity);
 		return std::abs(geometry::signedAreaSquareMeters(field.ring)) -
-			   static_cast<double>(strips.unworkedInAll) / kSquareMillimetersPerSquareMeter;
+			   static_cast<double>(strips.unworkedInAll) / kSquareMillimetersPerSquareMeter + (its != underWay.end() ? its->second : 0.0);
 	}
 
 	void StripSystem::setUnworked(FieldStrips& strips, const StripKey& key, std::int64_t squareMillimeters) {
@@ -323,6 +323,42 @@ namespace ecs {
 	bool StripSystem::mayBeginStrip(EntityID field) const {
 		const auto found = stripsOf.find(field);
 		return found != stripsOf.end() && found->second.mayBegin;
+	}
+
+	std::optional<StripSystem::SeedShare> StripSystem::seedShareOf(const fields::Field& field) const {
+		const std::optional<CropSeed> seed = seedOf(field.crop);
+		if (fieldStore == nullptr || worked == nullptr || !seed.has_value()) {
+			return std::nullopt;
+		}
+		const auto					  counted = seeds.onHand.find(seed->item);
+		const std::uint32_t			  onHand = counted != seeds.onHand.end() ? counted->second : unitsInStorage(*world, seed->item);
+		const std::vector<SharedSeed> shares = shareSeed(seed->item, onHand);
+		const auto its = std::ranges::find_if(shares, [&](const SharedSeed& share) { return share.field->id == field.id; });
+		return SeedShare{.onHand = onHand, .squareMeters = its != shares.end() ? its->covered : 0.0};
+	}
+
+	std::vector<StripSystem::SharedSeed> StripSystem::shareSeed(std::uint32_t item, std::uint32_t units) const {
+		const std::map<EntityID, double> underWay = squareMetersUnderWay();
+		std::vector<SharedSeed>			 shares;
+		auto							 left = static_cast<double>(units);
+		const auto						 cover = [&left](SharedSeed& share, double squareMeters) {
+			  const double taken = std::min(left, std::max(squareMeters, 0.0) * share.unitsPerSquareMeter);
+			  share.covered += taken / share.unitsPerSquareMeter;
+			  left -= taken;
+		};
+		for (const fields::Field& field : fieldStore->all()) {
+			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value() && seed->item == item) {
+				const auto	 found = stripsOf.find(field.entity);
+				const bool	 isKnown = found != stripsOf.end() && found->second.isCutOnce;
+				const double tilled = isKnown ? squareMetersTilled(field, found->second, underWay) : 0.0;
+				shares.push_back({.field = &field, .unitsPerSquareMeter = seed->unitsPerSquareMeter, .tilled = tilled});
+				cover(shares.back(), tilled);
+			}
+		}
+		for (SharedSeed& share : shares) {
+			cover(share, std::abs(geometry::signedAreaSquareMeters(share.field->ring)) - share.tilled);
+		}
+		return shares;
 	}
 
 	std::uint32_t StripSystem::seedWanted(EntityID field, std::uint32_t item) const {
@@ -419,7 +455,6 @@ namespace ecs {
 			if (isNew) {
 				found->second.rows = fields::axesOf(field);
 				found->second.storageVersion = storageVersion;
-				seeds.updatesLeft = 0; // one whose rows were turned has no seed of its own yet
 			}
 			readTilesOf(field, found->second, tilesLeft);
 		}
@@ -609,26 +644,20 @@ namespace ecs {
 		asks.left = std::min(asks.left, 0) + GroundAsks::kAnUpdate;
 	}
 
-	// No share of the seed is given to each field: whoever is free chooses among them all until it is spoken for.
 	void StripSystem::lookAtSeed() {
 		if (--seeds.updatesLeft <= 0 || fieldsCounted != fieldStore->version() || storageCounted != storageVersion) {
 			countSeed();
 		}
-		const std::map<EntityID, double> underWay = squareMetersUnderWay();
-		std::map<std::uint32_t, double>	 spokenFor; // units, by seed
-		for (const fields::Field& field : fieldStore->all()) {
-			const auto found = stripsOf.find(field.entity);
-			if (found == stripsOf.end() || !found->second.seed.has_value() || !found->second.isCutOnce) {
-				continue;
-			}
-			const auto	 its = underWay.find(field.entity);
-			const double done = squareMetersJoined(field, found->second) + (its != underWay.end() ? its->second : 0.0);
-			spokenFor[found->second.seed->item] += std::max(done, 0.0) * found->second.seed->unitsPerSquareMeter;
-		}
 		for (auto& [entity, strips] : stripsOf) {
-			strips.mayBegin =
-				strips.isCutOnce && strips.seed.has_value() &&
-				static_cast<double>(seeds.onHand.at(strips.seed->item)) > spokenFor[strips.seed->item] + CropSeed::kSlackUnits;
+			strips.mayBegin = false;
+		}
+		for (const auto& [item, units] : seeds.onHand) {
+			for (const SharedSeed& share : shareSeed(item, units)) {
+				if (const auto found = stripsOf.find(share.field->entity); found != stripsOf.end()) {
+					found->second.mayBegin =
+						found->second.isCutOnce && (share.covered - share.tilled) * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
+				}
+			}
 		}
 	}
 
@@ -638,11 +667,8 @@ namespace ecs {
 		storageCounted = storageVersion;
 		seeds.onHand.clear();
 		for (const fields::Field& field : fieldStore->all()) {
-			if (const auto found = stripsOf.find(field.entity); found != stripsOf.end()) {
-				found->second.seed = seedOf(field.crop);
-				if (found->second.seed.has_value()) {
-					seeds.onHand.try_emplace(found->second.seed->item, 0U);
-				}
+			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value()) {
+				seeds.onHand.try_emplace(seed->item, 0U);
 			}
 		}
 		countInStorage(*world, seeds.onHand);

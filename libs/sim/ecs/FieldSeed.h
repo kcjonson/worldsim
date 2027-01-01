@@ -1,8 +1,7 @@
 #pragma once
 
 // The seed a field's crop takes (docs/technical/crops.md, The field's crop): how much the field wants, and how much of it is
-// on hand. On hand is what the shared storage containers hold, read from them whenever it is asked, so tilling and the
-// field's panel never say different things.
+// on hand. On hand is what the shared storage containers hold; StripSystem shares it among the fields.
 
 #include "EntityID.h"
 
@@ -25,7 +24,6 @@ namespace ecs {
 		/// A rate written 0.1 is a hair over it, which must not ask for one unit more, or leave one over.
 		static constexpr double kSlackUnits = 1.0e-3;
 
-		[[nodiscard]] double squareMetersCovered(std::uint32_t units) const { return static_cast<double>(units) / unitsPerSquareMeter; }
 		/// The fewest units that cover that much ground.
 		[[nodiscard]] std::uint32_t unitsFor(double squareMeters) const;
 	};

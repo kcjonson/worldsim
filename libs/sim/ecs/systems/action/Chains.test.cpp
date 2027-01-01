@@ -8213,16 +8213,8 @@ namespace ecs::test {
 				ChainStripTest::SetUp();
 				const GoalTask* till = GoalTaskRegistry::Get().getGoal(drawField(20, 1));
 				ASSERT_NE(till, nullptr);
-				GoalTask goal;
-				goal.type = GoalType::Seed;
-				goal.owner = GoalOwner::ConstructionGoalSystem;
-				goal.destinationEntity = till->destinationEntity;
-				goal.destinationPosition = kLanding;
-				goal.parentGoalId = till->parentGoalId;
-				goal.acceptedDefNameIds = {id(kSeed)};
-				goal.yieldDefNameId = id(kSeed);
-				goal.status = GoalStatus::Available;
-				seedGoal = GoalTaskRegistry::Get().createGoal(std::move(goal));
+				ASSERT_TRUE(till->parentGoalId.has_value());
+				seedGoal = wantSeed(till->destinationEntity, *till->parentGoalId);
 				setSeedIn(*world, seedStore, 0);
 				actionSystem->setDropResourceCallback(
 					countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
@@ -8231,6 +8223,19 @@ namespace ecs::test {
 						pileAt(cutter, droppedAt.back(), defName, quantity, quantity);
 					})
 				);
+			}
+
+			uint64_t wantSeed(EntityID field, uint64_t root) {
+				GoalTask goal;
+				goal.type = GoalType::Seed;
+				goal.owner = GoalOwner::ConstructionGoalSystem;
+				goal.destinationEntity = field;
+				goal.destinationPosition = kLanding;
+				goal.parentGoalId = root;
+				goal.acceptedDefNameIds = {id(kSeed)};
+				goal.yieldDefNameId = id(kSeed);
+				goal.status = GoalStatus::Available;
+				return GoalTaskRegistry::Get().createGoal(std::move(goal));
 			}
 
 			/// Somebody who remembers six plants in a row off the field, three units on each.
@@ -8796,6 +8801,29 @@ namespace ecs::test {
 		EXPECT_TRUE(dropped.empty());
 		setSeedIn(*world, container, 9);
 		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
+	}
+
+	// Without it a second field gets no seed once there is enough for the first.
+	TEST_F(ChainSeedTest, WithSeedForOneFieldMoreIsCutForTheNext) {
+		addCutter();
+		ruledContainer(cutter, {12.0F, -8.0F}, kSeed, 10, StoragePriority::High);
+		settle();
+		run(5.0F);
+		ASSERT_TRUE(dropped.empty());
+		const fields::FieldStore::Added added = store->add(frame, metersRectangle(0, 5, 20, 6), 0);
+		ASSERT_EQ(added.refusal, "");
+		ASSERT_EQ(store->setCrop(added.id, crop), "");
+		const EntityID field = world->createEntity();
+		store->setEntity(added.id, field);
+		GoalTask root;
+		root.type = GoalType::Field;
+		root.owner = GoalOwner::ConstructionGoalSystem;
+		root.destinationEntity = field;
+		root.destinationPosition = kLanding;
+		root.status = GoalStatus::Blocked;
+		wantSeed(field, GoalTaskRegistry::Get().createGoal(std::move(root)));
+		run(60.0F);
+		EXPECT_EQ(dropped, (std::vector<std::pair<std::string, uint32_t>>(4, {kSeed, 3U}))) << "ten more";
 	}
 
 	// Without it seed is cut beside a pile that is enough, where the middle of the pile's key cell falls in another cell.
