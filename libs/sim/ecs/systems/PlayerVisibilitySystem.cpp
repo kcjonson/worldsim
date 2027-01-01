@@ -224,7 +224,7 @@ namespace ecs {
 					.sightMm		   = sightMm,
 					.ranges			   = shape->ranges,
 					.forest			   = shape->forest != nullptr,
-					.polygon		   = shape->polygon,
+					.inSight		   = shape->inSight,
 					.opaqueWallInReach = shape->polygon != nullptr && opaqueWallInReach(*vision, entity),
 					.openDoors		   = *shape->openDoors,
 				};

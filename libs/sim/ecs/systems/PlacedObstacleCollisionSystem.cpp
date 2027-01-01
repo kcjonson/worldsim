@@ -174,9 +174,21 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 	// Two relaxation iterations so an agent wedged between two adjacent obstacles
 	// settles against both (iteration 1 clears the deepest, iteration 2 re-projects
 	// the moved position against the other). Same pattern as WallCollisionSystem.
+	// One clear of them all in the first is clear in the second.
+	std::vector<EntityID> pushed; // in the view's order
 	for (int iteration = 0; iteration < 2; ++iteration) {
+		auto next = pushed.cbegin();
 		// AgentRadius only picks out agents; the push is the centre's.
 		for (auto [entity, location, agentRadius] : world->view<Location, AgentRadius>()) {
+			if (iteration > 0) {
+				if (next == pushed.cend()) {
+					break;
+				}
+				if (entity != *next) {
+					continue;
+				}
+				++next;
+			}
 			const MoverTimer timer = world->moverTimer(entity);
 			if (detail->snapHolds(entity)) {
 				continue;
@@ -249,6 +261,9 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 
 			if (pushedTo != location.point) {
 				setPosition(*world, entity, pushedTo);
+				if (iteration == 0) {
+					pushed.push_back(entity);
+				}
 			}
 		}
 	}

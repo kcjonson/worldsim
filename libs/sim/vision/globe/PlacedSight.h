@@ -90,6 +90,9 @@ namespace vision::globe {
 
 		std::size_t size() const { return count; }
 
+		// Another once a ring has come, gone, or turned opaque or soft.
+		std::uint64_t version() const { return changes; }
+
 	  private:
 		struct GoneRing {
 			std::uint64_t						serial = 0;
@@ -106,6 +109,7 @@ namespace vision::globe {
 		std::int64_t							 opaqueLeastMm = SightTunables{}.placedOpaqueLeastDiameterMm;
 		std::uint64_t							 nextSerial = 1;
 		std::size_t								 count = 0;
+		std::uint64_t							 changes = 1;
 		std::map<Key, std::vector<std::int32_t>> slotsOf;
 		// Both by slot; a free slot's serial is 0.
 		std::vector<PlacedRing>	   rings;

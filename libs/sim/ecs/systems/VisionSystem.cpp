@@ -457,6 +457,7 @@ namespace ecs {
 			.path			 = entry.path,
 			.walkMetersPerSecond = entry.walkMetersPerSecond,
 			.polygon		 = entry.hasPolygon ? &entry.polygon : nullptr,
+			.inSight		 = entry.hasPolygon ? &entry.inSight : nullptr,
 			.polygonRim		 = entry.hasPolygon && !entry.polygonRim.empty() ? &entry.polygonRim : nullptr,
 			.polygonRevision = entry.polygonRevision,
 			.buildRevision	 = entry.buildRevision,
@@ -715,7 +716,7 @@ namespace ecs {
 	}
 
 	bool VisionSystem::isDue(
-		const world::WorldPoint& standing, float sightRadius, const Stride& stride, const PassTerms& terms, const VisibilityCache& entry
+		const world::WorldPoint& standing, float sightRadius, const Stride& stride, const PassTerms& terms, VisibilityCache& entry
 	) {
 		const world::Frame at = world::Frame::at(standing);
 		// Rebuild conditions (sight-softening.md 2.4), on the plain disc and the polygon path alike: no
@@ -739,18 +740,25 @@ namespace ecs {
 		if (!due) {
 			// He is within the rebuild step of the build, so a step more holds every ring in his reach.
 			const std::int64_t queryMm = entry.hasPolygon ? entry.reachMm : std::max(entry.reachMm, stride.reachMm) + kSightRebuildStepMm;
-			placedSight.within(entry.eye.globe(), queryMm, placedScratch);
-			serialScratch.clear();
-			for (const vision::globe::RingInReach& found : placedScratch) {
-				if (!entry.hasPolygon && placedSight.ring(found.slot).kind == vision::BodyKind::Opaque &&
-					placedSight.isWithin(found.slot, at.globe(), stride.reachMm)) {
-					due = true;
+			if (entry.placedVersion != placedSight.version() || entry.placedSearchedMm < queryMm) {
+				placedSight.within(entry.eye.globe(), queryMm, placedScratch);
+				serialScratch.clear();
+				entry.opaqueSlots.clear();
+				for (const vision::globe::RingInReach& found : placedScratch) {
+					if (placedSight.ring(found.slot).kind == vision::BodyKind::Opaque) {
+						entry.opaqueSlots.push_back(found.slot);
+					}
+					if (placedSight.isWithin(found, entry.eye.globe(), entry.reachMm)) {
+						serialScratch.push_back(found.serial);
+					}
 				}
-				if (placedSight.isWithin(found, entry.eye.globe(), entry.reachMm)) {
-					serialScratch.push_back(found.serial);
-				}
+				entry.placedVersion = placedSight.version();
+				entry.placedSearchedMm = queryMm;
+				due = serialScratch != entry.placedSerials;
 			}
-			due = due || serialScratch != entry.placedSerials;
+			due = due || (!entry.hasPolygon && std::ranges::any_of(entry.opaqueSlots, [&](std::int32_t slot) {
+				return placedSight.isWithin(slot, at.globe(), stride.reachMm);
+			}));
 		}
 		return due;
 	}
@@ -770,6 +778,9 @@ namespace ecs {
 		entry.softRings.clear();
 		entry.isArriving = false;
 		entry.placedSerials.clear();
+		entry.placedVersion = placedSight.version();
+		entry.placedSearchedMm = reachMm;
+		entry.opaqueSlots.clear();
 		forestScratch.clear();
 		opaqueRingScratch.clear();
 		for (const std::int32_t body : wallSight.within(at.globe(), reachMm)) {
@@ -786,6 +797,7 @@ namespace ecs {
 				polygonPath = true;
 				entry.bodies.push_back(placedSight.sightBody(found, at.globe(), arrival));
 				opaqueRingScratch.push_back(found);
+				entry.opaqueSlots.push_back(found.slot);
 			} else {
 				entry.softRings.push_back(
 					{.serial = found.serial, .slot = found.slot, .centre = found.centre, .diameterMm = ring.diameterMm, .arrival = arrival}
@@ -811,6 +823,7 @@ namespace ecs {
 		if (!polygonPath) {
 			if (entry.hasPolygon) {
 				entry.polygon.clear();
+				entry.inSight.clear();
 				entry.segmentsSeen.clear();
 				entry.openingsSeen.clear();
 				entry.placedSeen.clear();
@@ -913,7 +926,7 @@ namespace ecs {
 		entry.placedSeen.clear();
 		// The polygon may reach a rebuild step past sight; what is seen is the part within its rim, the forest
 		// shape of his sight round the build that the seen record cuts it to (sight-softening.md 6.4).
-		const geometry::Ring polygon = geometry::starClippedToConvex(entry.polygon, {0, 0}, vision::rimOf({0, 0}, entry.ranges));
+		entry.inSight = geometry::starClippedToConvex(entry.polygon, {0, 0}, vision::rimOf({0, 0}, entry.ranges));
 		// Pass 0: structure-as-observable (vision-architecture D4). A wall or
 		// opening that bounds or intersects the visibility polygon is seen, and
 		// its stable construction id enters memory. Runs only for indoor
@@ -925,7 +938,7 @@ namespace ecs {
 		// opening when the stretch of either wall face across it is: a transparent
 		// opening's or an open door's gap mouth, which a steep eye crosses though every ray then ends
 		// on the far jamb, or an opaque opening's or a shut door's face.
-		OutlineView view(polygon);
+		OutlineView view(entry.inSight);
 
 		// From outside the solid a back face is hidden but for its ends (SightBodies.h),
 		// which can touch the polygon where another wall's face meets it.

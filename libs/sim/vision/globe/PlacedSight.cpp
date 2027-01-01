@@ -169,6 +169,7 @@ namespace vision::globe {
 			shapes[static_cast<std::size_t>(slot)] = std::move(placedShape);
 			slotsOf[key].push_back(slot);
 			++count;
+			++changes;
 		}
 	}
 
@@ -192,6 +193,7 @@ namespace vision::globe {
 			--count;
 		}
 		slotsOf.erase(found);
+		++changes;
 	}
 
 	BodyKind PlacedSight::kindFor(const PlacedShape& shape) const {
@@ -230,6 +232,7 @@ namespace vision::globe {
 			}
 			placed.kind = kind;
 			stand(kind, placedShape);
+			++changes;
 		}
 	}
 
