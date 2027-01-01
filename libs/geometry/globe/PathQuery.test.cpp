@@ -557,8 +557,7 @@ TEST(GlobePathQuery, ReachFromOverPatchesTellsOfTheLastGround) {
 			return frame.toPlace(Meters{between(-kSide, kSide), between(-kSide, kSide)});
 		};
 		const Place			 start = anywhere();
-		std::array<Place, 6> goals{};
-		std::ranges::generate(goals, anywhere);
+		const std::array		 goals{anywhere(), anywhere(), anywhere(), anywhere(), anywhere(), anywhere()};
 		std::optional<ReachFrom> reach;
 		const auto				 begin = [&] {
 			  reach.emplace(mesh.view(), start, goals.front(), kRadius, nav::BeliefFilter{}, ReachFrom::Lives::OverPatches);
