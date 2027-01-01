@@ -57,10 +57,11 @@
 // BM_Tilling: twenty colonists tilling five such fields in long grass with 500 trees on them, and 1,000 loose piles
 // elsewhere, on a nav mesh. The whole World::update is timed, of deciding, walking, working, the strips, and the clearing of
 // the fields, and dearestUpdateUs is the one that counts. range(0) is what they do:
-// - 0: work, for 600 updates.
+// - 0: work, for 600 updates, with twenty rooms of built walls just off the fields.
 // - 1: all come to the ends of their strips in one update, which is timed with the 60 after it, in which what they did is
 //   joined and each chooses again. Five times.
-// - 2: all come to another half metre in one update, and it alone is timed. Ten times.
+// - 2: all come to another half metre in one update, and it alone is timed. Ten times, at the shipped pace, so that
+//   nobody is through his 10 m strip before the last has come to his.
 // Each round begins with everybody at his work and where he stands for it. The run fails if somebody doesn't get there, or in
 // case 2 if not all twenty looked at their ground.
 
@@ -110,6 +111,7 @@
 
 #include <ecs/EntityPosition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/EntryLoader.h>
 #include <assets/PriorityConfig.h>
 #include <assets/RecipeDef.test.h>
@@ -682,7 +684,7 @@ namespace {
 	/// entries, or BM_FieldStripsDecision's tilling, for a creature with no chain of its own.
 	enum class BenchChains : uint8_t { RestingAndCutting, Gathering, Tilling };
 
-	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired) {
+	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired, std::string_view tilledPerHour = "36") {
 		auto loaded = std::make_unique<ChainLibrary>();
 		const test_support::TempFolder temporary("chain-bench");
 		const std::filesystem::path&   root = temporary.path();
@@ -714,7 +716,7 @@ namespace {
   <work id="till" goal="till" category="farming" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
-  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour=")" << tilledPerHour << R"(" skill="Farming"/></action>
 </colonyWork>)";
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
@@ -1364,6 +1366,33 @@ namespace {
 		ecs::placeNothingElsewhere(executor);
 	}
 
+	/// Twenty rooms 5 m square, 3 m behind where the tillers begin. False when a wall isn't taken.
+	bool buildRooms(construction::ConstructionWorld& construction) {
+		constexpr std::int64_t kSideMm = 5000;
+		for (std::int64_t room = 0; room < 20; ++room) {
+			const std::int64_t	 x = (room * 25'000) + 2500;
+			const geometry::Ring corners{{x, -3000 - kSideMm}, {x + kSideMm, -3000 - kSideMm}, {x + kSideMm, -3000}, {x, -3000}};
+			for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+				const construction::SegmentCommitResult wall = construction.commitSegment(
+					construction::test::landingFrame(),
+					corners[corner],
+					corners[(corner + 1) % corners.size()],
+					"Wood",
+					"Standard",
+					construction::kInvalidFoundation,
+					construction.version()
+				);
+				if (!wall.ok()) {
+					return false;
+				}
+				for (const construction::SegmentId segment : wall.createdSegments) {
+					construction.setSegmentState(segment, construction::FoundationState::Built);
+				}
+			}
+		}
+		return true;
+	}
+
 	enum class AtOnce : std::uint8_t { Nothing, Stop, EnterHalfMetre };
 
 	void BM_Tilling(benchmark::State& state) {
@@ -1372,11 +1401,17 @@ namespace {
 		constexpr int kMostUpdates = 2000;
 		const auto	  atOnce = static_cast<AtOnce>(state.range(0));
 		registerWorkDefs();
+		auto& materials = assets::ConstructionRegistry::Get();
+		materials.clear();
+		if (!materials.load((test_support::repoRoot() / "assets" / "config" / "construction").string())) {
+			state.SkipWithError("the construction config did not load");
+			return;
+		}
 		if (!ecs::loadShippedPriorityConfig()) {
 			state.SkipWithError("priority-tuning.xml did not load");
 			return;
 		}
-		const std::unique_ptr<ChainLibrary> chains = loadChainLibrary(BenchChains::Tilling);
+		const std::unique_ptr<ChainLibrary> chains = loadChainLibrary(BenchChains::Tilling, atOnce == AtOnce::EnterHalfMetre ? "2" : "36");
 		if (!chains->errors.empty()) {
 			state.SkipWithError(chains->errors.front().c_str());
 			return;
@@ -1386,6 +1421,10 @@ namespace {
 			assets::PlacementExecutor placement{assets::AssetRegistry::Get()};
 			growOnFields(placement, kFields);
 			construction::ConstructionWorld construction;
+			if (atOnce == AtOnce::Nothing && !buildRooms(construction)) {
+				state.SkipWithError("a wall wasn't taken");
+				break;
+			}
 			HectareFields					hectares;
 			ecs::World						world;
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
@@ -1508,6 +1547,7 @@ namespace {
 			state.counters["updateMeanUs"] = meanOf(updateUs);
 			state.counters["updateP99Us"] = atPercentile(updateUs, 0.99);
 		}
+		materials.clear();
 		ecs::GoalTaskRegistry::Get().clear();
 	}
 
