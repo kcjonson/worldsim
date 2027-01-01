@@ -12,6 +12,7 @@
 
 #include "../EntityID.h"
 #include "../ISystem.h"
+#include "../OpenStrip.h"
 
 #include <core/BoxTree.h>
 #include <fields/RowAxes.h>
@@ -37,13 +38,6 @@ namespace fields {
 
 namespace ecs {
 
-	struct OpenStrip {
-		fields::StripKey  key;
-		world::WorldPoint firstEnd; // of its open ground along the row, in the middle of it across
-		world::WorldPoint lastEnd;
-		float			  storageMeters = 0.0F; // from the nearer end to the nearest shared storage container; 0 with none
-	};
-
 	class StripSystem : public ISystem {
 	  public:
 		using GroundTakenOn = std::function<std::span<const TileGround>(EntityID field)>;
@@ -63,6 +57,10 @@ namespace ecs {
 		/// In key order. Good until the next update.
 		[[nodiscard]] std::span<const OpenStrip> openStrips(EntityID field) const;
 		[[nodiscard]] const OpenStrip*			 find(const fields::StripKey& key) const;
+		/// Moves whenever anything openStrips(field) answers does.
+		[[nodiscard]] std::uint64_t openVersion(EntityID field) const;
+		/// Of a strip with all its ground open.
+		[[nodiscard]] float wholeStripSquareMeters() const;
 
 		/// A count and never a timer, so every machine cuts the same strips at the same update.
 		void					  setStripsCutPerUpdate(std::size_t count) { stripsCutPerUpdate = count; }
@@ -80,6 +78,7 @@ namespace ecs {
 			std::vector<Tile>						  tiles;
 			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
 			std::vector<OpenStrip>					  open;	  // in key order
+			std::uint64_t							  openVersion = 0;
 			std::optional<fields::StripCutter>		  cutter; // kept while there are strips to cut and nothing is joined
 			std::uint64_t							  goalId = 0;
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to

@@ -14,9 +14,11 @@
 
 #include <fields/FieldStore.h>
 #include <fields/WorkedGround.h>
+#include <polygon/Polygon.h>
 #include <polygon/Region.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iterator>
 #include <limits>
@@ -91,6 +93,17 @@ namespace ecs {
 			return {middleAt(low), middleAt(high)};
 		}
 
+		float squareMetersOf(const std::vector<geometry::RegionPolygon>& ground) {
+			double squareMeters = 0.0;
+			for (const geometry::RegionPolygon& piece : ground) {
+				squareMeters += std::abs(geometry::signedAreaSquareMeters(piece.outer));
+				for (const geometry::Ring& hole : piece.holes) {
+					squareMeters -= std::abs(geometry::signedAreaSquareMeters(hole));
+				}
+			}
+			return static_cast<float>(squareMeters);
+		}
+
 		std::vector<world::WorldPoint> sharedStorage(const World& world) {
 			std::vector<world::WorldPoint> places;
 			world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
@@ -147,6 +160,19 @@ namespace ecs {
 		return found != open.end() && found->key == key ? &*found : nullptr;
 	}
 
+	std::uint64_t StripSystem::openVersion(EntityID field) const {
+		const auto found = stripsOf.find(field);
+		return found != stripsOf.end() ? found->second.openVersion : 0;
+	}
+
+	float StripSystem::wholeStripSquareMeters() const {
+		if (fieldStore == nullptr) {
+			return 0.0F;
+		}
+		const fields::StripSize& size = fieldStore->config().strips;
+		return static_cast<float>(size.lengthMm * size.widthMm) / 1.0e6F;
+	}
+
 	// A field removed, or with its rows turned, which makes all its strips others.
 	void StripSystem::dropLostFields() {
 		for (auto each = stripsOf.begin(); each != stripsOf.end();) {
@@ -192,6 +218,7 @@ namespace ecs {
 			strips.tiles.clear();
 			strips.closed.clear();
 			strips.open.clear();
+			++strips.openVersion;
 			forgetQueued(field.entity);
 			for (const TileGround& each : ground) {
 				strips.tiles.push_back({.box = fields::boxOf(fields::inRows(strips.rows, each.corners))});
@@ -247,6 +274,7 @@ namespace ecs {
 				const auto open = std::ranges::lower_bound(strips.open, key, {}, &OpenStrip::key);
 				if (open != strips.open.end() && open->key == key) {
 					strips.open.erase(open);
+					++strips.openVersion;
 				}
 				continue;
 			}
@@ -270,15 +298,18 @@ namespace ecs {
 			if (ground.empty()) {
 				if (wasOpen) {
 					strips.open.erase(place);
+					++strips.openVersion;
 				}
 				continue;
 			}
+			++strips.openVersion;
 			if (!wasOpen) {
 				place = strips.open.insert(place, OpenStrip{.key = key});
 			}
 			const auto [first, last] = endsOf(ground);
 			place->firstEnd = fields::placeOf(strips.rows, first);
 			place->lastEnd = fields::placeOf(strips.rows, last);
+			place->squareMeters = squareMetersOf(ground);
 			place->storageMeters = storageMetersFrom(*place);
 		}
 	}
@@ -296,6 +327,7 @@ namespace ecs {
 			std::ranges::find_if(stripsOf, [this](const auto& each) { return each.second.storageVersion != storageVersion; });
 		if (behind != stripsOf.end()) {
 			behind->second.storageVersion = storageVersion;
+			++behind->second.openVersion;
 			for (OpenStrip& strip : behind->second.open) {
 				strip.storageMeters = storageMetersFrom(strip);
 			}

@@ -116,15 +116,18 @@ namespace ecs::test {
 		tiles[field][1].known = false;
 		settle();
 		EXPECT_EQ(strips->openStrips(field).size(), 8U);
-		EXPECT_NE(strips->find(keyOf(field, 3, 1)), nullptr);
+		ASSERT_NE(strips->find(keyOf(field, 3, 1)), nullptr);
+		EXPECT_NEAR(strips->find(keyOf(field, 3, 1))->squareMeters, strips->wholeStripSquareMeters(), kRounding);
 		EXPECT_EQ(strips->find(keyOf(field, 3, 2)), nullptr) << "half of it is on the tile not read";
 		tiles[field][1].known = true;
 		settle();
 		EXPECT_EQ(strips->openStrips(field).size(), 16U);
 		EXPECT_TRUE(std::ranges::is_sorted(strips->openStrips(field), {}, &OpenStrip::key));
+		const std::uint64_t before = strips->openVersion(field);
 		tiles[field][0].known = false;
 		step(1);
 		EXPECT_EQ(strips->openStrips(field).size(), 4U) << "gone at once";
+		EXPECT_NE(strips->openVersion(field), before);
 	}
 
 	// Without it one log stops a strip for hours, or the half metre it lay on is never tilled.
@@ -136,10 +139,13 @@ namespace ecs::test {
 		EXPECT_NEAR(metersAlong(strips->find(keyOf(field, 1, 0))->firstEnd), 0.5F, kRounding);
 		EXPECT_NEAR(metersAlong(strips->find(keyOf(field, 1, 0))->lastEnd), 10.0F, kRounding);
 		EXPECT_NEAR(metersAlong(strips->find(keyOf(field, 0, 0))->firstEnd), 0.0F, kRounding);
+		EXPECT_NEAR(strips->find(keyOf(field, 1, 0))->squareMeters, 9.5F, kRounding);
 
-		const std::size_t cut = strips->stripsCut();
+		const std::size_t	cut = strips->stripsCut();
+		const std::uint64_t version = strips->openVersion(field);
 		take(field, 0, {});
 		settle();
+		EXPECT_NE(strips->openVersion(field), version);
 		EXPECT_NEAR(metersAlong(strips->find(keyOf(field, 1, 0))->firstEnd), 0.0F, kRounding);
 		EXPECT_EQ(strips->stripsCut(), cut + 1) << "only the strip it lay on";
 
@@ -180,11 +186,13 @@ namespace ecs::test {
 	TEST_F(StripSystemTest, NothingIsCutWhileNothingChanges) {
 		const EntityID field = drawField();
 		settle();
-		const std::size_t cut = strips->stripsCut();
+		const std::size_t	cut = strips->stripsCut();
+		const std::uint64_t version = strips->openVersion(field);
 		EXPECT_GE(cut, 16U);
 		ASSERT_EQ(store.rename(store.all().front().id, "By the creek"), "");
 		settle();
 		EXPECT_EQ(strips->stripsCut(), cut);
+		EXPECT_EQ(strips->openVersion(field), version);
 		EXPECT_EQ(strips->openStrips(field).size(), 16U);
 	}
 
@@ -295,9 +303,11 @@ namespace ecs::test {
 			world->addComponent<StorageConfiguration>(container, StorageConfiguration{});
 			return container;
 		};
-		const EntityID west = containerAt(-5000);
+		const std::uint64_t version = strips->openVersion(field);
+		const EntityID		west = containerAt(-5000);
 		world->addComponent<Packaged>(containerAt(5000), Packaged{});
 		step(1);
+		EXPECT_NE(strips->openVersion(field), version);
 		EXPECT_NEAR(meters(0), 5.0F, kRounding);
 		EXPECT_NEAR(meters(3), 35.0F, kRounding);
 		ecs::setPosition(*world, west, frame.point(geometry::Vec2i64{45'000, 500}));
