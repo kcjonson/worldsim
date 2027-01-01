@@ -8205,6 +8205,7 @@ namespace ecs::test {
 			void SetUp() override {
 				tillWork = kRealTillWork;
 				worked = {};
+				construction = {};
 				ChainStripTest::SetUp();
 			}
 

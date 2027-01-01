@@ -845,11 +845,13 @@ namespace ecs::test {
 			field.type = GoalType::Field;
 			field.owner = GoalOwner::ConstructionGoalSystem;
 			field.destinationEntity = world.createEntity();
+			field.destinationPosition = kLanding;
 			field.status = GoalStatus::Blocked;
 			GoalTask till;
 			till.type = GoalType::Till;
 			till.owner = GoalOwner::StripSystem;
 			till.destinationEntity = field.destinationEntity;
+			till.destinationPosition = kLanding;
 			till.status = GoalStatus::Available;
 			till.parentGoalId = goals.createGoal(std::move(field));
 			goals.createGoal(std::move(till));
