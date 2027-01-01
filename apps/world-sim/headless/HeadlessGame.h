@@ -71,7 +71,7 @@ namespace world_sim {
 		HeadlessGame(const HeadlessGame&) = delete;
 		HeadlessGame& operator=(const HeadlessGame&) = delete;
 
-		/// One frame of the game scene: the ground, the player's orders, and the simulation.
+		/// One frame of the game scene: the player's orders, the ground, and the simulation.
 		void step();
 
 		[[nodiscard]] ecs::SimulationChecksum checksum() const {

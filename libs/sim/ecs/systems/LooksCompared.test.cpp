@@ -755,6 +755,7 @@ TEST_F(LooksComparedTest, PlantsThatStandInForOneAnother) {
 		 }
 		 return std::nullopt;
 	}();
+	ASSERT_TRUE(acrossABorder.has_value() || !world::test::isAtPlace({0}));
 	const std::pair<glm::vec2, glm::vec2> inOneChunk{{5.0F, 5.0F}, {5.15F, 5.0F}};
 	ASSERT_NE(placeKey(kLanding + inOneChunk.first, kind), placeKey(kLanding + inOneChunk.second, kind));
 
