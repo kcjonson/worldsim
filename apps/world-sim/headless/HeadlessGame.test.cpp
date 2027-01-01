@@ -66,7 +66,9 @@ namespace {
 		using worldgen::WorldField;
 		auto made = world::globe::test_support::makeUniform(world::WorldGrid::active().planet(), worldgen::Biome::TemperateDeciduousForest);
 		made->validFields |= static_cast<std::uint32_t>(WorldField::FlowAccum) | static_cast<std::uint32_t>(WorldField::Downhill) |
-							 static_cast<std::uint32_t>(WorldField::Precipitation);
+							 static_cast<std::uint32_t>(WorldField::Precipitation) |
+							 static_cast<std::uint32_t>(WorldField::TemperatureMean) |
+							 static_cast<std::uint32_t>(WorldField::TemperatureRange);
 		return made;
 	}
 

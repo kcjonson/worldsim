@@ -1646,7 +1646,7 @@ namespace {
 					 .needLevels = needLevels},
 				.ground = ground->keeper(),
 				.placement = *m_placementExecutor,
-				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
+				.planet = m_planet,
 				.clockStart = clockStart,
 				.sessionSeed = sessionSeed,
 				.notices = {

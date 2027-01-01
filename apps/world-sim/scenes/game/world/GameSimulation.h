@@ -31,8 +31,8 @@
 #include <queries/QueryEvaluator.h>
 #include <sitka/components/Toast.h>
 #include <world/coordinates/WorldPoint.h>
+#include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/orbit/PlanetClock.h>
-#include <worldgen/orbit/PlanetOrbit.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -91,7 +91,7 @@ namespace world_sim {
 			SimulationRules							   rules;
 			world::globe::GroundKeeper&				   ground;
 			assets::PlacementExecutor&				   placement;
-			std::shared_ptr<const worldgen::PlanetOrbit> orbit;
+			std::shared_ptr<const worldgen::GeneratedWorld> planet;
 			worldgen::ClockStart					   clockStart;
 			std::uint64_t							   sessionSeed = 0;
 			SimulationNotices						   notices = {};
