@@ -5490,8 +5490,10 @@ TEST_F(NavigationSystemTest, AStraightWalkIsClearUpToTheFirstWallHeKnows) {
 	const auto clear = [&](glm::vec2 from, glm::vec2 way, const std::unordered_set<std::uint64_t>& knownWalls,
 						   const std::unordered_set<std::uint64_t>& knownDoors) {
 		const geometry::nav::BeliefFilter belief{.knownSegments = &knownWalls, .knownOpenings = &knownDoors};
-		const float meters = rig.nav.clearWalkFrom(kLanding + from, glm::length(way), kAgentRadius, belief)(kLanding + from + way);
-		EXPECT_EQ(rig.nav.wallBlocksWalking(kLanding + from, kLanding + from + way, belief), meters < glm::length(way) - 0.01F);
+		const world::WorldPoint start = kLanding + from;
+		const world::WorldPoint end = kLanding + (from + way);
+		const float meters = rig.nav.clearWalkFrom(start, glm::length(way), kAgentRadius, belief)(end);
+		EXPECT_EQ(rig.nav.wallBlocksWalking(start, end, belief), meters < glm::length(way) - 0.01F);
 		return meters;
 	};
 	constexpr glm::vec2 kMiddle{2.0F, 2.0F};
