@@ -240,9 +240,11 @@ namespace ecs {
 		}
 		if (inv.leftHand.has_value() && inv.leftHand->defName == goods.defName()) {
 			const uint32_t lifted = goods.handOver(room).quantity;
-			inv.leftHand->quantity += lifted;
-			if (inv.rightHand.has_value() && inv.rightHand->defName == goods.defName()) {
-				inv.rightHand->quantity += lifted;
+			for (std::optional<ItemStack>* hand : {&inv.leftHand, &inv.rightHand}) {
+				if (hand->has_value() && (*hand)->defName == goods.defName()) {
+					(*hand)->quantity += lifted;
+					(*hand)->askedFor = (*hand)->askedFor || goods.askedFor;
+				}
 			}
 			return goods;
 		}

@@ -9,6 +9,7 @@
 #include "LoosePileIndex.h"
 #include "World.h"
 #include "components/Appearance.h"
+#include "components/Inventory.h"
 #include "components/Packaged.h"
 #include "components/ResourceStack.h"
 #include "systems/TimeSystem.h"
@@ -182,6 +183,27 @@ namespace ecs::test {
 		EXPECT_EQ(layBoundFor(EntityID{9}), EntityID{9});
 		EXPECT_EQ(layBoundFor(kInvalidEntity), EntityID{9});
 		EXPECT_EQ(pile.quantity, 6U);
+	}
+
+	// Without it wood the player asked for is forgotten as it joins other wood, or as he who lifted it is called away.
+	TEST(LoosePileTest, WhatWasAskedForStaysSoThroughPilesHandsAndPacks) {
+		World		  world;
+		ResourceStack pile;
+		layOnPile(pile, makeGoods(world, "Stick", 2));
+		EXPECT_FALSE(pile.askedFor);
+		Goods asked = makeGoods(world, "Stick", 2);
+		asked.askedFor = true;
+		layOnPile(pile, std::move(asked));
+		layOnPile(pile, makeGoods(world, "Stick", 2));
+		EXPECT_TRUE(pile.askedFor);
+
+		Inventory pack;
+		ASSERT_TRUE(pack.addItem(makeGoods(world, "Stick", 1)).empty());
+		ASSERT_TRUE(pack.addItem(liftFromPile(pile, "Stick", 3)).empty());
+		ResourceStack other;
+		layOnPile(other, pack.removeItem("Stick", 4));
+		EXPECT_EQ(other.quantity, 4U);
+		EXPECT_TRUE(other.askedFor);
 	}
 
 	TEST(WorldSourceNoClockTest, CuttingWithoutAClockAborts) {

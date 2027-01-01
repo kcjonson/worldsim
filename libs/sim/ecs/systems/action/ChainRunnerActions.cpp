@@ -438,6 +438,7 @@ namespace ecs {
 			collection.dropAt = mark != nullptr && mark->owner() == MarkOwner::Region ? known->position : actor.position;
 			const AIDecisionSystem* decisions = decisionSystem();
 			collection.leavesGoods = decisions != nullptr && decisions->leavesItsGoods(task);
+			collection.askedFor = progress.entryKind == ChainEntryKind::Order || (mark != nullptr && mark->byPlayer);
 			collection.boundFor = progress.goal.refills ? progress.destination.entity() : kInvalidEntity;
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoal(progress.goal.goalId);
 			if (goal != nullptr && goal->marked.has_value() && goal->marked->key == MarkTarget{*target.thing()} &&

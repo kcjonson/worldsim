@@ -529,18 +529,21 @@ namespace ecs {
 			return true;
 		}
 		if (!mayTake(world, kInvalidEntity, stack.uniqueItem)) {
-			return !storageFor(world, stack.uniqueItem, kInvalidEntity, at, kWorkDistanceLimitMeters).empty();
+			return std::ranges::any_of(
+				storageFor(world, stack.uniqueItem, kInvalidEntity, at, kWorkDistanceLimitMeters),
+				[](const StorageChoice& choice) { return isInHaulingReach(choice.meters, choice.isShort); }
+			);
 		}
-		return isTakenToStorage(world, defNameId, at);
+		return isTakenToStorage(world, defNameId, at, stack.askedFor);
 	}
 
-	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at) {
+	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool askedFor) {
 		auto taking = storageByKind.find(defNameId);
 		if (taking == storageByKind.end()) {
 			taking = storageByKind.emplace(defNameId, storageTaking(world, defNameId)).first;
 		}
-		return std::ranges::any_of(taking->second, [&at](const world::WorldPoint& container) {
-			return metersApart(at, container) <= kWorkDistanceLimitMeters;
+		return std::ranges::any_of(taking->second, [&at, askedFor](const StorageTaking& container) {
+			return isInHaulingReach(metersApart(at, container.at), container.isShort || askedFor);
 		});
 	}
 
@@ -711,7 +714,7 @@ namespace ecs {
 				(blueprint != nullptr && blueprint->remaining(assets::AssetRegistry::Get().getDefName(thing.defNameId)) > 0)) {
 				continue;
 			}
-			if (region.purpose == MarkedFor::Field && isTakenToStorage(world, thing.defNameId, thing.position)) {
+			if (region.purpose == MarkedFor::Field && isTakenToStorage(world, thing.defNameId, thing.position, false)) {
 				++region.leftLying;
 				continue;
 			}

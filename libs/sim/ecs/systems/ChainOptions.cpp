@@ -2175,7 +2175,7 @@ namespace ecs {
 				continue;
 			}
 			const float stores = other.levelPoints + assets::PriorityConfig::Get().calculateDistanceFactor(meters);
-			if (stores > here.levelPoints && (other.names || !rest.wasStored)) {
+			if (stores > here.levelPoints && (other.names || !rest.wasStored) && isInHaulingReach(meters, false)) {
 				units += other.room;
 			} else if (other.shortage > 0 && stores + other.fillPoints > here.levelPoints) {
 				units += std::min(other.shortage, other.room);
@@ -2948,7 +2948,9 @@ namespace ecs {
 				continue;
 			}
 			std::vector<OpenStorage::Way> ways = open.waysFor(each.item, loose ? kInvalidEntity : each.from.holder, each.choices);
-			std::erase_if(ways, [&](const OpenStorage::Way& way) { return switchedOff(decision, workIndex, *way.root, *way.root, item); });
+			std::erase_if(ways, [&](const OpenStorage::Way& way) {
+				return !isInHaulingReach(way.choice.meters, way.choice.isShort) || switchedOff(decision, workIndex, *way.root, *way.root, item);
+			});
 			if (ways.empty()) {
 				continue;
 			}
@@ -4104,6 +4106,10 @@ namespace ecs {
 				.harvestedLean = assets::PriorityConfig::Get().getHarvestedLean(),
 				.carriesSome = gathering,
 			};
+			// What only stocks a storage container comes from about it. Goods on him already are brought in from anywhere.
+			if (toContainer && !resolved.cutsSource && !offer.goal.refills) {
+				offer.sourcesNear = {.at = root.destinationPosition, .meters = assets::PriorityConfig::Get().getStockingMeters()};
+			}
 			// To food and tools he adds more food and tools by the cost of the trip alone.
 			const auto asOwn = [this](uint32_t kind) { return carriedAsOwn(m_registry.getDefinitionById(kind)); };
 			if (gathering && toContainer && carryRoom > 0 && !(asOwn(item) && std::ranges::all_of(gathered.kinds, asOwn))) {
@@ -4307,6 +4313,9 @@ namespace ecs {
 			const KnownWorldEntity* remembered = decision.memory.getWorldEntity(key);
 			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
+			if (pile != nullptr && pile->askedFor) {
+				piles.askedFor.push_back(key);
+			}
 			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
 				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, {.colonist = decision.entity}) < pile->quantity &&
 				!knowsNoWayTo(decision.sourceReach, m_navSystem, key)) {
@@ -4975,6 +4984,10 @@ namespace ecs {
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;
 			request.withinMeters = kWorkDistanceLimitMeters;
+			request.sourcesNear = offer.sourcesNear;
+			if (offer.sourcesNear.has_value()) {
+				request.neededFromAfar = pilesKnown(decision, offer.goal.item).askedFor;
+			}
 		}
 		// The source a work entry's take cuts is none of a creature's that may not cut it (mayCut), nor is one whose cut his
 		// carry or the storage container has too little room for (ChainOffer::cutRoom): the smaller of what the option plans and

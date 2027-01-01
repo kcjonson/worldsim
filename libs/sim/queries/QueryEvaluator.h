@@ -270,6 +270,12 @@ namespace queries {
 	/// trip alone, and never costs more for a source that holds more.
 	using CandidateCosts = CandidateQuestion<std::array<float, 2>>;
 
+	/// The ground within `meters` of `at`.
+	struct GroundNear {
+		world::WorldPoint at;
+		float			  meters = 0.0F;
+	};
+
 	/// What one evaluation is for: the creature, where it stands, what it remembers, and the step's claims.
 	struct QueryRequest {
 		assets::EntryHandle<assets::QueryEntry> query;
@@ -308,6 +314,9 @@ namespace queries {
 		std::optional<SupplyReading> supply;
 		/// No remembered thing or storage container farther than this is a candidate, the kept one included.
 		float withinMeters = kUnbounded;
+		/// Nor is one off this ground, wherever the creature stands, but for those of `neededFromAfar`.
+		std::optional<GroundNear> sourcesNear;
+		std::span<const ecs::PlaceKey> neededFromAfar;
 		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;

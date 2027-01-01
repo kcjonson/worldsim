@@ -265,6 +265,8 @@ struct ChainOffer {
 	/// by; and the trip for the source it picked, which rankGatheringLegs compares with the root's other sources.
 	std::optional<queries::SupplyReading> supply;
 	std::optional<queries::SupplyTrip>	  trip;
+	/// The ground its source must lie on, for goods that only stock a storage container; none for anywhere in reach.
+	std::optional<queries::GroundNear> sourcesNear;
 	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
 	std::optional<std::size_t> awaitingRoomAt;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
@@ -1802,6 +1804,7 @@ private:
 		uint32_t			   item = 0;
 		double				   longestWait = 0.0;
 		std::vector<BoundPile> bound;
+		std::vector<PlaceKey>  askedFor; // Goods::askedFor
 
 		/// The pile nearest him of those cut for `container`, less those all spoken for or with no way to.
 		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;

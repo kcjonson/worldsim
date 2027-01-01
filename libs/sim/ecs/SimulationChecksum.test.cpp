@@ -284,7 +284,7 @@ namespace ecs {
 				 [](DecisionTrace& trace) { trace.next->units = 7; },
 				 [](DecisionTrace& trace) { trace.next->source.defNameId = 7; }}
 			);
-			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }, [](ResourceStack& pile) { pile.boundFor = 7; }});
+			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }, [](ResourceStack& pile) { pile.boundFor = 7; }, [](ResourceStack& pile) { pile.askedFor = true; }});
 			changes.emplace_back(ChecksumPart::Tasks, [&] {
 				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
 			});

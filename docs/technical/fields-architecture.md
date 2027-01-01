@@ -248,7 +248,7 @@ A pile or a crate is in a region by its position, for every user but a doorway. 
 
 **Loose goods are judged on every pass.** A stone starts to be in the way when the blueprint has enough stone, and a pile when the last container with room fills or is packed up, and neither changes anything on the ground.
 
-**What storage would take.** `storageFor` and `containerTakes` answer only for a `UniqueItem`, so for ordinary goods they always say no. A thing somebody owns is still asked through `storageFor`. For everything else `storageTaking` answers by definition: is there a storage container within the work distance of the pile that is set down, shared, set to take this item, and has somewhere to stand beside it, with `storageRoomFor` (`libs/sim/ecs/StoreOrDrop.h`) above nothing. Such goods are left to ordinary hauling, as the spec asks; the rest get a carry-off mark to the nearest ground outside.
+**What storage would take.** `storageFor` and `containerTakes` answer only for a `UniqueItem`, so for ordinary goods they always say no. A thing somebody owns is still asked through `storageFor`. For everything else `storageTaking` answers by definition: is there a storage container near enough that somebody will haul the pile to it (50 m, or the work distance for one short of its minimum: `isInHaulingReach`) that is set down, shared, set to take this item, and has somewhere to stand beside it, with `storageRoomFor` (`libs/sim/ecs/StoreOrDrop.h`) above nothing. Such goods are left to ordinary hauling, as the spec asks; the rest get a carry-off mark to the nearest ground outside.
 
 ### Two answers for a whole region
 

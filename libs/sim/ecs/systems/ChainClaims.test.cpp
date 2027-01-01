@@ -13168,6 +13168,100 @@ namespace ecs::test {
 		EXPECT_FALSE(world->hasComponent<MinimumsBeingMet>(box));
 	}
 
+	/// Goods for a storage container at (200, 0), with somebody who knows of them at (0, 0).
+	class StockingDistanceTest : public RefillAgainstWorkTest {
+	  protected:
+		static constexpr float kBoxAt = 200.0F;
+
+		/// Whether somebody goes for a pile `meters` short of the container, which keeps `minimum` and is empty.
+		[[nodiscard]] bool goesForPile(float meters, uint32_t minimum) {
+			startOver();
+			const EntityID hauler = createColonist({0.0F, 0.0F});
+			boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Critical, minimum);
+			stonesAt(hauler, {kBoxAt - meters, 0.0F});
+			letHimDecide();
+			return running(hauler, "haul_from_pile");
+		}
+
+		/// The same for stones in a Low container.
+		[[nodiscard]] bool goesForStored(float meters, uint32_t minimum) {
+			startOver();
+			const EntityID hauler = createColonist({0.0F, 0.0F});
+			boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Critical, minimum);
+			storageHolding({kBoxAt - meters, 0.0F}, "Stone", 20, {hauler}, StoragePriority::Low);
+			ecs::storageChanged(*world);
+			letHimDecide();
+			return running(hauler, "haul_from_container");
+		}
+	};
+
+	// Without it somebody walks across the map for one stone nobody needs, or a minimum far from everything is never met.
+	TEST_F(StockingDistanceTest, StockingTakesWhatLiesNearTheContainerAndARefillGoesFarther) {
+		EXPECT_TRUE(goesForPile(49.0F, 0)) << "150 m from him, and near the container";
+		EXPECT_FALSE(goesForPile(51.0F, 0));
+		EXPECT_FALSE(goesForPile(199.0F, 0)) << "beside him, and far from the container";
+		EXPECT_TRUE(goesForPile(199.0F, 8));
+		EXPECT_TRUE(goesForStored(49.0F, 0));
+		EXPECT_FALSE(goesForStored(51.0F, 0));
+		EXPECT_TRUE(goesForStored(199.0F, 8));
+	}
+
+	// Without it the far pile, which he meets first, hides the one he may haul.
+	TEST_F(StockingDistanceTest, AFarPileBesideHimDoesNotHideOneNearTheContainer) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		stonesAt(hauler, {kBoxAt - 20.0F, 0.0F});
+		letHimDecide();
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		EXPECT_EQ(getTask(hauler)->chain.source.position, kLanding + glm::vec2(kBoxAt - 20.0F, 0.0F));
+	}
+
+	// Without it a minimum met, or set, goes unnoticed while the answer from before it is kept.
+	TEST_F(StockingDistanceTest, AMinimumSetLaterSendsHimFarther) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		letHimDecide();
+		ASSERT_FALSE(running(hauler, "haul_from_pile"));
+		setMinimum(box, "Stone", 8);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "haul_from_pile"));
+	}
+
+	// Without it the Work table tells of hauling that nobody will do.
+	TEST_F(StockingDistanceTest, TheWorkTableCountsNoneThatIsTooFar) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		world->addComponent<PlayerControlled>(hauler, PlayerControlled{});
+		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		storageHolding({100.0F, 0.0F}, "Stone", 20, {hauler}, StoragePriority::Low);
+		ecs::storageChanged(*world);
+		const auto isCounted = [&] {
+			letHimDecide();
+			const OpenWorkCount count = countOpenWork(*world, ecs::testing::shippedEntries());
+			return std::ranges::any_of(count.work, [&](const OpenWork& each) {
+				const GoalTask* root = GoalTaskRegistry::Get().getGoal(each.rootGoalId);
+				return root != nullptr && root->destinationEntity == box;
+			});
+		};
+		EXPECT_FALSE(isCounted());
+		setMinimum(box, "Stone", 8);
+		EXPECT_TRUE(isCounted());
+		setMinimum(box, "Stone", 0);
+		stonesAt(hauler, {kBoxAt - 20.0F, 0.0F});
+		EXPECT_TRUE(isCounted());
+	}
+
+	// Without it what he holds stays on him for good.
+	TEST_F(StockingDistanceTest, WhatHeHasAlreadyIsBroughtInFromAnywhere) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		addItem(*world->getComponent<Inventory>(hauler), "Stone", 3);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "carry_in"));
+	}
+
 	struct SwitchedOffWork {
 		const char* name;
 		const char* row;
@@ -17150,6 +17244,15 @@ namespace ecs::test {
 		const EntityID shared = shelf({5.0F, 2.0F}, StoragePriority::Critical);
 		ASSERT_TRUE(arrives(axe, shared));
 		EXPECT_TRUE(stays(axe));
+	}
+
+	// Without it he crosses the map to put away one thing nobody is waiting for.
+	TEST_F(HaulForOwnerTest, HerAxeIsNotPutAwayInABoxFarFromIt) {
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		shelf({60.0F, 0.0F}, StoragePriority::Critical, ana);
+		EXPECT_TRUE(stays(axe));
+		const EntityID near = shelf({54.0F, 0.0F}, StoragePriority::Low, ana);
+		EXPECT_TRUE(arrives(axe, near));
 	}
 
 	TEST_F(HaulForOwnerTest, NothingMovesBetweenEquals) {

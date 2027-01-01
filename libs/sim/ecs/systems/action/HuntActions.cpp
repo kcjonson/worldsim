@@ -66,14 +66,19 @@ namespace ecs {
 			return false;
 		}
 		const world::WorldPoint fell = location->point;
+		const MoverName			who = moverNameOf(*world, killing->creature);
+		const auto*				animal = std::get_if<AnimalKey>(&who);
+		auto*					marks = world->tryGetSystem<MarkSystem>();
 		if (m_onDropResource) {
-			m_onDropResource(makeGoods(*world, killing->yieldDefName, 1), fell, fell);
+			const Mark* mark = marks != nullptr && animal != nullptr ? marks->registry().find(*animal) : nullptr;
+			Goods		yield = makeGoods(*world, killing->yieldDefName, 1);
+			yield.askedFor = mark != nullptr && mark->byPlayer;
+			m_onDropResource(std::move(yield), fell, fell);
 		} else {
 			LOG_WARNING(Engine, "[Action] No drop callback: the %s a kill leaves is lost", killing->yieldDefName.c_str());
 		}
-		killed.push_back({.entity = killing->creature, .who = moverNameOf(*world, killing->creature)});
-		const auto* animal = std::get_if<AnimalKey>(&killed.back().who);
-		if (auto* marks = world->tryGetSystem<MarkSystem>(); marks != nullptr && animal != nullptr) {
+		killed.push_back({.entity = killing->creature, .who = who});
+		if (marks != nullptr && animal != nullptr) {
 			marks->killed(*animal);
 		}
 		LOG_INFO(

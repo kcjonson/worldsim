@@ -102,7 +102,9 @@ namespace ecs {
 					receiver.itemDefName.c_str(), static_cast<unsigned long long>(stationEntity));
 				return false;
 			}
-			static_cast<void>(stationInv->addItem(removeShared(*world, inventory, receiver.itemDefName, added)));
+			Goods goods = removeShared(*world, inventory, receiver.itemDefName, added);
+			goods.askedFor = false;
+			static_cast<void>(stationInv->addItem(std::move(goods)));
 			settleMaterial(*world, stationEntity, registry.getDefNameId(receiver.itemDefName));
 
 			LOG_INFO(
@@ -171,6 +173,7 @@ namespace ecs {
 			if (added > 0) {
 				Goods						goods = removeShared(*world, inventory, receiver.itemDefName, added);
 				const std::vector<EntityID> items(goods.uniqueItems().begin(), goods.uniqueItems().end());
+				goods.askedFor = false;
 				static_cast<void>(storageInv->addItem(std::move(goods)));
 				storageChanged(*world);
 				for (const EntityID item : items) {

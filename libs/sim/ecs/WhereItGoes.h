@@ -61,9 +61,19 @@ namespace ecs {
 	/// room for it, and shared, or its owner's own.
 	[[nodiscard]] bool containerTakes(const World& world, EntityID container, EntityID item);
 
-	/// Where the shared storage containers stand that take goods of `defNameId` now, whoever brings them: set down, set to
-	/// take that kind, with room for it, and somewhere to stand beside them.
-	[[nodiscard]] std::vector<world::WorldPoint> storageTaking(const World& world, uint32_t defNameId);
+	/// Whether hauling goes `meters` from a storage container for goods to put in it: as far as any work goes while
+	/// something needs them (it is short of its minimum, or the player asked for them: Goods::askedFor), and no farther than
+	/// PriorityConfig::getStockingMeters for what only stocks it.
+	[[nodiscard]] bool isInHaulingReach(float meters, bool isNeeded);
+
+	/// A shared storage container that takes some goods now, whoever brings them.
+	struct StorageTaking {
+		world::WorldPoint at;
+		bool			  isShort = false; ///< of its minimum of them
+	};
+	/// Those that take goods of `defNameId`: set down, set to take that kind, with room for it, and somewhere to stand beside
+	/// them.
+	[[nodiscard]] std::vector<StorageTaking> storageTaking(const World& world, uint32_t defNameId);
 
 	/// The storage containers within `within` metres of `from`, where `item` is, that it could go in, whoever asks, best first
 	/// (rankStorage): those that take it (containerTakes), have room to stand at them, and hauling may move it to from `source`

@@ -1279,6 +1279,33 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return world->getComponent<Inventory>(container)->getQuantity("Wood") == 6; }, 600));
 	}
 
+	// Without it all but the last armful of a marked wood far from storage lies where it was cut.
+	TEST_F(MarkedWorkTest, WhatComesOfAMarkIsHauledInFromAfarAndWhatJustLiesThereIsNot) {
+		const std::vector<glm::vec2> trees{{96.0F, 0.0F}, {99.0F, 0.0F}};
+		plantTrees(trees);
+		const EntityID colonist = createColonist({90.0F, 0.0F}, trees);
+		const EntityID container = wantWood();
+		world->getComponent<StorageConfiguration>(container)->rules[0].minAmount = 0;
+		const auto stored = [&] { return world->getComponent<Inventory>(container)->getQuantity("Wood"); };
+		for (const glm::vec2& tree : trees) {
+			markTree(tree);
+		}
+		EXPECT_TRUE(runUntil([&] { return stored() == 12; }, 6000)) << "both armfuls";
+		EXPECT_EQ(woodSetDown, 6U) << "the first tree's, set down before the second";
+
+		const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+		const EntityID unasked = world->createEntity();
+		const world::WorldPoint at = fromLanding(96.0F, 3.0F);
+		ecs::setPosition(*world, unasked, at);
+		makeLoosePile(*world, unasked, wood, at, 6);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, assets::AssetRegistry::Get().getCapabilityMask(wood));
+		EXPECT_FALSE(runUntil([&] { return stored() > 12; }, 2000)) << "nobody asked for it";
+		world->getComponent<ResourceStack>(unasked)->askedFor = true;
+		ecs::storageChanged(*world);
+		EXPECT_TRUE(runUntil([&] { return stored() == 18; }, 4000));
+		EXPECT_FALSE(std::ranges::any_of(world->getComponent<Inventory>(container)->items, &ItemStack::askedFor)) << "stored, it is like any other";
+	}
+
 	// A chopper who may haul nothing leaves each marked tree's wood where it fell, and each cut completes its mark.
 	TEST_F(MarkedWorkTest, AMarkedCutWhoseGoodsAreLeftCompletesItsMark) {
 		const std::vector<glm::vec2> trees{{6.0F, 0.0F}, {9.0F, 0.0F}};

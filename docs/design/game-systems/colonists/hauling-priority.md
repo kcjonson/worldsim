@@ -3,7 +3,7 @@
 **Status:** Built (WOR-1862), loads of several kinds of goods for storage included.
 **Created:** 2026-12-27
 
-What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance.
+What a hauler does next is one weighted score, like any other choice a colonist makes: how much the goods are needed, how far off they are, how long they have waited, and whether they are more of what he already carries. No haul goes first by rule, whatever the distance. One rule leaves hauls out: goods that only stock a container come from near it ([How far goods come](#how-far-goods-come)).
 
 Hauling for a craft or a building site isn't covered: that is work on an order, and comes before stocking storage, but for a container short of its minimum ([Against other work](#against-other-work)). Needs short of urgent come after the order and before the stocking.
 
@@ -42,6 +42,19 @@ A pile remembers the container whose minimum its goods were cut or fetched for, 
 A container below its minimum starts ahead of one that isn't, whatever their levels: an empty Low one has 1050 where a Critical one has 900. Distance can still turn it round, and so can goods that have waited long, or his own work numbers.
 
 The weights are in `priority-tuning.xml`.
+
+## How far goods come
+
+Hauling that only stocks or tidies takes goods that lie within 50 m of the container they go to. It is measured from the container, not from the hauler, so a stone at his feet stays where it is when the container is 60 m off, and one beside a container is his to put away from anywhere. Without it he walks 230 m for a load nobody is waiting for.
+
+- Goods farther off stay where they lie, and are still fetched when something needs them.
+- A container short of a minimum takes goods from as far as anybody goes for work, 2 km, until that minimum is met. So do a building site and a craft.
+- What comes of something the player marked or ordered is hauled in from up to 2 km too: the wood of a marked tree, the fruit of a marked bush, the carcass of a marked deer. Whoever marks ten trees wants the wood of all ten. Goods keep this from where they are set down until they are stored or used, and a pile any of them lies on counts as asked for. It adds nothing to the score, and nothing shows it. Goods cut to clear a field or a building site don't have it, nor does what was simply lying about.
+- It holds for loose goods, for goods out of a container of a lower level, for somebody's own things, and for the rest of a load that would score better in another container.
+- What he has on him already is brought in from anywhere.
+- Somebody clearing a field leaves what storage takes for hauling only where hauling will fetch it. Anything else they carry off the field themselves.
+
+The 50 m is `<Stocking>` in `priority-tuning.xml`.
 
 ## Against other work
 
@@ -119,7 +132,7 @@ Food and tools can't be shared out that way, since what he keeps would pass for 
 
 All for containers at Medium, unless the row says otherwise.
 
-A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container, unless the row says otherwise.
+A hauler has three small stones in his pack. The coat and the other stones lie straight past him as seen from the container, so each adds twice its distance to his walk in. That holds for a container 20 m off, or 300 m. The coat and the stones go to one container, unless the row says otherwise. Goods more than 50 m from a container are there only for one short of its minimum, and the scores leave out the same 900 or more on each side.
 
 | Choice | Scores | He |
 |---|---|---|

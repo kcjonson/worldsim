@@ -1196,7 +1196,10 @@ For a colonist with no skill, goods wanted where he stands, and a Woody Bush (on
 | a pile of 4 at 120 m, a bush at 50 m | 4 | 5,784 | 3,960 | the bush |
 
 A source farther from him than the work distance limit (2 km, `ecs::kWorkDistanceLimitMeters`) is none of his,
-whatever it holds.
+whatever it holds. For a haul that only stocks a storage container, one more than 50 m from that container is none of his
+either (`QueryRequest::sourcesNear`, from `PriorityConfig::getStockingMeters`): one that refills a minimum has no such limit,
+nor have piles of what the player marked or ordered (`QueryRequest::neededFromAfar`, from `Goods::askedFor`).
+The refusal is counted as too far, and it changes with the minimum, so the kept answer is stamped with it.
 
 What else a source query weighs, and the player's [priority](../design/game-systems/colonists/priority-config.md#work-priority)
 for each source's row, count between a cut, a pile, and stored goods too. Both are seconds of trip that come off the
@@ -2373,7 +2376,7 @@ chains are `haul_pile`'s, off the ground, and `pull_from_container`'s, out of st
 its destination.
 
 - `StorageGoalSystem::ownedHauls` lists what there is to haul, made at each poll and at once when an owner changes: each
-  owned thing lying loose or in a storage container, with the containers within 2 km of it that it could go in, the best
+  owned thing lying loose or in a storage container, with the containers within 50 m of it that it could go in, 2 km for one short of its minimum, the best
   first (`storageFor`). What is on somebody, a pack laid by, and what a step of its owner's change of clothes names are left out, and so is
   one already in its best container: its owner's own of the highest level that accepts it, or, with none of theirs, the
   shared one that ranks highest.

@@ -42,7 +42,8 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 21. Click Shirt under Current: the dialog opens on Contents, the Shirt's row in sight with its picture in its own colours, one row an item under Raw Materials, Food, and Clothing, no Owner column, and the bar amber.
 22. Each category's Count is the sum of the rows under it, with a dash under Material. Click Raw Materials: its rows close and its count stays, and they stay closed as `/api/dev/give?material=Berry&n=1&where=storage&at=<BX+4>,<BY>` comes. Click Configuration, then Contents: the dialog keeps its size, and the rows where they were.
 23. `/api/dev/give?material=Misc_BioPile&n=1&where=loose&at=<BX+2>,<BY>` and let a game hour run: the pile stays where it lies. Empty the box of its Wood (`/api/dev/storage?at=<BX+4>,<BY>&item=*&category=RawMaterial&takes=0`, and let Bob carry some out), or spawn a second Storage Box, and tick Waste on it: a colonist brings the pile in, and `what=storage` has `Misc_BioPile` 1.
-24. Exit the game (`/api/control?action=exit`).
+24. Spawn a Storage Box 60 m or more from every other, and `/api/dev/give?material=Stick&n=6&where=loose` 55 m from it and from every other, where Bob has been: a game hour later the sticks lie where they were, and the Work table counts nothing waiting for them. Set that box's Stick Minimum to 6: Bob brings all six. Give six more 40 m from it: with no minimum short, he brings those too.
+25. Exit the game (`/api/control?action=exit`).
 
 ---
 
