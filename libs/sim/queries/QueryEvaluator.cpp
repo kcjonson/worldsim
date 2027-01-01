@@ -1269,7 +1269,7 @@ namespace queries {
 		}
 
 		[[nodiscard]] bool knowsNoWayToEnd(const ecs::OpenStrip& strip, world::WorldPoint end) const {
-			return knowsNoWay({}, end) || (haveMesh && request.reach != nullptr && request.reach->hasNoWayToEnd(strip.key.field, end));
+			return knowsNoWay({}, end) || (request.reach != nullptr && request.reach->hasNoWayToEnd(strip.key.field, end));
 		}
 
 		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
@@ -2714,10 +2714,10 @@ namespace queries {
 			return directCandidate(strip.key, source, fallbackPhase, strip.startFor(request.position));
 		}
 
-		/// The goal's open strips, each scored by the end he would begin at and asked best first, until none left could do better
-		/// than what is found. A block is scored first, and its strips only once it is the best left: the order they are asked in
-		/// is the one scoring them all would give. One on ground he can't get to is passed by before its claim or a stand point
-		/// is asked.
+		/// The goal's open strips, asked best first until none left could do better than what is found, so that is the best of
+		/// them all. Which end of one he goes to is known only once it is asked, so until then it goes by the better of the two,
+		/// and by the nearer for the limit. A block is scored first, and its strips only once it is the best left. One on ground
+		/// he can't get to is passed by before its claim or a stand point is asked.
 		void considerStrips(const SourcePlan& source, bool fallbackPhase) {
 			if (request.goal->strips == nullptr || request.goal->strips->all().empty()) {
 				return;
@@ -2771,14 +2771,15 @@ namespace queries {
 				steps.pop_back();
 				if (step.isBlock) {
 					for (const uint32_t index : blocks[step.index].strips) {
-						const ecs::OpenStrip&	strip = strips[index];
-						const world::WorldPoint start = strip.startFor(request.position);
-						const float				meters = ecs::metersApart(request.position, start);
-						if (meters > reach) {
-							pastReach = pastReach || meters > request.withinMeters;
+						const ecs::OpenStrip& strip = strips[index];
+						const float			  toFirst = ecs::metersApart(request.position, strip.firstEnd);
+						const float			  toLast = ecs::metersApart(request.position, strip.lastEnd);
+						const float			  nearer = std::min(toFirst, toLast);
+						if (nearer > reach) {
+							pastReach = pastReach || nearer > request.withinMeters;
 							continue;
 						}
-						const float score = scoreAt(strip, start, meters);
+						const float score = std::max(scoreAt(strip, strip.firstEnd, toFirst), scoreAt(strip, strip.lastEnd, toLast));
 						steps.push_back({.score = score, .index = index});
 						std::ranges::push_heap(steps, ranksLater);
 					}

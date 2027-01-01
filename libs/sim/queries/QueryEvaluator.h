@@ -785,8 +785,7 @@ namespace queries {
 			std::vector<std::optional<world::WorldPoint>> points;
 		};
 
-		/// A strip by the best it could score, which the way to its nearer end gives, or a block by no less than any of its
-		/// strips could.
+		/// A strip by the better of its two ends, whichever he would go to, or a block by no less than any of its strips could.
 		struct StripStep {
 			float	 score = 0.0F;
 			uint32_t index = 0; // in OpenStrips::all(), or in OpenStrips::blocks()
