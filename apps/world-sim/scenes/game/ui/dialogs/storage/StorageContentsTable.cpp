@@ -33,7 +33,7 @@ namespace world_sim {
 				UI_COMMON_ARGS
 			};
 
-			// `row` is null for a category's line, all dashes.
+			// `row` is null for a category's line, which has a dash in each.
 			void show(const std::vector<ContentsColumn>& columns, const ContentsRow* row) {
 				setVisible(!columns.empty()); // with none it would still take a gap
 				const sitka::Theme& theme = getContext()->getTheme();
@@ -129,9 +129,10 @@ namespace world_sim {
 				: label(args.label),
 				  onPress(args.onPress) {}
 
-			void show(const std::vector<ContentsColumn>& columns, bool open, bool isFirst) {
+			void show(const std::vector<ContentsColumn>& columns, std::uint32_t shownCount, bool open, bool isFirst) {
 				setMargin(categoryMargin(getContext()->getTheme(), isFirst));
 				arrow.get()->setPointing(open ? sitka::Chevron::Pointing::Down : sitka::Chevron::Pointing::Right);
+				setCell(*count.get(), getContext()->getTheme(), std::to_string(shownCount));
 				cells.get()->show(columns, nullptr);
 			}
 
@@ -155,7 +156,7 @@ namespace world_sim {
 				);
 				arrow = item.addChild<sitka::Component>({.size = {kArrowSide, kArrowSide}}).addChild<sitka::Chevron>({});
 				item.addChild<sitka::Text>({.style = categoryText(theme, tokens::color::textBright), .text = label});
-				addCell(*this, theme, kCountWidth);
+				count = addCell(*this, theme, kCountWidth);
 				cells = addChild<ColumnCells>({});
 			}
 
@@ -165,6 +166,7 @@ namespace world_sim {
 			std::string				   label;
 			std::function<void()>	   onPress;
 			sitka::Ref<sitka::Chevron> arrow;
+			sitka::Ref<sitka::Text>	   count;
 			sitka::Ref<ColumnCells>	   cells;
 		};
 
@@ -274,6 +276,7 @@ namespace world_sim {
 		struct Line {
 			std::string			 key;
 			assets::ItemCategory category = assets::ItemCategory::None;
+			std::uint32_t		 count = 0; // a category's
 			const ContentsRow*	 row = nullptr;
 		};
 
@@ -306,7 +309,7 @@ namespace world_sim {
 
 		std::vector<Line> lines;
 		for (const ContentsCategory& category : contents->categories()) {
-			lines.push_back({.key = categoryId(category.category), .category = category.category});
+			lines.push_back({.key = categoryId(category.category), .category = category.category, .count = category.count()});
 			if (closed.contains(category.category)) {
 				continue;
 			}
@@ -338,7 +341,7 @@ namespace world_sim {
 					.label = assets::itemCategoryLabel(line.category),
 					.onPress = [this, category = line.category] { toggle(category); },
 				});
-				made.get()->show(columns, !closed.contains(line.category), line.key == lines.front().key);
+				made.get()->show(columns, line.count, !closed.contains(line.category), line.key == lines.front().key);
 				return made;
 			},
 			[&](sitka::Component& child, const Line& line) {
@@ -347,7 +350,7 @@ namespace world_sim {
 				} else if (line.row != nullptr) {
 					static_cast<ItemLine&>(child).show(columns, *line.row);
 				} else {
-					static_cast<CategoryLine&>(child).show(columns, !closed.contains(line.category), line.key == lines.front().key);
+					static_cast<CategoryLine&>(child).show(columns, line.count, !closed.contains(line.category), line.key == lines.front().key);
 				}
 			}
 		);

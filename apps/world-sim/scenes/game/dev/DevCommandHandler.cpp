@@ -16,6 +16,7 @@
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/EpisodeJson.h"
 #include "scenes/game/dev/ItemsStateJson.h"
+#include "scenes/game/dev/MovementJson.h"
 #include "scenes/game/dev/RoomStateJson.h"
 #include "scenes/game/dev/SightJson.h"
 #include "scenes/game/dev/SimulationJson.h"
@@ -103,7 +104,6 @@
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/MarkSystem.h>
-#include <ecs/systems/MovementSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/ThoughtSystem.h>
@@ -2682,19 +2682,7 @@ namespace world_sim {
 	} // namespace
 
 	void DevCommandHandler::serializeMovement(std::ostringstream& out, ecs::EntityID colonist, world::WorldPoint position) {
-		if (const auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(colonist)) {
-			const glm::vec2 targetMeters(devMetersFromLanding(target->target));
-			out << ",\"movement\":{\"active\":" << (target->active ? "true" : "false") << ",\"target\":[" << targetMeters.x << ","
-				<< targetMeters.y << "]";
-			if (const auto* velocity = m_ctx.world->getComponent<ecs::Velocity>(colonist)) {
-				out << ",\"velocity\":[" << velocity->value.x << "," << velocity->value.y << "]";
-			}
-			const auto* movement = m_ctx.world->tryGetSystem<ecs::MovementSystem>();
-			if (const auto* location = m_ctx.world->getComponent<ecs::Location>(colonist); movement != nullptr && location != nullptr) {
-				out << ",\"groundSpeedScale\":" << movement->groundSpeedScale(location->point);
-			}
-			out << "}";
-		}
+		out << movementField(*m_ctx.world, colonist);
 		if (const auto* route = m_ctx.world->getComponent<ecs::NavPath>(colonist)) {
 			out << ",\"route\":{\"valid\":" << (route->valid ? "true" : "false") << ",\"waypoints\":" << route->waypoints.size()
 				<< ",\"current\":" << route->current << ",\"builtNavVersion\":" << route->builtNavVersion << ",\"points\":[";
@@ -2805,26 +2793,14 @@ namespace world_sim {
 			// Where he last slept, ate, and worked, and which of them, or none, he idles about.
 			if (const auto* memory = m_ctx.world->getComponent<ecs::Memory>(entity)) {
 				const ecs::LastPlaces& last = memory->lastPlaces;
-				const auto			   pointOrNull = [&](const std::optional<world::WorldPoint>& place) {
-					if (place.has_value()) {
-						const glm::vec2 at(devMetersFromLanding(*place));
-						out << "[" << at.x << "," << at.y << "]";
-					} else {
-						out << "null";
-					}
+				const auto			   metersJson = [](const std::optional<world::WorldPoint>& place) {
+					return devMetersJson(place.value_or(world::WorldPoint{}));
 				};
-				out << ",\"lastPlaces\":{\"slept\":";
-				pointOrNull(last.slept);
-				out << ",\"ate\":";
-				pointOrNull(last.ate);
-				out << ",\"worked\":";
-				pointOrNull(last.worked);
-				out << "},\"idlesAbout\":";
+				out << ",\"lastPlaces\":{\"slept\":" << metersJson(last.slept) << ",\"ate\":" << metersJson(last.ate)
+					<< ",\"worked\":" << metersJson(last.worked) << "},\"idlesAbout\":";
 				if (last.idle.has_value()) {
 					const std::optional<assets::CandidateSource>& source = last.idle->drawnFrom;
-					out << "{\"at\":";
-					pointOrNull(last.idle->position);
-					out << ",\"drawn\":"
+					out << "{\"at\":" << devMetersJson(last.idle->position) << ",\"drawn\":"
 						<< (source == assets::CandidateSource::PlaceSlept	 ? "\"slept\""
 							: source == assets::CandidateSource::PlaceAte	 ? "\"ate\""
 							: source == assets::CandidateSource::PlaceWorked ? "\"worked\""
@@ -2850,11 +2826,9 @@ namespace world_sim {
 			// Where his task sends him and what it works on there (a stand point beside its target, or the target itself),
 			// and a running chain by its chain id and the step it is on, the outermost chain's.
 			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {
-				const glm::vec2 workTarget(devMetersFromLanding(task->workTarget()));
-				const glm::vec2 standPoint(devMetersFromLanding(task->targetPosition));
 				const std::string reason = m_ctx.entries != nullptr ? ecs::taskReason(*m_ctx.entries, *task) : task->reason;
-				out << ",\"task\":{\"reason\":\"" << jsonEscape(reason) << "\",\"standPoint\":[" << standPoint.x << ","
-					<< standPoint.y << "],\"workTarget\":[" << workTarget.x << "," << workTarget.y << "]";
+				out << ",\"task\":{\"reason\":\"" << jsonEscape(reason) << "\",\"standPoint\":" << devMetersJson(task->targetPosition)
+					<< ",\"workTarget\":" << devMetersJson(task->workTarget());
 				if (task->chain.active() && m_ctx.entries != nullptr &&
 					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {
 					out << ",\"chain\":\"" << jsonEscape(m_ctx.entries->chains[task->chain.frames[0].chain.index].id)
@@ -3076,7 +3050,7 @@ namespace world_sim {
 			};
 			out << ",\"rules\":[";
 			writeRules(storageConfig.rules);
-			// The values kept for categories that aren't taken; none of these takes anything.
+			// The values kept for categories and items that aren't taken; none of these takes anything.
 			out << "],\"untakenCategories\":[";
 			writeRules(storageConfig.untakenCategories);
 			out << "],\"refused\":[";

@@ -31,9 +31,26 @@ namespace ecs {
 			return colonist != nullptr && !colonist->name.empty() ? colonist->name : "another colonist";
 		}
 
-		/// A need's option by the need's label: its level, then why it waits or how far its source is, then where what it uses
-		/// comes from.
+		/// An option to eat (EvaluatedOption::fromWhere) is told by what he does, and how far off.
+		std::string describeEating(const EvaluatedOption& option) {
+			const std::string_view from = option.fromWhere;
+			if (from == "from inventory") {
+				return "Eating carried food";
+			}
+			std::string text = std::format("Eating {}", from == "harvest" ? "harvested food" : from);
+			if (option.distanceToTarget > 0.0F) {
+				text += std::format(" ({}m away)", std::lround(option.distanceToTarget));
+			}
+			return text;
+		}
+
+		/// A need's option by the need's label: its level, then why it waits or how far its source is. One to eat that can be
+		/// done is told by the eating instead.
 		std::string describeNeed(const World& world, const EvaluatedOption& option, std::string_view label) {
+			const bool actionable = option.status == OptionStatus::Available || option.status == OptionStatus::Selected;
+			if (actionable && *option.fromWhere != '\0') {
+				return describeEating(option);
+			}
 			std::string text = std::format("{} at {}%", label, static_cast<int>(option.needValue));
 			if (option.status == OptionStatus::NoSource && !option.targetPosition.has_value()) {
 				text += " (no known source)";
@@ -49,10 +66,6 @@ namespace ecs {
 				text += std::format(" ({}m away)", std::lround(option.distanceToTarget));
 			} else if (option.targetPosition.has_value() && option.targetIsPlace) {
 				text += " (using ground)";
-			}
-			const bool actionable = option.status == OptionStatus::Available || option.status == OptionStatus::Selected;
-			if (actionable && *option.fromWhere != '\0') {
-				text += std::format(" ({})", option.fromWhere);
 			}
 			return text;
 		}
