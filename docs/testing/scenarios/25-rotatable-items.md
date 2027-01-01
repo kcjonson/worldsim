@@ -245,5 +245,8 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 192. Read `what=stations`: the bench has its order for 2 Shelves, 10 Stick and 5 Plant Fiber in its store, and the `workDone` noted or more.
 193. Wait: Bob goes on with the Shelf, `workDone` climbing from there, and one Shelf crate comes out beside the bench.
 194. Click the Crafting Area, Move, and click `<CX-1>,<CY>`: Bob carries it there in a crate and sets it up, and its panel has Open Crafting Menu and Move again.
-195. Exit the game.
-196. In a fresh game at the setup of step 107, `time?speed=0`, `foundation?pts=<BX+3>,<BY>;<BX+7>,<BY>;<BX+7>,<BY+3>;<BX+3>,<BY+3>&material=Wood&built=0`, `give?material=Wood&n=80&where=site`, `spawn?def=StorageBox&at=<BX-4>,<BY>&n=1&scatter=0`, `give?material=Stick&n=5&where=loose&at=<BX-2>,<BY+2>`, `package?def=Shelf&at=<BX>,<BY+8>&target=<BX>,<BY+12>`, then `time?speed=1`: the first colonist to take work places the shelf, and the foundation and the sticks wait for it or for the others. Exit the game.
+195. `package?def=StorageBox&at=5,-28&target=0,-28`, then `package?def=Shelf&at=0,-28&target=5,-28`, and `time?speed=1`: one crate is carried aside first, then both stand at their targets in `what=placement`, neither ever set up over the other's crate.
+196. `give?material=Stick&n=5&where=loose&at=0,-34`, then `package?def=Shelf&at=5,-34&target=0,-34`: the sticks are carried off the spot, then the Shelf is set up there.
+197. `package?def=Shelf&at=0.4,-40&target=0,-40`: the crate is picked up before it is set up.
+198. Exit the game.
+199. In a fresh game at the setup of step 107, `time?speed=0`, `foundation?pts=<BX+3>,<BY>;<BX+7>,<BY>;<BX+7>,<BY+3>;<BX+3>,<BY+3>&material=Wood&built=0`, `give?material=Wood&n=80&where=site`, `spawn?def=StorageBox&at=<BX-4>,<BY>&n=1&scatter=0`, `give?material=Stick&n=5&where=loose&at=<BX-2>,<BY+2>`, `package?def=Shelf&at=<BX>,<BY+8>&target=<BX>,<BY+12>`, then `time?speed=1`: the first colonist to take work places the shelf, and the foundation and the sticks wait for it or for the others. Exit the game.
