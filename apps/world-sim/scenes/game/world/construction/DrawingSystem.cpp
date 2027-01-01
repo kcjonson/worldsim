@@ -859,7 +859,7 @@ namespace world_sim {
 			const geometry::PaintedAreaArgs brush{
 				.shape = setting.brushShape,
 				.widthMm = std::llround(static_cast<double>(setting.brushWidthMeters) * geometry::kMillimetersPerMeter),
-				.pixelMm = std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter())),
+				.pixelMm = pixelMillimeters(),
 				.touchMm = ec::kFoundationTouchToleranceMm,
 				.maxPoints = *paintLimit,
 			};
@@ -935,6 +935,17 @@ namespace world_sim {
 				followPointer(camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter))) {
 			sweepTo(*followed);
 		}
+	}
+
+	void DrawingSystem::followZoom() {
+		if (stroke_) {
+			stroke_->painted.setPixel(pixelMillimeters());
+			stroke_->hasMoved = true;
+		}
+	}
+
+	std::int64_t DrawingSystem::pixelMillimeters() const {
+		return std::max<std::int64_t>(1, std::llround(geometry::kMillimetersPerMeter / pixelsPerWorldMeter()));
 	}
 
 	void DrawingSystem::sweepTo(cedar::Vec2 world) {

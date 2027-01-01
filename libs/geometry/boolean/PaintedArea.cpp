@@ -31,6 +31,8 @@ namespace geometry {
 		constexpr std::int64_t kWidthsPerTolerance = 200;
 		// A pixel counts for no more ground than this share of the brush's width, or far out a narrow brush would paint gaps in.
 		constexpr std::int64_t kWidthsPerPixel = 20;
+		// Bare ground between two passes up to this share of the brush's width is a miss.
+		constexpr std::int64_t kWidthsPerMiss = 10;
 
 		// Whether a ring's area over half its length, which for a strip is its width, is under `widthMm`.
 		bool narrowerThan(const Ring& ring, std::int64_t widthMm) {
@@ -204,6 +206,263 @@ namespace geometry {
 			return pockets;
 		}
 
+		// The way across bare ground from one edge of a ring square to another, no longer than a miss is wide.
+		struct Crossing {
+			struct End {
+				std::size_t edge = 0;
+				double		along = 0.0; // the ring, from its first corner
+				Vec2i64		point;
+			};
+			End from;
+			End to;
+		};
+
+		// Where the bare ground on a ring's right is no wider than a miss.
+		struct NarrowGround {
+			std::vector<double>	  lengthBefore; // each corner, and the whole way round at the end
+			std::vector<Crossing> crossings;	// at the ends of each stretch of two edges that face
+			// Along the ring, the middle of each stretch with no edge across from it, if it's too long to be a slit's end.
+			std::vector<double> open;
+			BoxTree				edges;
+		};
+
+		NarrowGround narrowGround(const Ring& ring, std::int64_t missMm) {
+			const std::size_t count = ring.size();
+			const auto		  miss = static_cast<double>(missMm);
+			struct Edge {
+				double x = 0.0; // its start, from the ring's first corner
+				double y = 0.0;
+				double length = 0.0;
+				double alongX = 0.0;
+				double alongY = 0.0;
+			};
+			NarrowGround		 out;
+			std::vector<Edge>	 edges;
+			std::vector<TreeBox> boxes;
+			edges.reserve(count);
+			boxes.reserve(count);
+			out.lengthBefore.reserve(count + 1);
+			out.lengthBefore.push_back(0.0);
+			for (std::size_t corner = 0; corner < count; ++corner) {
+				const Vec2i64 start = ring[corner] - ring[0];
+				const Vec2i64 run = ring[(corner + 1) % count] - ring[corner];
+				const auto	  x = static_cast<double>(start.x);
+				const auto	  y = static_cast<double>(start.y);
+				const auto	  runX = static_cast<double>(run.x);
+				const auto	  runY = static_cast<double>(run.y);
+				const double  length = std::hypot(runX, runY);
+				edges.push_back({x, y, length, length > 0.0 ? runX / length : 0.0, length > 0.0 ? runY / length : 0.0});
+				boxes.push_back({std::min(x, x + runX), std::min(y, y + runY), std::max(x, x + runX), std::max(y, y + runY)});
+				out.lengthBefore.push_back(out.lengthBefore.back() + length);
+			}
+			out.edges = BoxTree(boxes);
+
+			std::vector<std::pair<double, double>> faced;
+			for (std::size_t index = 0; index < count; ++index) {
+				const Edge&	   edge = edges[index];
+				const TreeBox& box = boxes[index];
+				out.edges.each({box.lowX - miss, box.lowY - miss, box.highX + miss, box.highY + miss}, [&](std::size_t other) {
+					const Edge&	 across = edges[other];
+					const double turn = edge.alongX * across.alongX + edge.alongY * across.alongY;
+					if (turn >= 0.0) {
+						return; // the two sides of a slit run opposite ways
+					}
+					const double fromX = edge.x - across.x;
+					const double fromY = edge.y - across.y;
+					const double alongStart = fromX * across.alongX + fromY * across.alongY;
+					const double awayStart = fromX * across.alongY - fromY * across.alongX; // to its right, the bare side
+					const double awayPerMm = edge.alongX * across.alongY - edge.alongY * across.alongX;
+					double		 low = 0.0;
+					double		 high = edge.length;
+					const auto	 keepWithin = [&](double start, double perMm, double most) {
+						  if (perMm == 0.0) {
+							  high = start < 0.0 || start > most ? -1.0 : high;
+							  return;
+						  }
+						  const double atNone = -start / perMm;
+						  const double atMost = (most - start) / perMm;
+						  low = std::max(low, std::min(atNone, atMost));
+						  high = std::min(high, std::max(atNone, atMost));
+					};
+					keepWithin(alongStart, turn, across.length);
+					keepWithin(awayStart, awayPerMm, miss);
+					if (low >= high) {
+						return;
+					}
+					faced.emplace_back(out.lengthBefore[index] + low, out.lengthBefore[index] + high);
+					const auto endOn = [&](std::size_t on, double at) {
+						const Edge& its = edges[on];
+						return Crossing::End{
+							.edge = on,
+							.along = out.lengthBefore[on] + at,
+							.point = ring[0] + Vec2i64{std::llround(its.x + its.alongX * at), std::llround(its.y + its.alongY * at)},
+						};
+					};
+					for (const double at : {low, high}) {
+						out.crossings.push_back({endOn(index, at), endOn(other, std::clamp(alongStart + turn * at, 0.0, across.length))});
+					}
+				});
+			}
+
+			// The blunt end of a slit has nothing across from it, and is no longer than this.
+			const double around = out.lengthBefore.back();
+			const auto	 addOpen = [&](double from, double length) {
+				  if (length > 2.0 * miss) {
+					  out.open.push_back(std::fmod(from + length / 2.0, around));
+				  }
+			};
+			if (faced.empty()) {
+				addOpen(0.0, around);
+				return out;
+			}
+			std::sort(faced.begin(), faced.end());
+			double reached = faced.front().second;
+			for (const auto& [from, to] : faced) {
+				addOpen(reached, from - reached);
+				reached = std::max(reached, to);
+			}
+			addOpen(reached, faced.front().first + around - reached);
+			return out;
+		}
+
+		// Whether the bare ground inside a hole is no wider than a miss anywhere.
+		bool isMissThroughout(const Ring& hole, std::int64_t missMm) {
+			return narrowerThan(hole, missMm) && narrowGround(hole, missMm).open.empty();
+		}
+
+		// Paints in every slit that is open at one end, from as far out as it is no wider than a miss. One that widens further in
+		// is painted in only past there: shut at its mouth, it would be a hole.
+		void fillMisses(Ring& ring, std::int64_t missMm) {
+			// As deep as it is wide. Anything shallower is a dent in the edge, or its bend.
+			constexpr double kLeastWayRound = 3.0;
+
+			const NarrowGround narrow = narrowGround(ring, missMm);
+			if (narrow.crossings.empty()) {
+				return;
+			}
+			const std::size_t	count = ring.size();
+			const double		around = narrow.lengthBefore.back();
+			std::vector<Int128> sweptBefore(count + 1);
+			for (std::size_t edge = 0; edge < count; ++edge) {
+				sweptBefore[edge + 1] = sweptBefore[edge] + cross(ring[edge] - ring[0], ring[(edge + 1) % count] - ring[0]);
+			}
+			const auto wayOn = [around](double from, double to) { return to >= from ? to - from : to - from + around; };
+			// Twice what the ring takes in going on from one end to the other and straight back: below zero, bare ground.
+			const auto areaDoubled = [&](const Crossing::End& from, const Crossing::End& to) {
+				const Vec2i64	  start = from.point - ring[0];
+				const Vec2i64	  end = to.point - ring[0];
+				const std::size_t first = (from.edge + 1) % count;
+				Int128			  whole = sweptBefore[to.edge] - sweptBefore[first];
+				if (to.edge < first) {
+					whole = whole + sweptBefore[count];
+				}
+				return cross(start, ring[first] - ring[0]) + whole + cross(ring[to.edge] - ring[0], end) + cross(end, start);
+			};
+
+			struct Slit {
+				Crossing mouth; // the ring goes round the slit from one end to the other
+				double	 length = 0.0;
+			};
+			std::vector<Slit> slits;
+			for (const Crossing& crossing : narrow.crossings) {
+				Slit slit{.mouth = crossing};
+				if (areaDoubled(slit.mouth.from, slit.mouth.to).sign() >= 0) {
+					std::swap(slit.mouth.from, slit.mouth.to);
+					if (areaDoubled(slit.mouth.from, slit.mouth.to).sign() >= 0) {
+						continue;
+					}
+				}
+				slit.length = wayOn(slit.mouth.from.along, slit.mouth.to.along);
+				const Vec2i64 over = slit.mouth.to.point - slit.mouth.from.point;
+				const double  mouthMm = std::sqrt(dot(over, over).toDouble());
+				const bool	  widens = std::any_of(narrow.open.begin(), narrow.open.end(), [&](double open) {
+					   return wayOn(slit.mouth.from.along, open) < slit.length;
+				   });
+				if (mouthMm > 0.0 && slit.length >= kLeastWayRound * mouthMm && !widens) {
+					slits.push_back(slit);
+				}
+			}
+			std::sort(slits.begin(), slits.end(), [](const Slit& left, const Slit& right) {
+				return std::tie(right.length, left.mouth.from.along) < std::tie(left.length, right.mouth.from.along);
+			});
+
+			const auto crossesPaint = [&](const Crossing& mouth) {
+				const Vec2i64 from = mouth.from.point - ring[0];
+				const Vec2i64 to = mouth.to.point - ring[0];
+				bool		  crosses = false;
+				narrow.edges.each(
+					{static_cast<double>(std::min(from.x, to.x)),
+					 static_cast<double>(std::min(from.y, to.y)),
+					 static_cast<double>(std::max(from.x, to.x)),
+					 static_cast<double>(std::max(from.y, to.y))},
+					[&](std::size_t edge) {
+						const Vec2i64& start = ring[edge];
+						const Vec2i64& end = ring[(edge + 1) % count];
+						const auto	   splits = [](const Vec2i64& a, const Vec2i64& b, const Vec2i64& one, const Vec2i64& other) {
+							const Orientation left = orientation(a, b, one);
+							const Orientation right = orientation(a, b, other);
+							return left != Orientation::Collinear && right != Orientation::Collinear && left != right;
+						};
+						crosses = crosses || (edge != mouth.from.edge && edge != mouth.to.edge &&
+											  splits(mouth.from.point, mouth.to.point, start, end) &&
+											  splits(start, end, mouth.from.point, mouth.to.point));
+					}
+				);
+				return crosses;
+			};
+
+			// Longest first, so a slit goes in one from its mouth, and what is left of it overlaps that.
+			std::vector<Slit> filled;
+			for (const Slit& slit : slits) {
+				const bool overlaps = std::any_of(filled.begin(), filled.end(), [&](const Slit& taken) {
+					return wayOn(taken.mouth.from.along, slit.mouth.from.along) <= taken.length ||
+						   wayOn(slit.mouth.from.along, taken.mouth.from.along) <= slit.length;
+				});
+				if (!overlaps && !crossesPaint(slit.mouth)) {
+					filled.push_back(slit);
+				}
+			}
+			if (filled.empty()) {
+				return;
+			}
+			std::sort(filled.begin(), filled.end(), [](const Slit& left, const Slit& right) {
+				return left.mouth.from.along < right.mouth.from.along;
+			});
+
+			std::vector<bool> within(count, false);
+			for (const Slit& slit : filled) {
+				for (std::size_t corner = (slit.mouth.from.edge + 1) % count;; corner = (corner + 1) % count) {
+					within[corner] = true;
+					if (corner == slit.mouth.to.edge) {
+						break;
+					}
+				}
+			}
+			Ring	   smooth;
+			const auto add = [&smooth](const Vec2i64& point) {
+				if (smooth.empty() || smooth.back() != point) {
+					smooth.push_back(point);
+				}
+			};
+			auto next = filled.begin();
+			for (std::size_t corner = 0; corner < count; ++corner) {
+				if (!within[corner]) {
+					add(ring[corner]);
+				}
+				for (; next != filled.end() && next->mouth.from.edge == corner; ++next) {
+					add(next->mouth.from.point);
+					add(next->mouth.to.point);
+				}
+			}
+			if (smooth.size() > 1 && smooth.front() == smooth.back()) {
+				smooth.pop_back();
+			}
+			// A mouth's ends are whole millimetres, so they can lie a hair off their edges.
+			if (isSimple(smooth).pass) {
+				ring = std::move(smooth);
+			}
+		}
+
 	} // namespace
 
 	Ring brushOutline(BrushShape shape, std::int64_t widthMm) {
@@ -224,21 +483,27 @@ namespace geometry {
 
 	PaintedArea::PaintedArea(const PaintedAreaArgs& args, const Vec2i64& press)
 		: brush(brushOutline(args.shape, args.widthMm)),
+		  widthMm(args.widthMm),
 		  touchMm(args.touchMm),
 		  maxPoints(args.maxPoints),
 		  anchor(press),
 		  last(press) {
 		assert(args.widthMm > 0 && args.touchMm >= 0 && args.maxPoints >= 3);
-		const std::int64_t toleranceMm = std::max(kLeastToleranceMm, args.widthMm / kWidthsPerTolerance);
+		setPixel(args.pixelMm);
+		for (const Vec2i64& corner : brush) {
+			painted.outer.push_back(press + corner);
+		}
+	}
+
+	void PaintedArea::setPixel(std::int64_t pixelMm) {
+		const std::int64_t toleranceMm = std::max(kLeastToleranceMm, widthMm / kWidthsPerTolerance);
 		outlineToleranceMm = toleranceMm / 2;
-		pathToleranceMm = std::max(toleranceMm - outlineToleranceMm, std::min(args.pixelMm, args.widthMm / kWidthsPerPixel));
+		pathToleranceMm = std::max(toleranceMm - outlineToleranceMm, std::min(pixelMm, widthMm / kWidthsPerPixel));
 		// Two passes side by side can each stray by the path's tolerance, so a gap under twice that may be one the player
 		// never left. It is also what keeps the outline from crossing itself: with every gap wider than this, simplifying, which
 		// moves each side by no more than the path's tolerance, leaves more than touchMm.
 		gapMm = 2 * pathToleranceMm + touchMm;
-		for (const Vec2i64& corner : brush) {
-			painted.outer.push_back(press + corner);
-		}
+		missMm = std::max(gapMm, widthMm / kWidthsPerMiss);
 	}
 
 	RegionPolygon PaintedArea::paintedTo(const Vec2i64& point) const {
@@ -259,7 +524,7 @@ namespace geometry {
 			std::move(*std::max_element(pieces.begin(), pieces.end(), [](const RegionPolygon& left, const RegionPolygon& right) {
 				return signedAreaDoubled(left.outer) < signedAreaDoubled(right.outer);
 			}));
-		std::erase_if(joined.holes, [this](const Ring& hole) { return narrowerThan(hole, gapMm); });
+		std::erase_if(joined.holes, [this](const Ring& hole) { return narrowerThan(hole, gapMm) || isMissThroughout(hole, missMm); });
 		joined.outer = withoutStraightCorners(joined.outer);
 		for (Ring& hole : joined.holes) {
 			hole = withoutStraightCorners(hole);
@@ -294,6 +559,7 @@ namespace geometry {
 	PaintedOutline PaintedArea::outline() const {
 		RegionPolygon	  shown = last == anchor ? painted : paintedTo(last);
 		PaintedOutline	  out{.holes = std::move(shown.holes)};
+		fillMisses(shown.outer, missMm);
 		std::vector<Ring> pockets = shutGaps(shown.outer, gapMm, NearCorners::OverBareGround, gapMm);
 		out.holes.insert(out.holes.end(), std::make_move_iterator(pockets.begin()), std::make_move_iterator(pockets.end()));
 

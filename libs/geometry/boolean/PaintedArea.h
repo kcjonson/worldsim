@@ -24,8 +24,7 @@ namespace geometry {
 	struct PaintedAreaArgs {
 		BrushShape	 shape = BrushShape::Circle;
 		std::int64_t widthMm = 0;
-		// How much ground one screen pixel covers. The path is followed no closer than this, up to a 20th of the width.
-		std::int64_t pixelMm = 0;
+		std::int64_t pixelMm = 0; // setPixel
 		// A corner this near an edge it is no end of counts as touching it.
 		std::int64_t touchMm = 0;
 		std::size_t	 maxPoints = 0;
@@ -34,7 +33,7 @@ namespace geometry {
 	struct PaintedOutline {
 		// Counter-clockwise, and no corner within touchMm of an edge it is no end of.
 		Ring ring;
-		// The bare ground it goes round, wide enough to see, as the sweep left it: a field may have none.
+		// The bare ground it goes round, too wide to be a miss, as the sweep left it: a field may have none.
 		std::vector<Ring> holes;
 		bool			  tooManyPoints = false;
 	};
@@ -47,16 +46,23 @@ namespace geometry {
 		// no more, and the outline stays tooManyPoints.
 		void moveTo(const Vec2i64& point);
 
-		// Worked out on each call, at about the cost of a union.
+		// How much ground one screen pixel covers from here on. The path is followed no closer than this, up to a 20th of the
+		// width.
+		void setPixel(std::int64_t pixelMm);
+
+		// With the misses between its passes, up to a tenth of the brush's width, painted in. Worked out on each call, at about
+		// the cost of a union.
 		[[nodiscard]] PaintedOutline outline() const;
 
 	  private:
 		[[nodiscard]] RegionPolygon paintedTo(const Vec2i64& point) const;
 
 		Ring		 brush;
+		std::int64_t widthMm = 0;
 		std::int64_t outlineToleranceMm = 0;
 		std::int64_t pathToleranceMm = 0;
-		std::int64_t gapMm = 0; // bare ground narrower than this is painted in
+		std::int64_t gapMm = 0;	 // bare ground narrower than this is one the player may never have left
+		std::int64_t missMm = 0; // bare ground no wider than this all along is painted in
 		std::int64_t touchMm = 0;
 		std::size_t	 maxPoints = 0;
 

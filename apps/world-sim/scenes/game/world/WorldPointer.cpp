@@ -51,6 +51,10 @@ namespace world_sim {
 		return pointerInWindow && target != PointerTarget::OutsideWindow && (windowFocused || backgroundLaunch);
 	}
 
+	bool toolReachesGround(PointerTarget target, bool strokeHeld) {
+		return target == PointerTarget::World || (strokeHeld && target == PointerTarget::Interface);
+	}
+
 	std::optional<ToolPointer> toolPointer(std::optional<ToolKind> drawingTool) {
 		if (!drawingTool) {
 			return std::nullopt;

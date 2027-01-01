@@ -123,6 +123,11 @@ class WorldCamera {
 	/// The world point under a screen position (0,0 is the top left).
 	[[nodiscard]] WorldPoint screenToWorld(float screenX, float screenY, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 
+	/// Zoom one step with the ground under this screen position staying there, and no smoothing. Does nothing at the last
+	/// zoom, and where keepOffPoles would move that ground.
+	/// @return whether it zoomed
+	bool zoomAbout(cedar::Vec2 screen, bool in, int viewportWidth, int viewportHeight, float pixelsPerMeter, CoveredEdges covered);
+
 	/// Where a world point is on the screen.
 	[[nodiscard]] cedar::Vec2 worldToScreen(WorldPoint point, int viewportWidth, int viewportHeight, float pixelsPerMeter) const;
 

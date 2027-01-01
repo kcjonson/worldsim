@@ -83,6 +83,14 @@ TEST(WorldPointer, AStrokeEndsWhereverTheButtonComesUp) {
 }
 
 // The Rectangle tool takes a left press on the world, and no other press. The tools drawn click by click take none.
+TEST(WorldPointer, AHeldStrokeGoesOnUnderTheInterface) {
+	for (const bool strokeHeld : {true, false}) {
+		EXPECT_TRUE(world_sim::toolReachesGround(PointerTarget::World, strokeHeld));
+		EXPECT_EQ(world_sim::toolReachesGround(PointerTarget::Interface, strokeHeld), strokeHeld);
+		EXPECT_FALSE(world_sim::toolReachesGround(PointerTarget::OutsideWindow, strokeHeld));
+	}
+}
+
 TEST(WorldPointer, OnlyTheRectangleToolsLeftPressOnTheWorldIsDelivered) {
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, ToolKind::Rectangle), PointerAction::DeliverPress);
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::Interface, ToolKind::Rectangle), PointerAction::Ignore);

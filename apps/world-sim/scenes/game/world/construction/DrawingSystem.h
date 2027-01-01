@@ -353,6 +353,9 @@ namespace world_sim {
 		/// painted as it was drawn.
 		void paintTo(float screenX, float screenY, int viewportW, int viewportH);
 
+		/// Paint tool: the view has zoomed, so the path is followed as closely as the screen now shows it.
+		void followZoom();
+
 		/// Paint tool: works out what is painted, and whether it may be placed, when either can have changed, and a few
 		/// times a second. Once a frame, wherever the pointer is.
 		void refreshStroke(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
@@ -367,6 +370,7 @@ namespace world_sim {
 		/// a later click. Paint tool: drops the stroke.
 		void cancelPress();
 		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending() || stroke_.has_value(); }
+		[[nodiscard]] bool isPainting() const { return stroke_.has_value(); }
 
 		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
 		/// committing the segments). When nothing is in progress, exits the tool.
@@ -1017,6 +1021,7 @@ namespace world_sim {
 
 		void handlePaintMove(cedar::Vec2 world);
 		void sweepTo(cedar::Vec2 world);
+		[[nodiscard]] std::int64_t pixelMillimeters() const;
 		void outlineStroke();
 		/// Whether releasing would place what is painted.
 		[[nodiscard]] CloseVerdict strokeVerdict() const;

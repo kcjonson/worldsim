@@ -774,8 +774,8 @@ namespace {
 			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 
 			// Every move of a stroke counts, where update() sees only where a frame leaves the pointer.
-			if (event.type == Type::PointerMove && m_drawingSystem->hasPendingPress() &&
-				pointerTargetOf(event.position) == world_sim::PointerTarget::World) {
+			if (event.type == Type::PointerMove && m_drawingSystem->isPainting() &&
+				world_sim::toolReachesGround(pointerTargetOf(event.position), /*strokeHeld=*/true)) {
 				m_drawingSystem->paintTo(event.position.x, event.position.y, logicalW, logicalH);
 				return false;
 			}
@@ -985,12 +985,12 @@ namespace {
 			pointerWasWithTool = withTool;
 
 			// The drawing tool's and placement's previews follow the pointer every frame, so they track the world
-			// moving under a still cursor, but not while the pointer is over the ui. Placement settles again only when
+			// moving under a still cursor, but not while the pointer is over the ui, unless a stroke is held. Placement settles again only when
 			// the pointer, Alt, the press, or a world revision moved, and every few frames for items placed nearby.
 			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world and
 			// no tool has it.
 			markPointer.reset();
-			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
+			if (windowPresence.pointerInWindow && world_sim::toolReachesGround(pointer, m_drawingSystem->isPainting())) {
 				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive() && !orderTool.active()) {
 					markPointer = frame.input.pointer;
 				}
@@ -1078,21 +1078,34 @@ namespace {
 			// (Magic Mouse, trackpad), many small deltas a gesture, step once a notch.
 			constexpr float kScrollThreshold = 1.0F;
 			m_scrollAccumulator += std::exchange(m_pendingScroll, 0.0F);
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			const world::CoveredEdges covered = world_sim::GameUI::coveredEdges(ui().getScale());
+			const auto				  zoomStep = [&](bool in) {
+				   if (m_drawingSystem->isPainting()) {
+					   // A stroke goes on from the ground it is on: any other would be painted in on the way to it.
+					   if (m_camera->zoomAbout(frame.input.pointer, in, viewportWidth, viewportHeight, kPixelsPerMeter, covered)) {
+						   m_drawingSystem->followZoom();
+					   }
+				   } else if (in) {
+					   m_camera->zoomIn();
+				   } else {
+					   m_camera->zoomOut();
+				   }
+			};
 			while (m_scrollAccumulator >= kScrollThreshold) {
-				m_camera->zoomIn();
+				zoomStep(true);
 				m_scrollAccumulator -= kScrollThreshold;
 			}
 			while (m_scrollAccumulator <= -kScrollThreshold) {
-				m_camera->zoomOut();
+				zoomStep(false);
 				m_scrollAccumulator += kScrollThreshold;
 			}
 
 			auto updateStart = Clock::now();
 
-			int viewportWidth = 0;
-			int viewportHeight = 0;
-			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
+			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, covered);
 			m_camera->update(dt);
 
 			std::vector<geometry::globe::Place> colonistPlaces;

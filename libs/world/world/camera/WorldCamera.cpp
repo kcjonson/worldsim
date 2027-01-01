@@ -140,6 +140,43 @@ namespace world {
 		return fromCenter * (pixelsPerMeter * m_zoom) + glm::vec2(static_cast<float>(viewportWidth), static_cast<float>(viewportHeight)) * 0.5F;
 	}
 
+	bool WorldCamera::zoomAbout(
+		cedar::Vec2 screen, bool in, int viewportWidth, int viewportHeight, float pixelsPerMeter, CoveredEdges covered
+	) {
+		const WorldCamera before = *this;
+		const WorldPoint  place = screenToWorld(screen.x, screen.y, viewportWidth, viewportHeight, pixelsPerMeter);
+		if (in) {
+			zoomIn();
+		} else {
+			zoomOut();
+		}
+		if (m_zoom == before.m_zoom) {
+			return false;
+		}
+		constexpr double kSameGroundMeters = 0.003; // the two places' own rounding
+		const auto		 isUnderPointer = [&] {
+			  return distanceMeters(place, screenToWorld(screen.x, screen.y, viewportWidth, viewportHeight, pixelsPerMeter)) <= kSameGroundMeters;
+		};
+		// The view turns as its centre goes east or west, so far from the centre the ground takes more than one try.
+		constexpr int kMostTries = 8;
+		for (int tries = 0; tries < kMostTries && !isUnderPointer(); ++tries) {
+			const cedar::Vec2 off = worldToScreen(place, viewportWidth, viewportHeight, pixelsPerMeter) - screen;
+			setCenter(screenToWorld(
+				static_cast<float>(viewportWidth) * 0.5F + off.x,
+				static_cast<float>(viewportHeight) * 0.5F + off.y,
+				viewportWidth,
+				viewportHeight,
+				pixelsPerMeter
+			));
+		}
+		keepOffPoles(viewportHeight, pixelsPerMeter, covered);
+		if (!isUnderPointer()) {
+			*this = before;
+			return false;
+		}
+		return true;
+	}
+
 	VisibleGround WorldCamera::visibleGround(int viewportWidth, int viewportHeight, float pixelsPerMeter) const {
 		const glm::dvec2 half = viewMeters(viewportWidth, viewportHeight, pixelsPerMeter, m_zoom) * 0.5;
 		return {.corners = {
