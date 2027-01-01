@@ -82,8 +82,13 @@ namespace fields {
 	}
 
 	geometry::Vec2i64 Stretch::middleAhead() const {
+		return fields::middleAhead(ground, from, to, workedMm);
+	}
+
+	geometry::Vec2i64 middleAhead(const RegionPolygon& ground, std::int64_t from, std::int64_t to, double workedMm) {
 		const std::int64_t length = std::abs(to - from);
-		const std::int64_t way = std::clamp(std::llround(workedMm) + kLeastWorkedMm, std::int64_t{1}, std::max<std::int64_t>(length - 1, 1));
+		const std::int64_t way =
+			std::clamp<std::int64_t>(std::llround(workedMm) + kLeastWorkedMm, 1, std::max<std::int64_t>(length - 1, 1));
 		const std::int64_t along = to < from ? from - way : from + way;
 		std::vector<double> crossings;
 		const auto			cross = [&crossings, along](const Ring& ring) {

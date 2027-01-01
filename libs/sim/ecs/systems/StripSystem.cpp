@@ -90,33 +90,33 @@ namespace ecs {
 			closed.resize(kept);
 		}
 
-		/// The two ends of `ground` along the row, each in the middle of the ground there.
-		std::pair<Vec2i64, Vec2i64> endsOf(const std::vector<geometry::RegionPolygon>& ground) {
-			std::int64_t low = std::numeric_limits<std::int64_t>::max();
-			std::int64_t high = std::numeric_limits<std::int64_t>::min();
-			for (const geometry::RegionPolygon& piece : ground) {
-				for (const Vec2i64& corner : piece.outer) {
-					low = std::min(low, corner.x);
-					high = std::max(high, corner.x);
-				}
-			}
-			const auto middleAt = [&ground](std::int64_t end) {
-				std::int64_t near = std::numeric_limits<std::int64_t>::max();
-				std::int64_t far = std::numeric_limits<std::int64_t>::min();
-				for (const geometry::RegionPolygon& piece : ground) {
-					for (const Vec2i64& corner : piece.outer) {
-						if (std::abs(corner.x - end) < fields::kLeastWorkedMm) { // rounding may leave its two corners apart
-							near = std::min(near, corner.y);
-							far = std::max(far, corner.y);
-						}
-					}
-					if (near <= far) { // the middle across two pieces may lie between them
-						break;
-					}
-				}
-				return Vec2i64{end, near + (far - near) / 2};
+		struct Ends {
+			Vec2i64 low;
+			Vec2i64 high;
+		};
+		/// Where work on a piece of ground begins from either side, across the rows from where its worker stands.
+		Ends endsOf(const geometry::RegionPolygon& piece) {
+			const geometry::TreeBox box = fields::boxOf(piece.outer);
+			const auto				low = std::llround(box.lowX);
+			const auto				high = std::llround(box.highX);
+			return {
+				.low = {low, fields::middleAhead(piece, low, high, 0.0).y}, .high = {high, fields::middleAhead(piece, high, low, 0.0).y}
 			};
-			return {middleAt(low), middleAt(high)};
+		}
+		/// The two ends of all the pieces along the row.
+		Ends endsOf(const std::vector<geometry::RegionPolygon>& ground) {
+			Ends ends = endsOf(ground.front());
+			for (const geometry::RegionPolygon& piece : ground) {
+				const Ends own = endsOf(piece);
+				ends.low = own.low.x < ends.low.x ? own.low : ends.low;
+				ends.high = own.high.x > ends.high.x ? own.high : ends.high;
+			}
+			return ends;
+		}
+
+		std::int64_t squaredApart(const Vec2i64& first, const Vec2i64& second) {
+			const Vec2i64 apart = second - first;
+			return apart.x * apart.x + apart.y * apart.y;
 		}
 
 		float squareMetersOf(const std::vector<geometry::RegionPolygon>& ground) {
@@ -194,20 +194,18 @@ namespace ecs {
 			return false;
 		}
 		FieldStrips&	   strips = found->second;
-		const std::int64_t start = fields::inRows(strips.rows, {from}).front().x;
+		const Vec2i64	   start = fields::inRows(strips.rows, {from}).front();
 		std::int64_t	   nearest = std::numeric_limits<std::int64_t>::max();
 		fields::Stretch	   stretch{.strip = key, .worker = worker, .rows = strips.rows};
 		for (const geometry::RegionPolygon& piece : cut(strips, key)) {
-			const geometry::TreeBox box = fields::boxOf(piece.outer);
-			const auto				low = std::llround(box.lowX);
-			const auto				high = std::llround(box.highX);
-			const std::int64_t		gap = std::min(std::abs(start - low), std::abs(start - high));
-			if (gap < nearest) {
-				nearest = gap;
+			const Ends		   ends = endsOf(piece);
+			const std::int64_t toLow = squaredApart(start, ends.low);
+			const std::int64_t toHigh = squaredApart(start, ends.high);
+			if (std::min(toLow, toHigh) < nearest) {
+				nearest = std::min(toLow, toHigh);
 				stretch.ground = piece;
-				const bool isFromLow = gap == std::abs(start - low);
-				stretch.from = isFromLow ? low : high;
-				stretch.to = isFromLow ? high : low;
+				stretch.from = toLow <= toHigh ? ends.low.x : ends.high.x;
+				stretch.to = toLow <= toHigh ? ends.high.x : ends.low.x;
 			}
 		}
 		if (stretch.ground.outer.empty()) {
