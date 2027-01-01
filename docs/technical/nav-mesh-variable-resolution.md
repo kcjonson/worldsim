@@ -743,7 +743,10 @@ is no such point. Open ground his disc fits is its own stand point, and a wander
 ever one of those. A need's sources are given the same stand points when they are chosen
 (`routeEndAt`), so a pile in a room's inner corner is reached too. A "no known way" answer
 is a verdict on that target for that colonist, remembered until the label epoch or his belief
-moves, and a target with a live verdict is not asked about again. A need's source is chosen by
+moves, and a target with a live verdict is not asked about again. It is none when it came without a
+search and no route can start any more at the point he asked from (`Task::routeAskedFrom`,
+`NavigationSystem::canStartFrom`), as when something was set up there: he asks again from where he
+stands, or, when no route can start there either, the route fails and leaves no verdict. A need's source is chosen by
 one nearest-of route request over the nearest few remembered sources (by straight line) that
 are connected, have no verdict, and score as well as the query's pick apart from distance;
 the answer's goal is the choice, and a round that finds no way puts a verdict on all of them
@@ -765,6 +768,9 @@ limit. The snap and collision with placed obstacles are one rule.
 2. Standing in one with a route: it moves forward along its remaining route to the first point walkable in truth with its clearance, never past a wall or water on the way. Points behind it are never candidates.
 3. Standing in one with no route, or with a route still stale from an earlier tick (no new route came): it steps to the nearest spot within 4 m, ring by ring, where its disc is clear, the straight step crosses no wall or water, and the spot is not behind its heading (the leg it steers along, else its velocity).
 4. Nowhere to go: it stays, its route goes stale, and the snap holds it (`snapHolds`).
+
+Whoever 2 or 3 moves loses the routes they had asked for, since those start inside the obstacle, and asks again from where
+they now stand.
 
 `PlacedObstacleCollisionSystem` pushes a mover out of a placed obstacle that is in the mesh, except
 one the snap holds: for collision the snap's movers are the snap's, and collision only keeps a

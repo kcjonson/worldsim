@@ -302,6 +302,8 @@ struct Task {
 	std::uint64_t routeAskedGroundEpoch = 0;
 	// AIDecisionSystem's clock when the route was last asked for.
 	float routeAskedAt = 0.0F;
+	// Where he stood then. No known way from a point no route can start at is no verdict on the target.
+	world::WorldPoint routeAskedFrom;
 	// The route asked of NavigationSystem::requestRoute and not yet answered; 0 for none. Survives
 	// clear(): the AI cancels it (NavigationSystem::cancelRoute) once the task it was asked for ends.
 	std::uint64_t routeTicket = 0;
@@ -556,6 +558,7 @@ struct Task {
 		navState = NavState::Traveling;
 		routeAskedGroundEpoch = 0;
 		routeAskedAt = 0.0F;
+		routeAskedFrom = {};
 		sourceChoices.clear();
 		routeBeliefVersion = 0;
 		routeGoal = {};

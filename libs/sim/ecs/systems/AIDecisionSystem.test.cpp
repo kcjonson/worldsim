@@ -13256,6 +13256,51 @@ namespace ecs::test {
 		EXPECT_TRUE(followingRoute(colonist)) << "released, he never set off";
 	}
 
+	// A rock comes to stand where he asked from, just after he asked, as furniture does that he sets up over his own feet. The
+	// snap moves him out, or he was off that spot already: he asks once more from where he is and goes, with nothing held
+	// against the water.
+	TEST_F(AIDecisionHarvestStandTest, AnObstacleWhereHeAskedFromIsNoVerdictOnHisTarget) {
+		const std::string boulder = registerBoulder(0.5F);
+		for (const bool isOffItAlready : {false, true}) {
+			SCOPED_TRACE(isOffItAlready);
+			const glm::vec2 from{20.0F, isOffItAlready ? 60.0F : 20.0F};
+			const glm::vec2 water = from + glm::vec2{15.0F, 0.0F};
+			const EntityID	colonist = createHuman(from);
+			satisfyAllNeeds(*getNeeds(colonist));
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+			setNeedValue(colonist, "thirst", 30.0F);
+			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
+			nav->finishPendingBuilds();
+			for (int i = 0; i < kRouteAnswerTicks && getTask(colonist)->routeTicket == 0; ++i) {
+				world->update(kTick);
+			}
+			ASSERT_NE(getTask(colonist)->routeTicket, 0U);
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+			const std::uint64_t	  asked = nav->routeStats().requests;
+			const world::WorldPoint askedFrom = getTask(colonist)->routeAskedFrom;
+			ASSERT_TRUE(askedFrom == world->getComponent<Location>(colonist)->point);
+
+			const EntityID rock = world->createEntity();
+			ecs::setPosition(*world, rock, askedFrom + glm::vec2{0.2F, 0.0F});
+			world->addComponent<Appearance>(rock, Appearance{boulder});
+			if (isOffItAlready) {
+				ecs::setPosition(*world, colonist, askedFrom + glm::vec2{0.0F, 2.0F});
+			}
+			for (int i = 0; i < 2 * kRouteAnswerTicks && !followingRoute(colonist); ++i) {
+				world->update(kTick);
+				const SourceReachMemo& memo = *world->getComponent<SourceReachMemo>(colonist);
+				ASSERT_EQ(memo.verdictCount(), 0U) << "update " << i;
+				ASSERT_EQ(memo.refusalsInARow(), 0U) << "update " << i;
+				ASSERT_NE(getTask(colonist)->navState, NavState::CantFindWayTo) << "update " << i;
+			}
+			EXPECT_TRUE(followingRoute(colonist)) << "he never set off";
+			EXPECT_FALSE(nav->isValidPosition(askedFrom)) << "test setup: the rock isn't where he asked from";
+			EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+			EXPECT_EQ(nav->routeStats().requests, asked + 1);
+			world->destroyEntity(colonist);
+		}
+	}
+
 	// Held by a snap that never frees him, he is not left awaiting for good: after a few decisions his
 	// route fails, with no verdict on the water (his start was the problem, not the water), and the
 	// decision that takes the failure picks afresh. Standing inside the obstacle he is connected to

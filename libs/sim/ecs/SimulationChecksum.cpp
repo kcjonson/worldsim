@@ -229,6 +229,7 @@ namespace ecs {
 						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.routeWaitTicks, task.awaitingSnap,
 						   task.snapWaitDecisions, task.routeFailureDecided
 					   );
+					   hash.add(task.routeAskedFrom);
 					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {
 						   into.addAll(choice.target, choice.goal);
 						   add(into, choice.sourceKey);

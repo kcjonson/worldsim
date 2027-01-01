@@ -12675,6 +12675,50 @@ namespace ecs::test {
 		}
 	}
 
+	// In a wall he knows of no route can start, which says nothing of the crate: he asks once a decision, and goes as soon as
+	// he is out of it.
+	TEST_F(ClaimsOnRealRoutesTest, AColonistInsideAWallHoldsNothingAgainstTheCrate) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   wall = construction.commitSegment(
+			construction::test::landingFrame(), {0, -2000}, {0, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+		);
+		ASSERT_TRUE(wall.ok());
+		for (const auto id : wall.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+			world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+		}
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const world::WorldPoint spot = fromLanding(6.0F, 0.0F);
+		const EntityID			crate = world->createEntity();
+		ecs::setPosition(*world, crate, spot);
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		ASSERT_EQ(getTask(colonist)->navState, NavState::CantFindWayTo);
+
+		const auto holdsNothing = [&] {
+			const SourceReachMemo& memo = *world->getComponent<SourceReachMemo>(colonist);
+			return memo.verdictCount() == 0 && memo.waysToProve.empty();
+		};
+		EXPECT_TRUE(holdsNothing());
+		const std::uint64_t asked = nav->routeStats().requests;
+		constexpr int		kTicks = 50; // 5 s, ten decisions on the interval
+		for (int tick = 0; tick < kTicks; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
+		}
+		EXPECT_LE(nav->routeStats().requests - asked, 12U) << "he asks oftener than he decides";
+
+		ecs::setPosition(*world, colonist, fromLanding(1.0F, 0.0F));
+		for (int tick = 0; tick < 600 && world->hasComponent<Packaged>(crate); ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
+		}
+		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+	}
+
 	// A crate bound for a room with no door yet, while others' walls go up elsewhere, some of them in his sight: he lifts it
 	// at most once and builds on, and installs it soon after a door opens, with building still to do.
 	TEST_F(ClaimsOnRealRoutesTest, ACrateForARoomWithNoDoorYetWaitsForTheDoorWhileHeBuilds) {
