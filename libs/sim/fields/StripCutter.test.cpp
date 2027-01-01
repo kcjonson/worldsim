@@ -367,6 +367,49 @@ namespace fields {
 			}
 		}
 
+		// Star-shaped, with deep notches that leave thin necks, and every stretch a few centimetres to half a metre long.
+		TEST_F(StripCutterTest, StripsWorkedInManyShortStopsLeaveNothingOpenAndNoCrumbs) {
+			std::mt19937 random(1886);
+			for (int shape = 0; shape < 20; ++shape) {
+				const int	 corners = 6 + static_cast<int>(random() % 9);
+				Ring		 ring;
+				for (int corner = 0; corner < corners; ++corner) {
+					const double turn = 2.0 * std::numbers::pi * corner / corners;
+					const double radius = random() % 4 == 0 ? 40.0 + static_cast<double>(random() % 160) : 1000.0 + static_cast<double>(random() % 2500);
+					ring.push_back({std::llround(radius * std::cos(turn)), std::llround(radius * std::sin(turn))});
+				}
+				const Field	 field = fieldOf(ring, static_cast<std::int32_t>(random() % 180'000));
+				WorkedGround worked;
+				for (const StripKey& key : keysOf(field, StripCutter(field, worked, kSize))) {
+					SCOPED_TRACE("field " + std::to_string(shape) + ", band " + std::to_string(key.band) + ", segment " + std::to_string(key.segment));
+					while (true) {
+						const StripCutter cutter(field, worked, kSize);
+						const Ground	  open = cutter.open(key);
+						if (open.empty()) {
+							break;
+						}
+						const auto [low, high] = alongRow({open.front()});
+						const std::int64_t length = 45 + static_cast<std::int64_t>(random() % 450);
+						const Ground	   done = random() % 2 == 0 ? cutter.openBetween(key, open.front(), low, std::min(low + length, high))
+																: cutter.openBetween(key, open.front(), high, std::max(high - length, low));
+						ASSERT_GT(areaOf(done), 0.0) << "work that gets nowhere";
+						worked.join(axesOf(field), done);
+					}
+				}
+				const StripCutter cutter(field, worked, kSize);
+				for (const StripKey& key : keysOf(field, cutter)) {
+					EXPECT_TRUE(cutter.open(key).empty()) << "field " << shape;
+				}
+				EXPECT_TRUE(allTooSmall(unworked(field, worked))) << "field " << shape;
+				for (const GroundPatch& patch : worked.patches()) {
+					for (const RegionPolygon& polygon : patch.ground) {
+						EXPECT_FALSE(tooSmallToWork(polygon)) << "field " << shape;
+						EXPECT_TRUE(polygon.holes.empty()) << "field " << shape;
+					}
+				}
+			}
+		}
+
 		TEST_F(StripCutterTest, WorkedGroundNeverShrinksOrCreepsOutOfTheField) {
 			std::mt19937 random(8);
 			Field		 field = fieldOf(blob(300, 14'000.0), 0);
