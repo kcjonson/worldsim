@@ -62,7 +62,7 @@ namespace {
 	};
 
 	Options read(int count, char** arguments) {
-		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--settled-only", "--feed-check", "--interface-check", "--handover-check", "--by-frame", "--paced", "--details", "--reference"};
+		const std::vector<std::string> flags{"--list", "--smoke", "--check", "--settled-only", "--load-only", "--feed-check", "--interface-check", "--handover-check", "--by-frame", "--paced", "--details", "--reference"};
 		const std::vector<std::string> named{
 			"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--span", "--search-turn", "--filter", "--cases", "--part", "--variants", "--seeds", "--simulation-ms", "--note", "--country", "--out", "--name", "--one", "--limit-minutes", "--limit-gb"
 		};
@@ -209,7 +209,10 @@ namespace {
 		}
 		const VariantEntry& entry = variantNamed(options.get("--variants"));
 		if (options.has("--check")) {
-			const bool isSettled = print(checkSettled(entry, *map, play));
+			if (options.has("--load-only")) {
+				std::printf("  SKIPPED  the settled part, by --load-only\n");
+			}
+			const bool isSettled = options.has("--load-only") || print(checkSettled(entry, *map, play));
 			if (options.has("--settled-only")) {
 				std::printf("  SKIPPED  the part under load, by --settled-only: nothing is known of answers and landings while work is under way\n");
 				return isSettled ? 0 : 1;
@@ -235,8 +238,11 @@ namespace {
 
 	int run(int count, char** arguments) {
 		const Options				options = read(count, arguments);
-		if (options.has("--settled-only") && !options.has("--check")) {
-			throw std::runtime_error("--settled-only is a part of --check");
+		if ((options.has("--settled-only") || options.has("--load-only")) && !options.has("--check")) {
+			throw std::runtime_error("--settled-only and --load-only are parts of --check");
+		}
+		if (options.has("--settled-only") && options.has("--load-only")) {
+			throw std::runtime_error("--settled-only and --load-only leave nothing to check");
 		}
 		if (options.has("--handover-check")) {
 			limitMemoryOf(options, "--handover-check");
@@ -297,7 +303,7 @@ namespace {
 			return std::system(command.c_str());
 		};
 		std::string more;
-		for (const char* flag : {"--check", "--settled-only", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
+		for (const char* flag : {"--check", "--settled-only", "--load-only", "--feed-check", "--interface-check", "--by-frame", "--paced", "--details"}) {
 			more += options.has(flag) ? std::string(" ") + flag : "";
 		}
 		for (const char* name : {"--ticks", "--grounds", "--solids", "--removals", "--chunks", "--search", "--simulation-ms", "--note", "--name", "--limit-minutes", "--limit-gb"}) {

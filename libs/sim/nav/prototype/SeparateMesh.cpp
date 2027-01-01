@@ -618,7 +618,7 @@ namespace prototype {
 	}
 
 	void SeparateMesh::keepState(Layer changed) {
-		constexpr std::size_t kLeastKept = 16;
+		constexpr std::size_t kLeastKept = 8;
 		if (keeps != Kept::Few) {
 			return;
 		}

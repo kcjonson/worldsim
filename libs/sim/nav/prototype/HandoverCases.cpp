@@ -65,6 +65,8 @@ namespace prototype {
 			NavOutline water(const Corners& corners) const { return outline(corners, true, nav::kProvenanceWater); }
 			NavOutline tree(const Corners& corners) const { return outline(corners, true, kPlacedProvenance); }
 
+			bool isCrossed(const JoinedSearch& search, const GroundChanges& changes) const { return search.isCrossedBy(changes, planet); }
+
 			// Puts them in a mesh and makes the seam anew there. Returns what changed.
 			GroundChanges put(Layer layer, const std::vector<NavOutline>& outlines) {
 				PatchEdits edits;
@@ -347,6 +349,31 @@ namespace prototype {
 			};
 		}
 
+		// Its answer waits to be taken while ground comes far from its way, and then a tree across it.
+		//
+		// Undo in JoinedSearch::isCrossedBy: what it does for an answer with a way.
+		CheckResult treeAcrossAnswer() {
+			const glm::dvec2 start(-15.0, 0.0);
+			const glm::dvec2 goal(15.0, 0.0);
+			Field			 field;
+			field.put(kSparse, {field.ground(box({-60.0, -60.0}, {60.0, 60.0}))});
+			field.put(kDetailed, {field.ground(box({-20.0, -20.0}, {20.0, 20.0}))});
+			JoinedSearch search = field.searchFor(start, goal);
+			field.finish(search);
+			const auto	 before = metersOf(search);
+			const bool	 isFarHeard = field.isCrossed(search, field.put(kSparse, {field.ground(box({-10.0, 400.0}, {10.0, 420.0}))}));
+			const bool	 isCrossed = field.isCrossed(search, field.put(kDetailed, {field.tree(box({-1.0, -4.0}, {1.0, 4.0}))}));
+			JoinedSearch fresh = field.searchFor(start, goal);
+			field.finish(fresh);
+			const auto now = metersOf(fresh);
+			return {
+				.name = "an answer hears of a tree that comes across its way, and not of ground far off",
+				.isPassed = !isFarHeard && isCrossed && before && now && *now > *before + 0.5,
+				.detail = std::string(isCrossed ? "heard" : "not heard") + (isFarHeard ? ", and of the ground far off too" : "") + ", " +
+						  text(before) + ", and round the tree " + text(now)
+			};
+		}
+
 		// The way on goes by the left end of a wall, which looks shorter and leads into a corner, or by the right one.
 		//
 		// Undo in SeparateMesh.h: `within = 1.1`, for 2.
@@ -557,6 +584,7 @@ namespace prototype {
 			chunkUnderSearch(),
 			chunkUnderLeg(),
 			settledBeforeChange(),
+			treeAcrossAnswer(),
 			pastCorner(),
 			pondByMiddle(),
 			roundThicket(),
