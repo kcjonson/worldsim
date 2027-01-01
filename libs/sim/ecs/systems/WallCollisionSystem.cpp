@@ -177,8 +177,20 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 	// once.
 	std::unordered_map<world::ChunkCoordinate, std::vector<SolidWall>> bandsByFrame;
 	const DoorSystem*												   doors = world->tryGetSystem<DoorSystem>();
+	// One who met no wall in the first meets none in the second.
+	std::vector<EntityID> pushed; // in the view's order
 	for (int iter = 0; iter < 2; ++iter) {
+		auto next = pushed.cbegin();
 		for (auto [entity, location, radius] : world->view<Location, AgentRadius>()) {
+			if (iter > 0) {
+				if (next == pushed.cend()) {
+					break;
+				}
+				if (entity != *next) {
+					continue;
+				}
+				++next;
+			}
 			const world::ChunkCoordinate chunk = location.point.chunk();
 			const world::Frame			 frame(chunk);
 			auto						 cached = bandsByFrame.find(chunk);
@@ -220,6 +232,9 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 
 			if (p != start) {
 				setPosition(*world, entity, frame.point(p));
+				if (iter == 0) {
+					pushed.push_back(entity);
+				}
 			}
 		}
 	}
