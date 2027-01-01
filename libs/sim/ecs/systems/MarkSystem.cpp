@@ -439,9 +439,11 @@ namespace ecs {
 
 		// A tool a colonist could have now and could not before is read on the marks whose cut names it and which wait for one,
 		// or for somebody with a way there; one he could have no longer, on those which don't wait for one. Once he has walked far
-		// enough to change an answer of his (ToolWays::margin), all are read. With no tool asked
-		// yet and no wait to read, nothing is looked in.
-		if (waysToTool.empty() && !readAll && toRead.empty()) {
+		// enough to change an answer of his (ToolWays::margin), all are read. That is asked every kToolUpdates, and what is read
+		// between goes by the last answers, which the next are set against. With nothing to read, nothing is looked in.
+		const uint64_t priorities = workPrioritiesRevision(*world);
+		const bool	   asksForTools = ++updatesSinceTools >= kToolUpdates;
+		if (!readAll && toRead.empty() && priorities == prioritiesSeen && (waysToTool.empty() || !asksForTools)) {
 			return;
 		}
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
@@ -450,8 +452,7 @@ namespace ecs {
 			waysToTool.clear();
 			markRows.clear();
 		}
-		const uint64_t priorities = workPrioritiesRevision(*world);
-		bool		   permissionsChanged = false;
+		bool permissionsChanged = false;
 		if (priorities != prioritiesSeen) {
 			prioritiesSeen = priorities;
 			for (MarkRow& row : markRows) {
@@ -467,24 +468,27 @@ namespace ecs {
 			bool			   lost = false;
 		};
 		std::vector<ToolChange> toolChanges;
-		for (auto& [tool, before] : waysToTool) {
-			std::vector<ToolWays> now = toolWays(tools, tool);
-			ToolChange			  change{&tool};
-			for (std::size_t index = 0; index < now.size(); ++index) {
-				ToolWays&		after = now[index];
-				const ToolWays& was = before[index];
-				after.margin = was.margin - (after.from.has_value() && was.from.has_value() ? metersApart(*after.from, *was.from) : 0.0F);
-				if (after.margin <= 0.0F || (after.any() && was.any() && !after.sameTools(was))) {
-					after.margin = std::numeric_limits<float>::max();
-					change.gained = change.lost = true;
+		if (asksForTools) {
+			updatesSinceTools = 0;
+			for (auto& [tool, before] : waysToTool) {
+				std::vector<ToolWays> now = toolWays(tools, tool);
+				ToolChange			  change{&tool};
+				for (std::size_t index = 0; index < now.size(); ++index) {
+					ToolWays&		after = now[index];
+					const ToolWays& was = before[index];
+					after.margin = was.margin - (after.from.has_value() && was.from.has_value() ? metersApart(*after.from, *was.from) : 0.0F);
+					if (after.margin <= 0.0F || (after.any() && was.any() && !after.sameTools(was))) {
+						after.margin = std::numeric_limits<float>::max();
+						change.gained = change.lost = true;
+					}
+					change.gained = change.gained || (after.any() && !was.any());
+					change.lost = change.lost || (!after.any() && was.any());
 				}
-				change.gained = change.gained || (after.any() && !was.any());
-				change.lost = change.lost || (!after.any() && was.any());
+				if (change.gained || change.lost) {
+					toolChanges.push_back(change);
+				}
+				before = std::move(now);
 			}
-			if (change.gained || change.lost) {
-				toolChanges.push_back(change);
-			}
-			before = std::move(now);
 		}
 		if (!toolChanges.empty() || permissionsChanged) {
 			for (const auto& [target, mark] : marks.all()) {

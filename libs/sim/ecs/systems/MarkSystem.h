@@ -163,6 +163,10 @@ namespace ecs {
 		/// wild animals simulated, and the placement index.
 		std::vector<MemberSeen>							   membersSeen;
 		std::unordered_map<std::string, std::vector<ToolWays>> waysToTool;
+		/// Updates from one asking after the tools to the next: once a colonist could have a tool that a mark waits for, the mark is
+		/// offered up to half a second of play later.
+		static constexpr std::uint32_t						   kToolUpdates = 10;
+		std::uint32_t										   updatesSinceTools = 0;
 		ReachMemory											   reachMemory;
 		std::vector<MarkRow>							   markRows;
 		uint64_t										   prioritiesSeen = 0; // workPrioritiesRevision
