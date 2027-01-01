@@ -189,15 +189,26 @@ namespace fields {
 		}
 		// An end of the piece is a rounded corner, so there the cut goes on to the strip's end, as open()'s did.
 		const geometry::TreeBox	   box = boxOf(piece.outer);
-		const std::int64_t		   low = std::min(from, stop);
-		const std::int64_t		   high = std::max(from, stop);
 		const std::int64_t		   start = key.segment * size.lengthMm;
 		const std::int64_t		   near = key.band * size.widthMm;
-		std::vector<RegionPolygon> ground = openIn(
-			{static_cast<double>(low) <= box.lowX ? start : low, near},
-			{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
-		);
-		std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+		const auto				   between = [&](std::int64_t low, std::int64_t high) {
+			std::vector<RegionPolygon> ground = openIn(
+				{static_cast<double>(low) <= box.lowX ? start : low, near},
+				{static_cast<double>(high) >= box.highX ? start + size.lengthMm : high, near + size.widthMm}
+			);
+			std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+			return ground;
+		};
+		std::vector<RegionPolygon> ground = between(std::min(from, stop), std::max(from, stop));
+		const std::int64_t		   farEnd = std::llround(to > from ? box.highX : box.lowX);
+		if (stop != farEnd) {
+			// Left alone it would never be offered, and could cut off a little ground worked from the other end.
+			for (RegionPolygon& rest : between(std::min(stop, farEnd), std::max(stop, farEnd))) {
+				if (tooSmallToWork(rest)) {
+					ground.push_back(std::move(rest));
+				}
+			}
+		}
 		return ground;
 	}
 
