@@ -11,6 +11,7 @@
 #include "../MoverNames.h"
 #include "../StateHash.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Knowledge.h"
@@ -465,7 +466,7 @@ namespace ecs {
 
 	std::optional<VisionSystem::SightShape> VisionSystem::sightShape(EntityID observer) const {
 		const auto found = m_visibilityCache.find(observer);
-		return found != m_visibilityCache.end() ? std::optional(shapeOf(found->second)) : std::nullopt;
+		return found != m_visibilityCache.end() && found->second.built ? std::optional(shapeOf(found->second)) : std::nullopt;
 	}
 
 	std::optional<VisionSystem::SightBodies> VisionSystem::sightBodies(EntityID observer) const {
@@ -536,6 +537,11 @@ namespace ecs {
 				const MoverTimer timer = world->moverTimer(entity);
 				VisibilityCache& entry = m_visibilityCache[entity];
 				entry.seenThisTick	   = true;
+				if (const auto* doing = world->getComponent<Action>(entity); doing != nullptr && doing->asleep()) {
+					// Nothing holds him to what his last build met, which may be gone when he wakes.
+					entry.built = false;
+					continue;
+				}
 				const Stride stride	   = strideOf(entity, location.point, memory.sightRadius, terms, entry);
 				if (isDue(location.point, memory.sightRadius, stride, terms, entry)) {
 					buildSight(location.point, stride, terms, memory, entry);
