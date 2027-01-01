@@ -178,7 +178,7 @@ namespace vision::globe {
 			openLeg(seen, id, at, at.origin(), sides, std::nullopt);
 			return;
 		}
-		// What is drawn round him this frame has to be in the next leg.
+		// What is drawn round him now has to be in the next leg.
 		const auto drawn = [&] {
 			return ease.has_value() ? std::optional(Sides{ease->eye, rangesOfOffsets(ease->drawn())}) : std::nullopt;
 		};

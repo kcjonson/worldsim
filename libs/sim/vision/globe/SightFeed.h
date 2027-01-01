@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-// One colonist's sight fed into the seen record each frame (docs/technical/sight-softening.md
+// One colonist's sight fed into the seen record each update (docs/technical/sight-softening.md
 // 6.2 to 6.4). What it remembers of him is places, and what is told by side goes with the eye it was worked out at.
 
 namespace vision::globe {
@@ -51,7 +51,7 @@ namespace vision::globe {
 		// He is gone.
 		void leave(SeenArea& seen, SeenArea::LegId id);
 
-		// The rim drawn round him this frame, as the offsets of its sides in the frame at the eye of his newest build. None before
+		// The rim drawn round him now, as the offsets of its sides in the frame at the eye of his newest build. None before
 		// his first with ranges.
 		std::optional<SideOffsets> drawnOffsets() const { return ease.has_value() ? std::optional(ease->drawn()) : std::nullopt; }
 		bool					   holdsPolygon(std::uint64_t polygonRevision) const { return wallSight && polygonRevision == polygonSeen; }

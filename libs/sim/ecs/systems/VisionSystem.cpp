@@ -510,8 +510,8 @@ namespace ecs {
 		}
 		clock.charge(SightPart::Walls);
 
-		m_frameCounter++;
-		const bool isPass = m_frameCounter >= m_updateInterval;
+		m_updatesSincePass++;
+		const bool isPass = m_updatesSincePass >= m_updateInterval;
 		if (!isPass && waitingLooks.empty()) {
 			return;
 		}
@@ -531,7 +531,7 @@ namespace ecs {
 			counts.passes += isCounted ? 1 : 0;
 			gatherSeeables();
 			clock.charge(SightPart::Index);
-			m_frameCounter = 0;
+			m_updatesSincePass = 0;
 			const std::optional<double> passBefore = std::exchange(passAt, time.simulationSeconds());
 			placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
 			wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
@@ -685,8 +685,8 @@ namespace ecs {
 	// `lead` is how far he can be from his build eye before the next pass: the rebuild step plus the
 	// farthest he walks until then. A still colonist walks nothing. `lead` is the pass's walk as it is, what the
 	// drawing widens by. What the shape is built to takes the walk up to whole kLeadWalkStepMm, and a build stores
-	// that with one kLeadWalkStepMm more, its reach lead, so a frame time jittering across one such
-	// boundary at a steady walk never outgrows it, while a real speed-up does. Nothing older than
+	// that with one kLeadWalkStepMm more, its reach lead, so a pace wavering across one such
+	// boundary never outgrows it, while a real speed-up does. Nothing older than
 	// the pass that builds goes into what it stores.
 	VisionSystem::Stride VisionSystem::strideOf(
 		EntityID observer, const world::WorldPoint& standing, float sightRadius, const PassTerms& terms, VisibilityCache& entry
@@ -994,7 +994,7 @@ namespace ecs {
 		// nor among the ECS entities pass 2 sees this tick, is stale -- forget it so
 		// tasks fail gracefully and belief replans trigger. This is the continuous, look-and-correct corrector for
 		// targets the colonist is away from; ActionSystem keeps its at-target
-		// forgets (the synchronous backstop that closes the 0-5 frame throttle
+		// forgets (the synchronous backstop that closes the 0-3 update throttle
 		// window where AIDecision could re-select a just-failed phantom).
 		//
 		// Only what's both in range AND not occluded gets verified: you can't

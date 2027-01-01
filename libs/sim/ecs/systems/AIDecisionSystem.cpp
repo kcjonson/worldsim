@@ -1470,7 +1470,7 @@ namespace ecs {
 	void AIDecisionSystem::holdWithNoOption(Task& task, MovementTarget& movementTarget, const char* why) {
 		// Nothing to navigate to right now -- typically all needs are met and the navmesh isn't built yet, so the wander
 		// was withheld on purpose, or a search drew no point that will do. Hold: stand in place with no task and movement
-		// off, deciding again at the interval, not every frame; the colonist takes the first option a decision offers once the mesh lands.
+		// off, deciding again at the interval, not every update; the colonist takes the first option a decision offers once the mesh lands.
 		task.decideAtInterval = true;
 		task.reason = why;
 		movementTarget.active = false;

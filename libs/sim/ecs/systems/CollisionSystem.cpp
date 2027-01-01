@@ -32,7 +32,7 @@ static const glm::vec2 kFallbackDirs[8] = {
 // Two walking into each other would be pushed back evenly along their own ways for good. So the push is turned aside by
 // this share of its length, which gets them round each other, and of two alike the higher id takes 55% of it, which lets
 // one first to a corner both make for. Much more than that, and one can hold off three in a corridor, or be pushed through
-// a wall at 10x. Both come in evenly, not all at once, between these cosines of the way each walks to the way to the
+// a wall. Both come in evenly, not all at once, between these cosines of the way each walks to the way to the
 // other. The side turned to still flips at dead centre.
 static constexpr float kGlancingCosine = 0.85f;
 static constexpr float kHeadOnCosine = 0.95f;

@@ -228,7 +228,7 @@ void MovementSystem::update(float deltaTime) {
                 ++navPath->current;
             }
 
-            // This frame's stride is spent along the route, through every corner it reaches, so
+            // This update's stride is spent along the route, through every corner it reaches, so
             // corners closer together than a stride (a route threading trees) are walked, never
             // overshot and stepped back to; the stride ends on the final waypoint, not past it. Each
             // leg of it stops where he would see past meshed ground, and a corner he stops short of
