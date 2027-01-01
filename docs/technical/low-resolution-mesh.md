@@ -123,7 +123,7 @@ Timed on 2027-01-01 on an idle machine, at ten times speed, with animals, three 
 ## Open
 
 - **New shore.** How one chunk of shore goes in without a wait of 39 ms. Two ways weren't tried: putting a chunk in by parts, and letting a large change take over at a later tick than a small one.
-- **One route is 7.2 cm too long.** One animal's route of 194 m came out that much longer than with another form of the mesh, where the check allows 5 cm. The cause isn't known.
+- **One route is 7.2 cm shorter than it should be.** One animal's route came out at 194.056 m, and at 194.129 m on a form of the mesh without the two kinds of ground, where the check allows 5 cm. It may cut a corner too closely. The cause isn't known, and has to be before the two kinds of ground go in.
 - **The single-chunk setting** was timed on the shore only, and not in the other six places.
 - **What people from elsewhere use on the way in**: sparse ground as animals do, or detailed ground of their own from the start.
 - **Very long routes** over dense ground may want a coarse index worked out from the mesh. Left until measurements call for it.
