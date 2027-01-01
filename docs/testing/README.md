@@ -779,13 +779,14 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 **Loose items:** `SmallStone` (picked up directly).
 
 **Item defNames:** `Wood` (two-hand, stack 40, 2.5 kg), `Stick`, `PlantFiber`, `SmallStone`,
-`Berry`, `AxePrimitive`, `ReedCloth`.
+`Berry`, `AxePrimitive`, `ShovelPrimitive`, `ReedCloth`.
 
 **Recipes:**
 
 | Recipe defName | Inputs |
 |---------------|--------|
 | `Recipe_AxePrimitive` | 2 SmallStone + 1 Stick + 1 PlantFiber |
+| `ShovelPrimitive` | 1 SmallStone + 2 Stick + 1 PlantFiber |
 | `StorageBox` | 8 Stick + 3 PlantFiber |
 | `Workbench` | 6 Wood + 4 Stick + 4 PlantFiber |
 | `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |

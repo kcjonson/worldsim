@@ -46,7 +46,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	ASSERT_EQ(recipes.problems(), std::vector<std::string>{});
 	const std::map<std::string, float> workAmounts = {
 		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
-		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
+		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"ShovelPrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
 	for (const auto& [name, workAmount] : workAmounts) {

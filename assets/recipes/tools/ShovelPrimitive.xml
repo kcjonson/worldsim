@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
+<RecipeDef>
+    <defName>ShovelPrimitive</defName>
+    <label>Primitive Shovel</label>
+    <description>A flat stone lashed to a stick with plant fiber, and a second stick for a grip. Used for digging.</description>
+
+    <inputs>
+        <input thing="SmallStone" count="1"/>
+        <input thing="Stick" count="2"/>
+        <input thing="PlantFiber" count="1"/>
+    </inputs>
+
+    <station>CraftingArea</station>
+
+    <outputs>
+        <output thing="ShovelPrimitive" count="1"/>
+    </outputs>
+
+    <skill>Woodworking</skill>
+    <!-- 6 game hours at 100 work a game minute -->
+    <workAmount>36000</workAmount>
+
+    <innate>false</innate>
+</RecipeDef>
