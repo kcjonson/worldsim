@@ -1,7 +1,7 @@
 # Scenario 46: Items that are their own thing
 
 **Status:** ready  
-**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo): steps 1 to 7, 9, 10, and 12; 8 and 11 need a hunt and were not run. 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click. Again on 2026-12-23: steps 1 to 3, step 9, and in a new game steps 1, 2, 4 to 7, and 12 (owners changed by the dev verb). Steps 4 and 12 were changed on 2026-12-26 and not run since
+**Last verified:** 2026-12-25 on the round planet (RelWithDebInfo): steps 1 to 7, 9, 10, and 12; 8 and 11 need a hunt and were not run. 2026-12-22 (RelWithDebInfo): what each step checks, but over one longer session and not in this order; piles were selected by the dev verb, not by a click. Again on 2026-12-23: steps 1 to 3, step 9, and in a new game steps 1, 2, 4 to 7, and 12 (owners changed by the dev verb). Steps 4 and 12 were changed on 2026-12-26 and not run since. 2027-01-01 (RelWithDebInfo), step 13
 
 An axe or a carcass is one thing with its own id, material, and owner, and keeps them wherever it goes ([Items that are their own thing](../../technical/physical-stack-inventory.md#items-that-are-their-own-thing)).
 
@@ -23,3 +23,4 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 10. `/api/dev/spawn?def=CraftingArea&at=X,<Y+8>`. `/api/dev/give?material=SmallStone&n=6&where=storage&at=<X+6>,Y`, and the same with `Stick&n=6` and `PlantFiber&n=6`. `/api/dev/craft?recipe=Recipe_AxePrimitive&n=3&at=X,<Y+8>`. At `time?speed=3` for two days, each axe made is a new item, shared and of no one material.
 11. `/api/dev/kill?colonist=<carcass>` is a 400 that names the storage box. `/api/dev/kill?colonist=<storage box>`: the carcass is gone from the list.
 12. Pause. `/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<X+2>,<Y-2>`, and `/api/dev/owner?thing=<pile>&colonist=<Ada>`. `/api/dev/kill?colonist=<Ada>`: what she carried is gone, and the axe she owned has no owner.
+13. `/api/dev/colonist?at=X,Y&n=1&name=Cy`, and `/api/dev/package?def=Chair&at=<X+2>,Y&target=<X-12>,<Y+2>`. `time?speed=1`, and pause while one of them carries the crate. `/api/dev/kill?colonist=<its carrier>`: the crate is on the ground by where they stood and can be clicked. `time?speed=1`: the other lifts it and sets the chair up at its spot.

@@ -7,6 +7,7 @@
 
 #include "EntityID.h"
 #include "PlaceKey.h"
+#include "SetDownSpotCallback.h"
 
 #include <cstdint>
 #include <functional>
@@ -73,9 +74,10 @@ namespace ecs {
 	/// without it.
 	void shareLeftBehind(World& world, EntityID colonist);
 
-	/// From now on the unique items a destroyed entity holds end with it, and what a destroyed colonist owned is shared.
-	/// Once for each world, before it holds any.
-	void followDestroyedHoldersAndOwners(World& world);
+	/// From now on the unique items a destroyed entity holds end with it, the crate it carried is set down where it was (at
+	/// `crateSpot`'s answer, when given), and what a destroyed colonist owned is shared. Once for each world, before it holds
+	/// any.
+	void followDestroyedHoldersAndOwners(World& world, SetDownSpotCallback crateSpot = {});
 
 	/// Where an item is: a slot of an inventory, on the body, or a pile. A two-hand item is in BothHands once.
 	enum class ItemPlace : std::uint8_t { LeftHand, RightHand, BothHands, Belt, Worn, Pack, Pile };

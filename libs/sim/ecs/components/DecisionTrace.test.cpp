@@ -169,7 +169,8 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, gather), "Food source (reserved by another colonist)") << "a holder with no name";
 	}
 
-	TEST_F(DecisionTraceTextTest, NeedOptionsReadTheirLevelAndWhere) {
+	// Eating that can be done reads as what he does, with no level; eating that can't reads as the need and why it waits.
+	TEST_F(DecisionTraceTextTest, EatingReadsAsWhatHeDoes) {
 		EvaluatedOption hunger;
 		hunger.needsServed = 1;
 		hunger.reason = "Hunger";
@@ -179,7 +180,14 @@ namespace ecs::test {
 		hunger.targetPosition = fromLanding(12.0F, 0.0F);
 		hunger.distanceToTarget = 12.4F;
 		hunger.fromWhere = "harvest";
-		EXPECT_EQ(describeOption(world, hunger), "Hunger at 40% (12m away) (harvest)");
+		EXPECT_EQ(describeOption(world, hunger), "Eating harvested food (12m away)");
+		for (const auto& [fromWhere, text] :
+			 {std::pair{"from storage", "Eating from storage (12m away)"},
+			  std::pair{"from a pile", "Eating from a pile (12m away)"},
+			  std::pair{"from the pack", "Eating from the pack (12m away)"}}) {
+			hunger.fromWhere = fromWhere;
+			EXPECT_EQ(describeOption(world, hunger), text);
+		}
 		hunger.status = OptionStatus::Regrowing;
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 40% (source regrowing)");
 		hunger.status = OptionStatus::NoSource;
@@ -188,11 +196,23 @@ namespace ecs::test {
 		hunger.needValue = 5.0F;
 		hunger.critical = true;
 		hunger.status = OptionStatus::Selected;
+		hunger.fromWhere = "from storage";
+		hunger.distanceToTarget = 0.0F;
+		EXPECT_EQ(describeOption(world, hunger), "Eating from storage") << "beside it, and critical";
 		hunger.fromWhere = "from inventory";
-		EXPECT_EQ(describeOption(world, hunger), "Hunger at 5% (critical) (from inventory)");
+		hunger.targetPosition = fromLanding(0.0F, 0.0F);
+		hunger.targetIsPlace = true;
+		EXPECT_EQ(describeOption(world, hunger), "Eating carried food") << "where he stands";
+		hunger.distanceToTarget = 6.0F;
+		EXPECT_EQ(describeOption(world, hunger), "Eating carried food") << "at a table";
+		hunger.status = OptionStatus::Satisfied;
+		hunger.critical = false;
+		hunger.needValue = 96.0F;
+		EXPECT_EQ(describeOption(world, hunger), "Hunger at 96% (satisfied)");
 
 		EvaluatedOption gather = hunger;
 		gather.needsServed = 0;
+		gather.status = OptionStatus::Selected;
 		gather.reason = "Gathering food";
 		gather.wholeReason = true;
 		EXPECT_EQ(describeOption(world, gather), "Gathering food");

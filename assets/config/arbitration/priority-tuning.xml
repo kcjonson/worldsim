@@ -56,7 +56,7 @@
     <!-- Storage priority: ordering of storage-stocking hauls within opportunistic_work by the
          destination storage container's per-item priority (Low..Critical, ranked 0..3). The within-tier
          score gains rank * weight, so one level is worth what the first 60 m are. The rung is
-         compared first, so this can never preempt an ordinary need or committed work. -->
+         compared first, so this preempts no ordinary need or committed work, but for a refill (RefillAgainstWork). -->
     <StoragePriority>
       <weight>300</weight>
     </StoragePriority>
@@ -68,6 +68,18 @@
       <bonus>900</bonus>
       <missing>150</missing>
     </BelowMinimum>
+
+    <!-- A refill against other work: what filling a storage container short of its minimum is worth, in place of the two above
+         and of BoundGoods, when it is weighed against tilling, building, and what the player marked. Where it wins it goes
+         up to their rung, and there it scores as it always does. It is weighed so from `startsAt`, the share of the minimum
+         missing, until the minimum is met, and `missing` counts by the most that was missing in that time. With these, for a
+         Medium container and work he is already at, a refill wins for a trip of up to about 100 m with a quarter missing and
+         about 300 m with all of it, a level up or down about doubling or halving that. -->
+    <RefillAgainstWork>
+      <bonus>60</bonus>
+      <missing>465</missing>
+      <startsAt>0.25</startsAt>
+    </RefillAgainstWork>
 
     <!-- More of the same: what the source a hauler tops his load up from gains over any other haul. -->
     <SameGoods>

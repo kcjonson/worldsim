@@ -1957,7 +1957,7 @@ namespace ecs {
 			return false;
 		}
 		if (task.chain.entryKind == ChainEntryKind::Work) {
-			return action.hasCraftAtStation();
+			return action.hasCraftAtStation() || action.workedStrip() != nullptr;
 		}
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
 		return held != nullptr && held->underWay && runsHeldOrder(colonist, task);
@@ -4958,6 +4958,9 @@ namespace ecs {
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
 		request.keepStrip = heldStrip(decision.currentTask, offer);
+		if (const auto* strips = world->tryGetSystem<StripSystem>(); strips != nullptr && request.keepStrip.has_value()) {
+			request.keepStripAt = strips->placeReached(decision.entity, *request.keepStrip);
+		}
 		request.decisionDraws = true;
 		// Shut in as far as his ground tells, or still, while no wall he knows stands between him and where a stroll found it.
 		if (offer.drawsPlace && !offer.searches() && decision.haveMesh) {

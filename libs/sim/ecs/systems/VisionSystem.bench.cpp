@@ -21,6 +21,7 @@
 // a timed pass, though a log call still formats its message.
 
 #include "OpenLand.test.h"
+#include "QuietLogs.bench.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
@@ -36,7 +37,6 @@
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
-#include <cedar/utils/Log.h>
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <benchmark/benchmark.h>
@@ -58,29 +58,6 @@ using ecs::test::kLanding;
 namespace {
 
 	using Clock = std::chrono::steady_clock;
-
-	// Every log category at Warning for a bench's run, the levels before it put back after. Initialized
-	// first, so the levels don't depend on whether another bench initialized the logger.
-	class QuietLogs {
-	  public:
-		QuietLogs() {
-			cedar::Logger::initialize();
-			for (std::size_t category = 0; category < saved.size(); ++category) {
-				saved[category] = cedar::Logger::getLevel(static_cast<cedar::LogCategory>(category));
-				cedar::Logger::setLevel(static_cast<cedar::LogCategory>(category), cedar::LogLevel::Warning);
-			}
-		}
-		~QuietLogs() {
-			for (std::size_t category = 0; category < saved.size(); ++category) {
-				cedar::Logger::setLevel(static_cast<cedar::LogCategory>(category), saved[category]);
-			}
-		}
-		QuietLogs(const QuietLogs&) = delete;
-		QuietLogs& operator=(const QuietLogs&) = delete;
-
-	  private:
-		std::array<cedar::LogLevel, static_cast<std::size_t>(cedar::LogCategory::Count)> saved{};
-	};
 
 	constexpr float kPassSeconds = 5.0F / 60.0F;
 	constexpr float kWalkMps = 2.0F;
@@ -187,7 +164,7 @@ namespace {
 	void BM_VisionRememberForget(benchmark::State& state) {
 		const int		colonistCount = static_cast<int>(state.range(0));
 		const double	density = static_cast<double>(state.range(1));
-		const QuietLogs quiet;
+		const ecs::testing::QuietLogs quiet;
 		registerFlora();
 		auto& registry = assets::AssetRegistry::Get();
 

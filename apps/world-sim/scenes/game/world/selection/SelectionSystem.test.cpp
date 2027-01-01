@@ -33,6 +33,7 @@
 #include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
@@ -731,6 +732,82 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsTheItemOnItsCrate) {
 
 	static_cast<void>(carryOff(station));
 	EXPECT_FALSE(selection->buildEntityOutline().valid) << "in a colonist's arms it is not where its entity is";
+}
+
+// A tool opened from a storage container's contents isn't drawn, so the container is outlined for it, as it is selected by
+// itself, in its crate too. Taken out, the tool has no outline on a colonist and its own where it is laid down.
+TEST_F(SelectionPartsTest, AnItemInAStorageContainerOutlinesTheContainerUntilItIsTakenOut) {
+	folder.write("Mallet/mallet.svg", svg(0.2F, 0.4F));
+	folder.write(
+		"Mallet/Mallet.xml",
+		"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Mallet</defName><assetType>simple</assetType><svgPath>mallet.svg</svgPath>"
+		"<worldHeight>0.4</worldHeight><category>Tool</category><toolType>Mallet</toolType><item><stackSize>1</stackSize></item>"
+		"<capabilities><carryable quantity=\"1\"/></capabilities></AssetDef></AssetDefinitions>"
+	);
+	ASSERT_NE(load("Mallet"), nullptr);
+	const auto addContainer = [this](glm::vec2 at) {
+		const ecs::EntityID container = addBox(at, 35.0);
+		seen.world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
+		seen.world.addComponent<ecs::StorageConfiguration>(container, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::Tool}));
+		return container;
+	};
+	const glm::vec2		at{0.0F, 5.0F};
+	const ecs::EntityID container = addContainer(at);
+	const ecs::EntityID otherContainer = addContainer({4.0F, 5.0F});
+	const ecs::EntityID carrier = worldview::test::addCarrier(seen.world, ecs::test::pointFromLanding({-6.0F, -6.0F}));
+	const auto			held = [this](ecs::EntityID holder) -> ecs::Inventory& { return *seen.world.getComponent<ecs::Inventory>(holder); };
+	ASSERT_TRUE(held(container).addItem(ecs::makeGoods(seen.world, "Mallet", 1)).empty());
+	const ecs::EntityID item = held(container).items.front().uniqueItem;
+	worldview::test::showNow(seen.world, movers);
+
+	const auto outlineOf = [this](const world_sim::Selection& selected) {
+		selection->setSelection(selected);
+		return selection->buildEntityOutline();
+	};
+	const auto expectOutlined = [&](ecs::EntityID outlined, const char* when) {
+		SCOPED_TRACE(when);
+		const bool isPackaged = seen.world.hasComponent<ecs::Packaged>(outlined);
+		const worldview::SelectionOutline byItself = outlineOf(world_sim::FurnitureSelection{outlined, "Box", ecs::test::pointFromLanding(at), isPackaged});
+		const worldview::SelectionOutline inIt = outlineOf(world_sim::ItemSelection{.entityId = item, .container = container});
+		ASSERT_TRUE(byItself.valid);
+		ASSERT_TRUE(inIt.valid);
+		EXPECT_EQ(inIt.itemLayout, byItself.itemLayout);
+		EXPECT_EQ(inIt.itemPosition, byItself.itemPosition);
+		EXPECT_EQ(inIt.pieces.size(), byItself.pieces.size());
+	};
+	expectOutlined(container, "in the container");
+	seen.world.addComponent<ecs::Packaged>(container, ecs::Packaged{});
+	expectOutlined(container, "in the container in its crate");
+
+	// The selection stays as it is from here on, as the item goes from place to place.
+	ASSERT_TRUE(held(carrier).addItem(held(container).takeFromSlot(0, 1)).empty());
+	EXPECT_FALSE(selection->buildEntityOutline().valid) << "on a colonist";
+	ecs::Goods			carried = held(carrier).takeFromSlot(0, 1);
+	const ecs::EntityID pile = seen.world.createEntity();
+	const glm::vec2		laidAt{0.0F, 8.0F};
+	ecs::setPosition(seen.world, pile, ecs::test::pointFromLanding(laidAt));
+	seen.world.addComponent<ecs::Rotation>(pile, ecs::Rotation{});
+	seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{"Mallet", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	ecs::makeLoosePile(seen.world, pile, ecs::test::pointFromLanding(laidAt), std::move(carried));
+	const worldview::SelectionOutline onTheGround = selection->buildEntityOutline();
+	ASSERT_TRUE(onTheGround.valid);
+	EXPECT_EQ(onTheGround.itemLayout, nullptr) << "the tool's, and not the container's";
+	const worldview::SelectionOutline ofThePile = outlineOf(world_sim::ResourcePileSelection{pile, "Mallet", ecs::test::pointFromLanding(laidAt)});
+	ASSERT_EQ(onTheGround.pieces.size(), 1U);
+	ASSERT_EQ(ofThePile.pieces.size(), 1U);
+	EXPECT_EQ(onTheGround.pieces.front().anchorY, ofThePile.pieces.front().anchorY);
+
+	ASSERT_TRUE(held(otherContainer).addItem(ecs::liftFromPile(*seen.world.getComponent<ecs::ResourceStack>(pile), "Mallet", 1)).empty());
+	expectOutlined(otherContainer, "put away in another container");
+
+	// Another item, selected next, is in its own container and not where the last one was found.
+	ASSERT_TRUE(held(container).addItem(ecs::makeGoods(seen.world, "Mallet", 1)).empty());
+	const ecs::EntityID				  anotherItem = held(container).items.front().uniqueItem;
+	const worldview::SelectionOutline ofTheContainer = outlineOf(world_sim::FurnitureSelection{container, "Box", ecs::test::pointFromLanding(at), true});
+	const worldview::SelectionOutline ofAnotherItem = outlineOf(world_sim::ItemSelection{.entityId = anotherItem, .container = container});
+	ASSERT_TRUE(ofTheContainer.valid);
+	ASSERT_TRUE(ofAnotherItem.valid);
+	EXPECT_EQ(ofAnotherItem.itemPosition, ofTheContainer.itemPosition);
 }
 
 // The outline of a selected colonist is keyed by the very depth key DynamicEntityRenderSystem sorts him by, and sits

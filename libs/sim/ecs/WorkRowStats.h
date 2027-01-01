@@ -94,7 +94,7 @@ namespace ecs {
 	};
 
 	/// The open work the colony knows of:
-	///   - a mark, a structure to raise or take down, a thing to place, and a station with a job: one each
+	///   - a mark, a structure to raise or take down, a thing to place, a station with a job, and a field to till: one each
 	///   - an item a build site or a station is short of: one supply while some of it is in stock, and one cut while it is
 	///     still short after that and a colonist knows where to cut some
 	///   - a storage container and an item it has room for: one supply while any is lying loose or in a container it takes

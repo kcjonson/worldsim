@@ -16,6 +16,7 @@
 #include "components/Knowledge.h"
 #include "components/LowMood.h"
 #include "components/Memory.h"
+#include "components/MinimumsBeingMet.h"
 #include "components/Mood.h"
 #include "components/Movement.h"
 #include "components/NavPath.h"
@@ -154,6 +155,15 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
 				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
+				{ChecksumPart::Fields,
+				 [&] {
+					 auto& strips = world.getSystem<StripSystem>();
+					 strips.setFields(&store, &worked);
+					 strips.setTakenNow([](EntityID, const world::PointRing&) {
+						 return std::vector<GroundTaken>{{.position = pointFromLanding({0.2F, 0.5F}), .outline = {}}};
+					 });
+					 EXPECT_FALSE(strips.enterHalfMetre(stretch, 0));
+				 }},
 				{ChecksumPart::Ground, [&] { till(0); }},
 				{ChecksumPart::Ground,
 				 [&] {
@@ -258,6 +268,14 @@ namespace ecs {
 					 storage.setRule({.defName = "*", .category = assets::ItemCategory::Tool, .priority = StoragePriority::High});
 				 }}
 			);
+			edits.operator()<MinimumsBeingMet>(
+				ChecksumPart::Goals,
+				{[](MinimumsBeingMet& met) { met.minimums.emplace_back(); },
+				 [](MinimumsBeingMet& met) { met.minimums[0].item = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].category = assets::ItemCategory::Food; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].units = 7; },
+				 [](MinimumsBeingMet& met) { met.minimums[0].mostMissing = 0.5F; }}
+			);
 			edits.operator()<DecisionTrace>(
 				ChecksumPart::Tasks,
 				{[](DecisionTrace& trace) { trace.next = DecisionTrace::NextWork{}; },
@@ -300,7 +318,14 @@ namespace ecs {
 				ChecksumPart::Tasks,
 				{[](Action& action) { action.restored += 1.0F; },
 				 [](Action& action) { action.rowTarget = TakeSource{}; },
-				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; }}
+				 [](Action& action) { std::get<TakeSource>(action.rowTarget).quantity += 1; },
+				 [](Action& action) { action.rowTarget = WorkedStrip{.strip = {.field = 7}}; },
+				 [](Action& action) { action.workedStrip()->stand = pointFromLanding({0.5F, 0.5F}); },
+				 [](Action& action) { action.workedStrip()->standMm = 100.0; },
+				 [](Action& action) { action.workedStrip()->halfMetre = 1; },
+				 [](Action& action) { action.workedStrip()->isAtStart = true; },
+				 [](Action& action) { action.workedStrip()->millimetersPerSecond = 2.0; },
+				 [](Action& action) { action.workedStrip()->metersToStart = 1.0; }}
 			);
 			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);
 			for (const auto& [part, change] : changes) {

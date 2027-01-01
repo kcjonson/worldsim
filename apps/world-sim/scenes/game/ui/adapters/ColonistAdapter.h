@@ -54,9 +54,10 @@ struct ColonistActivity {
 /// (ecs::taskReason), which is empty for none.
 [[nodiscard]] std::string taskText(const ecs::World& world, ecs::EntityID creature, const ecs::Task& task);
 
-/// How far along a running action is, 0..1: what a build, a craft, or a cut works on keeps its own progress, across
-/// interruptions; anything else reads the action clock. <0 when the blueprint is gone.
-[[nodiscard]] float actionProgress(const ecs::World& world, const ecs::Action& action);
+/// How far along the running action of `creature` is, 0..1: what a build, a craft, or a cut works on keeps its own progress, across
+/// interruptions, and tilling is as far as he is along his strip; anything else reads the action clock. <0 when the blueprint
+/// is gone, or his work on the strip is over.
+[[nodiscard]] float actionProgress(const ecs::World& world, ecs::EntityID creature, const ecs::Action& action);
 
 /// Current activity + action progress for one colonist. Shared by the roster tile and
 /// the dossier.

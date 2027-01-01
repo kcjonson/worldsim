@@ -71,7 +71,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
       <bonus>40</bonus>
     </InProgress>
     <StoragePriority><weight>300</weight></StoragePriority>
-    <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>
+    <BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><RefillAgainstWork><bonus>60</bonus><missing>465</missing><startsAt>0.25</startsAt></RefillAgainstWork><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>
     <Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>
     <AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>
     <OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus>
@@ -169,7 +169,7 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ReportsEveryConstructionFileTogether) {
 
 namespace {
 	/// What makes up a haul's score, at the shipped values.
-	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>"
+	const std::string kHauling = "<BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum><RefillAgainstWork><bonus>60</bonus><missing>465</missing><startsAt>0.25</startsAt></RefillAgainstWork><SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods>"
 								 "<Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
 								 "<AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>";
 
@@ -424,6 +424,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ElementTextIsTrimmedAndALeadingPlusIsRead)
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
 		"<factor>+300</factor></DistanceFactor>"
 		"<InProgress><bonus>-32768</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
+		"<RefillAgainstWork><bonus>60</bonus><missing>465</missing><startsAt>0.25</startsAt></RefillAgainstWork>"
 		"<SameGoods><bonus> 150 </bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>200</maxBonus></Waiting>"
 		"<AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
@@ -444,6 +445,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 		"<arbitration><ladder><rung name=\"survival\"/></ladder><Bonuses><DistanceFactor><scale>\n  60\n</scale>"
 		"<factor>+300</factor></DistanceFactor>"
 		"<InProgress><bonus>40000</bonus></InProgress><BelowMinimum><bonus>900</bonus><missing>150</missing></BelowMinimum>"
+		"<RefillAgainstWork><bonus>60</bonus><missing>465</missing><startsAt>0.25</startsAt></RefillAgainstWork>"
 		"<SameGoods><bonus>150</bonus></SameGoods><BoundGoods><bonus>1500</bonus></BoundGoods><Waiting><bonusPerHour>10</bonusPerHour><maxBonus>-1</maxBonus></Waiting>"
 		"<AddedWalk><tripSaved>425</tripSaved><hurry>2</hurry></AddedWalk>"
 		"<StoragePriority><weight>32767</weight></StoragePriority><OwnContainer><weight>1000</weight></OwnContainer><MarkBonus><bonus>60</bonus></MarkBonus><DoorwayBonus><bonus>600</bonus></DoorwayBonus><HarvestedLean><share>0.2</share></HarvestedLean>"
@@ -463,7 +465,7 @@ TEST_F(WorkConfigTest, PriorityConfig_NumbersInSixteenBitFieldsAreRangeChecked) 
 TEST_F(WorkConfigTest, PriorityConfig_TheHarvestedLeanIsAShareBelowOne) {
 	const auto loadWith = [this](const std::string& share) {
 		std::string xml = priorityTuningWith("<scale>60</scale>");
-		xml.replace(xml.find("0.2"), 3, share);
+		xml.replace(xml.find("<share>0.2") + 7, 3, share);
 		return loadTemp(PriorityConfig::Get(), writeTempFile(xml, ".xml"));
 	};
 	for (const char* share : {"0", "0.99"}) {
@@ -738,6 +740,8 @@ TEST_F(WorkConfigTest, PriorityConfig_AHaulGainsByWhatIsMissingAndByHowLongItHas
 	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.0F), 900.0F) << "work begun for a minimum others have since filled";
 	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(0.05F), 907.5F);
 	EXPECT_FLOAT_EQ(config.calculateBelowMinimumBonus(1.0F), 1050.0F);
+	EXPECT_FLOAT_EQ(config.calculateRefillAgainstWork(0.25F), 176.25F);
+	EXPECT_FLOAT_EQ(config.calculateRefillAgainstWork(1.0F), 525.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(0.0), 0.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(2.5), 25.0F);
 	EXPECT_FLOAT_EQ(config.calculateWaitingBonus(20.0), 200.0F);

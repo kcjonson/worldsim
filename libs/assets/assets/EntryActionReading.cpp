@@ -104,6 +104,13 @@ namespace assets::entry_loading {
 			static constexpr std::array<std::string_view, 1> kWhat = {"gear"};
 			return UndressEffect{.gear = choice(node, "what", label, kWhat, false).has_value()};
 		}
+		if (element == "till") {
+			attributesOnly(node, {"squareMetersPerHour", "skill"}, label);
+			return TillEffect{
+				.squareMetersPerHour = boundedNumber(node, "squareMetersPerHour", label, 0.0F, std::numeric_limits<float>::max(), true),
+				.skill = required(node, "skill", label)
+			};
+		}
 		attributesOnly(node, {}, label);
 		if (element == "put") {
 			return PutEffect{};
@@ -149,8 +156,8 @@ namespace assets::entry_loading {
 			if (effectNode.type() != pugi::node_element) {
 				continue;
 			}
-			static constexpr std::array<std::string_view, 12> kEffects = {
-				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress"
+			static constexpr std::array<std::string_view, 13> kEffects = {
+				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till"
 			};
 			if (!indexIn(kEffects, effectNode.name())) {
 				failAt(label + ": unknown element <" + std::string(effectNode.name()) + ">");
@@ -166,7 +173,7 @@ namespace assets::entry_loading {
 		const bool timeAlone = index == 0 && !unknownEffect;
 
 		const bool openEnded = std::ranges::any_of(entry.effects, [](const EffectRow& row) {
-			if (std::holds_alternative<WorkEffect>(row)) {
+			if (std::holds_alternative<WorkEffect>(row) || std::holds_alternative<TillEffect>(row)) {
 				return true;
 			}
 			if (const auto* restore = std::get_if<RestoreEffect>(&row)) {
@@ -188,7 +195,7 @@ namespace assets::entry_loading {
 				label,
 				node,
 				hasSeconds ? "seconds" : "workFrom",
-				"left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound"
+				"left out; an open-ended action (a <work> or <till> effect or an upTo bound) runs until its bound"
 			);
 		} else if (hasSeconds) {
 			entry.duration = ActionDuration::Seconds;
