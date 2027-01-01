@@ -21,21 +21,26 @@
 #include <ecs/components/Body.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
+#include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/ClothesChange.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/CreaturePose.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/KeptPlaces.h>
 #include <ecs/PointText.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
+#include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
+#include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <nav/PlacedObstacle.h>
 #include <nav/globe/NavOutlines.h>
@@ -242,11 +247,17 @@ namespace world_sim {
 		  fields(args.fields) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
+			const float turnRadians = assets::turnRadiansFromQuanta(turnQuanta);
 			if (relocatingEntityId != ecs::EntityID{0}) {
 				// A colonist will carry it there. It is still a crate: the release that placed it checked (cancelIfCrateGone).
 				auto* packaged = ecsWorld->getComponent<ecs::Packaged>(relocatingEntityId);
 				packaged->targetPosition = point;
-				packaged->targetRotation = assets::turnRadiansFromQuanta(turnQuanta);
+				packaged->targetRotation = turnRadians;
+				// The index sees a crate's spot only at its next refresh, which a pause puts off; nothing else may be put there
+				// before then.
+				if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+					items->items().setTarget(relocatingEntityId, defName, point, turnRadians, assets::AssetRegistry::Get());
+				}
 				LOG_INFO(
 					Game,
 					"Set placement target %s turned %u quanta for entity %u - awaiting colonist delivery",
@@ -259,12 +270,7 @@ namespace world_sim {
 				}
 				relocatingEntityId = ecs::EntityID{0};
 			} else {
-				// Spawning new entity
-				spawnEntity(defName, point, turnQuanta);
-				// The index sees it at its next refresh; a second click before then must not land on it.
-				if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
-					items->items().hold(defName, point, assets::turnRadiansFromQuanta(turnQuanta), assets::AssetRegistry::Get());
-				}
+				place(defName, point, turnQuanta);
 			}
 		}}};
 	}
@@ -314,6 +320,9 @@ namespace world_sim {
 		}
 		packaged->targetPosition.reset();
 		packaged->targetRotation.reset();
+		if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+			items->items().takeOut(entity);
+		}
 		LOG_INFO(Game, "Cancelled the placement of entity %u", static_cast<uint32_t>(entity));
 	}
 
@@ -1011,7 +1020,7 @@ namespace world_sim {
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(frame, lower - reach, upper + reach, near);
 		for (const ecs::PlacedItemIndex::Entry* other : near) {
-			if (other->entity == ecs::kInvalidEntity || other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
+			if (other->entity == ignore || other->use != ecs::UseState::Usable || other->world.useAreas.empty()) {
 				continue;
 			}
 			// Its use areas' box, in this frame.
@@ -1169,6 +1178,40 @@ namespace world_sim {
 			}
 		}
 		ghostRenderer.endFrame();
+	}
+
+	ecs::EntityID PlacementSystem::place(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
+		const assets::AssetDefinition* site = assets::AssetRegistry::Get().siteOf(defName);
+		return setUp(site != nullptr ? site->defName : defName, point, turnQuanta);
+	}
+
+	ecs::EntityID PlacementSystem::setUp(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {
+		const ecs::EntityID thing = spawnEntity(defName, point, turnQuanta);
+		if (thing == ecs::kInvalidEntity) {
+			return thing;
+		}
+		const auto& registry = assets::AssetRegistry::Get();
+		if (auto* items = ecsWorld->tryGetSystem<ecs::PlacedItemSystem>(); items != nullptr) {
+			items->items().setInstalled(thing, defName, point, assets::turnRadiansFromQuanta(turnQuanta), registry);
+		}
+		if (const assets::AssetDefinition* definition = registry.getDefinition(defName); definition != nullptr && definition->isSite()) {
+			orderWork(defName, point);
+		}
+		return thing;
+	}
+
+	void PlacementSystem::orderWork(const std::string& defName, world::WorldPoint point) {
+		const auto&		 registry = assets::AssetRegistry::Get();
+		const uint32_t	 defNameId = registry.getDefNameId(defName);
+		ecs::MarkSystem* marks = ecsWorld->tryGetSystem<ecs::MarkSystem>();
+		const auto		 kind = marks != nullptr ? marks->regionKindOf(defNameId) : assets::EntryHandle<assets::MarkEntry>{};
+		if (!kind.valid()) {
+			return;
+		}
+		marks->registry().mark(kind, defNameId, point, ecs::simulationSeconds(*ecsWorld));
+		for (auto [colonist, memory, member] : ecsWorld->view<ecs::Memory, ecs::ColonyMember>()) {
+			memory.rememberWorldEntity(point, defNameId, registry.getCapabilityMask(defNameId), ecs::KeptPlaces(*ecsWorld, colonist));
+		}
 	}
 
 	ecs::EntityID PlacementSystem::spawnEntity(const std::string& defName, world::WorldPoint point, uint32_t turnQuanta) {

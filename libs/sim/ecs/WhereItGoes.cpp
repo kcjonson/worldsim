@@ -4,6 +4,7 @@
 #include "InventoryMass.h"
 #include "Ownership.h"
 #include "StoreOrDrop.h"
+#include "TakeApart.h"
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Appearance.h"
@@ -75,8 +76,10 @@ namespace ecs {
 		[[nodiscard]] bool hasRoomFor(const World& world, EntityID container, const std::string& defName) {
 			const auto* config = world.getComponent<StorageConfiguration>(container);
 			const auto* store = world.getComponent<Inventory>(container);
-			// A packaged storage container isn't set down yet, and a station's store only takes its recipe's bill.
-			if (config == nullptr || store == nullptr || world.hasComponent<Packaged>(container) || world.hasComponent<WorkQueue>(container)) {
+			// A packaged storage container isn't set down yet, one ordered taken apart is emptied, and a station's store only
+			// takes its recipe's bill.
+			if (config == nullptr || store == nullptr || world.hasComponent<Packaged>(container) || isOrderedApart(world, container) ||
+				world.hasComponent<WorkQueue>(container)) {
 				return false;
 			}
 			const auto* definition = assets::AssetRegistry::Get().getDefinition(defName);

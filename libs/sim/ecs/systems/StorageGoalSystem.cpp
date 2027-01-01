@@ -8,6 +8,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
 #include "../StorageLevels.h"
+#include "../TakeApart.h"
 #include "../UniqueItems.h"
 #include "../WhereItGoes.h"
 #include "../World.h"
@@ -201,8 +202,9 @@ namespace ecs {
 		// Query all entities with StorageConfiguration + Inventory + Location
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
 			 world->view<StorageConfiguration, Inventory, Location>()) {
-			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
-			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
+			// A storage container with no rules, or one that wants nothing (packaged, being placed or moved, or ordered taken
+			// apart), has no storage goal
+			if (!config.hasRules() || world->hasComponent<Packaged>(entity) || isOrderedApart(*world, entity)) {
 				removeStorageGoalTree(entity);
 				storagesWithGoals.erase(entity);
 				continue;

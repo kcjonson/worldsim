@@ -309,7 +309,7 @@ struct ChainOffer {
 	int16_t markBonus = 0;
 	/// The work already done on the marked thing it cuts, as the metres he would walk in that time: it is that much nearer.
 	float metersSaved = 0.0F;
-	/// A cut whose goods he leaves where he cuts them, being forbidden to carry them in (WorkChains::leaving).
+	/// A cut whose goods he leaves where he cuts them: its work never brings them in, or he is forbidden to (WorkChains::leaving).
 	bool leavesGoods = false;
 	/// Its query knows a source, and a start on each it ranked failed a short while ago (chainRefused): no option now, but
 	/// none to look for either.
@@ -792,7 +792,7 @@ private:
 	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
 	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
-	/// may do, or it is time to look for better work: by play time, and by real time in a pause. Asked every update, so the first two are lookups.
+	/// may do, or it is time to look for better work. Asked every update, so the first two are lookups.
 	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
 
 	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
@@ -1168,7 +1168,8 @@ private:
 		std::optional<GatheringLeg> gatheringLeg;
 		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
 		bool withdraws = false;
-		/// The chain a cut runs for a colonist forbidden to carry its goods in; none for an entry that gives none.
+		/// The chain that leaves a cut's goods where they were cut: the work's own, where that is all it does, or the one it gives
+		/// a colonist forbidden to carry them in. None for an entry that gives neither.
 		assets::EntryHandle<assets::ChainEntry> leaving;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
 		/// and why it waits (the label of the row its category names).
@@ -2335,18 +2336,15 @@ private:
 	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
 	static constexpr float kLookPlaySeconds = 0.5F;
 
-	/// The game was paused as this update began
-	bool playStandsStill = false;
-
 	/// workPrioritiesRevision as this update began
 	std::uint64_t workTableRevision = 0;
 
 	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
 	static constexpr float kWildReEvalInterval = 4.0F;
 
-	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
-	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps
-	/// DecisionTrace::lastEvaluationTime. Regrowth waits, and how long a pile has lain, run on
+	/// The frame deltaTime this system was updated with, summed: unscaled by game speed, like the
+	/// re-decide timer (Task::timeSinceEvaluation). Stamps DecisionTrace::lastEvaluationTime.
+	/// Regrowth waits, and how long a pile has lain, run on
 	/// TimeSystem::simulationSeconds instead, the clock both are stamped on.
 	float m_elapsedTime = 0.0F;
 

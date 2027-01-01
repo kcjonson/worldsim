@@ -9,12 +9,15 @@
 #include <assets/MemoryConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TerrainConfig.h>
+#include <assets/TurnQuanta.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/PointText.h>
+#include <ecs/TakeApart.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -26,6 +29,7 @@
 #include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Knowledge.h>
+#include <ecs/components/Location.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Needs.h>
@@ -62,6 +66,7 @@
 #include <ecs/systems/TimeSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/WallCollisionSystem.h>
+#include <ecs/systems/WeatherSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <world/globe/GroundKeeper.h>
 
@@ -73,6 +78,7 @@
 #include <random>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 namespace world_sim {
 
@@ -113,11 +119,12 @@ namespace world_sim {
 		auto& assetRegistry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
 		ecsWorld.registerSystem<ecs::TimeSystem>(ecs::TimeSystem::Args{
-			.orbit = args.orbit,
+			.orbit = {args.planet, &args.planet->orbit},
 			.clockStart = args.clockStart,
 		}); // Priority 10 - runs first
 		ecsWorld.registerSystem<ecs::ThoughtSystem>(*rules.colonists.thoughtTypes); // Priority 11 - ends mood effects
 		ecsWorld.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get()); // Priority 12 - mood follows needs and thoughts
+		ecsWorld.registerSystem<ecs::WeatherSystem>(args.planet); // Priority 13 - how warm the air is, when asked
 		ecsWorld.registerSystem<ecs::DoorSystem>(); // Priority 44 - doors open and close before sight
 		ecsWorld.registerSystem<ecs::VisionSystem>(); // Priority 45
 		ecsWorld.registerSystem<ecs::PlayerVisibilitySystem>(); // Priority 46
@@ -278,9 +285,15 @@ namespace world_sim {
 		// completes, reporting what it was just before: gone, standing, or regrowing.
 		actionSystem.setTakeSourceCallback(
 			[this](const std::string& defName, world::WorldPoint at, ecs::ActionSystem::SourceTake take, float regrowthSeconds) {
-				return ecs::takeWorldSource(placement, ecsWorld, pendingRemovals, defName, at, take, regrowthSeconds);
+				const std::size_t queued = pendingRemovals.size();
+				const auto		  state = ecs::takeWorldSource(placement, ecsWorld, pendingRemovals, defName, at, take, regrowthSeconds);
+				if (pendingRemovals.size() > queued) {
+					queueWhatItBecomes(pendingRemovals.back());
+				}
+				return state;
 			}
 		);
+		ecsWorld.getSystem<ecs::MarkSystem>().registry().setUnmarkedCallback([this](const ecs::Mark& order) { removeSite(order); });
 
 		// Wire up ActionSystem to remove a specific entity by id (a loose pile drained to
 		// zero). The system already holds the exact entity, so there is no position scan to
@@ -424,16 +437,20 @@ namespace world_sim {
 	// destruction. This callback fires from inside ActionSystem::update's live view
 	// iteration; destroying here would swap-and-pop the shared component pools and corrupt
 	// that iteration, so entities go on the queue drainDeferredEdits empties (see
-	// DeferredEditsSystem). This is the SINGLE removal path: the demolish buttons only mark
-	// structures; the work-driven deconstruct lands here. The SAME lambda is wired to
-	// ConstructionSystem for the no-work edge case (a marked blueprint with workDone <= 0
-	// is removed immediately through here). Material return splits by path: a built teardown
+	// DeferredEditsSystem). This is the SINGLE removal path: a demolish button only marks a
+	// structure with work in it, whose worked teardown lands here. A blueprint with none
+	// (workDone <= 0) is removed through here as the button is pressed, outside the update
+	// (ConstructionSystem::cancelBlueprint). Material return splits by path: a built teardown
 	// salvages refundPercent% of its delivered[] HERE at completion (below); a no-work cancel
 	// dumps 100% at order-time inside ConstructionSystem and clears delivered[] (so the salvage
 	// below reads empty for it).
 	void GameSimulation::structureDeconstructed(ecs::EntityID blueprintEntity) {
 		const auto*		structure = ecsWorld.getComponent<ecs::Structure>(blueprintEntity);
 		const world::WorldPoint dropPos = ecs::placeOf(ecsWorld, blueprintEntity);
+
+		if (ecs::isOrderedApart(ecsWorld, blueprintEntity)) {
+			putDownContentsOf(blueprintEntity);
+		}
 
 		// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
 		// then, and the order is destroyed only then: refused, it stays and waits again.
@@ -724,10 +741,65 @@ namespace world_sim {
 		};
 	}
 
+	bool GameSimulation::takeApart(ecs::EntityID item) {
+		if (!ecs::orderApart(ecsWorld, item)) {
+			return false;
+		}
+		if (!ecs::isMadeOfNothing(ecsWorld.getComponent<ecs::Appearance>(item)->defName)) {
+			return true;
+		}
+		// At once rather than by pendingRemovals, which an update drains: in a pause its ground is free for the next order.
+		putDownContentsOf(item);
+		ecsWorld.getSystem<ecs::PlacedItemSystem>().items().takeOut(item);
+		notices.destroying(item);
+		ecs::destroyWorldEntity(ecsWorld, item);
+		return true;
+	}
+
+	bool GameSimulation::cancelTakeApart(ecs::EntityID item) { return ecs::cancelApart(ecsWorld, item); }
+
+	void GameSimulation::putDownContentsOf(ecs::EntityID item) {
+		ecs::putDownContents(ecsWorld, item, [this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
+			dropOffStructure(std::move(goods), at, fallback);
+		});
+	}
+
 	/// Queue what comes off a structure, taken down or cancelled: it keeps off a part of a floor being taken up, where it
 	/// would hold the floor under it.
 	void GameSimulation::dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback) {
 		pendingSpawns.addDrop(std::move(goods), at, fallback, ecs::DropOrder::WideFirst, /*keepsOffParts=*/true);
+	}
+
+	void GameSimulation::queueWhatItBecomes(ecs::EntityID worked) {
+		const auto* definition = assets::AssetRegistry::Get().getDefinition(ecsWorld.getComponent<ecs::Appearance>(worked)->defName);
+		if (definition == nullptr || !definition->isSite()) {
+			return;
+		}
+		const auto* rotation = ecsWorld.getComponent<ecs::Rotation>(worked);
+		pendingSpawns.addThing(
+			definition->capabilities.harvestable->becomes,
+			ecsWorld.getComponent<ecs::Location>(worked)->point,
+			rotation != nullptr ? assets::turnQuantaFromRadians(rotation->radians) : 0U
+		);
+	}
+
+	void GameSimulation::removeSite(const ecs::Mark& order) {
+		const auto*			 definition = assets::AssetRegistry::Get().getDefinitionById(order.defNameId);
+		const ecs::PlaceKey* place = std::get_if<ecs::PlaceKey>(&order.target);
+		if (definition == nullptr || !definition->isSite() || place == nullptr) {
+			return;
+		}
+		const auto* site = ecsWorld.getSystem<ecs::MarkSystem>().spawnedHarvestables().find(*place);
+		if (site == nullptr) {
+			return;
+		}
+		const ecs::EntityID entity = site->entity;
+		ecsWorld.getSystem<ecs::PlacedItemSystem>().items().takeOut(entity);
+		notices.destroying(entity);
+		ecs::destroyWorldEntity(ecsWorld, entity);
+		for (auto [colonist, memory] : ecsWorld.view<ecs::Memory>()) {
+			memory.forgetWorldEntity(order.position, order.defNameId);
+		}
 	}
 
 	/// Destroy the queued entities, then land the queued drops. Systems and input handlers queue both
@@ -737,7 +809,9 @@ namespace world_sim {
 	/// Removals go first: a pile drained this tick must be gone before a drop could top it up.
 	void GameSimulation::drainDeferredEdits() {
 		if (!pendingRemovals.empty()) {
+			ecs::PlacedItemIndex& items = ecsWorld.getSystem<ecs::PlacedItemSystem>().items();
 			for (ecs::EntityID entity : pendingRemovals) {
+				items.takeOut(entity);
 				notices.destroying(entity);
 				ecs::destroyWorldEntity(ecsWorld, entity);
 			}
@@ -749,6 +823,7 @@ namespace world_sim {
 		// before it is down, so a run of them sits side by side.
 		pendingSpawns.land(
 			[this](const std::string& crate, world::WorldPoint station) { placing->spawnCrate(crate, station); },
+			[this](const std::string& thing, world::WorldPoint at, std::uint32_t turnQuanta) { placing->setUp(thing, at, turnQuanta); },
 			[this](ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback, ecs::DropOrder order, bool keepsOffParts) {
 				placing->dropPiles(std::move(goods), at, fallback, order, keepsOffParts);
 			}

@@ -31,8 +31,8 @@
 #include <queries/QueryEvaluator.h>
 #include <sitka/components/Toast.h>
 #include <world/coordinates/WorldPoint.h>
+#include <worldgen/data/GeneratedWorld.h>
 #include <worldgen/orbit/PlanetClock.h>
-#include <worldgen/orbit/PlanetOrbit.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -45,6 +45,10 @@
 
 namespace assets {
 	class PlacementExecutor;
+}
+
+namespace ecs {
+	struct Mark;
 }
 
 namespace world {
@@ -91,7 +95,7 @@ namespace world_sim {
 			SimulationRules							   rules;
 			world::globe::GroundKeeper&				   ground;
 			assets::PlacementExecutor&				   placement;
-			std::shared_ptr<const worldgen::PlanetOrbit> orbit;
+			std::shared_ptr<const worldgen::GeneratedWorld> planet;
 			worldgen::ClockStart					   clockStart;
 			std::uint64_t							   sessionSeed = 0;
 			SimulationNotices						   notices = {};
@@ -130,6 +134,12 @@ namespace world_sim {
 		/// Destroyed inside the next update, with what the systems ask to have removed.
 		void removeLater(ecs::EntityID entity) { pendingRemovals.push_back(entity); }
 
+		/// The player's order to take a placed item or its crate apart (ecs/TakeApart.h). One made of nothing goes at once, in a
+		/// pause too, with what it held put down; anything else waits for a colonist. False when it can't be given.
+		bool takeApart(ecs::EntityID item);
+		/// Takes that order back before its first work; false when there is none, or work has begun.
+		bool cancelTakeApart(ecs::EntityID item);
+
 		/// The unique items on their way to the ground, which are in no place yet.
 		[[nodiscard]] std::vector<ecs::EntityID> queuedItems() const { return pendingSpawns.uniqueItems(); }
 
@@ -145,7 +155,12 @@ namespace world_sim {
 
 		void structureCompleted(ecs::EntityID blueprintEntity);
 		void structureDeconstructed(ecs::EntityID blueprintEntity);
+		void putDownContentsOf(ecs::EntityID item);
 		void dropOffStructure(ecs::Goods goods, world::WorldPoint at, world::WorldPoint fallback);
+		/// The thing there has been worked down and is about to go: what it becomes takes its place.
+		void queueWhatItBecomes(ecs::EntityID worked);
+		/// The player has taken its order back, and a site is nothing without one.
+		void removeSite(const ecs::Mark& order);
 		void drainDeferredEdits();
 
 		SimulationRules				rules;

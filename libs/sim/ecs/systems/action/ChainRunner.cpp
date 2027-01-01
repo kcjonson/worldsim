@@ -19,6 +19,7 @@
 #include "../../UniqueItems.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
+#include "../../WorkingStation.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -979,6 +980,7 @@ namespace ecs {
 
 		const assets::ChainStep& step = currentStep(task);
 		const auto*				 go = std::get_if<assets::GoStep>(&step.step);
+		feelBedGone(actor);
 		if (step.ends != 0 && stepEndEvent(actor, step.ends)) {
 			// The step's target gone or left: a `go` cannot reach it, so the chain ends; a `do` ends its step and goes on.
 			if (go != nullptr) {
@@ -1109,6 +1111,12 @@ namespace ecs {
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}
+		}
+
+		// The unit's materials and the work done on it stay with the station, for whoever goes on with it once it is installed.
+		if (action.hasCraftAtStation() && !isWorkingStation(*world, static_cast<EntityID>(action.craftAtStation().stationEntityId))) {
+			endChain(actor, "its station was packed up or is gone");
+			return;
 		}
 
 		// Every action's first tick: where it started is where its spawn lands.
@@ -2023,6 +2031,21 @@ namespace ecs {
 	bool ActionSystem::gathers(const Task& task) {
 		const AIDecisionSystem* ai = decisionSystem();
 		return ai != nullptr && ai->runsGathering(task);
+	}
+
+	void ActionSystem::feelBedGone(const ChainActor& actor) const {
+		const auto* doStep = std::get_if<assets::DoStep>(&currentStep(actor.task).step);
+		if (doStep == nullptr || !actor.action.asleep() || world->tryGetSystem<PlacedItemSystem>() == nullptr) {
+			return;
+		}
+		const ChainTarget& bed = doTarget(actor.task, *doStep);
+		if (bed.kind() != ChainTarget::Kind::Thing || placedItemAt(bed) != kInvalidEntity) {
+			return;
+		}
+		const auto* definition = assets::AssetRegistry::Get().getDefinition(assets::AssetRegistry::Get().getDefName(bed.defNameId));
+		if (definition != nullptr && definition->parts != nullptr) {
+			actor.memory.forgetWorldEntity(bed.position, bed.defNameId);
+		}
 	}
 
 	bool ActionSystem::stepEndEvent(const ChainActor& actor, uint8_t ends) const {

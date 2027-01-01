@@ -3,7 +3,6 @@
 
 #include "DoorSystem.h"
 #include "Doorway.h"
-#include "TimeSystem.h"
 
 #include "../EntityPosition.h"
 #include "../World.h"
@@ -12,6 +11,7 @@
 #include "../components/Memory.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Packaged.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
 #include "../components/WildAnimal.h"
@@ -242,10 +242,6 @@ namespace ecs {
 		using nav::globe::groundBeneath;
 		bool buildableOnceClearedFace(const PatchableMesh& mesh, std::int32_t tri) {
 			return gnav::terrainTraversable(groundBeneath(mesh, tri)) && !nav::globe::isInFord(mesh, tri);
-		}
-		// Buildable with nothing to clear first: a placed obstacle blocks, as it does a mover.
-		bool buildableNowFace(const PatchableMesh& mesh, std::int32_t tri) {
-			return gnav::terrainTraversable(mesh.triangles()[static_cast<std::size_t>(tri)]) && !nav::globe::isInFord(mesh, tri);
 		}
 		bool landingFace(const PatchableMesh& mesh, std::int32_t tri) {
 			return gnav::truthTraversable(groundBeneath(mesh, tri));
@@ -1145,10 +1141,6 @@ namespace ecs {
 	// --- Doors ---------------------------------------------------------------------
 
 	void NavigationSystem::takeUpDoorSettings() {
-		const TimeSystem* time = world != nullptr ? world->tryGetSystem<TimeSystem>() : nullptr;
-		if (time != nullptr && time->isPaused()) {
-			return;
-		}
 		const DoorSystem*			   doors = world != nullptr ? world->tryGetSystem<DoorSystem>() : nullptr;
 		const nav::ClosedDoors::Held held = doors != nullptr ? nav::ClosedDoors::Held(doors->heldByThings()) : nav::ClosedDoors::Held{};
 		if (!closedDoors.isCurrent(constructionWorld, held)) {
@@ -2009,18 +2001,34 @@ namespace ecs {
 		return stands;
 	}
 
+	void NavigationSystem::appendRingsOf(EntityID entity, std::vector<gnav::RingId>& rings) const {
+		const auto keys = colliderKeys.find(entity);
+		if (keys == colliderKeys.end()) {
+			return;
+		}
+		for (const ObstacleKey& key : keys->second) {
+			if (const std::optional<gnav::RingId> ring = feed->ringOf(key)) {
+				rings.push_back(*ring);
+			}
+		}
+	}
+
+	std::vector<gnav::RingId> NavigationSystem::packedUpRings() const {
+		std::vector<gnav::RingId> rings;
+		if (world != nullptr) {
+			for (auto [entity, packaged] : world->view<Packaged>()) {
+				appendRingsOf(entity, rings);
+			}
+		}
+		return rings;
+	}
+
 	nav::globe::GroundNear NavigationSystem::groundNear(const world::Frame& frame, glm::vec2 lowMeters, glm::vec2 highMeters,
 														const std::vector<world::WorldPoint>& seeds, const std::vector<EntityID>& openUnder) const {
 		join();
-		std::vector<gnav::RingId> under;
+		std::vector<gnav::RingId> under = packedUpRings();
 		for (const EntityID entity : openUnder) {
-			if (const auto keys = colliderKeys.find(entity); keys != colliderKeys.end()) {
-				for (const ObstacleKey& key : keys->second) {
-					if (const std::optional<gnav::RingId> ring = feed->ringOf(key)) {
-						under.push_back(*ring);
-					}
-				}
-			}
+			appendRingsOf(entity, under);
 		}
 		std::vector<Place> seedPlaces;
 		seedPlaces.reserve(seeds.size());
@@ -2109,8 +2117,15 @@ namespace ecs {
 
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<world::WorldPoint>& polygon) const {
 		join();
-		return polygon.size() < 3 ? lineOnFaces(mesh, polygon, buildableNowFace)
-								  : areaOnFaces(mesh, polygon, buildableNowFace) == Buildability::Buildable;
+		const std::vector<gnav::RingId>			rings = packedUpRings();
+		const std::function<bool(gnav::RingId)> isPackedUp = [&rings](gnav::RingId ring) { return std::ranges::find(rings, ring) != rings.end(); };
+		// Nothing to clear first: a placed obstacle blocks, as it does a mover.
+		const auto isBuildable = [&rings, &isPackedUp](const PatchableMesh& on, std::int32_t triangle) {
+			const bool isOpen = rings.empty() ? gnav::terrainTraversable(on.triangles()[static_cast<std::size_t>(triangle)])
+											  : gnav::terrainTraversable(nav::globe::groundWithout(on, triangle, isPackedUp));
+			return isOpen && !nav::globe::isInFord(on, triangle);
+		};
+		return polygon.size() < 3 ? lineOnFaces(mesh, polygon, isBuildable) : areaOnFaces(mesh, polygon, isBuildable) == Buildability::Buildable;
 	}
 
 	Buildability NavigationSystem::areaOnceCleared(const std::vector<world::WorldPoint>& polygon) const {

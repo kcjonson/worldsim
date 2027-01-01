@@ -2,6 +2,7 @@
 
 #include "ActionEntries.h"
 #include "EntityPosition.h"
+#include "FieldSeed.test.h"
 #include "GoalTaskRegistry.h"
 #include "LandingPoints.test.h"
 #include "ShippedConfig.test.h"
@@ -26,6 +27,7 @@
 #include "components/Skills.h"
 #include "components/SourceReachMemo.h"
 #include "components/StorageConfiguration.h"
+#include "components/StructureBlueprint.h"
 #include "components/Task.h"
 #include "components/Thoughts.h"
 #include "components/Traits.h"
@@ -46,6 +48,7 @@
 #include <array>
 #include <functional>
 #include <iterator>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,6 +103,34 @@ namespace ecs {
 			EXPECT_TRUE(checksumOf(one, nullptr, nullptr, nullptr).partsUnlike(checksumOf(other, nullptr, nullptr, nullptr)).empty());
 		}
 
+		// Without it two games that count seed at different updates, or have counted other amounts, read as one.
+		TEST_F(SimulationChecksumTest, TheSeedLastCountedIsPartOfIt) {
+			World				 world;
+			fields::FieldStore	 store(fields::test::kRules);
+			fields::WorkedGround worked;
+			const auto			 added = store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, 0);
+			ASSERT_EQ(added.refusal, "");
+			ASSERT_EQ(store.setCrop(added.id, test::defineCrop()), "");
+			store.setEntity(added.id, world.createEntity());
+			const EntityID container = test::seedStoreAt(world, pointFromLanding({0.0F, -5.0F}), 5);
+			auto&		   strips = world.registerSystem<StripSystem>();
+			strips.setFields(&store, &worked);
+			strips.setGroundTaken([](EntityID) { return std::span<const TileGround>(); });
+			const auto after = [&](int updates) {
+				for (int update = 0; update < updates; ++update) {
+					strips.update(0.0F);
+				}
+				return checksumOf(world, nullptr, &store, &worked).of(ChecksumPart::Fields);
+			};
+			constexpr int kRound = StripSystem::SeedCount::kUpdatesBetweenCounts;
+			const auto	  counted = after(2); // the second finds the container, and counts again for it
+			EXPECT_NE(after(1), counted) << "nearer the next count";
+			EXPECT_EQ(after(kRound - 1), counted);
+			test::setSeedIn(world, container, 6);
+			EXPECT_NE(after(kRound), counted);
+			assets::AssetRegistry::Get().clearDefinitions();
+		}
+
 		TEST_F(SimulationChecksumTest, EachChangeShowsInItsOwnPart) {
 			World world;
 			build(world, {0, 1, 2});
@@ -146,12 +177,18 @@ namespace ecs {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
 									 .ok());
 				 }},
+				// A placed item's order to be taken apart, which has no Structure.
+				{ChecksumPart::Construction, [&] { world.addComponent<StructureBlueprint>(mover, StructureBlueprint{}).workDone = 5.0F; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->demolishing = true; }},
+				{ChecksumPart::Construction, [&] { world.getComponent<StructureBlueprint>(mover)->teardownBegun = true; }},
+				{ChecksumPart::Construction, [&] { world.removeComponent<StructureBlueprint>(mover); }},
 				{ChecksumPart::Fields,
 				 [&] {
 					 ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, 0).refusal, "");
 				 }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.setRows(1, 1), ""); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
+				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.setCrop(1, 1), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
 				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},

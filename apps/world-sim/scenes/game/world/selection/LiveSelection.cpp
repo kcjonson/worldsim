@@ -2,7 +2,9 @@
 
 #include "WorldEntityResolve.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/TakeApart.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Inventory.h>
@@ -57,7 +59,38 @@ namespace world_sim {
 		if (entities.hasComponent<ecs::Packaged>(item)) {
 			return ItemState::Crated;
 		}
-		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+		return ecs::isInstalledStation(entities, item) ? ItemState::Station : ItemState::Furniture;
+	}
+
+	ecs::EntityID placedItem(const ecs::World& entities, const Selection& selection) {
+		ecs::EntityID item = ecs::kInvalidEntity;
+		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
+			item = furniture->entityId;
+		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
+			item = station->entityId;
+		}
+		return itemState(entities, item) != ItemState::Gone ? item : ecs::kInvalidEntity;
+	}
+
+	std::optional<MovableItem> movableItem(const ecs::World& entities, const Selection& selection) {
+		MovableItem item;
+		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
+			item = {.entityId = furniture->entityId, .defName = furniture->defName};
+		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
+			item = {.entityId = station->entityId, .defName = station->defName};
+		} else {
+			return std::nullopt;
+		}
+		const ItemState state = itemState(entities, item.entityId);
+		if ((state != ItemState::Furniture && state != ItemState::Station) || ecs::isOrderedApart(entities, item.entityId)) {
+			return std::nullopt;
+		}
+		const auto&					   registry = assets::AssetRegistry::Get();
+		const assets::AssetDefinition* definition = registry.getDefinition(item.defName);
+		if ((definition != nullptr && definition->isSite()) || registry.siteOf(item.defName) != nullptr) {
+			return std::nullopt;
+		}
+		return item;
 	}
 
 	Selection furnitureSelection(const ecs::World& entities, ecs::EntityID item) {

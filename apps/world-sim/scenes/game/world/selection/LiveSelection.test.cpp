@@ -20,6 +20,7 @@
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/StructureBlueprint.h>
 #include <ecs/AnimalKeys.test.h>
 #include <ecs/components/WildAnimal.h>
 #include <ecs/components/WorkQueue.h>
@@ -273,6 +274,49 @@ namespace world_sim {
 
 			ecs::package(entities, shelf, ecs::Packaged{});
 			EXPECT_TRUE(live(asShelf) == Selection(FurnitureSelection{shelf, kItem, installed, true}));
+		}
+
+		TEST_F(LiveSelectionTest, FurnitureAndStationsAreMovedOnlyWhereTheyStandInstalled) {
+			const ecs::EntityID		shelf = addEntity();
+			const ecs::EntityID		station = addEntity();
+			const world::WorldPoint point = ecs::test::pointFromLanding({3.0F, 4.0F});
+			entities.addComponent<ecs::WorkQueue>(station);
+			const Selection asShelf = FurnitureSelection{shelf, kItem, point, false};
+			const Selection asStation = CraftingStationSelection{station, kItem, point};
+			for (const auto& [selection, entity] : {std::pair{asShelf, shelf}, std::pair{asStation, station}}) {
+				const auto item = movableItem(entities, selection);
+				ASSERT_TRUE(item.has_value());
+				EXPECT_EQ(item->entityId, entity);
+				EXPECT_EQ(item->defName, kItem);
+				EXPECT_EQ(placedItem(entities, selection), entity);
+				ecs::package(entities, entity, ecs::Packaged{});
+				EXPECT_FALSE(movableItem(entities, selection).has_value()) << "in its crate it is placed, not moved";
+				EXPECT_EQ(placedItem(entities, selection), entity) << "a crate is taken apart where it lies";
+				entities.destroyEntity(entity);
+				EXPECT_FALSE(movableItem(entities, selection).has_value()) << "gone";
+				EXPECT_EQ(placedItem(entities, selection), ecs::kInvalidEntity);
+			}
+			EXPECT_FALSE(movableItem(entities, ColonistSelection{addEntity()}).has_value());
+			EXPECT_FALSE(movableItem(entities, NoSelection{}).has_value());
+		}
+
+		TEST_F(LiveSelectionTest, AThingOrderedApartAThingDugAndItsSiteAreNotMoved) {
+			const world::WorldPoint point = ecs::test::pointFromLanding({3.0F, 4.0F});
+			const ecs::EntityID		shelf = addEntity();
+			ASSERT_TRUE(movableItem(entities, FurnitureSelection{shelf, kItem, point, false}).has_value());
+			ecs::StructureBlueprint apart;
+			apart.demolishing = true;
+			entities.addComponent<ecs::StructureBlueprint>(shelf, std::move(apart));
+			EXPECT_FALSE(movableItem(entities, FurnitureSelection{shelf, kItem, point, false}).has_value());
+
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition site;
+			site.defName = "Test_LiveSelectionSite";
+			site.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig", .becomes = "Test_LiveSelectionHole"};
+			registry.registerTestDefinition(std::move(site));
+			EXPECT_FALSE(movableItem(entities, FurnitureSelection{addEntity(), "Test_LiveSelectionSite", point, false}).has_value());
+			EXPECT_FALSE(movableItem(entities, FurnitureSelection{addEntity(), "Test_LiveSelectionHole", point, false}).has_value());
+			registry.clearDefinitions();
 		}
 
 	} // namespace

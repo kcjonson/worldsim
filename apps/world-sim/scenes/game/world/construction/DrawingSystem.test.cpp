@@ -2584,6 +2584,8 @@ namespace {
 					drawing->world().removeOpening(structure->graphId);
 				} else if (structure->kind == ecs::StructureKind::FloorRemoval) {
 					drawing->completeRemoval(structure->graphId);
+				} else if (structure->kind == ecs::StructureKind::Foundation) {
+					drawing->world().removeFoundation(structure->graphId);
 				}
 			});
 		}
@@ -2604,6 +2606,25 @@ namespace {
 			for (int frame = 0; frame < frames; ++frame) {
 				construction.update(0.016F);
 			}
+		}
+
+		// All it needs, brought to a plan nobody has worked on. Returns how much of it there is.
+		uint32_t supply(ecs::EntityID site) {
+			auto& blueprint = *seen.world.getComponent<ecs::StructureBlueprint>(site);
+			blueprint.delivered = blueprint.required;
+			uint32_t brought = 0;
+			for (const auto& [defName, quantity] : blueprint.delivered) {
+				brought += quantity;
+			}
+			EXPECT_GT(brought, 0U);
+			return brought;
+		}
+		[[nodiscard]] uint32_t dropped() const {
+			uint32_t quantity = 0;
+			for (const Drop& drop : drops) {
+				quantity += drop.quantity;
+			}
+			return quantity;
 		}
 
 		construction::SegmentId wallBlueprint(construction::FoundationId host, glm::vec2 from, glm::vec2 to) {
@@ -2687,6 +2708,61 @@ namespace {
 	};
 
 } // namespace
+
+// With no update between, so the same in a pause: it is gone as the order returns, another goes in its place, and what was
+// brought to it is given back once, however many passes go over what is left of it.
+TEST_F(DrawingCutTest, APlanNobodyHasWorkedOnIsGoneAsItIsCanceled) {
+	const construction::ConstructionWorld& built = drawing->world();
+	construction::FoundationId			   floor = blueprintFloor();
+	uint32_t							   brought = supply(built.get(floor)->entity);
+	EXPECT_TRUE(drawing->demolishFoundation(floor).given);
+	EXPECT_EQ(built.get(floor), nullptr);
+	EXPECT_EQ(dropped(), brought);
+
+	floor = blueprintFloor();
+	const auto wallOnIt = [&] { return wallBlueprint(floor, {1.0F, 4.0F}, {7.0F, 4.0F}); };
+	const auto doorIn = [&](construction::SegmentId wall) {
+		const construction::OpeningId door = drawing->devCommitOpening(wall, 0.5F, "Door", "Regular", false);
+		EXPECT_NE(door, construction::kInvalidOpening);
+		return door;
+	};
+	construction::SegmentId	wall = wallOnIt();
+	construction::OpeningId	door = doorIn(wall);
+	brought += supply(built.getOpening(door)->entity);
+	EXPECT_TRUE(drawing->demolishOpening(door).given);
+	EXPECT_EQ(built.getOpening(door), nullptr);
+	EXPECT_NE(built.getSegment(wall), nullptr);
+	EXPECT_EQ(dropped(), brought);
+
+	door = doorIn(wall);
+	brought += supply(built.getOpening(door)->entity) + supply(built.getSegment(wall)->entity);
+	const world_sim::DrawingSystem::DemolitionOrder wallOrder = drawing->demolishWall(wall);
+	EXPECT_TRUE(wallOrder.given);
+	EXPECT_EQ(wallOrder.openings, 1U);
+	EXPECT_TRUE(built.openings().empty());
+	EXPECT_TRUE(built.segments().empty());
+	EXPECT_EQ(dropped(), brought);
+
+	wall = wallOnIt();
+	door = doorIn(wall);
+	const construction::SegmentId second = wallBlueprint(floor, {1.0F, 6.0F}, {7.0F, 6.0F});
+	for (const ecs::EntityID site :
+		 {built.get(floor)->entity, built.getSegment(wall)->entity, built.getSegment(second)->entity, built.getOpening(door)->entity}) {
+		brought += supply(site);
+	}
+	const world_sim::DrawingSystem::DemolitionOrder whole = drawing->demolishBuilding(floor);
+	EXPECT_TRUE(whole.given);
+	EXPECT_EQ(whole.walls, 2U);
+	EXPECT_EQ(whole.openings, 1U);
+	EXPECT_TRUE(built.openings().empty());
+	EXPECT_TRUE(built.segments().empty());
+	EXPECT_TRUE(built.foundations().empty());
+	EXPECT_EQ(dropped(), brought);
+
+	runConstruction(60);
+	EXPECT_EQ(dropped(), brought);
+	blueprintFloor();
+}
 
 // Two rooms side by side on foundations of their own, all built: the two become one foundation holding what both cost,
 // the two walls along the line one wall holding what both cost, and the tool's target, on the one gone, is the one left.
@@ -4360,35 +4436,6 @@ TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsIts
 	EXPECT_TRUE(drops.empty());
 }
 
-// A colonist starts a wall while the game is paused and the player cancels before time runs: nothing came off it, so
-// it and every other wall stay built with no order, and he lets it go.
-TEST_F(DrawingRemovalCancelTest, AWallStartedWhilePausedStaysWhenTheRemovalIsCancelled) {
-	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
-	const ecs::EntityID colonist = teardownBy(wallEntity(inCut));
-	actions().update(0.0F);
-	const auto& action = *seen.world.getComponent<ecs::Action>(colonist);
-	ASSERT_TRUE(action.isActive());
-	ASSERT_TRUE(action.hasWorkedBlueprint());
-	ASSERT_EQ(static_cast<ecs::EntityID>(action.workedBlueprint().targetEntityId), wallEntity(inCut));
-	ASSERT_FALSE(blueprintOf(wallEntity(inCut)).teardownBegun);
-
-	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
-	for (int tick = 0; tick < 30; ++tick) {
-		actions().update(0.1F);
-	}
-	EXPECT_FALSE(seen.world.getComponent<ecs::Action>(colonist)->isActive());
-	EXPECT_FALSE(seen.world.getComponent<ecs::Task>(colonist)->isActive());
-	runConstruction(30);
-	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
-		EXPECT_FALSE(demolishing(entity));
-		EXPECT_FALSE(blueprintOf(entity).teardownBegun);
-		EXPECT_EQ(goalOn(entity), nullptr);
-	}
-	EXPECT_EQ(blueprintOf(wallEntity(inCut)).workDone, wallWork);
-	EXPECT_NE(drawing->world().getSegment(inCut), nullptr);
-	EXPECT_TRUE(drops.empty());
-}
-
 // One wall a colonist has started taking down and one untouched: the begun wall keeps its order and finishes with one
 // drop, and the untouched wall stays with no order.
 TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOneStays) {
@@ -5143,6 +5190,40 @@ TEST_F(DrawingFoundationPickTest, AToolWithNothingPlacedFollowsTheSettingAndOneW
 	drawing->activateWallTool();
 	drawing->followModeSetting();
 	EXPECT_TRUE(drawing->status().wall) << "only a foundation tool follows";
+}
+
+// The setting is Freeform by the time the button comes up, and Freeform takes a release for a click.
+TEST_F(DrawingFoundationPickTest, TheReleaseOfAPressWhoseShapeWasDroppedPlacesNothing) {
+	const glm::vec2 held = seen.screenOf({4.0F, 4.0F});
+	for (const bool byBackspace : {false, true}) {
+		SCOPED_TRACE(byBackspace ? "Backspace" : "Esc");
+		drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+		const glm::vec2 corner = seen.screenOf({-4.0F, -4.0F});
+		drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+		drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+		modeSetting() = assets::DrawingMode::Freeform;
+		drawing->handlePress(held.x, held.y, kViewportWidth, kViewportHeight, true);
+		ASSERT_TRUE(byBackspace ? drawing->removeLastPoint() : drawing->cancel());
+		ASSERT_EQ(drawing->status().mode, assets::DrawingMode::Freeform);
+		drawing->handleClick(held.x, held.y, kViewportWidth, kViewportHeight, true);
+		EXPECT_EQ(drawing->status().pointCount, 0) << "the held press's release";
+		drawing->handleClick(held.x, held.y, kViewportWidth, kViewportHeight, true);
+		EXPECT_EQ(drawing->status().pointCount, 1) << "a click of its own";
+		drawing->deactivate();
+	}
+}
+
+// The release never came, over the interface say.
+TEST_F(DrawingFoundationPickTest, AClickAfterADroppedPressWasLetGoElsewherePlacesAPoint) {
+	drawing->pickAreaTool(drawing->foundations(), assets::DrawingMode::Rectangle);
+	const glm::vec2 corner = seen.screenOf({-4.0F, -4.0F});
+	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, true);
+	modeSetting() = assets::DrawingMode::Freeform;
+	ASSERT_TRUE(drawing->cancel());
+	drawing->leftButtonUp();
+	place({{4.0F, 4.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 1);
 }
 
 // The tool that kept its shape takes the setting's once the shape ends, however it ends.

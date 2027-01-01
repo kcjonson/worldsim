@@ -23,9 +23,6 @@ TimeSystem::TimeSystem(Args args)
 }
 
 void TimeSystem::update(float deltaTime) {
-	if (currentSpeed == GameSpeed::Paused) {
-		return;
-	}
 	elapsedSimulationSeconds += static_cast<double>(deltaTime) * static_cast<double>(gameTimeScale());
 }
 

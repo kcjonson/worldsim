@@ -1,7 +1,9 @@
 #include "StripSystem.h"
 
 #include "../EntityPosition.h"
+#include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
+#include "../ItemCounts.test.h"
 #include "../LandingPoints.test.h"
 #include "../World.h"
 #include "../components/Packaged.h"
@@ -67,12 +69,13 @@ namespace ecs::test {
 			return areaOf(geometry::regionOfFills(geometry::snapRounded({ringsOf(stretch.ground), {done}}), {}));
 		}
 
-		/// A field whose ground taken is the test's to set. Its rows run east from the landing, so millimetres in the
-		/// landing's frame are those of the rows until they are turned.
+		/// A field with a crop, whose ground taken is the test's to set, and no seed in storage. Its rows run east from the landing, so
+		/// millimetres in the landing's frame are those of the rows until they are turned.
 		class StripSystemTest : public ::testing::Test {
 		  protected:
 			void SetUp() override {
 				GoalTaskRegistry::Get().clear();
+				crop = defineCrop();
 				strips = &world->registerSystem<StripSystem>();
 				strips->setFields(&store, &worked);
 				strips->setGroundTaken([this](EntityID field) { return std::span<const TileGround>(tiles[field]); });
@@ -80,6 +83,7 @@ namespace ecs::test {
 			void TearDown() override {
 				world.reset();
 				GoalTaskRegistry::Get().clear();
+				assets::AssetRegistry::Get().clearDefinitions();
 			}
 
 			/// 40 m along the rows and 4 m across, on two tiles that meet 25 m along: the third segment lies on both.
@@ -90,6 +94,7 @@ namespace ecs::test {
 			EntityID drawField(geometry::Ring ring, std::int32_t rowMillidegrees, const std::array<geometry::Ring, 2>& onTiles) {
 				const fields::FieldStore::Added added = store.add(frame, std::move(ring), rowMillidegrees);
 				EXPECT_EQ(added.refusal, "");
+				EXPECT_EQ(store.setCrop(added.id, crop), "");
 				const EntityID entity = world->createEntity();
 				store.setEntity(added.id, entity);
 				GoalTask goal;
@@ -155,6 +160,7 @@ namespace ecs::test {
 			fields::WorkedGround						worked;
 			std::map<EntityID, std::vector<TileGround>> tiles;
 			std::uint64_t								root = 0;
+			std::uint32_t								crop = 0;
 			std::unique_ptr<World>						world = std::make_unique<World>();
 			StripSystem*								strips = nullptr;
 		};
@@ -420,6 +426,7 @@ namespace ecs::test {
 	// Without it all who stop at once are joined in one update, others are given the ground they did, or the field's goal goes.
 	TEST_F(StripSystemTest, StretchesEndedAtOnceAreJoinedOneAnUpdate) {
 		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
 		worked.join(
 			fields::axesOf(store.all().front()), {{rectangle(10'000, 0, 40'000, 4000), {}}, {rectangle(0, 3000, 10'000, 4000), {}}}
 		);
@@ -623,6 +630,7 @@ namespace ecs::test {
 	// Without it there is no work to offer on a field, or some is left where nothing is to be done.
 	TEST_F(StripSystemTest, AFieldHasOneTillGoalWhileAStripIsOpen) {
 		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
 		settle();
 		const GoalTask* goal = tillGoal();
 		ASSERT_NE(goal, nullptr);
@@ -643,6 +651,7 @@ namespace ecs::test {
 
 	// Without it whoever takes the last strip loses it on getting there, or a claim on rows since turned keeps work going.
 	TEST_F(StripSystemTest, AGoalLastsWhileAStripOfItIsClaimed) {
+		seedStoreAt(*world, kLanding, 1000);
 		for (const bool isTurned : {false, true}) {
 			SCOPED_TRACE(isTurned);
 			const EntityID field = drawField();
@@ -672,6 +681,7 @@ namespace ecs::test {
 	// Without it work goes on in rows, or on a field, that is no longer there.
 	TEST_F(StripSystemTest, TurnedRowsOrAFieldRemovedEndItsGoal) {
 		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
 		settle();
 		ASSERT_NE(tillGoal(), nullptr);
 		const std::uint64_t first = tillGoal()->id;
@@ -691,6 +701,195 @@ namespace ecs::test {
 		step(1);
 		EXPECT_EQ(tillGoal(), nullptr);
 		EXPECT_TRUE(strips->openStrips(field).empty());
+	}
+
+	// Without it a field nobody has picked a crop for is tilled, or one there is no seed for.
+	TEST_F(StripSystemTest, AFieldIsTilledOnceItHasACropAndSeedForIt) {
+		const EntityID field = drawField();
+		const auto	   id = store.all().front().id;
+		const EntityID seed = seedStoreAt(*world, kLanding, 0);
+		const auto	   isOffered = [&] {
+			settle();
+			EXPECT_EQ(strips->openStrips(field).size(), 16U) << "its strips are kept either way";
+			EXPECT_EQ(tillGoal() != nullptr, strips->mayBeginStrip(field));
+			return strips->mayBeginStrip(field);
+		};
+		EXPECT_FALSE(isOffered()) << "no seed";
+		setSeedIn(*world, seed, 1);
+		EXPECT_TRUE(isOffered());
+		ASSERT_EQ(store.setCrop(id, 0), "");
+		EXPECT_FALSE(isOffered()) << "no crop";
+		ASSERT_EQ(store.setCrop(id, crop), "");
+		EXPECT_TRUE(isOffered());
+		while (strips->seedCount().updatesLeft < 2) {
+			step(1);
+		}
+		world->addComponent<Packaged>(seed, Packaged{});
+		step(1);
+		EXPECT_FALSE(strips->mayBeginStrip(field)) << "in a crate, and seen at once";
+		EXPECT_EQ(tillGoal(), nullptr);
+	}
+
+	// Without it ground is tilled that no seed is left for, or whoever is at work on a strip loses it at the limit.
+	TEST_F(StripSystemTest, NoStripIsBegunPastWhatTheSeedCovers) {
+		const EntityID field = drawField();
+		const EntityID seed = seedStoreAt(*world, kLanding, 20); // for 40 square metres
+		worked.join(fields::axesOf(store.all().front()), {{rectangle(0, 0, 31'000, 1000), {}}});
+		settle();
+		const StripKey key = keyOf(field, 1, 0);
+		const EntityID worker = workerOn(key, kLanding);
+		ASSERT_TRUE(strips->moveOn(worker, key, 5000.0));
+		step(1);
+		EXPECT_TRUE(strips->mayBeginStrip(field)) << "36 of 40";
+		ASSERT_TRUE(worked.moveOn(worker, key, 1.0e9));
+		step(1);
+		EXPECT_FALSE(strips->mayBeginStrip(field)) << "41";
+		EXPECT_NE(tillGoal(), nullptr) << "his";
+		letGo(worker);
+		settle();
+		EXPECT_EQ(tillGoal(), nullptr);
+		EXPECT_FALSE(strips->openStrips(field).empty());
+		setSeedIn(*world, seed, 21);
+		settle();
+		EXPECT_TRUE(strips->mayBeginStrip(field));
+		EXPECT_NE(tillGoal(), nullptr);
+	}
+
+	// Without it ground tilled before its rows were turned is tilled past the seed while its strips are cut again.
+	TEST_F(StripSystemTest, NoStripOfAFieldIsBegunUntilItIsAllCut) {
+		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
+		tiles[field][1].known = false;
+		settle();
+		EXPECT_FALSE(strips->openStrips(field).empty());
+		EXPECT_FALSE(strips->mayBeginStrip(field));
+		EXPECT_EQ(tillGoal(), nullptr);
+		tiles[field][1].known = true;
+		settle();
+		EXPECT_TRUE(strips->mayBeginStrip(field));
+		EXPECT_NE(tillGoal(), nullptr);
+	}
+
+	// Without it a small field waits for every strip of a large new one.
+	TEST_F(StripSystemTest, AFieldIsBegunOnceItsOwnStripsAreCut) {
+		const EntityID little = drawField();
+		const EntityID large = drawField(
+			rectangle(0, 10'000, 200'000, 110'000),
+			0,
+			{rectangle(0, 10'000, 100'000, 110'000), rectangle(100'000, 10'000, 200'000, 110'000)}
+		);
+		seedStoreAt(*world, kLanding, 1000);
+		settle();
+		EXPECT_TRUE(strips->mayBeginStrip(little));
+		EXPECT_FALSE(strips->mayBeginStrip(large)) << "most of it is still to be cut";
+	}
+
+	// Without it a field whose rows turn while somebody is at work on it has no seed until storage is next counted.
+	TEST_F(StripSystemTest, AFieldWithItsRowsTurnedHasItsSeedAsSoonAsItIsCut) {
+		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
+		strips->setStripsCutPerUpdate(1000);
+		settle();
+		const StripKey key = keyOf(field, 1, 1);
+		const EntityID worker = workerOn(key, kLanding);
+		ASSERT_TRUE(strips->moveOn(worker, key, 4000.0));
+		ASSERT_EQ(store.setRows(store.all().front().id, 90'000), "");
+		step(1);
+		ASSERT_TRUE(worked.stretches().empty());
+		ASSERT_TRUE(strips->openStrips(field).empty()) << "joining took the whole update";
+		step(1);
+		EXPECT_TRUE(strips->mayBeginStrip(field));
+	}
+
+	// Without it each of two fields is tilled for all the seed there is, or the later one for seed the earlier is to have.
+	TEST_F(StripSystemTest, FieldsOfACropHaveItsSeedInTheOrderTheyWereDrawn) {
+		const EntityID first = drawField(); // 160 square metres each
+		const EntityID second = drawField(
+			rectangle(0, 10'000, 40'000, 14'000), 0, {rectangle(0, 10'000, 25'000, 14'000), rectangle(25'000, 10'000, 40'000, 14'000)}
+		);
+		const fields::FieldId firstId = store.all().front().id;
+		const fields::FieldId secondId = store.all().back().id;
+		const auto			  covered = [&](fields::FieldId id) {
+			   return strips->seedShareOf(*store.get(id))->squareMeters;
+		};
+		const EntityID seed = seedStoreAt(*world, kLanding, 120); // for 240
+		tiles[first][1].known = false;
+		settle();
+		EXPECT_NEAR(covered(firstId), 160.0, 0.01) << "it has its place before it is all cut";
+		EXPECT_NEAR(covered(secondId), 80.0, 0.01);
+		EXPECT_FALSE(strips->mayBeginStrip(first));
+		EXPECT_TRUE(strips->mayBeginStrip(second));
+		tiles[first][1].known = true;
+		settle();
+		EXPECT_TRUE(strips->mayBeginStrip(first));
+
+		worked.join(fields::axesOf(store.all().front()), {{rectangle(0, 10'000, 20'000, 14'000), {}}});
+		settle();
+		EXPECT_NEAR(covered(firstId), 160.0, 0.01);
+		EXPECT_NEAR(covered(secondId), 80.0, 0.01);
+		EXPECT_TRUE(strips->mayBeginStrip(first));
+		EXPECT_FALSE(strips->mayBeginStrip(second)) << "all it has seed for is tilled";
+
+		setSeedIn(*world, seed, 60); // for 120
+		settle();
+		EXPECT_NEAR(covered(firstId), 40.0, 0.01);
+		EXPECT_NEAR(covered(secondId), 80.0, 0.01) << "what is tilled comes before the first's open ground";
+		EXPECT_TRUE(strips->mayBeginStrip(first));
+		setSeedIn(*world, seed, 30); // for 60
+		settle();
+		EXPECT_NEAR(covered(firstId), 0.0, 0.01);
+		EXPECT_NEAR(covered(secondId), 60.0, 0.01);
+		EXPECT_FALSE(strips->mayBeginStrip(first));
+		EXPECT_FALSE(strips->mayBeginStrip(second));
+
+		setSeedIn(*world, seed, 120);
+		ASSERT_EQ(store.remove(firstId), "");
+		step(1);
+		EXPECT_NEAR(covered(secondId), 160.0, 0.01);
+		EXPECT_TRUE(strips->mayBeginStrip(second)) << "the other's seed is for it now";
+	}
+
+	// Without it nothing is gathered for a field, or something it has no use for is.
+	TEST_F(StripSystemTest, AFieldWantsItsCropsSeedForAllItsGround) {
+		const EntityID field = drawField(); // 160 square metres
+		const auto&	   registry = assets::AssetRegistry::Get();
+		EXPECT_EQ(strips->seedWanted(field, registry.getDefNameId(kSeed)), 80U);
+		EXPECT_EQ(strips->seedWanted(field, crop), 0U);
+		ASSERT_EQ(store.setCrop(store.all().front().id, 0), "");
+		EXPECT_EQ(strips->seedWanted(field, registry.getDefNameId(kSeed)), 0U);
+	}
+
+	// Without it seed a field waits for is left where it lies far off, or hauled from there with enough in storage.
+	TEST_F(StripSystemTest, SeedIsAwaitedWhileStorageHoldsLessThanTheFieldsWant) {
+		const std::uint32_t item = assets::AssetRegistry::Get().getDefNameId(kSeed);
+		const EntityID		container = seedStoreAt(*world, kLanding, 79);
+		EXPECT_FALSE(strips->isSeedAwaited(item)) << "nothing is counted yet";
+		settle();
+		EXPECT_FALSE(strips->isSeedAwaited(item)) << "no field";
+		drawField(); // wants 80
+		makeLoosePile(*world, world->createEntity(), item, kLanding + glm::vec2{1.0F, 0.0F}, 20);
+		settle();
+		EXPECT_TRUE(strips->isSeedAwaited(item)) << "one short, whatever lies beside the container";
+		EXPECT_FALSE(strips->isSeedAwaited(crop));
+		setSeedIn(*world, container, 80);
+		settle();
+		EXPECT_FALSE(strips->isSeedAwaited(item));
+
+		drawField(
+			rectangle(0, 10'000, 40'000, 14'000), 0, {rectangle(0, 10'000, 25'000, 14'000), rectangle(25'000, 10'000, 40'000, 14'000)}
+		);
+		settle();
+		EXPECT_TRUE(strips->isSeedAwaited(item)) << "two fields want 160";
+		setSeedIn(*world, container, 160);
+		settle();
+		EXPECT_FALSE(strips->isSeedAwaited(item));
+		setSeedIn(*world, container, 0);
+		settle();
+		EXPECT_TRUE(strips->isSeedAwaited(item));
+		ASSERT_EQ(store.setCrop(store.all().front().id, 0), "");
+		ASSERT_EQ(store.setCrop(store.all().back().id, 0), "");
+		step(1);
+		EXPECT_FALSE(strips->isSeedAwaited(item)) << "no crop";
 	}
 
 	// Without it a field is not worked outward from where its harvest will go.

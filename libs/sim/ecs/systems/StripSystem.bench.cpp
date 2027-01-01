@@ -1,5 +1,7 @@
-// BM_StripSystem: what keeping a field's open strips costs an update. range(0) the field's square metres, a square with its
-// rows off its sides, range(1) the trees on it, each a body of 0.4 m, range(2) what happens first:
+// BM_StripSystem: what keeping the open strips of a field with a crop, and its seed in storage, costs an update. range(0)
+// the field's square metres, a square with its rows off its sides, range(1) the trees on it, each a body of 0.4 m, range(2)
+// what happens first, range(3) how many more fields of 400 square metres with the same crop, and storage containers with its
+// seed, there are:
 // - 0: nothing was known of the field, and all its tiles come known at once.
 // - 1: its rows are turned.
 // - 2: nothing, and 1,000 updates are run.
@@ -9,6 +11,7 @@
 
 #include "StripSystem.h"
 
+#include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 
@@ -30,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <map>
 #include <random>
 #include <span>
 #include <utility>
@@ -76,6 +80,10 @@ namespace {
 		return tiles;
 	}
 
+	geometry::Vec2i64 cornerOfOther(std::int64_t other) {
+		return {(other % 10) * 30'000, -(other / 10 + 2) * 30'000};
+	}
+
 	// Each strip from its low end, a third to two thirds of its length.
 	void workInPart(const fields::Field& field, const fields::StripSize& size, fields::WorkedGround& worked) {
 		const fields::StripCutter			 cutter(field, worked, size);
@@ -116,6 +124,7 @@ namespace {
 		const auto					  side = std::llround(1000.0 * std::sqrt(static_cast<double>(state.range(0))));
 		const auto					  before = static_cast<Before>(state.range(2));
 		const world::Frame			  frame = construction::test::landingFrame();
+		const std::int64_t			  others = state.range(3);
 		const std::vector<TileGround> tiles = tilesOf(frame, side, state.range(1));
 		double						  dearest = 0.0;
 		double						  updates = 0.0;
@@ -128,9 +137,21 @@ namespace {
 			const fields::FieldId id = store.add(frame, square({0, 0}, side), 17'000).id;
 			const EntityID		  field = world.createEntity();
 			store.setEntity(id, field);
+			(void)store.setCrop(id, ecs::test::defineCrop());
+			ecs::test::seedStoreAt(world, frame.point(geometry::Vec2i64{-5000, 0}), 1'000'000);
 			auto& strips = world.registerSystem<StripSystem>();
 			strips.setFields(&store, &worked);
-			strips.setGroundTaken([&tiles](EntityID) { return std::span<const TileGround>(tiles); });
+			std::map<EntityID, std::vector<TileGround>> tilesOn{{field, tiles}};
+			for (std::int64_t other = 0; other < others; ++other) {
+				const geometry::Vec2i64 corner = cornerOfOther(other);
+				const fields::FieldId	otherId = store.add(frame, square(corner, kTileMm), 17'000).id;
+				const EntityID			entity = world.createEntity();
+				store.setEntity(otherId, entity);
+				(void)store.setCrop(otherId, store.get(id)->crop);
+				ecs::test::seedStoreAt(world, frame.point(corner - geometry::Vec2i64{5000, 0}), 1000);
+				tilesOn[entity] = {{.corners = frame.ring(square(corner, kTileMm)), .known = true}};
+			}
+			strips.setGroundTaken([&tilesOn](EntityID on) { return std::span<const TileGround>(tilesOn.at(on)); });
 			if (before == Before::WorkStopped) {
 				workInPart(store.all().front(), store.config().strips, worked);
 			}
@@ -172,17 +193,18 @@ namespace {
 		GoalTaskRegistry::Get().clear();
 	}
 	BENCHMARK(BM_StripSystem)
-		->Args({10'000, 500, static_cast<std::int64_t>(Before::Nothing)})
-		->Args({10'000, 500, static_cast<std::int64_t>(Before::RowsTurned)})
-		->Args({10'000, 500, static_cast<std::int64_t>(Before::WorkStopped)})
-		->Args({50'000, 2500, static_cast<std::int64_t>(Before::WorkStopped)})
-		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Nothing)})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::Nothing), 0})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::RowsTurned), 0})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::WorkStopped), 0})
+		->Args({50'000, 2500, static_cast<std::int64_t>(Before::WorkStopped), 0})
+		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Nothing), 0})
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);
 	// So little of a settled run is timed that the library, left to choose, would cut the field afresh thousands of times.
 	BENCHMARK(BM_StripSystem)
-		->Args({10'000, 500, static_cast<std::int64_t>(Before::Settled)})
-		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Settled)})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::Settled), 0})
+		->Args({10'000, 500, static_cast<std::int64_t>(Before::Settled), 50})
+		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Settled), 0})
 		->Iterations(5)
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);

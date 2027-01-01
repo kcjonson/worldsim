@@ -181,6 +181,40 @@ namespace world_sim {
 		EXPECT_FALSE(buttonFor(thing).has_value());
 	}
 
+	// A site stands with the player's order on it, and a press takes it off. Its order has no tool of its own unless
+	// something else takes it too.
+	TEST_F(MarkOrderTest, ASitesOrderIsCancelledFromItsPanelAndGivenByNoTool) {
+		constexpr const char* kSiteDef = "Mark_Order_Test_Site";
+		auto&				  registry = assets::AssetRegistry::Get();
+		const auto			  dig = entries().findMark("dig");
+		ASSERT_TRUE(dig.valid());
+		EXPECT_FALSE(isForSitesOnly(registry, entries().marks[dig.index])) << "nothing takes it";
+		assets::AssetDefinition siteDef;
+		siteDef.defName = kSiteDef;
+		siteDef.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig", .becomes = "Mark_Order_Test_Hole"};
+		registry.registerTestDefinition(std::move(siteDef));
+		EXPECT_TRUE(isForSitesOnly(registry, entries().marks[dig.index]));
+		EXPECT_FALSE(isForSitesOnly(registry, entries().marks[entries().findMark("chop").index]));
+
+		const world::WorldPoint siteAt = ecs::test::pointFromLanding({6.0F, 1.0F});
+		const ecs::EntityID		site = world.createEntity();
+		ecs::setPosition(world, site, siteAt);
+		world.addComponent<ecs::Appearance>(site, ecs::Appearance{.defName = kSiteDef});
+		marks.mark(dig, registry.getDefNameId(kSiteDef), siteAt, 0.0);
+		const Selection					selected = WorldEntitySelection{.defName = kSiteDef, .point = siteAt};
+		const std::optional<MarkButton> cancel = buttonFor(selected);
+		ASSERT_TRUE(cancel.has_value());
+		EXPECT_EQ(cancel->label, "Cancel dig");
+		press(selected, 1.0);
+		EXPECT_TRUE(marks.empty());
+
+		assets::AssetDefinition bank;
+		bank.defName = "Mark_Order_Test_Bank";
+		bank.capabilities.harvestable = assets::HarvestableCapability{.orderKind = "dig"};
+		registry.registerTestDefinition(std::move(bank));
+		EXPECT_FALSE(isForSitesOnly(registry, entries().marks[dig.index]));
+	}
+
 	// A huntable creature is marked only while the player sees it, as the Hunt tool finds it. Out of sight, his mark on it
 	// comes off by its held badge once he has seen it; never seen, it has no button. Once it is gone there is none.
 	TEST_F(MarkOrderTest, AHuntableCreatureHasHuntWhileInSightAndCancelHuntWhileMarked) {

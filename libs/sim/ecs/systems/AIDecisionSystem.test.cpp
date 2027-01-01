@@ -43,6 +43,7 @@
 #include "../StorageChanges.h"
 #include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
+#include "../TakeApart.h"
 #include "../WorkPriorities.h"
 #include "../WorkRowStats.h"
 #include "../World.h"
@@ -797,6 +798,50 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(walker)->reason, "Digestion at 25% (6m away)");
 	}
 
+	// A latrine is worth a walk of up to 300 m. One farther off is passed over for the ground, pile and all.
+	TEST_F(AIDecisionSystemTest, ALatrineIsUsedUpTo300MetersAwayAndTheGroundBeyond) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition latrineDefinition;
+		latrineDefinition.defName = "Test_Latrine";
+		latrineDefinition.capabilities.toilet = assets::ToiletCapability{};
+		registry.registerTestDefinition(std::move(latrineDefinition));
+		const uint32_t	latrine = registry.getDefNameId("Test_Latrine");
+		const glm::vec2 withinAt{290.0F, 0.0F};
+		const glm::vec2 beyondStart{0.0F, 100.0F};
+		const auto		within = createHuman({0.0F, 0.0F});
+		const auto		beyond = createHuman(beyondStart);
+		addKnownEntity(within, withinAt, latrine, assets::CapabilityType::Toilet);
+		addKnownEntity(beyond, beyondStart + glm::vec2{310.0F, 0.0F}, latrine, assets::CapabilityType::Toilet);
+		setNeedValue(within, "digestion", 25.0F);
+		setNeedValue(beyond, "digestion", 25.0F);
+
+		world->update(0.016F);
+		ASSERT_TRUE(running(within, "human/relieve_bowels"));
+		ASSERT_TRUE(running(beyond, "human/relieve_bowels"));
+		EXPECT_LT(glm::distance(world::offset(kLanding, getTask(within)->targetPosition), withinAt), 0.5F);
+		const glm::vec2 groundSpot = world::offset(kLanding, getTask(beyond)->targetPosition);
+		EXPECT_LE(glm::distance(groundSpot, beyondStart), 20.0F);
+
+		for (const EntityID colonist : {within, beyond}) {
+			setPosition(*world, colonist, getTask(colonist)->targetPosition);
+			getTask(colonist)->state = TaskState::Arrived;
+		}
+		const auto met = [&](EntityID colonist) { return getNeeds(colonist)->get("digestion").value == 100.0F; };
+		for (int tick = 0; tick < 200 && !(met(within) && met(beyond)); ++tick) {
+			world->update(0.1F);
+		}
+		EXPECT_FLOAT_EQ(getNeeds(within)->get("digestion").value, 100.0F);
+		EXPECT_FLOAT_EQ(getNeeds(beyond)->get("digestion").value, 100.0F);
+		std::vector<glm::vec2> piles;
+		for (auto [entity, position, appearance] : world->view<Location, Appearance>()) {
+			if (appearance.defName == "Misc_BioPile") {
+				piles.push_back(world::offset(kLanding, position.point));
+			}
+		}
+		ASSERT_EQ(piles.size(), 1U) << "the one on the ground alone";
+		EXPECT_LT(glm::distance(piles.front(), groundSpot), 0.5F);
+	}
+
 	// Bladder and Digestion both below seek with nothing known: the three relief chains ask one query, which draws its
 	// points once in the decision, so they tie and the relief for both wins, for every colonist, each decision drawing its
 	// own points.
@@ -1075,7 +1120,7 @@ namespace ecs::test {
 		EXPECT_EQ(task->state, TaskState::Moving);
 	}
 
-	// Strolling, he looks for better every half second of play at any speed, and in a pause every half second of real time.
+	// Strolling, he looks for better every half second of play at any speed.
 	TEST_F(AIDecisionSystemTest, AStrollerLooksForBetterEveryHalfSecondOfPlay) {
 		const EntityID colonist = createHuman({0.0F, 0.0F});
 		for (Need& need : getNeeds(colonist)->all()) {
@@ -1097,16 +1142,6 @@ namespace ecs::test {
 			EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Look).made, looks);
 			EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, looks);
 		}
-
-		time.setSpeed(GameSpeed::Paused);
-		requestDecision(*getTask(colonist));
-		world->update(0.025F);
-		decisions.resetDecisionCounts();
-		for (int update = 0; update < 45; ++update) {
-			world->update(0.025F);
-		}
-		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Timer).made, 2U);
-		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 2U);
 	}
 
 	// =============================================================================
@@ -6434,19 +6469,16 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kSpot), 1.0F) << "back at the spot he was sent to";
 	}
 
-	// An order given in a pause while he acts is taken up in the first update after it, and one dropped mid-work stops him in
-	// the next, at 1x and at 10x.
-	TEST_F(LongOrderTest, AnOrderGivenInAPauseOrDroppedIsCaughtInTheNextUpdate) {
+	// An order given while he acts is taken up in the next update, and one dropped mid-work stops him in the next, at 1x and
+	// at 10x.
+	TEST_F(LongOrderTest, AnOrderGivenOrDroppedIsCaughtInTheNextUpdate) {
 		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
 			auto& time = world->getSystem<TimeSystem>();
 			time.setSpeed(speed);
 			const EntityID colonist = humanAtHisOrder();
 			world->update(kTick);
 			const uint64_t first = getTask(colonist)->instanceId;
-			time.setSpeed(GameSpeed::Paused);
-			world->update(kTick);
 			orderToDawdle(colonist, kStart);
-			time.setSpeed(speed);
 			world->update(kTick);
 			EXPECT_NE(getTask(colonist)->instanceId, first) << "he went on with the order it replaced";
 			EXPECT_TRUE(running(colonist, "dawdle_at_target"));
@@ -7122,6 +7154,52 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(getNeeds(colonist)->get("bladder").value, 100.0F);
 	}
 
+	// The shipped relieve_here aimed at the spot where a latrine stands, with somebody using it: the order reads the spot as
+	// ground, so he relieves himself there beside the one using it, who carries on. Neither leaves a pile.
+	TEST_F(PlayerOrderTest, RelieveHereAtALatrineInUseLeavesItsUserAloneAndNoPile) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition latrineDefinition;
+		latrineDefinition.defName = "Test_Latrine";
+		latrineDefinition.capabilities.toilet = assets::ToiletCapability{};
+		registry.registerTestDefinition(std::move(latrineDefinition));
+		const uint32_t latrine = registry.getDefNameId("Test_Latrine");
+		const auto	   user = createActingColonist(kSpot);
+		const auto	   ordered = createActingColonist(kSpot + glm::vec2(0.0F, 1.5F));
+		addKnownEntity(user, kSpot, latrine, assets::CapabilityType::Toilet);
+		addKnownEntity(ordered, kSpot, latrine, assets::CapabilityType::Toilet);
+		getNeeds(user)->get("digestion").value = 20.0F;
+		getNeeds(ordered)->get("bladder").value = 60.0F;
+		ASSERT_EQ(relieveAt(ordered, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(performing(user, "human/defecate"));
+		ASSERT_EQ(getTask(user)->chain.stepTarget.defNameId, latrine);
+		ASSERT_TRUE(running(ordered, "relieve_at_target"));
+		const uint64_t		  use = getTask(user)->instanceId;
+		const glm::vec2		  userAt = world::offset(kLanding, world->getComponent<ecs::Location>(user)->point);
+		const NeedsComponent& userNeeds = *getNeeds(user);
+		const NeedsComponent& orderedNeeds = *getNeeds(ordered);
+
+		bool together = false;
+		for (int tick = 0; tick < 400 && (userNeeds.get("digestion").value < 100.0F || orderedNeeds.get("bladder").value < 100.0F); ++tick) {
+			if (userNeeds.get("digestion").value < 100.0F) {
+				ASSERT_TRUE(performing(user, "human/defecate")) << "disturbed at tick " << tick;
+				ASSERT_EQ(getTask(user)->instanceId, use);
+				ASSERT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(user)->point), userAt), 1e-4F);
+			}
+			if (performing(ordered, "human/urinate")) {
+				together = together || performing(user, "human/defecate");
+				ASSERT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(ordered)->point), kSpot), 1.0F);
+			}
+			world->update(kTick);
+		}
+		EXPECT_TRUE(together) << "test setup: the latrine was no longer in use when he got there";
+		EXPECT_FLOAT_EQ(userNeeds.get("digestion").value, 100.0F);
+		EXPECT_FLOAT_EQ(orderedNeeds.get("bladder").value, 100.0F);
+		for (auto [entity, appearance] : world->view<Appearance>()) {
+			EXPECT_NE(appearance.defName, "Misc_BioPile");
+		}
+	}
+
 	// No queue of player commands: a second order replaces the first, mid-walk.
 	TEST_F(PlayerOrderTest, ASecondOrderReplacesTheFirst) {
 		const auto colonist = createActingColonist(kStart);
@@ -7564,8 +7642,28 @@ namespace ecs::test {
 
 		EntityID createRelieving() {
 			const auto colonist = createActingColonist(kStart);
-			addKnownEntity(colonist, kLatrine, kToiletDefId, assets::CapabilityType::Toilet);
+			rememberLatrine(colonist);
 			return colonist;
+		}
+
+		/// A latrine he remembers at kLatrine, 6 m from where he stands.
+		void rememberLatrine(EntityID colonist) {
+			auto& registry = assets::AssetRegistry::Get();
+			if (registry.getDefinition("Test_Latrine") == nullptr) {
+				assets::AssetDefinition latrine;
+				latrine.defName = "Test_Latrine";
+				latrine.capabilities.toilet = assets::ToiletCapability{};
+				registry.registerTestDefinition(std::move(latrine));
+			}
+			const uint32_t latrine = registry.getDefNameId("Test_Latrine");
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(kLanding + kLatrine, latrine, registry.getCapabilityMask(latrine));
+		}
+
+		/// The latrine at kLatrine is gone, and he has seen that it is.
+		void forgetLatrine(EntityID colonist) {
+			world->getComponent<Memory>(colonist)->forgetWorldEntity(
+				kLanding + kLatrine, assets::AssetRegistry::Get().getDefNameId("Test_Latrine")
+			);
 		}
 
 		/// He sets out on `chain`, toward the latrine (or the bed put in its place) at kLatrine.
@@ -7617,8 +7715,12 @@ namespace ecs::test {
 		}
 
 		/// Whether his task holds a use claim on the bed at `at`.
-		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kLatrine) {
-			const PlaceKey key = placeKey(kLanding + at, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kLatrine) { return holds(colonist, "Test_Bed", at); }
+		[[nodiscard]] bool holdsLatrine(EntityID colonist) { return holds(colonist, "Test_Latrine", kLatrine); }
+
+		/// Whether his task holds a use claim on the `defName` at `at`.
+		[[nodiscard]] bool holds(EntityID colonist, const std::string& defName, glm::vec2 at) {
+			const PlaceKey key = placeKey(kLanding + at, assets::AssetRegistry::Get().getDefNameId(defName));
 			return std::ranges::any_of(getTask(colonist)->claims, [key](const Claim& claim) {
 				return claim.kind() == ClaimKind::Use && claim.target() == ClaimTarget::worldKey(key);
 			});
@@ -7656,7 +7758,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "bladder"), 100.0F);
 		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
 		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
-		EXPECT_EQ(piles(), 1);
+		EXPECT_EQ(piles(), 0) << "a latrine leaves no pile";
 	}
 
 	// Set out for both, both still below seek where the walk ends: both.
@@ -7672,7 +7774,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "bladder"), 100.0F);
 		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
 		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
-		EXPECT_EQ(piles(), 1);
+		EXPECT_EQ(piles(), 0) << "a latrine leaves no pile";
 	}
 
 	// Set out for both, the bowels restored on the way: the bladder alone, where the walk ends, and no pile.
@@ -7880,6 +7982,42 @@ namespace ecs::test {
 		/// A sleeper on the ground this far from a bed has no part of him on it.
 		static constexpr float kBeside = 0.94F;
 	};
+
+	// He sees nothing in his sleep, so it is not his eyes that tell him.
+	TEST_F(BedOwnerTest, ASleepEndsWhenTheBedGoesFromUnderHim) {
+		const std::vector<std::function<void(EntityID)>> ways{
+			[this](EntityID bed) { world->destroyEntity(bed); }, [this](EntityID bed) { package(*world, bed, Packaged{}); }
+		};
+		for (const auto& takeAway : ways) {
+			const EntityID bed = placeBed(kFar);
+			const EntityID bo = sleeper("Bo", kFar + glm::vec2{3.0F, 0.0F}, {bed});
+			tire(bo);
+			untilAsleep({bo});
+			ASSERT_EQ(bedOf(bo), bed);
+			getNeeds(bo)->get("energy").value = 55.0F;
+			world->update(kTick);
+			ASSERT_TRUE(performing(bo, "human/sleep")) << "while the bed stands";
+
+			takeAway(bed);
+			for (int tick = 0; tick < 5; ++tick) {
+				world->update(kTick);
+			}
+			EXPECT_FALSE(running(bo, "human/sleep"));
+			EXPECT_TRUE(getTask(bo)->claims.empty());
+			EXPECT_GE(need(bo, "energy"), 54.9F) << "he keeps what the sleep paid";
+			EXPECT_EQ(
+				world->getComponent<Memory>(bo)->getWorldEntity(
+					placeKey(kLanding + kFar, assets::AssetRegistry::Get().getDefNameId("Test_PlacedBed"))
+				),
+				nullptr
+			);
+			world->destroyEntity(bo);
+			if (world->isAlive(bed)) {
+				world->destroyEntity(bed);
+			}
+			world->update(kTick);
+		}
+	}
 
 	TEST_F(BedOwnerTest, ASharedBedIsHisFromWhenHeFallsAsleepInIt) {
 		const EntityID bed = placeBed(kFar);
@@ -8395,7 +8533,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
 		EXPECT_FLOAT_EQ(need(colonist, "bladder"), 90.0F);
 		EXPECT_EQ(started, std::vector<std::string>{"human/defecate"});
-		EXPECT_EQ(piles(), 1);
+		EXPECT_EQ(piles(), 0) << "a latrine leaves no pile";
 	}
 
 	// Set out for the bladder, the bowels cross seek on the way, with the ordinary decisions falling on the walk: the
@@ -8430,7 +8568,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "bladder"), 100.0F);
 		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
 		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
-		EXPECT_EQ(piles(), 1);
+		EXPECT_EQ(piles(), 0) << "a latrine leaves no pile";
 	}
 
 	// No latrine: both relief needs below seek take one relief for both at a spot drawn on the ground, one pile and no
@@ -8448,6 +8586,73 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
 		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
 		EXPECT_EQ(piles(), 1);
+	}
+
+	// Two who want the one latrine at once: the first to choose holds it, and the other relieves himself on the ground
+	// meanwhile, waiting for nothing.
+	TEST_F(ReliefOnArrivalTest, TwoWhoWantTheLatrineAtOnceOneUsesItTheOtherGoesOnTheGround) {
+		const auto first = createActingColonist(kStart);
+		const auto second = createActingColonist(kStart + glm::vec2(0.0F, 1.0F));
+		for (const EntityID colonist : {first, second}) {
+			rememberLatrine(colonist);
+			getNeeds(colonist)->get("digestion").value = 20.0F;
+		}
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "human/relieve_bowels"));
+		ASSERT_TRUE(running(second, "human/relieve_bowels"));
+		ASSERT_TRUE(holdsLatrine(first) != holdsLatrine(second)) << "one colonist uses it at a time";
+		const EntityID onGround = holdsLatrine(first) ? second : first;
+		EXPECT_EQ(getTask(onGround)->chain.stepTarget.kind(), ChainTarget::Kind::Place);
+
+		for (int tick = 0; tick < 600 && (need(first, "digestion") < 100.0F || need(second, "digestion") < 100.0F); ++tick) {
+			for (const EntityID colonist : {first, second}) {
+				ASSERT_TRUE(need(colonist, "digestion") == 100.0F || running(colonist, "human/relieve_bowels")) << "he waits, tick " << tick;
+			}
+			world->update(kTick);
+		}
+		EXPECT_FLOAT_EQ(need(first, "digestion"), 100.0F);
+		EXPECT_FLOAT_EQ(need(second, "digestion"), 100.0F);
+		EXPECT_EQ(started, (std::vector<std::string>{"human/defecate", "human/defecate"}));
+		EXPECT_EQ(piles(), 1) << "the one on the ground alone";
+		EXPECT_FALSE(holdsLatrine(first) || holdsLatrine(second)) << "released once used";
+	}
+
+	// The latrine is taken away while he walks to it: he picks a spot on the ground instead.
+	TEST_F(ReliefOnArrivalTest, ALatrineRemovedWhileHeWalksToItSendsHimToTheGround) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get("digestion").value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bowels"));
+		ASSERT_TRUE(holdsLatrine(colonist));
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+
+		forgetLatrine(colonist);
+		for (int tick = 0; tick < 600 && need(colonist, "digestion") < 100.0F; ++tick) {
+			world->update(kTick);
+			ASSERT_FALSE(holdsLatrine(colonist)) << "a claim on a latrine that is gone, tick " << tick;
+		}
+		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/defecate"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// The latrine is taken away while he uses it: he finishes as he began, his need met and no pile left.
+	TEST_F(ReliefOnArrivalTest, ALatrineRemovedWhileHeUsesItLetsHimFinishAndLeavesNoPile) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get("digestion").value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bowels"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/defecate"));
+		ASSERT_TRUE(holdsLatrine(colonist));
+
+		forgetLatrine(colonist);
+		world->update(kTick);
+		EXPECT_TRUE(performing(colonist, "human/defecate"));
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, "digestion"), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/defecate"});
+		EXPECT_EQ(piles(), 0);
+		EXPECT_FALSE(holdsLatrine(colonist));
 	}
 
 	// Both relief needs seek on one rung, Digestion the lower: the relief for both reads by need order, Bladder, as main's
@@ -13503,6 +13708,60 @@ namespace ecs::test {
 		const glm::vec2 local = *craftedFrom - kStationAt;
 		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the strip in front: (" << local.x << ", " << local.y << ")";
 		EXPECT_LE(local.y, 1.1F);
+		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
+	// An item flush against a wall, its back nearer its place than its front, is taken apart from its use area: the walkable
+	// point nearest its place is in the wall, which would have him work from the wall's far side.
+	TEST_F(AIDecisionUseAreaTest, AnItemAgainstAWallIsTakenApartFromItsUseArea) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		world->registerSystem<ConstructionSystem>();
+		assets::AssetDefinition cabinet;
+		cabinet.defName = "Test_WallCabinet";
+		cabinet.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.4F}, {0.6F, 0.4F}, {0.6F, 1.2F}, {-0.6F, 1.2F}}}}});
+		cabinet.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		cabinet.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.2F}, {0.6F, -0.2F}, {0.6F, 0.4F}, {-0.6F, 0.4F}}}
+		);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(cabinet));
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_WallCabinet";
+		recipe.workAmount = assets::kTestRecipeWorkAmount;
+		recipe.inputs.push_back({.defName = "Berry", .count = 2});
+		recipe.outputs.push_back({.defName = "Test_WallCabinet"});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+
+		const std::int64_t wallY = 19800 - assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm - 2;
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 2>{{{16000, wallY}, {24000, wallY}}}, false);
+		const EntityID item = world->createEntity();
+		ecs::setPosition(*world, item, kLanding + kStationAt);
+		world->addComponent<Rotation>(item, Rotation{0.0F});
+		world->addComponent<Appearance>(item, Appearance{"Test_WallCabinet"});
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(orderApart(*world, item));
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 3.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		for (const construction::SegmentId wall : walls) {
+			world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(wall));
+		}
+
+		std::optional<glm::vec2> workedFrom;
+		for (int i = 0; i < 1500 && !workedFrom.has_value(); ++i) {
+			world->update(kTick);
+			if (ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "deconstruct")) {
+				workedFrom = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point);
+			}
+		}
+		ASSERT_TRUE(workedFrom.has_value()) << "never taken apart";
+		EXPECT_EQ(getTask(colonist)->chain.destination.position, kLanding + kStationAt) << "the item's own place is the target";
+		const glm::vec2 local = *workedFrom - kStationAt;
+		EXPECT_GE(local.y, 0.4F + 0.25F) << "not standing in the use area: (" << local.x << ", " << local.y << ")";
+		EXPECT_LE(local.y, 1.2F);
 		EXPECT_LE(std::abs(local.x), 0.6F);
 	}
 

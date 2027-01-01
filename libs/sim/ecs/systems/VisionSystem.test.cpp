@@ -655,8 +655,7 @@ TEST_F(SolidDoorTest, ADoorPastHisSightButWithinHisLookIsMet) {
 	}
 }
 
-// A trunk felled between two passes keeps its outline in the look that saw it until the next pass, the game running or paused,
-// and is in no look after it.
+// A trunk felled between two passes keeps its outline in the look that saw it until the next pass, and is in no look after it.
 TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
 	constexpr float			kFrame = 1.0F / 60.0F;
 	constexpr const char*	kTrunkDefName = "Test_Trunk";
@@ -664,7 +663,7 @@ TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
 	trunk.defName = kTrunkDefName;
 	AssetRegistry::Get().registerTestDefinition(trunk);
 	World		  world;
-	TimeSystem&	  time = world.registerSystem<TimeSystem>(testPlanetClock());
+	world.registerSystem<TimeSystem>(testPlanetClock());
 	VisionSystem& vision = world.registerSystem<VisionSystem>();
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
 	vision.setUpdateInterval(3);
@@ -675,30 +674,24 @@ TEST_F(VisionSystemTest, AFelledTrunkIsOutlinedUntilTheNextPass) {
 		.outlines = {{{-200, -200}, {200, -200}, {200, 200}, {-200, 200}}}
 	};
 	const NavigationSystem::SolidChange felled{.key = standing.key, .isIn = false};
-	for (const bool isPaused : {false, true}) {
-		SCOPED_TRACE(isPaused ? "paused" : "running");
-		vision.takeSolids({&standing, 1}, -1'000'000'000);
-		for (int frame = 0; frame < 3; ++frame) {
-			world.update(kFrame);
-		}
-		if (isPaused) {
-			time.pause();
-		}
-		const std::uint64_t build = vision.buildCount();
-		for (int frame = 0; frame < 3 && vision.buildCount() == build; ++frame) {
-			ASSERT_EQ(vision.sightBodies(observer)->all().size(), 1U);
-			const geometry::OccluderSegment before = vision.sightBodies(observer)->all().front().edges.at(2);
-			vision.takeSolids({&felled, 1}, 0);
-			const vision::SightBody after = vision.sightBodies(observer)->all().front();
-			ASSERT_EQ(after.edges.size(), 4U);
-			EXPECT_EQ(after.edges[2].a, before.a);
-			EXPECT_EQ(after.edges[2].b, before.b);
-			EXPECT_EQ(after.defName, kTrunkDefName);
-			world.update(kFrame);
-		}
-		EXPECT_GT(vision.buildCount(), build);
-		EXPECT_TRUE(vision.sightBodies(observer)->all().empty());
+	vision.takeSolids({&standing, 1}, -1'000'000'000);
+	for (int frame = 0; frame < 3; ++frame) {
+		world.update(kFrame);
 	}
+	const std::uint64_t build = vision.buildCount();
+	for (int frame = 0; frame < 3 && vision.buildCount() == build; ++frame) {
+		ASSERT_EQ(vision.sightBodies(observer)->all().size(), 1U);
+		const geometry::OccluderSegment before = vision.sightBodies(observer)->all().front().edges.at(2);
+		vision.takeSolids({&felled, 1}, 0);
+		const vision::SightBody after = vision.sightBodies(observer)->all().front();
+		ASSERT_EQ(after.edges.size(), 4U);
+		EXPECT_EQ(after.edges[2].a, before.a);
+		EXPECT_EQ(after.edges[2].b, before.b);
+		EXPECT_EQ(after.defName, kTrunkDefName);
+		world.update(kFrame);
+	}
+	EXPECT_GT(vision.buildCount(), build);
+	EXPECT_TRUE(vision.sightBodies(observer)->all().empty());
 }
 
 // The search for a build's rings goes a step past its reach, and a ring found there is none of the build's: he keeps it.

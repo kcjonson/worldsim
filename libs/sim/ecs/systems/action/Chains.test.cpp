@@ -29,6 +29,7 @@
 
 #include "../../ChainEntries.h"
 #include "../../ClothesChange.h"
+#include "../../FieldSeed.test.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../Ownership.h"
@@ -441,7 +442,7 @@ namespace ecs::test {
 		constexpr const char* kTillWork = R"(<colonyWork>
   <row id="tilling" label="Tilling"/>
   <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
-  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
   <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
 </colonyWork>)";
@@ -449,7 +450,7 @@ namespace ecs::test {
 		constexpr const char* kRealTillWork = R"(<colonyWork>
   <row id="tilling" label="Tilling"/>
   <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
-  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
   <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
 </colonyWork>)";
@@ -459,7 +460,7 @@ namespace ecs::test {
   <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
   <work id="stock_pile" goal="haul" category="tilling" rung="opportunistic_work" gathers="true"><source query="pile_by_trip"/><chain id="haul_from_pile"/></work>
   <work id="stock_in" goal="root" source="carried" category="tilling" rung="opportunistic_work" gathers="true"><chain id="test/deliver_carried"/></work>
-  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <query id="pile_by_trip"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
   <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
@@ -470,6 +471,13 @@ namespace ecs::test {
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use inbound in_flight"/></chain>
   <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+</colonyWork>)";
+		/// The cut for a field's seed, whose own chain leaves it where it was cut.
+		constexpr const char* kSeedWork = R"(<colonyWork>
+  <row id="seeding" label="Seeding"/>
+  <work id="gather_seed" goal="seed" category="seeding" rung="opportunistic_work"><source query="wild_seed"/><chain id="cut_and_leave"/></work>
+  <query id="wild_seed"><from yields="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="cut_and_leave"><go to="source"/><do action="harvest" claims="use"/><drop to="ground"/></chain>
 </colonyWork>)";
 		constexpr const char* kFieldhand = R"(<AssetDefinitions><AssetDef><defName>Fieldhand</defName><assetType>simple</assetType>
   <creature mood="false"><behavior id="human/sleeping"/><behavior id="human/dressing"/><behavior id="common/drinking_at_water"/></creature>
@@ -8006,8 +8014,8 @@ namespace ecs::test {
 
 	namespace {
 
-		/// Colonists beside a field whose rows run east from the landing, each strip 10 m along them and 1 m across. What is
-		/// taken on the field is the test's to set.
+		/// Colonists beside a field whose rows run east from the landing, each strip 10 m along them and 1 m across, with seed
+		/// for any size of field in a storage container far off. What is taken on the field is the test's to set.
 		class ChainStripTest : public ChainDeliveryTest {
 		  protected:
 			void SetUp() override {
@@ -8019,6 +8027,8 @@ namespace ecs::test {
 				strips->setFields(&*store, &worked);
 				strips->setGroundTaken([this](EntityID) { return std::span<const TileGround>(ground); });
 				meshBand(*world, {{-5.0F, -12.0F}, {45.0F, -12.0F}});
+				crop = defineCrop();
+				seedStore = seedStoreAt(*world, kLanding + glm::vec2{0.0F, 200.0F}, 100'000);
 			}
 
 			/// `length` metres along the rows and `width` across, its strips cut. Returns its till goal.
@@ -8028,6 +8038,7 @@ namespace ecs::test {
 			uint64_t drawOutline(const geometry::Ring& outline, std::size_t stripCount) {
 				const fields::FieldStore::Added added = store->add(frame, outline, 0);
 				EXPECT_EQ(added.refusal, "");
+				EXPECT_EQ(store->setCrop(added.id, crop), "");
 				const EntityID field = world->createEntity();
 				store->setEntity(added.id, field);
 				GoalTask root;
@@ -8198,6 +8209,54 @@ namespace ecs::test {
 			fields::WorkedGround			  worked;
 			std::vector<TileGround>			  ground;
 			StripSystem*					  strips = nullptr;
+			std::uint32_t					  crop = 0;
+			EntityID						  seedStore = kInvalidEntity;
+		};
+
+		/// A field of 20 square metres with no seed in storage, which wants ten units. What is cut for it lies in piles the cutter
+		/// remembers.
+		class ChainSeedTest : public ChainStripTest {
+		  protected:
+			void SetUp() override {
+				tillWork = kSeedWork;
+				ChainStripTest::SetUp();
+				const GoalTask* till = GoalTaskRegistry::Get().getGoal(drawField(20, 1));
+				ASSERT_NE(till, nullptr);
+				ASSERT_TRUE(till->parentGoalId.has_value());
+				seedGoal = wantSeed(till->destinationEntity, *till->parentGoalId);
+				setSeedIn(*world, seedStore, 0);
+				actionSystem->setDropResourceCallback(
+					countedDrops([this](const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
+						dropped.emplace_back(defName, quantity);
+						droppedAt.push_back(world::offset(kLanding, at));
+						pileAt(cutter, droppedAt.back(), defName, quantity, quantity);
+					})
+				);
+			}
+
+			uint64_t wantSeed(EntityID field, uint64_t root) {
+				GoalTask goal;
+				goal.type = GoalType::Seed;
+				goal.owner = GoalOwner::ConstructionGoalSystem;
+				goal.destinationEntity = field;
+				goal.destinationPosition = kLanding;
+				goal.parentGoalId = root;
+				goal.acceptedDefNameIds = {id(kSeed)};
+				goal.yieldDefNameId = id(kSeed);
+				goal.status = GoalStatus::Available;
+				return GoalTaskRegistry::Get().createGoal(std::move(goal));
+			}
+
+			/// Somebody who remembers six plants in a row off the field, three units on each.
+			void addCutter() {
+				cutter = createFieldhand({-3.0F, -3.0F});
+				for (int plant = 0; plant < 6; ++plant) {
+					remember(cutter, {2.0F * static_cast<float>(plant), -4.0F}, kCrop, assets::CapabilityType::Harvestable);
+				}
+			}
+
+			uint64_t seedGoal = 0;
+			EntityID cutter = kInvalidEntity;
 		};
 
 		class ChainDoomedStripTest : public ChainStripTest {
@@ -8752,6 +8811,101 @@ namespace ecs::test {
 		EXPECT_FALSE(action(colonist).isActive());
 		EXPECT_TRUE(worked.stretches().empty());
 		EXPECT_NEAR(tilledSquareMeters(), done, 0.01);
+	}
+
+	// Without it ground is tilled that there is nothing to sow on, or work stops halfway along a strip or for good.
+	TEST_F(ChainTillingTest, TillingStopsWithinAStripAWorkerOfWhatTheSeedCoversAndGoesOnWithMore) {
+		drawField(20, 4);
+		setSeedIn(*world, seedStore, 4); // for 8 square metres
+		const std::array<EntityID, 2> workers{createFieldhand({-3.0F, 0.5F}), createFieldhand({-3.0F, 2.5F})};
+		for (const EntityID worker : workers) {
+			world->addComponent<Skills>(worker).setLevel("Farming", 10.0F);
+		}
+		settle();
+		ASSERT_TRUE(runUntil([&] { return std::ranges::all_of(workers, [this](EntityID worker) { return isTilling(worker); }); }, 10.0F));
+		run(40.0F);
+		EXPECT_NEAR(tilledSquareMeters(), 20.0, 0.01) << "the strip each had begun, to its end";
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+
+		setSeedIn(*world, seedStore, 11); // for 22
+		ASSERT_TRUE(runUntil([&] { return tilledSquareMeters() > 29.9; }, 60.0F));
+		run(40.0F);
+		EXPECT_LE(tilledSquareMeters(), 40.01);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+	}
+
+	// Without it a field's first seed is never gathered, is carried about, or is cut for as long as any plant stands.
+	TEST_F(ChainSeedTest, SeedIsCutAndLeftThereUntilThereIsEnough) {
+		addCutter();
+		const EntityID knowsNone = createFieldhand({-3.0F, -5.0F});
+		settle();
+		world->update(kTick);
+		EXPECT_TRUE(offeredOf(cutter, "gather_seed", seedGoal).has_value());
+		run(60.0F);
+		EXPECT_FALSE(offeredOf(knowsNone, "gather_seed", seedGoal).has_value()) << "he remembers no plant that gives it";
+		EXPECT_EQ(dropped, (std::vector<std::pair<std::string, uint32_t>>(4, {kSeed, 3U}))) << "nine are too few, and twelve enough";
+		for (const glm::vec2 at : droppedAt) {
+			EXPECT_NEAR(at.y, -4.0F, 2.0F) << "beside the plant";
+		}
+		EXPECT_EQ(ecs::availableQuantity(inventory(cutter), kSeed), 0U);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U) << "none of it is in storage";
+	}
+
+	// Without it seed is cut for a field that storage already holds enough for.
+	TEST_F(ChainSeedTest, NoSeedIsCutWhileStorageHoldsEnough) {
+		addCutter();
+		const EntityID container = ruledContainer(cutter, {12.0F, -8.0F}, kSeed, 10, StoragePriority::High);
+		settle();
+		run(5.0F);
+		EXPECT_TRUE(dropped.empty());
+		setSeedIn(*world, container, 9);
+		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
+	}
+
+	// Without it a second field gets no seed once there is enough for the first.
+	TEST_F(ChainSeedTest, WithSeedForOneFieldMoreIsCutForTheNext) {
+		addCutter();
+		ruledContainer(cutter, {12.0F, -8.0F}, kSeed, 10, StoragePriority::High);
+		settle();
+		run(5.0F);
+		ASSERT_TRUE(dropped.empty());
+		const fields::FieldStore::Added added = store->add(frame, metersRectangle(0, 5, 20, 6), 0);
+		ASSERT_EQ(added.refusal, "");
+		ASSERT_EQ(store->setCrop(added.id, crop), "");
+		const EntityID field = world->createEntity();
+		store->setEntity(added.id, field);
+		GoalTask root;
+		root.type = GoalType::Field;
+		root.owner = GoalOwner::ConstructionGoalSystem;
+		root.destinationEntity = field;
+		root.destinationPosition = kLanding;
+		root.status = GoalStatus::Blocked;
+		wantSeed(field, GoalTaskRegistry::Get().createGoal(std::move(root)));
+		run(60.0F);
+		EXPECT_EQ(dropped, (std::vector<std::pair<std::string, uint32_t>>(4, {kSeed, 3U}))) << "ten more";
+	}
+
+	// Without it seed is cut beside a pile that is enough, where the middle of the pile's key cell falls in another cell.
+	TEST_F(ChainSeedTest, SeedCountsWhereverInItsKeysCellItLies) {
+		addCutter();
+		std::optional<glm::vec2> askew;
+		for (int step = 0; step < 400 && !askew.has_value(); ++step) {
+			const glm::vec2 at{1.0F + 0.02F * static_cast<float>(step), -4.0F};
+			const PlaceKey	key = placeKey(kLanding + at, id(kSeed));
+			if (placeKey(placeKeyCentre(key), id(kSeed)) != key) {
+				askew = at;
+			}
+		}
+		if (!askew.has_value()) {
+			GTEST_SKIP() << "the ground cuts the cells here so that every middle keeps its key";
+		}
+		EntityID pile = kInvalidEntity;
+		pileAt(cutter, *askew, kSeed, 10, 10, &pile);
+		settle();
+		run(5.0F);
+		EXPECT_TRUE(dropped.empty());
+		world->getComponent<ResourceStack>(pile)->quantity = 9;
+		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
 	}
 
 	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the

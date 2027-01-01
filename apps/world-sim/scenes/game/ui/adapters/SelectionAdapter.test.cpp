@@ -11,14 +11,17 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/MoodConfig.h>
+#include <assets/PartsAsset.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyClothing.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ItemCounts.test.h>
 #include <ecs/LandingPoints.test.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ecs/TakeApart.h>
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
@@ -38,6 +41,7 @@
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/StripSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
@@ -925,6 +929,14 @@ namespace world_sim {
 		EXPECT_EQ(state({.standing = {}, .loose = 0, .isKnown = true}), "Clear");
 		EXPECT_EQ(textOf(adaptField(world, field, {}, std::nullopt, 0, {}), "Tilled"), "(none)");
 		EXPECT_EQ(textOf(adaptField(world, field, {}, 45, 0, {}), "Tilled"), "45%");
+		EXPECT_EQ(textOf(adaptField(world, field, {}, std::nullopt, 0, {}), "Seed"), "(none)") << "it has no crop";
+		FieldActions actions;
+		actions.onCropChosen = [](fields::FieldId, std::uint32_t) {};
+		const PanelContent content = adaptField(world, field, {}, std::nullopt, 0, actions);
+		EXPECT_TRUE(std::ranges::any_of(content.slots, [](const InfoSlot& slot) {
+			const auto* choice = std::get_if<ChoiceSlot>(&slot);
+			return choice != nullptr && choice->label == "Crop";
+		}));
 
 		auto&				   marks = world.registerSystem<ecs::MarkSystem>().registry();
 		const ecs::RegionThing thing{.kind = {.index = 0}, .defNameId = tree, .position = ecs::test::fromLanding(22.0F, 2.0F)};
@@ -1302,6 +1314,73 @@ namespace world_sim {
 		content = panel(true);
 		EXPECT_EQ(textOf(content, "Status"), "Packaged (waiting to be installed)");
 		EXPECT_EQ(buttonsOf(content), (Lines{"place: Place", "cancel_install: Cancel"}));
+	}
+
+	// What a box and a mat of nothing offer, through the order and back.
+	TEST_F(StoragePanelTest, APlacedItemIsTakenApartFromItsPanel) {
+		for (const auto& [defName, label] : {std::pair{"Test_PanelChest", "Chest"}, std::pair{"Test_PanelMat", "Mat"}}) {
+			assets::AssetDefinition definition;
+			definition.defName = defName;
+			definition.label = label;
+			definition.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+			if (definition.defName == "Test_PanelChest") {
+				definition.capabilities.storage = assets::StorageCapability{.maxCapacity = 5};
+			}
+			registry.registerTestDefinition(definition);
+			assets::RecipeDef recipe;
+			recipe.defName = std::string("Recipe_") + defName;
+			recipe.workAmount = 600.0F;
+			if (definition.capabilities.storage) {
+				recipe.inputs = {{.defName = "Test_PanelStick", .count = 9}, {.defName = "Test_PanelReed", .count = 1}};
+			}
+			recipe.outputs.push_back({.defName = defName});
+			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		}
+		world.registerSystem<ecs::ConstructionSystem>();
+		ecs::setPosition(world, box, ecs::test::pointFromLanding({0.0F, 0.0F}));
+		int		   pressed = 0;
+		const auto show = [&](const char* defName) {
+			world.getComponent<ecs::Appearance>(box)->defName = defName;
+			return adaptFurniture(
+				world, registry, storageSummary, nowMs,
+				FurnitureSelection{.entityId = box, .defName = defName, .point = {}, .isPackaged = world.hasComponent<ecs::Packaged>(box)}, [] {},
+				[] {}, [] {}, [](ecs::EntityID, ecs::EntityID) {}, [](ecs::EntityID) {}, [] {}, {},
+				{.onTakeApart = [&pressed] { ++pressed; }, .onCancel = [&pressed] { pressed += 10; }}
+			);
+		};
+		EXPECT_EQ(buttonsOf(show("Test_PanelMat")), (Lines{"move: Move", "take_apart: Remove"}));
+		EXPECT_EQ(buttonsOf(show("Test_PanelBox")), (Lines{"configure: Configure", "move: Move"})) << "no recipe makes it";
+		PanelContent content = show("Test_PanelChest");
+		EXPECT_EQ(buttonsOf(content), (Lines{"configure: Configure", "move: Move", "take_apart: Deconstruct"}));
+		std::get<ActionButtonSlot>(content.slots.back()).onClick();
+		EXPECT_EQ(pressed, 1);
+
+		ASSERT_TRUE(ecs::orderApart(world, box));
+		content = show("Test_PanelChest");
+		EXPECT_EQ(textOf(content, "Status"), "Waiting to be taken apart");
+		const float			  refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+		const auto			  sticks = static_cast<std::uint32_t>(9.0F * refundPercent / 100.0F);
+		ASSERT_GT(sticks, 0U);
+		EXPECT_EQ(textOf(content, "Returns"), std::to_string(sticks) + " Stick") << "half of one reed is none";
+		EXPECT_EQ(buttonsOf(content), Lines{"cancel_take_apart: Cancel"});
+		std::get<ActionButtonSlot>(content.slots.back()).onClick();
+		EXPECT_EQ(pressed, 11);
+		world.getComponent<ecs::StructureBlueprint>(box)->teardownBegun = true;
+		content = show("Test_PanelChest");
+		EXPECT_EQ(textOf(content, "Status"), "Being taken apart");
+		EXPECT_TRUE(buttonsOf(content).empty());
+
+		world.removeComponent<ecs::StructureBlueprint>(box);
+		world.addComponent<ecs::Packaged>(box, ecs::Packaged{});
+		EXPECT_EQ(buttonsOf(show("Test_PanelChest")), (Lines{"place: Place", "take_apart: Deconstruct"}));
+		ASSERT_TRUE(ecs::orderApart(world, box));
+		content = show("Test_PanelChest");
+		EXPECT_EQ(textOf(content, "Status"), "Waiting to be taken apart");
+		EXPECT_EQ(buttonsOf(content), Lines{"cancel_take_apart: Cancel"});
+		world.removeComponent<ecs::StructureBlueprint>(box);
+		world.getComponent<ecs::Packaged>(box)->beingCarried = true;
+		EXPECT_EQ(buttonsOf(show("Test_PanelChest")), Lines{"place: Place"});
+		assets::RecipeRegistry::Get().clear();
 	}
 
 	// A world thing's panel carries its order button only when the game offers one, and the button is its press.

@@ -623,6 +623,9 @@ private:
 	/// and file them with the claim index. False (logged) when a claim cannot be sized or the task has no room for it.
 	bool takeStepClaims(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target);
 
+	/// A sleeper sees nothing, but forgets the placed bed he lies on once it no longer stands there.
+	void feelBedGone(const ChainActor& actor) const;
+
 	/// Whether one of the events `ends` names has happened to the current step.
 	[[nodiscard]] bool stepEndEvent(const ChainActor& actor, uint8_t ends) const;
 
@@ -797,8 +800,8 @@ private:
 
 	/// `<spawn>`: a thing of the row's definition where the creature stood when the action started (`standing`), or
 	/// with `into="hands"` given to it, hands first, then belt, pack, and stored or dropped. A thing on the ground is an
-	/// entity, so it waits in `spawns` for makeSpawns.
-	bool applySpawn(const SpawnRow& row, world::WorldPoint standing, struct Inventory& inventory);
+	/// entity, so it waits in `spawns` for makeSpawns. Nothing when `spawner` walked to a thing with the row's `unlessAt`.
+	bool applySpawn(const SpawnRow& row, EntityID spawner, world::WorldPoint standing, struct Inventory& inventory);
 
 	/// Makes the things spawned on the ground this update, once its view loop is over.
 	void makeSpawns();

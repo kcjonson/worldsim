@@ -205,9 +205,10 @@ namespace world_sim {
 		const ecs::World& world, const construction::ConstructionWorld& constructionWorld, construction::RemovalId removal
 	);
 
-	/// Whether ordering the structure on `entity` down cancels it: a blueprint no build work has gone into is taken out
-	/// at once with everything delivered to it dropped at the site (ConstructionSystem::decideDeconstruct), so its
-	/// panel's button reads Cancel. A structure with work done is torn down as demolition work instead.
+	/// Whether ordering the structure on `entity` down cancels it: a blueprint no build work has gone into leaves the
+	/// topology as the order is given (ConstructionSystem::cancelBlueprint), so its panel's button reads Cancel. What was
+	/// delivered to it lands at the site, and its entity goes, in the next update. A structure with work done is torn down
+	/// as demolition work instead.
 	[[nodiscard]] bool orderDownCancels(const ecs::World& world, ecs::EntityID entity);
 
 	class DrawingSystem {
@@ -353,6 +354,9 @@ namespace world_sim {
 		/// painted as it was drawn.
 		void paintTo(float screenX, float screenY, int viewportW, int viewportH);
 
+		/// Paint tool: the view has zoomed, so the path is followed as closely as the screen now shows it.
+		void followZoom();
+
 		/// Paint tool: works out what is painted, and whether it may be placed, when either can have changed, and a few
 		/// times a second. Once a frame, wherever the pointer is.
 		void refreshStroke(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
@@ -367,6 +371,9 @@ namespace world_sim {
 		/// a later click. Paint tool: drops the stroke.
 		void cancelPress();
 		[[nodiscard]] bool hasPendingPress() const { return rectangleGesture_.pending() || stroke_.has_value(); }
+		/// The left button is up, so no release of a press dropped under it is still to come. Once a frame while it is.
+		void leftButtonUp() { cancelledPress_ = false; }
+		[[nodiscard]] bool isPainting() const { return stroke_.has_value(); }
 
 		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
 		/// committing the segments). When nothing is in progress, exits the tool.
@@ -614,7 +621,7 @@ namespace world_sim {
 		ecs::EntityID cancelRemovalForPlayer(construction::RemovalId removal);
 
 		/// What one of the player's demolition orders did: whether it was given, the order entity of a removal it
-		/// cancelled for the caller to despawn (deferred), and what it marked.
+		/// cancelled for the caller to despawn (deferred), and how many walls and openings it marked or cancelled.
 		struct DemolitionOrder {
 			bool		  given = false;
 			bool		  wallsStand = false; ///< Demolish foundation refused: walls stand on it or its extension.
@@ -931,8 +938,11 @@ namespace world_sim {
 		/// outline), toast the outcome, and clear the points (the tool stays on).
 		void commitModify();
 
-		/// Mark the structure at `entity` for demolition; false when it has no blueprint.
+		/// Mark the structure at `entity` for demolition, or take it out of the topology now when that cancels it
+		/// (orderDownCancels), so never inside a loop over the topology. False when it has no blueprint.
 		bool orderDown(ecs::EntityID entity);
+		/// orderDown for every opening on `walls`, counted into `order`. Returns the openings there were.
+		std::vector<construction::OpeningId> orderOpeningsDown(const std::vector<construction::SegmentId>& walls, DemolitionOrder& order);
 		/// `foundation` plus its pending extension, if any: what demolishing that foundation takes down.
 		[[nodiscard]] std::vector<construction::FoundationId> foundationWithExtension(construction::FoundationId foundation) const;
 
@@ -1017,6 +1027,7 @@ namespace world_sim {
 
 		void handlePaintMove(cedar::Vec2 world);
 		void sweepTo(cedar::Vec2 world);
+		[[nodiscard]] std::int64_t pixelMillimeters() const;
 		void outlineStroke();
 		/// Whether releasing would place what is painted.
 		[[nodiscard]] CloseVerdict strokeVerdict() const;
@@ -1234,6 +1245,10 @@ namespace world_sim {
 
 		bool keyGuideCollapsed_ = false;
 
+		// A press was held when its shape was dropped, and its release is still to come. By then the tool may be another one,
+		// which takes a release for a click.
+		bool cancelledPress_ = false;
+
 		// True when the opening tool's snapped opening is not all on seen ground.
 		bool openingUnexplored_ = false;
 
@@ -1255,6 +1270,7 @@ namespace world_sim {
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
 			std::vector<CloseGround>   closesAsked; // the ground every home's check and wallHomeTakes read on the way to the choice
+			std::vector<bool>		   demolishing; // each open home's foundation, which no version moves with
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 

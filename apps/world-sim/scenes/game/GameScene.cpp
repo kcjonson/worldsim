@@ -23,6 +23,7 @@
 #include "scenes/game/world/construction/LockMarks.h"
 #include "scenes/game/world/nav/NavOverlay.h"
 #include "scenes/game/world/vision/VisionOverlay.h"
+#include "scenes/game/world/HeldOrders.h"
 #include "scenes/game/world/MoveOrderGoal.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
 #include "scenes/game/world/mood/EpisodeMarkers.h"
@@ -86,8 +87,10 @@
 #include <ecs/ColonistRules.h>
 #include <ecs/components/Location.h>
 #include <ecs/Goods.h>
+#include <ecs/TakeApart.h>
 #include <ecs/WildAnimals.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/EntityPosition.h>
@@ -195,19 +198,18 @@ namespace {
 					},
 				.onColonistControlToggle =
 					[this](ecs::EntityID entityId) {
-						auto& ai = ecsWorld->getSystem<ecs::AIDecisionSystem>();
 						if (m_controlledColonist == entityId) {
 							releaseControlledColonist();
 						} else {
 							// A colonist in an episode cannot be taken over until it ends; the player is told so, and whoever he
 							// controls stays his.
-							if (ai.enterControl(entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
+							if (heldOrders.control(*ecsWorld, entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
 								toastNeedsAMoment(entityId);
 								return;
 							}
 							// One colonist is controlled at a time; the prior one is let go.
 							if (m_controlledColonist != 0) {
-								ai.releaseControl(m_controlledColonist);
+								heldOrders.release(*ecsWorld, m_controlledColonist);
 							}
 							m_controlledColonist = entityId;
 						}
@@ -261,6 +263,9 @@ namespace {
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.onDoorSetting = [this](construction::OpeningId door, construction::DoorSetting setting) { m_drawingSystem->world().setDoorSetting(door, setting); },
 				.onCancelRemoval = [this]() { handleCancelRemoval(); },
+				.onTakeApart = [this]() { handleTakeApart(false); },
+				.onCancelTakeApart = [this]() { handleTakeApart(true); },
+				.onCropChosen = [this](fields::FieldId field, std::uint32_t crop) { handleCropChosen(field, crop); },
 				.onTurnFieldRows = [this](fields::FieldId field) { rowHandle->toggle(field); },
 				.onFieldRenamed = [this](fields::FieldId field, const std::string& name) { handleRenameField(field, name); },
 				.onRemoveField = [this](fields::FieldId field) { handleRemoveField(field); },
@@ -774,8 +779,8 @@ namespace {
 			cedar::Primitives::getLogicalViewport(logicalW, logicalH);
 
 			// Every move of a stroke counts, where update() sees only where a frame leaves the pointer.
-			if (event.type == Type::PointerMove && m_drawingSystem->hasPendingPress() &&
-				pointerTargetOf(event.position) == world_sim::PointerTarget::World) {
+			if (event.type == Type::PointerMove && m_drawingSystem->isPainting() &&
+				world_sim::toolReachesGround(pointerTargetOf(event.position), /*strokeHeld=*/true)) {
 				m_drawingSystem->paintTo(event.position.x, event.position.y, logicalW, logicalH);
 				return false;
 			}
@@ -881,7 +886,7 @@ namespace {
 			// the selection or falls through.
 			if (event.mouseButton == sitka::MouseButton::Right && m_controlledColonist != 0) {
 				const world::WorldPoint clicked = m_camera->screenToWorld(event.position.x, event.position.y, logicalW, logicalH, kPixelsPerMeter);
-				if (const auto goal = moveOrder.give(*ecsWorld, m_controlledColonist, clicked)) {
+				if (const auto goal = heldOrders.walk(*ecsWorld, m_controlledColonist, clicked)) {
 					m_moveMarkerWorld = *goal;
 					m_moveMarkerTtl = 1.0F;
 				}
@@ -961,6 +966,7 @@ namespace {
 			}
 			if (!frame.input.mouse[static_cast<std::size_t>(sitka::MouseButton::Left)].down) {
 				orderTool.leftButtonUp();
+				m_drawingSystem->leftButtonUp();
 			}
 			updateOrderPreview(frame.input.pointer, (frame.input.mods & sitka::ModControl) != 0);
 			// Likewise a placement press whose release the interface took or the lost focus swallowed.
@@ -985,12 +991,12 @@ namespace {
 			pointerWasWithTool = withTool;
 
 			// The drawing tool's and placement's previews follow the pointer every frame, so they track the world
-			// moving under a still cursor, but not while the pointer is over the ui. Placement settles again only when
+			// moving under a still cursor, but not while the pointer is over the ui, unless a stroke is held. Placement settles again only when
 			// the pointer, Alt, the press, or a world revision moved, and every few frames for items placed nearby.
 			// A mark badge's reason reads while the pointer is over it, so only while the pointer is over the world and
 			// no tool has it.
 			markPointer.reset();
-			if (windowPresence.pointerInWindow && pointer == world_sim::PointerTarget::World) {
+			if (windowPresence.pointerInWindow && world_sim::toolReachesGround(pointer, m_drawingSystem->isPainting())) {
 				if (!m_drawingSystem->isActive() && !m_placementSystem->isActive() && !orderTool.active()) {
 					markPointer = frame.input.pointer;
 				}
@@ -1016,12 +1022,12 @@ namespace {
 				}
 			}
 
-			// Over the interface or outside the window no move reaches a held stroke, and what was painted on the way there
-			// must be seen before the release places it.
+			// Outside the window no move reaches a held stroke, and what was painted on the way there must be seen before the
+			// release places it.
 			m_drawingSystem->refreshStroke();
 
-			// Fade out the player move-order marker.
-			if (m_moveMarkerTtl > 0.0F) {
+			// Fade out the player move-order marker, once the walk it marks is given.
+			if (m_moveMarkerTtl > 0.0F && !heldOrders.holdsWalk(m_controlledColonist)) {
 				m_moveMarkerTtl -= dt;
 			}
 
@@ -1078,21 +1084,36 @@ namespace {
 			// (Magic Mouse, trackpad), many small deltas a gesture, step once a notch.
 			constexpr float kScrollThreshold = 1.0F;
 			m_scrollAccumulator += std::exchange(m_pendingScroll, 0.0F);
+			int viewportWidth = 0;
+			int viewportHeight = 0;
+			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
+			const world::CoveredEdges covered = world_sim::GameUI::coveredEdges(ui().getScale());
+			const auto				  zoomTo = [&](std::size_t index) {
+				   if (!m_drawingSystem->isPainting()) {
+					   m_camera->setZoomIndex(index);
+				   } else if (m_camera->zoomAbout(frame.input.pointer, index, viewportWidth, viewportHeight, kPixelsPerMeter, covered)) {
+					   // A stroke goes on from the ground it is on: any other would be painted in on the way to it.
+					   m_drawingSystem->followZoom();
+				   }
+			};
+			if (std::exchange(zoomResetAsked, false)) {
+				zoomTo(world::kDefaultZoomIndex);
+			}
 			while (m_scrollAccumulator >= kScrollThreshold) {
-				m_camera->zoomIn();
+				zoomTo(m_camera->zoomIndex() + 1);
 				m_scrollAccumulator -= kScrollThreshold;
 			}
 			while (m_scrollAccumulator <= -kScrollThreshold) {
-				m_camera->zoomOut();
+				zoomTo(m_camera->zoomIndex() - std::min<std::size_t>(m_camera->zoomIndex(), 1));
 				m_scrollAccumulator += kScrollThreshold;
 			}
 
 			auto updateStart = Clock::now();
+			// Asked once, after the frame's input: a pause stops this frame's update. Paused, the simulation isn't updated at
+			// all; the player still looks round and gives orders, and what the simulation makes of them comes after.
+			const bool paused = ecsWorld->getSystem<ecs::TimeSystem>().isPaused();
 
-			int viewportWidth = 0;
-			int viewportHeight = 0;
-			cedar::Primitives::getLogicalViewport(viewportWidth, viewportHeight);
-			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, world_sim::GameUI::coveredEdges(ui().getScale()));
+			m_camera->keepOffPoles(viewportHeight, kPixelsPerMeter, covered);
 			m_camera->update(dt);
 
 			std::vector<geometry::globe::Place> colonistPlaces;
@@ -1117,18 +1138,29 @@ namespace {
 			buildings.sync(m_drawingSystem->world());
 			buildings.setPreview(m_drawingSystem->previewOutline());
 
+			if (!paused) {
+				placeHerds();
+				giveHeldOrders();
+			}
+			// Each paused frame too, or a pause's orders would be written by kind and not as they were given.
 			if (app::kDevServerCompiledIn && recorder != nullptr) {
 				recorder->beforeUpdate();
 			}
-			ecsWorld->update(dt);
-			collectEntities(dt, viewportWidth, viewportHeight);
-			ground->letGoOfLanding(); // the crew took holds of their own in that update
-			m_drawingSystem->mergeTouchingFloors();
-			if (app::kDevServerCompiledIn && recorder != nullptr) {
-				recorder->afterUpdate(static_cast<double>(dt));
+			if (!paused) {
+				ecsWorld->update(dt);
 			}
-			// After the recorder has looked, so that where he is sent now is written down as a move order.
-			moveOrder.follow(*ecsWorld);
+			collectEntities(dt, viewportWidth, viewportHeight);
+			if (!paused) {
+				ground->letGoOfLanding(); // the crew took holds of their own in that update
+				m_drawingSystem->mergeTouchingFloors();
+			}
+			if (app::kDevServerCompiledIn && recorder != nullptr) {
+				recorder->afterUpdate(paused ? 0.0 : static_cast<double>(dt));
+			}
+			if (!paused) {
+				// After the recorder has looked, so that where he is sent now is written down as a move order.
+				moveOrder.follow(*ecsWorld);
+			}
 
 			// A selection ends with its thing, whatever took it, and follows a crate that is installed or packed up.
 			if (world_sim::Selection live = world_sim::liveSelection(
@@ -1527,7 +1559,7 @@ namespace {
 					timeSystem.setSpeed(ecs::GameSpeed::VeryFast);
 					return true;
 				case sitka::Key::Home:
-					m_camera->setZoomIndex(world::kDefaultZoomIndex);
+					zoomResetAsked = true;
 					return true;
 				default:
 					return false;
@@ -1610,9 +1642,17 @@ namespace {
 
 		/// Hands the controlled colonist back to his own decisions; his pending move order goes with it.
 		void releaseControlledColonist() {
-			ecsWorld->getSystem<ecs::AIDecisionSystem>().releaseControl(m_controlledColonist);
+			heldOrders.release(*ecsWorld, m_controlledColonist);
 			m_controlledColonist = 0;
 			m_moveMarkerTtl = 0.0F;
+		}
+
+		/// What the player ordered in a pause. One in whom an episode began meanwhile is not his to drive after all.
+		void giveHeldOrders() {
+			for (const ecs::EntityID colonist : heldOrders.give(*ecsWorld)) {
+				forgetControlOf(colonist);
+				toastNeedsAMoment(colonist);
+			}
 		}
 
 		// The topmost menu, dialog or panel; null when there is none.
@@ -1646,7 +1686,7 @@ namespace {
 					 .needLevels = needLevels},
 				.ground = ground->keeper(),
 				.placement = *m_placementExecutor,
-				.orbit = std::make_shared<const worldgen::PlanetOrbit>(m_planet->orbit),
+				.planet = m_planet,
 				.clockStart = clockStart,
 				.sessionSeed = sessionSeed,
 				.notices = {
@@ -1716,7 +1756,6 @@ namespace {
 		/// cancelling those of chunks that unloaded and dropping their placement data.
 		void processNewChunks() {
 			m_asyncProcessor->update();
-			placeHerds();
 		}
 
 		/// The loaded ground as herd placement asks about it: a point of a chunk not loaded is no biome and no footing.
@@ -1790,35 +1829,29 @@ namespace {
 			m_placementSystem->cancelInstall(furnitureSel->entityId);
 		}
 
-		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
+		/// Re-package an INSTALLED item (a storage container or a station, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
-		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
-		/// (RimWorld-style). Once the player picks the spot, the placing work carries and installs it (Packaged
-		/// removed, navmesh reclaims the old footprint via the entity-move path).
+		/// immediately enters placement mode. What a storage container holds rides along untouched, and so do a station's
+		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it.
 		void handleMoveFurniture() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		furnitureSel = std::get_if<world_sim::FurnitureSelection>(&sel);
-			if (furnitureSel == nullptr) {
-				LOG_WARNING(Game, "Cannot move furniture: no furniture selected");
-				return;
-			}
-			// Only installed furniture is movable here; an already-packaged one uses the Place flow.
-			if (furnitureSel->isPackaged || ecsWorld->hasComponent<ecs::Packaged>(furnitureSel->entityId)) {
-				LOG_WARNING(Game, "Cannot move furniture: entity %u is already packaged", static_cast<uint32_t>(furnitureSel->entityId));
+			// One already packaged uses the Place flow.
+			const std::optional<world_sim::MovableItem> item = world_sim::movableItem(*ecsWorld, m_selectionSystem->current());
+			if (!item.has_value()) {
+				LOG_WARNING(Game, "Cannot move item: nothing that can be moved is selected");
 				return;
 			}
 
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
-			ecs::package(*ecsWorld, furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
+			ecs::package(*ecsWorld, item->entityId, ecs::Packaged{std::nullopt, false});
 
 			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
 			orderTool.leave();
-			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
+			m_placementSystem->beginRelocation(item->entityId, item->defName);
 			LOG_INFO(
 				Game,
-				"Re-packaged installed furniture '%s' (entity %u) for move - awaiting placement",
-				furnitureSel->defName.c_str(),
-				static_cast<uint32_t>(furnitureSel->entityId)
+				"Re-packaged installed item '%s' (entity %u) for move - awaiting placement",
+				item->defName.c_str(),
+				static_cast<uint32_t>(item->entityId)
 			);
 		}
 
@@ -1958,6 +1991,12 @@ namespace {
 			}
 		}
 
+		void handleCropChosen(fields::FieldId field, std::uint32_t crop) {
+			if (const std::string refusal = simulation->fields().setCrop(field, crop); !refusal.empty()) {
+				LOG_WARNING(Game, "Cannot pick the crop of field #%llu: %s", static_cast<unsigned long long>(field), refusal.c_str());
+			}
+		}
+
 		void handleRenameField(fields::FieldId field, const std::string& name) {
 			if (const std::string refusal = simulation->fields().rename(field, name); !refusal.empty()) {
 				LOG_WARNING(Game, "Cannot rename field #%llu: %s", static_cast<unsigned long long>(field), refusal.c_str());
@@ -2047,7 +2086,7 @@ namespace {
 
 		/// Handle Demolish foundation, or Cancel on a blueprint, from a foundation's info panel
 		/// (DrawingSystem::demolishFoundation): a colonist tears it down over time, and the deconstructed-completion
-		/// callback removes the topology; a blueprint no work has gone into goes at the next construction tick.
+		/// callback removes the topology; a blueprint no work has gone into goes at once.
 		void handleDemolishFoundation() {
 			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
@@ -2158,6 +2197,38 @@ namespace {
 			despawnCancelledRemoval(order);
 			gameUI->pushNotification("Removal cancelled", "The floor stays", sitka::ToastSeverity::Info);
 			m_selectionSystem->clearSelection();
+		}
+
+		/// Handle Deconstruct, Remove, or the order's Cancel from a placed item's panel (GameSimulation::takeApart). An item
+		/// that waits for a colonist stays selected, so its Cancel is at hand.
+		void handleTakeApart(bool takesBack) {
+			const ecs::EntityID item = world_sim::placedItem(*ecsWorld, m_selectionSystem->current());
+			const auto*			appearance = ecsWorld->getComponent<ecs::Appearance>(item);
+			if (appearance == nullptr) {
+				LOG_WARNING(Game, "Cannot take apart: no placed item selected");
+				return;
+			}
+			const std::string defName = appearance->defName;
+			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
+			if (takesBack) {
+				if (simulation->cancelTakeApart(item)) {
+					gameUI->pushNotification("Order cancelled", label, sitka::ToastSeverity::Info);
+				}
+				return;
+			}
+			if (!ecs::canBeTakenApart(*ecsWorld, item) || ecs::isOrderedApart(*ecsWorld, item)) {
+				LOG_WARNING(Game, "Cannot take '%s' apart", defName.c_str());
+				return;
+			}
+			m_placementSystem->cancelInstall(item); // and the ghost picking a spot for it
+			if (ecs::isMadeOfNothing(defName)) {
+				m_selectionSystem->clearSelection();
+				simulation->takeApart(item);
+				gameUI->pushNotification("Removed", label, sitka::ToastSeverity::Info);
+				return;
+			}
+			simulation->takeApart(item);
+			gameUI->pushNotification("Marked to be taken apart", label, sitka::ToastSeverity::Info);
 		}
 
 		/// The spawned harvestables the marks are read against (MarkSystem::spawnedHarvestables), brought up to date.
@@ -2342,6 +2413,7 @@ namespace {
 		world::WorldPoint m_moveMarkerWorld;
 		float		  m_moveMarkerTtl = 0.0F;
 		world_sim::MoveOrder moveOrder;
+		world_sim::HeldOrders heldOrders{moveOrder};
 		// Planet forwarded from GameWorldState for the /api/state?what=landing readback.
 		std::shared_ptr<const worldgen::GeneratedWorld> m_planet;
 		std::optional<worldgen::globe::Landing>							landingSite;
@@ -2436,6 +2508,7 @@ namespace {
 		// Accumulates fractional scroll deltas and triggers zoom only when threshold is crossed
 		float m_scrollAccumulator = 0.0F;
 		float m_pendingScroll = 0.0F; // wheel the ui didn't take, since the last update
+		bool  zoomResetAsked = false; // Home, since the last update
 
 		// The pause menu paused a running game, so closing it resumes
 		bool m_resumeAfterPauseMenu = false;

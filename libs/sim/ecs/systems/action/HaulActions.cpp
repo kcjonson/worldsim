@@ -10,6 +10,7 @@
 #include "../../PointText.h"
 #include "../../SetDown.h"
 #include "../../StoreOrDrop.h"
+#include "../../TakeApart.h"
 #include "../../UniqueItems.h"
 #include "../../WorkServices.h"
 #include "../../WhereItGoes.h"
@@ -83,6 +84,9 @@ namespace ecs {
 					receiver.itemDefName.c_str(),
 					static_cast<unsigned long long>(receiver.receiverEntityId)
 				);
+				return false;
+			}
+			if (isOrderedApart(*world, stationEntity)) {
 				return false;
 			}
 
@@ -200,7 +204,8 @@ namespace ecs {
 		const auto& lifted = action.packagedThing();
 		const auto	packagedEntity = static_cast<EntityID>(lifted.packagedEntityId);
 		const auto* packaged = world->getComponent<Packaged>(packagedEntity);
-		if (packaged == nullptr || packaged->beingCarried) {
+		// It can be ordered taken apart while he is lifting it.
+		if (packaged == nullptr || packaged->beingCarried || isOrderedApart(*world, packagedEntity)) {
 			return false;
 		}
 

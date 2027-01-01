@@ -24,6 +24,7 @@
     </row>
     <row id="foraging" label="Foraging" doing="foraging">
       <match work="cut_for_goal harvest_marked" cut="harvest" itemCategory="Food"/>
+      <match work="gather_seed"/>
     </row>
     <row id="hunting" label="Hunting" doing="hunting">
       <match work="hunt_marked"/>
@@ -50,6 +51,9 @@
       <row id="furniture_install" label="Install furniture" doing="installing furniture">
         <match work="place_packaged"/>
       </row>
+    </row>
+    <row id="dig" label="Dig" doing="digging">
+      <match work="cut_for_goal dig_marked" cut="dig"/>
     </row>
     <row id="deconstruct" label="Deconstruct" doing="deconstructing">
       <match work="deconstruct"/>

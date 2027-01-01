@@ -430,6 +430,18 @@ namespace {
 		ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("TestPartsBox"));
 	}
 
+	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
+	void loadTestPartsStation() {
+		ASSERT_TRUE(assets::loadTestViewConfig());
+		ASSERT_TRUE(
+			assets::AssetRegistry::Get().loadDefinitions(
+				(test_support::repoRoot() / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(),
+				assets::AssetChecks::Game
+			)
+		);
+		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
+	}
+
 	// The shipped construction config, which the wall tests need; call it through ASSERT_NO_FATAL_FAILURE.
 	void loadConstructionConfig() {
 		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
@@ -907,6 +919,168 @@ TEST_F(PlacementFordTest, ANewItemStaysOnThePointerOncePlacedAndACrateDoesNot) {
 	hover({13.0F, kCreekY + 6.0F});
 	ASSERT_TRUE(release());
 	EXPECT_FALSE(placement->isActive()) << "a crate is one item";
+}
+
+TEST_F(PlacementFordTest, ASpotChosenForACrateIsTakenBeforeAnyUpdate) {
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	placement->beginRelocation(crate, kBox);
+	const glm::vec2 spot{13.0F, kCreekY + 6.0F};
+	hover(spot);
+	ASSERT_TRUE(release());
+
+	placement->selectBuildItem(kBox);
+	hover(spot);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
+	EXPECT_FALSE(release());
+}
+
+// With no update between: a spot given up, by a cancel or for another, is free at once, and a crate's own is never in its way.
+TEST_F(PlacementFordTest, ASpotACrateNoLongerGoesToIsFreeBeforeAnyUpdate) {
+	const ecs::EntityID crate = seen.world.createEntity();
+	ecs::setPosition(seen.world, crate, ecs::test::pointFromLanding({16.0F, kCreekY + 8.0F}));
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	const auto pick = [&](glm::vec2 spot) {
+		placement->beginRelocation(crate, kBox);
+		hover(spot);
+		return release();
+	};
+	const auto refusedOn = [&](glm::vec2 spot) {
+		placement->selectBuildItem(kBox);
+		hover(spot);
+		return placement->ghostRefusal();
+	};
+	const glm::vec2 first{10.0F, kCreekY + 3.0F};
+	const glm::vec2 second{13.0F, kCreekY + 6.0F};
+	ASSERT_TRUE(pick(first));
+	placement->cancelInstall(crate);
+	EXPECT_EQ(refusedOn(first), std::nullopt);
+
+	ASSERT_TRUE(pick(second));
+	EXPECT_EQ(refusedOn(first), std::nullopt);
+	EXPECT_EQ(refusedOn(second), construction::PlacementRefusal::OverlapsItem);
+
+	EXPECT_TRUE(pick(second + glm::vec2{0.2F, 0.0F})) << "over its own spot";
+	ASSERT_TRUE(pick(first));
+	EXPECT_EQ(refusedOn(second), std::nullopt) << "picked elsewhere with no cancel";
+	EXPECT_EQ(refusedOn(first), construction::PlacementRefusal::OverlapsItem);
+}
+
+// Packed up in one pause, two installed items each go where the other stood: neither the index nor the ground the mesh
+// still has them on is in the way, of a body or of the room to use one.
+TEST_F(PlacementFordTest, TwoInstalledItemsSwapPlacesBeforeAnyUpdate) {
+	loadTestPartsBox();
+	loadTestPartsStation();
+	placement->cancel();
+	const glm::vec2		boxAt{10.0F, kCreekY + 3.0F};
+	const glm::vec2		stationAt{14.0F, kCreekY + 5.0F};
+	const ecs::EntityID box = placement->spawnEntity("TestPartsBox", pointFromLanding(boxAt), 0);
+	const ecs::EntityID station = placement->spawnEntity("TestPartsStation", pointFromLanding(stationAt), 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	ASSERT_TRUE(navigation->placedObstacleInNavMesh(box) && navigation->placedObstacleInNavMesh(station));
+	const auto pick = [this](ecs::EntityID item, const char* defName, glm::vec2 spot) {
+		placement->beginRelocation(item, defName);
+		hover(spot);
+		EXPECT_EQ(placement->ghostRefusal(), std::nullopt) << defName;
+		return release();
+	};
+
+	ecs::package(seen.world, box, ecs::Packaged{});
+	// The box's body lay under the station's strip here.
+	EXPECT_EQ(
+		placement->refusalAt("TestPartsStation", pointFromLanding(boxAt - glm::vec2{0.0F, 0.75F}), 0, station, world_sim::PlacementSystem::PlacementRules::Player),
+		std::nullopt
+	);
+	ecs::package(seen.world, station, ecs::Packaged{});
+	EXPECT_TRUE(pick(box, "TestPartsBox", stationAt));
+	EXPECT_TRUE(pick(station, "TestPartsStation", boxAt));
+
+	placement->selectBuildItem("TestPartsBox");
+	hover(stationAt);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem) << "taken again";
+
+	// The ground under the old bodies opens as the patches land.
+	const ecs::PlacedItemIndex& items = seen.world.getSystem<ecs::PlacedItemSystem>().items();
+	for (int tick = 0; tick < 4; ++tick) {
+		seen.world.update(0.016F);
+	}
+	for (const ecs::EntityID item : {box, station}) {
+		const ecs::PlacedItemIndex::Entry* target = items.find(item);
+		ASSERT_NE(target, nullptr);
+		EXPECT_TRUE(target->pending);
+		EXPECT_EQ(target->use, ecs::UseState::Usable) << target->defName;
+	}
+}
+
+// Removed in a pause, a spot leaves the ground it was on free before any update.
+TEST_F(PlacementFordTest, AnItemGoesWhereARemovedSpotWasBeforeAnyUpdate) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(
+		assets::AssetRegistry::Get().loadDefinitions(
+			(test_support::repoRoot() / "assets" / "world" / "beds" / "SleepingSpot" / "SleepingSpot.xml").string(), assets::AssetChecks::Game
+		)
+	);
+	placement->cancel();
+	const glm::vec2		at{10.0F, kCreekY + 3.0F};
+	const ecs::EntityID spot = placement->spawnEntity("SleepingSpot", pointFromLanding(at), 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	placement->selectBuildItem("SleepingSpot");
+	hover(at);
+	ASSERT_NE(placement->ghostRefusal(), std::nullopt);
+
+	// As GameSimulation::takeApart removes it.
+	seen.world.getSystem<ecs::PlacedItemSystem>().items().takeOut(spot);
+	ecs::destroyWorldEntity(seen.world, spot);
+	hover(at);
+	EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
+	EXPECT_TRUE(release());
+}
+
+// Set up and moved on in one pause, a new item leaves the spot it was first put on free, for itself and for another.
+TEST_F(PlacementFordTest, AnItemPlacedAndMovedBeforeAnyUpdateFreesItsFirstSpot) {
+	loadTestPartsBox();
+	placement->cancel();
+	const glm::vec2 first{10.0F, kCreekY + 3.0F};
+	const glm::vec2 second{14.0F, kCreekY + 5.0F};
+	const auto		put = [this](glm::vec2 spot) {
+		 hover(spot);
+		 EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
+		 return release();
+	};
+	placement->selectBuildItem("TestPartsBox");
+	ASSERT_TRUE(put(first));
+	placement->cancel();
+	ecs::EntityID item = ecs::kInvalidEntity;
+	for (auto [entity, appearance] : seen.world.view<ecs::Appearance>()) {
+		item = appearance.defName == "TestPartsBox" ? entity : item;
+	}
+	ASSERT_NE(item, ecs::kInvalidEntity);
+
+	ecs::package(seen.world, item, ecs::Packaged{});
+	placement->beginRelocation(item, "TestPartsBox");
+	hover(first + glm::vec2{0.2F, 0.0F});
+	EXPECT_EQ(placement->ghostRefusal(), std::nullopt) << "over its own first spot";
+	EXPECT_TRUE(put(second));
+	placement->selectBuildItem("TestPartsBox");
+	EXPECT_TRUE(put(first));
+	hover(second);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
+}
+
+// An item packed up with a target, as the dev verb does, takes the target's spot at once.
+TEST_F(PlacementFordTest, ATargetGivenAsAnItemIsPackedUpIsTakenBeforeAnyUpdate) {
+	loadTestPartsBox();
+	const glm::vec2		spot{13.0F, kCreekY + 6.0F};
+	const ecs::EntityID crate = placement->spawnEntity("TestPartsBox", pointFromLanding({16.0F, kCreekY + 8.0F}), 0);
+	ecs::package(seen.world, crate, ecs::Packaged{.targetPosition = pointFromLanding(spot), .targetRotation = 0.0F});
+	placement->selectBuildItem("TestPartsBox");
+	hover(spot);
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
 }
 
 // Cancel takes back the spot a crate was to be installed at, and the pick of another for it; the crate stays where it lies
@@ -1621,18 +1795,6 @@ TEST_F(PlacementUnbuiltSiteTest, WhatIsPutDownInACourtyardStaysInIt) {
 }
 
 namespace {
-
-	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
-	void loadTestPartsStation() {
-		ASSERT_TRUE(assets::loadTestViewConfig());
-		ASSERT_TRUE(
-			assets::AssetRegistry::Get().loadDefinitions(
-				(test_support::repoRoot() / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(),
-				assets::AssetChecks::Game
-			)
-		);
-		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
-	}
 
 	constexpr world_sim::PlacementSystem::PlacementRules kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
 

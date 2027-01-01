@@ -93,6 +93,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/FieldSeed.h>
 #include <world/coordinates/CornerBox.h>
 #include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
@@ -110,6 +111,7 @@
 #include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/VisionSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/WeatherSystem.h>
 #include <ecs/systems/WorkHistorySystem.h>
 #include <ecs/DayPhase.h>
 #include <worldgen/orbit/Season.h>
@@ -343,6 +345,7 @@ namespace world_sim {
 			 {DevParam::id("id").required(), DevParam::text("pts").required(), DevParam::flag("subtract")},
 			 &DevCommandHandler::devFoundationModify, kModifyLeastPoints);
 		verb("field", {DevParam::text("pts").required(), DevParam::number("rows", 0.0, 180.0)}, &DevCommandHandler::devField, kFieldLeastPoints);
+		verb("field-crop", {DevParam::id("id").required(), DevParam::text("crop")}, &DevCommandHandler::devFieldCrop);
 		verb("field-remove", {DevParam::id("id").required()}, &DevCommandHandler::devFieldRemove);
 		verb("till", {DevParam::id("id").required(), DevParam::number("area", 0.0).required()}, &DevCommandHandler::devTill);
 		verb("walls",
@@ -805,13 +808,7 @@ namespace world_sim {
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, *placed, turn).empty()) {
 				continue;
 			}
-			spawned.push_back(m_ctx.placement->spawnEntity(def, *placed, turn));
-			// The placed item index sees the item only at the next tick: held until then, so the next spot keeps off it.
-			if (PlacementSystem::isPartsDef(def)) {
-				if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
-					items->items().hold(def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
-				}
-			}
+			spawned.push_back(m_ctx.placement->setUp(def, *placed, turn));
 		}
 		const glm::vec2 atMeters(devMetersFromLanding(at));
 		if (spawned.empty()) {
@@ -1780,13 +1777,14 @@ namespace world_sim {
 		// Work comes off a built wall only under a demolition order, given here as its info panel gives it. A
 		// blueprint takes the same order with down=1.
 		const bool built = blueprint->phase == ecs::StructureBlueprint::BuildPhase::Complete;
+		// Before the order, which would cancel a blueprint with no work in it.
+		blueprint->workDone = done * blueprint->workTotal;
 		if (built || devFlag(param(cmd, "down"))) {
 			if (!blueprint->demolishing && !m_ctx.drawing->demolishWall(structure->graphId).given) {
 				return refuse("work: no demolition order could be given on #" + param(cmd, "id"));
 			}
 			blueprint->teardownBegun = blueprint->teardownBegun || built;
 		}
-		blueprint->workDone = done * blueprint->workTotal;
 		LOG_INFO(Game, "[DevAPI] work: wall #%llu at %.2f of its work", static_cast<unsigned long long>(id), static_cast<double>(done));
 		return {};
 	}
@@ -1880,6 +1878,19 @@ namespace world_sim {
 		const fields::Field& field = *m_ctx.simulation->fields().get(added.id);
 		LOG_INFO(Game, "[DevAPI] field #%llu made (%zu pts)", static_cast<unsigned long long>(field.id), field.ring.size());
 		return {.okFields = ",\"id\":" + std::to_string(field.id) + ",\"entity\":" + std::to_string(field.entity)};
+	}
+
+	DevRefusal DevCommandHandler::devFieldCrop(const DevCall& cmd) {
+		const fields::FieldId id = std::strtoull(param(cmd, "id").c_str(), nullptr, 10);
+		const std::string	  plant = param(cmd, "crop");
+		const std::uint32_t	  crop = assets::AssetRegistry::Get().getDefNameId(plant);
+		if (!plant.empty() && !ecs::seedOf(crop).has_value()) {
+			return refuse("field-crop: '" + plant + "' has no <cultivation>");
+		}
+		if (const std::string refusal = m_ctx.simulation->fields().setCrop(id, crop); !refusal.empty()) {
+			return refuse("field-crop: " + refusal);
+		}
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devFieldRemove(const DevCall& cmd) {
@@ -2988,7 +2999,7 @@ namespace world_sim {
 		bool first = true;
 		for (auto [entity, workQueue, location] : m_ctx.world->view<ecs::WorkQueue, ecs::Location>()) {
 			const glm::vec2 meters(devMetersFromLanding(location.point));
-			if (!ecs::isWorkingStation(*m_ctx.world, entity)) {
+			if (!ecs::isInstalledStation(*m_ctx.world, entity)) {
 				continue;
 			}
 			out << (first ? "" : ",");
@@ -3130,7 +3141,7 @@ namespace world_sim {
 			out << ",\"light\":{\"alpha\":" << m_ctx.nightShade->lastAlpha() << "}";
 		}
 		if (m_ctx.camera != nullptr) {
-			// The sun at the centre of the view, which the day dial shows.
+			// The sun at the centre of the view, which the day dial shows, and the air there.
 			const world::WorldPoint		  centre = m_ctx.camera->center();
 			const glm::vec2				  centreMeters(devMetersFromLanding(centre));
 			const worldgen::LatLon		  place = timeSystem.latLonAt(centre);
@@ -3142,7 +3153,8 @@ namespace world_sim {
 				<< "\",\"sunElevationDeg\":" << sun.elevationRadians * kDegreesPerRadian
 				<< ",\"sunAzimuthDeg\":" << sun.azimuthRadians * kDegreesPerRadian << ",\"daylightFraction\":" << sun.daylightFraction
 				<< ",\"sunlightPhaseRadians\":" << sunlight.phaseRadians << ",\"sunlightSwingFraction\":" << sunlight.swingFraction
-				<< ",\"hasSeasonalSwing\":" << (sunlight.hasSeasonalSwing ? "true" : "false") << "}";
+				<< ",\"hasSeasonalSwing\":" << (sunlight.hasSeasonalSwing ? "true" : "false")
+				<< ",\"dailyMeanTemperatureC\":" << m_ctx.world->getSystem<ecs::WeatherSystem>().dailyMeanTemperature(centre) << "}";
 		}
 		out << "}";
 	}

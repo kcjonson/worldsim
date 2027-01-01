@@ -515,15 +515,15 @@ class ActionSystemTest : public ::testing::Test {
 		);
 	}
 
-	/// A bed the colonist remembers where he stands.
-	ChainTarget bedWhereHeStands(EntityID entity, const std::string& defName = "Bed") {
+	/// A thing of definition `defName` the colonist remembers where he stands.
+	ChainTarget thingWhereHeStands(EntityID entity, const std::string& defName) {
 		auto&			registry = assets::AssetRegistry::Get();
 		const glm::vec2 at = world::offset(kLanding, world->getComponent<ecs::Location>(entity)->point);
-		const uint32_t	bed = registry.getDefNameId(defName);
-		world->getComponent<Memory>(entity)->rememberWorldEntity(kLanding + at, bed, registry.getCapabilityMask(bed));
+		const uint32_t	thing = registry.getDefNameId(defName);
+		world->getComponent<Memory>(entity)->rememberWorldEntity(kLanding + at, thing, registry.getCapabilityMask(thing));
 		ChainTarget target;
-			target.identity = placeKey(kLanding + at, bed);
-		target.defNameId = bed;
+			target.identity = placeKey(kLanding + at, thing);
+		target.defNameId = thing;
 		target.position = kLanding + at;
 		target.goal = kLanding + at;
 		return target;
@@ -896,13 +896,13 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	EXPECT_FLOAT_EQ(needs->get("energy").value, 90.0F); // 40 + 50
 
 	// On a sleeping spot (55) the same sleep restores 55, and in a bed (70) 70: 100 at the place's quality.
-	setupArrivedOnChain(colonist, "human/sleep", "energy", bedWhereHeStands(colonist, "SleepingSpot"));
+	setupArrivedOnChain(colonist, "human/sleep", "energy", thingWhereHeStands(colonist, "SleepingSpot"));
 	setNeedValue(colonist, "energy", 20.0F);
 	world->update(0.1F);
 	world->update(480.0F);
 	EXPECT_NEAR(needs->get("energy").value, 75.0F, 1e-4F); // 20 + 55
 
-	setupArrivedOnChain(colonist, "human/sleep", "energy", bedWhereHeStands(colonist));
+	setupArrivedOnChain(colonist, "human/sleep", "energy", thingWhereHeStands(colonist, "Bed"));
 	setNeedValue(colonist, "energy", 20.0F);
 	world->update(0.1F);
 	world->update(480.0F);
@@ -992,6 +992,33 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 		}
 	}
 	EXPECT_TRUE(foundBioPile);
+}
+
+// At a thing with the toilet capability, each relief that leaves a pile on the ground meets its needs and leaves none.
+TEST_F(ActionSystemTest, NoReliefAtAToiletLeavesABioPile) {
+	assets::AssetDefinition toilet;
+	toilet.defName = "Toilet";
+	toilet.capabilities.toilet = assets::ToiletCapability{};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(toilet));
+	const auto both = createColonist({0.0F, 0.0F});
+	setNeedValue(both, "bladder", 20.0F);
+	setNeedValue(both, "digestion", 25.0F);
+	setupArrivedOnChain(both, "human/relieve_both", "bladder", thingWhereHeStands(both, "Toilet"));
+	const auto poopOnly = createColonist({10.0F, 0.0F});
+	setNeedValue(poopOnly, "digestion", 20.0F);
+	setupArrivedOnChain(poopOnly, "human/relieve_bowels", "digestion", thingWhereHeStands(poopOnly, "Toilet"));
+
+	world->update(0.1F);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(both), "human/relieve_both"));
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(poopOnly), "human/defecate"));
+	world->update(5.0F);
+
+	EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(both)->get("bladder").value, 100.0F);
+	EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(both)->get("digestion").value, 100.0F);
+	EXPECT_FLOAT_EQ(world->getComponent<NeedsComponent>(poopOnly)->get("digestion").value, 100.0F);
+	for (auto [entity, appearance] : world->view<Appearance>()) {
+		EXPECT_NE(appearance.defName, "Misc_BioPile");
+	}
 }
 
 TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
@@ -3831,41 +3858,6 @@ class ActionSystemTimeTest : public ::testing::Test {
 	std::unique_ptr<World> world;
 	TimeSystem*			   timeSystem = nullptr;
 };
-
-// Paused freezes actions: an Eat starts (the start block isn't gated on dt) but never
-// progresses, because scaledDt = deltaTime * gameTimeScale() and the pause scale is 0.
-// The hunger need stays exactly where it was even after a huge real-time step.
-TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
-	timeSystem->setSpeed(GameSpeed::Paused);
-	ASSERT_FLOAT_EQ(timeSystem->gameTimeScale(), 0.0F);
-
-	auto  colonist = createHungryEater(30.0F);
-	auto* action = world->getComponent<Action>(colonist);
-	auto* needs = world->getComponent<NeedsComponent>(colonist);
-
-	world->update(100.0F); // a giant step that would finish any action at normal speed
-
-	EXPECT_TRUE(action->isActive()) << "Action starts even while paused";
-	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
-	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
-	EXPECT_EQ(action->rounds, 0U) << "no unit eaten";
-	EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 3U);
-	EXPECT_FLOAT_EQ(needs->get("hunger").value, 30.0F) << "Need not restored - action never completed";
-}
-
-// Resuming from pause lets a frozen action progress again.
-TEST_F(ActionSystemTimeTest, ResumeUnfreezesActionProgress) {
-	timeSystem->setSpeed(GameSpeed::Paused);
-	auto  colonist = createHungryEater(30.0F);
-	auto* action = world->getComponent<Action>(colonist);
-
-	world->update(1.0F); // starts but frozen
-	ASSERT_FLOAT_EQ(action->elapsed, 0.0F);
-
-	timeSystem->setSpeed(GameSpeed::Normal);
-	world->update(0.5F);
-	EXPECT_GT(action->elapsed, 0.0F) << "Progress resumes once unpaused";
-}
 
 // A faster game speed completes the same action in proportionally fewer real seconds.
 // The eat takes a berry each 120 game seconds; three take hunger from 30 past its bound of 95, so the meal lasts 360

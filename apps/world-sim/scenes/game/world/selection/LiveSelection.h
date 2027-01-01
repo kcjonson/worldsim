@@ -11,7 +11,9 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <fields/FieldStore.h>
 
+#include <optional>
 #include <span>
+#include <string>
 
 namespace world_sim {
 
@@ -42,5 +44,18 @@ namespace world_sim {
 	/// The rule liveSelection goes by for one, and so does a dialog open on it: it closes when this stops being what it
 	/// was opened on.
 	[[nodiscard]] ItemState itemState(const ecs::World& entities, ecs::EntityID item);
+
+	/// The selected furniture or station, installed or in its crate; kInvalidEntity when it is gone, or for any other selection.
+	[[nodiscard]] ecs::EntityID placedItem(const ecs::World& entities, const Selection& selection);
+
+	struct MovableItem {
+		ecs::EntityID entityId;
+		std::string	  defName;
+	};
+
+	/// The selected furniture or station when the player can move it, which the panel's Move and its press both ask: it
+	/// stands installed, isn't ordered taken apart, and is neither a site nor a thing made at one, which can't be lifted out
+	/// of the ground. None for any other selection.
+	[[nodiscard]] std::optional<MovableItem> movableItem(const ecs::World& entities, const Selection& selection);
 
 } // namespace world_sim

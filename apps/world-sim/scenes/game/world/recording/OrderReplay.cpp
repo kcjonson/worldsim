@@ -9,6 +9,7 @@
 #include <assets/TurnQuanta.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
+#include <ecs/FieldSeed.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
@@ -22,7 +23,6 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/MarkSystem.h>
-#include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/TimeSystem.h>
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
@@ -58,7 +58,7 @@ namespace world_sim {
 
 			std::string give() {
 				using Verb = std::string (Giving::*)();
-				static constexpr std::array<std::pair<std::string_view, Verb>, 23> kVerbs = {{
+				static constexpr std::array<std::pair<std::string_view, Verb>, 26> kVerbs = {{
 					{"speed", &Giving::speed},
 					{"mark", &Giving::mark},
 					{"unmark", &Giving::unmark},
@@ -73,6 +73,8 @@ namespace world_sim {
 					{"move", &Giving::move},
 					{"place", &Giving::place},
 					{"pack", &Giving::pack},
+					{"take_apart", &Giving::takeApart},
+					{"cancel_take_apart", &Giving::cancelTakeApart},
 					{"foundation", &Giving::foundation},
 					{"wall", &Giving::wall},
 					{"opening", &Giving::opening},
@@ -80,6 +82,7 @@ namespace world_sim {
 					{"demolish", &Giving::demolish},
 					{"field", &Giving::field},
 					{"field_rows", &Giving::fieldRows},
+					{"field_crop", &Giving::fieldCrop},
 					{"field_name", &Giving::fieldName},
 					{"field_remove", &Giving::fieldRemove},
 				}};
@@ -411,14 +414,7 @@ namespace world_sim {
 				if (!at || !rotation) {
 					return kUnreadable;
 				}
-				const std::string	defName = text("thing");
-				const std::uint32_t turn = assets::turnQuantaFromRadians(static_cast<float>(*rotation));
-				to.placement.spawnEntity(defName, *at, turn);
-				if (PlacementSystem::isPartsDef(defName)) {
-					world.getSystem<ecs::PlacedItemSystem>().items().hold(
-						defName, *at, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get()
-					);
-				}
+				to.placement.place(text("thing"), *at, assets::turnQuantaFromRadians(static_cast<float>(*rotation)));
 				return {};
 			}
 			std::string pack() {
@@ -437,6 +433,21 @@ namespace world_sim {
 					ecs::package(world, *item, packaged);
 				}
 				return {};
+			}
+
+			std::string takeApart() {
+				const auto item = thing();
+				if (!item) {
+					return kNoThing;
+				}
+				return to.simulation.takeApart(*item) ? std::string() : "it can't be taken apart";
+			}
+			std::string cancelTakeApart() {
+				const auto item = thing();
+				if (!item) {
+					return kNoThing;
+				}
+				return to.simulation.cancelTakeApart(*item) ? std::string() : "there is no order to take back, or its work has begun";
 			}
 
 			std::string foundation() {
@@ -540,6 +551,14 @@ namespace world_sim {
 					return kUnreadable;
 				}
 				return to.simulation.fields().setRows(fieldNamed(line.value("field")).value_or(fields::kInvalidField), static_cast<std::int32_t>(*rows));
+			}
+			std::string fieldCrop() {
+				const std::string	plant = text("crop");
+				const std::uint32_t crop = assets::AssetRegistry::Get().getDefNameId(plant);
+				if (!plant.empty() && !ecs::seedOf(crop).has_value()) {
+					return "nobody can grow that";
+				}
+				return to.simulation.fields().setCrop(fieldNamed(line.value("field")).value_or(fields::kInvalidField), crop);
 			}
 			std::string fieldName() {
 				return to.simulation.fields().rename(fieldNamed(line.value("field")).value_or(fields::kInvalidField), text("name"));

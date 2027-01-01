@@ -217,6 +217,8 @@ namespace world_sim::testing {
 							calls.push_back(std::format("door {} {}", door, static_cast<int>(setting)));
 							drawingSystem->world().setDoorSetting(door, setting);
 						},
+					.onCropChosen =
+						[this](fields::FieldId field, std::uint32_t crop) { EXPECT_EQ(fieldStore.setCrop(field, crop), ""); },
 					.onTurnFieldRows = [this](fields::FieldId field) { calls.push_back("turn rows " + std::to_string(field)); },
 					.onFieldRenamed =
 						[this](fields::FieldId field, const std::string& name) { EXPECT_EQ(fieldStore.rename(field, name), ""); },
@@ -1327,7 +1329,7 @@ namespace world_sim::testing {
 		};
 		scene.selection = CraftingStationSelection{.entityId = scene.entities().station, .defName = "CraftingArea", .point = {}};
 		frame();
-		EXPECT_EQ(actions(), std::vector<std::string>{"entity_action_open_crafting"});
+		EXPECT_EQ(actions(), (std::vector<std::string>{"entity_action_open_crafting", "entity_action_move"}));
 		FurnitureSelection box{.entityId = scene.entities().storageContainer, .defName = "StorageBox", .point = {}, .isPackaged = false};
 		scene.selection = box;
 		frame();

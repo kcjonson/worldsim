@@ -76,6 +76,8 @@ How strongly a colonist wants to sleep is to become a weighted curve over Energy
 
 **Accelerated by drinking / eating.** Each drink / food adds to bladder / poop need.
 
+**At a toilet:** he goes to the nearest free toilet he knows of within 300 m, before any spot on the ground. One colonist uses it at a time. Nobody waits for one: when every toilet is taken, too far, or out of reach, he goes on the ground. A toilet leaves no Bio Pile and never fills up. If it is removed while he uses it, he finishes and still leaves no pile.
+
 **Outdoor Relief Rules:**
 - Must be outdoors
 - NOT adjacent to water sources

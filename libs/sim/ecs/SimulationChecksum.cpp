@@ -653,7 +653,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field, GoalType::Till}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);
@@ -779,7 +779,7 @@ namespace ecs {
 			if (store != nullptr) {
 				hash.add(store->nextId());
 				addEach(hash, store->all(), [](StateHash& into, const fields::Field& field) {
-					into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.entity);
+					into.addAll(field.id, field.name, field.frame.origin(), field.rowMillidegrees, field.crop, field.entity);
 					add(into, field.ring);
 				});
 			}
@@ -787,11 +787,15 @@ namespace ecs {
 		}
 
 		// Which ends of strips have been asked about decides what the next query finds out, so it is state. What was told of them
-		// is the ground's. So is which half metre is looked at again next.
+		// is the ground's. So is which half metre is looked at again next, and the seed as it was last counted.
 		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
 			StateHash hash;
 			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
 				hash.addAll(strips->groundAsksLeft(), strips->nextFieldToLookAt(), strips->isFieldLookedAtInPart());
+				hash.add(strips->seedCount().updatesLeft);
+				for (const auto& [item, units] : strips->seedCount().onHand) {
+					hash.addAll(item, units);
+				}
 				addEach(hash, strips->foundClosed(), [](StateHash& into, const StripSystem::FoundClosed& each) {
 					add(into, each.strip);
 					into.add(each.halfMetre);

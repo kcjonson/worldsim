@@ -31,7 +31,7 @@ namespace ecs {
 
 		// The clock
 		Look,	   // half a second of play since he last decided, while he acts or strolls
-		Timer,	   // the interval, with a task; in a pause while he acts or strolls too
+		Timer,	   // the interval, with a task
 		HoldTimer, // the interval, with none to do
 	};
 	inline constexpr std::size_t kDecisionCauses = static_cast<std::size_t>(DecisionCause::HoldTimer) + 1;

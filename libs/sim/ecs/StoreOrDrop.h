@@ -41,7 +41,7 @@ namespace ecs {
 
 	/// Get rid of `goods` a colonist standing at `position` has let go of: deposit
 	/// as much as fits into placed storage within kStoreWithinReachMeters (nearest first; not
-	/// Packaged, not a crafting station, not behind a built wall), then drop the rest through
+	/// Packaged, not ordered taken apart, not a crafting station, not behind a built wall), then drop the rest through
 	/// `drop`. Somebody's own go each to the best of those in reach that takes it (bestStorageFor), still his; shared goods
 	/// go into nobody's own. Safe inside a system's view loop: it only mutates existing Inventory components and
 	/// the drop callback enqueues. `stored`, when set, is told each storage container that took something. Returns

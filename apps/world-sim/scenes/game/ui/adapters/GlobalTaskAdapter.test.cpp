@@ -14,12 +14,14 @@
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/DecisionTrace.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/StorageConfiguration.h>
+#include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
@@ -59,6 +61,7 @@ namespace world_sim::adapters {
 		/// A structure with `workDone` of `workTotal` left to tear down, and its Deconstruct goal.
 		ecs::EntityID structure(float workDone) {
 			const ecs::EntityID entity = world.createEntity();
+			world.addComponent<ecs::Structure>(entity);
 			ecs::StructureBlueprint blueprint;
 			blueprint.demolishing = true;
 			blueprint.workTotal = 100.0F;
@@ -130,6 +133,19 @@ namespace world_sim::adapters {
 		const auto known = getKnownTasks(world, claims, worker, world::test::origin());
 		ASSERT_EQ(known.size(), 1U) << "the tab lists it for the colonist tearing it down";
 		EXPECT_EQ(known[0].status, "Deconstructing");
+	}
+
+	TEST_F(GlobalTaskAdapterTest, TakingAPlacedItemApartNamesIt) {
+		assets::AssetDefinition chest;
+		chest.defName = "Test_RowChest";
+		chest.label = "Chest";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(chest));
+		const ecs::EntityID item = structure(25.0F);
+		world.removeComponent<ecs::Structure>(item);
+		world.addComponent<ecs::Appearance>(item, ecs::Appearance{.defName = "Test_RowChest"});
+		const auto rows = panel();
+		ASSERT_EQ(rows.size(), 1U);
+		EXPECT_EQ(rows[0].description, "Deconstruct Chest");
 	}
 
 	TEST_F(GlobalTaskAdapterTest, ATeardownWithNoWorkLeftOrNoBlueprintIsNotListed) {

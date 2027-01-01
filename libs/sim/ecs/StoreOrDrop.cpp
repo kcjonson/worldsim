@@ -6,6 +6,7 @@
 #include "Ownership.h"
 #include "StorageChanges.h"
 #include "StorageLevels.h"
+#include "TakeApart.h"
 #include "UniqueItems.h"
 #include "WhereItGoes.h"
 #include "World.h"
@@ -99,8 +100,10 @@ namespace ecs {
 			};
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, location] : world.view<StorageConfiguration, Inventory, Location>()) {
-				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
-				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity) || ownerOf(world, entity) != kInvalidEntity) {
+				// A packaged storage container isn't set down yet, one ordered taken apart is emptied, and a station's store
+				// only takes its recipe's bill.
+				if (world.hasComponent<Packaged>(entity) || isOrderedApart(world, entity) || world.hasComponent<WorkQueue>(entity) ||
+					ownerOf(world, entity) != kInvalidEntity) {
 					continue;
 				}
 				const float meters = metersApart(position, location.point);

@@ -3,6 +3,7 @@
 #include "assets/AssetBootstrap.h"
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
+#include "assets/PartsAsset.h"
 #include "assets/Quality.h"
 #include "assets/RecipeRegistry.h"
 #include "assets/figure/FigureDef.h"
@@ -45,7 +46,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 
 	ASSERT_EQ(recipes.problems(), std::vector<std::string>{});
 	const std::map<std::string, float> workAmounts = {
-		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
+		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"HoleInTheGround", 0.0F}, {"StorageBox", 3000.0F}, {"Shelf", 4000.0F}, {"StrawBed", 5000.0F}, {"Chair", 3000.0F},
 		{"Loom", 12000.0F}, {"ReedCloth", 6000.0F}, {"Workbench", 24000.0F}, {"Recipe_AxePrimitive", 36000.0F}, {"ShovelPrimitive", 36000.0F}, {"Recipe_AxeAtTestPartsStation", 15000.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
@@ -56,6 +57,10 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	}
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->inputs.size(), 3U);
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->inputs[0].count, 2U);
+	EXPECT_EQ(recipes.recipeMaking("StorageBox"), recipes.getRecipe("StorageBox"));
+	EXPECT_EQ(recipes.recipeMaking("SleepingSpot"), recipes.getRecipe("SleepingSpot"));
+	EXPECT_EQ(recipes.recipeMaking("TestPartsBox"), nullptr) << "placeable, and nothing makes it";
+	EXPECT_EQ(recipes.recipeMaking("AxePrimitive"), nullptr) << "made, and not placeable";
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->skillDefName, "Woodworking");
 	EXPECT_TRUE(recipes.getRecipe("StorageBox")->innate);
 	EXPECT_EQ(recipes.getRecipe("Shelf")->stationDefName, "Workbench");
@@ -64,6 +69,20 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	// sleeps better than the spot.
 	const RecipeDef* spot = recipes.getRecipe("SleepingSpot");
 	EXPECT_TRUE(spot->isStationless() && spot->inputs.empty() && spot->innate);
+	EXPECT_EQ(reg.siteOf("SleepingSpot"), nullptr);
+	// The Hole In The Ground costs nothing either, but its site has to be dug, and digging gives nothing.
+	const RecipeDef* hole = recipes.getRecipe("HoleInTheGround");
+	EXPECT_TRUE(hole->isStationless() && hole->inputs.empty() && hole->innate);
+	const AssetDefinition* site = reg.siteOf("HoleInTheGround");
+	ASSERT_NE(site, nullptr);
+	EXPECT_EQ(site->defName, "HoleInTheGroundSite");
+	EXPECT_TRUE(site->isSite());
+	EXPECT_EQ(site->capabilities.harvestable->becomes, "HoleInTheGround");
+	EXPECT_EQ(site->capabilities.harvestable->requiredToolType, "Shovel");
+	EXPECT_EQ(site->capabilities.harvestable->amountMin, 0U);
+	EXPECT_EQ(site->capabilities.harvestable->amountMax, 0U);
+	EXPECT_EQ(reg.harvestYieldId(reg.getDefNameId(site->defName)), 0U);
+	EXPECT_TRUE(reg.getDefinition("HoleInTheGround")->capabilities.toilet.has_value());
 	const RecipeDef* bed = recipes.getRecipe("StrawBed");
 	EXPECT_EQ(bed->stationDefName, "Workbench");
 	ASSERT_EQ(bed->inputs.size(), 2U);
@@ -269,6 +288,26 @@ TEST(AssetBootstrapTest, RecipeMistakesNameTheFileAndTheRecipeAndLoadNoRecipes) 
 			"tools/Bad.xml: <RecipeDef defName=\"Recipe_Bad\"> station \"Test_Bnch\" names no definition"
 		})
 	);
+
+	AssetDefinition table;
+	table.defName = "Test_Table";
+	table.parts = std::make_shared<const PartsAsset>(PartsAsset{});
+	definitions.registerTestDefinition(std::move(table));
+	{
+		const TempAssetFolder twice;
+		for (const char* name : {"Recipe_OneTable", "Recipe_TwoTable"}) {
+			twice.write(
+				std::string(name) + ".xml",
+				"<RecipeDef><defName>" + std::string(name) + "</defName><outputs><output thing=\"Test_Table\"/></outputs>" + work + "</RecipeDef>"
+			);
+		}
+		EXPECT_FALSE(recipes.loadRecipesFromFolder(twice.root));
+		EXPECT_EQ(
+			recipes.problems(),
+			std::vector<std::string>{"Recipe_TwoTable.xml: <RecipeDef defName=\"Recipe_TwoTable\"> makes \"Test_Table\", as \"Recipe_OneTable\" "
+									 "does: a placeable item has one recipe"}
+		);
+	}
 
 	const TempAssetFolder folder;
 	writeAxeRecipe(folder);

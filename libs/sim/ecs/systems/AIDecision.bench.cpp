@@ -47,6 +47,10 @@
 // field's. The player can't have a stone carried off, so bushes stand in the stones' place for 0 and 1, as many marks for the
 // one as for the other. With marks, the run fails if a colonist is offered none.
 //
+// BM_FieldSeedDecision: the gathering's colony beside range(2) fields of a hectare with a crop and no seed in storage, each
+// with its goal for seed. Every tenth of the trees is a wild plant that gives it, or with no fields a tree like the others.
+// The run fails if a colonist is offered no seed to gather.
+//
 // BM_FieldStripsDecision: range(0) colonists beside range(1) fields of a hectare with all 1,000 strips of each open, and work
 // that tills them. range(2) is how each stands before every decision: 0 idle, so he chooses; 1 holding the strip he chose; 2
 // idle with the fields past the ground he can walk; 3 the same but for one field. 2 and 3 have a nav mesh. An update is
@@ -86,6 +90,7 @@
 #include "../ActionEntries.h"
 #include "../ClaimIndex.h"
 #include "../ColonyMembership.h"
+#include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../MarkRegistry.h"
@@ -893,12 +898,79 @@ namespace {
 		return e;
 	}
 
+	/// A hectare each with a crop, in rows of five, the first `away` metres north of the landing and the third `thirdAway`; told
+	/// to `strips` and every strip cut.
+	struct HectareFields {
+		fields::FieldStore									store{fields::test::kRules};
+		fields::WorkedGround								worked;
+		std::map<ecs::EntityID, std::vector<ecs::TileGround>> ground;
+		std::vector<ecs::EntityID>							entities;
+
+		void place(ecs::World& world, int count, std::int64_t away, std::int64_t thirdAway) {
+			constexpr std::int64_t kSideMm = 100'000;
+			const world::Frame&	   frame = construction::test::landingFrame();
+			const std::uint32_t	   crop = ecs::test::defineCrop();
+			for (int index = 0; index < count; ++index) {
+				const std::int64_t			  x = (index % 5) * (kSideMm + 1000);
+				const std::int64_t			  y = ((index == 2 ? thirdAway : away) * 1000) + (index / 5 * (kSideMm + 1000));
+				const geometry::Ring		  outline{{x, y}, {x + kSideMm, y}, {x + kSideMm, y + kSideMm}, {x, y + kSideMm}};
+				const fields::FieldStore::Added added = store.add(frame, outline, 0);
+				const ecs::EntityID			  entity = world.createEntity();
+				store.setEntity(added.id, entity);
+				(void)store.setCrop(added.id, crop);
+				ecs::GoalTask root;
+				root.type = ecs::GoalType::Field;
+				root.owner = ecs::GoalOwner::ConstructionGoalSystem;
+				root.destinationEntity = entity;
+				root.destinationPosition = frame.point(outline.front());
+				root.status = ecs::GoalStatus::Blocked;
+				ecs::GoalTaskRegistry::Get().createGoal(std::move(root));
+				ground[entity] = {{.corners = frame.ring(outline), .known = true}};
+				entities.push_back(entity);
+			}
+		}
+
+		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away, std::int64_t thirdAway) {
+			place(world, count, away, thirdAway);
+			strips.setFields(&store, &worked);
+			strips.setGroundTaken([this](ecs::EntityID field) { return std::span<const ecs::TileGround>(ground[field]); });
+			strips.setStripsCutPerUpdate(100'000);
+			for (int update = 0; update < 10; ++update) {
+				strips.update(0.0F);
+			}
+		}
+
+		/// Each field's goal for its seed, as ConstructionSystem makes it.
+		void wantSeed() const {
+			auto&			goals = ecs::GoalTaskRegistry::Get();
+			const uint32_t	seed = assets::AssetRegistry::Get().getDefNameId(ecs::test::kSeed);
+			for (const ecs::EntityID field : entities) {
+				const ecs::GoalTask& root = *goals.getGoalByDestination(field);
+				ecs::GoalTask		 goal;
+				goal.type = ecs::GoalType::Seed;
+				goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
+				goal.destinationEntity = field;
+				goal.destinationPosition = root.destinationPosition;
+				goal.parentGoalId = root.id;
+				goal.acceptedDefNameIds = {seed};
+				goal.yieldDefNameId = seed;
+				goal.status = ecs::GoalStatus::Available;
+				goals.createGoal(std::move(goal));
+			}
+		}
+	};
+
+	/// Seed in storage for any number of hectares, out of everybody's way.
+	void storeSeed(ecs::World& world) {
+		ecs::test::seedStoreAt(world, kLanding + glm::vec2{0.0F, -200.0F}, 10'000'000);
+	}
+
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
-	// shipped work entries' options.
+	// shipped work entries' options. `fieldsToSow` want seed, of which every tenth tree remembered is a wild plant's.
 	void runWorkDecision(
 		benchmark::State& state, BenchChains wiredChains, int craftStations = 0, const Stock& stock = {},
-		const GroundToClear& ground = {}, bool timesTheCheck = false
+		const GroundToClear& ground = {}, bool timesTheCheck = false, int fieldsToSow = 0
 	) {
 		const std::optional<uint32_t> rawMinimum = stock.rawMinimum;
 		const int colonistCount = static_cast<int>(state.range(0));
@@ -918,6 +990,7 @@ namespace {
 
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
+			HectareFields			hectares;
 			ecs::World				world;
 			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get());
 			world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
@@ -928,6 +1001,11 @@ namespace {
 				wantWood(world);
 			}
 			craftAt(world, craftStations);
+			if (fieldsToSow > 0) {
+				hectares.draw(world, world.registerSystem<ecs::StripSystem>(), fieldsToSow, 5, 5);
+				hectares.wantSeed();
+			}
+			const uint32_t cropId = assets::AssetRegistry::Get().getDefNameId(ecs::test::kCrop);
 
 			// One memory of trees within 100 m of the colony, which every colonist holds. Memory keys a
 			// tree by its decimeter cell, so a draw landing in a known tree's cell is drawn again.
@@ -940,7 +1018,8 @@ namespace {
 			for (int draws = 0; trees.worldEntityCount() < static_cast<std::size_t>(treeCount) && draws < 2 * treeCount; ++draws) {
 				const float x = (unit() - 0.5F) * 200.0F;
 				const float y = (unit() - 0.5F) * 200.0F;
-				trees.rememberWorldEntity(kLanding + glm::vec2{x, y}, treeId, harvestableMask);
+				const uint32_t plant = fieldsToSow > 0 && draws % 10 == 0 ? cropId : treeId;
+				trees.rememberWorldEntity(kLanding + glm::vec2{x, y}, plant, harvestableMask);
 			}
 			if (trees.worldEntityCount() != static_cast<std::size_t>(treeCount)) {
 				state.SkipWithError("could not place every tree in its own memory cell");
@@ -1074,6 +1153,8 @@ namespace {
 			double		optionsAll = 0.0;
 			double		markOptions = 0.0;
 			double		carryOffs = 0.0;
+			double		seedOptions = 0.0;
+			bool		allOfferedSeed = true;
 			bool		allOffered = true;
 			for (const ecs::EntityID e : colonists) {
 				const auto& his = world.getComponent<ecs::DecisionTrace>(e)->options;
@@ -1088,6 +1169,12 @@ namespace {
 					return goal != nullptr && goal->marked.has_value() && goal->marked->kind == chains->library.findMark("carry_off");
 				}));
 				allOffered = allOffered && ofMarks > 0;
+				const auto ofSeed = std::ranges::count_if(his, [](const ecs::EvaluatedOption& option) {
+					const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoal(option.chainGoalId);
+					return goal != nullptr && goal->type == ecs::GoalType::Seed;
+				});
+				seedOptions += static_cast<double>(ofSeed);
+				allOfferedSeed = allOfferedSeed && ofSeed > 0;
 			}
 			if (ground.squareMeters > 0.0F) {
 				if ((ground.marksOf == MarksOf::Nobody) != marks.empty() || (!marks.empty() && !allOffered)) {
@@ -1097,6 +1184,13 @@ namespace {
 				state.counters["marks"] = static_cast<double>(marks.size());
 				state.counters["markOptionsMeanPerCol"] = markOptions / static_cast<double>(colonistCount);
 				state.counters["carryOffOptionsMeanPerCol"] = carryOffs / static_cast<double>(colonistCount);
+			}
+			if (fieldsToSow > 0) {
+				if (!allOfferedSeed) {
+					state.SkipWithError("a colonist was offered no seed to gather");
+					break;
+				}
+				state.counters["seedOptionsMeanPerCol"] = seedOptions / static_cast<double>(colonistCount);
 			}
 			if (optionsAll == 0.0) {
 				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
@@ -1169,48 +1263,12 @@ namespace {
 		);
 	}
 
+	void BM_FieldSeedDecision(benchmark::State& state) {
+		const ecs::testing::QuietLogs quiet;
+		runWorkDecision(state, BenchChains::Gathering, 0, {}, {}, /*timesTheCheck=*/false, static_cast<int>(state.range(2)));
+	}
+
 	enum class Tiller : std::uint8_t { Idle, Holding, CutOff, CutOffButForOne };
-
-	/// A hectare each, in rows of five, the first `away` metres north of the landing and the third `thirdAway`; told to
-	/// `strips` and every strip cut.
-	struct HectareFields {
-		fields::FieldStore									store{fields::test::kRules};
-		fields::WorkedGround								worked;
-		std::map<ecs::EntityID, std::vector<ecs::TileGround>> ground;
-		std::vector<ecs::EntityID>							entities;
-
-		void place(ecs::World& world, int count, std::int64_t away, std::int64_t thirdAway) {
-			constexpr std::int64_t kSideMm = 100'000;
-			const world::Frame&	   frame = construction::test::landingFrame();
-			for (int index = 0; index < count; ++index) {
-				const std::int64_t			  x = (index % 5) * (kSideMm + 1000);
-				const std::int64_t			  y = ((index == 2 ? thirdAway : away) * 1000) + (index / 5 * (kSideMm + 1000));
-				const geometry::Ring		  outline{{x, y}, {x + kSideMm, y}, {x + kSideMm, y + kSideMm}, {x, y + kSideMm}};
-				const fields::FieldStore::Added added = store.add(frame, outline, 0);
-				const ecs::EntityID			  entity = world.createEntity();
-				store.setEntity(added.id, entity);
-				ecs::GoalTask root;
-				root.type = ecs::GoalType::Field;
-				root.owner = ecs::GoalOwner::ConstructionGoalSystem;
-				root.destinationEntity = entity;
-				root.destinationPosition = frame.point(outline.front());
-				root.status = ecs::GoalStatus::Blocked;
-				ecs::GoalTaskRegistry::Get().createGoal(std::move(root));
-				ground[entity] = {{.corners = frame.ring(outline), .known = true}};
-				entities.push_back(entity);
-			}
-		}
-
-		void draw(ecs::World& world, ecs::StripSystem& strips, int count, std::int64_t away, std::int64_t thirdAway) {
-			place(world, count, away, thirdAway);
-			strips.setFields(&store, &worked);
-			strips.setGroundTaken([this](ecs::EntityID field) { return std::span<const ecs::TileGround>(ground[field]); });
-			strips.setStripsCutPerUpdate(100'000);
-			for (int update = 0; update < 10; ++update) {
-				strips.update(0.0F);
-			}
-		}
-	};
 
 	void BM_FieldStripsDecision(benchmark::State& state) {
 		const int	 colonistCount = static_cast<int>(state.range(0));
@@ -1238,6 +1296,7 @@ namespace {
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
 			const bool		  isOnMesh = tiller == Tiller::CutOff || tiller == Tiller::CutOffButForOne;
+			storeSeed(world);
 			hectares.draw(world, strips, fieldCount, isOnMesh ? 150 : 5, tiller == Tiller::CutOff ? 150 : 5);
 			std::size_t open = 0;
 			for (const ecs::EntityID field : hectares.entities) {
@@ -1438,6 +1497,7 @@ namespace {
 			world.registerSystem<ecs::ActionSystem>(chains->actions);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
+			storeSeed(world);
 			hectares.place(world, kFields, 5, 5);
 			strips.setFields(&hectares.store, &hectares.worked);
 			ecs::ConstructionSystem& clearing = world.registerSystem<ecs::ConstructionSystem>();
@@ -1579,6 +1639,12 @@ BENCHMARK(BM_ColonyHaulersDecision)->Args({10, 1000, 60, 2000, 3})->Iterations(1
 BENCHMARK(BM_FieldMarksDecision)
 	->ArgsProduct({{10}, {1000}, {600, 5000}, {0, 1, 2}})
 	->ArgNames({"colonists", "trees", "squareMeters", "marksOf"})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_FieldSeedDecision)
+	->Args({20, 1000, 0})
+	->Args({20, 1000, 10})
+	->ArgNames({"colonists", "trees", "fields"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_FieldStripsDecision)

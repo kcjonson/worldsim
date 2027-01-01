@@ -16,6 +16,7 @@
 #include "../PlaceKeys.test.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
+#include "../TakeApart.h"
 #include "../UniqueItems.h"
 #include "../Wearing.h"
 #include "../WorkPriorities.h"
@@ -73,6 +74,7 @@
 #include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
+#include "assets/PartsAsset.h"
 #include "assets/PriorityConfig.h"
 #include "assets/RecipeDef.test.h"
 #include "assets/RecipeRegistry.h"
@@ -921,6 +923,57 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_TRUE(isNear(getTask(colonist)->chain.target.position, stoodAt)) << "picked up where it was set down";
+	}
+
+	// A crate ordered taken apart while it is being lifted stays where it lies, in nobody's hands, for the work of taking it
+	// apart.
+	TEST_F(ChainClaimsTest, ACrateOrderedApartWhileItIsLiftedStaysWhereItLies) {
+		auto&					sites = world->registerSystem<ConstructionSystem>();
+		assets::AssetDefinition cabinet;
+		cabinet.defName = "Test_Cabinet";
+		cabinet.label = "Cabinet";
+		cabinet.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(cabinet));
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_Cabinet";
+		recipe.workAmount = assets::kTestRecipeWorkAmount;
+		recipe.inputs.push_back({.defName = "Stick", .count = 5});
+		recipe.outputs.push_back({.defName = "Test_Cabinet"});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		ecs::setPosition(*world, crate, kLanding + itemPos);
+		world->addComponent<Appearance>(crate, Appearance{"Test_Cabinet"});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(8.0F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		ecs::setPosition(*world, colonist, kLanding + itemPos);
+		getTask(colonist)->state = TaskState::Arrived;
+		actions->update(0.25F);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup_packaged"));
+
+		ASSERT_TRUE(orderApart(*world, crate));
+		act(colonist, itemPos);
+		const auto& inventory = *world->getComponent<Inventory>(colonist);
+		EXPECT_FALSE(inventory.carryingPackagedEntity.has_value());
+		EXPECT_FALSE(inventory.leftHand.has_value());
+		EXPECT_FALSE(inventory.rightHand.has_value());
+		ASSERT_TRUE(world->hasComponent<Packaged>(crate));
+		EXPECT_FALSE(world->getComponent<Packaged>(crate)->beingCarried);
+		EXPECT_EQ(world->getComponent<ecs::Location>(crate)->point, kLanding + itemPos);
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+
+		for (std::uint32_t update = 0; update < ConstructionSystem::kUpdateFrameInterval; ++update) {
+			sites.update(0.016F);
+		}
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(crate);
+		ASSERT_NE(goal, nullptr);
+		EXPECT_EQ(goal->type, GoalType::Deconstruct);
+		EXPECT_EQ(goal->status, GoalStatus::Available);
+		decide(colonist);
+		EXPECT_TRUE(running(colonist, "deconstruct"));
 	}
 
 	// A colonist killed with furniture in his arms leaves it on the ground by him, where the set-down rule says, with its
@@ -3440,6 +3493,52 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 6U) << "exactly the four stones the two units used";
 		EXPECT_EQ(carried(colonist, "Stone"), 0U);
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 0U);
+	}
+
+	// A station packed up under its crafter lets him go at once, keeping what was brought for the unit and the work done
+	// on it. Carried to its new spot, it goes on from there and uses those materials once.
+	TEST_F(ChainFlowTest, AStationMovedWithACraftUnderWayLosesNothing) {
+		constexpr float kCraftWork = 1000.0F;
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 2}, {"Stick", 1}}, 1, "Berry", kCraftWork);
+		world->addComponent<Appearance>(station, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Rotation>(station, Rotation{0.0F});
+		addItem(*world->getComponent<Inventory>(station), "Stone", 2);
+		addItem(*world->getComponent<Inventory>(station), "Stick", 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   job = [&]() -> const CraftingJob& { return world->getComponent<WorkQueue>(station)->jobs.front(); };
+		const auto	   crafting = [&] {
+			const auto& action = *world->getComponent<Action>(colonist);
+			return action.isActive() && action.hasCraftAtStation();
+		};
+		ASSERT_TRUE(runUntil([&] { return job().workDone > kCraftWork / 4.0F; }));
+		ASSERT_TRUE(crafting());
+		const float saved = job().workDone;
+		const auto	keepsEverything = [&] {
+			return job().workDone == saved && job().completed == 0 && stored(station, "Stone") == 2 && stored(station, "Stick") == 1;
+		};
+
+		ecs::package(*world, station, Packaged{});
+		world->update(0.016F);
+		EXPECT_FALSE(crafting()) << "he is let go at once";
+		EXPECT_FALSE(runUntil([&] { return crafting() || !keepsEverything(); }, 200)) << "the crate keeps it all while it waits for a spot";
+
+		const world::WorldPoint spot = fromLanding(8.0F, 0.0F);
+		constexpr float			kTurn = 1.5F;
+		ecs::package(*world, station, Packaged{.targetPosition = spot, .targetRotation = kTurn});
+		ASSERT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(station); }));
+		EXPECT_TRUE(keepsEverything());
+		EXPECT_EQ(world->getComponent<Location>(station)->point, spot);
+		EXPECT_FLOAT_EQ(world->getComponent<Rotation>(station)->radians, kTurn);
+
+		bool startedOver = false;
+		ASSERT_TRUE(runUntil([&] {
+			const CraftingJob* next = world->getComponent<WorkQueue>(station)->getNextJob();
+			startedOver = startedOver || (next != nullptr && next->workDone < saved);
+			return next == nullptr;
+		})) << "the unit is finished at the new spot";
+		EXPECT_FALSE(startedOver);
+		EXPECT_EQ(stored(station, "Stone"), 0U);
+		EXPECT_EQ(stored(station, "Stick"), 0U);
 	}
 
 	// A craft input with a known bush gets a Harvest child; when the bush is regrowing and a pile of the
@@ -10150,6 +10249,11 @@ namespace ecs::test {
 		world->addComponent<Packaged>(station, Packaged{});
 		decide(other);
 		EXPECT_FALSE(offersCraft(other)) << "a station in its crate is no craft";
+		ASSERT_TRUE(running(crafter, "craft_at_station")) << "he has not decided again since it was packed up";
+		act(crafter, stationPos);
+		EXPECT_FALSE(running(crafter, "craft_at_station")) << "packed up as he got to it, it is not crafted at";
+		EXPECT_FALSE(world->getComponent<Memory>(crafter)->lastPlaces.worked.has_value()) << "no craft was started to be ended";
+		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 2U);
 	}
 
 	// A crafter walking to a station whose job is cancelled on the way holds nothing against a lower rung: his next
@@ -13448,8 +13552,7 @@ namespace ecs::test {
 		}
 	);
 
-	// At work he looks for better every half second of play, at any speed, and in a pause every half second of real time.
-	// The look keeps its time over the pause: it is due as soon after it as it was before.
+	// At work he looks for better every half second of play, at any speed.
 	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
 		const EntityID colonist = crafter();
 		struct Pace {
@@ -13469,31 +13572,6 @@ namespace ecs::test {
 			EXPECT_EQ(decisionsFor(DecisionCause::Look), pace.looks);
 			EXPECT_EQ(decisions(), pace.looks) << "and decides for nothing else";
 		}
-
-		setSpeed(GameSpeed::Normal);
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		const auto updatesUntilHeDecides = [&] {
-			const uint64_t before = decisions();
-			int			   updates = 0;
-			while (updates < 100 && decisions() == before) {
-				world->update(kUpdate);
-				++updates;
-			}
-			return updates;
-		};
-		for (int update = 0; update < 10; ++update) {
-			world->update(kUpdate);
-		}
-		setSpeed(GameSpeed::Paused);
-		ai->resetDecisionCounts();
-		EXPECT_LE(updatesUntilHeDecides(), 11) << "half a second since his last look, a quarter of it before the pause";
-		EXPECT_NEAR(updatesUntilHeDecides(), 21, 1);
-		EXPECT_NEAR(updatesUntilHeDecides(), 21, 1);
-		EXPECT_EQ(decisionsFor(DecisionCause::Timer), 3U);
-		EXPECT_EQ(decisions(), 3U);
-		setSpeed(GameSpeed::Normal);
-		EXPECT_EQ(updatesUntilHeDecides(), 10);
-		EXPECT_EQ(decisionsFor(DecisionCause::Look), 1U);
 	}
 
 	// The decision that finds an action begun is made in the next update, once for each action.
@@ -13507,12 +13585,11 @@ namespace ecs::test {
 		EXPECT_EQ(decisionsFor(DecisionCause::ActionStarted), 1U);
 	}
 
-	// What the player forbids or allows him is looked at once as it changes, also in a pause, and a priority of what he may do
-	// anyway waits for the look.
+	// What the player forbids or allows him is looked at once as it changes, and a priority of what he may do anyway
+	// waits for the look.
 	TEST_F(WhileHeActsTest, AChangeToWhatHeMayDoIsLookedAtOnce) {
 		const EntityID colonist = crafter();
 		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		setSpeed(GameSpeed::Paused);
 		const auto decisionsOver = [&](int updates) {
 			ai->resetDecisionCounts();
 			for (int update = 0; update < updates; ++update) {
@@ -13527,37 +13604,20 @@ namespace ecs::test {
 		set(colonist, "fell_trees", workPriorityOn());
 		EXPECT_EQ(decisionsOver(10), 1U);
 		set(colonist, "fell_trees", workPriorityAt(1));
-		EXPECT_EQ(decisionsOver(10), 0U);
+		EXPECT_EQ(decisionsOver(5), 0U);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
 	}
 
-	// Canceled in a pause, his work is over by the first update after it.
-	TEST_F(WhileHeActsTest, WorkCanceledInAPauseStopsAsItEnds) {
+	// Control taken ends his work, and given back he has work again, each in the next update.
+	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackIsCaughtInTheNextUpdate) {
 		const EntityID colonist = crafter();
 		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		setSpeed(GameSpeed::Paused);
-		world->update(kUpdate);
-		set(colonist, "crafting", kWorkForbidden);
-		setSpeed(GameSpeed::Normal);
-		EXPECT_EQ(updatesUntilHeStops(colonist, 20), 1);
-	}
-
-	// Control taken in a pause ends his work there, and given back in one he has work in the first update after it.
-	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackInAPauseIsCaughtAsItEnds) {
-		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-		setSpeed(GameSpeed::Paused);
-		world->update(kUpdate);
 		ASSERT_EQ(ai->enterControl(colonist), AIDecisionSystem::OrderRefusal::None);
-		setSpeed(GameSpeed::Normal);
 		world->update(kUpdate);
 		EXPECT_FALSE(getTask(colonist)->isActive());
 		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 
-		setSpeed(GameSpeed::Paused);
-		world->update(kUpdate);
 		ai->releaseControl(colonist);
-		setSpeed(GameSpeed::Normal);
 		world->update(kUpdate);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
 	}
@@ -16096,6 +16156,51 @@ namespace ecs::test {
 			ASSERT_TRUE(task.claims.push(Claim::use(axe)));
 			ai->appendClaims(other, task);
 			EXPECT_EQ(access(), ToolAccess::OthersGet);
+		}
+	}
+
+	// A place key's cell stands off the ground here and there, so that its middle has the next cell's key.
+	TEST_F(FetchToolTest, AnAxeIsFoundWhereItsKeysMiddleHasAnotherKey) {
+		std::vector<glm::vec2> spots;
+		for (int step = 0; step < 400 && spots.size() < 4; ++step) {
+			const glm::vec2 spot{3.0F + (0.013F * static_cast<float>(step)), 1.0F};
+			const PlaceKey	key = placeKey(kLanding + spot, axeId);
+			if (placeKey(placeKeyCentre(key), axeId) != key) {
+				spots.push_back(spot);
+			}
+		}
+		if (spots.empty()) {
+			GTEST_SKIP() << "the ground cuts the cells here so that every middle keeps its key";
+		}
+		for (const glm::vec2 spot : spots) {
+			SCOPED_TRACE(::testing::Message() << spot.x);
+			startOver();
+			const EntityID other = createColonist({0.0F, -3.0F});
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			const EntityID axe = looseAxe(spot, {feller});
+			const auto	   tools = [&] { return ObtainableTools(*world, assets::AssetRegistry::Get()); };
+			Memory&		   memory = *world->getComponent<Memory>(feller);
+			EXPECT_EQ(tools().accessOf("Axe", feller, &memory), ToolAccess::CouldGet);
+
+			Task& task = *getTask(other);
+			task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+			ASSERT_TRUE(task.claims.push(Claim::use(axe)));
+			ai->appendClaims(other, task);
+			EXPECT_EQ(tools().accessOf("Axe", feller, &memory), ToolAccess::OthersGet) << "claimed by its id";
+			task.claims.clear();
+
+			setOwner(*world, axe, other);
+			EXPECT_EQ(tools().accessOf("Axe", feller, &memory), ToolAccess::None) << "another's own";
+			setOwner(*world, axe, feller);
+			EXPECT_TRUE(tools().lostTools("Axe", feller, memory).empty()) << "his own, lying where he knows";
+
+			// His own was there once, and another's lies there now.
+			const PlaceKey key = placeKey(kLanding + spot, axeId);
+			const EntityID gone = world->createEntity();
+			world->addComponent<UniqueItem>(gone, UniqueItem{.defName = "Axe"});
+			setOwner(*world, gone, feller);
+			memory.rememberOwnTool(gone, key);
+			EXPECT_FALSE(looksForOwnToolAt(*world, &world->getSystem<ActionSystem>().loosePiles(), feller, memory, key));
 		}
 	}
 
