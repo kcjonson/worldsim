@@ -1322,14 +1322,30 @@ namespace ecs::test {
 		const EntityID colonist = createColonist({90.0F, 0.0F}, trees);
 		const EntityID container = wantWood();
 		world->getComponent<StorageConfiguration>(container)->rules[0].minAmount = 0;
+		const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
+		int setDown = 0;
+		std::vector<std::pair<world::WorldPoint, Goods>> landing;
+		world->getSystem<AIDecisionSystem>().setDropResourceCallback([&](Goods goods, world::WorldPoint at, world::WorldPoint) {
+			landing.emplace_back(at, std::move(goods));
+		});
+		const auto landAll = [&] {
+			for (auto& [at, goods] : landing) {
+				makeLoosePile(*world, world->createEntity(), at, std::move(goods));
+				world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, assets::AssetRegistry::Get().getCapabilityMask(wood));
+				++setDown;
+			}
+			landing.clear();
+		};
 		const auto stored = [&] { return world->getComponent<Inventory>(container)->getQuantity("Wood"); };
 		for (const glm::vec2& tree : trees) {
 			markTree(tree);
 		}
-		EXPECT_TRUE(runUntil([&] { return stored() == 12; }, 6000)) << "both armfuls";
-		EXPECT_EQ(woodSetDown, 6U) << "the first tree's, set down before the second";
+		EXPECT_TRUE(runUntil([&] {
+			landAll();
+			return stored() == 12;
+		}, 6000)) << "both armfuls";
+		EXPECT_EQ(setDown, 1) << "the first tree's, before the second";
 
-		const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
 		const EntityID unasked = world->createEntity();
 		const world::WorldPoint at = fromLanding(96.0F, 3.0F);
 		ecs::setPosition(*world, unasked, at);

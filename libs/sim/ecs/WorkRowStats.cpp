@@ -230,7 +230,7 @@ namespace ecs {
 				PlaceKey		  key;
 				world::WorldPoint at;
 				uint32_t		  units = 0;
-				bool			  askedFor = false; // Goods::askedFor
+				bool			  isAwaited = false; // isAwaitedInStorage
 			};
 			struct Stored {
 				EntityID storageContainer = kInvalidEntity;
@@ -568,7 +568,9 @@ namespace ecs {
 					}
 					const auto [stock, isNew] = inStock.try_emplace(item, 0U);
 					if (isNew) {
-						stock->second = looseUnits(item);
+						for (const Lying& pile : loosePiles(item)) {
+							stock->second += pile.units;
+						}
 						if (const auto held = stored.find(item); held != stored.end()) {
 							for (const Stored& each : held->second) {
 								stock->second += each.units;
@@ -1082,7 +1084,7 @@ namespace ecs {
 				return !nearOnly.has_value() || isInHaulingReach(metersApart(*nearOnly, from), false);
 			}
 			[[nodiscard]] static bool isHauledTo(const std::optional<world::WorldPoint>& nearOnly, const Lying& from) {
-				return from.askedFor || isHauledTo(nearOnly, from.at);
+				return from.isAwaited || isHauledTo(nearOnly, from.at);
 			}
 			[[nodiscard]] bool isHauledTo(const std::optional<world::WorldPoint>& nearOnly, const Stored& from) const {
 				const std::optional<world::WorldPoint> at = positionOf(from.storageContainer);
@@ -1117,7 +1119,7 @@ namespace ecs {
 								}
 							} else if (const EntityID pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById); pile != kInvalidEntity) {
 								const auto& stack = *world.getComponent<ResourceStack>(pile);
-								found->second.push_back({.key = key, .at = at, .units = stack.quantity, .askedFor = stack.askedFor});
+								found->second.push_back({.key = key, .at = at, .units = stack.quantity, .isAwaited = isAwaitedInStorage(world, stack, item)});
 							}
 						}
 					}

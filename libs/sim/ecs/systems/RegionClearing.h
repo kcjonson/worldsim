@@ -306,7 +306,7 @@ namespace ecs {
 		/// Whether ordinary hauling takes `stack`, lying on a field, to storage, or a sleeper takes it up again.
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
 		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing.
-		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool askedFor);
+		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool isAwaited);
 		/// Any but one to be installed there or where it lies. One in somebody's arms is still where he lifted it, until he
 		/// sets it down or carries it to its placement: work begun before then would have him set it down off that ground,
 		/// metres away.

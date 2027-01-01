@@ -7,6 +7,7 @@
 #include "../ChunkHolding.h"
 #include "../ClothesChange.h"
 #include "../ColonyMembership.h"
+#include "../FieldSeed.test.h"
 #include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
@@ -70,6 +71,7 @@
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 #include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
@@ -84,6 +86,9 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/RouteMeters.test.h>
 #include <construction/ConstructionWorld.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 
 #include "../ItemCounts.test.h"
 
@@ -3945,6 +3950,31 @@ namespace ecs::test {
 		EXPECT_EQ(cutting(first) + cutting(second), 1);
 	}
 
+	/// Shipped text and what stands in its place.
+	using Replacement = std::pair<std::string, std::string>;
+
+	/// The shipped priority tuning with each of `replacements` made.
+	static bool loadTuningWith(const std::vector<Replacement>& replacements) {
+		const test_support::TempFolder folder{"priority-tuning"};
+		std::ifstream				   file(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
+		std::string					   tuning{std::istreambuf_iterator<char>(file), {}};
+		for (const auto& [shipped, replacement] : replacements) {
+			const std::size_t at = tuning.find(shipped);
+			if (at == std::string::npos) {
+				return false;
+			}
+			tuning.replace(at, shipped.size(), replacement);
+		}
+		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
+		return assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml");
+	}
+
+	/// Stocking fetches from as far as any work, for what hauling prefers among goods past its own limit.
+	static const Replacement kStockFromAnywhere{"<withinMeters>50</withinMeters>", "<withinMeters>2000</withinMeters>"};
+	static bool stockFromAnywhere() {
+		return loadTuningWith({kStockFromAnywhere});
+	}
+
 	/// Crafts whose materials are in storage. Everything a storage container takes in is put back by its own hauling, so a
 	/// craft's fetch from it that came undone would show as its stock rising again.
 	class CraftFromStorageTest : public ChainFlowTest {
@@ -4562,24 +4592,10 @@ namespace ecs::test {
 		EXPECT_TRUE(leavesMinimum(*world, craft));
 	}
 
-	/// The shipped priority tuning with `shipped` replaced.
-	static bool loadTuningWith(const std::string& shipped, const std::string& replacement) {
-		const test_support::TempFolder folder{"priority-tuning"};
-		std::ifstream				   file(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
-		std::string					   tuning{std::istreambuf_iterator<char>(file), {}};
-		const std::size_t			   at = tuning.find(shipped);
-		if (at == std::string::npos) {
-			return false;
-		}
-		tuning.replace(at, shipped.size(), replacement);
-		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
-		return assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml");
-	}
-
 	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
 	// share, though its minimum of 5 leaves nothing beyond that share.
 	TEST_F(CraftFromStorageTest, ABumpingCraftCountsTheMinimumAsHisToTake) {
-		ASSERT_TRUE(loadTuningWith(R"(<rung name="committed_work"/>)", R"(<rung name="committed_work" bumps="true"/>)"));
+		ASSERT_TRUE(loadTuningWith({{R"(<rung name="committed_work"/>)", R"(<rung name="committed_work" bumps="true"/>)"}}));
 
 		const EntityID source = storageHolding({3.0F, 0.0F}, "Stick", 10, {});
 		setMinimum(source, "Stick", 5);
@@ -4758,6 +4774,7 @@ namespace ecs::test {
 	// first turns to the lone Stick, the second then to the pile of five, and so on at every decision. The second's own pick
 	// is weighed for all the room, the first having covered the minimum: for five units the pile at (30, 30) would win.
 	TEST_F(CraftFromStorageTest, TwoColonistsFillingOneMinimumKeepTheTripsTheySetOutOn) {
+		ASSERT_TRUE(stockFromAnywhere());
 		const EntityID first = createColonist({-18.0F, 9.0F});
 		const EntityID second = createColonist({-3.0F, -13.0F});
 		ruledStorageContainer(
@@ -5608,6 +5625,7 @@ namespace ecs::test {
 				 }) {
 				SCOPED_TRACE(::testing::Message() << each.name << ", the container " << walkIn << " m off");
 				startOver();
+				ASSERT_TRUE(stockFromAnywhere());
 				stoneBox = boxFor({0.0F, 0.0F}, "Stone", 0);
 				const StorageRule sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial};
 				const glm::vec2	  coatBox = each.coatBoxPast > 0.0F ? glm::vec2{walkIn + kCoatMeters + each.coatBoxPast, 0.0F} : glm::vec2{0.0F, 1.0F};
@@ -5668,6 +5686,7 @@ namespace ecs::test {
 			  Case{"the player, an armful", Takes::Player, "Wood"}}) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			const EntityID				  box = boxFor({0.0F, 0.0F}, each.item, 0);
 			const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
 			const std::array<EntityID, 1> hauler{createColonist({60.0F, 0.0F})};
@@ -5720,6 +5739,7 @@ namespace ecs::test {
 		for (uint32_t seed = 1; seed <= 150; ++seed) {
 			SCOPED_TRACE(::testing::Message() << "seed " << seed);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			for (const char* bulky : {"Log", "Beam", "Trunk"}) {
 				registerItem(bulky, 2, 2.5F);
 				registerHarvestable(std::string(bulky) + "Bush", bulky, 2, 2);
@@ -5843,6 +5863,7 @@ namespace ecs::test {
 		for (const char* item : {"Stone", "Wood"}) {
 			SCOPED_TRACE(item);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			const EntityID				  box = boxFor({0.0F, 0.0F}, item, 0);
 			const EntityID				  farther = boxFor({0.0F, 30.0F}, item, 0);
 			const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
@@ -5924,6 +5945,7 @@ namespace ecs::test {
 			  Case{"a Low one, and they are cut", true, StoragePriority::Low, 0, 0, 0}}) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			registerHarvestable("FullStickBush", "Stick", 12, 12);
 			const EntityID near = boxFor({10.0F, 0.0F}, "Stick", 0, 2);
 			world->getComponent<StorageConfiguration>(near)->rules.back().priority = StoragePriority::Low;
@@ -6690,6 +6712,7 @@ namespace ecs::test {
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0, each.stoneMinimum);
 			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
@@ -7265,6 +7288,7 @@ namespace ecs::test {
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			registerHarvestable("FullStickBush", "Stick", 5, 5);
 			const EntityID box = boxFor({0.0F, 0.0F}, each.byCategory ? "*" : "Stick", 0, each.minimum);
 			addItem(*world->getComponent<Inventory>(box), "Stick", each.held);
@@ -7303,6 +7327,7 @@ namespace ecs::test {
 
 	// Twenty stones 60 m past him cost less a stone than the one at 10 m, but add too much to his walk in: he adds the one.
 	TEST_F(HaulingScoreTest, AFarBiggerPileHidesNoNearOneThatJoinsTheLoad) {
+		ASSERT_TRUE(stockFromAnywhere());
 		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stone", 0);
 		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
 		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
@@ -7362,6 +7387,7 @@ namespace ecs::test {
 		for (const bool nearer : {false, true}) {
 			SCOPED_TRACE(nearer);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			boxFor({0.0F, 0.0F}, "Stone", 0);
 			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
 			lay(hauler, {20.0F, 0.0F}, stoneId, 1);
@@ -7377,7 +7403,7 @@ namespace ecs::test {
 			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
 			EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(68.0F, 0.0F));
 			// A distance that costs nothing sets no limit.
-			ASSERT_TRUE(loadTuningWith("<factor>300.0</factor>", "<factor>0</factor>"));
+			ASSERT_TRUE(loadTuningWith({{"<factor>300.0</factor>", "<factor>0</factor>"}, kStockFromAnywhere}));
 			letEverybodyDecide();
 			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
 		}
@@ -13366,6 +13392,40 @@ namespace ecs::test {
 		EXPECT_TRUE(running(hauler, "carry_in"));
 	}
 
+	class SeedFromAfarTest : public StockingDistanceTest {
+	  protected:
+		std::optional<fields::FieldStore> store;
+		fields::WorkedGround			  worked;
+	};
+
+	// Without it the seed cut for a field lies by the plants for good, or is fetched from afar with enough in storage.
+	TEST_F(SeedFromAfarTest, SeedAFieldLacksIsHauledInFromAfarAndNoLongerOnceNoneDoes) {
+		const uint32_t	  crop = ecs::test::defineCrop();
+		const std::string seed = ecs::test::kSeed;
+		store.emplace(fields::test::kRules);
+		auto& strips = world->registerSystem<StripSystem>();
+		strips.setFields(&*store, &worked);
+		strips.setGroundTaken([](EntityID) { return std::span<const TileGround>{}; });
+		const auto added = store->add(construction::test::landingFrame(), {{0, 0}, {20'000, 0}, {20'000, 1'000}, {0, 1'000}}, 0);
+		ASSERT_EQ(added.refusal, "");
+		ASSERT_EQ(store->setCrop(added.id, crop), "");
+		store->setEntity(added.id, world->createEntity());
+
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		const EntityID box = ruledStorageContainer({kBoxAt, 0.0F}, {StorageRule{.defName = seed, .category = assets::ItemCategory::Food}});
+		makePile({kBoxAt - 100.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId(seed), 5);
+		remember(hauler, {kBoxAt - 100.0F, 0.0F}, ecs::test::kSeed, assets::CapabilityType::Carryable);
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "haul_from_pile"));
+
+		getTask(hauler)->clear();
+		ecs::test::setSeedIn(*world, box, 10); // all the field wants
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+	}
+
 	struct SwitchedOffWork {
 		const char* name;
 		const char* row;
@@ -16119,8 +16179,8 @@ namespace ecs::test {
 			 }},
 			{"working",
 			 [&](EntityID owner) {
-				 makePile({-60.0F, 0.0F}, stoneId, 3);
-				 remember(owner, {-60.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+				 makePile({-40.0F, 0.0F}, stoneId, 3);
+				 remember(owner, {-40.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
 				 return runStill([&] { return running(owner, "haul_from_pile"); });
 			 }},
 		};

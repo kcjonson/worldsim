@@ -16,7 +16,9 @@
 #include "components/StorageConfiguration.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
+#include "components/ResourceStack.h"
 #include "systems/AIDecisionSystem.h"
+#include "systems/StripSystem.h"
 #include "systems/ColonyStock.h"
 #include "systems/PlacedItemSystem.h"
 
@@ -91,6 +93,11 @@ namespace ecs {
 		const auto* thing = world.getComponent<UniqueItem>(item);
 		const EntityID owner = ownerOf(world, container);
 		return thing != nullptr && (owner == kInvalidEntity || owner == ownerOf(world, item)) && hasRoomFor(world, container, thing->defName);
+	}
+
+	bool isAwaitedInStorage(const World& world, const ResourceStack& pile, uint32_t defNameId) {
+		const auto* strips = world.tryGetSystem<StripSystem>();
+		return pile.askedFor || (strips != nullptr && strips->isSeedAwaited(defNameId));
 	}
 
 	bool isInHaulingReach(float meters, bool isNeeded) {

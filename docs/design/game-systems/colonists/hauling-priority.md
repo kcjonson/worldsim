@@ -50,6 +50,7 @@ Hauling that only stocks or tidies takes goods that lie within 50 m of the conta
 - Goods farther off stay where they lie, and are still fetched when something needs them.
 - A container short of a minimum takes goods from as far as anybody goes for work, 2 km, until that minimum is met. So do a building site and a craft.
 - What comes of something the player marked or ordered is hauled in from up to 2 km too: the wood of a marked tree, the fruit of a marked bush, the carcass of a marked deer. Whoever marks ten trees wants the wood of all ten. Goods keep this from where they are set down until they are stored or used, and a pile any of them lies on counts as asked for. It adds nothing to the score, and nothing shows it. Goods cut to clear a field or a building site don't have it, nor does what was simply lying about.
+- Seed comes from as far while storage holds less of it than the fields that grow it want.
 - It holds for loose goods, for goods out of a container of a lower level, for somebody's own things, and for the rest of a load that would score better in another container.
 - What he has on him already is brought in from anywhere.
 - Somebody clearing a field leaves what storage takes for hauling only where hauling will fetch it. Anything else they carry off the field themselves.

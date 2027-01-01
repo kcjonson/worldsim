@@ -1805,7 +1805,7 @@ private:
 		uint32_t			   item = 0;
 		double				   longestWait = 0.0;
 		std::vector<BoundPile> bound;
-		std::vector<PlaceKey>  askedFor; // Goods::askedFor
+		std::vector<PlaceKey>  awaited; // isAwaitedInStorage
 
 		/// The pile nearest him of those cut for `container`, less those all spoken for or with no way to.
 		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;

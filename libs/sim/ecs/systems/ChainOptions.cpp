@@ -4336,8 +4336,8 @@ namespace ecs {
 			const KnownWorldEntity* remembered = decision.memory.getWorldEntity(key);
 			const ResourceStack*	pile = remembered != nullptr ? pileAt(item, remembered->position) : nullptr;
 			piles.longestWait = std::max(piles.longestWait, hoursWaited(pile, decision.now));
-			if (pile != nullptr && pile->askedFor) {
-				piles.askedFor.push_back(key);
+			if (pile != nullptr && isAwaitedInStorage(*world, *pile, item)) {
+				piles.awaited.push_back(key);
 			}
 			if (pile != nullptr && pile->boundFor != kInvalidEntity &&
 				m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, {.colonist = decision.entity}) < pile->quantity &&
@@ -5009,7 +5009,7 @@ namespace ecs {
 			request.withinMeters = kWorkDistanceLimitMeters;
 			request.sourcesNear = offer.sourcesNear;
 			if (offer.sourcesNear.has_value()) {
-				request.neededFromAfar = pilesKnown(decision, offer.goal.item).askedFor;
+				request.neededFromAfar = pilesKnown(decision, offer.goal.item).awaited;
 			}
 		}
 		// The source a work entry's take cuts is none of a creature's that may not cut it (mayCut), nor is one whose cut his

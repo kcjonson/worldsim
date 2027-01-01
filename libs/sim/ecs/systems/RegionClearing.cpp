@@ -534,16 +534,16 @@ namespace ecs {
 				[](const StorageChoice& choice) { return isInHaulingReach(choice.meters, choice.isShort); }
 			);
 		}
-		return isTakenToStorage(world, defNameId, at, stack.askedFor);
+		return isTakenToStorage(world, defNameId, at, isAwaitedInStorage(world, stack, defNameId));
 	}
 
-	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool askedFor) {
+	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool isAwaited) {
 		auto taking = storageByKind.find(defNameId);
 		if (taking == storageByKind.end()) {
 			taking = storageByKind.emplace(defNameId, storageTaking(world, defNameId)).first;
 		}
-		return std::ranges::any_of(taking->second, [&at, askedFor](const StorageTaking& container) {
-			return isInHaulingReach(metersApart(at, container.at), container.isShort || askedFor);
+		return std::ranges::any_of(taking->second, [&at, isAwaited](const StorageTaking& container) {
+			return isInHaulingReach(metersApart(at, container.at), container.isShort || isAwaited);
 		});
 	}
 
