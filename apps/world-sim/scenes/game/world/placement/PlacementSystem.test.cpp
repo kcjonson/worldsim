@@ -1015,6 +1015,32 @@ TEST_F(PlacementFordTest, TwoInstalledItemsSwapPlacesBeforeAnyUpdate) {
 	}
 }
 
+// Removed in a pause, a spot leaves the ground it was on free before any update.
+TEST_F(PlacementFordTest, AnItemGoesWhereARemovedSpotWasBeforeAnyUpdate) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	ASSERT_TRUE(
+		assets::AssetRegistry::Get().loadDefinitions(
+			(test_support::repoRoot() / "assets" / "world" / "beds" / "SleepingSpot" / "SleepingSpot.xml").string(), assets::AssetChecks::Game
+		)
+	);
+	placement->cancel();
+	const glm::vec2		at{10.0F, kCreekY + 3.0F};
+	const ecs::EntityID spot = placement->spawnEntity("SleepingSpot", pointFromLanding(at), 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	placement->selectBuildItem("SleepingSpot");
+	hover(at);
+	ASSERT_NE(placement->ghostRefusal(), std::nullopt);
+
+	// As GameSimulation::takeApart removes it.
+	seen.world.getSystem<ecs::PlacedItemSystem>().items().takeOut(spot);
+	ecs::destroyWorldEntity(seen.world, spot);
+	hover(at);
+	EXPECT_EQ(placement->ghostRefusal(), std::nullopt);
+	EXPECT_TRUE(release());
+}
+
 // Set up and moved on in one pause, a new item leaves the spot it was first put on free, for itself and for another.
 TEST_F(PlacementFordTest, AnItemPlacedAndMovedBeforeAnyUpdateFreesItsFirstSpot) {
 	loadTestPartsBox();

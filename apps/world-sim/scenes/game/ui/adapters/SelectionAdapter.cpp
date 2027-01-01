@@ -23,6 +23,7 @@
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/Ownership.h>
+#include <ecs/TakeApart.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
@@ -218,6 +219,38 @@ namespace world_sim {
 		return content;
 	}
 
+	namespace {
+		/// "4 Stick, 1 Plant Fiber", or "nothing".
+		std::string returnsText(const std::vector<std::pair<std::string, uint32_t>>& salvage) {
+			std::string text;
+			for (const auto& [defName, quantity] : salvage) {
+				text += (text.empty() ? "" : ", ") + std::to_string(quantity) + " " + assets::AssetRegistry::Get().labelOf(defName);
+			}
+			return text.empty() ? "nothing" : text;
+		}
+	} // namespace
+
+	void pushTakeApart(PanelContent& content, const ecs::World& world, ecs::EntityID item, const TakeApartActions& actions) {
+		if (ecs::isOrderedApart(world, item)) {
+			const auto& order = *world.getComponent<ecs::StructureBlueprint>(item);
+			content.slots.push_back(TextSlot{"Status", order.teardownBegun ? "Being taken apart" : "Waiting to be taken apart"});
+			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = order.displayProgress(true) * 100.0F});
+			content.slots.push_back(
+				TextSlot{"Returns", returnsText(order.salvage(assets::ConstructionRegistry::Get().constraints().refundPercent))}
+			);
+			if (!order.teardownBegun && actions.onCancel) {
+				content.slots.push_back(ActionButtonSlot{.role = "cancel_take_apart", .label = "Cancel", .onClick = actions.onCancel});
+			}
+			return;
+		}
+		if (actions.onTakeApart && ecs::canBeTakenApart(world, item)) {
+			const bool removes = ecs::isMadeOfNothing(world.getComponent<ecs::Appearance>(item)->defName);
+			content.slots.push_back(
+				ActionButtonSlot{.role = "take_apart", .label = removes ? "Remove" : "Deconstruct", .onClick = actions.onTakeApart}
+			);
+		}
+	}
+
 	PanelContent adaptFurniture(
 		ecs::World&							 world,
 		const assets::AssetRegistry&		 registry,
@@ -230,7 +263,8 @@ namespace world_sim {
 		const OwnerChosenCallback&			 onOwnerChosen,
 		const CommunalChosenCallback&		 onCommunalChosen,
 		const std::function<void()>&		 onCancelInstall,
-		const StorageSlot::OpenItemCallback& onOpenItem
+		const StorageSlot::OpenItemCallback& onOpenItem,
+		const TakeApartActions&				 takeApart
 	) {
 		PanelContent content;
 		const auto* def = registry.getDefinition(selection.defName);
@@ -240,23 +274,29 @@ namespace world_sim {
 		);
 
 		const auto* packaged = world.getComponent<ecs::Packaged>(selection.entityId);
+		const bool	isOrderedApart = ecs::isOrderedApart(world, selection.entityId);
 		const bool	awaitsInstall = selection.isPackaged && packaged != nullptr && packaged->targetPosition.has_value();
 
 		// A storage container's owner comes first, over its bar or, in its crate, over that.
 		if (onOwnerChosen && isStorage) {
 			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen));
 		}
-		if (selection.isPackaged) {
+		if (selection.isPackaged && !isOrderedApart) {
 			content.slots.push_back(TextSlot{"Status", awaitsInstall ? "Packaged (waiting to be installed)" : "Packaged (ready to place)"});
-		} else if (isStorage) {
+		} else if (isStorage && !selection.isPackaged) {
 			StorageSlot summary = storageSummary.refresh(world, registry, selection.entityId, nowMs);
 			summary.onOpenItem = onOpenItem;
 			content.slots.push_back(std::move(summary));
-		} else {
+		} else if (!isOrderedApart) {
 			content.slots.push_back(TextSlot{"Status", "Placed"});
 		}
 		if (onOwnerChosen && onCommunalChosen && ecs::isBed(world, selection.entityId)) {
 			content.slots.push_back(ownerChoice(world, selection.entityId, onOwnerChosen, onCommunalChosen));
+		}
+
+		if (isOrderedApart) {
+			pushTakeApart(content, world, selection.entityId, takeApart);
+			return content;
 		}
 
 		// Configure button for storage containers (only when placed)
@@ -292,6 +332,7 @@ namespace world_sim {
 				}
 			);
 		}
+		pushTakeApart(content, world, selection.entityId, takeApart);
 
 		return content;
 	}
@@ -933,14 +974,11 @@ namespace world_sim {
 		}
 
 		const ecs::StructureBlueprint* floor = target != nullptr ? world.getComponent<ecs::StructureBlueprint>(target->entity) : nullptr;
-		std::string					   returns;
+		std::vector<std::pair<std::string, uint32_t>> returned;
 		if (order != nullptr && floor != nullptr) {
-			for (const auto& [defName, quantity] :
-				 floor->salvageOfPart(*order, assets::ConstructionRegistry::Get().constraints().refundPercent)) {
-				returns += (returns.empty() ? "" : ", ") + std::to_string(quantity) + " " + assets::AssetRegistry::Get().labelOf(defName);
-			}
+			returned = floor->salvageOfPart(*order, assets::ConstructionRegistry::Get().constraints().refundPercent);
 		}
-		content.slots.push_back(TextSlot{"Returns", returns.empty() ? std::string{"nothing"} : returns});
+		content.slots.push_back(TextSlot{"Returns", returnsText(returned)});
 
 		if (onCancel && removalMayBeCancelled(world, constructionWorld, removal->id)) {
 			content.slots.push_back(ActionButtonSlot{.role = "cancel_removal", .label = "Cancel", .onClick = onCancel});

@@ -30,7 +30,7 @@ namespace assets {
 		/// AssetRegistry must already hold the definitions (loadAssetSystem orders the two). False, with
 		/// problems() saying why and no recipes held, when the folder can't be read or any file has a mistake,
 		/// a thing or station that names no definition, a group with nothing to take, and a garment made of nothing its
-		/// colour could come from included.
+		/// colour could come from and a second recipe for one placeable item included.
 		bool loadRecipesFromFolder(const std::filesystem::path& folder);
 
 		/// What the files got wrong: each names the file (relative to the folder), the <RecipeDef> and the element.
@@ -52,6 +52,10 @@ namespace assets {
 
 		/// The name the player reads for what an input takes: the thing's label, or "Any Cloth" for the group "cloth".
 		[[nodiscard]] static std::string labelOf(const RecipeInput& input);
+
+		/// The recipe that makes the placeable item `defName`, the only one (two for one item are a load mistake); null for an
+		/// item no recipe makes, or one that isn't placeable.
+		[[nodiscard]] const RecipeDef* recipeMaking(const std::string& defName) const;
 
 		/// Get all recipes that can be crafted at a specific station
 		/// @param stationDefName The station definition name (e.g., "CraftingArea")
@@ -98,6 +102,12 @@ namespace assets {
 
 		/// Innate recipes (known from start)
 		std::vector<const RecipeDef*> m_innateRecipes;
+
+		/// The recipe that makes each placeable item, by the item's defName
+		std::unordered_map<std::string, const RecipeDef*> m_byPlaceable;
+
+		/// Adds a recipe m_recipes holds to the indexes.
+		void index(const RecipeDef& recipe);
 
 		std::vector<std::string> m_problems;
 	};

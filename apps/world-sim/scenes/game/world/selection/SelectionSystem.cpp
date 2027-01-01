@@ -635,7 +635,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	SelectionPick station;
 	for (auto [entity, location, appearance, workQueue] : ecsWorld->view<ecs::Location, ecs::Appearance, ecs::WorkQueue>()) {
 		const glm::vec2 meters = view.meters(location.point);
-		if (!ecs::isWorkingStation(*ecsWorld, entity) || movers->carries(entity)) {
+		if (!ecs::isInstalledStation(*ecsWorld, entity) || movers->carries(entity)) {
 			continue;
 		}
 		if (!selectableAt(entity, location.point)) {
@@ -682,7 +682,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			continue;
 		}
 		// Installed stations are picked above.
-		if (ecs::isWorkingStation(*ecsWorld, entity)) {
+		if (ecs::isInstalledStation(*ecsWorld, entity)) {
 			continue;
 		}
 		// A thing drawn in a colonist's arms is not drawn here (DynamicEntityRenderSystem skips it), so it isn't picked

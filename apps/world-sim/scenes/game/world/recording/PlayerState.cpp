@@ -4,6 +4,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <ecs/ColonyClothing.h>
+#include <ecs/TakeApart.h>
 #include <ecs/WorkPriorities.h>
 #include <ecs/World.h>
 #include <ecs/components/Appearance.h>
@@ -281,6 +282,7 @@ namespace world_sim {
 			}
 
 			void things() {
+				thingsGone(); // first, since what is placed next may stand there
 				for (const auto& [id, thingNow] : after.things) {
 					const PlayerState::Thing* held = heldIn(before.things, id);
 					if (held == nullptr) {
@@ -293,8 +295,10 @@ namespace world_sim {
 						}
 						continue;
 					}
-					if (thingNow.packaged &&
-						(!held->packaged || held->installAt != thingNow.installAt || held->installRotation != thingNow.installRotation)) {
+					// The order takes back the spot a crate waited for.
+					const bool orderedApartNow = thingNow.orderedApart && !held->orderedApart;
+					const bool boundElsewhere = held->installAt != thingNow.installAt || held->installRotation != thingNow.installRotation;
+					if (thingNow.packaged && (!held->packaged || (boundElsewhere && !orderedApartNow))) {
 						Values values = thing(id);
 						if (thingNow.installAt) {
 							values.emplace_back("to", pointValue(*thingNow.installAt));
@@ -306,11 +310,31 @@ namespace world_sim {
 					} else if (held->packaged && !thingNow.packaged) {
 						unrecorded("crate opened");
 					}
+					if (orderedApartNow) {
+						write("take_apart", thing(id));
+					} else if (held->orderedApart && !thingNow.orderedApart) {
+						write("cancel_take_apart", thing(id));
+					}
 				}
-				if (std::ranges::any_of(before.things, [this](const auto& held) { return !after.things.contains(held.first); })) {
+			}
+			/// Only what is made of nothing goes as the player orders it taken apart; the rest wait for a colonist.
+			void thingsGone() {
+				bool anyOther = false;
+				for (const auto& [id, held] : before.things) {
+					if (after.things.contains(id)) {
+						continue;
+					}
+					if (ecs::isMadeOfNothing(held.defName)) {
+						write("take_apart", thing(id));
+					} else {
+						anyOther = true;
+					}
+				}
+				if (anyOther) {
 					unrecorded("thing gone");
 				}
 			}
+			[[nodiscard]] bool isGone(ecs::EntityID id) const { return before.things.contains(id) && !after.things.contains(id); }
 
 			void fieldsRemoved() {
 				for (const auto& [id, held] : before.drawnFields) {
@@ -451,7 +475,7 @@ namespace world_sim {
 					}
 				}
 				for (const auto& [id, held] : before.owners) {
-					if (!after.owners.contains(id) && !after.communal.contains(id)) {
+					if (!after.owners.contains(id) && !after.communal.contains(id) && !isGone(id)) {
 						owner(id, "none");
 					}
 				}
@@ -570,6 +594,7 @@ namespace world_sim {
 					.packaged = packaged != nullptr,
 					.installAt = packaged != nullptr ? packaged->targetPosition : std::nullopt,
 					.installRotation = packaged != nullptr ? packaged->targetRotation : std::nullopt,
+					.orderedApart = ecs::isOrderedApart(world, entity),
 				}
 			);
 			return true;

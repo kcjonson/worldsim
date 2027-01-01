@@ -1605,6 +1605,28 @@ namespace ecs::test {
 		EXPECT_EQ(siteMarkGoals(), 0U);
 	}
 
+	// A crate ordered taken apart is not carried off the part: that would only end in a refused lift. With the order taken
+	// back it is carried off as any is.
+	TEST_F(FootprintClearingTest, ACrateOrderedApartIsNotCarriedOffAFloorPart) {
+		layCrates();
+		placeAroundTheSite({}, {25.0F, 4.0F});
+		orderPartRemoved();
+		const EntityID crate = crateAt({28.0F, 1.0F});
+		auto&		   order = world->addComponent<StructureBlueprint>(crate, StructureBlueprint{.phase = StructureBlueprint::BuildPhase::Complete});
+		order.workTotal = 5.0F;
+		order.workDone = 5.0F;
+		order.demolishing = true;
+		const EntityID				colonist = createColonist({25.0F, 8.0F}, {});
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("deconstruct"), WorkPrioritySetting{.forbidden = true});
+		sees(colonist, crate);
+
+		EXPECT_FALSE(runUntil([&] { return carryingCrateOff(colonist); }, 300));
+		EXPECT_NE(marks->registry().find(keyOf({28.0F, 1.0F}, kShelf)), nullptr) << "the part still waits for it";
+		world->removeComponent<StructureBlueprint>(crate);
+		EXPECT_TRUE(runUntil([&] { return carryingCrateOff(colonist); }));
+	}
+
 	// A removal called off while a crate is on its way off the part: he puts it down where he is, and nothing of the order is
 	// left.
 	TEST_F(FootprintClearingTest, ACrateIsSetDownWhenItsFloorsRemovalIsCancelled) {

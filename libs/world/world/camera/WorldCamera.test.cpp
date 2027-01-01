@@ -86,6 +86,39 @@ TEST_P(WorldCameraAt, NorthIsUpAndAPixelsPlaceIsDrawnThere) {
 	}
 }
 
+TEST_P(WorldCameraAt, AZoomAboutThePointerKeepsItsGround) {
+	WorldCamera camera;
+	camera.setCenter(at.origin);
+	const glm::vec2	 pointer{1200.0F, 90.0F};
+	const WorldPoint place = under(camera, pointer);
+	const bool		 nearPole = std::abs(GetParam().latitude) > 89.9;
+	for (const std::size_t index : {std::size_t{12}, std::size_t{3}, std::size_t{0}, kDefaultZoomIndex}) {
+		const WorldPoint center = camera.center();
+		const float		 zoom = camera.zoom();
+		if (!camera.zoomAbout(pointer, index, kViewportWidth, kViewportHeight, kPixelsPerMeter, kBars)) {
+			EXPECT_TRUE(nearPole) << index;
+			EXPECT_EQ(camera.zoom(), zoom);
+			EXPECT_EQ(camera.center(), center);
+		}
+		EXPECT_LT(distanceMeters(under(camera, pointer), place), 0.015) << camera.zoom(); // up to 3 mm each
+	}
+	EXPECT_FALSE(camera.zoomAbout(pointer, camera.zoomIndex(), kViewportWidth, kViewportHeight, kPixelsPerMeter, kBars)) << "the same zoom";
+}
+
+// Zooming out there would push the view off the pole, and the ground out from under the pointer.
+TEST(WorldCameraTest, AZoomThatCannotKeepThePointersGroundIsLeftOut) {
+	const WorldGrid::Scope grid{test::earth()};
+	WorldCamera			   camera;
+	camera.setCenter(test::pointAt({.name = "", .latitude = 89.9999, .longitude = 0.0}));
+	camera.keepOffPoles(kViewportHeight, kPixelsPerMeter, kBars);
+	const WorldPoint center = camera.center();
+	const float		 zoom = camera.zoom();
+	EXPECT_FALSE(camera.zoomAbout({640.0F, 300.0F}, kDefaultZoomIndex - 1, kViewportWidth, kViewportHeight, kPixelsPerMeter, kBars));
+	EXPECT_EQ(camera.zoom(), zoom);
+	EXPECT_EQ(camera.center(), center);
+	EXPECT_TRUE(camera.zoomAbout({640.0F, 300.0F}, kDefaultZoomIndex + 1, kViewportWidth, kViewportHeight, kPixelsPerMeter, kBars)) << "closer there is room";
+}
+
 TEST_P(WorldCameraAt, TheVisibleGroundIsUnderTheScreensCorners) {
 	WorldCamera camera;
 	camera.setCenter(at.origin);

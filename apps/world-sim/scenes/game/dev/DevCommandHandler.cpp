@@ -2987,7 +2987,7 @@ namespace world_sim {
 		bool first = true;
 		for (auto [entity, workQueue, location] : m_ctx.world->view<ecs::WorkQueue, ecs::Location>()) {
 			const glm::vec2 meters(devMetersFromLanding(location.point));
-			if (!ecs::isWorkingStation(*m_ctx.world, entity)) {
+			if (!ecs::isInstalledStation(*m_ctx.world, entity)) {
 				continue;
 			}
 			out << (first ? "" : ",");

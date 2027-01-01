@@ -234,7 +234,7 @@ namespace world_sim {
 		}
 		const auto* crate = world.getComponent<ecs::Packaged>(entity);
 		if (PlacementSystem::isPartsDef(appearance->defName)) {
-			if (ecs::isWorkingStation(world, entity)) {
+			if (ecs::isInstalledStation(world, entity)) {
 				return CraftingStationSelection{entity, appearance->defName, location->point};
 			}
 			if (crate != nullptr && crate->beingCarried && !crate->targetPosition.has_value()) {
@@ -246,7 +246,7 @@ namespace world_sim {
 			return ResourcePileSelection{entity, appearance->defName, location->point};
 		}
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(appearance->defName);
-		if (crate != nullptr || ecs::isWorkingStation(world, entity) || world.hasComponent<ecs::AgentRadius>(entity) ||
+		if (crate != nullptr || ecs::isInstalledStation(world, entity) || world.hasComponent<ecs::AgentRadius>(entity) ||
 			!world.hasComponent<ecs::Rotation>(entity) || def == nullptr || !def->capabilities.hasAny()) {
 			return std::nullopt;
 		}

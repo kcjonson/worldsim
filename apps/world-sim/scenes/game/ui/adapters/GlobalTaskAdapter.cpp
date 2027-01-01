@@ -9,7 +9,9 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/TakeApart.h>
 #include <ecs/World.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/StructureBlueprint.h>
@@ -164,7 +166,9 @@ namespace world_sim::adapters {
 			}
 
 			if (goal.type == ecs::GoalType::Deconstruct) {
-				return "Deconstruct structure";
+				const auto* item =
+					ecs::isOrderedApart(world, goal.destinationEntity) ? world.getComponent<ecs::Appearance>(goal.destinationEntity) : nullptr;
+				return item != nullptr ? prefix + " " + assets::AssetRegistry::Get().labelOf(item->defName) : "Deconstruct structure";
 			}
 
 			// For Craft goals, show crafting
