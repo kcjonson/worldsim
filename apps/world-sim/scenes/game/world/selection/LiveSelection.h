@@ -11,7 +11,9 @@
 #include <ecs/systems/RoomDetectionSystem.h>
 #include <fields/FieldStore.h>
 
+#include <optional>
 #include <span>
+#include <string>
 
 namespace world_sim {
 
@@ -42,5 +44,14 @@ namespace world_sim {
 	/// The rule liveSelection goes by for one, and so does a dialog open on it: it closes when this stops being what it
 	/// was opened on.
 	[[nodiscard]] ItemState itemState(const ecs::World& entities, ecs::EntityID item);
+
+	struct InstalledItem {
+		ecs::EntityID entityId;
+		std::string	  defName;
+	};
+
+	/// The selected furniture or station where it stands installed, which is what Move takes: none for one in its crate or
+	/// gone, or for any other selection.
+	[[nodiscard]] std::optional<InstalledItem> installedItem(const ecs::World& entities, const Selection& selection);
 
 } // namespace world_sim

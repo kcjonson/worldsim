@@ -116,7 +116,7 @@ class EntityInfoModel {
 		OpenCraftingDialogCallback onOpenCraftingDialog; // Open crafting dialog for station
 		std::function<void()> onPlace;			// Place packaged furniture
 		std::function<void()> onCancelInstall;	// Take back the spot packaged furniture was to be installed at
-		std::function<void()> onMoveFurniture;	// Move (re-package + relocate) placed furniture
+		std::function<void()> onMoveFurniture;	// Move (re-package + relocate) a placed item, a station included
 		OpenStorageConfigCallback onOpenStorageConfig;	// Open storage config dialog for containers
 		OpenStorageContentsCallback onOpenStorageContents; // Open it on its contents, at an item
 		ResourceQueryCallback queryResources;	// Query remaining resource count for harvestable entities
@@ -166,12 +166,13 @@ class EntityInfoModel {
 	[[nodiscard]] bool isVisible() const { return visible; }
 
   private:
-	/// Generate content for crafting station (status + "Open Crafting Menu" button)
+	/// Generate content for crafting station (status + "Open Crafting Menu" and "Move" buttons)
 	[[nodiscard]] PanelContent getCraftingStationContent(
 		ecs::World& world,
 		ecs::EntityID entityId,
 		const std::string& stationDefName,
-		const OpenCraftingDialogCallback& onOpenCraftingDialog
+		const OpenCraftingDialogCallback& onOpenCraftingDialog,
+		const std::function<void()>& onMove
 	) const;
 
 	// State

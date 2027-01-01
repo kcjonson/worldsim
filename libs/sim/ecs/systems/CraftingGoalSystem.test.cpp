@@ -4,6 +4,7 @@
 // This test creates a crafting station with a job, runs the system multiple
 // times, and checks if goal count stays stable.
 
+#include "BuildGoalSystem.h"
 #include "ColonyHarvest.h"
 #include "CraftingGoalSystem.h"
 #include "GoalSystemHelpers.h"
@@ -351,6 +352,41 @@ TEST_F(MultiSystemGoalTest, RecipeWithInputsCreatesChildGoals) {
 
 	EXPECT_EQ(craftGoalsAfter, craftGoals) << "Craft goal count changed - regeneration bug!";
 	EXPECT_EQ(haulGoalsAfter, haulGoals) << "Haul goal count changed - regeneration bug!";
+}
+
+// Installed just before the stations' poll, the station still has its placement goal when the poll looks at it.
+TEST_F(MultiSystemGoalTest, AStationInstalledAsItsPollComesGetsACraftGoalOfItsOwn) {
+	world->registerSystem<BuildGoalSystem>();
+	assets::RecipeDef recipeWithInputs;
+	recipeWithInputs.defName = "RecipeWithInputs";
+	recipeWithInputs.label = "Recipe With Inputs";
+	recipeWithInputs.workAmount = 100.0F;
+	recipeWithInputs.inputs.push_back(assets::RecipeInput{.defName = "Stick", .count = 2});
+	assets::RecipeRegistry::Get().registerTestRecipe(recipeWithInputs);
+	const EntityID station = createCraftingStation({0.0F, 0.0F}, "RecipeWithInputs");
+	runUpdates(kPass);
+
+	auto& registry = GoalTaskRegistry::Get();
+	world->addComponent<Packaged>(station, Packaged{.targetPosition = fromLanding(6.0F, 0.0F)});
+	runUpdates(2 * kPass - 1);
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
+	ASSERT_EQ(registry.getGoalByDestination(station)->type, GoalType::PlacePackaged);
+
+	world->removeComponent<Packaged>(station);
+	runUpdates(1 + kPass);
+	const GoalTask* craft = registry.getGoalByDestination(station);
+	ASSERT_NE(craft, nullptr);
+	EXPECT_EQ(craft->type, GoalType::Craft);
+	EXPECT_EQ(craft->owner, GoalOwner::CraftingGoalSystem);
+	EXPECT_EQ(registry.goalCount(GoalType::PlacePackaged), 0U);
+	const uint64_t craftId = craft->id;
+	const size_t   goals = registry.goalCount();
+	EXPECT_EQ(registry.getChildGoals(craftId).size(), goals - 1) << "no goal is left over from the placement";
+
+	runUpdates(3 * kPass);
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
+	EXPECT_EQ(registry.getGoalByDestination(station)->id, craftId);
+	EXPECT_EQ(registry.goalCount(), goals);
 }
 
 // Materials already sitting in the station's store count as delivered: the craft goal is born

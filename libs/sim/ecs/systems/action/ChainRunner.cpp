@@ -19,6 +19,7 @@
 #include "../../UniqueItems.h"
 #include "../../WhereItGoes.h"
 #include "../../WorkServices.h"
+#include "../../WorkingStation.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
@@ -1109,6 +1110,12 @@ namespace ecs {
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}
+		}
+
+		// The unit's materials and the work done on it stay with the station, for whoever goes on with it once it is installed.
+		if (action.hasCraftAtStation() && !isWorkingStation(*world, static_cast<EntityID>(action.craftAtStation().stationEntityId))) {
+			endChain(actor, "its station was packed up or is gone");
+			return;
 		}
 
 		// Every action's first tick: where it started is where its spawn lands.

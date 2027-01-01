@@ -209,6 +209,10 @@ namespace ecs {
 		const world::WorldPoint position = location->point;
 		auto&					goalRegistry = GoalTaskRegistry::Get();
 		const auto*				existingGoal = goalRegistry.getGoalByDestination(station);
+		// The placement goal of a station just installed stays until BuildGoalSystem retires it.
+		if (existingGoal != nullptr && existingGoal->owner != GoalOwner::CraftingGoalSystem) {
+			return false;
+		}
 		CraftingJob*			nextJob = queue->getNextJob();
 		const auto*				recipe = nextJob != nullptr ? assets::RecipeRegistry::Get().getRecipe(nextJob->recipeDefName) : nullptr;
 		if (recipe == nullptr) {

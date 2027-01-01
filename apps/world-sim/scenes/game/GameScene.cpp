@@ -1790,35 +1790,30 @@ namespace {
 			m_placementSystem->cancelInstall(furnitureSel->entityId);
 		}
 
-		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
+		/// Re-package an INSTALLED item (a storage container or a station, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
-		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
-		/// (RimWorld-style). Once the player picks the spot, the placing work carries and installs it (Packaged
-		/// removed, navmesh reclaims the old footprint via the entity-move path).
+		/// immediately enters placement mode. What a storage container holds rides along untouched, and so do a station's
+		/// orders, materials, and saved work. Once the player picks the spot, the placing work carries and installs it
+		/// (Packaged removed, navmesh reclaims the old footprint via the entity-move path).
 		void handleMoveFurniture() {
-			const auto& sel = m_selectionSystem->current();
-			auto*		furnitureSel = std::get_if<world_sim::FurnitureSelection>(&sel);
-			if (furnitureSel == nullptr) {
-				LOG_WARNING(Game, "Cannot move furniture: no furniture selected");
-				return;
-			}
-			// Only installed furniture is movable here; an already-packaged one uses the Place flow.
-			if (furnitureSel->isPackaged || ecsWorld->hasComponent<ecs::Packaged>(furnitureSel->entityId)) {
-				LOG_WARNING(Game, "Cannot move furniture: entity %u is already packaged", static_cast<uint32_t>(furnitureSel->entityId));
+			// One already packaged uses the Place flow.
+			const std::optional<world_sim::InstalledItem> item = world_sim::installedItem(*ecsWorld, m_selectionSystem->current());
+			if (!item.has_value()) {
+				LOG_WARNING(Game, "Cannot move furniture: no installed item selected");
 				return;
 			}
 
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
-			ecs::package(*ecsWorld, furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
+			ecs::package(*ecsWorld, item->entityId, ecs::Packaged{std::nullopt, false});
 
 			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
 			orderTool.leave();
-			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
+			m_placementSystem->beginRelocation(item->entityId, item->defName);
 			LOG_INFO(
 				Game,
 				"Re-packaged installed furniture '%s' (entity %u) for move - awaiting placement",
-				furnitureSel->defName.c_str(),
-				static_cast<uint32_t>(furnitureSel->entityId)
+				item->defName.c_str(),
+				static_cast<uint32_t>(item->entityId)
 			);
 		}
 

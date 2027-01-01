@@ -90,7 +90,7 @@ namespace world_sim {
 			std::function<void()>								   onQuitGame; ///< Called when the pause menu's Quit Game is chosen
 			std::function<void()> onPlaceFurniture;							   ///< Called when Place button clicked for packaged furniture
 			std::function<void()> onCancelInstall;							   ///< Called when Cancel button clicked for packaged furniture with a spot chosen
-			std::function<void()> onMoveFurniture;							   ///< Called when Move button clicked for installed furniture
+			std::function<void()> onMoveFurniture;							   ///< Called when Move button clicked for installed furniture or a station
 			std::function<void()> onDemolishFoundation;		///< Called when Demolish foundation clicked (clear foundation only)
 			std::function<void()> onDemolishBuilding;		///< Called when Demolish building clicked (walls + openings + foundation)
 			std::function<void()> onModifyFoundation;		///< Called when a foundation panel's Modify clicked

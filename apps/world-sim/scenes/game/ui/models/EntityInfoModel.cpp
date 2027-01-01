@@ -238,7 +238,9 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 	if (colonistSel != nullptr) {
 		contentData = adaptColonistStatus(world, colonistSel->entityId);
 	} else if (const auto* stationSel = std::get_if<CraftingStationSelection>(&selection)) {
-		contentData = getCraftingStationContent(world, stationSel->entityId, stationSel->defName, callbacks.onOpenCraftingDialog);
+		contentData = getCraftingStationContent(
+			world, stationSel->entityId, stationSel->defName, callbacks.onOpenCraftingDialog, callbacks.onMoveFurniture
+		);
 		prependUseNote(world, stationSel->entityId, contentData);
 	} else if (const auto* furnitureSel = std::get_if<FurnitureSelection>(&selection)) {
 		// Create onConfigure callback that captures entity info for storage config dialog
@@ -386,7 +388,8 @@ PanelContent EntityInfoModel::getCraftingStationContent(
 	ecs::World& world,
 	ecs::EntityID entityId,
 	const std::string& stationDefName,
-	const OpenCraftingDialogCallback& onOpenCraftingDialog
+	const OpenCraftingDialogCallback& onOpenCraftingDialog,
+	const std::function<void()>& onMove
 ) const {
 	// Get base status content (shows queue status, not recipes)
 	PanelContent content = adaptCraftingStatus(world, entityId, stationDefName);
@@ -401,6 +404,7 @@ PanelContent EntityInfoModel::getCraftingStationContent(
 			}
 		}
 	});
+	content.slots.push_back(ActionButtonSlot{.role = "move", .label = "Move", .onClick = onMove});
 
 	return content;
 }

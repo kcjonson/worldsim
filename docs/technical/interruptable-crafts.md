@@ -325,6 +325,13 @@ cannot be reached is not offered. Without this a held craft behind a new wall wo
 `own_unfinished_work` option picked again on every decision. With it the crafter takes other work,
 and the hold stays until one of the release conditions is met; the player can cancel the job.
 
+### A station moved under a craft
+
+Move packs the station up at once, and its crafter's action ends at its next tick (`ActionSystem::runChain`), before it adds
+work. The queue and the store are the station's own components, so the order, the unit's materials, and `workDone` go with
+the crate. Nothing is ordered, brought, or crafted while it is in the crate (`ecs::isWorkingStation`), and once it is
+installed any colonist carries on from the saved work.
+
 ### Cancelling a part-done job
 
 When the station's current job leaves the queue, everything in the station's store drops beside the

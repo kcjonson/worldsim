@@ -3400,6 +3400,52 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 0U);
 	}
 
+	// A station packed up under its crafter lets him go at once, keeping what was brought for the unit and the work done
+	// on it. Carried to its new spot, it goes on from there and uses those materials once.
+	TEST_F(ChainFlowTest, AStationMovedWithACraftUnderWayLosesNothing) {
+		constexpr float kCraftWork = 1000.0F;
+		const EntityID	station = makeStation({0.0F, 6.0F}, {{"Stone", 2}, {"Stick", 1}}, 1, "Berry", kCraftWork);
+		world->addComponent<Appearance>(station, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Rotation>(station, Rotation{0.0F});
+		addItem(*world->getComponent<Inventory>(station), "Stone", 2);
+		addItem(*world->getComponent<Inventory>(station), "Stick", 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   job = [&]() -> const CraftingJob& { return world->getComponent<WorkQueue>(station)->jobs.front(); };
+		const auto	   crafting = [&] {
+			const auto& action = *world->getComponent<Action>(colonist);
+			return action.isActive() && action.hasCraftAtStation();
+		};
+		ASSERT_TRUE(runUntil([&] { return job().workDone > kCraftWork / 4.0F; }));
+		ASSERT_TRUE(crafting());
+		const float saved = job().workDone;
+		const auto	keepsEverything = [&] {
+			return job().workDone == saved && job().completed == 0 && stored(station, "Stone") == 2 && stored(station, "Stick") == 1;
+		};
+
+		ecs::package(*world, station, Packaged{});
+		world->update(0.016F);
+		EXPECT_FALSE(crafting()) << "he is let go at once";
+		EXPECT_FALSE(runUntil([&] { return crafting() || !keepsEverything(); }, 200)) << "the crate keeps it all while it waits for a spot";
+
+		const world::WorldPoint spot = fromLanding(8.0F, 0.0F);
+		constexpr float			kTurn = 1.5F;
+		ecs::package(*world, station, Packaged{.targetPosition = spot, .targetRotation = kTurn});
+		ASSERT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(station); }));
+		EXPECT_TRUE(keepsEverything());
+		EXPECT_EQ(world->getComponent<Location>(station)->point, spot);
+		EXPECT_FLOAT_EQ(world->getComponent<Rotation>(station)->radians, kTurn);
+
+		bool startedOver = false;
+		ASSERT_TRUE(runUntil([&] {
+			const CraftingJob* next = world->getComponent<WorkQueue>(station)->getNextJob();
+			startedOver = startedOver || (next != nullptr && next->workDone < saved);
+			return next == nullptr;
+		})) << "the unit is finished at the new spot";
+		EXPECT_FALSE(startedOver);
+		EXPECT_EQ(stored(station, "Stone"), 0U);
+		EXPECT_EQ(stored(station, "Stick"), 0U);
+	}
+
 	// A craft input with a known bush gets a Harvest child; when the bush is regrowing and a pile of the
 	// input becomes known (fell overflow, a dropped load), the input offers the fetch as well, and the
 	// colonist fetches instead of idling with a need and a known source.
@@ -10054,6 +10100,9 @@ namespace ecs::test {
 		world->addComponent<Packaged>(station, Packaged{});
 		decide(other);
 		EXPECT_FALSE(offersCraft(other)) << "a station in its crate is no craft";
+		act(crafter, stationPos);
+		EXPECT_FALSE(running(crafter, "craft_at_station")) << "packed up as he got to it, it is not crafted at";
+		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 2U);
 	}
 
 	// A crafter walking to a station whose job is cancelled on the way holds nothing against a lower rung: his next

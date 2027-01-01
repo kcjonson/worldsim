@@ -60,6 +60,19 @@ namespace world_sim {
 		return ecs::isWorkingStation(entities, item) ? ItemState::Station : ItemState::Furniture;
 	}
 
+	std::optional<InstalledItem> installedItem(const ecs::World& entities, const Selection& selection) {
+		std::optional<InstalledItem> item;
+		if (const auto* furniture = std::get_if<FurnitureSelection>(&selection)) {
+			item = InstalledItem{.entityId = furniture->entityId, .defName = furniture->defName};
+		} else if (const auto* station = std::get_if<CraftingStationSelection>(&selection)) {
+			item = InstalledItem{.entityId = station->entityId, .defName = station->defName};
+		} else {
+			return std::nullopt;
+		}
+		const ItemState state = itemState(entities, item->entityId);
+		return state == ItemState::Furniture || state == ItemState::Station ? item : std::nullopt;
+	}
+
 	Selection furnitureSelection(const ecs::World& entities, ecs::EntityID item) {
 		const auto* appearance = entities.getComponent<ecs::Appearance>(item);
 		return appearance != nullptr ? liveItem(FurnitureSelection{.entityId = item, .defName = appearance->defName, .point = {}, .isPackaged = false}, entities)

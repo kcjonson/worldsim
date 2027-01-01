@@ -5,6 +5,7 @@
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <ecs/World.h>
+#include <ecs/components/WorkQueue.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
@@ -35,6 +36,28 @@ TEST(EntityInfoModelTest, TheEndOfASelectionHidesThePanelOnce) {
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::Hide);
 	EXPECT_FALSE(model.isVisible());
 	EXPECT_EQ(refresh(world_sim::NoSelection{}), EntityInfoModel::UpdateType::None);
+}
+
+TEST(EntityInfoModelTest, AStationIsMovedFromItsPanelAsFurnitureIs) {
+	ecs::World			world;
+	const ecs::EntityID station = world.createEntity();
+	world.addComponent<ecs::WorkQueue>(station);
+	EntityInfoModel				 model;
+	const worldview::DrawnMovers movers;
+	int							 moves = 0;
+	EntityInfoModel::Callbacks	 callbacks;
+	callbacks.onMoveFurniture = [&moves] { ++moves; };
+	const world_sim::Selection selection = world_sim::CraftingStationSelection{station, "Test_InfoModelStation", world::test::origin()};
+	EXPECT_EQ(
+		model.refresh(selection, world, movers, assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), callbacks, 0.0),
+		EntityInfoModel::UpdateType::Show
+	);
+	for (const world_sim::InfoSlot& slot : model.content().slots) {
+		if (const auto* button = std::get_if<world_sim::ActionButtonSlot>(&slot); button != nullptr && button->label == "Move") {
+			button->onClick();
+		}
+	}
+	EXPECT_EQ(moves, 1);
 }
 
 // A field drawn while the game is paused isn't polled until it runs again. Without the look of its own the panel says
