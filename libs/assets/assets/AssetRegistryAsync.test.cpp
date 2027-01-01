@@ -471,7 +471,8 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 	EXPECT_EQ(
 		storageOf("Sack").categories(),
 		(std::vector<ItemCategory>{
-			ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture, ItemCategory::Clothing
+			ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture, ItemCategory::Clothing,
+			ItemCategory::Waste
 		})
 	);
 	EXPECT_FALSE(storageOf("Sack").holds(ItemCategory::None));

@@ -242,6 +242,7 @@ namespace ecs::test {
 		assets::AssetDefinition stone;
 		stone.defName = "SmallStone";
 		stone.capabilities.carryable = assets::CarryableCapability{};
+		stone.capabilities.harvestable = assets::HarvestableCapability{};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(stone));
 		ASSERT_NO_FATAL_FAILURE(load());
 		const std::string									   faulty = "[actions] faulty.xml: ";
@@ -265,8 +266,8 @@ namespace ecs::test {
 			 faulty +
 				 "<action id=\"sip\"> effect 1 <consume> capability must be edible, the one capability the engine finds held units of"},
 			{"drop_stone",
-			 faulty + "<action id=\"drop_stone\"> effect 1 <spawn> def \"SmallStone\" is carryable, whose components a spawn on the ground "
-					  "does not build; it spawns only a definition that is none of carryable, harvestable, craftable, and storage"},
+			 faulty + "<action id=\"drop_stone\"> effect 1 <spawn> def \"SmallStone\" is harvestable, whose components a spawn on the ground "
+					  "does not build; it spawns only a definition that is none of harvestable, craftable, and storage"},
 		};
 		for (const auto& [id, error] : cases) {
 			SCOPED_TRACE(id);
