@@ -43,6 +43,7 @@
 #include "../StorageChanges.h"
 #include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
+#include "../TakeApart.h"
 #include "../WorkPriorities.h"
 #include "../WorkRowStats.h"
 #include "../World.h"
@@ -13490,6 +13491,60 @@ namespace ecs::test {
 		const glm::vec2 local = *craftedFrom - kStationAt;
 		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the strip in front: (" << local.x << ", " << local.y << ")";
 		EXPECT_LE(local.y, 1.1F);
+		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
+	// An item flush against a wall, its back nearer its place than its front, is taken apart from its use area: the walkable
+	// point nearest its place is in the wall, which would have him work from the wall's far side.
+	TEST_F(AIDecisionUseAreaTest, AnItemAgainstAWallIsTakenApartFromItsUseArea) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		world->registerSystem<ConstructionSystem>();
+		assets::AssetDefinition cabinet;
+		cabinet.defName = "Test_WallCabinet";
+		cabinet.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.4F}, {0.6F, 0.4F}, {0.6F, 1.2F}, {-0.6F, 1.2F}}}}});
+		cabinet.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		cabinet.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.2F}, {0.6F, -0.2F}, {0.6F, 0.4F}, {-0.6F, 0.4F}}}
+		);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(cabinet));
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_WallCabinet";
+		recipe.workAmount = assets::kTestRecipeWorkAmount;
+		recipe.inputs.push_back({.defName = "Berry", .count = 2});
+		recipe.outputs.push_back({.defName = "Test_WallCabinet"});
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+
+		const std::int64_t wallY = 19800 - assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm - 2;
+		const std::vector<construction::SegmentId> walls =
+			buildWalls(std::array<geometry::Vec2i64, 2>{{{16000, wallY}, {24000, wallY}}}, false);
+		const EntityID item = world->createEntity();
+		ecs::setPosition(*world, item, kLanding + kStationAt);
+		world->addComponent<Rotation>(item, Rotation{0.0F});
+		world->addComponent<Appearance>(item, Appearance{"Test_WallCabinet"});
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(orderApart(*world, item));
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 3.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		for (const construction::SegmentId wall : walls) {
+			world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(wall));
+		}
+
+		std::optional<glm::vec2> workedFrom;
+		for (int i = 0; i < 1500 && !workedFrom.has_value(); ++i) {
+			world->update(kTick);
+			if (ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "deconstruct")) {
+				workedFrom = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point);
+			}
+		}
+		ASSERT_TRUE(workedFrom.has_value()) << "never taken apart";
+		EXPECT_EQ(getTask(colonist)->chain.destination.position, kLanding + kStationAt) << "the item's own place is the target";
+		const glm::vec2 local = *workedFrom - kStationAt;
+		EXPECT_GE(local.y, 0.4F + 0.25F) << "not standing in the use area: (" << local.x << ", " << local.y << ")";
+		EXPECT_LE(local.y, 1.2F);
 		EXPECT_LE(std::abs(local.x), 0.6F);
 	}
 
