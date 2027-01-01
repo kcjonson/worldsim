@@ -1227,6 +1227,7 @@ namespace {
 			// whose view cannot be built draws flat, as bare lines.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
 			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
+			m_entityRenderer->drawTilledGround(simulation->workedGround(), renderFrame);
 			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(
 				w, h, m_entityRenderer->wallsDrawnFlat(), {.selected = selectedField(), .turning = rowHandle->turning()}

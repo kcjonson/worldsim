@@ -1,0 +1,256 @@
+// Worked ground on a null backend, so that the builds, the uploads, and the draws run as they do in the game.
+
+#include "world/rendering/TilledGroundRenderer.h"
+
+#include "BaseShader.h"
+#include "world/rendering/RenderBudgets.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <cedar/backend/NullBackend.h>
+#include <cedar/primitives/Primitives.h>
+#include <construction/ConstructionPoints.test.h>
+#include <core/Vec2i64.h>
+#include <fields/RowAxes.h>
+#include <fields/WorkedGround.h>
+#include <polygon/Region.h>
+#include <test-support/RepoRoot.h>
+#include <world/camera/GroundTurn.h>
+#include <world/camera/WorldCamera.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPointTestSupport.h>
+
+#include <glm/geometric.hpp>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <thread>
+#include <vector>
+
+namespace {
+
+	using cedar::backend::NullBackend;
+	using fields::RowAxes;
+	using geometry::Vec2i64;
+	using worldview::TilledGroundKey;
+	using worldview::TilledGroundMesh;
+	using worldview::TilledGroundRenderer;
+
+	constexpr int kViewport = 2000;
+
+	geometry::Ring rectangle(Vec2i64 low, Vec2i64 high) {
+		return {low, {high.x, low.y}, high, {low.x, high.y}};
+	}
+
+	/// One mesh as it was drawn.
+	struct Drawn {
+		cedar::InstanceData						instance;
+		std::vector<cedar::InstancedMeshVertex> vertices;
+
+		[[nodiscard]] glm::dvec2 inFrame(std::size_t vertex) const {
+			const world::ViewTurn turn(static_cast<double>(instance.rotation));
+			return glm::dvec2(instance.worldPosition) + turn.toView(glm::dvec2(vertices[vertex].position));
+		}
+	};
+
+	class TilledGroundRendererTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			assets::ConstructionRegistry::Get().clear();
+			ASSERT_TRUE(
+				assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string())
+			);
+			auto null = std::make_unique<NullBackend>();
+			backend = null.get();
+			cedar::Primitives::init(std::move(null), base_shader::source());
+			camera.setCenter(ecs::test::kLanding);
+			renderer = std::make_unique<TilledGroundRenderer>();
+		}
+		void TearDown() override {
+			held = false;
+			renderer.reset(); // its meshes go before the backend does
+			cedar::Primitives::shutdown();
+			assets::ConstructionRegistry::Get().clear();
+		}
+
+		[[nodiscard]] assets::RenderFrame view() const { return {camera, kViewport, kViewport, world::kBasePixelsPerMeter}; }
+
+		void frame() {
+			backend->clearRecord();
+			worldview::UploadBudget uploads;
+			renderer->draw(worked, view(), uploads);
+		}
+
+		[[nodiscard]] bool framesUntilLaid(std::uint64_t meshes) {
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+			while (renderer->meshesLaid() < meshes && std::chrono::steady_clock::now() < giveUp) {
+				frame();
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return renderer->meshesLaid() == meshes;
+		}
+
+		[[nodiscard]] std::vector<Drawn> drawn() const {
+			std::vector<Drawn> meshes;
+			for (const NullBackend::RecordedDraw& draw : backend->draws()) {
+				const cedar::backend::GeometryDesc& geometry = *backend->geometry(draw.call.geometry);
+				const std::span<const std::uint8_t> instance = backend->bufferContents(geometry.instances);
+				const std::span<const std::uint8_t> vertices = backend->bufferContents(geometry.vertices);
+				Drawn&								mesh = meshes.emplace_back();
+				std::memcpy(&mesh.instance, instance.data(), sizeof(mesh.instance));
+				mesh.vertices.resize(vertices.size() / sizeof(cedar::InstancedMeshVertex));
+				std::memcpy(mesh.vertices.data(), vertices.data(), mesh.vertices.size() * sizeof(cedar::InstancedMeshVertex));
+			}
+			return meshes;
+		}
+
+		/// How far along its rows the soil of the first mesh drawn goes, in metres.
+		[[nodiscard]] double lengthDrawn() const {
+			const std::vector<Drawn> meshes = drawn();
+			if (meshes.empty()) {
+				return 0.0;
+			}
+			const auto [west, east] = std::ranges::minmax(meshes.front().vertices, {}, [](const cedar::InstancedMeshVertex& vertex) {
+				return vertex.position.x;
+			});
+			return static_cast<double>(east.position.x - west.position.x);
+		}
+
+		static constexpr float kStrength = 0.17F; // the shipped rendering.xml's
+
+		NullBackend*						  backend = nullptr;
+		world::WorldCamera					  camera;
+		fields::WorkedGround				  worked;
+		std::atomic<bool>					  held = false; // the builds of a renderer made to wait
+		std::unique_ptr<TilledGroundRenderer> renderer;
+	};
+
+	// Two fields of one frame, a kilometre and a half from where it stands, whose rows run two ways.
+	TEST_F(TilledGroundRendererTest, EachPatchLiesOnItsGroundAlongItsOwnRows) {
+		const std::vector<Vec2i64> corners{{0, 0}, {9000, 1000}, {8000, 4000}, {0, 3000}};
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place);
+			const world::Frame		   frameThere = world::Frame::at(construction::test::buildableAt(place));
+			const std::vector<RowAxes> rows{
+				{.frame = frameThere, .origin = {1'500'000, 20'000}, .rowMillidegrees = 17'000},
+				{.frame = frameThere, .origin = {1'500'000, 0}, .rowMillidegrees = 107'000},
+			};
+			worked = {};
+			for (const RowAxes& axes : rows) {
+				worked.join(axes, {{corners, {}}});
+			}
+			renderer = std::make_unique<TilledGroundRenderer>();
+			camera.setCenter(fields::placeOf(rows.front(), {}));
+			ASSERT_TRUE(framesUntilLaid(2));
+			frame();
+
+			const std::vector<Drawn> meshes = drawn();
+			ASSERT_EQ(meshes.size(), 4U) << "the soil and the furrows of each";
+			for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh) {
+				for (const Vec2i64& corner : corners) {
+					const glm::dvec2 onGround(view().meters(fields::placeOf(rows[mesh / 2], corner)));
+					double			 nearest = std::numeric_limits<double>::infinity();
+					for (std::size_t vertex = 0; vertex < meshes[mesh].vertices.size(); ++vertex) {
+						nearest = std::min(nearest, glm::length(meshes[mesh].inFrame(vertex) - onGround));
+					}
+					EXPECT_LT(nearest, 0.01) << "mesh " << mesh << ", corner " << corner.x << ", " << corner.y;
+				}
+			}
+		}
+	}
+
+	// Ground joined to while its mesh builds: what there was draws on, the build goes through, and the next has the rest.
+	TEST_F(TilledGroundRendererTest, AJoinMakesItsOwnPatchAgainWhileTheOldMeshDraws) {
+		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+			while (held) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			return worldview::buildTilledGroundMesh(*key.ground);
+		});
+		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 90'000};
+		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
+		worked.join(turned, {{rectangle({5000, 5000}, {9000, 6000}), {}}});
+		ASSERT_TRUE(framesUntilLaid(2));
+		frame();
+		EXPECT_NEAR(lengthDrawn(), 4.0, 1e-3);
+
+		held = true;
+		for (const std::int64_t west : {4000, 8000}) {
+			worked.join(rows, {{rectangle({west, 0}, {west + 4000, 1000}), {}}});
+			for (int waited = 0; waited < 5; ++waited) {
+				frame();
+				EXPECT_EQ(drawn().size(), 4U);
+				EXPECT_NEAR(lengthDrawn(), 4.0, 1e-3);
+			}
+		}
+		held = false;
+		ASSERT_TRUE(framesUntilLaid(3));
+		EXPECT_NEAR(lengthDrawn(), 8.0, 1e-3);
+		ASSERT_TRUE(framesUntilLaid(4));
+		for (int waited = 0; waited < 5; ++waited) {
+			frame();
+		}
+		EXPECT_NEAR(lengthDrawn(), 12.0, 1e-3);
+		EXPECT_EQ(renderer->meshesLaid(), 4U) << "the patch beside it was made once";
+	}
+
+	TEST_F(TilledGroundRendererTest, ALargePatchGoesUpOverFramesAndShowsWhole) {
+		renderer = std::make_unique<TilledGroundRenderer>([](const TilledGroundKey&) -> std::optional<TilledGroundMesh> {
+			cedar::TessellatedMesh chunk;
+			chunk.vertices.resize(worldview::kTilledChunkVertices);
+			chunk.indices = {0, 1, 2};
+			TilledGroundMesh mesh;
+			mesh.soil = {chunk};
+			mesh.furrows = {chunk, chunk};
+			return mesh;
+		});
+		worked.join(
+			{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0}, {{rectangle({0, 0}, {4000, 1000}), {}}}
+		);
+		const std::size_t before = backend->live().geometries;
+		std::size_t		  uploaded = 0;
+		const auto		  giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+		while (renderer->meshesLaid() == 0 && std::chrono::steady_clock::now() < giveUp) {
+			EXPECT_TRUE(drawn().empty());
+			frame();
+			const std::size_t now = backend->live().geometries - before;
+			EXPECT_LE(now, uploaded + 1) << "more than one chunk in a frame";
+			uploaded = now;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		EXPECT_EQ(uploaded, 3U);
+		EXPECT_EQ(drawn().size(), 3U);
+	}
+
+	TEST_F(TilledGroundRendererTest, FurrowsFadeOutAsTheyCloseUp) {
+		EXPECT_EQ(worldview::furrowShare(8.0F), 0.0F);
+		EXPECT_EQ(worldview::furrowShare(16.0F), 0.5F);
+		EXPECT_EQ(worldview::furrowShare(24.0F), 1.0F);
+		EXPECT_EQ(worldview::furrowShare(160.0F), 1.0F);
+
+		worked.join(
+			{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0}, {{rectangle({0, 0}, {4000, 1000}), {}}}
+		);
+		ASSERT_TRUE(framesUntilLaid(1));
+		camera.setZoom(2.0F);
+		frame();
+		std::vector<Drawn> meshes = drawn();
+		ASSERT_EQ(meshes.size(), 2U);
+		EXPECT_EQ(meshes[0].instance.colorTint.a, 1.0F);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, 0.5F * kStrength);
+		camera.setZoom(1.0F);
+		frame();
+		EXPECT_EQ(drawn().size(), 1U) << "the soil alone";
+	}
+
+} // namespace

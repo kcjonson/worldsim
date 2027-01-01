@@ -49,6 +49,13 @@
     <rowHandleRadiusPx>7.0</rowHandleRadiusPx>
   </Field>
 
+  <!-- Ground colonists have worked: its soil, one flat colour over whatever ground was there, and furrows along its rows.
+       A stand-in until the look of soil is designed. -->
+  <TilledGround>
+    <soilColor>#554131FF</soilColor>           <!-- rgb only -->
+    <furrowStrength>0.17</furrowStrength>      <!-- how much darker and lighter than the soil they are, from 0 to 1 -->
+  </TilledGround>
+
   <!-- Walls. A wall is drawn with height by the wall views (rendering/view.xml <walls>). -->
   <Wall>
     <fallbackColor>#80A6E6FF</fallbackColor>   <!-- a wall's colour when its material has no palette -->

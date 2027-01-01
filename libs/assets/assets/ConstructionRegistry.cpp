@@ -912,6 +912,10 @@ namespace assets {
 				style.rowHandleLengthPx = section.positiveNumber("rowHandleLengthPx");
 				style.rowHandleRadiusPx = section.positiveNumber("rowHandleRadiusPx");
 			});
+			readSection("TilledGround", [&](StyleSection& section) {
+				config.tilledGround.soilColor = section.color("soilColor");
+				config.tilledGround.furrowStrength = section.number("furrowStrength");
+			});
 			readSection("Wall", [&](StyleSection& section) {
 				config.wall.fallbackColor = section.color("fallbackColor");
 				config.wall.outlineWidthBuilt = section.number("outlineWidthBuilt");
