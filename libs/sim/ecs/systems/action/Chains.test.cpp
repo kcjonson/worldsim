@@ -3301,8 +3301,8 @@ namespace ecs::test {
 			target.identity = fields::StripKey{.field = 7, .band = band};
 			return target;
 		};
-		const auto holder = [&](std::int32_t band) {
-			return ai->claimIndex().useHolder(ClaimTarget::strip({.field = 7, .band = band}), {});
+		const auto holder = [&](std::int32_t band, ClaimExclusion asking = {}) {
+			return ai->claimIndex().useHolder(ClaimTarget::strip({.field = 7, .band = band}), asking);
 		};
 		ASSERT_TRUE(startChainAt(first, "dawdle_claimed", 0, strip(0)));
 		ASSERT_TRUE(startChainAt(second, "dawdle_claimed", 0, strip(1)));
@@ -3313,16 +3313,23 @@ namespace ecs::test {
 		EXPECT_EQ(holder(0)->colonist, first);
 		EXPECT_EQ(holder(1)->colonist, second);
 
-		(void)startChainAt(second, "dawdle_claimed", 0, strip(0));
-		world->update(kTick);
-		world->update(kTick);
-		EXPECT_TRUE(running(first, "dawdle_claimed"));
-		EXPECT_FALSE(running(second, "dawdle_claimed")) << "the first has it";
-		EXPECT_FALSE(holder(1).has_value());
+		// What a decision asks before it offers a target. A chain started here is past that, and would end the first's walk.
+		const std::optional<ClaimHolder> met = holder(0, {.colonist = second});
+		ASSERT_TRUE(met.has_value()) << "the second finds it held";
+		EXPECT_EQ(met->colonist, first);
+		EXPECT_FALSE(holder(0, {.colonist = first}).has_value()) << "his own claim is not in his way";
 
 		ai->enterControl(first);
 		world->update(kTick);
 		EXPECT_FALSE(holder(0).has_value());
+
+		ASSERT_TRUE(startChainAt(second, "dawdle_claimed", 0, strip(0)));
+		world->update(kTick);
+		world->update(kTick);
+		EXPECT_TRUE(running(second, "dawdle_claimed"));
+		ASSERT_TRUE(holder(0).has_value());
+		EXPECT_EQ(holder(0)->colonist, second);
+		EXPECT_FALSE(holder(1).has_value()) << "he let go of the strip he left";
 	}
 
 	TEST_F(ChainsTest, AHaulClaimsItsAmountAtTheSourceAndItsAmountWithTheCargoForTheGoods) {
