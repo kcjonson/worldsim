@@ -16065,6 +16065,49 @@ namespace ecs::test {
 		}
 	}
 
+	// A place key's cell stands off the ground here and there, so that its middle has the next cell's key.
+	TEST_F(FetchToolTest, AnAxeIsFoundWhereItsKeysMiddleHasAnotherKey) {
+		std::vector<glm::vec2> spots;
+		for (int step = 0; step < 400 && spots.size() < 4; ++step) {
+			const glm::vec2 spot{3.0F + (0.013F * static_cast<float>(step)), 1.0F};
+			const PlaceKey	key = placeKey(kLanding + spot, axeId);
+			if (placeKey(placeKeyCentre(key), axeId) != key) {
+				spots.push_back(spot);
+			}
+		}
+		ASSERT_EQ(spots.size(), 4U);
+		for (const glm::vec2 spot : spots) {
+			SCOPED_TRACE(::testing::Message() << spot.x);
+			startOver();
+			const EntityID other = createColonist({0.0F, -3.0F});
+			const EntityID feller = createFeller({0.0F, 0.0F}, {{33.0F, 0.0F}});
+			const EntityID axe = looseAxe(spot, {feller});
+			const auto	   tools = [&] { return ObtainableTools(*world, assets::AssetRegistry::Get()); };
+			Memory&		   memory = *world->getComponent<Memory>(feller);
+			EXPECT_EQ(tools().accessOf("Axe", feller, &memory), ToolAccess::CouldGet);
+
+			Task& task = *getTask(other);
+			task.instanceId = task.claimSeq = GoalTaskRegistry::Get().allocateClaimSeq();
+			ASSERT_TRUE(task.claims.push(Claim::use(axe)));
+			ai->appendClaims(other, task);
+			EXPECT_EQ(tools().accessOf("Axe", feller, &memory), ToolAccess::OthersGet) << "claimed by its id";
+			task.claims.clear();
+
+			setOwner(*world, axe, other);
+			EXPECT_EQ(tools().accessOf("Axe", feller, &memory), ToolAccess::None) << "another's own";
+			setOwner(*world, axe, feller);
+			EXPECT_TRUE(tools().lostTools("Axe", feller, memory).empty()) << "his own, lying where he knows";
+
+			// His own was there once, and another's lies there now.
+			const PlaceKey key = placeKey(kLanding + spot, axeId);
+			const EntityID gone = world->createEntity();
+			world->addComponent<UniqueItem>(gone, UniqueItem{.defName = "Axe"});
+			setOwner(*world, gone, feller);
+			memory.rememberOwnTool(gone, key);
+			EXPECT_FALSE(looksForOwnToolAt(*world, &world->getSystem<ActionSystem>().loosePiles(), feller, memory, key));
+		}
+	}
+
 	// Cid may only craft and Ann only fell, and there is no axe. The one he makes is nobody's: it comes out beside the station,
 	// where she takes it and fells.
 	TEST_F(FetchToolTest, TheAxeTheCrafterMakesIsTheFellersToTake) {
