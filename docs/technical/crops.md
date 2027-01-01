@@ -222,7 +222,7 @@ Nothing is said of where the plant grows, what temperature it wants, when it wil
 
 ## Recorder, checksum, and later a save
 
-The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` gains each field's crop and seed credit, the plantings in id order, the planting on a patch, and the last day ticked. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
+The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` gains each field's crop and seed credit, the plantings in id order, and the last day ticked; `ChecksumPart::Ground` gains the planting on a patch. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
 
 ## Cost
 

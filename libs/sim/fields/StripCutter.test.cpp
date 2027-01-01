@@ -276,6 +276,38 @@ namespace fields {
 			}
 		}
 
+		TEST_F(StripCutterTest, AStopMovesToACornerNoFurtherThanTwoCentimetres) {
+			const Field		   field = fieldOf({{0, 0}, {5000, 0}, {5000, 1000}, {0, 1000}}, 0);
+			const WorkedGround nothing;
+			const StripCutter  cutter(field, nothing, kSize);
+			const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
+			const Ground	   open = cutter.open(key);
+			ASSERT_EQ(open.size(), 1U);
+			EXPECT_TRUE(cutter.openBetween(key, open.front(), 0, 20).empty());
+			EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), 0, 21)), 0.021, 1e-9);
+			EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), 0, 4979)), 4.979, 1e-9);
+			EXPECT_NEAR(areaOf(cutter.openBetween(key, open.front(), 0, 4980)), 5.0, 1e-9);
+		}
+
+		// Two ends joined by a neck half a centimetre wide: on the neck, what is done is thin on average.
+		TEST_F(StripCutterTest, WorkNeverShrinksAsTheStopMovesOn) {
+			const Field field = fieldOf(
+				{{0, 0}, {200, 0}, {200, 500}, {9000, 500}, {9000, 0}, {10'000, 0}, {10'000, 1000}, {9000, 1000}, {9000, 505}, {200, 505}, {200, 1000}, {0, 1000}},
+				0
+			);
+			const WorkedGround nothing;
+			const StripCutter  cutter(field, nothing, kSize);
+			const StripKey	   key{.field = field.entity, .rowMillidegrees = 0, .band = 0, .segment = 0};
+			const Ground	   open = cutter.open(key);
+			ASSERT_EQ(open.size(), 1U);
+			double before = 0.0;
+			for (std::int64_t stop = 100; stop <= 10'000; stop += 100) {
+				const double done = areaOf(cutter.openBetween(key, open.front(), 0, stop));
+				EXPECT_GT(done, before) << stop;
+				before = done;
+			}
+		}
+
 		TEST_F(StripCutterTest, WorkOnOnePieceLeavesTheOneBesideIt) {
 			// A slot along the rows, so that a strip has two pieces side by side.
 			const Field field = fieldOf({{0, 0}, {15'000, 0}, {15'000, 1000}, {0, 1000}, {0, 600}, {12'000, 600}, {12'000, 400}, {0, 400}}, 0);

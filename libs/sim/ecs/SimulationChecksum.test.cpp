@@ -137,8 +137,8 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
-				{ChecksumPart::Fields, [&] { till(0); }},
-				{ChecksumPart::Fields,
+				{ChecksumPart::Ground, [&] { till(0); }},
+				{ChecksumPart::Ground,
 				 [&] {
 					 worked = {};
 					 till(1);

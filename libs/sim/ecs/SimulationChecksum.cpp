@@ -63,7 +63,7 @@ namespace ecs {
 	namespace {
 
 		constexpr std::array<const char*, kChecksumParts> kPartNames = {
-			"clock", "random", "routes", "positions", "memories", "people", "needs", "tasks", "inventories", "goals", "construction", "fields",
+			"clock", "random", "routes", "positions", "memories", "people", "needs", "tasks", "inventories", "goals", "construction", "fields", "ground",
 		};
 
 		/// A list whose order matters.
@@ -721,7 +721,7 @@ namespace ecs {
 			return sum;
 		}
 
-		[[nodiscard]] uint64_t fieldsSet(const fields::FieldStore* store, const fields::WorkedGround* worked) {
+		[[nodiscard]] uint64_t fieldsSet(const fields::FieldStore* store) {
 			StateHash hash;
 			if (store != nullptr) {
 				hash.add(store->nextId());
@@ -730,6 +730,11 @@ namespace ecs {
 					add(into, field.ring);
 				});
 			}
+			return hash.value();
+		}
+
+		[[nodiscard]] uint64_t groundWorked(const fields::WorkedGround* worked) {
+			StateHash hash;
 			if (worked != nullptr) {
 				addEach(hash, worked->patches(), [](StateHash& into, const fields::GroundPatch& patch) {
 					into.addAll(patch.rows.frame.origin(), patch.rows.origin.x, patch.rows.origin.y, patch.rows.rowMillidegrees);
@@ -776,7 +781,8 @@ namespace ecs {
 		sum.of(ChecksumPart::Inventories) = inventories(world);
 		sum.of(ChecksumPart::Goals) = goals(world);
 		sum.of(ChecksumPart::Construction) = constructed(world, construction);
-		sum.of(ChecksumPart::Fields) = fieldsSet(fields, worked);
+		sum.of(ChecksumPart::Fields) = fieldsSet(fields);
+		sum.of(ChecksumPart::Ground) = groundWorked(worked);
 		return sum;
 	}
 

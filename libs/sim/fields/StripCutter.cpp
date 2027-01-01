@@ -144,7 +144,9 @@ namespace fields {
 			return {};
 		}
 		const Vec2i64 low{key.segment * size.lengthMm, key.band * size.widthMm};
-		return openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+		std::vector<RegionPolygon> ground = openIn(low, low + Vec2i64{size.lengthMm, size.widthMm});
+		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
+		return ground;
 	}
 
 	std::vector<RegionPolygon> StripCutter::openIn(const Vec2i64& low, const Vec2i64& high) const {
@@ -163,7 +165,6 @@ namespace fields {
 		std::vector<RegionPolygon>			 ground =
 			geometry::regionOfFills({snapped[0], snapped[1]}, {snapped[2]}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
 		simplifyWorked(ground);
-		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}
 
@@ -174,6 +175,9 @@ namespace fields {
 		for (const Ring& ring : geometry::RegionRings(piece)) {
 			for (const Vec2i64& corner : ring) {
 				const std::int64_t gap = std::abs(corner.x - to);
+				if (gap > kLeastWorkedMm) {
+					continue;
+				}
 				if (gap < nearest || (gap == nearest && corner.x < stop)) {
 					nearest = gap;
 					stop = corner.x;

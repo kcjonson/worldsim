@@ -237,7 +237,7 @@ The ground stays bare, with the field or without it: `PlacementExecutor` keeps w
 
 ## Recorder, checksum, and later a save
 
-The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Fields` has the patches, in the order they were begun, and gains the stretches, in key order. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
+The recorder needs no new line, since tilling is colonists' work and a replay does it again. `ChecksumPart::Ground` has the patches, in the order they were begun, and gains the stretches, in key order. Open strips are worked out, so they aren't hashed. Every sum uses whole millimetres or `foundation::det_math`.
 
 A save is the patches and the stretches. The rest is made again.
 

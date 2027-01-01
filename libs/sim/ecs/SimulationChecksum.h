@@ -48,8 +48,9 @@ namespace ecs {
 		Goals,		 // goals, claims, marks, the work done on crafts and part-cut plants, and what the player set that makes them
 		Construction,
 		Fields,
+		Ground, // what has been worked
 	};
-	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Fields) + 1;
+	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Ground) + 1;
 
 	[[nodiscard]] const char* checksumPartName(ChecksumPart part);
 
