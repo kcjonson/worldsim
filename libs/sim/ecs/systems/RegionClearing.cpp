@@ -12,7 +12,9 @@
 
 #include "../ClothesChange.h"
 #include "../ColliderEntityIndex.h"
+#include "../ColonyMembership.h"
 #include "../EntityPosition.h"
+#include "../GoalTaskRegistry.h"
 #include "../Ownership.h"
 #include "../WhereItGoes.h"
 #include "../World.h"
@@ -24,6 +26,7 @@
 #include "../components/ResourceStack.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
+#include "../components/WorkPriorities.h"
 
 #include "nav/NavInputBuilder.h"
 
@@ -49,6 +52,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace ecs {
 
@@ -135,6 +139,23 @@ namespace ecs {
 			return !assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) &&
 				   assetRegistry.hasCapability(defNameId, assets::CapabilityType::Carryable) && marks != nullptr &&
 				   marks->regionKindOf(defNameId).valid();
+		}
+
+		/// Whether the player lets anybody put goods of `defNameId` in storage; with nobody in the colony, yes.
+		bool mayAnybodyStock(const World& world, uint32_t defNameId) {
+			const auto* decisions = world.tryGetSystem<AIDecisionSystem>();
+			if (decisions == nullptr) {
+				return true;
+			}
+			GoalTask stocking; // as every storage container's goal is, to the work table
+			stocking.type = GoalType::Haul;
+			stocking.owner = GoalOwner::StorageGoalSystem;
+			bool isAllowed = true;
+			world.visitEach<ColonyMember>([&](EntityID colonist, const ColonyMember&) {
+				isAllowed = !decisions->carryingForbidden(world.getComponent<WorkPriorities>(colonist), stocking, defNameId);
+				return !isAllowed;
+			});
+			return isAllowed;
 		}
 
 		/// Whether the nav mesh joins the ground `from` lies on to a spot `container`, which stands at `at`, is used from. It
@@ -604,7 +625,7 @@ namespace ecs {
 			return true;
 		}
 		if (!mayTake(world, kInvalidEntity, stack.uniqueItem)) {
-			return std::ranges::any_of(
+			return mayAnybodyStock(world, defNameId) && std::ranges::any_of(
 				storageFor(world, stack.uniqueItem, kInvalidEntity, at, kWorkDistanceLimitMeters),
 				[&](const StorageChoice& choice) {
 					const auto* stands = world.getComponent<Location>(choice.container);
@@ -619,7 +640,9 @@ namespace ecs {
 	bool RegionClearing::isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool isAwaited) {
 		auto taking = storageByKind.find(defNameId);
 		if (taking == storageByKind.end()) {
-			taking = storageByKind.emplace(defNameId, storageTaking(world, defNameId)).first;
+			taking =
+				storageByKind.emplace(defNameId, mayAnybodyStock(world, defNameId) ? storageTaking(world, defNameId) : std::vector<StorageTaking>{})
+					.first;
 		}
 		return std::ranges::any_of(taking->second, [&](const StorageTaking& storage) {
 			return isInHaulingReach(metersApart(at, storage.at), storage.isShort || isAwaited) &&
