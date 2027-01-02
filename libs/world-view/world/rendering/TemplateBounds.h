@@ -2,6 +2,8 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/ItemView.h"
+#include "assets/MeshSilhouette.h"
+#include "assets/placement/InstanceTransform.h"
 #include "assets/placement/WorldDepthSort.h"
 #include "world/rendering/ViewFrame.h"
 #include <cedar/graphics/Rect.h>
@@ -34,23 +36,57 @@ namespace worldview {
 	class TemplateBoundsCache {
 	  public:
 		[[nodiscard]] cedar::Rect bounds(const assets::AssetRegistry& registry, uint32_t templateId) {
+			forgetStale(registry);
+			const auto [found, added] = kept.try_emplace(templateId);
+			if (added) {
+				found->second = templateBounds(registry.templateRecord(templateId).mesh);
+			}
+			return found->second;
+		}
+
+		/// The box round what a selection silhouette takes in (assets::opaqueBounds), a cast shadow left out.
+		[[nodiscard]] cedar::Rect opaqueBounds(const assets::AssetRegistry& registry, uint32_t templateId) {
+			forgetStale(registry);
+			const auto [found, added] = keptOpaque.try_emplace(templateId);
+			if (added) {
+				found->second = opaqueBoundsPlaced(registry, templateId, 0.0F, 1.0F);
+			}
+			return found->second;
+		}
+
+		/// How far up (minY) and down (maxY) the screen from its point a thing drawn from the template reaches, a cast
+		/// shadow left out. Kept for a thing not turned; a turned one walks the mesh.
+		[[nodiscard]] assets::MeshYExtent
+		drawnExtent(const assets::AssetRegistry& registry, uint32_t templateId, float rotation, float scale) {
+			if (rotation == 0.0F) {
+				const cedar::Rect box = opaqueBounds(registry, templateId);
+				return {.minY = box.top() * scale, .maxY = box.bottom() * scale};
+			}
+			const cedar::Rect box = opaqueBoundsPlaced(registry, templateId, rotation, scale);
+			return {.minY = box.top(), .maxY = box.bottom()};
+		}
+
+	  private:
+		[[nodiscard]] static cedar::Rect
+		opaqueBoundsPlaced(const assets::AssetRegistry& registry, uint32_t templateId, float rotation, float scale) {
+			const cedar::TessellatedMesh* mesh = registry.templateRecord(templateId).mesh;
+			return mesh != nullptr ? assets::opaqueBounds(*mesh, assets::InstanceTransform({0.0F, 0.0F}, rotation, scale)) : cedar::Rect{};
+		}
+
+		void forgetStale(const assets::AssetRegistry& registry) {
 			const uint64_t revision = assets::GameViewConfig::Get().revision();
 			if (generation != registry.generation() || viewRevision != revision) {
 				generation = registry.generation();
 				viewRevision = revision;
 				kept.clear();
+				keptOpaque.clear();
 			}
-			const auto found = kept.find(templateId);
-			if (found != kept.end()) {
-				return found->second;
-			}
-			return kept.emplace(templateId, templateBounds(registry.templateRecord(templateId).mesh)).first->second;
 		}
 
-	  private:
 		uint64_t								  generation = 0;
 		uint64_t								  viewRevision = 0;
 		std::unordered_map<uint32_t, cedar::Rect> kept;
+		std::unordered_map<uint32_t, cedar::Rect> keptOpaque;
 	};
 
 	/// The depth key a dynamic entity drawn from one template sorts by: its feet, or a footprint's lower edge (a tree's

@@ -2401,7 +2401,7 @@ namespace {
 		// The mark badges, which keep each marked thing's top, and where the player last saw each hunted creature.
 		world_sim::MarkMarkers	  markMarkers;
 		world_sim::HuntSightings huntSightings;
-		// The sprite boxes the episode markers, the hunt badges, and a drag's creature badge read a figure's top from.
+		// The boxes the episode markers and the mark badges read a figure's or a marked thing's top from.
 		worldview::TemplateBoundsCache spriteBoxes;
 		// The pointer while it is over the world, for the hovered mark badge.
 		std::optional<glm::vec2> markPointer;
