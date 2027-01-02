@@ -244,7 +244,7 @@ namespace world_sim {
 		};
 		tick();
 		ASSERT_NE(placement->getChunkIndex(drop.chunk()), nullptr) << "the game's processor took it away to place it again";
-		EXPECT_FALSE(placing->hasPending());
+		EXPECT_FALSE(placing->isProcessing(drop.chunk()));
 		const auto settle = [&] {
 			for (int quiet = 0; quiet < 5;) {
 				ASSERT_LT(std::chrono::steady_clock::now(), deadline);

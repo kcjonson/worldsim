@@ -73,7 +73,8 @@ namespace assets {
 		}
 
 		/// Follows the ground since the last call, after the keeper's update: a chunk that was dropped has its placement
-		/// cancelled and its things dropped, one whose ground is made is queued, and one with other ground is placed afresh.
+		/// cancelled and its things dropped, one whose ground is made is queued unless it is placed already, and one with other
+		/// ground is placed afresh.
 		/// Then placements that finished are published until that has taken `most`, those a view holds first. Whatever it took,
 		/// one of those lands and one of the rest, and none waits for one still being placed: nothing in the simulation goes by
 		/// the order, which was up to the workers that made the ground already.
