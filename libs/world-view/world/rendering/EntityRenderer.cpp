@@ -79,6 +79,7 @@ namespace worldview {
 		// drawn here as instanced variant tufts, with a zoom LOD that fades to the
 		// grass tile texture when zoomed out.
 		groundcover.render(ctx, stats);
+		crops.draw(ctx, stats);
 
 		// Y-sorted upright stream: visible tall static occluders merged with the
 		// built walls' depth strips and the dynamic ECS entities, stable-sorted
@@ -141,8 +142,9 @@ namespace worldview {
 		});
 	}
 
-	void EntityRenderer::drawTilledGround(const fields::WorkedGround& worked, const assets::RenderFrame& frame) {
-		tilledGround.draw(worked, frame);
+	void EntityRenderer::drawTilledGround(const SownGround& sown, const assets::RenderFrame& frame) {
+		crops.follow(sown, frame);
+		tilledGround.draw(sown.worked, frame, crops.overSoil(frame.scale()));
 	}
 
 	EntityRenderer::ChunkBytes EntityRenderer::chunkBytes(world::ChunkCoordinate chunk) const {

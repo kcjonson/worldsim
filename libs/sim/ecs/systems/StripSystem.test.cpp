@@ -830,6 +830,43 @@ namespace ecs::test {
 		EXPECT_NE(tillGoal(), nullptr);
 	}
 
+	// Without it somebody at work loses his strip when a log lands on the field, or the next is begun with it lying there.
+	TEST_F(StripSystemTest, AStretchGoesOnWhenItsFieldIsNoLongerClearAndNoOtherIsBegun) {
+		const EntityID field = drawField();
+		seedStoreAt(*world, kLanding, 1000);
+		bool isClear = true;
+		strips->setIsClear([&isClear](EntityID) { return isClear; });
+		settle();
+		ASSERT_TRUE(strips->mayBeginStrip(field));
+		const StripKey key = keyOf(field, 1, 0);
+		const StripKey next = keyOf(field, 2, 0);
+		const EntityID worker = workerOn(key, kLanding);
+		const EntityID onHisWay = world->createEntity();
+		ASSERT_TRUE(world->addComponent<Task>(onHisWay).claims.push(Claim::use(next)));
+		EXPECT_TRUE(strips->mayKeepStrip(onHisWay, next));
+
+		isClear = false;
+		step(1);
+		EXPECT_FALSE(strips->mayBeginStrip(field));
+		EXPECT_FALSE(strips->mayKeepStrip(onHisWay, next));
+		EXPECT_FALSE(strips->beginStretch(onHisWay, next, kLanding));
+		letGo(onHisWay);
+		EXPECT_TRUE(strips->mayKeepStrip(worker, key));
+		EXPECT_TRUE(strips->beginStretch(worker, key, kLanding)) << "it is his own";
+		EXPECT_TRUE(strips->moveOn(worker, key, 1.0e9));
+		step(1);
+		EXPECT_NE(tillGoal(), nullptr) << "his";
+		letGo(worker);
+		settle();
+		EXPECT_NEAR(squareMetersWorked(), 10.0, kRounding);
+		EXPECT_EQ(tillGoal(), nullptr);
+
+		isClear = true;
+		step(1);
+		EXPECT_TRUE(strips->mayBeginStrip(field));
+		EXPECT_NE(tillGoal(), nullptr);
+	}
+
 	// Without it ground tilled before its rows were turned is tilled past the seed while its strips are cut again.
 	TEST_F(StripSystemTest, NoStripOfAFieldIsBegunUntilItIsAllCut) {
 		const EntityID field = drawField();

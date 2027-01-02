@@ -65,6 +65,7 @@ Development log entries are **immutable history**. Don't update old entries — 
 #### January 2027
 
 - [2027-01-01 - Colonists till a field](./entries/2027-01-01-colonists-till.md)
+- [2027-01-01 - The look of a crop](./entries/2027-01-01-look-of-a-crop.md)
 - [2027-01-01 - The look of tilled ground](./entries/2027-01-01-look-of-tilled-ground.md)
 - [2027-01-01 - Strips a colonist can choose and claim](./entries/2027-01-01-field-strips.md)
 

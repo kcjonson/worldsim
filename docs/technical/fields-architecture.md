@@ -9,7 +9,7 @@ What the player sees is specified in [Drawing system](../design/game-systems/wor
 
 ## Scope
 
-In: Rectangle and Freeform for fields; the shape and ground rules; row direction; the Zones menu entry; the panel with name, area, clearing progress, Row direction, and Remove field; the counts of what a field will clear; clearing released by position; keeping cleared ground clear.
+In: Rectangle and Freeform for fields; the shape and ground rules; row direction; the Zones menu entry; the panel with name, area, clearing progress, Row direction, and Remove field; the counts of what a field will clear; keeping the field from being worked until it is clear; keeping cleared ground clear.
 
 [Paint](#paint) for fields came directly after this step, and Modify for fields is its own item after that. The foundation's Modify moves with the rest of its drawing. Not in this step: the crop picker, suitability overlays, Split and Merge, seed, predicted harvest, the scheduler, pausing, and priority.
 
@@ -243,7 +243,7 @@ It has four users. One of them, the doorway of a built door, clears loose goods 
 |---|---|---|---|
 | Clears | Everything | Loose only, never a plant | Everything |
 | Reach | Body, as now: nothing may overhang a floor | Not asked | Position, as the spec's requirement reads |
-| Release | Whole region | Whole region | By position: asks about one spot |
+| Release | Whole region | Whole region | Whole region: `isClear`, from the counts of its last round |
 | Groundcover | Bared by `ConstructionSystem::bareSites` as building starts | Not asked | Left. The driver never touches it |
 | Loose goods | All but what the blueprint still needs | All | All but what a storage container would take |
 
@@ -253,7 +253,7 @@ A pile or a crate is in a region by its position, for every user but a doorway. 
 
 **Loose goods are judged on every pass.** A stone starts to be in the way when the blueprint has enough stone, and a pile when the last container with room fills or is packed up, and neither changes anything on the ground.
 
-**What storage would take.** `storageFor` and `containerTakes` answer only for a `UniqueItem`, so for ordinary goods they always say no. A thing somebody owns is still asked through `storageFor`. For everything else `storageTaking` answers by definition: is there a storage container near enough that somebody will haul the pile to it (50 m, or the work distance for one short of its minimum: `isInHaulingReach`) that is set down, shared, set to take this item, and has somewhere to stand beside it, with `storageRoomFor` (`libs/sim/ecs/StoreOrDrop.h`) above nothing. Such goods are left to ordinary hauling, as the spec asks; the rest get a carry-off mark to the nearest ground outside.
+**What storage would take.** `storageFor` and `containerTakes` answer only for a `UniqueItem`, so for ordinary goods they always say no. A thing somebody owns is still asked through `storageFor`. For everything else `storageTaking` answers by definition: is there a storage container near enough that somebody will haul the pile to it (50 m, or the work distance for one short of its minimum: `isInHaulingReach`) that is set down, shared, set to take this item, and has somewhere to stand beside it, with `storageRoomFor` (`libs/sim/ecs/StoreOrDrop.h`) above nothing. For both, the nav mesh must join the ground the thing lies on to a spot the container is used from, or goods that only a container across a river takes would lie there for good and hold the whole field up. That compares component labels, with no route search. The labels read walls as open, so a container shut in by walls still counts, as does one nobody is allowed to stock. Such goods are left to ordinary hauling, as the spec asks; the rest get a carry-off mark to the nearest ground outside.
 
 ### Two answers for a whole region
 
@@ -264,9 +264,9 @@ A foundation needs two, and they gate different things today:
 
 The driver gives both, and `decideConstructionPhase` reads them as it does now. A part of a floor asks only the second.
 
-### Release by position, with no grid
+### What is in the way, with no grid
 
-Nothing is stored about which ground is clear. Each tile of a field leaves a list of what is in the way on it as its round reads it (`groundTaken`, below), and the strips are cut round that ([Ground state and strips](./ground-state-and-strips.md#keeping-them)). Work on a half metre looks at the ground itself once more as it gets there, since the list is up to a round old.
+No strip of a field is begun until all of it is clear (`RegionClearing::isClear`). What the strips are cut round is a finer question, as a trunk outside takes ground on the field too, and something can land there while somebody works. Nothing is stored about which ground that is. Each tile of a field leaves a list of what is in the way on it as its round reads it (`groundTaken`, below), and the strips are cut round that ([Ground state and strips](./ground-state-and-strips.md#keeping-them)). Work on a half metre looks at the ground itself once more as it gets there, since the list is up to a round old.
 
 The list has **everything** in the way, never only what is marked: a trunk outside the field leaning over its edge, and a pile waiting for a hauler, are both in the way though the field marks neither. A thing takes the ground under its collision outline, or its position alone if it blocks nothing. This is exact and needs no cells or sampling.
 
@@ -283,7 +283,7 @@ A field's box, in its outline's own millimetres, is cut into tiles of 20 m. Each
 - **Piles and crates are the exception.** There is no list of them by place, and a walk over thousands for each tile would cost more than the tile. They are noted once, in the poll the round begins with, and each is asked again as its tile comes: one that has moved or gone is passed over, and what it is and who sees to it are read then. The note is the round's own. `wouldClear` walks them afresh whenever the player draws, and with one list between them the marks would hang on the pointer, which no replay has.
 - **Marks by tile.** `MarkRegistry::keepRegion` takes the number of the part a list is for, and lets go only of that part's marks. Marks go by place, to 10 cm, so two things either side of a tile line can share one: it stays while either tile holds a thing there, and names one crate until that crate is gone. So making a new field's marks and goals is spread as the reading is.
 - **Ground taken** (`groundTaken`). With its marks each tile leaves a list of what is in the way of work there, whoever is to clear it: the collision outline of whatever blocks, bodies leaning in from outside included, and the bare position of plants, loose goods, and crates that are set down. What was placed or installed comes first, then spawned plants and loose goods. Its revision moves only when the list does, and a tile not yet read, or with a chunk not yet placed that something could lean in from, is unknown. It is up to a round old.
-- **The counts** (`leftOn`) add up over a round and are given when it closes. A chunk not yet placed leaves the field not known.
+- **The counts** (`leftOn`) add up over a round and are given when it closes. They take in what blocks the field and can't be cleared, as a BigRock, for which no mark is made. The strip's `Clears` while one is drawn (`wouldClear`) lists the same, so the player learns of a rock before the field is held up by it. `isClear` is that they are nothing. A chunk not yet placed leaves the field not known.
 - **Another outline** lets go of the field's marks and begins again. Nothing changes one yet; Modify for fields may want to keep the marks that stay on it.
 
 **Who runs it.** `ConstructionSystem` (58). At its poll every 10 updates a site's ground is read, its root goal made, and its marks put under that, all in one update, as before. A system of its own would need two counters kept in step, and a new site's root goal is made only after its ground is judged.
@@ -381,7 +381,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 - **Storage fills while a field's logs lie on it.** The next round finds nowhere takes them and marks them to be carried off. If room comes back first, the marks go and hauling has them again. A load already lifted is carried on.
 - **Across a chunk edge.** The outline belongs to the field's frame, not to a chunk. `WorldGrid::chunksCovering` lists the chunks, each thing belongs to one, and a trunk on the border is found in its own chunk through the scan reach.
 - **Near a pole.** Within 50 km the tool refuses. Just outside, the frame at the field and `chunksCovering` work as they do for buildings.
-- **A thing nobody can remove.** No path, no tool, or no ground to set it down on: its mark waits with the reason it has today, and the rest of the field goes on, which is the point of releasing by position.
+- **A thing nobody can remove.** No path, no tool, or no ground to set it down on: its mark waits with the reason it has today, the rest of the field is cleared, and none of it is worked until the thing is gone. A rock no order takes has no mark, and is counted all the same.
 - **A field drawn while a colonist carries goods across it.** They finish. What they set down on it is marked in the next round.
 - **A replay or a dev verb over changed ground.** The commit is refused with the tool's own reason.
 

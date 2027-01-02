@@ -73,6 +73,7 @@ namespace ecs {
 
 	/// A shared storage container that takes some goods now, whoever brings them.
 	struct StorageTaking {
+		EntityID		  container = kInvalidEntity;
 		world::WorldPoint at;
 		bool			  isShort = false; ///< of its minimum of them
 	};

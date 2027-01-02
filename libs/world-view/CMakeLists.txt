@@ -2,6 +2,7 @@ add_library(world-view
     world/rendering/EntityRenderer.cpp
     world/rendering/BakedChunkRenderer.cpp
     world/rendering/Bc3.cpp
+    world/rendering/CropRenderer.cpp
     world/rendering/GroundcoverRenderer.cpp
     world/rendering/GroundLook.cpp
     world/rendering/GroundPairs.cpp
@@ -18,6 +19,7 @@ add_library(world-view
     world/rendering/Buildings.cpp
     world/rendering/RoomFillCache.cpp
     world/rendering/RoomShadeRenderer.cpp
+    world/rendering/RowsCamera.cpp
     world/rendering/ScreenStateGuard.cpp
     world/rendering/SelectionOutline.cpp
     world/rendering/StandingFlora.cpp
