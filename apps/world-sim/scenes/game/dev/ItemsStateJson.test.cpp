@@ -1,6 +1,8 @@
+#include "scenes/game/dev/DevCoordinate.h"
 #include "scenes/game/dev/ItemsStateJson.h"
 
 #include <ecs/ItemCounts.test.h>
+#include <ecs/LandingPoints.test.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/World.h>
 #include <ecs/components/Inventory.h>
@@ -82,4 +84,26 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 	ecs::spend(world, std::move(another));
 	ecs::spend(world, std::move(coats));
 	assets::AssetRegistry::Get().clearDefinitions();
+}
+
+// A placed item's use areas are held in metres from the item; the view gives them, as its place, from the landing.
+TEST(ItemsStateJson, UseAreasAreInMetresFromTheLanding) {
+	const world_sim::DevLanding landing{ecs::test::kLanding};
+	ecs::PlacedItemIndex::Entry item;
+	item.position = ecs::test::fromLanding(12.0F, 5.0F);
+	item.frame = world::Frame::at(item.position);
+	item.world.useAreas.push_back({assets::AreaPolygon{.outer = {{-0.5F, 0.25F}, {0.5F, 0.25F}, {0.5F, 0.75F}}, .holes = {}}});
+	item.standing.pieces.push_back({geometry::Ring{{-250000, 500000}, {250000, 500000}, {0, 600000}}, {}});
+	const auto	json = nlohmann::json::parse("{" + world_sim::useAreaFields(item) + "}");
+	const auto	expectCorner = [&item](const nlohmann::json& corner, glm::dvec2 fromItem) {
+		 const glm::dvec2 meters = world_sim::devMetersFromLanding(item.frame.point(fromItem));
+		 EXPECT_NEAR(corner.at(0).get<double>(), meters.x, 0.001);
+		 EXPECT_NEAR(corner.at(1).get<double>(), meters.y, 0.001);
+		 EXPECT_GT(glm::length(meters), 10.0);
+	};
+	ASSERT_EQ(json["useAreas"].size(), 1U);
+	ASSERT_EQ(json["useAreas"][0].size(), 3U);
+	expectCorner(json["useAreas"][0][0], {-0.5, 0.25});
+	ASSERT_EQ(json["standing"].size(), 1U);
+	expectCorner(json["standing"][0][2], {0.0, 0.6});
 }

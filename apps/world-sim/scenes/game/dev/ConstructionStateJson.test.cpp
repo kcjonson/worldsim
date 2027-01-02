@@ -16,6 +16,7 @@
 #include <fields/FieldTestSupport.h>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <test-support/RepoRoot.h>
 
 #include <string>
@@ -95,6 +96,25 @@ TEST_F(ConstructionStateJsonTest, AnOpeningAtTheMiddleOfAWallIsOnTheWallsLine) {
 	EXPECT_TRUE(contains(json, "\"wall\":" + std::to_string(wall) + ",\"fractionAlongWall\":0.500,")) << json;
 	EXPECT_TRUE(world_sim::testing::containsNear(json, "\"x\":15.000,\"y\":0.500")) << json;
 	EXPECT_TRUE(contains(json, "\"type\":\"Door\"")) << json;
+}
+
+// Far from the landing its own east and north are not the landing's: the step along the wall is taken where the wall is.
+TEST_F(ConstructionStateJsonTest, AnOpeningFarFromTheLandingIsOnItsWall) {
+	if (construction::tooCloseToPole(ecs::test::kLanding)) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	construction::ConstructionWorld world;
+	const world::Frame				far = world::Frame::at(construction::test::landingFrame().point(glm::dvec2(300000.0, 0.0)));
+	if (construction::tooCloseToPole(far.origin())) {
+		GTEST_SKIP() << "nobody builds this near a pole";
+	}
+	const construction::SegmentCommitResult wall = world.commitSegment(far, {0, 0}, {4000, 3000}, "Wood", "Standard", construction::kInvalidFoundation, world.version());
+	ASSERT_TRUE(wall.ok());
+	ASSERT_NE(world.addOpening(wall.id, 0.5F, "Door", "Wood", "Regular"), construction::kInvalidOpening);
+	const glm::dvec2 middle = world_sim::devMetersFromLanding(far.point(geometry::Vec2i64{2000, 1500}));
+	const auto		 json = nlohmann::json::parse(world_sim::openingsJson(world, kNoBlueprint));
+	EXPECT_NEAR(json.at(0).at("x").get<double>(), middle.x, 0.003);
+	EXPECT_NEAR(json.at(0).at("y").get<double>(), middle.y, 0.003);
 }
 
 TEST_F(ConstructionStateJsonTest, AnOpeningNamesItsOwnThicknessAndWhatTheRegistryMakesOfIt) {
