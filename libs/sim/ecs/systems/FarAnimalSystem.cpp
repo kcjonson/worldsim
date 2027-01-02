@@ -35,6 +35,11 @@ namespace ecs {
 		}
 	} // namespace
 
+	bool isBetweenTurns(const World& world, EntityID entity) {
+		const auto* animal = world.getComponent<WildAnimal>(entity);
+		return animal != nullptr && animal->step == 0.0F;
+	}
+
 	float stepOf(const World& world, EntityID entity, float deltaTime) {
 		const auto* animal = world.getComponent<WildAnimal>(entity);
 		return animal != nullptr ? animal->step.value_or(deltaTime) : deltaTime;

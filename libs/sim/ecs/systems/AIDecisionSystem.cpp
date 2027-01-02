@@ -493,7 +493,7 @@ namespace ecs {
 		}
 
 		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
-			if (stepOf(*world, entity, deltaTime) > 0.0F) {
+			if (!isBetweenTurns(*world, entity)) {
 				keepRouteVerdicts(sourceReach, memory, location.point);
 			}
 		}
@@ -506,10 +506,10 @@ namespace ecs {
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
-			const float step = stepOf(*world, entity, deltaTime);
-			if (step == 0.0F) {
+			if (isBetweenTurns(*world, entity)) {
 				continue;
 			}
+			const float step = stepOf(*world, entity, deltaTime);
 			const MoverTimer timer = world->moverTimer(entity);
 
 			// Stranded-colonist recovery. A colonist standing off the walkable mesh -- it beelined

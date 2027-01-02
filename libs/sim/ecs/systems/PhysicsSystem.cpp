@@ -18,10 +18,10 @@ void PhysicsSystem::update(float deltaTime) {
         if (vel.value == glm::vec2(0.0F)) {
             continue;
         }
-        const float step = stepOf(*world, entity, deltaTime);
-        if (step == 0.0F) {
+        if (isBetweenTurns(*world, entity)) {
             continue;
         }
+        const float step = stepOf(*world, entity, deltaTime);
         const geometry::globe::MoverPosition next = geometry::globe::moved(
             planet, {.place = location.point.place(), .remainder = location.remainderMillimeters}, glm::dvec2(vel.value * step)
         );

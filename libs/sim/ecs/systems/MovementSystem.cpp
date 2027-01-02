@@ -170,10 +170,10 @@ void MovementSystem::update(float deltaTime) {
     // Process all entities with movement targets
     for (auto [entity, location, vel, target] :
          world->view<Location, Velocity, MovementTarget>()) {
-        const float step = stepOf(*world, entity, deltaTime);
-        if (step == 0.0F) {
+        if (isBetweenTurns(*world, entity)) {
             continue;
         }
+        const float step = stepOf(*world, entity, deltaTime);
         const MoverTimer timer = world->moverTimer(entity);
         // An inactive target means standing still, whoever switched it off (arrival here, an
         // in-place need action, a nav hold, taking control). Zeroing here, before PhysicsSystem

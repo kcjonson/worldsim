@@ -542,8 +542,7 @@ namespace ecs {
 		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
 			VisibilityCache& entry = m_visibilityCache[entity];
 			entry.seenThisTick	   = true;
-			const float step = stepOf(*world, entity, deltaTime);
-			if (step == 0.0F) {
+			if (isBetweenTurns(*world, entity)) {
 				continue;
 			}
 			const bool isFar = isFarAnimal(*world, entity);

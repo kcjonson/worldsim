@@ -17,7 +17,10 @@ namespace ecs {
 
 	class World;
 
-	/// The seconds `entity` is to be taken on by in this update, of `deltaTime`: 0 for a far animal whose turn it isn't.
+	/// Whether `entity` is a far animal whose turn it isn't, so that this update leaves it alone.
+	[[nodiscard]] bool isBetweenTurns(const World& world, EntityID entity);
+
+	/// The seconds `entity` is to be taken on by in this update, of `deltaTime`: for a far animal, all since his last turn.
 	[[nodiscard]] float stepOf(const World& world, EntityID entity, float deltaTime);
 
 	/// Whether `entity` is an animal updated in turns: too far off to push anybody or be pushed.

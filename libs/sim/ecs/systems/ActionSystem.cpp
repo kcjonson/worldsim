@@ -42,10 +42,10 @@ namespace ecs {
 		// a cut stays on its job, blueprint or plant for whoever takes it up next.
 		for (auto [entity, location, task, action, needs, memory, inventory] :
 			 world->view<Location, Task, Action, NeedsComponent, Memory, Inventory>()) {
-			const float step = stepOf(*world, entity, deltaTime);
-			if (step == 0.0F) {
+			if (isBetweenTurns(*world, entity)) {
 				continue;
 			}
+			const float step = stepOf(*world, entity, deltaTime);
 			const MoverTimer timer = world->moverTimer(entity);
 
 			if (task.chain.active()) {
