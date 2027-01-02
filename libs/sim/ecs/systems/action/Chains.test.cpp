@@ -6811,6 +6811,12 @@ namespace ecs::test {
 				}
 			}
 
+			/// Whether `hauler`'s chain sends him to within `meters` of `place`. One that has ended sends him nowhere.
+			bool isSentTo(EntityID hauler, const world::WorldPoint& place, float meters) {
+				const world::WorldPoint& sentTo = task(hauler).chain.stepTarget.position;
+				return sentTo.isSomewhere() && world::distanceMeters(sentTo, place) < meters;
+			}
+
 			/// Where `hauler` stands as the first sticks reach `site`.
 			glm::vec2 standsAsHeDelivers(EntityID hauler, const Root& site) {
 				EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0U; }, 60.0F)) << "nothing was delivered";
@@ -7029,7 +7035,7 @@ namespace ecs::test {
 		};
 		EXPECT_TRUE(runUntil(
 			[&] {
-				holdWhile([&] { return world::distanceMeters(task(hauler).chain.stepTarget.position, first) < 0.1F; });
+				holdWhile([&] { return isSentTo(hauler, first, 0.1F); });
 				return position(hauler).x > 6.0F && task(hauler).chain.stepTarget.entity() == site.site;
 			},
 			60.0F
@@ -7064,11 +7070,11 @@ namespace ecs::test {
 		settle();
 		ASSERT_TRUE(runUntil([&] { return task(hauler).chain.goodsTaken && task(hauler).navState == NavState::Traveling; }, 10.0F));
 		const world::WorldPoint middle = fromLanding(centre.x, centre.y);
-		ASSERT_LT(world::distanceMeters(task(hauler).chain.stepTarget.position, middle), 0.05F);
+		ASSERT_TRUE(isSentTo(hauler, middle, 0.05F));
 		bool isGivenUp = false;
 		EXPECT_TRUE(runUntil(
 			[&] {
-				if (position(hauler).x > 4.0F && world::distanceMeters(task(hauler).chain.stepTarget.position, middle) < SourceReachMemo::kSamePlaceMeters) {
+				if (position(hauler).x > 4.0F && isSentTo(hauler, middle, SourceReachMemo::kSamePlaceMeters)) {
 					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, centre.y});
 				}
 				isGivenUp = isGivenUp || hasVerdict(hauler, verdictKeyOf(EntityKey{site.site}, middle));
