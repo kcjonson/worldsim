@@ -3,6 +3,7 @@
 #include "../PointText.h"
 #include "../TargetIdentity.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/FacingDirection.h"
 #include "../components/Location.h"
@@ -74,6 +75,17 @@ bool hasStalled(WalkProgress& progress, EntityID creature, world::WorldPoint goa
     }
     progress.looksHeld = 0;
     return true;
+}
+
+// The stand point somebody using an item has been pushed off; none for one on it, or lying on the item.
+std::optional<world::WorldPoint> spotPushedOff(const World& world, EntityID entity, world::WorldPoint at) {
+    const auto* task = world.getComponent<Task>(entity);
+    const auto* action = world.getComponent<Action>(entity);
+    if (task == nullptr || action == nullptr || !action->isActive() || task->state != TaskState::Arrived || !task->standsInUseArea ||
+        task->chain.liesDown || world::distanceMeters(at, task->targetPosition) <= MovementSystem::kArrivalMeters) {
+        return std::nullopt;
+    }
+    return task->targetPosition;
 }
 }  // namespace
 
@@ -181,12 +193,15 @@ void MovementSystem::update(float deltaTime) {
         if (!target.active) {
             vel.value = {0.0f, 0.0f};
             // Nobody stands in a locked doorway, whatever he is doing: he steps out of it.
-            const std::optional<world::WorldPoint> out = nav != nullptr ? nav->stepOutOfLockedDoorway(entity) : std::nullopt;
-            if (out.has_value()) {
-                const glm::vec2 toOut = glm::vec2(world::offsetExact(location.point, *out));
-                const float     distance = glm::length(toOut);
+            std::optional<world::WorldPoint> stepsTo = nav != nullptr ? nav->stepOutOfLockedDoorway(entity) : std::nullopt;
+            if (!stepsTo.has_value()) {
+                stepsTo = spotPushedOff(*world, entity, location.point);
+            }
+            if (stepsTo.has_value()) {
+                const glm::vec2 toSpot = glm::vec2(world::offsetExact(location.point, *stepsTo));
+                const float     distance = glm::length(toSpot);
                 const float     stride = std::min(target.speed * groundSpeedScale(location.point) * step, distance);
-                vel.value = distance > 0.0f ? toOut * (stride / (distance * step)) : vel.value;
+                vel.value = distance > 0.0f ? toSpot * (stride / (distance * step)) : vel.value;
             }
             continue;
         }

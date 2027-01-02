@@ -1181,7 +1181,9 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   each kind in it and of the item asked for (`coveredShare`, the largest share of them). The limit doesn't hold for food
   and tools added to a load of nothing else. The
   query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
-  none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
+  none near enough it is still the pick. A pile with more of a kind he has none of than he can lift beside his load
+  (`SupplyReading::mostLifted`), and could lift with it down, is ranked with those past the limit, so it hides no small one on
+  his way that costs less to add than the big one costs to come back for. Once one within it is found the search goes no farther out than another could be.
   `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
   from the sources within it alone (`returnTripPerUnit`): the picks, and where a pick was refused or did not fit his arms,
   the cheapest to come back for of them all, with what the player and his work favor it by and without
@@ -1505,6 +1507,10 @@ sleeps where he stands, blueprint or not. Beside a bed he may not use, he goes t
 planned, and looks again in this way only when that ground is on a blueprint. Nothing is drawn at random for it. A place to
 sleep or relieve himself is kept while he walks there, and a sleep is kept until it ends, so what the player plans there
 meanwhile doesn't turn him away.
+
+Furniture is kept clear of too: with the body of an installed item within 0.95 m of where he stands, he goes to the nearest
+ground within 2 m, straight out and in the same room, where all of him is clear of every item, sleeper, wall, and blueprint.
+With none he lies where he stands.
 
 ### Claims on steps
 
@@ -2506,9 +2512,10 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   to stand beside it, and nobody in the colony has looked for a way to it and found none. One who has may be on
   the other side of a wall from both, so then his own way is worked out at once, by the doors he knows, past the walls he knows
   and again past those each of them knows (`WayLook`, at most 2000 steps for all the piles of a count; a pile they don't settle isn't counted that
-  time, and nothing is recorded against it). Else, with the only hauler on other
+  time, and nothing is recorded against it). The piles he had a way to at the last count are asked about first, then those
+  asked about longest ago, the nearest of them first, so piles he can't get to never keep one beside him out for good. Else, with the only hauler on other
   ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
-- **The place to stand is searched for once.** A colonist at his plant decides every half second of play, with as many piles to ask about
+- **The place to stand is searched for once.** A colonist at his plant may decide time and again, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
   that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
@@ -2744,7 +2751,7 @@ wanders.
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
   draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
   ends the decision instead, for a few decisions.
-- A walking wander decides every half second of play, as an action does. Each decision keeps the
+- A walking wander decides once a second of play. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
@@ -3033,7 +3040,7 @@ the lesson.
    `WokenSleeperCarriesOutTheNewTask`).
 5. A creature decides at once on no task, on arrival, as an action starts, on losing its work, on a need newly critical, on the first route
    failure, on a landed cut or gathering pickup, or on a requested decision (`requestDecision`),
-   otherwise on the 0.5 s interval (of play while a colonist acts or strolls), and never every frame while a failure persists
+   otherwise on the 0.5 s interval, 1 s while he strolls and not while he acts, and never every frame while a failure persists
    (`CrossingIntoCriticalDecidesAtOnce`, `AColonistWhoseEveryRouteFailsDecidesOnTheInterval`).
 6. A step start that starts nothing ends the task, the target is checked on arrival, and stale memory of
    it is forgotten (`ACutWhoseTreeIsGoneEndsAndTheArmfulIsCarriedIn`,

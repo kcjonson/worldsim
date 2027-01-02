@@ -18,6 +18,7 @@
 #include "../SetDownSpotCallback.h"
 #include "../components/Action.h"
 #include "../components/ChainProgress.h"
+#include "../components/ResourceStack.h"
 #include "../components/Task.h"
 
 #include <queries/QueryEvaluator.h>
@@ -189,6 +190,10 @@ public:
 
 	/// Where a packaged thing a creature sets down before it sleeps lands.
 	void setSetDownSpotCallback(SetDownSpotCallback callback) { onSetDownSpot = std::move(callback); }
+
+	/// The ground a thing lying about covers, about its point.
+	using ThingGround = std::function<GroundBox(EntityID thing)>;
+	void setThingGround(ThingGround ground) { thingGround = std::move(ground); }
 
 	/// Told with the colonist as his episode's act begins, once an episode, so a behavior that never reaches its act is
 	/// never announced to the player: the scene raises the behavior's toast. Fires from inside the system's update.
@@ -536,6 +541,10 @@ private:
 	/// where it stood as the walk set off (the target's position). Two creatures push each other apart, so neither ever
 	/// reaches the other's own spot.
 	[[nodiscard]] bool besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const;
+
+	/// He is at the crate `target` names: against the ground it covers, whichever side he comes from, or on it. Its point is
+	/// on that ground's south edge, so within reach of the point he could be standing in the crate.
+	[[nodiscard]] bool besideCrate(const ChainActor& actor, const ChainTarget& target) const;
 
 	/// Where the walker places the creature he walks to: a colony member, or one in his sight (or he holds no sighting
 	/// of), where it stands; else where he last saw it. None once it no longer exists.
@@ -991,6 +1000,7 @@ private:
 	DropResourceCallback m_onDropResource = nullptr;
 	DropResourceCallback m_onLayGearBy = nullptr;
 	SetDownSpotCallback	 onSetDownSpot = nullptr;
+	ThingGround			 thingGround = nullptr;
 
 	EpisodeActCallback m_onEpisodeAct = nullptr;
 

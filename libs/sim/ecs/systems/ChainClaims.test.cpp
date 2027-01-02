@@ -1956,8 +1956,8 @@ namespace ecs::test {
 		(void)ai->claimIndex();
 		EXPECT_EQ(builds(), 1U) << "two deciders and a reader after them";
 
-		getTask(first)->timeSinceEvaluation = 0.0F;
-		getTask(second)->timeSinceEvaluation = 0.0F;
+		getTask(first)->restartDecisionTimer();
+		getTask(second)->restartDecisionTimer();
 		for (const EntityID colonist : {first, second}) {
 			ai->enterControl(colonist);
 		}
@@ -4653,7 +4653,6 @@ namespace ecs::test {
 		ASSERT_TRUE(setsOutToStorage(hauler));
 		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
 
-		getTask(hauler)->timeSinceEvaluation = -1000.0F; // he keeps the pull rather than take the craft himself
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 8}}, 1);
 		const auto& goals = GoalTaskRegistry::Get();
 		const auto	craftOpen = [&] {
@@ -4661,6 +4660,7 @@ namespace ecs::test {
 			return craft != nullptr && !goals.getChildGoals(craft->id).empty();
 		};
 		for (int frame = 0; frame < 200 && !craftOpen(); ++frame) {
+			getTask(hauler)->restartDecisionTimer(); // he keeps the pull rather than take the craft himself
 			world->update(0.016F);
 		}
 		ASSERT_TRUE(craftOpen());
@@ -6981,6 +6981,45 @@ namespace ecs::test {
 			EXPECT_EQ(getTask(hauler[0])->chain.goal.item, woodId);
 			ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") + stored(box, "Wood") > 0U; }));
 			EXPECT_EQ(carried(hauler[0], "Wood") + stored(box, "Wood"), armful);
+		}
+	}
+
+	// With room left for three sticks, twenty near him hide no two a little farther on. Those he adds with one stone on him. With
+	// eight he leaves them, as once those are down he can lift so many that coming back costs less a stick.
+	TEST_F(HaulingScoreTest, APileHeCantLiftAllOfHidesNoSmallerOneThatFits) {
+		struct Case {
+			uint32_t stones;
+			bool	 smaller;
+			bool	 adds;
+		};
+		for (const Case& each : {Case{1, false, false}, Case{1, true, true}, Case{8, true, false}}) {
+			SCOPED_TRACE(std::to_string(each.stones) + (each.smaller ? ", a small one behind it" : ", alone"));
+			startOver();
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, each.stones);
+			ASSERT_TRUE(lift(hauler, "Stone", each.stones));
+			Inventory&	his = *world->getComponent<Inventory>(hauler[0]);
+			const auto& registry = assets::AssetRegistry::Get();
+			const auto	sticksThatFit = [&] { return ecs::pickupUnitsThatFit(his, registry, "Stick", ecs::carriedCargoMassKg(his, registry)); };
+			for (his.carryCapacityKg = 0.0F; sticksThatFit() < 3;) {
+				his.carryCapacityKg += 0.05F;
+			}
+			ASSERT_EQ(sticksThatFit(), 3U);
+			lay(hauler, {23.0F, 0.0F}, stickId, 20);
+			if (each.smaller) {
+				lay(hauler, {26.0F, 0.0F}, stickId, 2);
+			}
+			letEverybodyDecide();
+			ASSERT_EQ(goesForAnother(hauler[0], "Stone"), each.adds);
+			EXPECT_EQ(bringsIn(hauler[0]), !each.adds);
+			if (each.adds) {
+				EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(26.0F, 0.0F));
+				ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") > 0U; }));
+				EXPECT_EQ(carried(hauler[0], "Stick") + stored(box, "Stick"), 2U);
+			}
 		}
 	}
 
@@ -9572,7 +9611,7 @@ namespace ecs::test {
 		// its prompt decision had. The claim index the next decider builds holds only what it carries.
 		getTask(colonist)->navState = NavState::CantFindWayTo;
 		getTask(colonist)->routeFailureDecided = true;
-		getTask(colonist)->timeSinceEvaluation = 0.0F;
+		getTask(colonist)->restartDecisionTimer();
 		world->getComponent<MovementTarget>(colonist)->active = false;
 		const EntityID other = createColonist({5.0F, 0.0F});
 		rememberReeds(other, {next});
@@ -10204,7 +10243,7 @@ namespace ecs::test {
 		// prompt decision had.
 		getTask(stuck)->navState = NavState::CantFindWayTo;
 		getTask(stuck)->routeFailureDecided = true;
-		getTask(stuck)->timeSinceEvaluation = 0.0F;
+		getTask(stuck)->restartDecisionTimer();
 		world->getComponent<MovementTarget>(stuck)->active = false;
 		decide(other);
 		ASSERT_EQ(getTask(stuck)->instanceId, instance);
@@ -10277,7 +10316,7 @@ namespace ecs::test {
 		// leaves it: stopped, its prompt decision had.
 		getTask(hauler)->navState = NavState::CantFindWayTo;
 		getTask(hauler)->routeFailureDecided = true;
-		getTask(hauler)->timeSinceEvaluation = 0.0F;
+		getTask(hauler)->restartDecisionTimer();
 		world->getComponent<MovementTarget>(hauler)->active = false;
 		const EntityID other = createColonist({-3.0F, 0.0F});
 		remember(other, otherPilePos, "Stone", assets::CapabilityType::Carryable);
@@ -11813,12 +11852,12 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in")) << "and works meanwhile";
 
 		const auto* trace = world->getComponent<DecisionTrace>(colonist);
-		float		lastDecision = trace->lastEvaluationTime;
+		auto		lastDecision = trace->evaluatedAt;
 		int			decisions = 0;
 		for (int frame = 0; frame < 150; ++frame) { // 3 s
 			world->update(kFrame);
-			if (trace->lastEvaluationTime != lastDecision) {
-				lastDecision = trace->lastEvaluationTime;
+			if (trace->evaluatedAt != lastDecision) {
+				lastDecision = trace->evaluatedAt;
 				++decisions;
 			}
 		}
@@ -13167,9 +13206,121 @@ namespace ecs::test {
 		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
 
+	struct WoodByHer {
+		const char*			 name;
+		std::optional<float> north = {};
+		bool				 isRefused = true; // to the hauler
+		bool				 isFoundAtOnce = false;
+	};
+	class WoodByHerTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<WoodByHer> {};
+
+	// The hauler has found no way to any of the wood. What lies in the room with her, this far from her, is found though her look
+	// has too few steps for all that lies in the closed rooms on either side of it: at once where it is the nearest or
+	// nobody has been refused it, and else after a few counts more.
+	TEST_P(WoodByHerTest, IsFoundPastManyPilesSheCantGetTo) {
+		world->registerSystem<StorageGoalSystem>();
+		registerHarvestable("Oak", "Wood", 6, 6, 100.0F);
+		assets::AssetDefinition oak = *assets::AssetRegistry::Get().getDefinition("Oak");
+		oak.capabilities.harvestable->orderKind = "chop";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const EntityID				chopper = createColonist({0.0F, 0.0F});
+		const EntityID				hauler = createColonist({400.0F, 0.0F}); // on ground not joined to hers
+		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
+		setWorkPriority(*world, entries.workRows, hauler, entries.findWorkRow("gathering"), kWorkForbidden);
+		remember(chopper, {-2.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		const EntityID box = makeStorageContainer({0.0F, 30.0F}, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(box)->setRule(
+			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 20}
+		);
+		wallIn(construction, {-4000, -4000}, {4000, 24000}, hauler);
+		wallIn(construction, {-20000, -12000}, {-8000, 12000}, hauler);
+		wallIn(construction, {8000, -12000}, {20000, 12000}, hauler);
+		// Each wall of the colony makes the look dearer.
+		for (std::int64_t wall = 0; wall < 150; ++wall) {
+			const std::int64_t west = -30000 + ((wall % 30) * 2000);
+			const std::int64_t south = 60000 + ((wall / 30) * 3000);
+			const auto		   commit = construction.commitSegment(
+				construction::test::landingFrame(), {west, south}, {west + 1000, south}, "Wood", "Standard", construction::kInvalidFoundation,
+				construction.version()
+			);
+			ASSERT_TRUE(commit.ok());
+			for (const auto id : commit.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+		}
+		for (const auto& wall : construction.segments()) {
+			world->getComponent<Memory>(chopper)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+		}
+		std::vector<PlaceKey> keys;
+		const auto			  lay = [&](glm::vec2 at, uint32_t units) {
+			   const EntityID pile = world->createEntity();
+			   ecs::setPosition(*world, pile, kLanding + at);
+			   makeLoosePile(*world, pile, woodId, kLanding + at, units);
+			   remember(chopper, at, "Wood", assets::CapabilityType::Carryable);
+			   keys.push_back(placeKey(kLanding + at, woodId));
+		};
+		for (const float side : {-14.0F, 14.0F}) {
+			for (int pile = 0; pile < 40; ++pile) {
+				lay({side + (2.0F * static_cast<float>(pile % 4)) - 3.0F, -9.0F + (2.0F * static_cast<float>(pile / 4))}, 1);
+			}
+		}
+		if (GetParam().north.has_value()) {
+			lay({0.0F, *GetParam().north}, 20);
+			if (!GetParam().isRefused) {
+				keys.pop_back();
+			}
+		}
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		// What he found stands, whatever he has seen since.
+		const auto hasNoWay = [&] {
+			SourceReachMemo&		   his = *world->getComponent<SourceReachMemo>(hauler);
+			const SourceReachMemo::Key now{
+				.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(hauler)->beliefVersion
+			};
+			for (const PlaceKey& key : keys) {
+				his.recordVerdict(key, now, 1);
+			}
+		};
+		int cutting = 0;
+		int cuts = 0;
+		const auto felling = entries.findWorkRow("fell_trees");
+		for (int update = 0; update < 120; ++update) {
+			// A tree she began before she had asked about them all is set down, and only then may she start on another.
+			if (update == 60 || update == 65) {
+				setWorkPriority(*world, entries.workRows, chopper, felling, update == 60 ? kWorkForbidden : workPriorityOn());
+			}
+			hasNoWay();
+			requestDecision(*getTask(chopper));
+			world->update(kTick);
+			cutting = running(chopper, "cut_and_leave") ? cutting + 1 : 0;
+			cuts += cutting == 1;
+		}
+		EXPECT_EQ(cutting == 0, GetParam().north.has_value());
+		if (GetParam().isFoundAtOnce) {
+			EXPECT_EQ(cuts, 0);
+		}
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		Wood,
+		WoodByHerTest,
+		::testing::Values(
+			WoodByHer{.name = "None"},
+			WoodByHer{.name = "Near", .north = 2.0F, .isFoundAtOnce = true},
+			WoodByHer{.name = "Far", .north = 20.0F},
+			WoodByHer{.name = "FarAndNobodyRefusedIt", .north = 20.0F, .isRefused = false, .isFoundAtOnce = true}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
+
+	/// A cutter shut in who may not bring her goods in, by the row that is off.
+	class ShutInCutterTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<const char*> {};
+
 	// What she leaves where she cuts it never goes to the storage container by her, so one outside her walls stops neither the
 	// cutting nor its work row.
-	TEST_F(ClaimsOnRealRoutesTest, OneShutInCutsForAStorageContainerOutside) {
+	TEST_P(ShutInCutterTest, CutsForAStorageContainerOutside) {
 		world->registerSystem<StorageGoalSystem>();
 		registerHarvestable("Oak", "Stone", 6, 6, 100.0F);
 		assets::AssetDefinition oak = *assets::AssetRegistry::Get().getDefinition("Oak");
@@ -13177,7 +13328,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
 		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
 		const EntityID				chopper = createColonist({0.0F, 0.0F});
-		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
+		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow(GetParam()), kWorkForbidden);
 		const EntityID box = makeStorageContainer({12.0F, 0.0F}, StoragePriority::Medium);
 		world->getComponent<StorageConfiguration>(box)->setRule(
 			StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30}
@@ -13204,7 +13355,7 @@ namespace ecs::test {
 		ASSERT_TRUE(reach.isShutIn());
 		const OpenWorkCount open = countOpenWork(*world, entries);
 		ASSERT_GT(open.open[row.index], 0U);
-		EXPECT_NE(WorkStalls(*world, entries, open).of(row).stall, WorkStall::Unreachable);
+		EXPECT_EQ(WorkStalls(*world, entries, open).of(row).stall, WorkStall::YetToLook);
 		bool cut = false;
 		for (int tick = 0; tick < 50 && !cut; ++tick) {
 			world->update(kTick);
@@ -13214,6 +13365,8 @@ namespace ecs::test {
 		ASSERT_TRUE(reach.isShutIn());
 		ASSERT_TRUE(knowsNoWayTo(*world, reach, nav, EntityKey{box}, world->getComponent<Location>(box)->point));
 	}
+
+	INSTANTIATE_TEST_SUITE_P(RowsOff, ShutInCutterTest, ::testing::Values("hauling", "stock_materials"));
 
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
 	// beside it, so it is no source, and no route is asked for it decision after decision.
@@ -13869,13 +14022,18 @@ namespace ecs::test {
 			return begun("cut_and_carry_in");
 		}
 
-		/// One update after his last decision, so that no look is due in the next.
-		void untilHeHasLooked() {
-			const uint64_t before = decisions();
-			for (int update = 0; update < 100 && decisions() == before; ++update) {
+		/// Until he has decided on his action and nothing more is due.
+		void untilHeIsSettled() {
+			const auto updatesDeciding = [&] {
+				const uint64_t before = decisions();
 				world->update(kUpdate);
+				return decisions() != before;
+			};
+			int quiet = 0;
+			for (int update = 0; update < 100 && quiet < 5; ++update) {
+				quiet = updatesDeciding() ? 0 : quiet + 1;
 			}
-			ASSERT_GT(decisions(), before);
+			ASSERT_EQ(quiet, 5);
 		}
 
 		/// The updates until he is off the task he is at, at most `most`.
@@ -13907,12 +14065,12 @@ namespace ecs::test {
 
 	class CanceledWorkTest : public WhileHeActsTest, public ::testing::WithParamInterface<CanceledWork> {};
 
-	// What takes his work from him stops him in the update after it, however lately he looked for
+	// What takes his work from him stops him in the update after it, though he looks for nothing
 	// better. Where he may finish all the same he is asked once, and not at every update.
 	TEST_P(CanceledWorkTest, StopsInTheNextUpdateOrIsAskedOnce) {
 		const CanceledWork& work = GetParam();
 		const EntityID colonist = work.crafts ? crafter() : cutter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		Task& task = *getTask(colonist);
 		switch (work.cancel) {
 			case Cancel::RowOff:
@@ -13955,17 +14113,71 @@ namespace ecs::test {
 		[](const auto& info) { return std::string(info.param.name); }
 	);
 
-	// At work he looks for better every half second of play.
-	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
+	TEST_F(WhileHeActsTest, AtWorkHeDecidesNothingUntilSomethingWakesHim) {
 		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		ai->resetDecisionCounts();
-		for (int update = 0; update < 20; ++update) {
+		const auto run = [&](int updates) {
+			for (int update = 0; update < updates; ++update) {
+				world->update(kUpdate);
+			}
+		};
+		makeStation({0.0F, 30.0F}, {{"Stone", 1}}, 1);
+		run(200);
+		EXPECT_TRUE(running(colonist, "craft_at_station"));
+		EXPECT_EQ(decisions(), 0U) << "other work of his rung among what came up";
+
+		Need& thirst = world->getComponent<NeedsComponent>(colonist)->get("thirst");
+		thirst.value = thirst.seekThreshold - 1.0F;
+		run(5);
+		EXPECT_EQ(decisionsFor(DecisionCause::NeedChanged), 1U) << "a need he goes for";
+		thirst.value = 100.0F;
+		run(5);
+		EXPECT_EQ(decisionsFor(DecisionCause::NeedChanged), 2U) << "and one that is met";
+		EXPECT_EQ(decisions(), 2U);
+
+		world->getComponent<Action>(colonist)->waiting = true;
+		run(40);
+		EXPECT_GE(decisionsFor(DecisionCause::Look), 1U) << "with his work done and only waiting, he looks about";
+	}
+
+	// An urgent need he can do nothing for lets him work on, and he takes what meets it up as it comes to be had.
+	TEST_F(WhileHeActsTest, AnUrgentNeedHeCouldNotMeetIsAskedAboutAgain) {
+		const EntityID colonist = crafter();
+		getTask(colonist)->searchAgainAt = 1'000'000; // he has given the search up
+		Need& thirst = world->getComponent<NeedsComponent>(colonist)->get("thirst");
+		thirst.value = thirst.criticalThreshold * 0.5F;
+		for (int update = 0; update < 100; ++update) {
 			world->update(kUpdate);
 		}
+		ASSERT_TRUE(running(colonist, "craft_at_station")) << "test setup: " << getTask(colonist)->reason;
+		remember(colonist, {0.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+		EXPECT_LE(updatesUntilHeStops(colonist, 40), 11);
+		EXPECT_EQ(getTask(colonist)->chain.needs, ecs::testing::shippedNeeds().bitOf("thirst"));
+	}
+
+	// Work of a higher rung than what he is at takes him off it within a second of its goal opening.
+	TEST_F(WhileHeActsTest, NewWorkWakesWhoeverItCouldOutrank) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		for (Need& need : world->getComponent<NeedsComponent>(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		world->getComponent<NeedsComponent>(colonist)->get("recreation").value = 25.0F;
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "human/enjoy_nature") && world->getComponent<Action>(colonist)->isActive(); }));
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
+		ai->resetDecisionCounts();
+
+		const uint64_t before = GoalTaskRegistry::Get().openings();
+		const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1, "Berry", 1.0e6F);
+		addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+		for (int update = 0; update < 200 && GoalTaskRegistry::Get().openings() == before; ++update) {
+			world->update(kUpdate);
+		}
+		ASSERT_NE(GoalTaskRegistry::Get().openings(), before);
+		EXPECT_LE(updatesUntilHeStops(colonist, 40), 21);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
-		EXPECT_EQ(decisionsFor(DecisionCause::Look), 2U);
-		EXPECT_EQ(decisions(), 2U) << "and decides for nothing else";
+		EXPECT_EQ(decisionsFor(DecisionCause::WorkOpened), 1U);
+		EXPECT_EQ(decisionsFor(DecisionCause::Look), 0U);
 	}
 
 	// The decision that finds an action begun is made in the next update, once for each action.
@@ -13980,10 +14192,10 @@ namespace ecs::test {
 	}
 
 	// What the player forbids or allows him is looked at once as it changes, and a priority of what he may do anyway
-	// waits for the look.
+	// waits for the action to end.
 	TEST_F(WhileHeActsTest, AChangeToWhatHeMayDoIsLookedAtOnce) {
 		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		const auto decisionsOver = [&](int updates) {
 			ai->resetDecisionCounts();
 			for (int update = 0; update < updates; ++update) {
@@ -14005,7 +14217,7 @@ namespace ecs::test {
 	// Control taken ends his work, and given back he has work again, each in the next update.
 	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackIsCaughtInTheNextUpdate) {
 		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		ASSERT_EQ(ai->enterControl(colonist), AIDecisionSystem::OrderRefusal::None);
 		world->update(kUpdate);
 		EXPECT_FALSE(getTask(colonist)->isActive());

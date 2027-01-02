@@ -1886,8 +1886,8 @@ namespace ecs::test {
 		updateUntil([] { return false; }, 50, 0.1F);
 #ifdef DEVELOPMENT_BUILD
 		// Drawing every update would be four draws an update, two hundred over and above the colony's own.
-		EXPECT_LE(wired.evaluator->evaluations - evaluationsBefore, idleEvaluations + 20U)
-			<< "five game minutes, fifty updates: four draws a minute besides what he and the colony ask with him idle";
+		EXPECT_LE(wired.evaluator->evaluations - evaluationsBefore, idleEvaluations + 30U)
+			<< "five game minutes, fifty updates: four draws a minute, and his looks come twice as often as with him idle";
 #endif
 		ASSERT_TRUE(inEpisode(cy));
 		EXPECT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(cy)->point), stood), 1.0F) << "he waits where he stands";
@@ -2375,7 +2375,7 @@ namespace ecs::test {
 		expectCooldown(bob, 24.0);
 
 		needAt(bob, "hunger", 40.0F);
-		world->update(0.6F);
+		world->update(1.0F);
 		EXPECT_TRUE(running(bob, "human/eat_a_meal")) << "his hoard is his own food";
 		updateUntil([&] { return world->getComponent<NeedsComponent>(bob)->get("hunger").value >= 95.0F; }, 100, 0.6F);
 		EXPECT_EQ(stockOf(store, "Berry"), 25U) << "nothing more from the store";

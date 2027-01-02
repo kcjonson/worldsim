@@ -1467,6 +1467,7 @@ namespace queries::test {
 		constexpr float	   kSecondsPerMeter = 30.0F;
 		constexpr uint32_t kHuge = 60;
 		std::mt19937	   generator(1866);
+		std::mt19937	   lifts(1921);
 		const auto		   below = [&generator](uint32_t end) { return static_cast<uint32_t>(generator() % end); };
 		const auto		   point = [&](uint32_t extent) {
 			return glm::vec2{static_cast<float>(below(20 * extent)) / 10.0F, static_cast<float>(below(20 * extent)) / 10.0F} -
@@ -1542,6 +1543,9 @@ namespace queries::test {
 					.carriesSome = below(2) == 0,
 					.mostAddedSeconds = below(3) == 0 ? 30.0F * kSecondsPerMeter : kUnbounded,
 				};
+				if (lifts() % 3 == 0) {
+					asked.supply->mostLifted = 1 + static_cast<uint32_t>(lifts() % 20);
+				}
 				const uint32_t carries = below(3) == 0 ? 1 + below(5) : kHuge * 2;
 				const auto	   tooMuch = [carries](const QueryCandidate& candidate) { return candidate.claimQuantity > carries; };
 				asked.refusal = CandidateRefusal::of(tooMuch);
@@ -1603,6 +1607,7 @@ namespace queries::test {
 		constexpr float			kSlack = 1.0F;
 		const uint32_t			uncounted = assets::AssetRegistry::Get().getDefinitionById(berry)->capabilities.carryable->quantity;
 		std::mt19937			generator(983);
+		std::mt19937			lifts(1921);
 		const auto				below = [&generator](uint32_t end) { return static_cast<uint32_t>(generator() % end); };
 		const auto				point = [&] { return glm::vec2{static_cast<float>(below(1200)), static_cast<float>(below(1200))} / 10.0F - 60.0F; };
 		enum class Whose : uint8_t { Anybodys, His, SomebodyElses, ClaimedItself };
@@ -1624,6 +1629,7 @@ namespace queries::test {
 		uint32_t reservedAhead = 0;
 		uint32_t backForAnother = 0;
 		uint32_t favorDecides = 0;
+		uint32_t backForTooMany = 0;
 		for (uint32_t layout = 0; layout < 200; ++layout) {
 			memory = ecs::Memory{};
 			ecs::World			pileWorld;
@@ -1678,6 +1684,7 @@ namespace queries::test {
 				const uint32_t	carries = 1 + below(6);
 				const auto		later = static_cast<float>(1 + below(20));
 				const float		mostAdded = below(2) == 0 ? 20.0F * kSecondsPerMeter : kUnbounded;
+				const uint32_t	mostLifted = mostAdded < kUnbounded && lifts() % 2 == 0 ? 1 + static_cast<uint32_t>(lifts() % 8) : std::numeric_limits<uint32_t>::max();
 				QueryRequest	asked = request("pile");
 				asked.goal = &goal;
 				asked.claims = {.kinds = kSourceClaim | kUseClaim, .wanted = asks};
@@ -1688,6 +1695,7 @@ namespace queries::test {
 					.harvestedLean = kLean,
 					.carriesSome = true,
 					.mostAddedSeconds = mostAdded,
+					.mostLifted = mostLifted,
 				};
 				const auto tooMuch = [carries](const QueryCandidate& candidate) { return candidate.claimQuantity > carries; };
 				// The asker favors every seventh pile, as he does one laid down for his container.
@@ -1709,7 +1717,8 @@ namespace queries::test {
 				std::optional<Costed> free;
 				std::optional<Costed> refused;
 				std::optional<Costed> held;
-				std::array<float, 2>  back{kUnbounded, kUnbounded};
+				// By whether it is past a limit.
+				std::array<std::array<float, 2>, 2> backs{{{kUnbounded, kUnbounded}, {kUnbounded, kUnbounded}}};
 				bool				  close = false; // two that rank within the rounding of a place
 				const auto			  keep = [&close](std::optional<Costed>& best, const Costed& each) {
 					   close = close || (best.has_value() && best->near(each));
@@ -1729,7 +1738,8 @@ namespace queries::test {
 					const auto	   gives = static_cast<float>(std::min(asks, taken ? lying : left));
 					const float	   added = out + in - straightIn;
 					close = close || std::abs(added - mostAdded) < kSlack;
-					Costed each{.identity = ecs::placeKey(pile.at, berry), .pastLimit = added > mostAdded};
+					const bool	   tooMany = gives > static_cast<float>(mostLifted);
+					Costed		   each{.identity = ecs::placeKey(pile.at, berry), .pastLimit = added > mostAdded || tooMany};
 					const auto most = static_cast<float>(wanted);
 					each.seconds = ((out + kTakeSeconds) * most / std::min(most, gives) + in - straightIn) * (1.0F - kLean);
 					if (taken) {
@@ -1737,7 +1747,8 @@ namespace queries::test {
 						continue;
 					}
 					keep(gives > static_cast<float>(carries) ? refused : free, each);
-					if (!each.pastLimit) {
+					if (added <= mostAdded) {
+						std::array<float, 2>& back = backs[tooMany ? 1 : 0];
 						each.seconds = ((in + kTakeSeconds) * later / std::min(later, gives) + in) * (1.0F - kLean) / later;
 						back = {std::min(back[0], each.seconds - favorOf(each.identity)), std::min(back[1], each.seconds)};
 					}
@@ -1767,12 +1778,17 @@ namespace queries::test {
 				}
 				ASSERT_EQ(identityOf(result.refused), identityOf(refused));
 				ASSERT_EQ(identityOf(result.reserved), identityOf(held));
-				for (std::size_t measure = 0; measure < back.size(); ++measure) {
+				const std::optional<Costed>& ahead = refused ? refused : free;
+				const bool					 within = ahead && !ahead->pastLimit;
+				const bool					 looks = refused || (within && mostLifted < std::numeric_limits<uint32_t>::max());
+				for (std::size_t measure = 0; measure < backs.size(); ++measure) {
 					const std::optional<QueryCandidate>& cheapest = result.cheapestBack[measure];
-					ASSERT_EQ(cheapest.has_value(), refused.has_value() && !refused->pastLimit);
+					const float back = !looks ? kUnbounded : within ? std::min(backs[0][measure], backs[1][measure]) : backs[1][measure];
+					ASSERT_EQ(cheapest.has_value(), back < kUnbounded);
 					if (cheapest.has_value()) {
-						ASSERT_NEAR(comingBack(*cheapest)[measure], back[measure], 0.1F);
-						backForAnother += cheapest->identity != refused->identity && (!free || cheapest->identity != free->identity);
+						ASSERT_NEAR(comingBack(*cheapest)[measure], back, 0.1F);
+						backForTooMany += within && cheapest->preferClass == 1;
+						backForAnother += refused && cheapest->identity != refused->identity && (!free || cheapest->identity != free->identity);
 					}
 				}
 				favorDecides += result.cheapestBack[0].has_value() && result.cheapestBack[0]->identity != result.cheapestBack[1]->identity;
@@ -1785,6 +1801,40 @@ namespace queries::test {
 		EXPECT_GT(reservedAhead, cases / 10);
 		EXPECT_GT(backForAnother, cases / 20);
 		EXPECT_GT(favorDecides, cases / 50);
+		EXPECT_GT(backForTooMany, cases / 50);
+	}
+
+	// With no pile too big for him about, looking for one to come back for asks the way to none of the small ones.
+	TEST_F(QueriesTest, NoPileTooBigAboutCostsNoLookAtTheRest) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="Berry"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		ecs::World			pileWorld;
+		ecs::LoosePileIndex piles;
+		world.world = &pileWorld;
+		world.piles = &piles;
+		for (int index = 0; index < 60; ++index) {
+			const glm::vec2		at{5.0F + static_cast<float>(index), 0.0F};
+			const ecs::EntityID pile = pileWorld.createEntity();
+			pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = 2});
+			piles.add(pile, berry, kLanding + at);
+			remember(at, berry, assets::CapabilityType::Carryable);
+		}
+		const QueryGoal goal{.goalId = 1, .destination = 70, .destinationPosition = kLanding, .item = berry};
+		QueryRequest	asked = request("pile");
+		asked.goal = &goal;
+		asked.claims = {.kinds = kSourceClaim, .wanted = 8};
+		asked.supply = SupplyReading{
+			.secondsPerMeter = 30.0F, .wanted = 8, .takeSeconds = 30.0F, .carriesSome = true, .mostAddedSeconds = 9000.0F, .mostLifted = 3
+		};
+		const auto comingBack = [](const QueryCandidate& candidate) -> std::array<float, 2> {
+			const float cost = tripCostPerUnit(returnTrip(*candidate.trip, 8.0F));
+			return {cost, cost};
+		};
+		asked.comingBack = CandidateCosts::of(comingBack);
+		evaluator->beginDecision();
+		const QueryResult result = run(asked);
+		ASSERT_NE(result.target(), nullptr);
+		EXPECT_LT(result.visits, 10U);
 	}
 
 	// A pile laid larger since the last decision is priced by what lies there now, however little it held before.

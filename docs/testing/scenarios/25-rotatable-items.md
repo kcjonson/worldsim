@@ -162,7 +162,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 109. Read `what=uprights` `viewBuilds` (VB).
 110. `package?def=StorageBox&at=<PX+1>,<PY+4>&target=<TX>,<TY>&turn=60`: a crate at the spot, and at TX,TY a see-through Storage Box turned 60, its front and right end showing.
 111. `what=uprights`: `viewBuilds` is VB+1 (the ghost's view), or up to VB+3 when the crate and the box standing on it had no view yet.
-112. `time?speed=1` and wait until `what=placement` lists a StorageBox at TX,TY at `turnDegrees` 60: Bob has carried the crate there and installed the box, drawn whole, the see-through ghost gone.
+112. `time?speed=1` and wait until `what=placement` lists a StorageBox at TX,TY at `turnDegrees` 60: Bob has carried the crate there and installed the box, drawn whole, the see-through ghost gone. He lifts the crate from beside it, off its lid, whichever side he comes from.
 113. `what=uprights`: while Bob carries the crate `viewBuilds` rises, the crate turning with him, but setting it down and installing add none: the same reading as `action` shows `place_packaged` and once the box is listed.
 114. `place?def=TestPartsBox`: placing starts, at the turn last used for it.
 115. `input?ev=move,<window centre>`: the ghost follows the pointer.

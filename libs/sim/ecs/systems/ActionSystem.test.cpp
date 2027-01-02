@@ -589,14 +589,14 @@ TEST_F(ActionSystemTest, ClearsAnArrivedMoveOrder) {
 	auto* task = world->getComponent<Task>(colonist);
 	task->targetPosition = kLanding + world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point);
 	task->state = TaskState::Arrived;
-	task->timeSinceEvaluation = 3.0F;
+	task->updatesSinceEvaluation = 60;
 	ASSERT_FALSE(task->chain.active());
 
 	world->update(1.0F);
 
 	EXPECT_FALSE(task->isActive());
 	EXPECT_EQ(task->state, TaskState::Pending);
-	EXPECT_FLOAT_EQ(task->timeSinceEvaluation, 0.0F);
+	EXPECT_EQ(task->updatesSinceEvaluation, 0U);
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 }
 

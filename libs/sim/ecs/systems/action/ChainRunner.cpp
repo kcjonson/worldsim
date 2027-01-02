@@ -266,7 +266,7 @@ namespace ecs {
 		task->claims.clear();
 		fileClaims(actor);
 		task->clear();
-		task->timeSinceEvaluation = 0.0F;
+		task->restartDecisionTimer();
 		task->decideAtInterval = false;
 		task->priorityTier = start.tier;
 		task->reason = kRunningChainLabel;
@@ -528,7 +528,7 @@ namespace ecs {
 		actor.task.boundForSleep = false;
 		fileClaims(actor);
 		actor.task.clear();
-		actor.task.timeSinceEvaluation = 0.0F;
+		actor.task.restartDecisionTimer();
 	}
 
 	void ActionSystem::endChainOf(EntityID worker, const char* why) {
@@ -594,6 +594,27 @@ namespace ecs {
 		const auto* theirs = world->getComponent<AgentRadius>(target.entity());
 		const float apart = (own != nullptr ? own->radiusMeters : 0.0F) + (theirs != nullptr ? theirs->radiusMeters : 0.0F);
 		return world::distanceMeters(actor.position, follows ? at : target.position) <= apart + kActionReachMeters;
+	}
+
+	bool ActionSystem::besideCrate(const ChainActor& actor, const ChainTarget& target) const {
+		constexpr float kGapMeters = 0.05F;
+		if (!thingGround || target.kind() != ChainTarget::Kind::Entity || !world->isAlive(target.entity()) ||
+			!world->hasComponent<Packaged>(target.entity())) {
+			return false;
+		}
+		const world::WorldPoint crate = placeOf(*world, target.entity());
+		const world::Frame		frame = world::Frame::at(actor.position);
+		if (!crate.isSomewhere() || !frame.reaches(crate)) {
+			return false;
+		}
+		const auto* own = world->getComponent<AgentRadius>(actor.entity);
+		const float radius = own != nullptr ? own->radiusMeters : 0.0F;
+		if (groundBoxOverlap(frame.meters(actor.position), {}, frame.meters(crate), thingGround(target.entity())) < -(radius + kGapMeters)) {
+			return false;
+		}
+		// A crate packed up against a wall covers ground beyond it.
+		const auto* navigation = world->tryGetSystem<NavigationSystem>();
+		return navigation == nullptr || !navigation->wallBlocksReach(actor.position, crate);
 	}
 
 	std::optional<world::WorldPoint> ActionSystem::sightedAt(const ChainActor& actor, EntityID creature) const {
@@ -769,7 +790,7 @@ namespace ecs {
 				// At a stand point in an item's use area only standing on it counts, not coming within reach of it; a walk
 				// the chain ends with is done only within the movement's arrival, as on the way.
 				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
-				if ((!walkEndsChain(task) && besideCreature(actor, target, go->follow)) || world::distanceMeters(actor.position, target.goal) <= done) {
+				if ((!walkEndsChain(task) && (besideCreature(actor, target, go->follow) || besideCrate(actor, target))) || world::distanceMeters(actor.position, target.goal) <= done) {
 					task.sourceChoices.clear();
 					nextStep(task);
 					continue;
@@ -1041,9 +1062,9 @@ namespace ecs {
 					}
 				}
 				// A walk something is done at after ends within reach of its target, as creatures bound for one point push
-				// each other apart, and beside a creature it walks to; a walk the chain ends with (a wander) ends where the
+				// each other apart, and beside a creature or a crate it walks to; a walk the chain ends with (a wander) ends where the
 				// movement does.
-				const bool inReach = besideCreature(actor, target, go->follow) ||
+				const bool inReach = besideCreature(actor, target, go->follow) || besideCrate(actor, target) ||
 									 (!task.standsInUseArea && world::distanceMeters(actor.position, task.targetPosition) <= kActionReachMeters);
 				if (!walkEndsChain(task) && inReach) {
 					task.state = TaskState::Arrived;
