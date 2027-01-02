@@ -9194,14 +9194,18 @@ namespace ecs::test {
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
 	}
 
-	// Without it grain is made or lost where a strip gives part of a unit, where somebody is called away, or between several.
+	// Without it grain is made or lost where a strip gives part of a unit, where somebody is called away or the rows are turned under
+	// them, or between several.
 	TEST_F(ChainReapingTest, APlantingGivesTheSameHoweverItIsCutUp) {
+		enum class Broken : std::uint8_t { Never, EachTime, ByTurnedRows };
 		struct Case {
-			int	 reapers;
-			bool isBrokenOff;
+			int			reapers;
+			Broken		broken;
+			std::size_t leastPiles;
 		};
-		for (const Case& each : {Case{1, false}, Case{1, true}, Case{4, false}}) {
-			SCOPED_TRACE(each.reapers * 10 + (each.isBrokenOff ? 1 : 0));
+		for (const Case& each :
+			 {Case{1, Broken::Never, 3}, Case{1, Broken::EachTime, 8}, Case{1, Broken::ByTurnedRows, 4}, Case{4, Broken::Never, 3}}) {
+			SCOPED_TRACE(each.reapers * 10 + static_cast<int>(each.broken));
 			TearDown();
 			SetUp();
 			crop = defineCrop(0.5F, 1.05F);
@@ -9211,17 +9215,24 @@ namespace ecs::test {
 				reapers.push_back(createFieldhand({-3.0F, 0.5F + static_cast<float>(reaper)}));
 			}
 			settle();
+			bool isTurned = false;
 			ASSERT_TRUE(runUntil(
 				[&] {
-					if (each.isBrokenOff && isTilling(reapers.front()) && stretchOf(reapers.front())->workedMm > 1700.0) {
-						ecs::setPosition(*world, reapers.front(), kLanding + glm::vec2{-3.0F, 0.5F}); // too far from his work
+					if (each.broken != Broken::Never && !isTurned && isTilling(reapers.front()) &&
+						stretchOf(reapers.front())->workedMm > 1700.0) {
+						if (each.broken == Broken::EachTime) {
+							ecs::setPosition(*world, reapers.front(), kLanding + glm::vec2{-3.0F, 0.5F}); // too far from his work
+						} else {
+							EXPECT_EQ(store->setRows(store->all().front().id, 90'000), "");
+							isTurned = true;
+						}
 					}
 					return crops->plantings().all().empty();
 				},
 				900.0F
 			));
 			EXPECT_EQ(unitsReaped(), 30U);
-			EXPECT_GE(reaped.size(), each.isBrokenOff ? 8U : 3U);
+			EXPECT_GE(reaped.size(), each.leastPiles);
 			EXPECT_NEAR(squareMeters(fields::GroundState::Worked), 30.0, 0.01);
 			run(1.0F);
 			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Reap), 0U);
@@ -9266,6 +9277,26 @@ namespace ecs::test {
 		EXPECT_EQ(unitsReaped(), 10U);
 		EXPECT_NEAR(sown(), 10.0, 0.01);
 		EXPECT_NE(crops->plantings().get(green), nullptr);
+	}
+
+	// Without it a strip of one planting is taken for that of the other beside it, and its grain is counted at the other's yield.
+	TEST_F(ChainReapingTest, TwoRipePlantingsSideBySideEachGiveTheirOwn) {
+		drawTilled(10, 2, 10);
+		const fields::PlantingId older = sowGround(0, 5, 2);
+		auto&					 time = world->getSystem<TimeSystem>();
+		time.skipTime(time.gameDaySeconds());
+		world->update(kTick);
+		const fields::PlantingId newer = sowGround(5, 10, 2);
+		ASSERT_NE(older, newer);
+		ripen(older, 6.0);
+		ripen(newer);
+		const double rate = crops->unitsPerSquareMeter(older);
+		ASSERT_TRUE(rate > 0.1 && rate < 0.9) << rate;
+		createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return crops->plantings().all().empty(); }, 200.0F));
+		EXPECT_EQ(reaped.size(), 4U);
+		EXPECT_EQ(unitsReaped(), 10U + static_cast<uint32_t>(10.0 * rate + 0.001));
 	}
 
 	// Without it what somebody has cut is lost when the rest of the planting dies back under them, or they go on at nothing.
