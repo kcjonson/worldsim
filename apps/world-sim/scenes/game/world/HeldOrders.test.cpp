@@ -6,6 +6,7 @@
 #include "scenes/game/ui/adapters/SelectionAdapter.h"
 
 #include <ecs/components/Action.h>
+#include <ecs/components/AgentRadius.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/HeldControl.h>
 #include <ecs/components/Location.h>
@@ -96,9 +97,11 @@ namespace {
 			}
 			return card.playerControlled;
 		}
+		// Where he can stand with his whole body, so an order there ends at that very point.
 		world::WorldPoint beside(ecs::EntityID colonist, glm::vec2 meters) {
 			const world::WorldPoint at = world().getComponent<ecs::Location>(colonist)->point;
-			return world().getSystem<ecs::NavigationSystem>().nearestPathablePoint(at + meters).value_or(at);
+			const float				radius = world().getComponent<ecs::AgentRadius>(colonist)->radiusMeters;
+			return world().getSystem<ecs::NavigationSystem>().nearestPathablePoint(at + meters, radius).value_or(at);
 		}
 		// Every colonist as he was: his task, claims, action, route, memory, and goods, and all the rest with them.
 		void expectAsAt(const ecs::SimulationChecksum& sum) {

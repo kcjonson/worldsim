@@ -4,4 +4,9 @@
   <action id="till" label="Till" motion="work" hands="free" interruptable="true" pays="along">
     <till squareMetersPerHour="2" skill="Farming"/>
   </action>
+
+  <!-- hands="any": the seed he brought may be in them. -->
+  <action id="sow" label="Sow" motion="work" hands="any" interruptable="true" pays="along">
+    <sow squareMetersPerHour="60" skill="Farming"/>
+  </action>
 </actions>

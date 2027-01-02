@@ -137,8 +137,8 @@ namespace ecs {
 			case ActionBound::Consume:
 				advanceRounds(deltaTime, std::get<ConsumeRow>(values.effects[values.boundRow]), actor, action);
 				return;
-			case ActionBound::Till:
-				advanceTill(deltaTime, actor, action);
+			case ActionBound::Strip:
+				advanceStripWork(deltaTime, actor, action);
 				return;
 			case ActionBound::None:
 				break;
@@ -326,7 +326,7 @@ namespace ecs {
 			case ActionBound::Consume:
 				took = action.rounds > 0;
 				break;
-			case ActionBound::Till:
+			case ActionBound::Strip:
 				took = applyRows(actor, action, RowsDue::AllButBound);
 				break;
 		}
@@ -384,8 +384,8 @@ namespace ecs {
 			const auto& work = std::get<WorkRow>(action.values->effects[action.values->boundRow]);
 			return work.down ? blueprint->teardownBegun : blueprint->workDone > 0.0F;
 		}
-		if (const WorkedStrip* till = action.workedStrip()) {
-			return till->standMm > 0.0;
+		if (const WorkedStrip* work = action.workedStrip()) {
+			return work->standMm > 0.0;
 		}
 		if (action.hasCraftAtStation()) {
 			const CraftAtStation& craft = action.craftAtStation();

@@ -416,6 +416,47 @@ namespace fields {
 			EXPECT_EQ(worked.stretches().front().strip, stretchIn(0, false).strip);
 		}
 
+		// Without it what a sower did is lost when the next band is tilled beside him, or ground he had no seed for is sown.
+		TEST(WorkedGroundTest, GroundTilledBesideASowerStaysTilled) {
+			struct Case {
+				std::int32_t tilledFirst = 0;
+				std::int32_t tilledLater = 0;
+				std::int64_t lowY = 0; // of his ground, in a strip 1.05 m wide from 1.05 m
+				std::int64_t highY = 0;
+			};
+			for (const Case& each : {Case{1, 2, 1050, 2000}, Case{2, 1, 2000, 2100}}) {
+				for (const bool isBackward : {false, true}) {
+					SCOPED_TRACE(each.tilledFirst * 10 + (isBackward ? 1 : 0));
+					WorkedGround worked;
+					const auto	 till = [&worked](std::int32_t band) {
+						  const Stretch whole = stretchIn(band, false);
+						  worked.join(whole.rows, {whole.ground});
+					};
+					till(each.tilledFirst);
+					Stretch stretch = stretchIn(1, isBackward);
+					stretch.strip.work = StripWork::Sow;
+					stretch.size.widthMm = 1050;
+					stretch.ground = {rectangle(0, each.lowY, 10'000, each.highY), {}};
+					const StripKey strip = stretch.strip;
+					worked.begin(std::move(stretch));
+					ASSERT_TRUE(worked.moveOn(1, strip, 5000.0));
+					till(each.tilledLater);
+					worked.end(strip);
+					std::vector<geometry::RegionPolygon> sown;
+					EXPECT_EQ(
+						worked.joinEnded([&sown](const Stretch&, const std::vector<geometry::RegionPolygon>& ground) { sown = ground; }), strip
+					);
+					ASSERT_EQ(sown.size(), 1U);
+					const geometry::TreeBox box = boxOf(sown.front().outer);
+					EXPECT_EQ(box.lowX, isBackward ? 5000.0 : 0.0);
+					EXPECT_EQ(box.highX, isBackward ? 10'000.0 : 5000.0);
+					EXPECT_EQ(box.lowY, static_cast<double>(each.lowY));
+					EXPECT_EQ(box.highY, static_cast<double>(each.highY));
+					EXPECT_NEAR(geometry::regionAreaSquareMeters(sown.front()), 0.005 * static_cast<double>(each.highY - each.lowY), 1e-9);
+				}
+			}
+		}
+
 		TEST(WorkedGroundTest, AHoleTooSmallToWorkIsFilled) {
 			const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
 			WorkedGround  worked;

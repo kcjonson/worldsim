@@ -255,6 +255,10 @@ namespace fields {
 		return to < from ? from - way : from + way;
 	}
 
+	double Stretch::squareMetersDone() const {
+		return geometry::regionAreaSquareMeters(ground) * workedMm / static_cast<double>(std::abs(to - from));
+	}
+
 	geometry::Vec2i64 Stretch::middleAhead() const {
 		return fields::middleAhead(ground, from, to, workedMm);
 	}
@@ -308,21 +312,32 @@ namespace fields {
 		return true;
 	}
 
+	void WorkedGround::spendSeed(const StripKey& strip) {
+		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
+		assert(found != begun.end() && "nobody began that strip");
+		found->seedUnits += 1.0;
+	}
+
 	void WorkedGround::end(const StripKey& strip) {
 		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
 		assert(found != begun.end() && "nobody began that strip");
 		found->isEnded = true;
 	}
 
-	std::optional<StripKey> WorkedGround::joinEnded(const StripSize& size) {
+	std::optional<StripKey> WorkedGround::joinEnded(const SowGround& sow) {
 		const auto ended = std::ranges::find_if(begun, &Stretch::isEnded);
 		if (ended == begun.end()) {
 			return std::nullopt;
 		}
 		const Stretch stretch = std::move(*ended);
 		begun.erase(ended);
-		const StripCutter cutter(stretch, *this, size);
-		join(stretch.rows, cutter.openBetween(stretch.strip, stretch.ground, stretch.from, stretch.reached()));
+		const StripCutter				 cutter(stretch, *this);
+		const std::vector<RegionPolygon> ground = cutter.openBetween(stretch.strip, stretch.ground, stretch.from, stretch.reached());
+		if (stretch.strip.work == StripWork::Till) {
+			join(stretch.rows, ground);
+		} else {
+			sow(stretch, ground);
+		}
 		return stretch.strip;
 	}
 

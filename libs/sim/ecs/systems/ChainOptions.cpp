@@ -122,6 +122,8 @@ namespace ecs {
 					return GoalType::Till;
 				case assets::WorkGoal::Seed:
 					return GoalType::Seed;
+				case assets::WorkGoal::Sow:
+					return GoalType::Sow;
 				case assets::WorkGoal::Root:
 				case assets::WorkGoal::Care:
 					break;
@@ -606,17 +608,17 @@ namespace ecs {
 		if (config != nullptr) {
 			query.destinationRank = itemDef != nullptr ? destinationRank(config->getPriorityFor(itemDef->defName, itemDef->category), refills) : uint8_t{0};
 		}
-		if (auto* strips = goal.type == GoalType::Till ? world.tryGetSystem<StripSystem>() : nullptr) {
-			query.strips = strips->stripsToChoose(goal.destinationEntity);
+		if (const std::optional<fields::StripWork> work = stripWorkOf(goal.type); auto* strips = work ? world.tryGetSystem<StripSystem>() : nullptr) {
+			query.strips = strips->stripsToChoose(goal.destinationEntity, *work);
 			query.groundAsks = &strips->groundAsks();
 		}
 		return query;
 	}
 
 	namespace {
-		/// What tilling a field costs its strips by: one with less ground open is charged as if the rest of a whole one took
+		/// What working a field costs its strips by: one with less ground open is charged as if the rest of a whole one took
 		/// more like it.
-		[[nodiscard]] queries::SupplyReading tillingSupply(const World& world, float secondsPerMeter) {
+		[[nodiscard]] queries::SupplyReading stripSupply(const World& world, float secondsPerMeter) {
 			const auto* strips = world.tryGetSystem<StripSystem>();
 			return {
 				.secondsPerMeter = secondsPerMeter,
@@ -1027,7 +1029,8 @@ namespace ecs {
 				.carriesOff = takes && !cuts && work.goal == assets::WorkGoal::Marked,
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
 				.cutSkill = takes && actingEntry->duration == assets::ActionDuration::FromDurability ? &actingEntry->skill : nullptr,
-				.ranksByTrip = weighsTrip && work.goal != assets::WorkGoal::Till, // nothing is brought back from a strip
+				// Nothing is brought back from a strip.
+				.ranksByTrip = weighsTrip && work.goal != assets::WorkGoal::Till && work.goal != assets::WorkGoal::Sow,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
@@ -4169,17 +4172,25 @@ namespace ecs {
 				offer.returnWanted = std::max(std::min({need, liftOnceDelivered(decision, carries, item), room}), 1U);
 			}
 		}
-		if (goal.type == GoalType::Till) {
+		if (const std::optional<fields::StripWork> stripWork = stripWorkOf(goal.type); stripWork.has_value()) {
 			const auto*							  strips = world->tryGetSystem<StripSystem>();
 			const std::optional<fields::StripKey> held = heldStrip(decision.currentTask, offer);
 			// He finishes a delivery he has begun first, and begins no strip with an armful: goods he lifted off the field would
 			// be put down on it again, and it is clear only while he holds them.
 			const bool isLaden = carriesLoad(decision.currentTask) || holdsArmful(decision.inventory);
 			if (strips == nullptr || !(held.has_value() ? strips->mayKeepStrip(decision.entity, *held)
-														: !isLaden && strips->mayBeginStrip(goal.destinationEntity))) {
+														: !isLaden && strips->mayBeginStrip(goal.destinationEntity, *stripWork))) {
 				return;
 			}
-			offer.supply = tillingSupply(*world, decision.secondsPerMeter);
+			if (stripWork == fields::StripWork::Sow) {
+				const uint32_t seed = strips->seedItemOf(goal.destinationEntity);
+				if (seed == 0) {
+					return;
+				}
+				offer.goal.item = seed;
+				offer.goal.heldAtOffer = sharedQuantity(*world, decision.inventory, m_registry.getDefName(seed));
+			}
+			offer.supply = stripSupply(*world, decision.secondsPerMeter);
 		}
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);
 		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
@@ -5056,6 +5067,11 @@ namespace ecs {
 		if (offer.supply.has_value()) {
 			request.supply = offer.supply;
 			request.withinMeters = kWorkDistanceLimitMeters;
+			// The seed for a strip is brought to it, and not to the middle of its field.
+			if (goal != nullptr && goal->type == GoalType::Sow && offer.source.resolved()) {
+				request.supply->wanted = request.claims.wanted;
+				queryGoal.destinationPosition = offer.source.position;
+			}
 			request.sourcesNear = offer.sourcesNear;
 			if (offer.sourcesNear.has_value()) {
 				request.neededFromAfar = pilesKnown(decision, offer.goal.item).awaited;
@@ -5134,6 +5150,15 @@ namespace ecs {
 			offer.noPileFits = result.target() == nullptr && result.refused.has_value() && !anyFits[result.refused->preferClass];
 		}
 		return result;
+	}
+
+	uint32_t AIDecisionSystem::seedToBring(const ChainDecision& decision, const ChainOffer& offer, const fields::StripKey& key) const {
+		const auto*		 strips = world->tryGetSystem<StripSystem>();
+		const OpenStrip* strip = strips != nullptr ? strips->find(key) : nullptr;
+		// For a strip he holds he goes for seed once, and for none when it was to be sown on credit.
+		const ChainProgress& running = decision.currentTask.chain;
+		const bool isProvidedFor = heldStrip(decision.currentTask, offer) == key && (running.goodsTaken || running.goal.quantity == 0);
+		return strip != nullptr && !isProvidedFor ? strips->seedToBring(decision.entity, *strip, offer.source.position) : 0U;
 	}
 
 	void AIDecisionSystem::settleIdlePlace(const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option) {
@@ -5232,6 +5257,16 @@ namespace ecs {
 			offer.trip = tripFor(decision, offer, picked.ranked.front());
 			offer.sourceLeft = picked.ranked.front().left;
 			noteReturnTrip(decision, offer, picked.ranked.front());
+			if (const auto* strip = std::get_if<fields::StripKey>(&offer.source.identity); strip != nullptr && strip->work == fields::StripWork::Sow) {
+				offer.goal.quantity = seedToBring(decision, offer, *strip);
+				if (offer.goal.quantity > 0) {
+					offer.goal.quantity = std::min(offer.goal.quantity, liftForWork(decision, offer.goal.item));
+					if (offer.goal.quantity == 0) {
+						option.status = OptionStatus::NoRoom;
+						return;
+					}
+				}
+			}
 		}
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
 		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.entity, decision.inventory, start);

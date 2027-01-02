@@ -19,8 +19,9 @@ namespace ecs::test {
 	inline constexpr const char* kCrop = "Test_Crop";
 	inline constexpr const char* kSeed = "Test_Seed";
 
-	/// A plant sown with `seedPerSquareMeter` of kSeed, which a colonist cuts from it three at a time. Returns its id.
-	inline std::uint32_t defineCrop(float seedPerSquareMeter = 0.5F) {
+	/// A plant sown with `seedPerSquareMeter` of kSeed, which a colonist cuts from it three at a time. Returns its id. With no
+	/// `standWidthMeters` its strips to sow are those to till.
+	inline std::uint32_t defineCrop(float seedPerSquareMeter = 0.5F, float standWidthMeters = 0.0F) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition seed;
 		seed.defName = kSeed;
@@ -37,6 +38,7 @@ namespace ecs::test {
 			assets::HarvestableCapability{.yieldDefName = kSeed, .amountMin = 3, .amountMax = 3, .durability = 10.0F};
 		plant.cultivation.emplace();
 		plant.cultivation->seed = {.itemDefName = kSeed, .perSquareMeter = seedPerSquareMeter};
+		plant.cultivation->standWidthMeters = standWidthMeters;
 		plant.cultivation->product = {.itemDefName = kSeed, .perSquareMeter = 1.0F};
 		registry.registerTestDefinition(std::move(plant));
 		return registry.getDefNameId(kCrop);

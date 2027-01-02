@@ -365,6 +365,7 @@ Every point below is a world point (x, y in meters) on dry ground: up to step 12
 319. In a fresh game with reveal on, make a built foundation, `foundation?pts=-40,-40;-34,-40;-34,-34;-40,-34&material=Wood&built=1`. Pick Foundation, Freeform, at zoom 8 centred on (-33, -37). Click (-34, -39), (-30, -39) and (-30, -36), then move to (-34, -36), on the edge again: a halo rings the first point, the fill covers the whole rectangle, `snap.closesShape` is true, and `status.hint` is "Click the edge to finish". Click: "Foundation placed", and `?what=construction` lists a second foundation, `"area":12`. Press Esc until `tool` is `none`, click it, and pick Cancel in its panel.
 320. Pick Foundation again and click (-34, -39), then (-34, -36), along the one edge: `status.pointCount` is 2, with no halo and nothing placed. Press Esc once.
 321. Click (-34, -37), (-31, -37), (-31, -43) and (-37, -43), then (-37, -40), on the north edge: "Foundation placed", `"area":27`, its last sides along the old foundation's edge and round its corner. Pick Foundation, then Rectangle, and press Esc until `tool` is `none`.
+322. In a fresh game with the helpers at their defaults, make a room 8 m by 6 m (a built foundation and four built walls), pick Wall, click the inner face of one long wall, and move to the opposite wall, about 8 cm to the side of straight across: the point lands square across with a right-angle marker. More than 12 px to the side, it lands by the pointer.
 
 ---
 

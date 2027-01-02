@@ -387,6 +387,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 68 | Take placed items apart | [scenarios/68-take-apart.md](./scenarios/68-take-apart.md) |
 | 69 | Dig a hole | [scenarios/69-dig-a-hole.md](./scenarios/69-dig-a-hole.md) |
 | 70 | Plantings that grow | [scenarios/70-plantings-that-grow.md](./scenarios/70-plantings-that-grow.md) |
+| 71 | Sow a field | [scenarios/71-sow-a-field.md](./scenarios/71-sow-a-field.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

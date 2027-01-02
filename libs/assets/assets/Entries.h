@@ -111,10 +111,11 @@ namespace assets {
 	// --- Queries -----------------------------------------------------------------------------------------
 
 	/// An item argument of a query row or a `have` step: one asset definition, any item with a capability, the item the
-	/// work option is for (`goal`, in a work entry's queries), or any tool of the type the option's source takes to cut
-	/// (`tool`, in the query of a `have` step's tool fetch).
+	/// work option is for (`goal`, in a work entry's queries), any tool of the type the option's source takes to cut
+	/// (`tool`, in the query of a `have` step's tool fetch), or the seed of the crop its goal's field grows, as much as the strip
+	/// it holds takes (`seed`, in a `have` step of a chain in work/).
 	struct ItemArgument {
-		enum class Kind : uint8_t { Definition, Capability, Goal, Tool };
+		enum class Kind : uint8_t { Definition, Capability, Goal, Tool, Seed };
 		Kind		   kind = Kind::Definition;
 		uint32_t	   defNameId = 0;
 		CapabilityType capability = CapabilityType::Edible;
@@ -286,6 +287,13 @@ namespace assets {
 		std::string skill;
 	};
 
+	/// The step's strip of a field is sown, along its rows, with the seed he holds for it.
+	struct SowEffect {
+		/// By somebody of level 10 in `skill`.
+		float		squareMetersPerHour = 0.0F;
+		std::string skill;
+	};
+
 	using EffectRow = std::variant<
 		RestoreEffect,
 		ConsumeEffect,
@@ -299,7 +307,8 @@ namespace assets {
 		KillEffect,
 		WearEffect,
 		UndressEffect,
-		TillEffect>;
+		TillEffect,
+		SowEffect>;
 
 	/// What an action works on, for matching an action group's member to its step's target.
 	struct ActionTarget {
@@ -396,6 +405,9 @@ namespace assets {
 		/// by anyone for a source that takes none.
 		bool						  sourceTool = false;
 		EntryReference<ChainEntry>	  fetch;
+
+		/// What it fetches is for the work's own action to use: getting it is on the way to the work, and not what the work is.
+		[[nodiscard]] bool isForTheWork() const { return sourceTool || (item.has_value() && item->kind == ItemArgument::Kind::Seed); }
 	};
 
 	struct ThinkStep {
@@ -614,7 +626,7 @@ namespace assets {
 
 	// --- Colony work and orders ------------------------------------------------------------------------
 
-	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till, Seed };
+	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till, Seed, Sow };
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, a
 	/// storage container, or a field.

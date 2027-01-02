@@ -90,7 +90,7 @@ namespace ecs {
 			return fits;
 		}
 
-		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill, Garment, Till };
+		enum class TargetData : uint8_t { None, Take, Put, Work, Craft, Install, Kill, Garment, Strip };
 
 		[[nodiscard]] uint16_t dataBit(TargetData data) {
 			return static_cast<uint16_t>(1U << static_cast<unsigned>(data));
@@ -112,8 +112,8 @@ namespace ecs {
 					needed |= dataBit(TargetData::Install);
 				} else if (std::holds_alternative<KillRow>(row)) {
 					needed |= dataBit(TargetData::Kill);
-				} else if (std::holds_alternative<TillRow>(row)) {
-					needed |= dataBit(TargetData::Till);
+				} else if (std::holds_alternative<StripRow>(row)) {
+					needed |= dataBit(TargetData::Strip);
 				} else if (const auto* undress = std::get_if<UndressRow>(&row); undress != nullptr && undress->gear) {
 					needed |= dataBit(TargetData::None);
 				} else if (undress != nullptr || std::holds_alternative<WearRow>(row)) {
@@ -275,8 +275,7 @@ namespace ecs {
 					if (!library.actions[doStep->action.handle.index].group) {
 						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
 					}
-				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && have->sourceTool) {
-					// Getting the tool is on the way to the work.
+				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && have->isForTheWork()) {
 					continue;
 				} else if (const assets::EntryHandle<assets::ChainEntry> inner = nested(step); inner.valid()) {
 					found = actingStepWithin(library, inner, static_cast<uint8_t>(depth + 1));
@@ -316,6 +315,10 @@ namespace ecs {
 			}
 			if (const auto* tilled = std::get_if<assets::TillEffect>(&effect)) {
 				skill = &tilled->skill;
+				break;
+			}
+			if (const auto* sown = std::get_if<assets::SowEffect>(&effect)) {
+				skill = &sown->skill;
 				break;
 			}
 		}
@@ -381,13 +384,14 @@ namespace ecs {
 			if (crafts && work.goal != assets::WorkGoal::Craft) {
 				load.errors.push_back(label + " crafts (\"" + library.actions[acting->action.index].id + "\") for a goal other than craft");
 			}
-			// Only work that takes from its source, or tills a strip it picks, is given a trip to cost; for any other the fact
+			// Only work that takes from its source, or works a strip it picks, is given a trip to cost; for any other the fact
 			// reads 0 and ends no search.
 			const bool takesFromSource = acting.has_value() && acting->on == assets::StepTarget::Source &&
 										 (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Take)) != 0;
 			const assets::QueryEntry* source = work.source.has_value() ? &library.queries[work.source->handle.index] : nullptr;
-			const bool				  tillsSource = source != nullptr && work.goal == assets::WorkGoal::Till && picksStrips(*source);
-			if (source != nullptr && !takesFromSource && !tillsSource && readsTrips(*source)) {
+			const bool				  worksStrip =
+				source != nullptr && (work.goal == assets::WorkGoal::Till || work.goal == assets::WorkGoal::Sow) && picksStrips(*source);
+			if (source != nullptr && !takesFromSource && !worksStrip && readsTrips(*source)) {
 				load.errors.push_back(
 					label + " <source> query \"" + work.source->written +
 					"\" reads trip_seconds, which only work whose first action takes from its source has"

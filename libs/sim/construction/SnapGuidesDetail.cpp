@@ -880,7 +880,23 @@ namespace construction::snap_guides {
 	}
 
 	std::optional<SquaredPoint>
-	squareOntoEdge(const GuideContext& context, const GuideStudy& study, Vec2d start, Vec2d end, bool strictInterior) {
+	squareOntoEdge(const GuideContext& context, GuideStudy& study, Vec2d start, Vec2d end, bool strictInterior) {
+		if (context.aids.guidesFromShape && study.shapePoints.size() == 1) {
+			const Vec2d first = study.shapePoints.front();
+			collectPointRuns(context, study, first, std::nullopt);
+			for (const Vec2d run : study.nodeRuns) {
+				const double angle = normalizeLineAngle(angleOf(run) + kQuarterTurn);
+				study.lines.push_back(GuideLine{
+					.id = study.lines.size(),
+					.source = GuideSource::DrawnShape,
+					.relation = GuideRelation::Perpendicular,
+					.node = {.point = first, .kind = GuideNodeKind::ShapePoint, .index = 0},
+					.angle = angle,
+					.direction = {std::cos(angle), std::sin(angle)},
+					.capturedByDistance = true, // the crossing's own distance from the cursor decides
+				});
+			}
+		}
 		const Vec2d	 edge = end - start;
 		const double edgeAngle = normalizeLineAngle(angleOf(edge));
 		const double minimumAngle = static_cast<double>(context.snapping->effectiveGuideCrossingMinAngleDegrees()) * kRadiansPerDegree;
@@ -907,6 +923,10 @@ namespace construction::snap_guides {
 			const Vec2d	 point = start + edge * parameter;
 			const double distance = distanceBetween(point, context.cursor);
 			if (distance > radius) {
+				continue;
+			}
+			// Along the edge it began on, a first segment's square line meets that edge at its own start.
+			if (study.shapePoints.size() == 1 && distanceBetween(point, line.node.point) <= kRoundingMeters) {
 				continue;
 			}
 			if (!best || distance < bestDistance - kDistanceTieMeters) {
@@ -946,6 +966,9 @@ namespace construction::snap_guides {
 			}
 			if (index + 1 < points.size()) {
 				tryEdge(unit(points[index + 1] - points[index]));
+			}
+			if (points.size() == 1 && line.source == GuideSource::DrawnShape) {
+				tryEdge({-line.direction.y, line.direction.x}); // along the edge the shape begins on
 			}
 		} else {
 			const GuideCorner& corner = study.corners[line.node.index];

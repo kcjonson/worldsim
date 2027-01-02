@@ -385,6 +385,42 @@ TEST_F(SnapGuides, GuideSquaresPointOnExistingEdge) {
 	EXPECT_NEAR(cornerDegrees(kWorkedPoint0, kWorkedPoint1, result.point), 90.0, 0.005);
 }
 
+// A first segment begun on an edge has no edge of its own yet: it ends square to the edge it began on.
+TEST_F(SnapGuides, AFirstSegmentAcrossEndsSquareToTheEdgeItBeganOn) {
+	for (const double degrees : {0.0, 20.0}) {
+		const auto at = [&](double along, double across) { return polar(polar({0.0F, 0.0F}, degrees, along), degrees + 90.0, across); };
+		SnapWorld  room;
+		room.addWall({stored(at(0.0, 0.0)), stored(at(8.0, 0.0))});
+		room.addWall({stored(at(0.0, 6.0)), stored(at(8.0, 6.0))});
+		SnapWorld floors;
+		floors.addFoundation({stored(at(0.0, -4.0)), stored(at(8.0, -4.0)), stored(at(8.0, 0.0)), stored(at(0.0, 0.0))});
+		floors.addFoundation({stored(at(0.0, 6.0)), stored(at(8.0, 6.0)), stored(at(8.0, 10.0)), stored(at(0.0, 10.0))});
+		const snap_test::WorldSnaps walls(snapping, room.world, snap_test::landingFrame());
+		const snap_test::WorldSnaps edges(snapping, floors.world, snap_test::landingFrame());
+		const Vec2					begun = placed(at(3.0, 0.0));
+		for (const double off : {-0.08, 0.08}) {
+			const SnapResult wall = walls.snapWall({begun}, at(3.0 + off, 5.95), wallInput());
+			const SnapResult floor = edges.snap({begun}, at(3.0 + off, 5.95), foundationInput());
+			EXPECT_EQ(wall.kind, SnapKind::WallSegment);
+			EXPECT_EQ(floor.kind, SnapKind::Edge);
+			for (const SnapResult& end : {wall, floor}) {
+				EXPECT_LE(distanceFromLine(begun, degrees + 90.0, end.point), 2e-3) << degrees << " degrees, " << off << " m off";
+				ASSERT_EQ(end.guideCount, 1U);
+				EXPECT_TRUE(end.guides[0].rightAngle);
+			}
+		}
+		// Drawn along the edge it began on, it ends by the pointer, not back on its start.
+		expectPoint(walls.snapWall({begun}, at(3.2, 0.05), wallInput()).point, at(3.2, 0.0).x, at(3.2, 0.0).y, 2e-3F);
+		expectPoint(edges.snap({begun}, at(3.2, 0.05), foundationInput()).point, at(3.2, 0.0).x, at(3.2, 0.0).y, 2e-3F);
+		// Past the edge catch it ends where the pointer is, and with the shape's guides off it does everywhere.
+		const double past = static_cast<double>(snapping.edgeSnapRadiusMeters) + 0.2;
+		EXPECT_GT(distanceFromLine(begun, degrees + 90.0, walls.snapWall({begun}, at(3.0 + past, 5.95), wallInput()).point), 0.1);
+		DrawingAids without = guideAidsOn();
+		without.guidesFromShape = false;
+		EXPECT_GT(distanceFromLine(begun, degrees + 90.0, walls.snapWall({begun}, at(3.08, 5.95), wallInput(without)).point), 0.05);
+	}
+}
+
 TEST_F(SnapGuides, GuideOnFirstPointReportsOrigin) {
 	const std::vector<Vec2> points{kWorkedPoint0, kWorkedPoint1, kWorkedPoint2, kWorkedPoint3};
 	const Vec2				cursor{0.214F, 0.47F};

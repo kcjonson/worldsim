@@ -130,6 +130,7 @@ namespace world_sim {
 				<< ",\"rowDegrees\":" << jsonNumber(field.rowMillidegrees / fields::kMillidegreesPerDegree)
 				<< ",\"crop\":\"" << jsonEscape(assets::AssetRegistry::Get().getDefName(field.crop)) << "\""
 				<< ",\"openStrips\":" << strips.openStrips(field.entity).size()
+				<< ",\"stripsToSow\":" << strips.openStrips(field.entity, fields::StripWork::Sow).size()
 				<< ",\"plantings\":" << plantingsJson(field, crops, worked) << ",\"corners\":" << cornersJson(field.outline) << "}";
 			first = false;
 		}
