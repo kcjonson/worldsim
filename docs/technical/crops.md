@@ -239,7 +239,7 @@ The recorder gains `field_crop` (field, crop). All else is colonists' work, and 
 | Harvested piles | After a harvest | A hectare gives 30,000 units: 1,000 drops of 30, and at least 150 full stacks. Step 1 tests 200 piles |
 | Drawing | Each frame | 10,000 to 30,000 instances, against groundcover's hundreds of thousands |
 
-`Crops.bench.cpp` times the tick for ten fields of 1 ha with ten plantings each, 60 days skipped at once, and stand lists for 1 and 3 ha, whole and half harvested. `StripCutter.bench.cpp` gains fields half sown and half ripe. `RegionClearing.bench.cpp` gains a field with 1,000 piles, and `AIDecision.bench.cpp` the hauling of them and ten fields with every goal open. A perf capture takes a ripe hectare in view, at the zooms where stands are largest, start to fade, and are gone, under the rules in [Testing](../testing/README.md).
+`Crops.bench.cpp` times the tick for ten fields of 1 ha with ten plantings each, 60 days skipped at once, `CropSystem`'s update at the most days it passes in one, the updates in which a planting ends and `StripSystem` cuts its field again, and stand lists for 1 and 3 ha, whole and half harvested. `StripCutter.bench.cpp` gains fields half sown and half ripe. `RegionClearing.bench.cpp` gains a field with 1,000 piles, and `AIDecision.bench.cpp` the hauling of them and ten fields with every goal open. A perf capture takes a ripe hectare in view, at the zooms where stands are largest, start to fade, and are gone, under the rules in [Testing](../testing/README.md).
 
 ## When things go wrong
 
