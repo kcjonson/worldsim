@@ -12,7 +12,11 @@ namespace ecs {
 		: air(std::move(planet)) {}
 
 	double WeatherSystem::dailyMeanTemperature(world::WorldPoint point) const {
-		return air.dailyMean(point.place(), world->getSystem<TimeSystem>().planetTime());
+		return dailyMeanTemperature(point, world->getSystem<TimeSystem>().planetTime());
+	}
+
+	double WeatherSystem::dailyMeanTemperature(world::WorldPoint point, worldgen::PlanetTime time) const {
+		return air.dailyMean(point.place(), time);
 	}
 
 } // namespace ecs

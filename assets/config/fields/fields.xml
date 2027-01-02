@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  What the outline of a field may be (docs/technical/fields-architecture.md, Shape rules), and the
-  strips it is worked by (docs/technical/ground-state-and-strips.md, Cutting).
+  What the outline of a field may be (docs/technical/fields-architecture.md, Shape rules), the
+  strips it is worked by (docs/technical/ground-state-and-strips.md, Cutting), and how its crops
+  grow (docs/technical/crops.md, Growing).
 -->
 <Fields>
   <!-- More than a foundation's, since a field follows the ground's own shapes. -->
@@ -12,4 +13,8 @@
   <!-- Across the rows, which is how far apart the lines that show them are, and along them. Neither under 0.1. -->
   <stripWidthMeters>1</stripWidthMeters>
   <stripLengthMeters>10</stripLengthMeters>
+  <!-- Times as fast as a real crop grows: 1 is real, and 3 is for while farming is tested. Growth and nothing else. -->
+  <growthSpeed>3</growthSpeed>
+  <!-- The least time a ripe crop keeps its whole yield, in game days, on a planet whose year is short. -->
+  <ripeHoldFloorDays>2</ripeHoldFloorDays>
 </Fields>

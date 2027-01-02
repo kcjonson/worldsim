@@ -53,6 +53,7 @@
 
 #include <debug/Tunables.h>
 
+#include <fields/CropGrowth.h>
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 
@@ -105,6 +106,7 @@
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
+#include <ecs/systems/CropSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -349,6 +351,10 @@ namespace world_sim {
 		verb("field-crop", {DevParam::id("id").required(), DevParam::text("crop")}, &DevCommandHandler::devFieldCrop);
 		verb("field-remove", {DevParam::id("id").required()}, &DevCommandHandler::devFieldRemove);
 		verb("till", {DevParam::id("id").required(), DevParam::number("area", 0.0).required()}, &DevCommandHandler::devTill);
+		verb("sow",
+			 {DevParam::id("id").required(), DevParam::number("area", 0.0).required(), DevParam::number("degreeDays", 0.0),
+			  DevParam::number("daysSinceRipe", 0.0)},
+			 &DevCommandHandler::devSow);
 		verb("walls",
 			 {DevParam::text("pts").required(), DevParam::text("material"), DevParam::text("thickness"), DevParam::id("host"),
 			  DevParam::flag("built"), DevParam::flag("close")},
@@ -1914,6 +1920,35 @@ namespace world_sim {
 		return {.okFields = ",\"area\":" + jsonNumber(tilled.squareMeters) + ",\"corners\":" + std::to_string(tilled.corners)};
 	}
 
+	DevRefusal DevCommandHandler::devSow(const DevCall& cmd) {
+		const std::string	 id = param(cmd, "id");
+		fields::FieldStore&	 store = m_ctx.simulation->fields();
+		const fields::Field* field = store.get(std::strtoull(id.c_str(), nullptr, 10));
+		if (field == nullptr) {
+			return refuse("sow: no field #" + id);
+		}
+		if (!ecs::seedOf(field->crop).has_value()) {
+			return refuse("sow: field #" + id + " has no crop");
+		}
+		const auto number = [&cmd](const char* name) {
+			return hasParam(cmd, name) ? std::strtod(param(cmd, name).c_str(), nullptr) : 0.0;
+		};
+		const fields::Growth growth{.degreeDays = number("degreeDays"), .daysSinceRipe = number("daysSinceRipe")};
+		if (growth.daysSinceRipe > 0.0 &&
+			!fields::isRipe(*assets::AssetRegistry::Get().getDefinitionById(field->crop)->cultivation, growth.degreeDays)) {
+			return refuse("sow: it isn't ripe at that degreeDays, so it has no daysSinceRipe");
+		}
+		auto&	   crops = m_ctx.world->getSystem<ecs::CropSystem>();
+		const Sown sown = sow(*field, m_ctx.simulation->workedGround(), crops, store.config().strips, number("area"));
+		if (sown.planting == fields::kInvalidPlanting) {
+			return refuse("sow: no ground was sown: field #" + id + " has none tilled, or the area is 0");
+		}
+		if (hasParam(cmd, "degreeDays") || hasParam(cmd, "daysSinceRipe")) {
+			crops.setGrowth(sown.planting, growth);
+		}
+		return {.okFields = ",\"area\":" + jsonNumber(sown.squareMeters) + ",\"planting\":" + std::to_string(sown.planting)};
+	}
+
 	DevRefusal DevCommandHandler::devFoundationModify(const DevCall& cmd) {
 		const auto target = static_cast<construction::FoundationId>(std::strtoull(param(cmd, "id").c_str(), nullptr, 10));
 		const bool subtract = devFlag(param(cmd, "subtract"));
@@ -2990,7 +3025,13 @@ namespace world_sim {
 
 		// Openings: the wall each is on, where along it, that point in meters from the landing, its build state and, with an entity, its phase and progress.
 		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
-			<< ",\"fields\":" << fieldsJson(m_ctx.simulation->fields(), m_ctx.world->getSystem<ecs::StripSystem>()) << "}";
+			<< ",\"fields\":" << fieldsJson(
+				   m_ctx.simulation->fields(),
+				   m_ctx.world->getSystem<ecs::StripSystem>(),
+				   m_ctx.world->getSystem<ecs::CropSystem>(),
+				   m_ctx.simulation->workedGround()
+			   )
+			<< "}";
 	}
 
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {

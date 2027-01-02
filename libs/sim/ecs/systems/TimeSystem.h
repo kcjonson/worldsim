@@ -18,6 +18,7 @@
 #include <worldgen/orbit/PlanetOrbit.h>
 #include <worldgen/orbit/SunPosition.h>
 
+#include <cstdint>
 #include <memory>
 
 namespace ecs {
@@ -80,8 +81,18 @@ class TimeSystem : public ISystem {
 	[[nodiscard]] double solarDaySeconds() const { return orbit->solarDaySeconds; }
 	[[nodiscard]] double yearSeconds() const { return orbit->orbitalPeriodSeconds; }
 	/// The planet time now, for the orbit library's functions of place and time.
-	[[nodiscard]] worldgen::PlanetTime planetTime() const;
+	[[nodiscard]] worldgen::PlanetTime planetTime() const { return planetTimeAt(elapsedSimulationSeconds); }
+	/// The planet time at a moment given by simulationSeconds(), which may be past, to come, or before the landing.
+	[[nodiscard]] worldgen::PlanetTime planetTimeAt(double simulationSeconds) const;
 	[[nodiscard]] const worldgen::PlanetOrbit& planetOrbit() const { return *orbit; }
+
+	// --- Game days, which what happens once a day goes by ---
+	/// The clock's day, and where the sun stands still, whose clock has no second day, one of 24 hours.
+	[[nodiscard]] double gameDaySeconds() const;
+	/// Which of them it is, 1 on the landing day.
+	[[nodiscard]] std::int64_t gameDay() const;
+	/// The planet time halfway through that one.
+	[[nodiscard]] worldgen::PlanetTime middayOf(std::int64_t gameDay) const;
 
 	// --- The sun at a place ---
 	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPoint point) const { return worldgen::globe::latLonOf(point.place()); }

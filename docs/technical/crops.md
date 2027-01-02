@@ -1,6 +1,6 @@
 # Crops: seed, sowing, growing, and harvest
 
-**Status:** Settled. Items 1, the plant and its grain, and 2, a field's crop and seed for it, are built; the rest isn't.
+**Status:** Settled. Items 1, the plant and its grain, 2, a field's crop and seed for it, and 3, plantings that grow, are built; the rest isn't.
 **Created:** 2026-12-27
 **Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
 **Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
@@ -72,14 +72,17 @@ Loading refuses a cultivated plant when an item or a stage doesn't resolve, when
 ## Plantings
 
 ```cpp
+struct Sowing {                        // what makes two stretches one planting
+    ecs::EntityID           field;     // may since have been removed
+    std::uint32_t           crop;      // the plant's def id
+    std::int64_t            day;       // the game day it was sown on
+};
+
 struct Planting {                      // what was sown in one field on one game day
     PlantingId              id;
-    ecs::EntityID           field;     // for joining stretches; may since have been removed
-    std::uint32_t           crop;      // the plant's def id
-    std::int64_t            daySown;
+    Sowing                  sowing;
     world::WorldPoint       place;     // where it reads the temperature
-    double                  degreeDays;
-    double                  daysSinceRipe;
+    Growth                  growth;    // degreeDays, and daysSinceRipe
     std::int64_t            owed;      // harvest cut but not yet a whole unit, in millionths
 };
 ```
@@ -109,6 +112,7 @@ When stands get modifiers, each planting gains an array by row and slot. The slo
 
 - `mean` is the day's mean at the planting's place. A skip in time can cross many days, so each is stepped with its own mean, at its own midday, from `dailyMeanTemperature(point, time)` and `TimeSystem::planetTimeAt`.
 - A planting sown today starts tomorrow.
+- One update takes plantings through 500 days between them, and a long skip goes on in the next.
 - It is Ripe when its slowest stand would be, so nobody cuts green plants. Stands' differences change the look and nothing else.
 - Cold only stops growth. A planting that isn't ripe before the cold waits, and goes on in the warmth. Frost will change that.
 
@@ -116,7 +120,7 @@ Sums run in a fixed order over plain arithmetic, and the mean comes from `det_ma
 
 ### Never harvested
 
-A ripe planting holds for `holdsDays`, scaled by the calendar ratio and not by growth speed, and never under the 2-day floor. Then its look is PastRipe and its yield falls by `lossPerDay` of the full yield a day, on the same scale. At nothing its ground becomes Worked and it is gone, with any `owed`, which is under one unit. A stretch being harvested there ends at the next tick, and the grain it had cut is set down.
+A ripe planting holds for `holdsDays`, scaled by the calendar ratio and not by growth speed, and never under the 2-day floor. Then its look is PastRipe and its yield falls by `lossPerDay` of the full yield a day, on the same scale. At nothing its ground becomes Worked and it is gone, with any `owed`, which is under one unit. That is a whole update's work, so plantings end one an update, by id, and no day passes until all that have nothing left are gone: they end in the same order however time was skipped. `StripSystem` joins no stretch in an update after one ended. A stretch being harvested there ends at the next tick, and the grain it had cut is set down.
 
 When a field is removed, its plantings grow on, ripen, and die back the same way. Harvest work needs a field, so nobody cuts them unless a new field is drawn over them.
 
@@ -132,7 +136,7 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 
 **On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
 
-The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to its own area. A field's place in the order holds seed for all its ground, so one that can't be worked yet keeps that seed from the later ones until there is enough for both. A field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
+The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to what of its own area isn't Sown. A field's place in the order holds seed for all its ground, so one that can't be worked yet keeps that seed from the later ones until there is enough for both. A field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground that isn't Sown, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
 
 Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
 
@@ -235,7 +239,7 @@ The recorder gains `field_crop` (field, crop). All else is colonists' work, and 
 | Harvested piles | After a harvest | A hectare gives 30,000 units: 1,000 drops of 30, and at least 150 full stacks. Step 1 tests 200 piles |
 | Drawing | Each frame | 10,000 to 30,000 instances, against groundcover's hundreds of thousands |
 
-`Crops.bench.cpp` times the tick for ten fields of 1 ha with ten plantings each, 60 days skipped at once, and stand lists for 1 and 3 ha, whole and half harvested. `StripCutter.bench.cpp` gains fields half sown and half ripe. `RegionClearing.bench.cpp` gains a field with 1,000 piles, and `AIDecision.bench.cpp` the hauling of them and ten fields with every goal open. A perf capture takes a ripe hectare in view, at the zooms where stands are largest, start to fade, and are gone, under the rules in [Testing](../testing/README.md).
+`Crops.bench.cpp` times the tick for ten fields of 1 ha with ten plantings each, 60 days skipped at once, `CropSystem`'s update at the most days it passes in one, the updates in which a planting ends and `StripSystem` cuts its field again, and stand lists for 1 and 3 ha, whole and half harvested. `StripCutter.bench.cpp` gains fields half sown and half ripe. `RegionClearing.bench.cpp` gains a field with 1,000 piles, and `AIDecision.bench.cpp` the hauling of them and ten fields with every goal open. A perf capture takes a ripe hectare in view, at the zooms where stands are largest, start to fade, and are gone, under the rules in [Testing](../testing/README.md).
 
 ## When things go wrong
 
@@ -275,7 +279,7 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 ### 3. Plantings that grow
 
-The store, the daily tick, and a dev verb that sows part of a field at once and sets its degree-days.
+**Built (WOR-1895).** The store, the daily tick, and a dev verb that sows part of a field at once and sets its degree-days.
 
 - **Files:** new `libs/sim/fields/Plantings`, `CropGrowth`, `StandLayout`, `Crops.bench.cpp`, and `ecs/systems/CropSystem`; `WorkedGround` (states, the planting on a patch, moving ground), `FieldConfig` and `fields.xml`, `WeatherSystem`, `TimeSystem`, `SimulationChecksum`, `dev/DevCommandHandler`.
 - **Tests:** each stage on its day for a steady warmth; one skip of 60 days equals 60 single days; cold stops growth and loses none; other year lengths, and a sun that stands still; holding, the floor, and the loss to nothing; each stand counted once at many angles, and the same ones after part is cut; ground moved between states with none lost or doubled.

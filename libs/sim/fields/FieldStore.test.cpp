@@ -111,16 +111,22 @@ namespace fields {
 			EXPECT_NE(store.outlinesVersion(), outlines);
 		}
 
-		TEST(FieldConfigTest, AStripIsReadInMillimetersEachWay) {
+		// The rest of a file whose strips a test is about.
+		constexpr const char* kGrowth = "<growthSpeed>3</growthSpeed><ripeHoldFloorDays>2</ripeHoldFloorDays></Fields>";
+
+		TEST(FieldConfigTest, AStripIsReadInMillimetersEachWayAndGrowthAsItIs) {
 			const test_support::TempFolder folder("field-config");
 			const std::filesystem::path	   file = folder.path() / "fields.xml";
 			std::ofstream(file) << "<Fields><mostPoints>9</mostPoints><leastPointDistanceMeters>1</leastPointDistanceMeters>"
 								   "<leastAreaSquareMeters>4</leastAreaSquareMeters>"
-								   "<stripWidthMeters>1.5</stripWidthMeters><stripLengthMeters>7</stripLengthMeters></Fields>";
+								   "<stripWidthMeters>1.5</stripWidthMeters><stripLengthMeters>7</stripLengthMeters>"
+								<< kGrowth;
 			const FieldConfigLoad loaded = loadFieldConfig(file);
 			ASSERT_TRUE(loaded.errors.empty()) << loaded.errors.front();
 			EXPECT_EQ(loaded.config.strips.widthMm, 1500);
 			EXPECT_EQ(loaded.config.strips.lengthMm, 7000);
+			EXPECT_EQ(loaded.config.growth.speed, 3.0);
+			EXPECT_EQ(loaded.config.growth.ripeHoldFloorDays, 2.0);
 		}
 
 		// Without it the half metres past the sixty-fourth of a strip are never closed.
@@ -131,7 +137,7 @@ namespace fields {
 				std::ofstream(file) << "<Fields><mostPoints>9</mostPoints><leastPointDistanceMeters>1</leastPointDistanceMeters>"
 									   "<leastAreaSquareMeters>4</leastAreaSquareMeters>"
 									   "<stripWidthMeters>1</stripWidthMeters><stripLengthMeters>"
-									<< length << "</stripLengthMeters></Fields>";
+									<< length << "</stripLengthMeters>" << kGrowth;
 				return loadFieldConfig(file).errors.size();
 			};
 			EXPECT_EQ(errorsAt("32"), 0U);
@@ -145,8 +151,8 @@ namespace fields {
 				file
 			) << "<Fields><mostPoints>1000</mostPoints><leastAreaSquareMeters>0</leastAreaSquareMeters><stripWidthMeters>0.05</stripWidthMeters>"
 				 "<rows>1</rows></Fields>";
-			EXPECT_EQ(loadFieldConfig(file).errors.size(), 5U)
-				<< "no point distance, no strip length, no area, a strip of 5 cm, and an element nothing reads";
+			EXPECT_EQ(loadFieldConfig(file).errors.size(), 7U)
+				<< "no point distance, no strip length, no growth speed, no ripe hold, no area, a strip of 5 cm, and an element nothing reads";
 		}
 
 	} // namespace

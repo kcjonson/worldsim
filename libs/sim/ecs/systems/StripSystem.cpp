@@ -129,6 +129,15 @@ namespace ecs {
 			return squareMeters;
 		}
 
+		/// The square metres of a rim round `outline` as narrow as fields::tooSmallToWork has it.
+		double narrowestRimOf(const geometry::Ring& outline) {
+			double perimeterMm = 0.0;
+			for (std::size_t corner = 0; corner < outline.size(); ++corner) {
+				perimeterMm += std::sqrt(static_cast<double>(squaredApart(outline[corner], outline[(corner + 1) % outline.size()])));
+			}
+			return perimeterMm * static_cast<double>(fields::kLeastWorkedMm) / 2.0 / kSquareMillimetersPerSquareMeter;
+		}
+
 		std::vector<world::WorldPoint> sharedStorage(const World& world) {
 			std::vector<world::WorldPoint> places;
 			world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
@@ -150,8 +159,8 @@ namespace ecs {
 		endStretches();
 		dropLostFields();
 		lookAtStorage();
-		// Joining is a whole update's work. The cutter made for it is kept for whoever begins a strip after it.
-		const bool isJoined = joinStretch();
+		// The cutter made for it is kept for whoever begins a strip after it.
+		const bool isJoined = joinGround();
 		if (!isJoined) {
 			readTiles();
 			lookAgain();
@@ -287,9 +296,9 @@ namespace ecs {
 		}
 		const FieldStrips& strips = found->second;
 		const double	   whole = std::abs(geometry::signedAreaSquareMeters(drawn->ring));
-		const double	   done = squareMetersTilled(*drawn, strips, squareMetersUnderWay());
+		const double	   done = squareMetersWorked(*drawn, strips, squareMetersUnderWay());
 		const auto		   percent = static_cast<int>(std::floor(100.0 * done / whole));
-		return std::clamp(percent, 0, strips.unworked.empty() ? 100 : 99);
+		return std::clamp(percent, 0, strips.unworked.squareMillimeters.empty() ? 100 : 99);
 	}
 
 	std::map<EntityID, double> StripSystem::squareMetersUnderWay() const {
@@ -304,20 +313,36 @@ namespace ecs {
 	}
 
 	double
-	StripSystem::squareMetersTilled(const fields::Field& field, const FieldStrips& strips, const std::map<EntityID, double>& underWay) {
+	StripSystem::squareMetersWorked(const fields::Field& field, const FieldStrips& strips, const std::map<EntityID, double>& underWay) {
 		const auto its = underWay.find(field.entity);
-		return std::abs(geometry::signedAreaSquareMeters(field.ring)) -
-			   static_cast<double>(strips.unworkedInAll) / kSquareMillimetersPerSquareMeter + (its != underWay.end() ? its->second : 0.0);
+		return std::abs(geometry::signedAreaSquareMeters(field.ring)) - strips.unworked.squareMeters() +
+			   (its != underWay.end() ? its->second : 0.0);
 	}
 
-	void StripSystem::setUnworked(FieldStrips& strips, const StripKey& key, std::int64_t squareMillimeters) {
-		const auto known = strips.unworked.find(key);
-		strips.unworkedInAll += squareMillimeters - (known != strips.unworked.end() ? known->second : 0);
-		if (squareMillimeters > 0) {
-			strips.unworked[key] = squareMillimeters;
-		} else if (known != strips.unworked.end()) {
-			strips.unworked.erase(known);
+	double StripSystem::squareMetersUnsown(const fields::Field& field) const {
+		const double whole = std::abs(geometry::signedAreaSquareMeters(field.ring));
+		const auto	 found = stripsOf.find(field.entity);
+		if (found == stripsOf.end() || found->second.sown.inAll == 0) {
+			return whole;
 		}
+		// A field sown all over is left with the rounding along its edge, and with ground at strips' ends too small to work.
+		const double left = whole - found->second.sown.squareMeters();
+		return left > narrowestRimOf(field.ring) ? left : 0.0;
+	}
+
+	void StripSystem::StripAreas::set(const StripKey& key, double squareMeters) {
+		const std::int64_t now = std::llround(squareMeters * kSquareMillimetersPerSquareMeter);
+		const auto		   known = squareMillimeters.find(key);
+		inAll += now - (known != squareMillimeters.end() ? known->second : 0);
+		if (now > 0) {
+			squareMillimeters[key] = now;
+		} else if (known != squareMillimeters.end()) {
+			squareMillimeters.erase(known);
+		}
+	}
+
+	double StripSystem::StripAreas::squareMeters() const {
+		return static_cast<double>(inAll) / kSquareMillimetersPerSquareMeter;
 	}
 
 	bool StripSystem::mayBeginStrip(EntityID field) const {
@@ -350,13 +375,14 @@ namespace ecs {
 			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value() && seed->item == item) {
 				const auto	 found = stripsOf.find(field.entity);
 				const bool	 isKnown = found != stripsOf.end() && found->second.isCutOnce;
-				const double tilled = isKnown ? squareMetersTilled(field, found->second, underWay) : 0.0;
+				const double tilled =
+					isKnown ? std::max(squareMetersWorked(field, found->second, underWay) - found->second.sown.squareMeters(), 0.0) : 0.0;
 				shares.push_back({.field = &field, .unitsPerSquareMeter = seed->unitsPerSquareMeter, .tilled = tilled});
 				cover(shares.back(), tilled);
 			}
 		}
 		for (SharedSeed& share : shares) {
-			cover(share, std::abs(geometry::signedAreaSquareMeters(share.field->ring)) - share.tilled);
+			cover(share, squareMetersUnsown(*share.field) - share.tilled);
 		}
 		return shares;
 	}
@@ -364,7 +390,7 @@ namespace ecs {
 	std::uint32_t StripSystem::seedWanted(EntityID field, std::uint32_t item) const {
 		const fields::Field* drawn = fieldStore != nullptr ? fieldOf(field) : nullptr;
 		const auto			 seed = drawn != nullptr ? seedOf(drawn->crop) : std::nullopt;
-		return seed.has_value() && seed->item == item ? ecs::seedWanted(*drawn) : 0U;
+		return seed.has_value() && seed->item == item ? seed->unitsFor(squareMetersUnsown(*drawn)) : 0U;
 	}
 
 	bool StripSystem::isSeedAwaited(std::uint32_t item) const {
@@ -411,13 +437,16 @@ namespace ecs {
 		}
 	}
 
-	// What is left of the strip is cut at once, for the queue can hold a whole field.
-	bool StripSystem::joinStretch() {
+	bool StripSystem::joinGround() {
+		if (cutAgainUnderJoined()) {
+			return true;
+		}
 		const std::optional<StripKey> joined = worked->joinEnded(fieldStore->config().strips);
-		cutAgainUnderJoined();
 		if (!joined) {
 			return false;
 		}
+		cutAgainUnderJoined();
+		// What is left of the strip is cut at once, for the queue can hold a whole field.
 		const auto found = stripsOf.find(joined->field);
 		if (found != stripsOf.end() && found->second.closed.contains(*joined)) {
 			cut(found->second, *joined);
@@ -425,10 +454,10 @@ namespace ecs {
 		return true;
 	}
 
-	void StripSystem::cutAgainUnderJoined() {
+	bool StripSystem::cutAgainUnderJoined() {
 		const std::vector<fields::WorkedGround::Joined> joined = worked->takeJoined();
 		if (joined.empty()) {
-			return;
+			return false;
 		}
 		for (auto& [entity, strips] : stripsOf) {
 			strips.cutter.reset();
@@ -448,6 +477,7 @@ namespace ecs {
 				}
 			}
 		}
+		return true;
 	}
 
 	void StripSystem::readTiles() {
@@ -471,8 +501,8 @@ namespace ecs {
 			strips.tiles.clear();
 			strips.closed.clear();
 			strips.open.clear();
-			strips.unworked.clear();
-			strips.unworkedInAll = 0;
+			strips.unworked = {};
+			strips.sown = {};
 			strips.isCutOnce = false;
 			forgetQueued(field.entity);
 			for (const TileGround& each : ground) {
@@ -577,7 +607,8 @@ namespace ecs {
 			}
 		}
 		std::vector<geometry::RegionPolygon> ground = cutter.open(key, closed);
-		setUnworked(strips, key, std::llround(squareMetersOf(closed != 0 ? cutter.open(key) : ground) * kSquareMillimetersPerSquareMeter));
+		strips.unworked.set(key, squareMetersOf(closed != 0 ? cutter.open(key) : ground));
+		strips.sown.set(key, squareMetersOf(cutter.groundOf(key, fields::GroundState::Sown)));
 		if (ground.empty()) {
 			strips.open.erase(key);
 			return ground;
@@ -675,7 +706,7 @@ namespace ecs {
 		for (const fields::Field& field : fieldStore->all()) {
 			if (const std::optional<CropSeed> seed = seedOf(field.crop); seed.has_value()) {
 				seeds.onHand.try_emplace(seed->item, 0U);
-				seeds.wanted[seed->item] += ecs::seedWanted(field);
+				seeds.wanted[seed->item] += seed->unitsFor(squareMetersUnsown(field));
 			}
 		}
 		countInStorage(*world, seeds.onHand);

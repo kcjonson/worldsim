@@ -6,8 +6,10 @@
 
 #include <construction/ConstructionWorld.h>
 #include <ecs/EntityID.h>
+#include <ecs/systems/CropSystem.h>
 #include <ecs/systems/StripSystem.h>
 #include <fields/FieldStore.h>
+#include <fields/WorkedGround.h>
 
 #include <functional>
 #include <string>
@@ -38,7 +40,10 @@ namespace world_sim {
 	std::string openingsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment);
 
 	/// Every field as a JSON array: its id, name, entity, rows in degrees clockwise from east, how many of its strips could
-	/// be worked now, and corners.
-	std::string fieldsJson(const fields::FieldStore& store, const ecs::StripSystem& strips);
+	/// be worked now, what was sown in it and still stands, and corners. A planting's last stage is told once its
+	/// slowest stand is in it, for it may be cut then; `shareLeft` is of its yield.
+	std::string fieldsJson(
+		const fields::FieldStore& store, const ecs::StripSystem& strips, const ecs::CropSystem& crops, const fields::WorkedGround& worked
+	);
 
 } // namespace world_sim

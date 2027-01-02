@@ -4,6 +4,7 @@
 // removed or its rows are turned. It knows nothing of fields. The strips being worked now are here too (Stretch), until
 // their ground is joined to the rest.
 
+#include "Plantings.h"
 #include "RowAxes.h"
 #include "StripKey.h"
 
@@ -40,12 +41,26 @@ namespace fields {
 	[[nodiscard]] geometry::Vec2i64
 	middleAhead(const geometry::RegionPolygon& ground, std::int64_t from, std::int64_t to, double workedMm);
 
-	/// Ground worked in one field's axes. Its polygons share no ground by more than rounding, with each other or with
-	/// another patch's.
+	enum class GroundState : std::uint8_t {
+		Tilled,
+		Sown,
+		Worked, // what stood in it was cut, or died back
+	};
+
+	struct GroundUse {
+		GroundState state = GroundState::Tilled;
+		PlantingId	planting = kInvalidPlanting; // what stands in Sown ground, and none in any other
+
+		bool operator==(const GroundUse&) const = default;
+	};
+
+	/// Ground of one use, kept in the axes of the field it was worked in. Its polygons share no ground by more than rounding,
+	/// with each other or with another patch's.
 	struct GroundPatch {
 		RowAxes								 rows;
-		std::vector<geometry::RegionPolygon> ground;
-		std::uint64_t						 revision = 0; // moves with every join
+		GroundUse							 use;
+		std::vector<geometry::RegionPolygon> ground;	   // none once all of it has moved on
+		std::uint64_t						 revision = 0; // moves with every change of `ground`
 	};
 
 	/// One open length of a strip, with somebody at work on it or not yet joined to the patch it will be part of.
@@ -69,11 +84,22 @@ namespace fields {
 
 	class WorkedGround {
 	  public:
-		/// In the order they were begun.
+		/// In the order they were begun, no two of one use in the same axes. One left with no ground keeps its place and its rows:
+		/// what was made from it, a mesh or a Joined not yet taken, is known by its place and is still in those rows.
 		[[nodiscard]] const std::vector<GroundPatch>& patches() const { return records; }
 
-		/// Adds `ground`, in `rows`, to the patch with those axes, or begins one. Fills the holes too small to work.
+		/// Makes ground that is neither Tilled nor Sown, in `rows`, Tilled. What of it was Worked no longer is, and what that leaves
+		/// too small to work comes with it, as in a move. Here and in a move, holes too small to work are filled, whatever another
+		/// use may have in one.
 		void join(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
+
+		/// Gives the use `to` to whatever under `ground`, in `rows`, has the use `from`, and leaves the rest of `ground` as it
+		/// is. What moves is kept in `rows`, whichever axes it was in. What a patch is left with that is too small to work goes
+		/// too, or it would stay behind for good. It cuts the whole patch, so it is for one update alone.
+		void move(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground, const GroundUse& from, const GroundUse& to);
+
+		/// All the ground `planting` still has becomes Worked, in the axes it is in. For one update alone, as a move is.
+		void endPlanting(PlantingId planting);
 
 		/// In the order they were begun, no two on one strip.
 		[[nodiscard]] const std::vector<Stretch>& stretches() const { return begun; }
@@ -92,10 +118,16 @@ namespace fields {
 			std::size_t		  patch = 0; // among patches()
 			geometry::TreeBox box;		 // in its rows
 		};
-		/// Each piece joined since this was last asked. They are told once, so only one may ask: StripSystem.
+		/// Each piece joined to a patch since this was last asked, new or moved from another. They are told once, so only one may ask:
+		/// StripSystem.
 		[[nodiscard]] std::vector<Joined> takeJoined() { return std::exchange(joins, {}); }
 
 	  private:
+		/// What was of that use under `ground`, and is now of none.
+		std::vector<geometry::RegionPolygon>
+			 take(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground, const GroundUse& use);
+		void add(const RowAxes& rows, const GroundUse& use, const std::vector<geometry::RegionPolygon>& ground);
+
 		std::vector<GroundPatch> records;
 		std::vector<Stretch>	 begun;
 		std::vector<Joined>		 joins; // not yet taken

@@ -146,7 +146,9 @@ namespace worldview {
 				shown.stretch.workedMm = now->workedMm;
 				return true;
 			}
-			const auto patch = std::ranges::find(worked.patches(), shown.stretch.rows, &fields::GroundPatch::rows);
+			const auto patch = std::ranges::find_if(worked.patches(), [&shown](const fields::GroundPatch& each) {
+				return each.rows == shown.stretch.rows && each.use.state == fields::GroundState::Tilled;
+			});
 			if (patch == worked.patches().end()) {
 				return false; // too little was worked to be joined
 			}

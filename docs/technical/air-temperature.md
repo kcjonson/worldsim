@@ -90,7 +90,7 @@ The three cells and their weights come from `cellsAround(grid, direction)`, a fu
 explicit WeatherSystem(std::shared_ptr<const worldgen::GeneratedWorld> planet);
 
 double dailyMeanTemperature(world::WorldPoint point) const; // now
-double dailyMeanTemperature(world::WorldPoint point, PlanetTime time) const; // with crops
+double dailyMeanTemperature(world::WorldPoint point, PlanetTime time) const; // at another time
 ```
 
 It is a system only so others can find it through the world. Its `update` does nothing, and it holds no state. `GameSimulation::Args::planet` is a `std::shared_ptr<const worldgen::GeneratedWorld>`, and `TimeSystem` gets its orbit as a pointer into it, so nobody copies it. `sim` already includes worldgen's headers, so no library gains a dependency.
@@ -120,7 +120,7 @@ double		at(const geometry::globe::Place& place, PlanetTime time) const;
 DayExtremes extremes(const geometry::globe::Place& place, PlanetTime start, double seconds) const; // lowest and highest
 ```
 
-`at` is `dailyMean(place, time) + daySwing * dayShape(place, time)`, and `extremes` samples `at`. A day's mean is always `dailyMean`, never an average of samples. Spells and differences between years are departures added inside `dailyMean`, so all three functions carry them and there is one path. `WeatherSystem` then needs the planet time of a past moment, which `TimeSystem` doesn't give today: `planetTimeAt(simulationSeconds)` goes in with [Crops](./crops.md), which step through the days a skip in time crosses.
+`at` is `dailyMean(place, time) + daySwing * dayShape(place, time)`, and `extremes` samples `at`. A day's mean is always `dailyMean`, never an average of samples. Spells and differences between years are departures added inside `dailyMean`, so all three functions carry them and there is one path. `WeatherSystem` then needs the planet time of a past moment, which is `TimeSystem::planetTimeAt(simulationSeconds)`.
 
 ### The time of day
 

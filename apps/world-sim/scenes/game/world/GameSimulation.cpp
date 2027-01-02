@@ -48,6 +48,7 @@
 #include <ecs/systems/CollisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/CraftingGoalSystem.h>
+#include <ecs/systems/CropSystem.h>
 #include <ecs/systems/DoorSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/MoodSystem.h>
@@ -129,6 +130,7 @@ namespace world_sim {
 		ecsWorld.registerSystem<ecs::VisionSystem>(); // Priority 45
 		ecsWorld.registerSystem<ecs::PlayerVisibilitySystem>(); // Priority 46
 		ecsWorld.registerSystem<ecs::NeedsDecaySystem>(); // Priority 50
+		ecsWorld.registerSystem<ecs::CropSystem>(); // Priority 50 - what is sown grows when a game day ends
 		ecsWorld.registerSystem<ecs::MarkSystem>(); // Priority 54 - the player's marks, each a goal
 		ecsWorld.registerSystem<ecs::StorageGoalSystem>(); // Priority 55 - goals before AI
 		ecsWorld.registerSystem<ecs::CraftingGoalSystem>(); // Priority 56 - goals before AI
@@ -319,6 +321,7 @@ namespace world_sim {
 		auto& constructionSystem = ecsWorld.getSystem<ecs::ConstructionSystem>();
 		constructionSystem.setConstructionWorld(&drawing->world());
 		constructionSystem.setFields(&fieldStore);
+		ecsWorld.getSystem<ecs::CropSystem>().setFields(&fieldStore, &worked);
 		auto& stripSystem = ecsWorld.getSystem<ecs::StripSystem>();
 		stripSystem.setFields(&fieldStore, &worked);
 		stripSystem.setGroundTaken([&constructionSystem](ecs::EntityID field) { return constructionSystem.groundTaken(field); });
