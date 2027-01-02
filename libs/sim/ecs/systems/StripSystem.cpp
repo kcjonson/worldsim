@@ -1046,9 +1046,13 @@ namespace ecs {
 	}
 
 	void StripSystem::cutNext() {
+		EntityID field = nextCut;
 		for (std::size_t count = 0; count < stripsCutPerUpdate && !queue.empty(); ++count) {
-			const StripKey key = *queue.begin();
-			cut(stripsOf.at(key.field), key);
+			const auto	   queued = firstQueued(field);
+			const StripKey key = queued != queue.end() ? *queued : *queue.begin();
+			field = key.field;
+			nextCut = field + 1;
+			cut(stripsOf.at(field), key);
 		}
 	}
 

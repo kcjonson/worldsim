@@ -3,8 +3,8 @@
 // StripSystem - the strips of each field a colonist could work now (docs/technical/ground-state-and-strips.md, Keeping
 // them): those to till, those of Tilled ground to sow, and those to reap, of what stands ripe there. It hears what lies on a
 // field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts again only the strips under what
-// changed, a fixed number an update. While a field has one that may be begun or one claimed it has a Till, a Sow, or a Reap
-// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. A strip may be begun while
+// changed, a fixed number an update, the fields taking turns. While a field has one that may be begun or one claimed it has
+// a Till, a Sow, or a Reap goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. A strip may be begun while
 // the field is clear of all that its clearing counts: to till while the field's share of the seed in storage covers more
 // than is tilled of it and unsown, and to sow while the day is warm enough and there is seed for it. Strips to sow are
 // seldom as wide as those to till, so one is on offer only when nothing beside its Tilled ground is about to be tilled too.
@@ -192,6 +192,7 @@ namespace ecs {
 			}
 		}
 		[[nodiscard]] std::int32_t groundAsksLeft() const { return asks.left; }
+		[[nodiscard]] EntityID	   nextFieldToCut() const { return nextCut; }
 		[[nodiscard]] EntityID	   nextFieldToLookAt() const { return nextLookedAt; }
 		[[nodiscard]] bool		   isFieldLookedAtInPart() const { return isTurnBegun; }
 
@@ -321,6 +322,8 @@ namespace ecs {
 		/// But for one with a stretch, which is cut when that is joined: till then its ends stay as they are. And for one to sow with
 		/// no Tilled ground near it, as all of a new field's are.
 		void queueCut(FieldStrips& strips, const fields::StripKey& key);
+		/// Fields take turns, an update each, so a small one needn't wait for a large one. Not a strip each: a cutter is made anew
+		/// for every field cut after ground was worked, and one update would make several.
 		void cutNext();
 		/// Its open ground, which `strips` has from then on.
 		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
@@ -413,6 +416,7 @@ namespace ecs {
 		std::map<EntityID, std::uint32_t> seedCarried; // seedInSowersHands then
 		std::size_t						stripsCutPerUpdate = kStripsCutPerUpdate;
 		std::size_t						stripsCutCount = 0;
+		EntityID						nextCut = kInvalidEntity; // the field whose turn to be cut it is, or the next after it
 		GroundAsks						asks;
 		EntityID	  nextLookedAt = kInvalidEntity; // the field whose turn to be looked at comes first, or the next after it
 		bool		  isTurnBegun = false;			 // it has been looked at in part
