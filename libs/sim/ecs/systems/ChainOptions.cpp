@@ -2685,35 +2685,18 @@ namespace ecs {
 			return lying;
 		}
 		findFetchers(decision, item);
-		// For every pile he has to walk over the ground to, together.
-		std::size_t walkSteps = 2000;
 		// What lies where he can get to it himself is enough though no hauler can, or he would cut for ever beside it.
-		const auto hasWayHimself = [&](const PlaceKey& key, world::WorldPoint at) {
-			if (decision.memory.getWorldEntity(key) == nullptr || !standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false) ||
-				knowsNoWayTo(decision.sourceReach, m_navSystem, key)) {
-				return false;
-			}
-			// One who found no way may have been walled off from the pile and him both, so his own is looked for, past the walls
-			// he knows and past those each of them knows, by the doors he knows himself.
-			// Too few steps to tell leave the pile out for now: counted, one he can't get to would stop the cutting for good.
-			const auto hasWalk = [&](const Memory& knowsWalls) {
-				WayLook look = waysFrom(decision.position, decision.entity);
-				look.lookFor({at});
-				return look.goOn({&knowsWalls.knownSegments, &decision.memory.knownOpenings}, decision.position, walkSteps) ==
-						   WayLook::Progress::Done &&
-					   look.noWayTo().empty();
-			};
-			bool isOwnFound = false;
-			for (auto [colonist, reach, memory, member] : world->view<SourceReachMemo, Memory, ColonyMember>()) {
-				if (!reach.hasVerdict(key)) {
-					continue;
-				}
-				if ((!isOwnFound && !hasWalk(decision.memory)) || !hasWalk(memory)) {
-					return false;
-				}
-				isOwnFound = true;
-			}
-			return true;
+		struct OwnPile {
+			PlaceKey		  key;
+			world::WorldPoint at;
+			uint32_t		  units = 0;
+			float			  meters = 0.0F;
+			OwnWayAsked		  last;
+		};
+		std::vector<OwnPile> ownPiles;
+		const auto mayHaveWayHimself = [&](const PlaceKey& key, world::WorldPoint at) {
+			return decision.memory.getWorldEntity(key) != nullptr && standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false) &&
+				   !knowsNoWayTo(decision.sourceReach, m_navSystem, key);
 		};
 		const ClaimExclusion self{.colonist = decision.entity};
 		countedPiles.clear();
@@ -2725,17 +2708,102 @@ namespace ecs {
 				// Not the middle of its key's cell: that can lie in the next one, where no pile is found.
 				const world::WorldPoint at = memory.getWorldEntity(key)->position;
 				const EntityID			pile = m_loosePiles->find(*world, item, at, kInvalidEntity, {.index = &m_claims, .self = self});
-				if (pile == kInvalidEntity || metersApart(decision.position, at) > kWorkDistanceLimitMeters) {
+				const float				meters = metersApart(decision.position, at);
+				if (pile == kInvalidEntity || meters > kWorkDistanceLimitMeters) {
 					continue;
 				}
 				const uint32_t units = world->getComponent<ResourceStack>(pile)->quantity;
 				const uint32_t claimed = m_claims.sourceClaimed(ClaimTarget::worldKey(key), item, self);
-				if (units <= claimed || (!someoneCanFetch(fetchers, key, at, false) && !hasWayHimself(key, at))) {
+				if (units <= claimed) {
 					continue;
 				}
-				lying += units - claimed;
+				if (someoneCanFetch(fetchers, key, at, false)) {
+					lying += units - claimed;
+					if (covered()) {
+						return lying;
+					}
+				} else if (mayHaveWayHimself(key, at)) {
+					ownPiles.push_back({.key = key, .at = at, .units = units - claimed, .meters = meters});
+				}
+			}
+		}
+		std::erase_if(ownWaysAsked, [this](const auto& asked) { return !world->isAlive(asked.first.first); });
+		if (ownPiles.empty()) {
+			ownWaysAsked.erase({decision.entity, item});
+			return lying;
+		}
+		// Those he had a way to last time come first, as a short walk tells of them; then whichever was asked about longest ago,
+		// so that those the steps don't reach at one count have their turn at another; and of those the nearest.
+		auto& asked = ownWaysAsked[{decision.entity, item}];
+		for (OwnPile& pile : ownPiles) {
+			if (const auto last = asked.find(pile.key); last != asked.end()) {
+				pile.last = last->second;
+			}
+		}
+		std::ranges::sort(ownPiles, [](const OwnPile& one, const OwnPile& other) {
+			return std::tuple(!one.last.hadWay, one.last.count, one.meters, one.key) <
+				   std::tuple(!other.last.hadWay, other.last.count, other.meters, other.key);
+		});
+		asked.clear();
+		for (const OwnPile& pile : ownPiles) {
+			asked.emplace(pile.key, pile.last);
+		}
+		// One who found no way may have been walled off from the pile and him both, so his own is looked for, past the walls
+		// he knows and past those each of them knows, by the doors he knows himself. The walk over his own ground is kept from one
+		// pile to the next.
+		std::size_t									   walkSteps = kOwnWaySteps;
+		std::vector<std::pair<const Memory*, WayLook>> looks;
+		const auto									   hasWalk = [&](const Memory& knowsWalls, world::WorldPoint at) -> std::optional<bool> {
+			auto look = std::ranges::find(looks, &knowsWalls, &std::pair<const Memory*, WayLook>::first);
+			if (look == looks.end()) {
+				look = looks.emplace(looks.end(), &knowsWalls, waysFrom(decision.position, decision.entity));
+			}
+			look->second.lookFor({at});
+			switch (look->second.goOn({&knowsWalls.knownSegments, &decision.memory.knownOpenings}, decision.position, walkSteps)) {
+				case WayLook::Progress::Looking:
+					return std::nullopt;
+				case WayLook::Progress::Done:
+					return look->second.noWayTo().empty();
+				default:
+					return false;
+			}
+		};
+		// None when the steps are too few to tell.
+		const auto hasWayHimself = [&](const OwnPile& pile) -> std::optional<bool> {
+			bool isOwnFound = false;
+			for (auto [colonist, reach, memory, member] : world->view<SourceReachMemo, Memory, ColonyMember>()) {
+				if (!reach.hasVerdict(pile.key)) {
+					continue;
+				}
+				if (!isOwnFound) {
+					if (const std::optional<bool> own = hasWalk(decision.memory, pile.at); own != true) {
+						return own;
+					}
+					isOwnFound = true;
+				}
+				if (const std::optional<bool> theirs = hasWalk(memory, pile.at); theirs != true) {
+					return theirs;
+				}
+			}
+			return true;
+		};
+		++ownWayCounts;
+		bool isOtherAsked = false; // of those he had no way to last time
+		for (const OwnPile& pile : ownPiles) {
+			// Too few steps to tell leave the pile out for now: counted, one he can't get to would stop the cutting for good.
+			const std::optional<bool> hasWay = hasWayHimself(pile);
+			// One that had none left to it keeps its turn. One that used them up on its own waits for the others.
+			if (hasWay.has_value() || pile.last.hadWay || !isOtherAsked) {
+				asked[pile.key] = {.hadWay = hasWay.value_or(false), .count = ownWayCounts};
+			}
+			isOtherAsked = isOtherAsked || !pile.last.hadWay;
+			if (!hasWay.has_value()) {
+				break;
+			}
+			if (*hasWay) {
+				lying += pile.units;
 				if (covered()) {
-					return lying;
+					break;
 				}
 			}
 		}

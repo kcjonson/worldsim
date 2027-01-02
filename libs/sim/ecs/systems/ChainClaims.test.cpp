@@ -13203,6 +13203,96 @@ namespace ecs::test {
 		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
 
+	class WoodByHerTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<std::optional<float>> {};
+
+	// The hauler has found no way to any of the wood. What lies in the room with her, this far from her, is found though her look
+	// has too few steps for all that lies in the closed rooms on either side of it: at once where it is the nearest, and else
+	// after a few counts more.
+	TEST_P(WoodByHerTest, IsFoundPastManyPilesSheCantGetTo) {
+		world->registerSystem<StorageGoalSystem>();
+		registerHarvestable("Oak", "Wood", 6, 6, 100.0F);
+		assets::AssetDefinition oak = *assets::AssetRegistry::Get().getDefinition("Oak");
+		oak.capabilities.harvestable->orderKind = "chop";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const EntityID				chopper = createColonist({0.0F, 0.0F});
+		const EntityID				hauler = createColonist({0.0F, 34.0F});
+		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
+		setWorkPriority(*world, entries.workRows, hauler, entries.findWorkRow("gathering"), kWorkForbidden);
+		remember(chopper, {-2.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		const EntityID box = makeStorageContainer({0.0F, 30.0F}, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(box)->setRule(
+			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .minAmount = 20}
+		);
+		wallIn(construction, {-4000, -4000}, {4000, 24000}, hauler);
+		wallIn(construction, {-20000, -12000}, {-8000, 12000}, hauler);
+		wallIn(construction, {8000, -12000}, {20000, 12000}, hauler);
+		// Each wall of the colony makes the look dearer.
+		for (std::int64_t wall = 0; wall < 150; ++wall) {
+			const std::int64_t west = -30000 + ((wall % 30) * 2000);
+			const std::int64_t south = 60000 + ((wall / 30) * 3000);
+			const auto		   commit = construction.commitSegment(
+				construction::test::landingFrame(), {west, south}, {west + 1000, south}, "Wood", "Standard", construction::kInvalidFoundation,
+				construction.version()
+			);
+			ASSERT_TRUE(commit.ok());
+			for (const auto id : commit.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+		}
+		for (const auto& wall : construction.segments()) {
+			world->getComponent<Memory>(chopper)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+		}
+		std::vector<PlaceKey> keys;
+		const auto			  lay = [&](glm::vec2 at, uint32_t units) {
+			   const EntityID pile = world->createEntity();
+			   ecs::setPosition(*world, pile, kLanding + at);
+			   makeLoosePile(*world, pile, woodId, kLanding + at, units);
+			   remember(chopper, at, "Wood", assets::CapabilityType::Carryable);
+			   keys.push_back(placeKey(kLanding + at, woodId));
+		};
+		for (const float side : {-14.0F, 14.0F}) {
+			for (int pile = 0; pile < 40; ++pile) {
+				lay({side + (2.0F * static_cast<float>(pile % 4)) - 3.0F, -9.0F + (2.0F * static_cast<float>(pile / 4))}, 1);
+			}
+		}
+		if (GetParam().has_value()) {
+			lay({0.0F, *GetParam()}, 20);
+		}
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		// What he found stands, whatever he has seen since.
+		const auto hasNoWay = [&] {
+			SourceReachMemo&		   his = *world->getComponent<SourceReachMemo>(hauler);
+			const SourceReachMemo::Key now{
+				.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(hauler)->beliefVersion
+			};
+			for (const PlaceKey& key : keys) {
+				his.recordVerdict(key, now, 1);
+			}
+		};
+		int cutting = 0;
+		int cuts = 0;
+		const auto felling = entries.findWorkRow("fell_trees");
+		for (int update = 0; update < 120; ++update) {
+			// A tree she began before she had asked about them all is set down, and only then may she start on another.
+			if (update == 60 || update == 65) {
+				setWorkPriority(*world, entries.workRows, chopper, felling, update == 60 ? kWorkForbidden : workPriorityOn());
+			}
+			hasNoWay();
+			requestDecision(*getTask(chopper));
+			world->update(kTick);
+			cutting = running(chopper, "cut_and_leave") ? cutting + 1 : 0;
+			cuts += cutting == 1;
+		}
+		EXPECT_EQ(cutting == 0, GetParam().has_value());
+		if (GetParam() == 2.0F) {
+			EXPECT_EQ(cuts, 0);
+		}
+	}
+
+	INSTANTIATE_TEST_SUITE_P(WithAndWithout, WoodByHerTest, ::testing::Values(std::nullopt, 2.0F, 20.0F));
+
 	/// A cutter shut in who may not bring her goods in, by the row that is off.
 	class ShutInCutterTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<const char*> {};
 

@@ -2505,7 +2505,8 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   to stand beside it, and nobody in the colony has looked for a way to it and found none. One who has may be on
   the other side of a wall from both, so then his own way is worked out at once, by the doors he knows, past the walls he knows
   and again past those each of them knows (`WayLook`, at most 2000 steps for all the piles of a count; a pile they don't settle isn't counted that
-  time, and nothing is recorded against it). Else, with the only hauler on other
+  time, and nothing is recorded against it). The piles he had a way to at the last count are asked about first, then those
+  asked about longest ago, the nearest of them first, so piles he can't get to never keep one beside him out for good. Else, with the only hauler on other
   ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
 - **The place to stand is searched for once.** A colonist at his plant decides every half second of play, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
