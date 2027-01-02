@@ -11,7 +11,9 @@
 #include <core/Vec2i64.h>
 #include <polygon/Region.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace fields {
@@ -27,7 +29,7 @@ namespace fields {
 		std::int32_t end = 0;
 	};
 
-	/// How wide and long the strips of each work are.
+	/// How wide and long the strips of each work are. What is reaped was sown, with the crop of its planting.
 	struct StripSizes {
 		StripSize till;
 		StripSize sow;
@@ -39,7 +41,7 @@ namespace fields {
 		StripSizes(const StripSize& both) // NOLINT(google-explicit-constructor)
 			: StripSizes(both, both) {}
 
-		[[nodiscard]] const StripSize& of(StripWork work) const { return work == StripWork::Sow ? sow : till; }
+		[[nodiscard]] const StripSize& of(StripWork work) const { return work == StripWork::Till ? till : sow; }
 	};
 
 	/// A strip and what is closed of it, a bit for each half metre from its start.
@@ -62,6 +64,8 @@ namespace fields {
 	class StripCutter {
 	  public:
 		StripCutter(const Field& field, const WorkedGround& worked, const StripSizes& sizes);
+		/// For the strips to reap of that patch, in the patch's own rows. They must be within reach of the field (canMeet).
+		StripCutter(const Field& field, const WorkedGround& worked, std::size_t patch, const StripSize& size);
 		/// For the strip of `stretch` alone, in the field as it was when work began: it may be gone now, or its rows turned.
 		StripCutter(const Stretch& stretch, const WorkedGround& worked);
 
@@ -72,9 +76,9 @@ namespace fields {
 		/// Every strip for `work` among those that `box` lies over, in key order. One it only borders isn't.
 		[[nodiscard]] std::vector<StripKey> keysTouching(const geometry::TreeBox& box, StripWork work = StripWork::Till) const;
 
-		/// The strip's ground that is in the field and to be worked, neither Tilled nor Sown for tilling and Tilled for sowing, less its
-		/// closed half metres, a bit for each from its start: none when it is done, or when the key is not of the field as it lies
-		/// now. The same for a strip whatever others were cut.
+		/// The strip's ground that is in the field and to be worked, neither Tilled nor Sown for tilling, Tilled for sowing, and
+		/// what is left of the patch for reaping, less its closed half metres, a bit for each from its start: none when it is
+		/// done, or when the key is not of the field as it lies now. The same for a strip whatever others were cut.
 		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key, std::uint64_t closed = 0) const;
 
 		/// The strip's ground that is in the field and Tilled, or Sown with whatever, as `state` says: not for Worked, which is open.
@@ -88,20 +92,29 @@ namespace fields {
 		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
 
-		/// Whether the ground there, in the field's rows, has had that work: Tilled or Sown, or for sowing Sown alone. None on the edge
-		/// of it has.
+		/// Whether the ground there, in the cutter's rows, has had that work: Tilled or Sown, for sowing Sown alone, and for reaping
+		/// Worked. None on the edge of it has.
 		[[nodiscard]] bool isWorkedAt(const geometry::Vec2i64& point, StripWork work = StripWork::Till) const;
 
 		/// Whether any Tilled ground comes near the strip: with none there is nothing to sow in it, which costs less to see than a cut.
 		[[nodiscard]] bool mayHaveTilled(const StripKey& key) const;
 
-		/// The field's outline in its rows, with the corners about that strip and not all the others.
+		/// How much of `piece`, in the field's rows, is Worked: what was reaped there or died back, and is tilled sooner.
+		[[nodiscard]] double squareMetersReaped(const geometry::RegionPolygon& piece) const;
+
+		/// The field's outline in the cutter's rows, with the corners about that strip and not all the others.
 		[[nodiscard]] geometry::Ring outlineAbout(const StripKey& key) const;
 
 	  private:
-		StripCutter(ecs::EntityID field, const RowAxes& rows, geometry::Ring outlineInRows, const StripSizes& sizes);
+		StripCutter(
+			ecs::EntityID			   field,
+			const RowAxes&			   rows,
+			geometry::Ring			   outlineInRows,
+			const StripSizes&		   sizes,
+			std::optional<std::size_t> patch
+		);
 
-		/// Keeps the rings that meet `about`.
+		/// Keeps the rings that meet `about`, of the ground to reap those of that one patch.
 		void keepWorked(const WorkedGround& ground, const geometry::TreeBox& about);
 
 		struct BoxedRing {
@@ -122,6 +135,8 @@ namespace fields {
 		std::vector<BoxedRing> outline;
 		std::vector<BoxedRing> tilled;
 		std::vector<BoxedRing> sown;
+		std::vector<BoxedRing>	   reaped; // Worked
+		std::optional<std::size_t> patch;  // the one it cuts for reaping, and then `sown` is that patch's
 	};
 
 } // namespace fields

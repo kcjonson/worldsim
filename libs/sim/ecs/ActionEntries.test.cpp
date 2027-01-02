@@ -121,7 +121,13 @@ namespace ecs::test {
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				text << "work " << work->skill << (work->down ? " down" : " up");
 			} else if (const auto* strip = std::get_if<StripRow>(&row)) {
-				text << (strip->work == fields::StripWork::Sow ? "sow " : "till ") << strip->skill << " " << strip->squareMetersPerHour;
+				text << (strip->work == fields::StripWork::Sow	  ? "sow "
+						 : strip->work == fields::StripWork::Reap ? "reap "
+																  : "till ")
+					 << strip->skill << " " << strip->squareMetersPerHour;
+				if (strip->work == fields::StripWork::Till) {
+					text << " or " << strip->stubbleSquareMetersPerHour;
+				}
 			} else if (std::holds_alternative<CraftRow>(row)) {
 				text << "craft";
 			} else if (const auto* spawn = std::get_if<SpawnRow>(&row)) {
@@ -169,8 +175,9 @@ namespace ecs::test {
 			{"harvest", FromDurability, 0.0F, true, true, Pays::End, "Harvesting", ActionBound::None, kNone, {"take"}},
 			{"craft", FromJob, 0.0F, true, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
 			{"deposit", Seconds, 60.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
-			{"till", OpenEnded, 0.0F, true, true, Pays::Along, "Farming", ActionBound::Strip, kNone, {"till Farming 2"}},
+			{"till", OpenEnded, 0.0F, true, true, Pays::Along, "Farming", ActionBound::Strip, kNone, {"till Farming 2 or 8"}},
 			{"sow", OpenEnded, 0.0F, true, false, Pays::Along, "Farming", ActionBound::Strip, kNone, {"sow Farming 60"}},
+			{"reap", OpenEnded, 0.0F, true, true, Pays::Along, "Farming", ActionBound::Strip, kNone, {"reap Farming 40"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);

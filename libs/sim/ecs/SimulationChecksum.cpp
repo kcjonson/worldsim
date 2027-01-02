@@ -100,7 +100,7 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
-		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment, key.work); }
+		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment, key.work, key.patch); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -507,10 +507,11 @@ namespace ecs {
 					   [tableRevision](StateHash& hash, const Task& task) {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
-							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
+							   task.updatesSinceEvaluation, task.decisionAskedFor, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
 							   task.boundFor, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
 							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner,
-							   task.playSinceDecision, task.lossesAtDecision, task.workTableSeen == tableRevision
+							   task.updatesSinceDecision, task.lossesAtDecision, task.workTableSeen == tableRevision, task.needLevelsAtDecision,
+							   task.openingsSeen
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
 							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.boundFor);
@@ -521,7 +522,7 @@ namespace ecs {
 				   sumOver<Action>(world, [](StateHash& hash, const Action& action) {
 					   hash.addAll(
 						   std::string_view(actionName(action)), action.state, action.duration, action.elapsed, action.paidFraction, action.rounds,
-						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.decidedDuring, action.heldTarget,
+						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.waiting, action.decidedDuring, action.heldTarget,
 						   action.context.consumedDefNameId, action.context.bestConsumedDefNameId, action.context.nutrition,
 						   action.context.sleepQuality, action.context.targetCreature
 					   );
@@ -669,7 +670,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed, GoalType::Sow}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed, GoalType::Sow, GoalType::Reap}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);
@@ -860,7 +861,7 @@ namespace ecs {
 					add(into, stretch.ground);
 					add(into, stretch.outline);
 					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded, stretch.crop, stretch.seedUnits);
-					into.addAll(stretch.size.widthMm, stretch.size.lengthMm);
+					into.addAll(stretch.size.widthMm, stretch.size.lengthMm, stretch.reapedSquareMeters, stretch.unitsPerSquareMeter);
 				});
 			}
 			return hash.value();

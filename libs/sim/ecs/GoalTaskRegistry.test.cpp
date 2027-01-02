@@ -115,6 +115,23 @@ namespace ecs::test {
 		EXPECT_EQ(registry.allocateClaimSeq(), second);
 	}
 
+	// Polls write their goals again and again as they were: only a goal that came to be workable counts.
+	TEST_F(GoalTaskRegistryTest, OpeningsCountGoalsThatCameToBeWorkable) {
+		auto&		   registry = GoalTaskRegistry::Get();
+		const uint64_t start = registry.openings();
+		const uint64_t goal = make(GoalType::Craft, GoalOwner::CraftingGoalSystem, EntityID{1});
+		EXPECT_EQ(registry.openings(), start + 1);
+		const auto turn = [&](GoalStatus status) { registry.updateGoal(goal, [&](GoalTask& each) { each.status = status; }); };
+		turn(GoalStatus::Available);
+		turn(GoalStatus::Blocked);
+		turn(GoalStatus::Blocked);
+		EXPECT_EQ(registry.openings(), start + 1);
+		turn(GoalStatus::Available);
+		EXPECT_EQ(registry.openings(), start + 2);
+		registry.clear();
+		EXPECT_EQ(registry.openings(), 0U);
+	}
+
 	// Pinned: removal cascades through grandchildren and leaves unrelated goals and their indexes alone.
 	TEST_F(GoalTaskRegistryTest, RemoveGoalWithChildrenRemovesDescendantsOnly) {
 		auto& registry = GoalTaskRegistry::Get();

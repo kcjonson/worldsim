@@ -65,8 +65,8 @@ namespace ecs {
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Harvest cuts toward the
 	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included. A Field
 	/// is the root of a field's own work, and is never worked itself. A Seed gathers the seed of a field's crop, and a
-	/// Sow puts it in the ground that was tilled.
-	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Field, Till, Seed, Sow };
+	/// Sow puts it in the ground that was tilled. Reap cuts what has ripened there.
+	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Field, Till, Seed, Sow, Reap };
 
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
@@ -84,7 +84,7 @@ namespace ecs {
 		BuildGoalSystem,	// PlacePackaged goals
 		ConstructionGoalSystem, // Foundation lifecycle: deliver Harvest/Haul, Build goals; a field's root and its Seed goal
 		MarkRegistry,			// One Marked goal per mark
-		StripSystem,			// A field's Till and Sow goals
+		StripSystem,			// A field's Till, Sow, and Reap goals
 	};
 
 	/// A blueprint's footprint: the foundation's ring (CCW) and holes (CW), held as world points and read in the frame at
@@ -259,6 +259,10 @@ namespace ecs {
 		/// Moves whenever a goal is removed or the registry cleared, so whoever keeps something per goal knows when to
 		/// drop what it kept for goals gone.
 		[[nodiscard]] uint64_t removals() const { return removalCount; }
+
+		/// Moves whenever a goal comes to be there to work at: made so, or no longer waiting for something. A poll that
+		/// writes a goal as it was moves nothing. Starts over as the registry is cleared, as the goal ids do.
+		[[nodiscard]] uint64_t openings() const { return openingCount; }
 
 		/// Moves whenever the registry is cleared, after which goal ids are given out from 1 again, so whatever is kept
 		/// per goal id must go whole rather than be read against the goals made since.
@@ -447,6 +451,7 @@ namespace ecs {
 		uint64_t nextClaimSeq = 1;
 
 		uint64_t removalCount = 0;
+		uint64_t openingCount = 0;
 		uint64_t clearCount = 0;
 
 		// Internal helpers
@@ -455,6 +460,7 @@ namespace ecs {
 		void removeFromIndices(const GoalTask& goal);
 		/// Set a mark's MarkedThing::purpose from its region and its parent, before it is indexed.
 		void noteRoot(GoalTask& goal) const;
+		void noteOpening(std::optional<GoalStatus> was, GoalStatus now);
 	};
 
 	/// How many more of an item a crafting station's next job needs: the recipe's count, all its lines together, less what the

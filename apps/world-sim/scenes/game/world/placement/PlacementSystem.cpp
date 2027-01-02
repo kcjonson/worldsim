@@ -120,6 +120,11 @@ namespace world_sim {
 		// From his head, the point an item pins, to his hips.
 		constexpr float kSleeperHeadToHips = 0.8F;
 
+		// Somebody taking a thing off a field or a site may stop this far short of the spot beside it he makes for.
+		constexpr float kStopsShortMeters = ecs::ActionSystem::kSameSpotMeters;
+		// How far from his hands a crate goes to lie off the floor that stays.
+		constexpr float kOffFloorReachMeters = 3.0F;
+
 		// The ground of a crate and what is on it, about its middle.
 		constexpr ecs::GroundBox kCrateGround{.half = {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}};
 
@@ -468,14 +473,28 @@ namespace world_sim {
 			std::ranges::move(doorways(), std::back_inserter(grounds));
 		}
 		if (fields) {
-			// Somebody taking a thing off a field may stop this far short of the spot beside it he makes for.
-			constexpr float kStopsShortMeters = ecs::ActionSystem::kSameSpotMeters;
 			const auto		isLetGoOfOn = [&](const ecs::FootprintBounds& field) {
 				 return field.contains(at) && (!isTakenOff || field.metersToEdge(at) > kStopsShortMeters);
 			};
 			std::ranges::remove_copy_if(fields(), std::back_inserter(grounds), isLetGoOfOn);
 		}
 		return grounds;
+	}
+
+	std::vector<ecs::FootprintBounds> PlacementSystem::floorsLeftBeside(world::WorldPoint at) const {
+		std::vector<ecs::FootprintBounds> floors;
+		if (constructionWorld == nullptr) {
+			return floors;
+		}
+		for (const construction::FloorRemoval& removal : constructionWorld->removals()) {
+			const ecs::FootprintBounds part(removal.piece, removal.pieceHoles);
+			ecs::FootprintBounds	   left(removal.outline, removal.outlineHoles);
+			const bool				   besidePart = part.contains(at) || part.metersToEdge(at) <= ecs::kSetDownMarginMeters + kStopsShortMeters;
+			if (besidePart && !left.contains(at)) {
+				floors.push_back(std::move(left));
+			}
+		}
+		return floors;
 	}
 
 	bool PlacementSystem::insideConstructionSite(world::WorldPoint point) const {
@@ -858,9 +877,12 @@ namespace world_sim {
 		std::vector<ecs::FootprintBounds>		sites = groundKeptClear(atPoint, true);
 		for (const auto* cleared : {&sitesBeingCleared, &partsBeingCleared}) {
 			if (*cleared) {
-				sites = ecs::sitesToKeepOff(atPoint, std::move(sites), (*cleared)());
+				std::vector<ecs::FootprintBounds> letGoOfOn = (*cleared)();
+				std::erase_if(letGoOfOn, [&](const ecs::FootprintBounds& site) { return site.metersToEdge(atPoint) <= kStopsShortMeters; });
+				sites = ecs::sitesToKeepOff(atPoint, std::move(sites), letGoOfOn);
 			}
 		}
+		const std::vector<ecs::FootprintBounds> floorsLeft = floorsLeftBeside(atPoint);
 		const std::vector<ecs::GroundOccupant>	occupants = groundSurvey({}, sites).occupants;
 		const glm::vec2							center = worldview::packagedFootprintCenter(at);
 		const DropReach							within{
@@ -868,6 +890,7 @@ namespace world_sim {
 		};
 		const ecs::DropGround::AtBox offTheWalls = offWallsAndDoorways(frame, within);
 		const ecs::DropGround::AtBox offThePlanned = offThings(frame, sites, within);
+		const ecs::DropGround::AtBox offTheFloorsLeft = offThings(frame, floorsLeft, within);
 
 		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line
 		// from him that crosses no built wall. The mesh's components read every wall open, so the line is what keeps a crate
@@ -882,7 +905,8 @@ namespace world_sim {
 			return navigation != nullptr && navigation->isAreaBuildableNow(pointsOf(frame, construction::takenIn(boxAround(center, kCrateGround.half))));
 		};
 
-		const auto spotOn = [&](const std::function<bool(glm::vec2)>& ground, bool onBuildable, ecs::DropSearch until) -> std::optional<glm::vec2> {
+		const auto spotOn = [&](const std::function<bool(glm::vec2)>& ground, bool onBuildable, ecs::DropSearch until,
+								bool onFloorsLeft = true) -> std::optional<glm::vec2> {
 			const ecs::PileDropPlan plan = ecs::resourcePileDrops(
 				1, 1, frame.point(center), {.drawn = [](uint32_t) { return kCrateGround; }, .fullest = kCrateGround}, occupants,
 				{.isGround = [&](world::WorldPoint point) { return ground(frame.meters(point)); },
@@ -890,14 +914,24 @@ namespace world_sim {
 				 .offWalls = offTheWalls,
 				 .offThings =
 					 [&](world::WorldPoint point, const ecs::GroundBox& covered) {
-						 return (!onBuildable || buildable(frame.meters(point))) && offThePlanned(point, covered);
+						 return (!onBuildable || buildable(frame.meters(point))) && offThePlanned(point, covered) &&
+								(onFloorsLeft || offTheFloorsLeft(point, covered));
 					 }},
 				std::nullopt, until
 			);
 			return plan.spawns.empty() ? std::nullopt : std::optional<glm::vec2>(frame.meters(plan.spawns.front().first));
 		};
 		// Buildable ground is given up before anything is lain on, and the ground he can reach only when there is none.
-		std::optional<glm::vec2> spot = spotOn(reachable, true, ecs::DropSearch::Clear);
+		std::optional<glm::vec2> spot;
+		if (!floorsLeft.empty()) {
+			spot = spotOn(reachable, true, ecs::DropSearch::Clear, /*onFloorsLeft=*/false);
+			if (spot.has_value() && glm::distance(*spot, center) > kOffFloorReachMeters) {
+				spot.reset();
+			}
+		}
+		if (!spot.has_value()) {
+			spot = spotOn(reachable, true, ecs::DropSearch::Clear);
+		}
 		if (!spot.has_value()) {
 			spot = spotOn(reachable, false, ecs::DropSearch::OnGround);
 		}

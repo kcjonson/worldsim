@@ -313,6 +313,7 @@ namespace ecs {
 		nextGoalId = 1;
 		nextClaimSeq = 1;
 		++removalCount;
+		openingCount = 0;
 		++clearCount;
 	}
 
@@ -334,6 +335,7 @@ namespace ecs {
 				if (goalIt != goals.end()) {
 					// type/owner/parent may differ, so re-index to avoid stale entries
 					removeFromIndices(goalIt->second);
+					noteOpening(goalIt->second.status, goal.status);
 					goal.id = existingId;
 					goalIt->second = std::move(goal);
 					addToIndices(goalIt->second);
@@ -344,6 +346,7 @@ namespace ecs {
 
 		// Store goal
 		uint64_t goalId = goal.id;
+		noteOpening(std::nullopt, goal.status);
 		goals[goalId] = std::move(goal);
 		addToIndices(goals[goalId]);
 
@@ -366,13 +369,19 @@ namespace ecs {
 		}
 
 		const world::WorldPoint wasAt = it->second.destinationPosition;
+		const GoalStatus		was = it->second.status;
 		updater(it->second);
+		noteOpening(was, it->second.status);
 
 		typeToGoals[it->second.type].insert(goalId);
 		if (it->second.type != GoalType::Marked && it->second.destinationPosition != wasAt) {
 			goalsBesidesMarksByPlace.erase(goalId, wasAt);
 			goalsBesidesMarksByPlace.insert(goalId, it->second.destinationPosition);
 		}
+	}
+
+	void GoalTaskRegistry::noteOpening(std::optional<GoalStatus> was, GoalStatus now) {
+		openingCount += now == GoalStatus::Available && was != GoalStatus::Available ? 1 : 0;
 	}
 
 	void GoalTaskRegistry::reparentGoal(uint64_t goalId, std::optional<uint64_t> parent, std::optional<EntityID> region) {

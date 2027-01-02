@@ -21,6 +21,9 @@
       <row id="plant" label="Plant" doing="preparing a field">
         <match work="till sow"/>
       </row>
+      <row id="harvest_crops" label="Harvest Crops" doing="harvesting crops">
+        <match work="harvest_crops"/>
+      </row>
     </row>
     <row id="foraging" label="Foraging" doing="foraging">
       <match work="cut_for_goal harvest_marked" cut="harvest" itemCategory="Food"/>

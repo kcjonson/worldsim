@@ -62,6 +62,7 @@
 #include <span>
 #include <string_view>
 #include <tuple>
+#include <unordered_set>
 
 namespace queries {
 
@@ -84,6 +85,8 @@ namespace queries {
 		constexpr float		  kBesideBedMeters = 4.0F;
 		constexpr float		  kAwayFromBedStepMeters = 1.0F;
 		constexpr float		  kAwayFromBedMeters = 20.0F;
+		/// Ground clear of furniture is looked for no farther than this, in the room he is in.
+		constexpr float kBesideFurnitureMeters = 2.0F;
 
 		/// The most tries a `place="around"` row draws for a creature shut in, where a way may be too short for a point; its
 		/// `count` when that is more.
@@ -221,7 +224,8 @@ namespace queries {
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
 			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
 				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds ||
-				factIndex == fact::kIdlePlaceDistance || factIndex == fact::kStorageDistance || factIndex == fact::kOnBlueprint) {
+				factIndex == fact::kIdlePlaceDistance || factIndex == fact::kStorageDistance || factIndex == fact::kOnBlueprint ||
+				factIndex == fact::kPastRipe) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -1048,6 +1052,10 @@ namespace queries {
 			if (factIndex == fact::kStorageDistance) {
 				const ecs::OpenStrip* strip = stripOf(candidate);
 				return strip != nullptr ? strip->storageMeters : 0.0F;
+			}
+			if (factIndex == fact::kPastRipe) {
+				const ecs::OpenStrip* strip = stripOf(candidate);
+				return strip != nullptr && strip->isPastRipe ? 1.0F : 0.0F;
 			}
 			if (factIndex == fact::kMarked) {
 				return candidate.thing() != nullptr && world.marks != nullptr && world.marks->marked(*candidate.thing()) ? 1.0F : 0.0F;
@@ -2590,6 +2598,56 @@ namespace queries {
 			return room;
 		}
 
+		/// The nearest ground beside him with all of him clear of every item, sleeper, and wall, `planned` too, and no wall or door
+		/// between. None while he lies clear of the items where he stands, nor with no such ground: then he lies there.
+		[[nodiscard]] std::optional<world::WorldPoint> clearOfFurniture(const construction::PlannedGround& planned) const {
+			constexpr float									kStep = kBesideBedStepMeters;
+			constexpr float									kStopsShort = ecs::ActionSystem::kActionReachMeters;
+			constexpr float									kRounding = 1.0e-3F; // a place is kept to the millimetre
+			std::vector<const ecs::PlacedItemIndex::Entry*> items;
+			const glm::vec2									reach = glm::vec2(kBesideFurnitureMeters + kSleeperReachMeters);
+			world.placedItems->query(world::Frame::at(request.position), -reach, reach, items);
+			const auto offItems = [&](world::WorldPoint point) {
+				return std::ranges::all_of(items, [&](const ecs::PlacedItemIndex::Entry* item) {
+					return ecs::metersFromBody(*item, point) >= kSleeperReachMeters;
+				});
+			};
+			if (!haveMesh || offItems(request.position)) {
+				return std::nullopt;
+			}
+			const std::vector<world::WorldPoint> sleepers = otherSleepers();
+			const std::unordered_set<uint64_t>	 noDoors;
+			const geometry::nav::BeliefFilter	 doorsAreWalls{.knownSegments = &memory.knownSegments, .knownOpenings = &noDoors};
+			const auto							 directionOf = [](std::size_t direction) {
+				 const float angle = static_cast<float>(direction) * 2.0F * std::numbers::pi_v<float> / static_cast<float>(kBesideBedDirections);
+				 return glm::vec2{std::cos(angle), std::sin(angle)};
+			};
+			const auto liesClear = [&](world::WorldPoint point) {
+				if (!discFits(point) || !offItems(point) || planned.metersFrom(point) < kSleeperReachMeters ||
+					std::ranges::any_of(sleepers, [&](world::WorldPoint other) { return ecs::metersApart(other, point) < kSleeperReachMeters; })) {
+					return false;
+				}
+				const auto metersToWall = world.navigation->clearWalkFrom(point, kSleeperReachMeters, 0.0F, doorsAreWalls);
+				for (std::size_t direction = 0; direction < kBesideBedDirections; ++direction) {
+					if (metersToWall(point + directionOf(direction) * kSleeperReachMeters) < kSleeperReachMeters - kRounding) {
+						return false;
+					}
+				}
+				return true;
+			};
+			for (float meters = kStopsShort + kStep; meters <= kBesideFurnitureMeters; meters += kStep) {
+				for (std::size_t direction = 0; direction < kBesideBedDirections; ++direction) {
+					const world::WorldPoint point = request.position + directionOf(direction) * meters;
+					// The walk may end that much short, and he lies there.
+					if (liesClear(point) && liesClear(request.position + directionOf(direction) * (meters - kStopsShort)) && !knowsNoWay({}, point) &&
+						!world.navigation->wallBlocksWalking(request.position, point, doorsAreWalls)) {
+						return point;
+					}
+				}
+			}
+			return std::nullopt;
+		}
+
 		/// A bed the creature stands in and may not use: why, and who holds it.
 		struct RefusedBed {
 			PassOverReason					reason = PassOverReason::None;
@@ -2613,15 +2671,16 @@ namespace queries {
 		}
 
 		/// Where the creature stands. For a step that would sleep there, a bed it stands in and may not use is not ground: it
-		/// is the ground beside the beds. Nor does it lie on a blueprint when there is clear ground to go to.
+		/// is the ground beside the beds. Nor does it lie on a blueprint, or across furniture, when there is clear ground to go to.
 		void considerHere(const SourcePlan& source, bool fallbackPhase) {
 			QueryCandidate here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position);
 			if (plan.seeksBeds && !counting && world.placedItems != nullptr && world.world != nullptr &&
 				namesClaim(request.claims.kinds, assets::ClaimKind::Use)) {
 				const std::optional<RefusedBed> refused = refusedBedHere();
-				const bool						onBlueprint =
-					construction::PlannedGround(world.construction, world.placedItems, request.position, kSleeperReachMeters)
-						.metersFrom(request.position) < kSleeperReachMeters;
+				const construction::PlannedGround plannedHere(
+					world.construction, world.placedItems, request.position, kBesideFurnitureMeters + kSleeperReachMeters
+				);
+				const bool onBlueprint = plannedHere.metersFrom(request.position) < kSleeperReachMeters;
 				if (refused.has_value() || onBlueprint) {
 					// Whose the beds are, who sleeps where, and what is planned are stamped nowhere.
 					waitable = false;
@@ -2645,6 +2704,10 @@ namespace queries {
 					if (beside.has_value()) {
 						here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
 					}
+				} else if (const std::optional<world::WorldPoint> beside = clearOfFurniture(plannedHere)) {
+					// Who sleeps where is stamped nowhere.
+					waitable = false;
+					here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
 				}
 			}
 			consider(here, nullptr);
@@ -2867,8 +2930,8 @@ namespace queries {
 			consideredStrip = nullptr;
 		}
 
-		/// Whether a strip farther off, farther from storage, or with less ground never scores better, whatever else it is: only
-		/// then is OpenStrips::Block::atBest the best of its block.
+		/// Whether a strip farther off, farther from storage, with less ground, or not past ripe never scores better, whatever else it
+		/// is: only then is OpenStrips::Block::atBest the best of its block.
 		[[nodiscard]] bool fartherStripsScoreNoBetter() const {
 			for (std::size_t index = 0; index < rows.size(); ++index) {
 				const uint16_t factIndex = rows[index].fact;
@@ -2876,7 +2939,8 @@ namespace queries {
 					continue;
 				}
 				const bool isOfStrips = factIndex == fact::kDistance || factIndex == fact::kTripSeconds || factIndex == fact::kStorageDistance;
-				if (!isOfStrips || evaluator.rowWeights[index] > 0.0F) {
+				const float weight = evaluator.rowWeights[index];
+				if (factIndex == fact::kPastRipe ? weight < 0.0F : !isOfStrips || weight > 0.0F) {
 					return false;
 				}
 			}

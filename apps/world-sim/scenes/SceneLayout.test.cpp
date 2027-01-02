@@ -1580,7 +1580,7 @@ namespace world_sim::testing {
 		action.values = &takingApart;
 		action.duration = 10.0F;
 		action.elapsed = 2.5F;
-		ecs::DecisionTrace decided{.lastEvaluationTime = 1.0F};
+		ecs::DecisionTrace decided{.evaluatedAt = 1};
 		decided.options.push_back({.status = ecs::OptionStatus::Available, .tier = 0, .score = 5.0F});
 		scene.ecsWorld().addComponent<ecs::DecisionTrace>(colonist, std::move(decided));
 		scene.hud().toggleTaskList();
@@ -1602,7 +1602,7 @@ namespace world_sim::testing {
 		EXPECT_TRUE(says("Taking it apart (75%)"));
 		EXPECT_TRUE(says("score 5")) << "the queue was built again with no decision made";
 
-		trace.lastEvaluationTime = 2.0F;
+		trace.evaluatedAt = 2;
 		frame();
 		EXPECT_TRUE(says("score 9"));
 		scene.ecsWorld().getComponent<ecs::Action>(colonist)->clear();

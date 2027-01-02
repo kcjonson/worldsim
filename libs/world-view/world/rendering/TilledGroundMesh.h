@@ -56,7 +56,7 @@ namespace worldview {
 	[[nodiscard]] std::optional<TilledGroundMesh>
 	buildTilledGroundMesh(std::span<const geometry::RegionPolygon> ground, const std::optional<Stubble>& stubble = std::nullopt);
 
-	/// The soil and furrows of `whole` that lie from `low` to `high` along the rows, in millimetres, from the same origin.
+	/// The soil, the furrows, and the straws of `whole` that lie from `low` to `high` along the rows, in millimetres, from the same origin.
 	[[nodiscard]] TilledGroundMesh partBetween(const TilledGroundMesh& whole, std::int64_t low, std::int64_t high);
 
 } // namespace worldview

@@ -55,6 +55,20 @@ namespace ecs {
 		sow(EntityID field, std::uint32_t crop, const fields::RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
 		/// With the crop and the rows `field` has now.
 		fields::PlantingId sow(const fields::Field& field, const std::vector<geometry::RegionPolygon>& ground);
+		/// What a square metre of that planting gives now, in units of its crop's product: none before it is ripe, and none once it is
+		/// gone.
+		[[nodiscard]] double unitsPerSquareMeter(fields::PlantingId planting) const;
+		/// Whether that planting, which still stands, is losing its yield.
+		[[nodiscard]] bool isPastRipe(fields::PlantingId planting) const;
+		/// Cuts what stands of `planting` under `ground`, in `rows`, at `unitsPerSquareMeter`. The whole units that gives with what was
+		/// owed of the planting, which is owed the rest. Once none of it is left it goes. For one update alone, as
+		/// WorkedGround::move is.
+		[[nodiscard]] std::uint32_t reap(
+			fields::PlantingId							planting,
+			const fields::RowAxes&						rows,
+			const std::vector<geometry::RegionPolygon>& ground,
+			double										unitsPerSquareMeter
+		);
 		/// For the dev tools.
 		void setGrowth(fields::PlantingId planting, const fields::Growth& growth) { sown.setGrowth(planting, growth); }
 

@@ -648,6 +648,59 @@ namespace {
 		}
 	}
 
+	// Without it there is bare soil behind a reaper until the strip is done, or for some frames after it.
+	TEST_F(TilledGroundRendererTest, ReapedGroundHasItsStubbleFromTheMomentItIsPassed) {
+		constexpr fields::GroundUse		 kSown{.state = fields::GroundState::Sown, .planting = 1};
+		const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+		const std::vector<float>		 sown{style.sownFurrowStrength};
+		const std::vector<float>		 stubble{style.sownFurrowStrength, style.stubbleStrength};
+		camera.setZoom(4.0F);
+		for (const std::size_t late : {1U, 2U}) { // the patch that loses the ground, and the one that gets it
+			SCOPED_TRACE(late);
+			renderer = std::make_unique<TilledGroundRenderer>([this, late](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+				while (held && key.patch == late) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
+			});
+			fields::Stretch stretch = stretchAlong(0, 4000);
+			stretch.strip.work = fields::StripWork::Reap;
+			stretch.strip.patch = 1;
+			worked = {};
+			worked.join(stretch.rows, {{rectangle({0, 0}, {8000, 1000}), {}}});
+			worked.move(stretch.rows, {{rectangle({0, 0}, {8000, 1000}), {}}}, {.state = fields::GroundState::Tilled}, kSown);
+			ASSERT_TRUE(framesUntilLaid(2));
+			worked.begin(stretch);
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
+			frame();
+			EXPECT_EQ(strengthsAt(2.0), stubble);
+			EXPECT_EQ(strengthsAt(3.5), sown);
+
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 1000.0));
+			held = true;
+			worked.end(stretch.strip);
+			const auto cut = [this, &kSown](const fields::Stretch& done, const std::vector<geometry::RegionPolygon>& ground) {
+				worked.move(done.rows, ground, kSown, {.state = fields::GroundState::Worked});
+			};
+			ASSERT_EQ(worked.joinEnded(cut), stretch.strip);
+			const auto expectStubble = [&] {
+				frame();
+				ASSERT_EQ(strengthsAt(2.0), stubble);
+				ASSERT_EQ(strengthsAt(6.0), sown);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			};
+			for (int waited = 0; waited < 20; ++waited) {
+				expectStubble();
+			}
+			held = false;
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+			while (renderer->meshesLaid() < 4 && std::chrono::steady_clock::now() < giveUp) {
+				expectStubble();
+			}
+			EXPECT_EQ(lengthsDrawn(true).size(), 2U) << "the two patches, and no stretch";
+		}
+	}
+
 	// The stretch lies over every patch, so one that waited for a build that failed would hide what is sown there next.
 	TEST_F(TilledGroundRendererTest, AStretchGoesWhenAnotherPatchFailsToBuild) {
 		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {

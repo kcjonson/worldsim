@@ -82,7 +82,7 @@ discrete ordered levels. None uses a single additive float.
   `StorageGoalSystem`, and the harvest locate-by-entity path.
 - Tiers as task-type data (tier is a property of a task definition, not an if-chain in C++).
 - `TaskListView` inspector enhancement: surface tier, within-tier score, bonus breakdown,
-  and `selectionSummary` per option; write `DecisionTrace::lastEvaluationTime`; loosen the
+  and `selectionSummary` per option; write `DecisionTrace::evaluatedAt`; loosen the
   `contentBuilt` cache so the view updates live.
 
 **Deferred**
@@ -380,7 +380,7 @@ Records the `DecisionTrace` component and task-queue inspector UI (the inspector
 **Extend:** add `tier` and `score` fields to `EvaluatedOption`; the inspector renders tier
 label, within-tier score, and bonus breakdown per option; `selectionSummary` is rendered (it
 is populated at `AIDecisionSystem.cpp:1558` but never displayed today); fix
-`lastEvaluationTime` (declared, never written); loosen the `contentBuilt` cache so the panel
+`evaluatedAt` (declared, never written); loosen the `contentBuilt` cache so the panel
 updates live within a selection, not only on colonist switch.
 
 ### [Crafting & Material Provisioning — Technical Architecture](./crafting-provisioning-architecture.md)
@@ -508,13 +508,13 @@ no C++ if-chain changes needed.
 
 ### 6. TaskListView inspector enhancement
 
-- **Write `DecisionTrace::lastEvaluationTime`**: the field is declared in `DecisionTrace.h`
+- **Write `DecisionTrace::evaluatedAt`**: the field is declared in `DecisionTrace.h`
   but never assigned. `AIDecisionSystem` should write the current game time to it after each
   `buildDecisionTrace` call.
 - **Loosen the `contentBuilt` cache** in `TaskListView::update`
   (`apps/world-sim/scenes/game/ui/views/TaskListView.cpp`): currently returns early
   whenever `lastColonistId == colonistId`. Change to also re-render when
-  `lastEvaluationTime` has advanced since the last render. This makes the inspector update
+  `evaluatedAt` has advanced since the last render. This makes the inspector update
   live within a selection, not only on colonist switch.
 - **Enhance the per-option render** in `TaskListView::rebuildContent`: alongside
   `option.reason`, also surface the tier (as a category label), the within-tier score, and

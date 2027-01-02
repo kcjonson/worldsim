@@ -1957,8 +1957,8 @@ namespace ecs::test {
 		(void)ai->claimIndex();
 		EXPECT_EQ(builds(), 1U) << "two deciders and a reader after them";
 
-		getTask(first)->timeSinceEvaluation = 0.0F;
-		getTask(second)->timeSinceEvaluation = 0.0F;
+		getTask(first)->restartDecisionTimer();
+		getTask(second)->restartDecisionTimer();
 		for (const EntityID colonist : {first, second}) {
 			ai->enterControl(colonist);
 		}
@@ -4654,7 +4654,6 @@ namespace ecs::test {
 		ASSERT_TRUE(setsOutToStorage(hauler));
 		ASSERT_EQ(claimedUnits(hauler, ClaimKind::SourceQuantity), 5U);
 
-		getTask(hauler)->timeSinceEvaluation = -1000.0F; // he keeps the pull rather than take the craft himself
 		const EntityID station = makeStation({0.0F, 6.0F}, {{"Stick", 8}}, 1);
 		const auto& goals = GoalTaskRegistry::Get();
 		const auto	craftOpen = [&] {
@@ -4662,6 +4661,7 @@ namespace ecs::test {
 			return craft != nullptr && !goals.getChildGoals(craft->id).empty();
 		};
 		for (int frame = 0; frame < 200 && !craftOpen(); ++frame) {
+			getTask(hauler)->restartDecisionTimer(); // he keeps the pull rather than take the craft himself
 			world->update(0.016F);
 		}
 		ASSERT_TRUE(craftOpen());
@@ -9614,7 +9614,7 @@ namespace ecs::test {
 		// its prompt decision had. The claim index the next decider builds holds only what it carries.
 		getTask(colonist)->navState = NavState::CantFindWayTo;
 		getTask(colonist)->routeFailureDecided = true;
-		getTask(colonist)->timeSinceEvaluation = 0.0F;
+		getTask(colonist)->restartDecisionTimer();
 		world->getComponent<MovementTarget>(colonist)->active = false;
 		const EntityID other = createColonist({5.0F, 0.0F});
 		rememberReeds(other, {next});
@@ -10246,7 +10246,7 @@ namespace ecs::test {
 		// prompt decision had.
 		getTask(stuck)->navState = NavState::CantFindWayTo;
 		getTask(stuck)->routeFailureDecided = true;
-		getTask(stuck)->timeSinceEvaluation = 0.0F;
+		getTask(stuck)->restartDecisionTimer();
 		world->getComponent<MovementTarget>(stuck)->active = false;
 		decide(other);
 		ASSERT_EQ(getTask(stuck)->instanceId, instance);
@@ -10319,7 +10319,7 @@ namespace ecs::test {
 		// leaves it: stopped, its prompt decision had.
 		getTask(hauler)->navState = NavState::CantFindWayTo;
 		getTask(hauler)->routeFailureDecided = true;
-		getTask(hauler)->timeSinceEvaluation = 0.0F;
+		getTask(hauler)->restartDecisionTimer();
 		world->getComponent<MovementTarget>(hauler)->active = false;
 		const EntityID other = createColonist({-3.0F, 0.0F});
 		remember(other, otherPilePos, "Stone", assets::CapabilityType::Carryable);
@@ -11855,12 +11855,12 @@ namespace ecs::test {
 		ASSERT_TRUE(running(colonist, "cut_and_carry_in")) << "and works meanwhile";
 
 		const auto* trace = world->getComponent<DecisionTrace>(colonist);
-		float		lastDecision = trace->lastEvaluationTime;
+		auto		lastDecision = trace->evaluatedAt;
 		int			decisions = 0;
 		for (int frame = 0; frame < 150; ++frame) { // 3 s
 			world->update(kFrame);
-			if (trace->lastEvaluationTime != lastDecision) {
-				lastDecision = trace->lastEvaluationTime;
+			if (trace->evaluatedAt != lastDecision) {
+				lastDecision = trace->evaluatedAt;
 				++decisions;
 			}
 		}
@@ -14197,13 +14197,18 @@ namespace ecs::test {
 			return begun("cut_and_carry_in");
 		}
 
-		/// One update after his last decision, so that no look is due in the next.
-		void untilHeHasLooked() {
-			const uint64_t before = decisions();
-			for (int update = 0; update < 100 && decisions() == before; ++update) {
+		/// Until he has decided on his action and nothing more is due.
+		void untilHeIsSettled() {
+			const auto updatesDeciding = [&] {
+				const uint64_t before = decisions();
 				world->update(kUpdate);
+				return decisions() != before;
+			};
+			int quiet = 0;
+			for (int update = 0; update < 100 && quiet < 5; ++update) {
+				quiet = updatesDeciding() ? 0 : quiet + 1;
 			}
-			ASSERT_GT(decisions(), before);
+			ASSERT_EQ(quiet, 5);
 		}
 
 		/// The updates until he is off the task he is at, at most `most`.
@@ -14235,12 +14240,12 @@ namespace ecs::test {
 
 	class CanceledWorkTest : public WhileHeActsTest, public ::testing::WithParamInterface<CanceledWork> {};
 
-	// What takes his work from him stops him in the update after it, however lately he looked for
+	// What takes his work from him stops him in the update after it, though he looks for nothing
 	// better. Where he may finish all the same he is asked once, and not at every update.
 	TEST_P(CanceledWorkTest, StopsInTheNextUpdateOrIsAskedOnce) {
 		const CanceledWork& work = GetParam();
 		const EntityID colonist = work.crafts ? crafter() : cutter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		Task& task = *getTask(colonist);
 		switch (work.cancel) {
 			case Cancel::RowOff:
@@ -14283,17 +14288,71 @@ namespace ecs::test {
 		[](const auto& info) { return std::string(info.param.name); }
 	);
 
-	// At work he looks for better every half second of play.
-	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
+	TEST_F(WhileHeActsTest, AtWorkHeDecidesNothingUntilSomethingWakesHim) {
 		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		ai->resetDecisionCounts();
-		for (int update = 0; update < 20; ++update) {
+		const auto run = [&](int updates) {
+			for (int update = 0; update < updates; ++update) {
+				world->update(kUpdate);
+			}
+		};
+		makeStation({0.0F, 30.0F}, {{"Stone", 1}}, 1);
+		run(200);
+		EXPECT_TRUE(running(colonist, "craft_at_station"));
+		EXPECT_EQ(decisions(), 0U) << "other work of his rung among what came up";
+
+		Need& thirst = world->getComponent<NeedsComponent>(colonist)->get("thirst");
+		thirst.value = thirst.seekThreshold - 1.0F;
+		run(5);
+		EXPECT_EQ(decisionsFor(DecisionCause::NeedChanged), 1U) << "a need he goes for";
+		thirst.value = 100.0F;
+		run(5);
+		EXPECT_EQ(decisionsFor(DecisionCause::NeedChanged), 2U) << "and one that is met";
+		EXPECT_EQ(decisions(), 2U);
+
+		world->getComponent<Action>(colonist)->waiting = true;
+		run(40);
+		EXPECT_GE(decisionsFor(DecisionCause::Look), 1U) << "with his work done and only waiting, he looks about";
+	}
+
+	// An urgent need he can do nothing for lets him work on, and he takes what meets it up as it comes to be had.
+	TEST_F(WhileHeActsTest, AnUrgentNeedHeCouldNotMeetIsAskedAboutAgain) {
+		const EntityID colonist = crafter();
+		getTask(colonist)->searchAgainAt = 1'000'000; // he has given the search up
+		Need& thirst = world->getComponent<NeedsComponent>(colonist)->get("thirst");
+		thirst.value = thirst.criticalThreshold * 0.5F;
+		for (int update = 0; update < 100; ++update) {
 			world->update(kUpdate);
 		}
+		ASSERT_TRUE(running(colonist, "craft_at_station")) << "test setup: " << getTask(colonist)->reason;
+		remember(colonist, {0.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+		EXPECT_LE(updatesUntilHeStops(colonist, 40), 11);
+		EXPECT_EQ(getTask(colonist)->chain.needs, ecs::testing::shippedNeeds().bitOf("thirst"));
+	}
+
+	// Work of a higher rung than what he is at takes him off it within a second of its goal opening.
+	TEST_F(WhileHeActsTest, NewWorkWakesWhoeverItCouldOutrank) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		for (Need& need : world->getComponent<NeedsComponent>(colonist)->all()) {
+			need.value = 100.0F;
+		}
+		world->getComponent<NeedsComponent>(colonist)->get("recreation").value = 25.0F;
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "human/enjoy_nature") && world->getComponent<Action>(colonist)->isActive(); }));
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
+		ai->resetDecisionCounts();
+
+		const uint64_t before = GoalTaskRegistry::Get().openings();
+		const EntityID station = makeStation({10.0F, 0.0F}, {{"Stone", 1}}, 1, "Berry", 1.0e6F);
+		addItem(*world->getComponent<Inventory>(station), "Stone", 1);
+		for (int update = 0; update < 200 && GoalTaskRegistry::Get().openings() == before; ++update) {
+			world->update(kUpdate);
+		}
+		ASSERT_NE(GoalTaskRegistry::Get().openings(), before);
+		EXPECT_LE(updatesUntilHeStops(colonist, 40), 21);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));
-		EXPECT_EQ(decisionsFor(DecisionCause::Look), 2U);
-		EXPECT_EQ(decisions(), 2U) << "and decides for nothing else";
+		EXPECT_EQ(decisionsFor(DecisionCause::WorkOpened), 1U);
+		EXPECT_EQ(decisionsFor(DecisionCause::Look), 0U);
 	}
 
 	// The decision that finds an action begun is made in the next update, once for each action.
@@ -14308,10 +14367,10 @@ namespace ecs::test {
 	}
 
 	// What the player forbids or allows him is looked at once as it changes, and a priority of what he may do anyway
-	// waits for the look.
+	// waits for the action to end.
 	TEST_F(WhileHeActsTest, AChangeToWhatHeMayDoIsLookedAtOnce) {
 		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		const auto decisionsOver = [&](int updates) {
 			ai->resetDecisionCounts();
 			for (int update = 0; update < updates; ++update) {
@@ -14333,7 +14392,7 @@ namespace ecs::test {
 	// Control taken ends his work, and given back he has work again, each in the next update.
 	TEST_F(WhileHeActsTest, ControlTakenAndGivenBackIsCaughtInTheNextUpdate) {
 		const EntityID colonist = crafter();
-		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ASSERT_NO_FATAL_FAILURE(untilHeIsSettled());
 		ASSERT_EQ(ai->enterControl(colonist), AIDecisionSystem::OrderRefusal::None);
 		world->update(kUpdate);
 		EXPECT_FALSE(getTask(colonist)->isActive());

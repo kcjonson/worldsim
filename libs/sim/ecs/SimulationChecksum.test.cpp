@@ -246,13 +246,16 @@ namespace ecs {
 				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().skipTime(1.0); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
 				{ChecksumPart::Positions, [&] { setPosition(world, mover, pointFromLanding({1.001F, 2.0F})); }},
-				{ChecksumPart::Memories, [&] { world.getComponent<Memory>(mover)->rememberWorldEntity(pointFromLanding({9.0F, 9.0F}), 3, 1); }},
+				{ChecksumPart::Memories,
+				 [&] { world.getComponent<Memory>(mover)->rememberWorldEntity(pointFromLanding({9.0F, 9.0F}), 3, 1); }},
 				{ChecksumPart::Needs, [&] { world.getComponent<NeedsComponent>(mover)->get("hunger").value -= 0.001F; }},
 				{ChecksumPart::Tasks, [&] { world.getComponent<Task>(mover)->state = TaskState::Arrived; }},
-				{ChecksumPart::Inventories, [&] { world.getComponent<Inventory>(mover)->leftHand = ItemStack{.defName = "Berry", .quantity = 1}; }},
+				{ChecksumPart::Inventories,
+				 [&] { world.getComponent<Inventory>(mover)->leftHand = ItemStack{.defName = "Berry", .quantity = 1}; }},
 				{ChecksumPart::Goals, [&] { world.addComponent<WorkQueue>(mover, WorkQueue{}).addJob("Recipe_Test", 1, 0); }},
 				{ChecksumPart::Goals, [&] { world.getSystem<ActionSystem>().cutWork().start(placeKey(pointFromLanding(kPlaces[0]), 3)); }},
-				{ChecksumPart::Goals, [&] { world.getSystem<ActionSystem>().cutWork().add(placeKey(pointFromLanding(kPlaces[0]), 3), 1.0F); }},
+				{ChecksumPart::Goals,
+				 [&] { world.getSystem<ActionSystem>().cutWork().add(placeKey(pointFromLanding(kPlaces[0]), 3), 1.0F); }},
 				{ChecksumPart::Construction,
 				 [&] {
 					 ASSERT_TRUE(construction.commitFoundation(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "Wood")
@@ -319,6 +322,16 @@ namespace ecs {
 				{ChecksumPart::Ground,
 				 [&] {
 					 stretch.seedUnits = 1.0;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.reapedSquareMeters = 1.0;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
+					 stretch.unitsPerSquareMeter = 1.0;
 					 begin();
 				 }},
 				{ChecksumPart::Ground,

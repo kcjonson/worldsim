@@ -59,7 +59,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 37> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 38> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -97,6 +97,7 @@ namespace assets {
 		{.name = "idle_place_distance", .takesArgument = false, .tuning = {}},
 		{.name = "storage_distance", .takesArgument = false, .tuning = {}},
 		{.name = "on_blueprint", .takesArgument = false, .tuning = "within"},
+		{.name = "past_ripe", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -284,11 +285,19 @@ namespace assets {
 	struct TillEffect {
 		/// By somebody of level 10 in `skill`.
 		float		squareMetersPerHour = 0.0F;
+		float		stubbleSquareMetersPerHour = 0.0F; // of ground a crop stood on since it was tilled last
 		std::string skill;
 	};
 
 	/// The step's strip of a field is sown, along its rows, with the seed he holds for it.
 	struct SowEffect {
+		/// By somebody of level 10 in `skill`.
+		float		squareMetersPerHour = 0.0F;
+		std::string skill;
+	};
+
+	/// The step's strip of a field is reaped, along its rows, and what it gives is set down where the work ends.
+	struct ReapEffect {
 		/// By somebody of level 10 in `skill`.
 		float		squareMetersPerHour = 0.0F;
 		std::string skill;
@@ -308,7 +317,8 @@ namespace assets {
 		WearEffect,
 		UndressEffect,
 		TillEffect,
-		SowEffect>;
+		SowEffect,
+		ReapEffect>;
 
 	/// What an action works on, for matching an action group's member to its step's target.
 	struct ActionTarget {
@@ -626,7 +636,12 @@ namespace assets {
 
 	// --- Colony work and orders ------------------------------------------------------------------------
 
-	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till, Seed, Sow };
+	enum class WorkGoal : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Care, Root, Till, Seed, Sow, Reap };
+
+	/// Whether goals of that kind are worked strip by strip on a field.
+	[[nodiscard]] constexpr bool isWorkedInStrips(WorkGoal goal) {
+		return goal == WorkGoal::Till || goal == WorkGoal::Sow || goal == WorkGoal::Reap;
+	}
 
 	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, a
 	/// storage container, or a field.

@@ -67,7 +67,7 @@ namespace ecs {
 		struct Answer {
 			EntityID		  colonist = kInvalidEntity;
 			world::WorldPoint from; ///< where he stood: which side of a thing he would work it from goes by that
-			float			  askedAt = 0.0F;
+			std::uint64_t	  askedAt = 0; ///< on AIDecisionSystem's clock
 			bool			  inReach = false;
 		};
 		std::unordered_map<PlaceKey, std::vector<Answer>> answers;

@@ -78,8 +78,48 @@ namespace ecs {
 		++changes;
 	}
 
+	void OpenStrips::erasePatch(std::uint32_t patch) {
+		std::vector<OpenStrip> kept;
+		std::vector<Ends>	   keptGrounds;
+		for (std::size_t index = 0; index < strips.size(); ++index) {
+			if (strips[index].key.patch == patch) {
+				forgetGround(index);
+			} else {
+				kept.push_back(strips[index]);
+				keptGrounds.push_back(endGrounds[index]);
+			}
+		}
+		if (kept.size() == strips.size()) {
+			return;
+		}
+		strips = std::move(kept);
+		endGrounds = std::move(keptGrounds);
+		inBlocks.clear();
+		for (std::size_t index = 0; index < strips.size(); ++index) {
+			blockOf(strips[index].key).strips.push_back(static_cast<std::uint32_t>(index));
+		}
+		std::ranges::for_each(inBlocks, [this](Block& block) { measure(block); });
+		++changes;
+	}
+
+	void OpenStrips::setPastRipe(std::uint32_t patch, bool isPastRipe) {
+		for (Block& block : inBlocks) {
+			bool isOfPatch = false;
+			for (const std::uint32_t index : block.strips) {
+				if (OpenStrip& strip = strips[index]; strip.key.patch == patch) {
+					strip.isPastRipe = isPastRipe;
+					isOfPatch = true;
+				}
+			}
+			if (isOfPatch) {
+				measure(block);
+			}
+		}
+		++changes;
+	}
+
 	OpenStrips::Block& OpenStrips::blockOf(const fields::StripKey& key) {
-		const std::pair wanted(geometry::floorDiv(key.band, kBandsInBlock), key.segment);
+		const std::pair wanted(geometry::floorDiv(key.band, kBandsInBlock), std::int32_t{key.segment});
 		const auto		place =
 			std::ranges::lower_bound(inBlocks, wanted, {}, [](const Block& block) { return std::pair(block.bands, block.segment); });
 		if (place != inBlocks.end() && std::pair(place->bands, place->segment) == wanted) {
@@ -104,6 +144,7 @@ namespace ecs {
 				std::max({block.radiusMeters, world::distanceMeters(middle, strip.firstEnd), world::distanceMeters(middle, strip.lastEnd)});
 			block.atBest.squareMeters = std::max(block.atBest.squareMeters, strip.squareMeters);
 			block.atBest.storageMeters = std::min(block.atBest.storageMeters, strip.storageMeters);
+			block.atBest.isPastRipe = block.atBest.isPastRipe || strip.isPastRipe;
 		}
 		block.radiusMeters += kRoundingMeters;
 	}

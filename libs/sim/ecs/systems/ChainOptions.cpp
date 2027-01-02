@@ -124,6 +124,8 @@ namespace ecs {
 					return GoalType::Seed;
 				case assets::WorkGoal::Sow:
 					return GoalType::Sow;
+				case assets::WorkGoal::Reap:
+					return GoalType::Reap;
 				case assets::WorkGoal::Root:
 				case assets::WorkGoal::Care:
 					break;
@@ -1030,7 +1032,7 @@ namespace ecs {
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
 				.cutSkill = takes && actingEntry->duration == assets::ActionDuration::FromDurability ? &actingEntry->skill : nullptr,
 				// Nothing is brought back from a strip.
-				.ranksByTrip = weighsTrip && work.goal != assets::WorkGoal::Till && work.goal != assets::WorkGoal::Sow,
+				.ranksByTrip = weighsTrip && !assets::isWorkedInStrips(work.goal),
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
@@ -1434,7 +1436,7 @@ namespace ecs {
 		unknown = static_cast<NeedMask>(unknown & ~known);
 		const Task& task = decision.currentTask;
 		const auto	urgentServed = static_cast<NeedMask>(needsSeenTo(task) & task.urgentNeedsAtDecision);
-		const bool	givenUp = m_elapsedTime < task.searchAgainAt;
+		const bool	givenUp = decisionClock.now() < task.searchAgainAt;
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			NeedMask	missing = 0;
 			const Need* pressing = nullptr;
@@ -4268,7 +4270,7 @@ namespace ecs {
 			const auto*							  strips = world->tryGetSystem<StripSystem>();
 			const std::optional<fields::StripKey> held = heldStrip(decision.currentTask, offer);
 			// He finishes a delivery he has begun first, and begins no strip with an armful: goods he lifted off the field would
-			// be put down on it again, and it is clear only while he holds them.
+			// be put down on it again, and to till or sow it is clear only while he holds them. To reap he needs his hands free.
 			const bool isLaden = carriesLoad(decision.currentTask) || holdsArmful(decision.inventory);
 			if (strips == nullptr || !(held.has_value() ? strips->mayKeepStrip(decision.entity, *held)
 														: !isLaden && strips->mayBeginStrip(goal.destinationEntity, *stripWork))) {
@@ -5353,7 +5355,7 @@ namespace ecs {
 			offer.sourceLeft = picked.ranked.front().left;
 			noteReturnTrip(decision, offer, picked.ranked.front());
 			if (const auto* strip = std::get_if<fields::StripKey>(&offer.source.identity); strip != nullptr && strip->work == fields::StripWork::Sow) {
-				offer.goal.quantity = seedToBring(decision, offer, *strip);
+				offer.goal.quantity = offer.isOnCredit ? 0U : seedToBring(decision, offer, *strip);
 				if (offer.goal.quantity > 0) {
 					offer.goal.quantity = std::min(offer.goal.quantity, liftForWork(decision, offer.goal.item));
 					if (offer.goal.quantity == 0) {
@@ -5447,6 +5449,15 @@ namespace ecs {
 			}
 #endif
 			if (!takeQueryPick(picked, first, option)) {
+				const auto* key = std::get_if<fields::StripKey>(&offer.source.identity);
+				const bool	fetchesSeed = key != nullptr && key->work == fields::StripWork::Sow && offer.goal.quantity > 0;
+				const auto* strips = fetchesSeed ? world->tryGetSystem<StripSystem>() : nullptr;
+				const OpenStrip* strip = strips != nullptr ? strips->find(*key) : nullptr;
+				if (strip != nullptr && !offer.isOnCredit && strips->mayBeginOnCredit(decision.entity, *strip, offer.source.position)) {
+					offer.isOnCredit = true;
+					option.reservedBy = {};
+					resolveChainTarget(decision, offer, option);
+				}
 				return;
 			}
 			// A refused pick gives way to the next candidate the query already ranked that is not refused; no query is

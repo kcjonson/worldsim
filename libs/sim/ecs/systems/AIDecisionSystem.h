@@ -97,7 +97,6 @@ class ActionSystem;
 /// The colonist whose task this is decides at the AI's next update: shouldReEvaluate's interval check
 /// passes. The one way another system asks for a decision now. `cause` is only counted (DecisionCounts).
 inline void requestDecision(Task& task, DecisionCause cause = DecisionCause::Timer) {
-	task.timeSinceEvaluation = std::numeric_limits<float>::max();
 	task.decisionAskedFor = cause;
 }
 
@@ -273,6 +272,8 @@ struct ChainOffer {
 	std::optional<PlaceKey> pileSetOutFor;
 	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
 	std::optional<std::size_t> awaitingRoomAt;
+	/// Sowing for which he knows no seed he can get, and which what the field is owed begins without any.
+	bool isOnCredit = false;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
 	uint32_t sourceLeft = 0;
 	/// While he gathers for the root, this kind of goods or others of his load: the units another trip would be for, were he to
@@ -810,9 +811,12 @@ private:
 	[[nodiscard]] std::optional<DecisionCause>
 	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
-	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
-	/// may do, or it is time to look for better work. Asked every update, so the first two are lookups.
-	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
+	/// Why somebody who acts or strolls decides now: something came to take his work from him, or the player changed what he
+	/// may do. While he strolls, idles, or is in an episode he also looks for better work now and then. While he works, eats,
+	/// or sleeps (`action`) he doesn't: a need that changed level wakes him, and so does new work that could outrank what he
+	/// is at. Asked every update, so each is a lookup.
+	[[nodiscard]] std::optional<DecisionCause>
+	causeWhileAtIt(EntityID entity, struct Task& task, const struct NeedsComponent& needs, const struct Action* action) const;
 
 	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
 	/// has been written.
@@ -2363,23 +2367,22 @@ private:
 	/// The ladder positions of the rungs options are ranked on, read from PriorityConfig at each update
 	assets::DecisionRungs m_rungs;
 
-	/// How often to re-evaluate tasks (seconds)
-	static constexpr float kReEvalInterval = 0.5F;
+	/// How often somebody walking to what he chose, in an episode, or with nothing to do decides again, in updates
+	static constexpr std::uint32_t kReEvalInterval = ticks::updatesFor(0.5);
 
-	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
-	static constexpr float kLookPlaySeconds = 0.5F;
+	/// How often somebody who strolls or idles looks for better work (Task::updatesSinceDecision), and
+	/// the least time between decisions for new work while he acts
+	static constexpr std::uint32_t kLookUpdates = ticks::updatesFor(1.0);
 
 	/// workPrioritiesRevision as this update began
 	std::uint64_t workTableRevision = 0;
 
-	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
-	static constexpr float kWildReEvalInterval = 4.0F;
+	/// How often a wild animal re-evaluates: it has no work to be pulled onto, so it can wait.
+	static constexpr std::uint32_t kWildReEvalInterval = ticks::updatesFor(4.0);
 
-	/// The seconds of play this system was updated with, summed, like the
-	/// re-decide timer (Task::timeSinceEvaluation). Stamps DecisionTrace::lastEvaluationTime.
-	/// Regrowth waits, and how long a pile has lain, run on
+	/// The play this system was updated with. Regrowth waits, and how long a pile has lain, run on
 	/// TimeSystem::simulationSeconds instead, the clock both are stamped on.
-	float m_elapsedTime = 0.0F;
+	ticks::Clock decisionClock;
 
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;

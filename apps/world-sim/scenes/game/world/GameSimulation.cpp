@@ -244,9 +244,11 @@ namespace world_sim {
 			dropOffStructure(std::move(goods), at, fallback);
 		});
 		aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
+		ecsWorld.getSystem<ecs::StripSystem>().setDropResourceCallback(enqueueResourceDrop);
 		ecsWorld.getSystem<ecs::CraftingGoalSystem>().setDropResourceCallback(enqueueResourceDrop);
 		aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
+		actionSystem.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 		constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		constructionSystem.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 		const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {

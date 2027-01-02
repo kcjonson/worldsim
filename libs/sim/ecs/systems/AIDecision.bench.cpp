@@ -36,8 +36,8 @@
 // his arms have no room for any other kind. Each is put back in that state before every decision, and the run fails if one
 // isn't in it. With range(4) he carries that many other kinds for the same box as well.
 //
-// BM_HeldWorkCheck: the gathering's colony, those with work at a cut and the rest strolling, in updates in which nobody decides: what asking each one
-// whether his work still holds costs, which every update of every action pays.
+// BM_HeldWorkCheck: the gathering's colony, those with work at a cut and the rest strolling, in updates in which nobody decides: what
+// asking each one whether his work still holds costs, which every update of every action pays.
 //
 // BM_ColonyHaulersDecision: the loaded haulers of a colony some way in, each with range(4) other kinds in his load: range(2)
 // Storage Boxes under the mixed rules and levels of colonyRules and stockAt, and range(3) piles of every kind all over.
@@ -69,7 +69,8 @@
 // Each round begins with everybody at his work and where he stands for it. The run fails if somebody doesn't get there, or in
 // case 2 if not all twenty looked at their ground. range(1) at 1 has them sow fields tilled beforehand, each fetching the
 // seed for his strip from a storage container of his own 5 m off. That isn't run in case 2: a sower looks at his ground by the
-// same code as a tiller, and at the shipped pace is through his strip before the last has come to his. Logging is silenced
+// same code as a tiller, and at the shipped pace is through his strip before the last has come to his. range(1) at 2 has them
+// reap fields that are ripe all over, as 1 is run and no case 2, since a reaper looks at no ground. Logging is silenced
 // (QuietLogs): an unquieted run prints a line for every tuft turned under and every action begun, inside what is timed.
 
 #include "AIDecisionSystem.h"
@@ -694,8 +695,8 @@ namespace {
 	constexpr const char* kChainCreature = "BenchChain";
 
 	/// What a run wires: BM_ChainWorkDecision's resting creature and cut, or BM_ChainGatheringDecision's shipped work
-	/// entries, or BM_FieldStripsDecision's tilling or BM_Tilling's sowing, for a creature with no chain of its own.
-	enum class BenchChains : uint8_t { RestingAndCutting, Gathering, Tilling, Sowing };
+	/// entries, or BM_FieldStripsDecision's tilling or BM_Tilling's sowing or reaping, for a creature with no chain of its own.
+	enum class BenchChains : uint8_t { RestingAndCutting, Gathering, Tilling, Sowing, Reaping };
 
 	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired, std::string_view tilledPerHour = "36") {
 		auto loaded = std::make_unique<ChainLibrary>();
@@ -739,6 +740,13 @@ namespace {
   <query id="seed_to_get"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="sow"><have item="seed" fetch="get_seed"/><go to="source"/><do action="sow" claims="use inbound in_flight"/></chain>
   <chain id="get_seed"><go query="seed_to_get"/><do action="withdraw" claims="source_quantity"/></chain>
+</colonyWork>)";
+		} else if (wired == BenchChains::Reaping) {
+			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
+  <row id="farming" label="Farming"/>
+  <work id="harvest_crops" goal="reap" category="farming" rung="committed_work"><source query="ripe_strip"/><chain id="reap"/></work>
+  <query id="ripe_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/><weigh fact="past_ripe" by="600"/></query>
+  <chain id="reap"><go to="source"/><do action="reap" claims="use"/></chain>
 </colonyWork>)";
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
@@ -1108,7 +1116,7 @@ namespace {
 				world.updateOnly(ai, kTickSeconds);
 				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 				for (const ecs::EntityID e : colonists) {
-					if (world.getComponent<ecs::Task>(e)->timeSinceEvaluation > 1.0F) {
+					if (world.getComponent<ecs::Task>(e)->decisionAskedFor.has_value()) {
 						return std::nullopt;
 					}
 				}
@@ -1469,6 +1477,7 @@ namespace {
 		return true;
 	}
 
+	enum class FieldWork : std::uint8_t { Till, Sow, Reap };
 	enum class AtOnce : std::uint8_t { Nothing, Stop, EnterHalfMetre };
 
 	void BM_Tilling(benchmark::State& state) {
@@ -1477,7 +1486,7 @@ namespace {
 		constexpr int kFields = 5;
 		constexpr int kMostUpdates = 2000;
 		const auto	  atOnce = static_cast<AtOnce>(state.range(0));
-		const bool	  sows = state.range(1) != 0;
+		const auto					  work = static_cast<FieldWork>(state.range(1));
 		registerWorkDefs();
 		auto& materials = assets::ConstructionRegistry::Get();
 		materials.clear();
@@ -1490,7 +1499,9 @@ namespace {
 			return;
 		}
 		const std::unique_ptr<ChainLibrary> chains =
-			sows ? loadChainLibrary(BenchChains::Sowing) : loadChainLibrary(BenchChains::Tilling, atOnce == AtOnce::EnterHalfMetre ? "2" : "36");
+			work == FieldWork::Sow	  ? loadChainLibrary(BenchChains::Sowing)
+			: work == FieldWork::Reap ? loadChainLibrary(BenchChains::Reaping)
+									  : loadChainLibrary(BenchChains::Tilling, atOnce == AtOnce::EnterHalfMetre ? "2" : "36");
 		if (!chains->errors.empty()) {
 			state.SkipWithError(chains->errors.front().c_str());
 			return;
@@ -1516,12 +1527,17 @@ namespace {
 			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
 			storeSeed(world);
 			hectares.place(world, kFields, 5, 5);
-			if (sows) {
+			if (work != FieldWork::Till) {
 				world.registerSystem<ecs::WeatherSystem>(ecs::test::planetAt(120, 0));
-				world.registerSystem<ecs::CropSystem>().setFields(&hectares.store, &hectares.worked);
+				auto& crops = world.registerSystem<ecs::CropSystem>();
+				crops.setFields(&hectares.store, &hectares.worked);
 				for (const fields::Field& field : hectares.store.all()) {
-					const fields::RowAxes drawn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
-					hectares.worked.join(fields::axesOf(field), {fields::movedToRows(drawn, fields::axesOf(field), field.ring).value()});
+					const fields::RowAxes					   drawn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
+					const std::vector<geometry::RegionPolygon> whole{fields::movedToRows(drawn, fields::axesOf(field), field.ring).value()};
+					hectares.worked.join(fields::axesOf(field), whole);
+					if (work == FieldWork::Reap) {
+						crops.setGrowth(crops.sow(field, whole), {.degreeDays = static_cast<double>(ecs::test::kRipeDegreeDays)});
+					}
 				}
 			}
 			strips.setFields(&hectares.store, &hectares.worked);
@@ -1547,10 +1563,13 @@ namespace {
 			}
 			// The fields are looked over and cut before anybody comes.
 			strips.setStripsCutPerUpdate(100'000);
-			const auto isCut = [&] {
-				return std::ranges::all_of(hectares.entities, [&](ecs::EntityID field) {
+			const fields::StripWork cutFor = work == FieldWork::Till  ? fields::StripWork::Till
+											 : work == FieldWork::Sow ? fields::StripWork::Sow
+																	  : fields::StripWork::Reap;
+			const auto				isCut = [&] {
+				 return std::ranges::all_of(hectares.entities, [&](ecs::EntityID field) {
 					// 95 of 1.05 m across a hectare are whole, and what is left at its edge is narrower.
-					return sows ? strips.openStrips(field, fields::StripWork::Sow).size() >= 950U : strips.openStrips(field).size() == 1000U;
+					 return strips.openStrips(field, cutFor).size() >= (work == FieldWork::Till ? 1000U : 950U);
 				});
 			};
 			for (int update = 0; update < kMostUpdates && !isCut(); ++update) {
@@ -1566,7 +1585,7 @@ namespace {
 			for (int c = 0; c < kColonists; ++c) {
 				const float x = (static_cast<float>(c) * 25.0F) + 5.0F;
 				ecs::Memory known;
-				if (sows) {
+				if (work == FieldWork::Sow) {
 					const world::WorldPoint at = fromLanding(x + 5.0F, 0.0F);
 					const ecs::EntityID		container = ecs::test::seedStoreAt(world, at, 10'000);
 					world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef});
@@ -1703,6 +1722,8 @@ BENCHMARK(BM_Tilling)
 	->Args({2, 0})
 	->Args({0, 1})
 	->Args({1, 1})
-	->ArgNames({"atOnce", "sows"})
+	->Args({0, 2})
+	->Args({1, 2})
+	->ArgNames({"atOnce", "work"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);

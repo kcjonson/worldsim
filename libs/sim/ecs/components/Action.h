@@ -202,7 +202,7 @@ namespace ecs {
 		float skillLevel = 0.0F;
 	};
 
-	/// The strip of a field a `<till>` or a `<sow>` works. How far it has come is the strip's Stretch.
+	/// The strip of a field a `<till>`, a `<sow>`, or a `<reap>` works. How far it has come is the strip's Stretch.
 	struct WorkedStrip {
 		fields::StripKey strip;
 		double			 millimetersPerSecond = 0.0; // along the row, of game time
@@ -291,7 +291,7 @@ namespace ecs {
 	};
 
 	/// The target of the action's one target-acting row (`take`, `put`, `work`, `craft`, `install`, `kill`, `wear`,
-	/// `undress`, or `till`), by its kind. A row names no target; the chain's `do` supplies it when the action starts.
+	/// `undress`, `till`, `sow`, or `reap`), by its kind. A row names no target; the chain's `do` supplies it when the action starts.
 	using ActionRowTarget =
 		std::variant<std::monostate, TakeSource, WorkedBlueprint, CraftAtStation, PutReceiver, PackagedThing, KilledCreature, ChangedGarment, WorkedStrip>;
 
@@ -335,6 +335,9 @@ namespace ecs {
 
 		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
+
+		/// Its work is done and it waits for others, a wall for whoever stands in it, so he looks for something else to do.
+		bool waiting = false;
 
 		/// The target of the one row of the action that acts on one, by its kind.
 		ActionRowTarget rowTarget;
@@ -406,7 +409,7 @@ namespace ecs {
 		/// The garment put on or taken off; none for any other action.
 		[[nodiscard]] const ChangedGarment* changedGarment() const { return std::get_if<ChangedGarment>(&rowTarget); }
 
-		/// The strip tilled; none for any other action.
+		/// The strip worked; none for any other action.
 		[[nodiscard]] const WorkedStrip* workedStrip() const { return std::get_if<WorkedStrip>(&rowTarget); }
 		[[nodiscard]] WorkedStrip*		 workedStrip() { return std::get_if<WorkedStrip>(&rowTarget); }
 
@@ -425,6 +428,7 @@ namespace ecs {
 			targetPosition = {};
 			startPosition = {};
 			interruptable = true;
+			waiting = false;
 			rowTarget = std::monostate{};
 			decidedDuring = false;
 			heldTarget = kInvalidEntity;

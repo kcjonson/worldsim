@@ -21,6 +21,7 @@ namespace ecs {
 		// Something came up
 		NeedCritical,
 		NeedUrgent,
+		NeedChanged, // while he acts, a need eased past a level, or came to be one he goes for
 		RouteFailed,
 		NowhereToStand,
 		WorkLost,		  // something came to take from him what he acts at, or strolls for (WorkLoss)
@@ -28,9 +29,10 @@ namespace ecs {
 		NoTask,			  // his last ended
 		Arrived,		  // he stands at a step that acts, its action not begun
 		ActionStarted,	  // the first decision of each action
+		WorkOpened,		  // while he acts below the work rungs, there is new work for the colony
 
 		// The clock
-		Look,	   // half a second of play since he last decided, while he acts or strolls
+		Look,	   // a second of play since he last decided, while he strolls or idles, and half of one in an episode
 		Timer,	   // the interval, with a task
 		HoldTimer, // the interval, with none to do
 	};
@@ -38,8 +40,8 @@ namespace ecs {
 
 	/// As /api/state?what=decisions names them.
 	inline constexpr std::array<const char*, kDecisionCauses> kDecisionCauseNames = {
-		"order",		"bump",		   "episode",	  "goodsLifted",	"goodsSetDown", "clothesChange", "leftColony", "needCritical", "needUrgent",
-		"routeFailed", "nowhereToStand", "workLost", "workTableChanged", "noTask", "arrived", "actionStarted", "look", "timer", "holdTimer",
+		"order",		"bump",		   "episode",	  "goodsLifted",	"goodsSetDown", "clothesChange", "leftColony", "needCritical", "needUrgent", "needChanged",
+		"routeFailed", "nowhereToStand", "workLost", "workTableChanged", "noTask", "arrived", "actionStarted", "workOpened", "look", "timer", "holdTimer",
 	};
 
 } // namespace ecs

@@ -33,7 +33,8 @@ namespace ecs {
 		struct Block {
 			std::int64_t bands = 0; // which ten of them
 			std::int32_t segment = 0;
-			/// What no strip of the block is better than: the most ground, the least way to storage, and both ends in its middle.
+			/// What no strip of the block is better than: the most ground, the least way to storage, past ripe if any is, and both ends
+			/// in its middle.
 			OpenStrip				   atBest;
 			double					   radiusMeters = 0.0; // from its middle, round both ends of every strip
 			std::vector<std::uint32_t> strips;			   // indices in all(), ascending
@@ -63,6 +64,10 @@ namespace ecs {
 		void put(const OpenStrip& strip);
 		void erase(const fields::StripKey& key);
 		void clear();
+		/// All those of that patch (StripKey::patch), at once.
+		void erasePatch(std::uint32_t patch);
+		/// Whether what stands on that patch is losing its yield.
+		void setPastRipe(std::uint32_t patch, bool isPastRipe);
 		template <typename MetersFrom>
 		void measureStorage(const MetersFrom& metersFrom) {
 			for (OpenStrip& strip : strips) {

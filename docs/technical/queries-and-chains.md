@@ -41,7 +41,7 @@ The code that hard-wires what a creature can do and how each thing is done:
   `startPlacePackagedAction`) and the `Action` factories. The `ActionRowTarget` variant stays, with one
   struct per kind of thing a row acts on (`TakeSource`, `PutReceiver`, `WorkedBlueprint`, `CraftAtStation`,
   `PackagedThing`, `WorkedStrip`): it holds the target of the one row of a `do`'s action that acts on one (`take`, `put`,
-  `work`, `craft`, `install`, `till`, or `sow`). A row names no target and the `do` fills it, so the variant is not a list
+  `work`, `craft`, `install`, `till`, `sow`, or `reap`). A row names no target and the `do` fills it, so the variant is not a list
   a modder's data extends.
 - The hand-written leg sequencing: `Task::chainStep`, `ActionSystem::headToDeposit`,
   `ActionSystem::carryHarvestIn`, and the PlacePackaged legs.
@@ -841,8 +841,9 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
 | `<wear>` | puts on the garment the creature holds, for the reason its change of clothes gives; what it clashes with comes off and goes where it goes ([Changing clothes](#changing-clothes)). A garment no longer held takes nothing |
 | `<undress what>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing. With `what="gear"` it takes off every pack and piece of armour the creature has on instead, whatever the step's target, and lays them down beside it ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
-| `<till squareMetersPerHour skill>` | tills the strip of a field the step acts on, from the end the creature was offered or from where its work there stopped, walking along with it ([The moving action](./ground-state-and-strips.md#the-moving-action)). The rate is that of level 10 in `skill`. The action is open-ended and ends at the end of the strip |
+| `<till squareMetersPerHour stubbleSquareMetersPerHour skill>` | tills the strip of a field the step acts on, from the end the creature was offered or from where its work there stopped, walking along with it ([The moving action](./ground-state-and-strips.md#the-moving-action)). The rates are those of level 10 in `skill`, the second for ground a crop was harvested from, which may be left out and is then the first. The action is open-ended and ends at the end of the strip |
 | `<sow squareMetersPerHour skill>` | sows the strip of a field the step acts on, as `<till>` tills one, with the crop its field grows. It uses a unit of the seed the chain brought as it begins the ground that unit sows, and ends at the end of the strip or where the seed runs out ([Sowing](./crops.md#sowing)) |
+| `<reap squareMetersPerHour skill>` | reaps the strip of a field the step acts on, as `<till>` tills one, of a ripe planting. When the work on it ends, however it ends, what it gave goes down there as one pile ([Harvest](./crops.md#harvest)) |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
@@ -863,7 +864,7 @@ finish.
   [Game clock](../design/features/game-clock.md)); `workFrom="durability" skill="Harvesting"`, the target's
   durability over the work rate that skill gives, 10 a game minute untrained; `workFrom="job"`, the station's current job's work amount
   at the fixed rate of 100 work ticks a game minute, with no `skill`; or nothing, with an open-ended effect
-  (`<work>`, `<till>`, `<sow>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
+  (`<work>`, `<till>`, `<sow>`, `<reap>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
 - An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
   changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. One with
@@ -1092,8 +1093,9 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
 | `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
-| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills or sows, the walk to a strip for the ground it has open; 0 for any other asker |
+| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills, sows, or reaps, the walk to a strip for the ground it has open; 0 for any other asker |
 | `storage_distance` | item | 0 m and up | straight-line metres from a strip of a field to the nearest shared storage container; 0 with none, and for any other candidate |
+| `past_ripe` | item | 0 or 1 | whether what stands on a strip of a field is past ripe and losing its yield; 0 for any other candidate |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
 one fact, `fits_meal_time`; no query asks what hour it is.
@@ -1508,6 +1510,10 @@ planned, and looks again in this way only when that ground is on a blueprint. No
 sleep or relieve himself is kept while he walks there, and a sleep is kept until it ends, so what the player plans there
 meanwhile doesn't turn him away.
 
+Furniture is kept clear of too: with the body of an installed item within 0.95 m of where he stands, he goes to the nearest
+ground within 2 m, straight out and in the same room, where all of him is clear of every item, sleeper, wall, and blueprint.
+With none he lies where he stands.
+
 ### Claims on steps
 
 A `do` step names the claims it holds with `claims`, from the claim kinds of
@@ -1771,7 +1777,7 @@ per goal, item, and work entry to every colony member.
 ```
 
 - `goal` names the goal type the entry serves (`haul`, `harvest`, `clear`, `craft`, `build`,
-  `deconstruct`, `place_packaged`, `till`, `seed`, `sow`, `care`, with `need` naming the need for a care goal), or `root`
+  `deconstruct`, `place_packaged`, `till`, `seed`, `sow`, `reap`, `care`, with `need` naming the need for a care goal), or `root`
   for any root goal (the carry-in). The engine offers the entry once per goal of that type and, for
   goals that take items, once per item the goal still wants; `goal` in the entry's queries is that
   item.
@@ -2511,7 +2517,7 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
   time, and nothing is recorded against it). The piles he had a way to at the last count are asked about first, then those
   asked about longest ago, the nearest of them first, so piles he can't get to never keep one beside him out for good. Else, with the only hauler on other
   ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
-- **The place to stand is searched for once.** A colonist at his plant decides every half second of play, with as many piles to ask about
+- **The place to stand is searched for once.** A colonist at his plant may decide time and again, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
   that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
@@ -2747,7 +2753,7 @@ wanders.
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
   draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
   ends the decision instead, for a few decisions.
-- A walking wander decides every half second of play, as an action does. Each decision keeps the
+- A walking wander decides once a second of play. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
@@ -3036,7 +3042,7 @@ the lesson.
    `WokenSleeperCarriesOutTheNewTask`).
 5. A creature decides at once on no task, on arrival, as an action starts, on losing its work, on a need newly critical, on the first route
    failure, on a landed cut or gathering pickup, or on a requested decision (`requestDecision`),
-   otherwise on the 0.5 s interval (of play while a colonist acts or strolls), and never every frame while a failure persists
+   otherwise on the 0.5 s interval, 1 s while he strolls and not while he acts, and never every frame while a failure persists
    (`CrossingIntoCriticalDecidesAtOnce`, `AColonistWhoseEveryRouteFailsDecidesOnTheInterval`).
 6. A step start that starts nothing ends the task, the target is checked on arrival, and stale memory of
    it is forgotten (`ACutWhoseTreeIsGoneEndsAndTheArmfulIsCarriedIn`,

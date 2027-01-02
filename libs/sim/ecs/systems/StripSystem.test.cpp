@@ -126,7 +126,7 @@ namespace ecs::test {
 			}
 
 			static StripKey keyOf(EntityID field, std::int32_t band, std::int32_t segment, std::int32_t rows = 0) {
-				return {.field = field, .rowMillidegrees = rows, .band = band, .segment = segment};
+				return {.field = field, .rowMillidegrees = rows, .band = band, .segment = fields::segmentNumber(segment)};
 			}
 
 			[[nodiscard]] float metersAlong(const world::WorldPoint& place) const { return frame.meters(place).x; }

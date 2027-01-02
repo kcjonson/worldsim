@@ -14,6 +14,7 @@
 #include <construction/ConstructionWorld.h>
 #include <ecs/ChunkHolding.h>
 #include <ecs/EntityPosition.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/ItemCounts.test.h>
 #include <ecs/MarkRegistry.h>
 #include <ecs/StorageChanges.h>
@@ -22,8 +23,10 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
@@ -32,6 +35,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
+#include <ecs/systems/CropSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -39,6 +43,7 @@
 #include <fields/RowAxes.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Polygon.h>
+#include <polygon/Region.h>
 #include <ticks/Tick.h>
 #include <world/coordinates/Frame.h>
 #include <worldgen/data/GeneratedWorld.h>
@@ -52,6 +57,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -414,6 +420,75 @@ namespace {
 		EXPECT_EQ(marked.size(), 8U) << "a thing set down on the field again has a mark of its own";
 		EXPECT_EQ(onTheField(), 0);
 		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
+	}
+
+	// The shipped rules and assets, and nobody's hand in it once the crop is chosen. Needs are kept full, and a crop ripens as soon
+	// as all of the field is sown, or it would take a year. Without it each part may work and the next never come.
+	TEST(HeadlessGameTest, AFieldGrownFromWildSeedIsSownAgainAndAgainFromItsOwnGrain) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest(120);
+		RecordedStart										  start = startOfTwo(*planet);
+		start.party = {{.name = "Ann", .skills = {{"Farming", 20.0F}}}, {.name = "Bo", .skills = {{"Farming", 20.0F}}}};
+		HeadlessGame game({.data = data, .planet = planet, .game = {.start = start, .orders = {}}, .workers = Workers::WaitedFor});
+		ecs::World&	 entities = game.entities();
+		auto&		 crops = entities.getSystem<ecs::CropSystem>();
+		game.step();
+		const ecs::EntityID box = put(game, "StorageBox");
+		ASSERT_NE(box, ecs::kInvalidEntity);
+		game.step();
+
+		const geometry::Ring ring{{0, 0}, {3000, 0}, {3000, 2000}, {0, 2000}};
+		auto&				 construction = entities.getSystem<ecs::ConstructionSystem>();
+		fields::FieldStore&	 drawnFields = game.running().fields();
+		world::WorldPoint	 corner;
+		for (int index = 0; drawnFields.all().empty() && index < 400; ++index) {
+			corner = game.home() + glm::vec2(static_cast<float>(index % 20) * 2.0F - 20.0F, static_cast<float>(index / 20) * 2.0F - 24.0F);
+			const world::Frame frame = world::Frame::at(corner);
+			if (construction.wouldClear(frame.ring(ring)).isClear()) {
+				(void)fields::makeField(entities, drawnFields, game.running().drawnAreas(), frame, ring, 0);
+			}
+		}
+		ASSERT_EQ(drawnFields.all().size(), 1U);
+		// Off the field on every side, as one or another may stand where nobody gets to it.
+		for (const glm::vec2 at : {glm::vec2{-3.0F, 1.0F}, glm::vec2{6.0F, 1.0F}, glm::vec2{1.5F, -3.0F}, glm::vec2{1.5F, 5.0F}}) {
+			game.items().spawnEntity("CropOne", corner + at, 0);
+		}
+		ASSERT_EQ(drawnFields.setCrop(drawnFields.all().front().id, assets::AssetRegistry::Get().getDefNameId("CropOne")), "");
+
+		const auto squareMeters = [&game](fields::GroundState state) {
+			double area = 0.0;
+			for (const fields::GroundPatch& patch : game.running().workedGround().patches()) {
+				for (const geometry::RegionPolygon& polygon : patch.ground) {
+					area += patch.use.state == state ? geometry::regionAreaSquareMeters(polygon) : 0.0;
+				}
+			}
+			return area;
+		};
+		int timesSown = 0;
+		for (std::uint32_t step = 0; step < ticks::updatesFor(2400.0) && timesSown < 3; ++step) {
+			for (auto [colonist, needs] : entities.view<ecs::NeedsComponent>()) {
+				for (ecs::Need& need : needs.all()) {
+					need.value = 100.0F;
+				}
+			}
+			game.step();
+			const std::vector<fields::Planting>& plantings = crops.plantings().all();
+			const bool isGreen = !plantings.empty() && std::ranges::all_of(plantings, [](const fields::Planting& planting) {
+				return planting.growth.degreeDays < 1000.0;
+			});
+			if (isGreen && squareMeters(fields::GroundState::Sown) > 5.9) {
+				++timesSown;
+				std::vector<fields::PlantingId> sown;
+				std::ranges::transform(plantings, std::back_inserter(sown), &fields::Planting::id);
+				for (const fields::PlantingId planting : sown) {
+					crops.setGrowth(planting, {.degreeDays = 3000.0});
+				}
+			}
+		}
+		EXPECT_EQ(timesSown, 3) << "Tilled " << squareMeters(fields::GroundState::Tilled) << ", Sown "
+								<< squareMeters(fields::GroundState::Sown) << ", Worked " << squareMeters(fields::GroundState::Worked)
+								<< " square metres, and grain in the box: "
+								<< ecs::availableQuantity(*entities.getComponent<ecs::Inventory>(box), "CropOneGrain");
 	}
 
 	// Two pieces of furniture given each other's places, by the game's own rule for setting a crate down.

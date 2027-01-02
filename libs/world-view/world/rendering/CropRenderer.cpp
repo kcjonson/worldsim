@@ -8,6 +8,7 @@
 #include <cedar/primitives/Primitives.h>
 #include <cedar/vector/MeshBounds.h>
 #include <core/IntegerDivision.h>
+#include <polygon/Polygon.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -53,6 +54,10 @@ namespace worldview {
 			return blocks;
 		}
 
+		std::int64_t standMillimetersOf(std::uint32_t crop) {
+			return fields::standMillimeters(*assets::AssetRegistry::Get().getDefinitionById(crop)->cultivation);
+		}
+
 		// Stands the block's stands upright with the ground turned by `turn` and its rows by `rowTurn` more.
 		void standUpright(CropRenderer::Block& block, double turn, double rowTurn) {
 			for (CropRenderer::List& list : block.lists) {
@@ -94,6 +99,7 @@ namespace worldview {
 		const assets::AssetRegistry&			registry = assets::AssetRegistry::Get();
 		const std::vector<fields::GroundPatch>& grounds = sown.worked.patches();
 		patches.resize(grounds.size());
+		followReaping(sown.worked);
 		bool hasUploaded = false;
 		for (std::size_t index = 0; index < grounds.size(); ++index) {
 			Patch&						   patch = patches[index];
@@ -121,7 +127,8 @@ namespace worldview {
 							 .fastest = fields::stagesBegun(cultivation, fields::standDegreeDays(degreeDays, fields::kMostAhead)),
 							 .isPastRipe = fields::isPastRipe(cultivation, planting->growth, sown.pace),
 			 };
-			const bool isShown = patch.shown && patch.shown->revision == ground.revision && patch.shown->growing.looksLike(growing);
+			const bool isShown = patch.shown && !patch.isToBeListedAgain && patch.shown->revision == ground.revision &&
+								 patch.shown->growing.looksLike(growing);
 			if (patch.next || isShown) {
 				continue;
 			}
@@ -137,6 +144,7 @@ namespace worldview {
 			if (growing.fastest > 0) {
 				patch.toList = blocksOver(ground.ground, fields::standMillimeters(cultivation));
 			}
+			patch.isToBeListedAgain = false;
 			queue.push_back(index);
 		}
 
@@ -157,8 +165,92 @@ namespace worldview {
 			}
 			if (patch.toList.empty()) {
 				patch.shown = std::exchange(patch.next, std::nullopt);
+				for (const Reaped& reaped : patch.reaped) {
+					if (!reaped.endedAt || *reaped.endedAt > patch.shown->revision) {
+						takeOutPassed(*patch.shown, reaped.stretch);
+					}
+				}
 				queue.pop_front();
 			}
+		}
+	}
+
+	void CropRenderer::followReaping(const fields::WorkedGround& worked) {
+		const std::vector<fields::GroundPatch>& grounds = worked.patches();
+		for (const fields::Stretch& stretch : worked.stretches()) {
+			if (stretch.strip.work != fields::StripWork::Reap || stretch.strip.patch >= patches.size()) {
+				continue;
+			}
+			Patch& patch = patches[stretch.strip.patch];
+			if (!patch.shown) {
+				continue;
+			}
+			const auto isOf = [&stretch](const Reaped& each) {
+				return !each.endedAt && each.stretch.strip == stretch.strip && each.stretch.from == stretch.from &&
+					   each.stretch.ground == stretch.ground;
+			};
+			const std::int64_t standMm = standMillimetersOf(patch.shown->crop);
+			const auto		   slotsAt = [standMm](std::int64_t along) {
+				return geometry::floorDiv(along - standMm / 2, standMm);
+			};
+			auto its = std::ranges::find_if(patch.reaped, isOf);
+			if (its == patch.reaped.end()) {
+				patch.reaped.push_back({.stretch = stretch, .slots = slotsAt(stretch.from), .endedAt = std::nullopt});
+				its = std::prev(patch.reaped.end());
+			}
+			its->stretch.workedMm = stretch.workedMm;
+			if (const std::int64_t slots = slotsAt(stretch.reached()); slots != its->slots) {
+				its->slots = slots;
+				takeOutPassed(*patch.shown, its->stretch);
+			}
+		}
+		for (std::size_t index = 0; index < patches.size(); ++index) {
+			Patch& patch = patches[index];
+			for (Reaped& reaped : patch.reaped) {
+				const fields::Stretch* now = worked.stretchOn(reaped.stretch.strip);
+				const bool			   isGone = now == nullptr || now->from != reaped.stretch.from || now->ground != reaped.stretch.ground;
+				if (!reaped.endedAt && isGone) {
+					reaped.endedAt = grounds[index].revision;
+					// Too little was done of it to be cut.
+					patch.isToBeListedAgain = patch.isToBeListedAgain || (patch.shown && patch.shown->revision == *reaped.endedAt);
+				}
+			}
+			std::erase_if(patch.reaped, [&patch](const Reaped& reaped) {
+				return reaped.endedAt && patch.shown && patch.shown->revision >= *reaped.endedAt;
+			});
+		}
+	}
+
+	void CropRenderer::takeOutPassed(Lists& lists, const fields::Stretch& stretch) {
+		const std::int64_t		standMm = standMillimetersOf(lists.crop);
+		const std::int64_t		reached = stretch.reached();
+		const std::int64_t		low = std::min(stretch.from, reached);
+		const std::int64_t		high = std::max(stretch.from, reached);
+		const geometry::TreeBox box = fields::boxOf(stretch.ground.outer);
+		const std::int64_t		halfBlockMm = kSlotsASide * standMm / 2;
+		for (Block& block : lists.blocks) {
+			if (block.middle.x + halfBlockMm < low || block.middle.x - halfBlockMm > high ||
+				static_cast<double>(block.middle.y + halfBlockMm) < box.lowY ||
+				static_cast<double>(block.middle.y - halfBlockMm) > box.highY) {
+				continue;
+			}
+			// A stand is off the middle of its slot, which alone says whether it is on the ground.
+			const auto middleOf = [standMm](std::int64_t blockMiddle, float meters) {
+				const std::int64_t at =
+					blockMiddle + std::llround(static_cast<double>(meters) * static_cast<double>(geometry::kMillimetersPerMeter));
+				return geometry::floorDiv(at, standMm) * standMm + standMm / 2;
+			};
+			const auto isPassed = [&](const cedar::InstanceData& instance) {
+				const geometry::Vec2i64 middle{
+					middleOf(block.middle.x, instance.worldPosition.x), middleOf(block.middle.y, instance.worldPosition.y)
+				};
+				return middle.x >= low && middle.x <= high &&
+					   geometry::pointInRegion(middle, stretch.ground) != geometry::PointInPolygon::Outside;
+			};
+			for (List& list : block.lists) {
+				std::erase_if(list.instances, isPassed);
+			}
+			std::erase_if(block.lists, [](const List& list) { return list.instances.empty(); });
 		}
 	}
 

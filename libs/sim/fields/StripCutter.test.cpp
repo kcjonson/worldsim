@@ -119,7 +119,12 @@ namespace fields {
 			for (std::int32_t band = bands.first; band < bands.end; ++band) {
 				const IndexRange segments = cutter.segments(band);
 				for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
-					keys.push_back({.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment});
+					keys.push_back(
+						{.field = field.entity,
+						 .rowMillidegrees = field.rowMillidegrees,
+						 .band = band,
+						 .segment = fields::segmentNumber(segment)}
+					);
 				}
 			}
 			return keys;

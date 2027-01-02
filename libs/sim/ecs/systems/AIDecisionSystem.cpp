@@ -129,6 +129,31 @@ namespace ecs {
 			return mask;
 		}
 
+		constexpr std::uint32_t kLevelBits = 2;
+		static_assert(kNeedCapacity * kLevelBits <= 32);
+
+		/// Need::level of each need, two bits a slot.
+		[[nodiscard]] std::uint32_t needLevels(const NeedsComponent& needs) {
+			std::uint32_t levels = 0;
+			for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+				levels |= static_cast<std::uint32_t>(needs.at(slot).level()) << (slot * kLevelBits);
+			}
+			return levels;
+		}
+
+		/// Whether a need is at a better level than in `levels`, or one he goes for that was not. One that only got worse
+		/// says so itself (newlyPressingNeed).
+		[[nodiscard]] bool needChangedSince(std::uint32_t levels, const NeedsComponent& needs) {
+			for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+				const std::size_t was = (levels >> (slot * kLevelBits)) & 3U;
+				const std::size_t now = needs.at(slot).level();
+				if (now < was || (was == 0 && now > 0)) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		/// The key a route's verdict is held under in SourceReachMemo: a remembered source by its Memory key,
 		/// else the target point's own place key (a pickup, a deposit, a toilet spot, a work site), so the same
 		/// point picked again maps to the same verdict.
@@ -454,8 +479,7 @@ namespace ecs {
 		  m_recipeRegistry(recipeRegistry) {}
 
 	void AIDecisionSystem::update(float deltaTime) {
-		// Advance this system's monotonic clock (lastEvaluationTime).
-		m_elapsedTime += deltaTime;
+		decisionClock.advance(deltaTime);
 		++m_tick;
 		m_rungs = assets::PriorityConfig::Get().decisionRungs();
 		m_needs.invalidate();
@@ -514,7 +538,7 @@ namespace ecs {
 				}
 				continue;
 			}
-			const float step = stepOf(*world, entity, deltaTime);
+			const std::uint32_t step = isUpdatedInTurns(*world, entity) ? ticks::updatesFor(stepOf(*world, entity, deltaTime)) : decisionClock.passed();
 			const MoverTimer timer = world->moverTimer(entity);
 
 			// Stranded-colonist recovery. A colonist standing off the walkable mesh -- it beelined
@@ -636,18 +660,18 @@ namespace ecs {
 				rollLowMood(entity, location.point, memory, task, now);
 			}
 			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
-				task.timeSinceEvaluation = 0.0F;
+				task.restartDecisionTimer();
 				continue;
 			}
 
-			task.playSinceDecision += step;
+			task.updatesSinceDecision += step;
 
 			// Check if we should re-evaluate (uses current timer value)
 			const bool						   wild = world->hasComponent<WildAnimal>(entity);
 			const std::optional<DecisionCause> cause = shouldReEvaluate(entity, task, needs, movementTarget.active, wild);
 			if (!cause.has_value()) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
-				task.timeSinceEvaluation += step;
+				task.updatesSinceEvaluation += step;
 				continue;
 			}
 			// Held by the snap inside a placed obstacle he is connected to nothing, so a decision there could
@@ -656,11 +680,11 @@ namespace ecs {
 			// waited on the snap fails, with no verdict on its target: his start was the problem.
 			if (m_navSystem != nullptr && m_navSystem->snapHolds(entity)) {
 				if (task.snapWaitDecisions < Task::kSnapWaitDecisions) {
-					if (task.timeSinceEvaluation < kReEvalInterval) {
-						task.timeSinceEvaluation += step;
+					if (!task.decisionAskedFor.has_value() && task.updatesSinceEvaluation < kReEvalInterval) {
+						task.updatesSinceEvaluation += step;
 						continue;
 					}
-					task.timeSinceEvaluation = 0.0F;
+					task.restartDecisionTimer();
 					if (++task.snapWaitDecisions < Task::kSnapWaitDecisions) {
 						continue;
 					}
@@ -678,8 +702,10 @@ namespace ecs {
 			const NeedMask chainedNeeds = chainedNeedsOf(entity, needs);
 			task.criticalNeedsAtDecision = needMaskPast(needs, chainedNeeds, &Need::isCritical);
 			task.urgentNeedsAtDecision	 = needMaskPast(needs, chainedNeeds, &Need::isUrgent);
+			task.needLevelsAtDecision = needLevels(needs);
+			task.openingsSeen = GoalTaskRegistry::Get().openings();
 			task.decideAtInterval = false;
-			task.playSinceDecision = 0.0F;
+			task.updatesSinceDecision = 0;
 			task.lossesAtDecision = workLosses(entity, task, inventory);
 			task.workTableSeen = workTableRevision;
 			if (action != nullptr && action->isActive()) {
@@ -766,7 +792,7 @@ namespace ecs {
 				const bool keepsUnselected =
 					mayHold && (offered || !crafts) && (waitsToSearch || (!offered && (selected == nullptr || selected->tier > currentTier)));
 				if (keepsUnselected) {
-					task.timeSinceEvaluation = 0.0F;
+					task.restartDecisionTimer();
 				}
 
 				// Decision: Should we switch tasks?
@@ -828,7 +854,7 @@ namespace ecs {
 					const bool legGoesOn = task.chain.active() && !bumped && (!switchedOffNow || onWorkDelivery(task));
 					if (legGoesOn) {
 						shouldSwitch = false;
-						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
+						task.restartDecisionTimer(); // we did evaluate; hold the delivery
 					} else {
 						// The carry-in is one the selection could have taken, each still-wanted one in priority order checked as the
 						// selection checks a row; with none, he takes his pick as any interruption.
@@ -867,11 +893,11 @@ namespace ecs {
 				if (shouldSwitch && mayHold && carryingOff &&
 					(selected == nullptr || selected->tier >= currentTier || selected->tier == m_rungs.urgentNeed || selected->tier == m_rungs.ordinaryNeed)) {
 					shouldSwitch = false;
-					task.timeSinceEvaluation = 0.0F;
+					task.restartDecisionTimer();
 				}
 
 				if (isSameTask) {
-					task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
+					task.restartDecisionTimer(); // Reset timer, we did evaluate
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
 					if (onWorkDelivery(task)) {
 						task.chooseDelivery();
@@ -899,7 +925,7 @@ namespace ecs {
 				if (shouldSwitch && !leftColonyWork && !bumped && selected != nullptr && task.navState != NavState::CantFindWayTo &&
 					urgentBeforeTheWork(entity, task, *selected)) {
 					shouldSwitch = false;
-					task.timeSinceEvaluation = 0.0F;
+					task.restartDecisionTimer();
 				}
 
 				// If action in progress, check if we can/should interrupt. Tier is inviolable; the
@@ -926,18 +952,18 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end, as does a cut nothing above
 						// puts down, and any action before work of its own rung that goes first.
 						shouldSwitch = false;
-						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
+						task.restartDecisionTimer(); // Reset timer, we did evaluate
 					} else if (newTier > runningTier && !servesNowhereToStand(*world, task) && !runsWhatIsNoLongerHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless its item has nowhere to stand,
 						// or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
-						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
+						task.restartDecisionTimer(); // Reset timer, we did evaluate
 					} else if (action->values->asleep && newTier == m_rungs.urgentNeed) {
 						// An urgent need interrupts work but waits for a sleeper to wake; a critical need, or anything else
 						// that outranks his sleep, wakes him.
 						shouldSwitch = false;
-						task.timeSinceEvaluation = 0.0F;
+						task.restartDecisionTimer();
 					}
 				}
 
@@ -993,7 +1019,7 @@ namespace ecs {
 					}
 					// Now, not at the next update: he may fall asleep where he stands and be at that by then.
 					setDownWhatIsNotHisToKeep(entity, task, inventory);
-					task.timeSinceEvaluation = 0.0F;
+					task.restartDecisionTimer();
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr) {
 						if (!handedCargo) {
@@ -1151,7 +1177,7 @@ namespace ecs {
 		}
 		task.clear();
 		task.decideAtInterval = true;
-		task.timeSinceEvaluation = 0.0F;
+		task.restartDecisionTimer();
 	}
 
 	std::optional<DecisionCause> AIDecisionSystem::shouldReEvaluate(
@@ -1166,20 +1192,20 @@ namespace ecs {
 			(task.navState == NavState::CantFindWayTo || nowhereToStand(*world, task.chain.destination.entity()))) {
 			return std::nullopt;
 		}
-		if (task.timeSinceEvaluation == std::numeric_limits<float>::max()) {
+		if (task.decisionAskedFor.has_value()) {
 			return task.decisionAskedFor;
 		}
 		if (const std::optional<DecisionCause> need = newlyPressingNeed(entity, task, needs)) {
 			return need;
 		}
-		const float interval = wild ? kWildReEvalInterval : kReEvalInterval;
+		const std::uint32_t interval = wild ? kWildReEvalInterval : kReEvalInterval;
 		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
 		// newly critical still decides at once (above).
 		if (!task.isActive()) {
 			if (!task.decideAtInterval) {
 				return DecisionCause::NoTask;
 			}
-			if (task.timeSinceEvaluation >= interval) {
+			if (task.updatesSinceEvaluation >= interval) {
 				return DecisionCause::HoldTimer;
 			}
 		} else {
@@ -1192,7 +1218,7 @@ namespace ecs {
 				} else if (!waitsForAWitness(*world, entity, task)) {
 					return DecisionCause::Arrived;
 				}
-				return wild ? std::nullopt : causeWhileAtIt(entity, task);
+				return wild ? std::nullopt : causeWhileAtIt(entity, task, needs, action);
 			}
 
 			// Nav has stopped the colonist: no believed route to its target (a wander point or work
@@ -1203,14 +1229,14 @@ namespace ecs {
 				return DecisionCause::RouteFailed;
 			}
 
-			// Strolling, he looks for better work as he does while he acts. One whose movement is off (awaiting his route) waits
+			// Strolling, he looks for better work. One whose movement is off (awaiting his route) waits
 			// for the interval below, as any walk does.
 			if (!wild && movementTargetActive && task.state == TaskState::Moving && walksToADrawnPlace(task)) {
-				return causeWhileAtIt(entity, task);
+				return causeWhileAtIt(entity, task, needs, nullptr);
 			}
 
 			// Re-evaluate periodically
-			if (task.timeSinceEvaluation >= interval) {
+			if (task.updatesSinceEvaluation >= interval) {
 				return DecisionCause::Timer;
 			}
 
@@ -1223,7 +1249,7 @@ namespace ecs {
 		return std::nullopt;
 	}
 
-	std::optional<DecisionCause> AIDecisionSystem::causeWhileAtIt(EntityID entity, Task& task) const {
+	std::optional<DecisionCause> AIDecisionSystem::causeWhileAtIt(EntityID entity, Task& task, const NeedsComponent& needs, const Action* action) const {
 		const auto*		 inventory = world->getComponent<Inventory>(entity);
 		const WorkLosses losses = inventory != nullptr ? workLosses(entity, task, *inventory) : WorkLosses{0};
 		task.lossesAtDecision = static_cast<WorkLosses>(task.lossesAtDecision & losses);
@@ -1233,9 +1259,31 @@ namespace ecs {
 		if (workTableChangedFor(entity, task)) {
 			return DecisionCause::WorkTableChanged;
 		}
-		// Updates' lengths summed fall a hair short of the half second they come to.
-		constexpr float kRoundingSeconds = 0.0001F;
-		return task.playSinceDecision >= kLookPlaySeconds - kRoundingSeconds ? std::optional(DecisionCause::Look) : std::nullopt;
+		// An episode's <ends> are asked in its decisions.
+		if (world->hasComponent<LowMoodEpisode>(entity)) {
+			return task.updatesSinceDecision >= kReEvalInterval ? std::optional(DecisionCause::Look) : std::nullopt;
+		}
+		const bool	  lookIsDue = task.updatesSinceDecision >= kLookUpdates;
+		const uint8_t tier = task.rankedTier(m_rungs.idle);
+		if (action == nullptr || !action->isActive() || action->waiting || tier == m_rungs.idle) {
+			return lookIsDue ? std::optional(DecisionCause::Look) : std::nullopt;
+		}
+		// At work he looks for nothing better until his action ends. What could still take him off it says so.
+		if (!action->interruptable) {
+			return std::nullopt;
+		}
+		if (needChangedSince(task.needLevelsAtDecision, needs)) {
+			return DecisionCause::NeedChanged;
+		}
+		// An urgent need he could do nothing for, and works on with, is asked about again and again: nothing tells him that
+		// food has regrown, a claim on it ended, or a search may go on.
+		const NeedMask unmet = static_cast<NeedMask>(task.urgentNeedsAtDecision & (task.chain.active() ? ~task.chain.needs : ~0));
+		if (unmet != 0 && task.updatesSinceDecision >= kReEvalInterval) {
+			return DecisionCause::Look;
+		}
+		const bool mayBeOutranked = tier > m_rungs.committedWork;
+		return lookIsDue && mayBeOutranked && task.openingsSeen != GoalTaskRegistry::Get().openings() ? std::optional(DecisionCause::WorkOpened)
+																									   : std::nullopt;
 	}
 
 	bool AIDecisionSystem::workTableChangedFor(EntityID entity, Task& task) const {
@@ -1409,9 +1457,7 @@ namespace ecs {
 		}
 		noteNextWork(chainDecision, trace);
 
-		// Stamp the evaluation time so the inspector can detect a changed trace: any monotonic stamp
-		// does, and m_elapsedTime is one.
-		trace.lastEvaluationTime = m_elapsedTime;
+		trace.evaluatedAt = m_tick;
 		trace.rowsOff = forbiddenWorkRows(*world, entity);
 		return chainDecision;
 	}
@@ -1471,7 +1517,7 @@ namespace ecs {
 	void AIDecisionSystem::noteSearchMiss(Task& task) const {
 		task.searchMisses = static_cast<std::uint8_t>(std::min<int>(task.searchMisses + 1, Task::kSearchTries));
 		if (task.searchMisses == Task::kSearchTries) {
-			task.searchAgainAt = m_elapsedTime + Task::kSearchRestSeconds;
+			task.searchAgainAt = decisionClock.now() + Task::kSearchRestUpdates;
 		}
 	}
 
@@ -1543,7 +1589,7 @@ namespace ecs {
 		task.routeTicket = m_navSystem->requestRoute(position, std::span<const world::WorldPoint>(goals.data(), goalCount), radius, belief, entity);
 		task.routeGoal			= task.targetPosition;
 		task.routeBeliefVersion = memory.beliefVersion;
-		task.routeAskedAt		= m_elapsedTime;
+		task.routeAskedAt		= decisionClock.now();
 		task.routeAskedGroundEpoch = m_navSystem->awaitedGroundEpoch();
 		task.routeAskedFrom		   = position;
 		if (!walking) {
@@ -1700,7 +1746,7 @@ namespace ecs {
 	std::vector<world::WorldPoint> AIDecisionSystem::endsOfStrips(EntityID field) const {
 		std::vector<world::WorldPoint> ends;
 		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
-			for (const fields::StripWork work : {fields::StripWork::Till, fields::StripWork::Sow}) {
+			for (const fields::StripWork work : {fields::StripWork::Till, fields::StripWork::Sow, fields::StripWork::Reap}) {
 				for (const OpenStrip& strip : strips->openStrips(field, work)) {
 					ends.push_back(strip.firstEnd);
 					ends.push_back(strip.lastEnd);
@@ -1905,7 +1951,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::awaitedGroundDue(const Task& task) const {
-		return m_navSystem->awaitedGroundEpoch() != task.routeAskedGroundEpoch && m_elapsedTime - task.routeAskedAt >= kReEvalInterval;
+		return m_navSystem->awaitedGroundEpoch() != task.routeAskedGroundEpoch && decisionClock.now() - task.routeAskedAt >= kReEvalInterval;
 	}
 
 	WorldStandPoints AIDecisionSystem::standPointFor(world::WorldPoint target, world::WorldPoint from, float radius, bool placedTarget) const {
@@ -1957,7 +2003,7 @@ namespace ecs {
 		if (memory == nullptr) {
 			return ask();
 		}
-		constexpr float kWayKeptSeconds = 1.0F;
+		constexpr std::uint32_t kWayKeptUpdates = ticks::updatesFor(1.0);
 		constexpr float kStoodWithinMeters = 1.0F;
 		if (const uint64_t epoch = m_navSystem->connectivityEpoch(); epoch != memory->epoch) {
 			memory->epoch = epoch;
@@ -1966,11 +2012,11 @@ namespace ecs {
 		std::vector<ReachMemory::Answer>& answers = memory->answers[key];
 		const auto						  known = std::ranges::find(answers, entity, &ReachMemory::Answer::colonist);
 		if (known != answers.end() && metersApart(known->from, here) <= kStoodWithinMeters &&
-			(!known->inReach || m_elapsedTime - known->askedAt < kWayKeptSeconds)) {
+			(!known->inReach || decisionClock.now() - known->askedAt < kWayKeptUpdates)) {
 			return known->inReach;
 		}
 		ReachMemory::Answer& answer = known != answers.end() ? *known : answers.emplace_back();
-		answer = {.colonist = entity, .from = here, .askedAt = m_elapsedTime, .inReach = ask()};
+		answer = {.colonist = entity, .from = here, .askedAt = decisionClock.now(), .inReach = ask()};
 		return answer.inReach;
 	}
 
@@ -2876,7 +2922,7 @@ namespace ecs {
 			abandonLoad(*task);
 			dropRoute(*task);
 			task->clear();
-			task->timeSinceEvaluation = 0.0F;
+			task->restartDecisionTimer();
 			task->decideAtInterval = false;
 		}
 		if (auto* memory = world->getComponent<Memory>(entity)) {
@@ -2913,7 +2959,7 @@ namespace ecs {
 		if (auto* task = world->getComponent<Task>(entity)) {
 			dropRoute(*task);
 			task->clear();
-			task->timeSinceEvaluation = 0.0F;
+			task->restartDecisionTimer();
 			task->decideAtInterval = false;
 		}
 		if (auto* action = world->getComponent<Action>(entity)) {
@@ -2959,7 +3005,7 @@ namespace ecs {
 		task->state = TaskState::Moving;
 		task->navState = NavState::Traveling;
 		task->targetPosition = goal;
-		task->timeSinceEvaluation = 0.0F;
+		task->restartDecisionTimer();
 		movementTarget->target = task->targetPosition;
 		movementTarget->active = true;
 

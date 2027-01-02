@@ -84,4 +84,42 @@ namespace ecs {
 		return planting;
 	}
 
+	double CropSystem::unitsPerSquareMeter(fields::PlantingId planting) const {
+		const fields::Planting* grown = sown.get(planting);
+		if (grown == nullptr || !fields::isRipe(cropOf(*grown), grown->growth.degreeDays)) {
+			return 0.0;
+		}
+		const assets::Cultivation& crop = cropOf(*grown);
+		return static_cast<double>(crop.product.perSquareMeter) * fields::yieldLeft(crop, grown->growth, pace());
+	}
+
+	bool CropSystem::isPastRipe(fields::PlantingId planting) const {
+		const fields::Planting* grown = sown.get(planting);
+		return grown != nullptr && fields::isPastRipe(cropOf(*grown), grown->growth, pace());
+	}
+
+	std::uint32_t CropSystem::reap(
+		fields::PlantingId							planting,
+		const fields::RowAxes&						rows,
+		const std::vector<geometry::RegionPolygon>& ground,
+		double										unitsPerSquareMeter
+	) {
+		constexpr double	   kMillionths = 1.0e6;
+		constexpr std::int64_t kAUnit = 1'000'000;
+		// 300 square metres at 1 give 300, whatever a millimetre of rounding at each cut and a rate in floats have taken off.
+		constexpr std::int64_t kSlack = 1000;
+
+		const double before = worked->squareMetersSown(planting);
+		worked->move(rows, ground, {.state = fields::GroundState::Sown, .planting = planting}, {.state = fields::GroundState::Worked});
+		const double	   after = worked->squareMetersSown(planting);
+		const std::int64_t cut = sown.get(planting)->owed + std::llround((before - after) * unitsPerSquareMeter * kMillionths);
+		const std::int64_t units = std::max<std::int64_t>((cut + kSlack) / kAUnit, 0);
+		if (after > 0.0) {
+			sown.setOwed(planting, cut - units * kAUnit);
+		} else {
+			sown.remove(planting);
+		}
+		return static_cast<std::uint32_t>(units);
+	}
+
 } // namespace ecs
