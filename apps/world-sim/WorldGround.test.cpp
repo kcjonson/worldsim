@@ -200,8 +200,8 @@ namespace world_sim {
 		}
 	}
 
-	// The game places the landing's ground again as it starts, so nothing stands in the placement data when sight first asks
-	// what the crew landed among.
+	// What the loading scene placed on the landing's ground stands as the game starts, so sight has the trees the crew landed
+	// among from the first tick.
 	TEST_F(LandingGroundTest, TheCrewSeesByTheTreesTheyLandAmong) {
 		standATree();
 		WorldGround ground(
@@ -243,7 +243,8 @@ namespace world_sim {
 			ground.letGoOfLanding();
 		};
 		tick();
-		ASSERT_EQ(placement->getChunkIndex(drop.chunk()), nullptr) << "the gap this test is about";
+		ASSERT_NE(placement->getChunkIndex(drop.chunk()), nullptr) << "the game's processor took it away to place it again";
+		EXPECT_FALSE(placing->hasPending());
 		const auto settle = [&] {
 			for (int quiet = 0; quiet < 5;) {
 				ASSERT_LT(std::chrono::steady_clock::now(), deadline);
