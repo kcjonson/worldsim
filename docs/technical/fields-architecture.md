@@ -390,7 +390,7 @@ If the counts are too slow to follow a drag, they count one chunk after another 
 - **Step 2** cuts strips round `RegionClearing::groundTaken`, and looks at the ground again as they are worked ([Ground state and strips](./ground-state-and-strips.md)). Its remembered ground states are a new store read by place, and `Uncleared` stays derived from the driver. The Till goal hangs under the field's root goal, and uses its row direction and frame.
 - **Step 3** needs nothing from here but a field's place.
 - **Modify for fields**, its own item after Paint, gives `FieldTarget` its `AreaModify`, the store a `reshape` that keeps the frame, and the recorder a line for the new outline. The driver already follows a changed outline, since foundations change theirs.
-- **Step 4** adds sowing, with a Sow goal beside Till. It adds the seed credit to the `Field` record, which has the crop already, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
+- **Step 4** adds sowing, with a Sow goal beside Till. `StripSystem` keeps each field's seed credit, and the crop's row spacing replaces the 1 m default ([Crops](./crops.md)).
 
 ## Build order
 

@@ -1024,6 +1024,9 @@ remaining need read from the world, whatever is on its way), is abandoned: its c
 that root down for no one, and its cargo is settled as cargo whose delivery ended
 ([Cargo whose delivery ends](#cargo-whose-delivery-ends)), for goods of every kind.
 
+Seed in a sower's hands makes no record, as it was for the strip and not for a delivery that could be taken up again. It is
+cargo whose delivery ended ([Crops, Sowing](./crops.md#sowing)).
+
 On later selections:
 
 - another need task keeps the records;
