@@ -79,7 +79,7 @@ Below, "every update" is once in each of these and "every frame" once in each pi
 | 14 | 58 | `ConstructionSystem` | Every 10th update: blueprint lifecycle and its goals |
 | 15 | 59 | `RoomDetectionSystem` | Rebuilds rooms when the construction version moved |
 | 16 | 60 | `AIDecisionSystem` | Route upkeep for every colonist, then a decision for each colonist whose trigger fires (see Triggers) |
-| 17 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed scale of the ground under him (`groundSpeedScale`: a built floor's modifier from `ConstructionWorld::floorSpeedModifierAt`, else the terrain's from the ground's own answers: wading inside the waterline, the drawn surface's elsewhere); sets Arrived at the last waypoint |
+| 17 | 100 | `MovementSystem` | Steers along routes at the mover's speed times the speed scale of the ground under him (`groundSpeedScale`: a built floor's modifier from `ConstructionWorld::floorSpeedModifierAt`, else the terrain's from the ground's own answers: wading inside the waterline, the drawn surface's elsewhere); sets Arrived at the last waypoint; walks somebody pushed off the stand point he uses an item from back to it, his work going on |
 | 18 | 200 | `PhysicsSystem` | Integrates velocity over the update's seconds |
 | 19 | 250 | `CollisionSystem` | Pushes agents apart, two relaxation passes |
 | 20 | 260 | `WallCollisionSystem` | Pushes agents out of built walls |

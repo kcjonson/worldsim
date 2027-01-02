@@ -21,7 +21,8 @@ struct Location;
 struct MovementTarget;
 struct NavPath;
 
-/// Processes entities with MovementTarget to set their velocity.
+/// Processes entities with MovementTarget to set their velocity. One pushed off the stand point he uses an item from steps
+/// back to it and works on meanwhile.
 /// Priority: 100 (runs before PhysicsSystem)
 class MovementSystem : public ISystem {
 public:
