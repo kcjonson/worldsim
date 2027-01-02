@@ -1,6 +1,6 @@
 # Hunting
 
-**Status:** approved by Kevin, 2026-12-26. Nothing here is built. Hunting as it works today is in [Colony orders](./colony-orders.md#hunting), and deer can come back with that before any of this.
+**Status:** approved by Kevin, 2026-12-26, except the tracks (requirement 10 and "Following tracks"), added after and waiting for his approval. Nothing here is built. Hunting as it works today is in [Colony orders](./colony-orders.md#hunting), and deer can come back with that before any of this.
 **Created:** 2026-12-26
 **Companions:** [Colony orders](./colony-orders.md) (marks and the Hunt tool), [Memory](../colonists/memory.md) (sightings), [Work priorities](../colonists/work-priorities.md), [Wild Animals](../../../technical/wild-animals.md) (where animals are)
 
@@ -12,13 +12,14 @@ Each is Kevin's, with the date it was given.
 
 1. A colonist can hunt from a sighting a few game days old. Hunting is pretty high priority, since it is time sensitive, but nobody drops everything for it. (2026-12-26)
 2. Hunting skill decides how well a hunter finds an animal he can't see. "a really really good hunter would be able to follow it to its current location even if he can't see it and a really crappy hunter might set off in the wrong direction to search for it and everything in between." (2026-12-26)
-3. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26)
+3. Hunting needs no trail: a skilled hunter can just "know" the deer's exact current location. Movers could keep a trail of where they have been, which might be useful for other effects later, and it would need a limit. (2026-12-26; still so, with requirement 10 as an enhancement)
 4. A hunter guesses only after going to the last known location. "maybe at extremely high skill levels the hunter could skip that?" (2026-12-26; the second part is offered as "maybe")
 5. A hunter searches for as long as no need calls him away: "eventually they'll get tired and need to poop/eat/sleep/drink etc". (2026-12-26)
 6. Colonists who know of the same animal can hunt it together. With the whole colony set to hunting at high priority and one deer marked, "I would expect the whole colony goes at once to that one deer". With five deer marked, five colonists should take one each. (2026-12-26)
 7. The hunter can bring his kill home, "but perhaps thats its own priority work item", and the player can set it either way. (2026-12-26)
 8. A hunted animal's badge stays where it was last seen, and changes to show that. (2026-12-26)
 9. An Animals panel lists the animals being hunted and those the colonists remember. (2026-12-26)
+10. "We will need the recent path that movers took for footprints. And tracks, so hunters could follow those". "It's not necessary, but it's an enhancement". (2026-12-26)
 
 Everything below is proposed, to meet them.
 
@@ -52,6 +53,19 @@ The error slides between these with no steps; skipping the last known spot is th
 - **Called away before he reaches the last known spot**, he keeps the sighting, since he hasn't looked yet.
 - **How old a sighting may be** is hunting's own setting, three game days to start with. The 30 minute one also says who counts as company, and stays as it is. The mark's reason for waiting reads the same setting as the hunt.
 - **The limit on how far he goes for work** is measured to where he last saw the animal, not to where it is.
+
+### Following tracks
+
+An enhancement for later. Everything above works without it, and is built first. With it, a hunter who finds the animal's tracks at the last known spot follows them, and guesses only when there are none or he loses them.
+
+Every mover leaves tracks: where it really walked, for a limited time ([Far Simulation](../../../technical/far-simulation.md), 3.2).
+
+- **A hunter follows the animal's own path**, from where he picks it up toward where the animal went, looking as he goes. A grazing animal stops often, so he gains on it.
+- **Hunting skill decides how well he reads them**: how old a track he can still make out, and how likely he is to lose it as he goes. The best hunter hardly ever loses a fresh one. The worst seldom gets far.
+- **When he loses them** he guesses, by the table above, and picks the tracks up again if he comes across them.
+- **The best hunters still go straight there** when they would, since following a winding path is slower.
+- **He can start from tracks he comes across** for an animal that is marked, without having seen it himself.
+- **The player sees tracks only where a colonist can see the ground**, so they never give away an animal nobody has found.
 
 ## Hunting together, and the kill
 

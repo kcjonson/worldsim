@@ -1,6 +1,6 @@
 # Far simulation
 
-**Status:** approved by Kevin, 2026-12-26. Nothing here is built, and section 6 lists what is still open.
+**Status:** approved by Kevin, 2026-12-26, except 3.2 (tracks), added after and waiting for his approval. Nothing here is built, and section 6 lists what is still open.
 **Created:** 2026-12-26
 **Epic:** "Spec: how the game manages theoretical millions of AI agents on the planet's surface" on Specboard
 **Split off, each with its own spec:** [Low Resolution Mesh](./low-resolution-mesh.md), [Wild Animals](./wild-animals.md), [Hunting](../design/game-systems/world/hunting.md)
@@ -157,6 +157,19 @@ People from elsewhere (section 2) are not in it yet: they come with records.
 
 A far deer costs about a quarter of a near one. Of the 2.65 ms, what they see takes 0.86, the nav system 0.59, and decisions 0.48.
 
+### 3.2 Tracks
+
+Proposed, for requirement 18, as an enhancement that nothing else waits for: "We will need the recent path that movers took for footprints. And tracks, so hunters could follow those" (2026-12-26).
+
+- **Every mover keeps the path it has just walked**: the corners it passed, and when. Not a mark for each step. Footprints along the way are worked out from it when they are drawn.
+- **It costs almost nothing out of sight**, since a mover there already is a route and a time it set out. When it takes a new route, the part it walked is kept.
+- **The limit is age, and then number.** A track lasts one game day to start with, and each mover keeps at most 200 corners, the oldest going first. At about 24 bytes a corner, 300 movers come to about 1.5 MB.
+- **Tracks belong to the ground.** They stay when the mover dies or goes off colonist ground, until they are too old, and go when their chunk is given back. They can be asked for by place, as in "what passed near here?", and by mover.
+- **No tracks from time away.** An animal whose place was worked out as the colonists came back left none while they were gone.
+- **They are part of the simulation**: counted in ticks, the same on every machine, and saved.
+
+How long tracks last on mud, grass, or rock, and in rain, can come later as numbers for each kind of ground. What footprints look like is a matter of drawing, and goes with trampled grass.
+
 ## 4. Another colony
 
 The extreme case, and the test of the rest.
@@ -209,6 +222,5 @@ Whatever is built gets perf tests against main.
 - **Feelings and leaders** (2.4) are written out from how Kevin leans in requirement 15. How a new leader is chosen, and what moves an opinion and by how much, are gameplay to design. Opinions get a spec of their own (the epic "Spec: opinions, how people feel about each other and about other colonies").
 - **How a place is chosen to send a group**, and how often, so that the player isn't swamped or left alone. That is the pacing of the story system, not of this one.
 - **How a layout is generated**: from hand-made pieces, by rules, or both.
-- **Trails** (requirement 18). Nothing records where a mover has been, only the route ahead of it. Left until an effect needs one.
 - **The caps** on settlements and travelling groups.
 - **What happens to a colony after the player's colonists leave** (4.4) is a proposal.
