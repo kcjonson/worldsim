@@ -158,7 +158,7 @@ namespace {
 		ASSERT_EQ(giveWork(game, {.colonists = 1, .deer = kDeer}), "");
 		ecs::World& entities = game.entities();
 		struct Seen {
-			float sinceDecision = 0.0F;
+			std::uint32_t sinceDecision = 0;
 			float elapsed = 0.0F;
 			bool  isFar = false;
 		};
@@ -169,14 +169,14 @@ namespace {
 		for (std::uint32_t update = 0; update < ticks::updatesFor(60.0); ++update) {
 			game.step();
 			for (const auto [deer, animal, task, action] : entities.view<ecs::WildAnimal, ecs::Task, ecs::Action>()) {
-				const Seen now{.sinceDecision = task.playSinceDecision, .elapsed = action.elapsed, .isFar = animal.isFar};
+				const Seen now{.sinceDecision = task.updatesSinceDecision, .elapsed = action.elapsed, .isFar = animal.isFar};
 				const Seen was = before[deer];
 				before[deer] = now;
 				if (!was.isFar || !now.isFar) {
 					continue;
 				}
-				if (was.sinceDecision > 0.0F && now.sinceDecision > was.sinceDecision) {
-					EXPECT_NEAR(now.sinceDecision - was.sinceDecision, kTurn, 1e-3F);
+				if (was.sinceDecision > 0 && now.sinceDecision > was.sinceDecision) {
+					EXPECT_EQ(now.sinceDecision - was.sinceDecision, ecs::FarAnimalSystem::kTurnUpdates);
 					++timers;
 				}
 				if (now.elapsed > was.elapsed && now.elapsed < action.duration) {

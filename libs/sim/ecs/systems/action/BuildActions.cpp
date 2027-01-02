@@ -177,6 +177,7 @@ namespace ecs {
 				}
 				// Waiting is no work to commit to: the builder may be taken away like from interruptable work.
 				action.interruptable = true;
+				action.waiting = true;
 			}
 		}
 

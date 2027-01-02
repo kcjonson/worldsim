@@ -581,16 +581,18 @@ latest evaluation. This epic adds:
   prose reason. Scripts match codes; the UI shows prose.
 - The cause of each evaluation, one per trigger in `AIDecisionSystem::shouldReEvaluate`: `no-task`
   (no active task: never had one, or the last one ended or was cleared), `arrived` (task reached its
-  target and no action has begun), `action-started` (the first decision of each action), `look` (0.5 s
-  of play since the last decision, `AIDecisionSystem::kLookPlaySeconds`, while he acts or walks a wander:
+  target and no action has begun), `action-started` (the first decision of each action), `look` (1 s
+  of play since the last decision, `AIDecisionSystem::kLookUpdates`, while he idles or walks a wander, 0.5 s in an episode:
   the `human/stroll` or `common/wander` chain, a search for food or water included), `work-lost` (something
   newly takes from him what he acts at or strolls for, `AIDecisionSystem::workLosses`; checked every tick,
-  asked once), `work-table-changed` (the player forbade or allowed him a row meanwhile), `cant-find-way`
+  asked once), `work-table-changed` (the player forbade or allowed him a row meanwhile),
+  `need-changed` (while he acts, a need eased past a level or came to be one he goes for), `work-opened` (while he acts
+  below the work rungs, a goal came to be workable), `cant-find-way`
   (nav stopped the colonist; once, and a pick that fails again waits for the timer, `Task::routeFailureDecided`),
-  `timer` (the 0.5 s re-evaluation interval, `AIDecisionSystem::kReEvalInterval`, in real seconds; also how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
+  `timer` (the 0.5 s re-evaluation interval, `AIDecisionSystem::kReEvalInterval`, in updates),
   `critical-need` (a need that became critical since the last decision, `Task::criticalNeedsAtDecision`,
   while the colonist isn't serving a critical need; one that stays critical waits for the timer). A
-  wander with movement off waits for the timer. Crossing a need's seek threshold is not a trigger; a non-critical need is
+  wander with movement off waits for the timer. Crossing a need's seek threshold is a trigger only while he acts; otherwise it is
   noticed at the next look or timer evaluation. Later triggers (`bumped`, once claims bumping is built; a player order) add
   causes as they add branches.
 

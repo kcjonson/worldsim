@@ -266,7 +266,7 @@ namespace ecs {
 		task->claims.clear();
 		fileClaims(actor);
 		task->clear();
-		task->timeSinceEvaluation = 0.0F;
+		task->restartDecisionTimer();
 		task->decideAtInterval = false;
 		task->priorityTier = start.tier;
 		task->reason = kRunningChainLabel;
@@ -528,7 +528,7 @@ namespace ecs {
 		actor.task.boundForSleep = false;
 		fileClaims(actor);
 		actor.task.clear();
-		actor.task.timeSinceEvaluation = 0.0F;
+		actor.task.restartDecisionTimer();
 	}
 
 	void ActionSystem::endChainOf(EntityID worker, const char* why) {

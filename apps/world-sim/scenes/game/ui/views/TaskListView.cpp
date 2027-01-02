@@ -272,12 +272,12 @@ namespace world_sim {
 	}
 
 	void TaskListView::update(const ecs::World& world, ecs::EntityID colonistId) {
-		float traceTime = -1.0F;
+		std::uint64_t traceMade = 0;
 		if (const auto* trace = world.getComponent<ecs::DecisionTrace>(colonistId)) {
-			traceTime = trace->lastEvaluationTime;
+			traceMade = trace->evaluatedAt;
 		}
 		const bool controlled = ecs::shownAsControlled(world, colonistId);
-		if (built && lastColonistId == colonistId && controlled == lastControlled && traceTime <= lastEvaluationTime) {
+		if (built && lastColonistId == colonistId && controlled == lastControlled && traceMade <= evaluatedAt) {
 			const std::optional<Line> action = currentActionLine(world, colonistId);
 			if (StatusTextLine* shown = actionLine.get(); shown != nullptr && action.has_value()) {
 				shown->setStatus(action->status, action->text);
@@ -286,7 +286,7 @@ namespace world_sim {
 		}
 		lastColonistId = colonistId;
 		lastControlled = controlled;
-		lastEvaluationTime = traceTime;
+		evaluatedAt = traceMade;
 		built = true;
 		rebuild(world, colonistId);
 	}

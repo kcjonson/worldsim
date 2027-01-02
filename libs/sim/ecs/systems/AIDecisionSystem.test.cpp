@@ -390,7 +390,7 @@ namespace ecs::test {
 		std::uint64_t aiTick() { return world->getSystem<AIDecisionSystem>().m_tick; }
 
 		/// The AI's re-decide period, which a deferred route's re-ask also waits out.
-		static constexpr float reEvalInterval() { return AIDecisionSystem::kReEvalInterval; }
+		static constexpr float reEvalInterval() { return ticks::kSeconds * static_cast<float>(AIDecisionSystem::kReEvalInterval); }
 
 		/// Get the movement target for an entity
 		MovementTarget* getMovementTarget(EntityID entity) { return world->getComponent<MovementTarget>(entity); }
@@ -910,7 +910,7 @@ namespace ecs::test {
 
 		// Should have a new task (timer reset)
 		EXPECT_TRUE(wandering(colonist));
-		EXPECT_EQ(task->timeSinceEvaluation, 0.0F);
+		EXPECT_EQ(task->updatesSinceEvaluation, 0U);
 	}
 
 	// The session seed is the only source of the wander sequence: a replay with the same seed picks
@@ -1027,7 +1027,7 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 		world->update(0.016F);
-		ASSERT_GT(task->timeSinceEvaluation, 0.0F) << "walking to water, he waits for the interval";
+		ASSERT_GT(task->updatesSinceEvaluation, 0U) << "walking to water, he waits for the interval";
 
 		setNeedValue(colonist, "hunger", 5.0F);
 		world->update(0.016F);
@@ -1071,7 +1071,7 @@ namespace ecs::test {
 		auto colonist = createHuman({0.0F, 0.0F});
 
 		// A reachable water source + actionable thirst -> a need chain (Moving), whose
-		// timeSinceEvaluation accumulates between the periodic re-evals.
+		// updatesSinceEvaluation accumulates between the periodic re-evals.
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, "hunger", 100.0F);
 		setNeedValue(colonist, "thirst", 40.0F);
@@ -1083,18 +1083,18 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		ASSERT_TRUE(task->chain.active()) << "a real need task, not wander";
-		EXPECT_EQ(task->timeSinceEvaluation, 0.0F); // Just evaluated
+		EXPECT_EQ(task->updatesSinceEvaluation, 0U); // Just evaluated
 
 		// Multiple updates while moving (not arrived)
 		world->update(0.1F);
-		EXPECT_NEAR(task->timeSinceEvaluation, 0.1F, 0.01F);
+		EXPECT_EQ(task->updatesSinceEvaluation, 2U);
 
 		world->update(0.1F);
-		EXPECT_NEAR(task->timeSinceEvaluation, 0.2F, 0.01F);
+		EXPECT_EQ(task->updatesSinceEvaluation, 4U);
 	}
 
-	// Bug 89: an idle wander yields to a higher-tier task on the way, within half a second of play.
-	TEST_F(AIDecisionSystemTest, WanderYieldsToAnActionableNeedWithinHalfASecondOfPlay) {
+	// Bug 89: an idle wander yields to a higher-tier task on the way, within a second of play.
+	TEST_F(AIDecisionSystemTest, WanderYieldsToAnActionableNeedWithinASecondOfPlay) {
 		auto colonist = createHuman({0.0F, 0.0F});
 
 		// All needs satisfied -> the colonist wanders.
@@ -1115,14 +1115,13 @@ namespace ecs::test {
 
 		int updates = 0;
 		for (; updates < 100 && !running(colonist, "common/drink_at_water"); ++updates) {
-			world->update(0.016F);
+			world->update(ticks::kSeconds);
 		}
-		EXPECT_EQ(updates, 32) << "0.512 s, the first update to reach half a second";
+		EXPECT_EQ(updates, 20) << "a second of play";
 		EXPECT_EQ(task->state, TaskState::Moving);
 	}
 
-	// Strolling, he looks for better every half second of play.
-	TEST_F(AIDecisionSystemTest, AStrollerLooksForBetterEveryHalfSecondOfPlay) {
+	TEST_F(AIDecisionSystemTest, AStrollerLooksForBetterOnceASecondOfPlay) {
 		const EntityID colonist = createHuman({0.0F, 0.0F});
 		for (Need& need : getNeeds(colonist)->all()) {
 			need.value = 100.0F;
@@ -1133,7 +1132,7 @@ namespace ecs::test {
 		ASSERT_TRUE(wandering(colonist));
 		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
 		decisions.resetDecisionCounts();
-		for (int update = 0; update < 20; ++update) {
+		for (int update = 0; update < 40; ++update) {
 			world->update(ticks::kSeconds);
 		}
 		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Look).made, 2U);
@@ -1365,7 +1364,7 @@ namespace ecs::test {
 		world->update(0.016F);
 
 		// Task should have new reason (indicates it was cleared and reassigned)
-		EXPECT_EQ(task->timeSinceEvaluation, 0.0F);
+		EXPECT_EQ(task->updatesSinceEvaluation, 0U);
 	}
 
 	TEST_F(AIDecisionSystemTest, MovementTargetActivatedForMovingTask) {
@@ -2982,10 +2981,10 @@ namespace ecs::test {
 		const PlaceKey committedTarget = std::get<PlaceKey>(task->chain.source.identity);
 
 		addKnownEntity(colonist, {0.0F, 28.0F}, bushId, assets::CapabilityType::Harvestable);
-		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		const auto decidedAt = getTrace(colonist)->evaluatedAt;
 		requestDecision(*task);
 		world->update(0.016F);
-		ASSERT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "he did not decide again";
+		ASSERT_NE(getTrace(colonist)->evaluatedAt, decidedAt) << "he did not decide again";
 		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
 		EXPECT_EQ(std::get<PlaceKey>(task->chain.source.identity), committedTarget)
 			<< "a source nearer by less than the margin took the running cut";
@@ -5526,9 +5525,9 @@ namespace ecs::test {
 		ASSERT_FALSE(getMovementTarget(colonist)->active) << "nothing moves without a mesh";
 
 		// The hold keeps the periodic throttle: a tick later the trace hasn't been rebuilt.
-		const float firstEvaluation = getTrace(colonist)->lastEvaluationTime;
+		const auto firstEvaluation = getTrace(colonist)->evaluatedAt;
 		world->update(kTick);
-		EXPECT_FLOAT_EQ(getTrace(colonist)->lastEvaluationTime, firstEvaluation)
+		EXPECT_EQ(getTrace(colonist)->evaluatedAt, firstEvaluation)
 			<< "a parked colonist must not re-decide every frame";
 
 		settleWithChunks();
@@ -5829,13 +5828,13 @@ namespace ecs::test {
 
 		constexpr int kTicks = 50; // 5 s
 		const glm::vec2 start = world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point);
-		float			lastDecision = getTrace(colonist)->lastEvaluationTime;
+		auto			lastDecision = getTrace(colonist)->evaluatedAt;
 		int				decisions = 0;
 		for (int i = 0; i < kTicks; ++i) {
 			nav->cancelRoute(task->routeTicket);
 			world->update(kTick);
-			decisions += getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
-			lastDecision = getTrace(colonist)->lastEvaluationTime;
+			decisions += getTrace(colonist)->evaluatedAt != lastDecision ? 1 : 0;
+			lastDecision = getTrace(colonist)->evaluatedAt;
 		}
 		constexpr float kReEvalSeconds = 0.5F; // the re-decide interval
 		EXPECT_LE(decisions, static_cast<int>(kTicks * kTick / kReEvalSeconds) + 1) << "decided every frame";
@@ -6810,8 +6809,8 @@ namespace ecs::test {
 		refuseShippedChain(colonist, "human/wash_at_water", placeKey(kLanding + drinkShore, kWaterDefId));
 
 		getNeeds(colonist)->get("hygiene").value = 30.0F;
-		const float last = getTrace(colonist)->lastEvaluationTime;
-		for (int i = 0; i < 40 && getTrace(colonist)->lastEvaluationTime == last; ++i) {
+		const auto last = getTrace(colonist)->evaluatedAt;
+		for (int i = 0; i < 40 && getTrace(colonist)->evaluatedAt == last; ++i) {
 			world->update(kTick);
 		}
 		const auto& options = getTrace(colonist)->options;
@@ -7333,6 +7332,7 @@ namespace ecs::test {
 		EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble"), 2U) << "still on him";
 
 		addKnownShore(colonist, {2.0F, 6.0F});
+		requestDecision(*getTask(colonist));
 		world->update(kTick);
 		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, 0U);
@@ -7665,7 +7665,7 @@ namespace ecs::test {
 		void walkToTheEnd(EntityID colonist) {
 			const Action& action = *world->getComponent<Action>(colonist);
 			for (int tick = 0; tick < 400 && getTask(colonist)->state == TaskState::Moving && !action.isActive(); ++tick) {
-				getTask(colonist)->timeSinceEvaluation = 0.0F;
+				getTask(colonist)->restartDecisionTimer();
 				world->update(kTick);
 			}
 		}
@@ -8180,6 +8180,8 @@ namespace ecs::test {
 		ecs::setPosition(*world, cy, kLanding + kNear + glm::vec2(0.1F, 0.3F));
 		tire(bo);
 		tire(cy);
+		requestDecision(*getTask(bo)); // before they stroll off it
+		requestDecision(*getTask(cy));
 		untilAsleep({bo, cy});
 		EXPECT_TRUE(performing(ana, "human/sleep"));
 		EXPECT_GE(metersFrom(bo, bed), kBeside);
@@ -8763,8 +8765,10 @@ namespace ecs::test {
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
 		EXPECT_LE(decisions, 1) << "the sleeper re-decided " << decisions << " times during one sleep";
 		const DecisionCounts& counts = decisionSystem.decisionCounts();
-		EXPECT_LE(counts.total(MoverKind::Colonist).made - counts.of(MoverKind::Colonist, DecisionCause::Look).made, 3U)
-			<< "besides his looks, the first decision of the sleep, one snap ashore, and the sleep taken up again";
+		const uint64_t eased = counts.of(MoverKind::Colonist, DecisionCause::NeedChanged).made;
+		EXPECT_LE(eased, 3U) << "once for each level his energy came up by, at most";
+		EXPECT_LE(counts.total(MoverKind::Colonist).made - eased, 3U)
+			<< "the first decision of the sleep, one snap ashore, and the sleep taken up again";
 	}
 
 	// A need that turned urgent, recovered, and turns urgent again asks each time, though he decided nothing between.
@@ -11565,10 +11569,10 @@ namespace ecs::test {
 			world->update(kTick);
 			east = std::max(east, world::offset(kLanding, atLocation.point).x);
 			const auto* trace = getTrace(colonist);
-			if (trace->lastEvaluationTime == lastDecision) {
+			if (trace->evaluatedAt == lastDecision) {
 				continue;
 			}
-			lastDecision		= trace->lastEvaluationTime;
+			lastDecision		= trace->evaluatedAt;
 			const auto* hunger = findOption(*trace, isHungerNeedOption);
 			ASSERT_NE(hunger, nullptr);
 			noRoute = noRoute || hunger->status == OptionStatus::NoSource;
@@ -11917,14 +11921,14 @@ namespace ecs::test {
 		// Requests made in ticks that end with him on the thirst task (a wander asks for its own).
 		const auto thirstRequests = [&](int ticks, int& decisions) {
 			std::uint64_t asked		   = 0;
-			float		  lastDecision = getTrace(colonist)->lastEvaluationTime;
+			auto		  lastDecision = getTrace(colonist)->evaluatedAt;
 			for (int i = 0; i < ticks; ++i) {
 				const std::uint64_t before = nav->routeStats().requests;
 				world->update(kTick);
 				const Task& task = *getTask(colonist);
 				asked += running(colonist, "common/drink_at_water") ? nav->routeStats().requests - before : 0;
-				decisions += getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
-				lastDecision = getTrace(colonist)->lastEvaluationTime;
+				decisions += getTrace(colonist)->evaluatedAt != lastDecision ? 1 : 0;
+				lastDecision = getTrace(colonist)->evaluatedAt;
 			}
 			return asked;
 		};
@@ -11938,7 +11942,7 @@ namespace ecs::test {
 		EXPECT_EQ(thirstRequests(kTicksSealed, decisions), 0U) << "asked again with nothing changed";
 		ASSERT_EQ(nav->connectivityEpoch(), epoch);
 		EXPECT_TRUE(sealed());
-		EXPECT_GE(decisions, static_cast<int>(kTicksSealed * kTick / 0.5F) - 1) << "he stopped deciding";
+		EXPECT_GE(decisions, static_cast<int>(kTicksSealed * kTick) - 1) << "he stopped deciding";
 
 		// The two trunks either side of ring A's gap (as appendTrunkRing places them): it opens to about 0.8 m.
 		for (const int k : {1, 11}) {
@@ -12001,7 +12005,7 @@ namespace ecs::test {
 	}
 
 	// A critical need whose only known fix has no known way is never left standing: he asks for it once,
-	// then goes on deciding (on the interval at least; a moving wander every half second of play).
+	// then goes on deciding (once a second at least, which is how often a stroller looks).
 	TEST_F(AIDecisionHarvestStandTest, CriticalNeedWithNoKnownWayIsAskedOnceAndHeKeepsDeciding) {
 		constexpr glm::vec2							 kRinged{20.0F, 20.0F};
 		std::vector<std::pair<std::string, glm::vec2>> placed;
@@ -12017,20 +12021,19 @@ namespace ecs::test {
 		constexpr int kTicks	   = 50; // 5 s
 		int			  asked		   = 0;
 		int			  decisions	   = 0;
-		float		  lastDecision = -1.0F;
+		std::uint64_t lastDecision = 0;
 		std::uint64_t ticket	   = 0;
 		for (int i = 0; i < kTicks; ++i) {
 			world->update(kTick);
 			const Task* task = getTask(colonist);
 			asked += task->routeTicket != 0 && task->routeTicket != ticket && task->workTarget() == kLanding + kRinged ? 1 : 0;
 			ticket = task->routeTicket;
-			decisions += getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
-			lastDecision = getTrace(colonist)->lastEvaluationTime;
+			decisions += getTrace(colonist)->evaluatedAt != lastDecision ? 1 : 0;
+			lastDecision = getTrace(colonist)->evaluatedAt;
 		}
 		EXPECT_EQ(asked, 1);
 		EXPECT_TRUE(world->getComponent<SourceReachMemo>(colonist)->hasVerdict(placeKey(kLanding + kRinged, kWaterDefId)));
-		constexpr float kReEvalSeconds = 0.5F; // the re-decide interval
-		EXPECT_GE(decisions, static_cast<int>(kTicks * kTick / kReEvalSeconds) - 1) << "he stopped deciding";
+		EXPECT_GE(decisions, static_cast<int>(kTicks * kTick) - 1) << "he stopped deciding";
 		EXPECT_NE(getTask(colonist)->navState, NavState::CantFindWayTo) << "he stands on the failure";
 	}
 
@@ -12502,11 +12505,11 @@ namespace ecs::test {
 
 		/// Runs until his next decision, so the one after it is an interval off.
 		void letHimDecide(EntityID colonist) {
-			const float before = getTrace(colonist)->lastEvaluationTime;
-			for (int i = 0; i < 20 && getTrace(colonist)->lastEvaluationTime == before; ++i) {
+			const auto before = getTrace(colonist)->evaluatedAt;
+			for (int i = 0; i < 20 && getTrace(colonist)->evaluatedAt == before; ++i) {
 				world->update(kTick);
 			}
-			EXPECT_NE(getTrace(colonist)->lastEvaluationTime, before) << "he never decided";
+			EXPECT_NE(getTrace(colonist)->evaluatedAt, before) << "he never decided";
 		}
 
 		/// Runs until the colonist enjoys nature, and answers where he went.
@@ -12580,10 +12583,10 @@ namespace ecs::test {
 		setNeedValue(colonist, "recreation", 60.0F);
 		setRecreationRow(colonist, kWorkForbidden);
 		letHimDecide(colonist);
-		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		const auto decidedAt = getTrace(colonist)->evaluatedAt;
 		setNeedValue(colonist, "recreation", 0.0F);
 		world->update(kTick);
-		EXPECT_EQ(getTrace(colonist)->lastEvaluationTime, decidedAt) << "a need he may not see to had him decide";
+		EXPECT_EQ(getTrace(colonist)->evaluatedAt, decidedAt) << "a need he may not see to had him decide";
 		letHimDecide(colonist);
 		EXPECT_FALSE(goingOutForNature(colonist));
 		ASSERT_NE(recreationOption(colonist), nullptr);
@@ -12610,13 +12613,16 @@ namespace ecs::test {
 		const std::optional<glm::vec2> spot = walkOutToEnjoyNature(colonist);
 		ASSERT_TRUE(spot.has_value()) << "never went out to enjoy nature";
 		int	  decisions = 0;
-		float lastEvaluation = getTrace(colonist)->lastEvaluationTime;
+		auto lastEvaluation = getTrace(colonist)->evaluatedAt;
 		for (int i = 0; i < kHalfGameHourTicks && enjoyingNature(colonist); ++i) {
+			if (i % 5 == 0) {
+				requestDecision(*getTask(colonist));
+			}
 			world->update(kTick);
-			if (getTrace(colonist)->lastEvaluationTime == lastEvaluation) {
+			if (getTrace(colonist)->evaluatedAt == lastEvaluation) {
 				continue;
 			}
-			lastEvaluation = getTrace(colonist)->lastEvaluationTime;
+			lastEvaluation = getTrace(colonist)->evaluatedAt;
 			++decisions;
 			const EvaluatedOption* option = recreationOption(colonist);
 			ASSERT_NE(option, nullptr) << "no option for Recreation at decision " << decisions;
@@ -12743,10 +12749,10 @@ namespace ecs::test {
 		setNeedValue(colonist, "recreation", 60.0F);
 		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("juggle"), kWorkForbidden);
 		letHimDecide(colonist);
-		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		const auto decidedAt = getTrace(colonist)->evaluatedAt;
 		setNeedValue(colonist, "recreation", 5.0F);
 		world->update(kTick);
-		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "not sent to decide at once";
+		EXPECT_NE(getTrace(colonist)->evaluatedAt, decidedAt) << "not sent to decide at once";
 		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "test/stroll"));
 		EXPECT_EQ(needsForbiddenTo(*world, colonist), 0);
 	}
@@ -12903,13 +12909,13 @@ namespace ecs::test {
 		}
 		ASSERT_TRUE(onSecondLeg()) << "never reached the second leg";
 		int	  decisions = 0;
-		float lastEvaluation = getTrace(colonist)->lastEvaluationTime;
+		auto lastEvaluation = getTrace(colonist)->evaluatedAt;
 		for (int i = 0; i < 100 && onSecondLeg(); ++i) {
 			world->update(kTick);
-			if (!onSecondLeg() || getTrace(colonist)->lastEvaluationTime == lastEvaluation) {
+			if (!onSecondLeg() || getTrace(colonist)->evaluatedAt == lastEvaluation) {
 				continue;
 			}
-			lastEvaluation = getTrace(colonist)->lastEvaluationTime;
+			lastEvaluation = getTrace(colonist)->evaluatedAt;
 			const EvaluatedOption* option = recreationOption(colonist);
 			if (option == nullptr || !option->targetPosition.has_value()) {
 				continue;
@@ -12975,11 +12981,11 @@ namespace ecs::test {
 		}
 		const std::uint64_t asked		 = nav->routeStats().requests;
 		int					decisions	 = 0;
-		float				lastDecision = getTrace(colonist)->lastEvaluationTime;
+		auto				lastDecision = getTrace(colonist)->evaluatedAt;
 		for (int frame = 0; frame < 180; ++frame) { // 3 s
 			world->update(kFrame);
-			decisions += getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
-			lastDecision = getTrace(colonist)->lastEvaluationTime;
+			decisions += getTrace(colonist)->evaluatedAt != lastDecision ? 1 : 0;
+			lastDecision = getTrace(colonist)->evaluatedAt;
 			ASSERT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kInside), 1.4F) << "he got out";
 		}
 		EXPECT_GE(decisions, 5) << "he froze";
@@ -13483,14 +13489,14 @@ namespace ecs::test {
 		constexpr int		kTicks		 = 50; // 5 s
 		int					leftAt		 = -1;
 		int					decisions	 = 0;
-		float				lastDecision = getTrace(colonist)->lastEvaluationTime;
+		auto				lastDecision = getTrace(colonist)->evaluatedAt;
 		for (int i = 0; i < kTicks; ++i) {
 			world->update(kTick);
 			ASSERT_TRUE(nav->snapHolds(colonist));
 			ASSERT_LE(getTask(colonist)->snapWaitDecisions, Task::kSnapWaitDecisions);
 			leftAt = leftAt < 0 && getTask(colonist)->instanceId != firstTask ? i : leftAt;
-			decisions += leftAt >= 0 && getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
-			lastDecision = getTrace(colonist)->lastEvaluationTime;
+			decisions += leftAt >= 0 && getTrace(colonist)->evaluatedAt != lastDecision ? 1 : 0;
+			lastDecision = getTrace(colonist)->evaluatedAt;
 		}
 		ASSERT_GE(leftAt, 0) << "he awaited the snap for good";
 		EXPECT_NE(getTask(colonist)->navState, NavState::AwaitingRoute);
@@ -14806,12 +14812,12 @@ namespace ecs::test {
 		ASSERT_TRUE(getTask(colonist)->chain.active());
 		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
 
-		const float decided = getTrace(colonist)->lastEvaluationTime;
+		const auto decided = getTrace(colonist)->evaluatedAt;
 		world->update(kShortTick);
-		ASSERT_EQ(getTrace(colonist)->lastEvaluationTime, decided) << "decided mid-interval unasked";
+		ASSERT_EQ(getTrace(colonist)->evaluatedAt, decided) << "decided mid-interval unasked";
 		requestDecision(*getTask(colonist));
 		world->update(kShortTick);
-		EXPECT_NE(getTrace(colonist)->lastEvaluationTime, decided) << "no decision at the next update";
+		EXPECT_NE(getTrace(colonist)->evaluatedAt, decided) << "no decision at the next update";
 	}
 
 	// The same walk to water, counted: the decision that set him off changed what he does, the bump's kept him walking.
@@ -14915,8 +14921,8 @@ namespace ecs::test {
 		};
 		const auto decideAt = [&](glm::vec2 at) {
 			ecs::setPosition(*world, colonist, kLanding + at);
-			const float last = getTrace(colonist)->lastEvaluationTime;
-			for (int i = 0; i < kTicksAfterMesh && getTrace(colonist)->lastEvaluationTime == last; ++i) {
+			const auto last = getTrace(colonist)->evaluatedAt;
+			for (int i = 0; i < kTicksAfterMesh && getTrace(colonist)->evaluatedAt == last; ++i) {
 				ecs::setPosition(*world, colonist, kLanding + at);
 				world->update(kTick);
 			}
@@ -15796,8 +15802,8 @@ namespace ecs::test {
 			return thirst != nullptr && thirst->status == OptionStatus::Selected && thirst->targetPosition.has_value() ? std::optional(world::offset(kLanding, *thirst->targetPosition)) : std::nullopt;
 		};
 		const auto decide = [&] {
-			const float last = getTrace(colonist)->lastEvaluationTime;
-			for (int i = 0; i < kTicksAfterMesh && getTrace(colonist)->lastEvaluationTime == last; ++i) {
+			const auto last = getTrace(colonist)->evaluatedAt;
+			for (int i = 0; i < kTicksAfterMesh && getTrace(colonist)->evaluatedAt == last; ++i) {
 				ecs::setPosition(*world, colonist, kLanding + kSpot);
 				world->update(kTick);
 			}

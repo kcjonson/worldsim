@@ -70,7 +70,7 @@ namespace ecs {
 			// A task with no chain (a player's move order) just clears when arrived.
 			if (task.state == TaskState::Arrived) {
 				task.clear();
-				task.timeSinceEvaluation = 0.0F;
+				task.restartDecisionTimer();
 			}
 		}
 

@@ -197,7 +197,7 @@ status and detail. The list is display only and has no sort options.
 | Component | Update Trigger | Frequency |
 |-----------|----------------|-----------|
 | Goal existence and source resolution | Goal-system poll | Frame counts: storage and crafting every 60 frames, construction every 30 (1 s and 0.5 s at 60 fps, half that at 120), place goals every frame; a craft's end refreshes its own station's the frame after |
-| Colonist Selection Priority | Task selection | On an event, else every 0.5 s: of play while he acts or strolls (`kLookPlaySeconds`), else of real time (`kReEvalInterval`); see [When a colonist decides](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides) |
+| Colonist Selection Priority | Task selection | On an event; else every 0.5 s of play while he walks or waits (`kReEvalInterval`) and every 1 s while he strolls or idles (`kLookUpdates`), and not while he acts; see [When a colonist decides](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides) |
 | UI Display Priority | `GlobalTaskListModel::refresh` | Every 0.2 s of real time; the resources panel every 0.5 s, the selected colonist's task list on each of its decisions, its current action's line every frame |
 | Claim index | Derived from tasks | Built when first read after each AI update begins, at most once an update ([Task Claims](./task-claims.md)) |
 

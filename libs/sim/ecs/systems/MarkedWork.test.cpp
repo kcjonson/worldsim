@@ -871,13 +871,13 @@ namespace ecs::test {
 				}
 				// A re-decision that kept his task is compared: one that started another saw the task before it, and its
 				// claims are not his now.
-				float lastDecision = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+				auto lastDecision = world->getComponent<DecisionTrace>(colonist)->evaluatedAt;
 				for (int frame = 0; frame < 60; ++frame) {
 					const uint64_t before = world->getComponent<Task>(colonist)->instanceId;
 					world->update(0.1F);
 					const DecisionTrace& trace = *world->getComponent<DecisionTrace>(colonist);
-					const bool			 decided = trace.lastEvaluationTime != lastDecision;
-					lastDecision = trace.lastEvaluationTime;
+					const bool			 decided = trace.evaluatedAt != lastDecision;
+					lastDecision = trace.evaluatedAt;
 					const EvaluatedOption* selected = trace.getSelected();
 					if (!decided || selected == nullptr || before == 0 || world->getComponent<Task>(colonist)->instanceId != before) {
 						continue;
@@ -1172,9 +1172,9 @@ namespace ecs::test {
 			int		 decisions = 0;
 			for (int frame = 0; frame < 30; ++frame) {
 				const uint64_t before = MarkPruning::marksRead(*world);
-				const float	   decided = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+				const auto	   decided = world->getComponent<DecisionTrace>(colonist)->evaluatedAt;
 				world->update(0.1F);
-				decisions += world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != decided;
+				decisions += world->getComponent<DecisionTrace>(colonist)->evaluatedAt != decided;
 				most = std::max(most, MarkPruning::marksRead(*world) - before);
 			}
 			EXPECT_GT(decisions, 2) << row;
@@ -1218,10 +1218,10 @@ namespace ecs::test {
 			for (int frame = 0; frame < 30; ++frame) {
 				world->update(0.1F);
 				requestDecision(*world->getComponent<Task>(colonist));
-				const float	   decided = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+				const auto	   decided = world->getComponent<DecisionTrace>(colonist)->evaluatedAt;
 				const uint64_t before = GoalTaskRegistry::Get().goalLookUps;
 				world->updateOnly(system, 0.016F);
-				decisions += world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != decided;
+				decisions += world->getComponent<DecisionTrace>(colonist)->evaluatedAt != decided;
 				most = std::max(most, GoalTaskRegistry::Get().goalLookUps - before);
 			}
 			EXPECT_GT(decisions, 2);
@@ -2050,7 +2050,8 @@ namespace ecs::test {
 		clearTreeForASite(kFresh, kOak);
 		setPriority(colonist, "clear_site", workPriorityAt(1));
 		setPriority(colonist, "fell_trees", workPriorityAt(9));
-		runUntil([] { return false; }, 10);
+		requestDecision(*world->getComponent<Task>(colonist));
+		runUntil([] { return false; }, 1);
 		EXPECT_EQ(selectedGoal(colonist), markOn(kFresh, kOak).goalId) << "precondition: the site's clearing outranks it";
 		EXPECT_TRUE(cuttingBegun(colonist)) << "other work took him off a tree half felled";
 	}

@@ -1431,7 +1431,7 @@ namespace ecs {
 		unknown = static_cast<NeedMask>(unknown & ~known);
 		const Task& task = decision.currentTask;
 		const auto	urgentServed = static_cast<NeedMask>(needsSeenTo(task) & task.urgentNeedsAtDecision);
-		const bool	givenUp = m_elapsedTime < task.searchAgainAt;
+		const bool	givenUp = decisionClock.now() < task.searchAgainAt;
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			NeedMask	missing = 0;
 			const Need* pressing = nullptr;

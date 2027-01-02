@@ -380,7 +380,7 @@ namespace {
 						const bool		 onThePath = freshPick ? newPick : task.instanceId == instances[index];
 						pathHeld = pathHeld && onThePath && chainOf(task) == served[index] &&
 								   !std::holds_alternative<std::monostate>(task.chain.stepTarget.identity) &&
-								   task.timeSinceEvaluation <= 1.0F;
+								   !task.decisionAskedFor.has_value();
 						instances[index] = task.instanceId;
 					}
 #ifdef DEVELOPMENT_BUILD
@@ -460,7 +460,7 @@ namespace {
 				[&] {
 					return std::all_of(colonists.begin(), colonists.end(), [&](ecs::EntityID colonist) {
 						const ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
-						return task.timeSinceEvaluation == 0.0F && ecs::testing::isRunning(ecs::testing::shippedEntries(), task, "human/stroll");
+						return task.updatesSinceEvaluation == 0 && !task.decisionAskedFor.has_value() && ecs::testing::isRunning(ecs::testing::shippedEntries(), task, "human/stroll");
 					});
 				}
 			);
