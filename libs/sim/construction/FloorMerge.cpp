@@ -1152,10 +1152,18 @@ namespace construction {
 				if (!onFloor(positionOf(corner))) {
 					const Line			   line(far, positionOf(end));
 					std::optional<Vec2i64> moved;
+					// Past the corner on one wall's line and a hair beside another wall there, it is that other's line the two meet at.
+					const auto besideAnother = [&](SegmentId id, const Vec2i64& place) {
+						const auto from = [&](SegmentId wall) { return Line(positionOf(corner), positionOf(otherEnd(*world.getSegment(wall), corner))); };
+						return from(id).along(place) < 0.0 && std::ranges::any_of(world.getVertex(corner)->segments, [&](SegmentId other) {
+							const Line along = from(other);
+							return other != id && along.along(place) > 0.0 && along.off(place) <= kMostOffLineMm;
+						});
+					};
 					for (const SegmentId id : world.getVertex(corner)->segments) {
 						const std::optional<double> crossing =
 							line.crossing(positionOf(otherEnd(*world.getSegment(id), corner)), positionOf(corner));
-						if (crossing && onFloor(line.at(*crossing)) &&
+						if (crossing && onFloor(line.at(*crossing)) && !besideAnother(id, line.at(*crossing)) &&
 							(!moved || distanceBetween(positionOf(corner), line.at(*crossing)) < distanceBetween(positionOf(corner), *moved))) {
 							moved = line.at(*crossing);
 						}
@@ -1205,7 +1213,17 @@ namespace construction {
 			}
 			distance = std::clamp(distance, run.low(), run.high());
 			const auto nearest = std::ranges::min_element(run.vertices, {}, [distance](const auto& vertex) { return std::abs(vertex.first - distance); });
-			if (std::abs(nearest->first - distance) <= joinRoom(halfAt(end), halfAt(nearest->second))) {
+			// Where its walls can't follow to the corner, and short ones already lead round to it, nothing would fill the
+			// ground between: the end goes straight on instead.
+			const Vec2i64 straight = run.line.at(distance);
+			const auto	  follows = [&](const Vec2i64& to) {
+				   return std::ranges::all_of(walls, [&](SegmentId id) { return world.getSegment(id)->madeByMerge || runsTo(*world.getSegment(id), end, to); });
+			};
+			const Vec2i64 corner = positionOf(nearest->second);
+			const bool	  takesCorner = std::abs(nearest->first - distance) <= joinRoom(halfAt(end), halfAt(nearest->second));
+			const bool	  ledRound = takesCorner && !follows(corner) && follows(straight) && end != nearest->second &&
+								  joinedWithin(end, nearest->second, 2.0 * distanceBetween(from, corner));
+			if (takesCorner && !ledRound) {
 				fuseOntoCorner(end, nearest->second, world.getVertex(end)->structure);
 			} else {
 				fuse(end, split(wallAt(run, distance), run.line.at(distance)));
@@ -1361,6 +1379,25 @@ namespace construction {
 			if (from == to || std::ranges::any_of(world.getVertex(from)->segments, [&](SegmentId id) { return otherEnd(*world.getSegment(id), from) == to; })) {
 				return;
 			}
+			// Two short walls that would cross share a corner there. Clear of every end, so that each part is shorter than the whole.
+			const Line line(positionOf(from), positionOf(to));
+			for (const WallSegment& other : world.segments_) {
+				if (other.structure != like.structure || !(other.madeByMerge || isShort(other.id)) ||
+					geometry::intersectSegments(positionOf(from), positionOf(to), positionOf(other.v0), positionOf(other.v1)).relation !=
+						geometry::SegmentRelation::ProperCrossing) {
+					continue;
+				}
+				const std::optional<double> crossing = line.crossing(positionOf(other.v0), positionOf(other.v1));
+				if (!crossing || std::ranges::any_of(std::array{from, to, other.v0, other.v1}, [&](VertexId end) {
+						return distanceBetween(positionOf(end), line.at(*crossing)) <= static_cast<double>(kRoundingMm);
+					})) {
+					continue;
+				}
+				const VertexId shared = split(other.id, line.at(*crossing));
+				linkStraight(from, shared, like);
+				linkStraight(shared, to, like);
+				return;
+			}
 			WallSegment wall = like;
 			wall.id = world.nextSegmentId_++;
 			wall.v0 = from;
@@ -1477,12 +1514,13 @@ namespace construction {
 						offset += 1.0;
 					}
 					cut = split(of, cutLine.at(level + inward * (offset < room ? offset : 0.0)));
-					std::erase(gone.walls, of);
-					for (const SegmentId piece : world.segmentsOfVertex(cut)) {
-						gone.walls.push_back(piece);
+					// Further in, it may be at a corner there already, and nothing is split.
+					if (world.getSegment(of) == nullptr) {
+						std::erase(gone.walls, of);
+						std::ranges::copy(replaced.at(of).by, std::back_inserter(gone.walls));
+						gone.vertices.emplace_back(line.along(positionOf(cut)), cut);
+						std::ranges::sort(gone.vertices);
 					}
-					gone.vertices.emplace_back(line.along(positionOf(cut)), cut);
-					std::ranges::sort(gone.vertices);
 				}
 				*side = {line.along(positionOf(cut)), cut};
 			}
@@ -1503,9 +1541,9 @@ namespace construction {
 				const bool atLow = lowCut && lowCut->second == vertex;
 				if (atLow || (highCut && highCut->second == vertex)) {
 					link(vertex, atLow ? kept.vertices.front().second : kept.vertices.back().second);
-					continue;
+				} else {
+					runOnto(vertex, kept);
 				}
-				runOnto(vertex, kept);
 				kept = asItStands(std::move(kept));
 			}
 		}
