@@ -195,6 +195,7 @@ namespace {
 			}
 			if (ripens) {
 				sowAll(store, worked, world.getSystem<CropSystem>());
+				(void)worked.takeJoined(); // long since
 			}
 
 			updates = 0.0;
