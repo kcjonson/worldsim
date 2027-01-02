@@ -162,6 +162,8 @@ namespace geometry::nav {
 		// Bit i: the face that set edgePairWallWidthMm[i] is a door span, which a belief can open
 		// though it holds the blocker.
 		std::uint8_t wallWidthBlockerIsDoor = 0;
+
+		bool operator==(const NavTriangle&) const = default;
 	};
 
 	// --- Face-walkable predicates (shared truth/terrain/belief logic) ------------

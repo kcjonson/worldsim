@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -119,6 +120,27 @@ namespace {
 			}
 		}
 		return live;
+	}
+
+	// What a route search reads of a mesh, by id, so that two are alike only if they also gave out the same ids.
+	struct Held {
+		std::vector<nav::NavTriangle>		triangles; // the live ones
+		std::vector<std::int32_t>			ids;
+		std::vector<nav::ComponentLabel>	labels;
+		std::vector<std::array<Place, 3>>	corners;
+
+		bool operator==(const Held&) const = default;
+	};
+
+	Held heldBy(const PatchableMesh& mesh) {
+		Held held;
+		for (const auto& [triangle, corners] : liveTriangles(mesh)) {
+			held.triangles.push_back(mesh.triangles()[static_cast<std::size_t>(triangle)]);
+			held.ids.push_back(triangle);
+			held.labels.push_back(mesh.components().label(triangle));
+			held.corners.push_back(corners);
+		}
+		return held;
 	}
 
 	// Every triangle that went or came is wholly in one of the report's boxes, and any other it names has an edge in one.
@@ -966,4 +988,48 @@ TEST(GlobePatchableMesh, ManyEditsApart) {
 	EXPECT_EQ(mesh.liveTriangleCount(), kAcross * kAcross);
 	EXPECT_LT(report.boxesCompared, 20 * kAcross * kAcross);
 	EXPECT_EQ(mesh.validate(), "");
+}
+
+// A copy shares its pages with the mesh it was made from, and neither ever shows a patch on the other, also while another
+// thread reads it. Patched alike, they stay alike to the last id.
+TEST(GlobePatchableMesh, CopiesPatchedApart) {
+	constexpr double kSize = 12.0;
+	const Planet	 planet(kEarthRadiusMillimeters);
+	const Frame		 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
+	std::mt19937_64	 random(1841);
+	PatchableMesh	 mesh(planet);
+	mesh.applyPatch({.adds = {ground(placesOf(frame, {{-kSize, -kSize}, {kSize, -kSize}, {kSize, kSize}, {-kSize, kSize}}), 1000)}});
+	mesh.refreshWidths();
+	std::vector<RingId> ids;
+	for (std::int64_t step = 1; step <= 60; ++step) {
+		PatchEdits edits{.adds = {obstacle(frame, random, kSize, 2 * step), obstacle(frame, random, kSize, 2 * step + 1)}};
+		if (ids.size() > 12) {
+			for (int remove = 0; remove < 2; ++remove) {
+				const auto going = ids.begin() + static_cast<std::ptrdiff_t>(random() % ids.size());
+				edits.removes.push_back(*going);
+				ids.erase(going);
+			}
+		}
+		const PatchableMesh before(mesh);
+		PatchableMesh		other(mesh);
+		const Held			was = heldBy(mesh);
+		auto				read = std::async(std::launch::async, [&before] { return heldBy(before); });
+		const PatchReport	report = mesh.applyPatch(edits);
+		mesh.refreshWidths();
+		ASSERT_TRUE(read.get() == was) << "step " << step;
+		ASSERT_TRUE(heldBy(before) == was) << "step " << step;
+		ASSERT_TRUE(heldBy(other) == was) << "step " << step;
+		ASSERT_EQ(other.applyPatch(edits).added, report.added);
+		other.refreshWidths();
+		ASSERT_TRUE(heldBy(other) == heldBy(mesh)) << "step " << step;
+		if (step % 10 == 0) {
+			ASSERT_EQ(before.validate(), "");
+			ASSERT_EQ(other.validate(), "");
+			ASSERT_EQ(mesh.validate(), "");
+		}
+		ids.insert(ids.end(), report.added.begin(), report.added.end());
+		if (step % 2 == 0) {
+			mesh = std::move(other); // and a copy goes on as the mesh
+		}
+	}
 }
