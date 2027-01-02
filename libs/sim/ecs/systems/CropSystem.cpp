@@ -41,7 +41,11 @@ namespace ecs {
 			return;
 		}
 		const std::int64_t lastEnded = world->getSystem<TimeSystem>().gameDay() - 1;
-		std::size_t		   passed = 0;
+		if (sown.all().empty()) {
+			lastPassed = lastEnded;
+			return;
+		}
+		std::size_t passed = 0;
 		while (lastPassed < lastEnded && passed < kPlantingDaysPerUpdate && std::ranges::none_of(sown.all(), isGone)) {
 			passDay(++lastPassed, growing);
 			passed += sown.all().size();

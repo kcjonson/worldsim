@@ -36,6 +36,7 @@ namespace fields {
 	class Plantings {
 	  public:
 		[[nodiscard]] const std::vector<Planting>& all() const { return records; } // in id order
+		[[nodiscard]] PlantingId				   nextId() const { return next; }
 		/// Null for an id not in the store. Good until a planting comes or goes.
 		[[nodiscard]] const Planting* get(PlantingId id) const;
 

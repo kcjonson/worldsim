@@ -814,7 +814,7 @@ namespace ecs {
 		[[nodiscard]] uint64_t cropsGrowing(const World& world) {
 			StateHash hash;
 			if (const auto* crops = world.tryGetSystem<CropSystem>()) {
-				hash.add(crops->lastDayPassed());
+				hash.addAll(crops->lastDayPassed(), crops->plantings().nextId());
 				addEach(hash, crops->plantings().all(), [](StateHash& into, const fields::Planting& planting) {
 					into.addAll(
 						planting.id, planting.sowing.field, planting.sowing.crop, planting.sowing.day, planting.place, planting.growth.degreeDays,

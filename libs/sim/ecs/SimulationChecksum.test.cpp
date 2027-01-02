@@ -133,6 +133,29 @@ namespace ecs {
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
 
+		// Without it two games read as one that will give the next planting other ids, and so end them in another order.
+		TEST_F(SimulationChecksumTest, APlantingThatCameAndWentIsPartOfIt) {
+			assets::AssetDefinition plant;
+			plant.defName = "Test_Crop";
+			plant.cultivation.emplace().lossPerDay = 1.0F;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(plant));
+			World				 world;
+			fields::FieldStore	 store(fields::test::kRules);
+			fields::WorkedGround worked;
+			world.registerSystem<TimeSystem>(testPlanetClock());
+			auto& crops = world.registerSystem<CropSystem>();
+			crops.setFields(&store, &worked);
+			const geometry::Ring ring{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}};
+			ASSERT_EQ(store.add(construction::test::landingFrame(), ring, 0).refusal, "");
+			ASSERT_EQ(store.setCrop(1, assets::AssetRegistry::Get().getDefNameId("Test_Crop")), "");
+			const auto before = checksumOf(world, nullptr, &store, &worked);
+			crops.setGrowth(crops.sow(*store.get(1), {{ring, {}}}), {.daysSinceRipe = 1000.0});
+			crops.update(0.0F);
+			EXPECT_TRUE(crops.plantings().all().empty());
+			EXPECT_EQ(checksumOf(world, nullptr, &store, &worked).partsUnlike(before), std::vector{ChecksumPart::Fields});
+			assets::AssetRegistry::Get().clearDefinitions();
+		}
+
 		TEST_F(SimulationChecksumTest, EachChangeShowsInItsOwnPart) {
 			World world;
 			build(world, {0, 1, 2});
