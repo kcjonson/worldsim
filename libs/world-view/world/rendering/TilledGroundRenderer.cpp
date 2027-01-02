@@ -22,6 +22,9 @@ namespace worldview {
 		constexpr float kNoFurrowsPx = 2.0F;
 		constexpr float kWholeFurrowsPx = 6.0F;
 
+		// Only builds that fail again and again leave this many.
+		constexpr std::size_t kMostKept = 64;
+
 		constexpr float kFurrowSpacingMeters = static_cast<float>(kFurrowSpacingMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 
 		std::optional<TilledGroundMesh> buildPatch(const TilledGroundKey& key) {
@@ -226,7 +229,7 @@ namespace worldview {
 			return;
 		}
 		cutToReached(shown); // where it ends, since somebody may go on from there
-		kept.push_back({
+		keep({
 			.mesh = std::move(shown.drawn),
 			.rows = shown.stretch.rows,
 			.state = fields::GroundState::Tilled,
@@ -235,10 +238,19 @@ namespace worldview {
 		});
 	}
 
+	void TilledGroundRenderer::keep(Kept old) {
+		if (kept.size() == kMostKept) {
+			kept.erase(kept.begin());
+		}
+		kept.push_back(std::move(old));
+	}
+
 	std::vector<TilledGroundRenderer::Awaited> TilledGroundRenderer::notYetDrawn(const std::vector<fields::GroundPatch>& grounds) const {
 		std::vector<Awaited> awaited;
 		for (std::size_t index = 0; index < grounds.size(); ++index) {
-			if (patches[index].drawnRevision != grounds[index].revision) {
+			const Patch& patch = patches[index];
+			const bool	 hasFailed = patch.revision == grounds[index].revision && !patch.built;
+			if (patch.drawnRevision != grounds[index].revision && !hasFailed) {
 				awaited.push_back({.patch = index, .revision = grounds[index].revision});
 			}
 		}
@@ -307,7 +319,7 @@ namespace worldview {
 			std::vector<Awaited> awaited = notYetDrawn(grounds);
 			std::erase_if(awaited, [index](const Awaited& change) { return change.patch == index; });
 			if (!awaited.empty()) {
-				kept.push_back({
+				keep({
 					.mesh = std::move(before),
 					.rows = grounds[index].rows,
 					.state = grounds[index].use.state,

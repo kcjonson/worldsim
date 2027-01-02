@@ -109,8 +109,10 @@ namespace worldview {
 		void uploadBuilt(const std::vector<fields::GroundPatch>& grounds);
 		void followStretches(const fields::WorkedGround& worked);
 		/// Keeps a stretch that is no longer worked, if it was joined, while any patch isn't drawn as it is now.
-		void							   keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds);
-		void							   dropKept(const std::vector<fields::GroundPatch>& grounds);
+		void keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds);
+		void dropKept(const std::vector<fields::GroundPatch>& grounds);
+		void keep(Kept old);
+		/// The patches not drawn as they are now, but for those whose mesh as they are now could not be built.
 		[[nodiscard]] std::vector<Awaited> notYetDrawn(const std::vector<fields::GroundPatch>& grounds) const;
 		static void						   cutToReached(ShownStretch& shown);
 
