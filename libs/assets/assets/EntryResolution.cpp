@@ -1248,11 +1248,17 @@ namespace assets::entry_loading {
 				}
 			}
 		}
+		std::vector<int> startsForAStrip(library.chains.size(), 0);
 		for (const WorkEntry& work : library.work) {
-			if (!worksStrip(library, work) || !work.chain.handle.valid() || runs[work.chain.handle.index] != 1) {
+			if (worksStrip(library, work) && work.chain.handle.valid()) {
+				++startsForAStrip[work.chain.handle.index];
+			}
+		}
+		for (std::size_t index = 0; index < library.chains.size(); ++index) {
+			if (startsForAStrip[index] == 0 || startsForAStrip[index] != runs[index]) {
 				continue;
 			}
-			const std::vector<ChainStep>& steps = library.chains[work.chain.handle.index].steps;
+			const std::vector<ChainStep>& steps = library.chains[index].steps;
 			const auto*					  have = !steps.empty() ? std::get_if<HaveStep>(&steps.front().step) : nullptr;
 			if (have != nullptr && have->fetch.handle.valid()) {
 				++runsForAStrip[have->fetch.handle.index];

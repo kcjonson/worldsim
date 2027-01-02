@@ -1375,6 +1375,18 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 	}
 }
 
+// Two strip works of a mod may run one chain.
+TEST_F(WorkLoaderTest, AFetchIsAskedWithItsTripWhereverOnlyStripWorkRunsItsChain) {
+	write("config/work/w.xml", R"(<colonyWork><row id="farming" label="Farming"/>
+<work id="w" goal="sow" category="farming" rung="committed_work"><source query="strips"/><chain id="sow"/></work>
+<work id="other" goal="sow" category="farming" rung="committed_work"><source query="strips"/><chain id="sow"/></work>
+<query id="strips"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+<query id="q"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+<chain id="sow"><have item="seed" fetch="get"/><go to="source"/></chain><chain id="get"><go query="q"/></chain></colonyWork>)");
+	const EntryLoad loaded = load();
+	EXPECT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+}
+
 // The chain a cut runs when its goods may not be carried in cuts too, puts them down at its end, and claims nothing toward
 // a goal.
 TEST_F(WorkLoaderTest, TheChainWithoutHaulingCutsEndsInADropAndHoldsNoNeed) {
