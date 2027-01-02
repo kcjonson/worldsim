@@ -2211,6 +2211,23 @@ namespace ecs {
 		return reach.extent(kMostExtentSteps);
 	}
 
+	bool NavigationSystem::hasWalkTo(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters, const gnav::BeliefFilter& belief,
+									 EntityID mover, std::size_t& steps) const {
+		const WorldStandPoints stands = standPointsBeside(target, from, agentRadiusMeters);
+		if (stands.empty()) {
+			return false;
+		}
+		geometry::globe::ReachFrom reach(
+			mesh.view(), from.place(), target.place(), radiusMm(agentRadiusMeters), beliefFrom(from, belief, mover).belief
+		);
+		for (std::size_t index = 0; index < stands.size(); ++index) {
+			if (reach.reaches(stands[index].place(), steps).value_or(false)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// Here for what this file alone knows of bands and of standing beside things.
 	struct WayLook::Impl {
 		using Reach = geometry::globe::ReachFrom;

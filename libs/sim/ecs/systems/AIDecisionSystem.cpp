@@ -1993,7 +1993,7 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::knowsNoWay(const ChainDecision& decision, const ChainTarget& target) {
-		if (knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
+		if (knowsNoWayToTarget(decision.sourceReach, target.identity, target.position)) {
 			return true;
 		}
 		return !routeEndFor(decision.position, decision.hisLabel, decision.agentRadius, target.position).has_value() &&

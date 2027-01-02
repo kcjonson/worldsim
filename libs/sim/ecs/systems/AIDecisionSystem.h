@@ -674,12 +674,13 @@ public:
 	/// (SourceReachMemo's verdicts), for as long.
 	void recordNoWayTo(EntityID colonist, world::WorldPoint place);
 
-	/// File `task`'s current claims with the index, for claims the chain runner took after this update's decisions, so a
+	/// File `task`'s claims with the index, those of the work it has set down too, for claims the chain runner took after this update's decisions, so a
 	/// creature whose query reads the index later in the same update sees them. Nothing to file while nobody has read the
 	/// index: the build reads the task.
 	void appendClaims(EntityID colonist, const Task& task) {
 		if (m_claimsBuilt) {
 			m_claims.append(colonist, task);
+			m_claims.suspend(colonist, task);
 		}
 	}
 
@@ -1660,6 +1661,9 @@ private:
 	[[nodiscard]] uint32_t countLying(const ChainDecision& decision, const CutShortfall& shortfall);
 	/// CutShortfall::coming for `item`.
 	[[nodiscard]] uint32_t comingFromCutsLeft(const ChainDecision& decision, uint32_t item) const;
+	/// Whether one whose routes found what `reach` holds knows no way to `target` (knowsNoWayTo). A storage container or a
+	/// station that goods go to has its verdicts under its point alone, but lies past his ground as any thing does.
+	[[nodiscard]] bool knowsNoWayToTarget(const SourceReachMemo& reach, const TargetIdentity& identity, world::WorldPoint position) const;
 	/// How much of `item` is still to be cut for `root`. For one who `leaves` his goods, what no goods lying about, stored,
 	/// or being cut to be left would meet; for one who carries his in, everything unless cuts under way to be left meet it.
 	[[nodiscard]] uint32_t stillToCut(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool leaves);

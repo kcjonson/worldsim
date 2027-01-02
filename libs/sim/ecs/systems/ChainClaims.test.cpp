@@ -1201,6 +1201,31 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(crate));
 	}
 
+	// A station ordered moved before the next poll still has its old job's goals. Nothing is fetched to where it is going, which
+	// would end as it started, and the work he can do is taken up at once.
+	TEST_F(ChainClaimsTest, AStationBeingMovedKeepsNobodyFromOtherWork) {
+		std::vector<EntityID> stations;
+		for (const glm::vec2 at : {glm::vec2{6.0F, 0.0F}, glm::vec2{30.0F, 0.0F}}) {
+			const EntityID station = world->createEntity();
+			ecs::setPosition(*world, station, kLanding + at);
+			world->addComponent<Appearance>(station, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			childGoal(GoalType::Haul, craftRoot(station, at, "Stone", 2), station, at, stoneId);
+			stations.push_back(station);
+		}
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, fromLanding(2.0F, 0.0F));
+		makeLoosePile(*world, pile, stoneId, fromLanding(2.0F, 0.0F), 2);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {2.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		// Kept from placing it, or he would do that.
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		world->addComponent<Packaged>(stations[0], Packaged{.targetPosition = fromLanding(7.0F, 0.0F)});
+		setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow("furniture_install"), kWorkForbidden);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), stations[1]);
+	}
+
 	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
 	TEST_F(ChainClaimsTest, AColonistCarryingAPlacementReadsDeliveringAndHisCardPlacing) {
 		const glm::vec2 itemPos{3.0F, 0.0F};
@@ -12910,6 +12935,7 @@ namespace ecs::test {
 	struct WoodToFetch {
 		const char* name;
 		bool		walledIn = false;
+		bool		chopperWalledIn = false; // with the wood and her tree
 		bool		inStorage = false;
 		bool		nowhereToStand = false;
 		bool		packaged = false;
@@ -12965,6 +12991,14 @@ namespace ecs::test {
 				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
 			}
 		}
+		if (wood.chopperWalledIn) {
+			wallIn(construction, {-14000, -4000}, {8000, 9000}, hauler);
+			for (const auto& wall : construction.segments()) {
+				for (const EntityID each : {unaware, chopper}) {
+					world->getComponent<Memory>(each)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+				}
+			}
+		}
 		const glm::vec2 at{wood.woodEast, 0.0F};
 		if (wood.inStorage) {
 			const EntityID container = makeStorageContainer(at, StoragePriority::Medium);
@@ -13016,6 +13050,7 @@ namespace ecs::test {
 			WoodToFetch{.name = "InAPackagedStorageContainer", .inStorage = true, .packaged = true, .cuts = true},
 			WoodToFetch{.name = "WalledIn", .walledIn = true, .cuts = true},
 			WoodToFetch{.name = "WalledInAStorageContainer", .walledIn = true, .inStorage = true, .cuts = true},
+			WoodToFetch{.name = "WalledInWithTheChopper", .chopperWalledIn = true, .woodEast = 4.0F, .haulersEast = 20.0F},
 			WoodToFetch{.name = "NowhereToStand", .nowhereToStand = true, .cuts = true},
 			WoodToFetch{.name = "NobodyCarries", .carries = nullptr},
 			WoodToFetch{.name = "TheHaulerOnOtherGround", .haulersEast = 400.0F},
@@ -13073,6 +13108,44 @@ namespace ecs::test {
 			}
 		}
 		EXPECT_EQ(lying, 6U);
+	}
+
+	// Shut in with stone to store, he asks for no route to the storage containers outside, one after another.
+	TEST_F(ClaimsOnRealRoutesTest, OneShutInTriesNoStorageContainerOutside) {
+		world->registerSystem<StorageGoalSystem>();
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		wallIn(construction, {-4000, -4000}, {4000, 4000}, colonist);
+		constexpr int kContainers = 6;
+		for (int container = 0; container < kContainers; ++container) {
+			makeStorageContainer({12.0F, -10.0F + (4.0F * static_cast<float>(container))}, StoragePriority::Medium);
+		}
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, fromLanding(2.0F, 0.0F));
+		makeLoosePile(*world, pile, stoneId, fromLanding(2.0F, 0.0F), 3);
+		remember(colonist, {2.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		Memory&					memory = *world->getComponent<Memory>(colonist);
+		SourceReachMemo&		reach = *world->getComponent<SourceReachMemo>(colonist);
+		const world::WorldPoint at = world->getComponent<Location>(colonist)->point;
+		const float				radius = world->getComponent<AgentRadius>(colonist)->radiusMeters;
+		reach.keep({.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0);
+		reach.recordGround(
+			{.at = at, .radius = radius, .extent = nav->extentWalkedFrom(at, radius, {&memory.knownSegments, &memory.knownOpenings}, colonist)}
+		);
+		ASSERT_TRUE(reach.isShutIn());
+		int hauls = 0;
+		uint64_t lastHaul = 0;
+		for (int tick = 0; tick < 200; ++tick) {
+			world->update(kTick);
+			const Task& task = *getTask(colonist);
+			if (running(colonist, "haul_from_pile") && task.instanceId != lastHaul) {
+				lastHaul = task.instanceId;
+				++hauls;
+			}
+		}
+		EXPECT_EQ(hauls, 0);
+		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
 
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
