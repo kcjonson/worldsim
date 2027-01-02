@@ -2,10 +2,12 @@
 
 #include <ecs/EntityID.h>
 
+#include <cassert>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <utility>
 
 namespace fields {
 
@@ -22,13 +24,19 @@ namespace fields {
 		ecs::EntityID field = ecs::kInvalidEntity;
 		std::int32_t  rowMillidegrees = 0;
 		std::int32_t  band = 0;	   // counted across the rows from the field's first corner
-		std::int32_t  segment = 0; // counted along them
+		std::int16_t  segment = 0; // counted along them; small, as a claim is no larger for a strip (ClaimTarget)
 		StripWork	  work = StripWork::Till;
 		std::uint32_t patch = 0; // to reap alone: which of WorkedGround::patches() is reaped in it, and so which planting
 
 		bool				 operator==(const StripKey&) const = default;
 		std::strong_ordering operator<=>(const StripKey&) const = default;
 	};
+
+	/// A segment counted in a wider type. Fields lie within a few kilometres of their frames, thousands short of the last one.
+	constexpr std::int16_t segmentNumber(std::int64_t segment) {
+		assert(std::in_range<std::int16_t>(segment));
+		return static_cast<std::int16_t>(segment);
+	}
 
 } // namespace fields
 

@@ -807,7 +807,7 @@ namespace queries::test {
 						const glm::vec2 first = across * static_cast<float>(band) + along * start;
 						const glm::vec2 last = first + along * open;
 						strips.push_back(
-							{.key = {.field = field, .band = band, .segment = segment},
+							{.key = {.field = field, .band = band, .segment = fields::segmentNumber(segment)},
 							 .firstEnd = kLanding + first,
 							 .lastEnd = kLanding + last,
 							 .isWorkedToFirst = generator() % 3 == 0,
@@ -823,7 +823,10 @@ namespace queries::test {
 					changes.emplace_back(Change::OpenElsewhere, strip);
 				}
 				for (std::int32_t band = -32; band < 32; ++band) {
-					changes.emplace_back(Change::OpenElsewhere, ecs::OpenStrip{.key = {.field = field, .band = band, .segment = band % 5}});
+					changes.emplace_back(
+						Change::OpenElsewhere,
+						ecs::OpenStrip{.key = {.field = field, .band = band, .segment = fields::segmentNumber(band % 5)}}
+					);
 				}
 				std::ranges::shuffle(changes, generator);
 				const auto inTurn = [&](Change change, const std::vector<ecs::OpenStrip>& of) {

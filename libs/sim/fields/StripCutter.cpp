@@ -236,7 +236,7 @@ namespace fields {
 					.field = field,
 					.rowMillidegrees = rows.rowMillidegrees,
 					.band = band,
-					.segment = segment,
+					.segment = segmentNumber(segment),
 					.work = work,
 					.patch = static_cast<std::uint32_t>(patch.value_or(0)),
 				});
@@ -303,7 +303,13 @@ namespace fields {
 				}
 				if (closed != 0) {
 					strips.push_back(
-						{.key = {.field = field, .rowMillidegrees = rowMillidegrees, .band = band, .segment = segment, .work = work}, .halfMetres = closed}
+						{.key =
+							 {.field = field,
+							  .rowMillidegrees = rowMillidegrees,
+							  .band = band,
+							  .segment = segmentNumber(segment),
+							  .work = work},
+						 .halfMetres = closed}
 					);
 				}
 			}

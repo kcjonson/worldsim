@@ -58,7 +58,9 @@ namespace {
 		for (std::int32_t band = bands.first; band < bands.end; ++band) {
 			const IndexRange segments = cutter.segments(band);
 			for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
-				const StripKey key{.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment};
+				const StripKey key{
+					.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = fields::segmentNumber(segment)
+				};
 				if (!cutter.open(key).empty()) {
 					open.push_back(key);
 				}
@@ -205,7 +207,7 @@ namespace {
 						.field = field.entity,
 						.rowMillidegrees = field.rowMillidegrees,
 						.band = band,
-						.segment = segment,
+						.segment = fields::segmentNumber(segment),
 						.work = StripWork::Reap,
 						.patch = static_cast<std::uint32_t>(patch)
 					};

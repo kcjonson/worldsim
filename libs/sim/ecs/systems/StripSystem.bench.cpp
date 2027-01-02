@@ -103,7 +103,7 @@ namespace {
 			const fields::IndexRange segments = cutter.segments(band);
 			for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
 				const fields::StripKey key{
-					.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment
+					.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = fields::segmentNumber(segment)
 				};
 				for (const geometry::RegionPolygon& piece : cutter.open(key)) {
 					const geometry::TreeBox box = fields::boxOf(piece.outer);

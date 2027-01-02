@@ -111,7 +111,7 @@ namespace ecs {
 	}
 
 	OpenStrips::Block& OpenStrips::blockOf(const fields::StripKey& key) {
-		const std::pair wanted(geometry::floorDiv(key.band, kBandsInBlock), key.segment);
+		const std::pair wanted(geometry::floorDiv(key.band, kBandsInBlock), std::int32_t{key.segment});
 		const auto		place =
 			std::ranges::lower_bound(inBlocks, wanted, {}, [](const Block& block) { return std::pair(block.bands, block.segment); });
 		if (place != inBlocks.end() && std::pair(place->bands, place->segment) == wanted) {
