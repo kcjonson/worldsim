@@ -1520,7 +1520,9 @@ namespace ecs {
 	bool ActionSystem::requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why) {
 		Task&		 task = actor.task;
 		ChainTarget& walked = task.chain.stepTarget;
-		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
+		// Where a sower fetches from was picked by the trip on to his strip, which only the decision weighs, so he decides again.
+		const bool		  fetchesForStrip = std::holds_alternative<fields::StripKey>(task.chain.source.identity);
+		const ChainTarget again = go.query && !fetchesForStrip ? goTarget(actor, go) : ChainTarget{};
 		// A place's identity is only its draw or spot index and it has no entity: a place is the same one within
 		// kSameSpotMeters. A thing that has become his since is now asked for by its id.
 		const bool same =
