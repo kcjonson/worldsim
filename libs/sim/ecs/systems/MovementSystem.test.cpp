@@ -8,6 +8,7 @@
 #include "TimeSystem.h"
 
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/FacingDirection.h"
 #include "../components/Location.h"
 #include "../components/Movement.h"
@@ -360,6 +361,31 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 
 	world->getSystem<MovementSystem>().setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
+}
+
+// Pushed off his spot at a bench he steps back to it, his work going on; what he doesn't use from a stand point he works
+// from wherever he was pushed to.
+TEST_F(MovementTimeScaleTest, PushedOffHisSpotAtAnItemHeStepsBackToIt) {
+	for (const bool atAnItem : {true, false}) {
+		const EntityID worker = createMover({0.0F, 0.0F}, {0.0F, 0.0F});
+		world->getComponent<MovementTarget>(worker)->active = false;
+		world->addComponent<Task>(worker, Task{});
+		auto& task = *world->getComponent<Task>(worker);
+		task.state = TaskState::Arrived;
+		task.standsInUseArea = atAnItem;
+		task.targetPosition = kLanding;
+		const ActionValues values{};
+		world->addComponent<Action>(worker, Action::fromEntry(values));
+		const auto away = [&] { return glm::length(world::offset(kLanding, world->getComponent<Location>(worker)->point)); };
+		ecs::setPosition(*world, worker, kLanding + glm::vec2{0.05F, 0.4F});
+		for (int i = 0; i < 6; ++i) {
+			world->update(kDt);
+		}
+		EXPECT_EQ(away() <= MovementSystem::kArrivalMeters, atAnItem) << away() << " m off";
+		EXPECT_TRUE(world->getComponent<Action>(worker)->isActive());
+		EXPECT_EQ(world->getComponent<Velocity>(worker)->value, glm::vec2(0.0F));
+		world->getComponent<Action>(worker)->clear();
+	}
 }
 
 // Every mover walks at the terrain's pace, the modifier of the surface drawn under him, and a built floor wins

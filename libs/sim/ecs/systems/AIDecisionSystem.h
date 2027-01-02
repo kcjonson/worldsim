@@ -52,12 +52,14 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -95,7 +97,6 @@ class ActionSystem;
 /// The colonist whose task this is decides at the AI's next update: shouldReEvaluate's interval check
 /// passes. The one way another system asks for a decision now. `cause` is only counted (DecisionCounts).
 inline void requestDecision(Task& task, DecisionCause cause = DecisionCause::Timer) {
-	task.timeSinceEvaluation = std::numeric_limits<float>::max();
 	task.decisionAskedFor = cause;
 }
 
@@ -799,9 +800,12 @@ private:
 	[[nodiscard]] std::optional<DecisionCause>
 	shouldReEvaluate(EntityID entity, struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive, bool wild);
 
-	/// Why somebody who acts or strolls decides now: something came to take his work from him, the player changed what he
-	/// may do, or it is time to look for better work. Asked every update, so the first two are lookups.
-	[[nodiscard]] std::optional<DecisionCause> causeWhileAtIt(EntityID entity, struct Task& task) const;
+	/// Why somebody who acts or strolls decides now: something came to take his work from him, or the player changed what he
+	/// may do. While he strolls, idles, or is in an episode he also looks for better work now and then. While he works, eats,
+	/// or sleeps (`action`) he doesn't: a need that changed level wakes him, and so does new work that could outrank what he
+	/// is at. Asked every update, so each is a lookup.
+	[[nodiscard]] std::optional<DecisionCause>
+	causeWhileAtIt(EntityID entity, struct Task& task, const struct NeedsComponent& needs, const struct Action* action) const;
 
 	/// The player has forbidden or allowed `entity` a row since he last decided. The rows are compared only once the table
 	/// has been written.
@@ -2298,6 +2302,15 @@ private:
 	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one has been counted from; reused across colonists.
 	std::vector<CutShortfall>	 cutShortfalls;
 	std::unordered_set<PlaceKey> countedPiles;
+	/// What came of looking for a cutter's own way to a pile, and at which count of them all.
+	struct OwnWayAsked {
+		bool		  hadWay = false;
+		std::uint64_t count = 0; // 0 for never
+	};
+	static constexpr std::size_t kOwnWaySteps = 2000; // for all the piles of one count
+	/// By cutter and item, of the piles her last count had to look for. It tells only which she asks about first.
+	std::map<std::pair<EntityID, uint32_t>, std::unordered_map<PlaceKey, OwnWayAsked>> ownWaysAsked;
+	std::uint64_t ownWayCounts = 0;
 	/// Whoever could fetch `fetchedItem` (findFetchers), 0 before the decision asks.
 	std::vector<Fetcher> fetchers;
 	uint32_t			 fetchedItem = 0;
@@ -2342,23 +2355,22 @@ private:
 	/// The ladder positions of the rungs options are ranked on, read from PriorityConfig at each update
 	assets::DecisionRungs m_rungs;
 
-	/// How often to re-evaluate tasks (seconds)
-	static constexpr float kReEvalInterval = 0.5F;
+	/// How often somebody walking to what he chose, in an episode, or with nothing to do decides again, in updates
+	static constexpr std::uint32_t kReEvalInterval = ticks::updatesFor(0.5);
 
-	/// How often somebody who acts or strolls looks for better work, in seconds of play (Task::playSinceDecision)
-	static constexpr float kLookPlaySeconds = 0.5F;
+	/// How often somebody who strolls or idles looks for better work (Task::updatesSinceDecision), and
+	/// the least time between decisions for new work while he acts
+	static constexpr std::uint32_t kLookUpdates = ticks::updatesFor(1.0);
 
 	/// workPrioritiesRevision as this update began
 	std::uint64_t workTableRevision = 0;
 
-	/// How often a wild animal re-evaluates (seconds): it has no work to be pulled onto, so it can wait.
-	static constexpr float kWildReEvalInterval = 4.0F;
+	/// How often a wild animal re-evaluates: it has no work to be pulled onto, so it can wait.
+	static constexpr std::uint32_t kWildReEvalInterval = ticks::updatesFor(4.0);
 
-	/// The seconds of play this system was updated with, summed, like the
-	/// re-decide timer (Task::timeSinceEvaluation). Stamps DecisionTrace::lastEvaluationTime.
-	/// Regrowth waits, and how long a pile has lain, run on
+	/// The play this system was updated with. Regrowth waits, and how long a pile has lain, run on
 	/// TimeSystem::simulationSeconds instead, the clock both are stamped on.
-	float m_elapsedTime = 0.0F;
+	ticks::Clock decisionClock;
 
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;

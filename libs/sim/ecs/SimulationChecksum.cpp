@@ -507,10 +507,11 @@ namespace ecs {
 					   [tableRevision](StateHash& hash, const Task& task) {
 						   hash.addAll(
 							   task.state, task.targetPosition, task.obstructedTarget, task.priorityTier, task.priority, task.instanceId,
-							   task.timeSinceEvaluation, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
+							   task.updatesSinceEvaluation, task.decisionAskedFor, task.decideAtInterval, task.bumpedBy, task.standsInUseArea, task.deliveryChosen, task.pulledFrom,
 							   task.boundFor, task.boundForSleep, task.searchMisses, task.searchAgainAt, task.criticalNeedsAtDecision,
 							   task.urgentNeedsAtDecision, task.liftedTools, task.abandonedThing, task.abandonedThingOwner,
-							   task.playSinceDecision, task.lossesAtDecision, task.workTableSeen == tableRevision
+							   task.updatesSinceDecision, task.lossesAtDecision, task.workTableSeen == tableRevision, task.needLevelsAtDecision,
+							   task.openingsSeen
 						   );
 						   addEach(hash, task.abandoned, [](StateHash& into, const AbandonedCargo& cargo) {
 							   into.addAll(cargo.itemDefNameId, cargo.quantity, cargo.bound.stocks, cargo.bound.pulledFrom, cargo.bound.boundFor);
@@ -521,7 +522,7 @@ namespace ecs {
 				   sumOver<Action>(world, [](StateHash& hash, const Action& action) {
 					   hash.addAll(
 						   std::string_view(actionName(action)), action.state, action.duration, action.elapsed, action.paidFraction, action.rounds,
-						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.decidedDuring, action.heldTarget,
+						   action.restored, action.targetPosition, action.startPosition, action.interruptable, action.waiting, action.decidedDuring, action.heldTarget,
 						   action.context.consumedDefNameId, action.context.bestConsumedDefNameId, action.context.nutrition,
 						   action.context.sleepQuality, action.context.targetCreature
 					   );

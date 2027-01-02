@@ -9,6 +9,7 @@
 #include "ChainProgress.h"
 #include "Needs.h"
 
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
@@ -299,7 +300,7 @@ struct Task {
 	// request every tick.
 	std::uint64_t routeAskedGroundEpoch = 0;
 	// AIDecisionSystem's clock when the route was last asked for.
-	float routeAskedAt = 0.0F;
+	std::uint64_t routeAskedAt = 0;
 	// Where he stood then. No known way from a point no route can start at is no verdict on the target.
 	world::WorldPoint routeAskedFrom;
 	// The route asked of NavigationSystem::requestRoute and not yet answered; 0 for none. Survives
@@ -320,12 +321,12 @@ struct Task {
 	std::uint8_t snapWaitDecisions = 0;
 	static constexpr std::uint8_t kSnapWaitDecisions = 4;
 	// Tries in a row to look for a need's source that came to nothing: no point drawn would do, or no known way led to the
-	// one that did. From kSearchTries on, each gives the search up until searchAgainAt (AIDecisionSystem's elapsed time),
+	// one that did. From kSearchTries on, each gives the search up until searchAgainAt (on AIDecisionSystem's clock),
 	// and he does what ranks below it; a way found starts the count over. Both survive clear().
 	std::uint8_t searchMisses = 0;
 	static constexpr std::uint8_t kSearchTries = 4;
-	static constexpr float kSearchRestSeconds = 15.0F;
-	float searchAgainAt = 0.0F;
+	static constexpr std::uint32_t kSearchRestUpdates = ticks::updatesFor(15.0);
+	std::uint64_t searchAgainAt = 0;
 	// The target itself when targetPosition is the stand point beside the placed obstacle it lies in (a
 	// pile at a source's centre), or beside the built wall it lies in (an opening, or the wall itself);
 	// nullopt when targetPosition is the target. Arrival is judged at targetPosition, the work done on this.
@@ -365,15 +366,21 @@ struct Task {
 	/// next decision ends the task through the switch path as any interruption does. kInvalidEntity when none.
 	EntityID bumpedBy = kInvalidEntity;
 
-	/// Time since last decision re-evaluation (seconds)
-	float timeSinceEvaluation = 0.0F;
+	/// Updates since the re-decide interval last began (restartDecisionTimer).
+	std::uint32_t updatesSinceEvaluation = 0;
 
-	/// Seconds of play since he last decided: ten a second at 10x. While he acts or strolls he looks for better work
-	/// by it (AIDecisionSystem::kLookPlaySeconds). Survives clear(), like the timer.
-	float playSinceDecision = 0.0F;
+	/// Updates since he last decided. While he strolls or idles he looks for better work by it
+	/// (AIDecisionSystem::kLookUpdates). Survives clear(), like the timer.
+	std::uint32_t updatesSinceDecision = 0;
 
-	/// What the last requestDecision was for.
-	DecisionCause decisionAskedFor = DecisionCause::Timer;
+	/// What requestDecision asked for; none once the timer restarts.
+	std::optional<DecisionCause> decisionAskedFor;
+
+	/// The re-decide interval begins again, and a decision asked for no longer is.
+	void restartDecisionTimer() {
+		updatesSinceEvaluation = 0;
+		decisionAskedFor.reset();
+	}
 
 	/// A bit per slot of the colonist's need list, set for each need acted on that was critical when the colonist
 	/// last decided. A need crossing into critical decides at once; one that stays critical waits for the re-decide
@@ -381,6 +388,12 @@ struct Task {
 	NeedMask criticalNeedsAtDecision = 0;
 	/// The same for needs urgent, critical ones included, when the colonist last decided.
 	NeedMask urgentNeedsAtDecision = 0;
+
+	/// Need::level of every need when he last decided, two bits a slot (AIDecisionSystem::needLevels).
+	std::uint32_t needLevelsAtDecision = 0;
+
+	/// GoalTaskRegistry::openings() when he last decided. Survives clear(), like the timer.
+	std::uint64_t openingsSeen = 0;
 
 	/// What had come to take this task from him when he last decided, less what has passed since. The decision may have
 	/// refused to stop him for it, so each loss asks for one decision, not one every update.
@@ -544,13 +557,13 @@ struct Task {
 		}
 	}
 
-	/// Reset task to default state (caller responsible for resetting timeSinceEvaluation)
+	/// Reset task to default state (the caller restarts the decision timer)
 	void clear() {
 		abandonCargo();
 		state = TaskState::Pending;
 		navState = NavState::Traveling;
 		routeAskedGroundEpoch = 0;
-		routeAskedAt = 0.0F;
+		routeAskedAt = 0;
 		routeAskedFrom = {};
 		sourceChoices.clear();
 		routeBeliefVersion = 0;
@@ -568,7 +581,6 @@ struct Task {
 		lossesAtDecision = 0;
 		priorityTier = kUnrankedTier;
 		priority = 0.0F;
-		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic
 		reason.clear();
 		instanceId = 0;
 		claimSeq = 0;

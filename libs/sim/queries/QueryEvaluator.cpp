@@ -62,6 +62,7 @@
 #include <span>
 #include <string_view>
 #include <tuple>
+#include <unordered_set>
 
 namespace queries {
 
@@ -84,6 +85,8 @@ namespace queries {
 		constexpr float		  kBesideBedMeters = 4.0F;
 		constexpr float		  kAwayFromBedStepMeters = 1.0F;
 		constexpr float		  kAwayFromBedMeters = 20.0F;
+		/// Ground clear of furniture is looked for no farther than this, in the room he is in.
+		constexpr float kBesideFurnitureMeters = 2.0F;
 
 		/// The most tries a `place="around"` row draws for a creature shut in, where a way may be too short for a point; its
 		/// `count` when that is more.
@@ -611,9 +614,22 @@ namespace queries {
 				record->reserved = result.reserved;
 				record->reservedBy = result.reservedBy;
 			}
-			if (result.refused.has_value() && request.comingBack.asked()) {
-				findCheapestBack(result.refused->fallback, result.refused->preferClass);
-				result.cheapestBack = cheapestBack[result.refused->preferClass];
+			// More than he can lift ranks below what fits, and is no less what he could come back for.
+			const QueryCandidate* const target = result.target();
+			const QueryCandidate* const ahead = result.refused.has_value() ? &*result.refused : target;
+			const bool belowToo = ahead != nullptr && ahead->preferClass == 0 && !ahead->fallback && limitsAdded() &&
+								  request.supply->mostLifted < std::numeric_limits<uint32_t>::max();
+			if (request.comingBack.asked() && (result.refused.has_value() || belowToo)) {
+				findCheapestBack(ahead->fallback, ahead->preferClass);
+				result.cheapestBack = cheapestBack[ahead->preferClass];
+				if (belowToo) {
+					findCheapestBack(false, 1, request.supply->mostLifted);
+					for (std::size_t measure = 0; measure < result.cheapestBack.size(); ++measure) {
+						if (cheapestBackCost[1][measure] < cheapestBackCost[0][measure]) {
+							result.cheapestBack[measure] = cheapestBack[1][measure];
+						}
+					}
+				}
 				result.visits = visits;
 			}
 			return result;
@@ -1700,7 +1716,8 @@ namespace queries {
 			}
 			if (limitsAdded() && !candidate.fallback) {
 				const bool kept = request.keepKey.has_value() && candidate.identity == ecs::TargetIdentity{*request.keepKey};
-				below = below || !joinsLoad(*candidate.trip, kept ? request.supply->keptMarginSeconds : 0.0F);
+				below = below || !joinsLoad(*candidate.trip, kept ? request.supply->keptMarginSeconds : 0.0F) ||
+						(isPile(candidate) && candidate.trip->source.holds > static_cast<float>(request.supply->mostLifted));
 			}
 			// The kept thing's margin, in the score this query gives a metre of the walk to it.
 			if (request.keepMarginMeters > 0.0F && request.keepKey.has_value() &&
@@ -2347,8 +2364,9 @@ namespace queries {
 
 		/// The search passes by what can't be the pick, and one of those may lie beside the destination and be the cheapest to
 		/// come back for. Every remembered source within reach is costed as if all of it were his, and those that could cost
-		/// less than the cheapest found are considered, the likeliest first, until none left could; so for each measure.
-		void findCheapestBack(bool fallbackPhase, uint8_t preferClass) {
+		/// less than the cheapest found are considered, the likeliest first, until none left could; so for each measure. With
+		/// `moreThan`, only the piles that may hold more than that.
+		void findCheapestBack(bool fallbackPhase, uint8_t preferClass, std::optional<uint32_t> moreThan = std::nullopt) {
 			std::vector<SourceToComeBackFor>& sources = evaluator.toComeBackFor;
 			const std::array<float, 2>&		  cheapest = cheapestBackCost[preferClass];
 			sources.clear();
@@ -2377,6 +2395,9 @@ namespace queries {
 					QueryCandidate candidate = thingCandidate(known, thing.key, *row, fallbackPhase);
 					walkThrough(candidate, seed.through);
 					candidate.claimQuantity = thing.pile ? mostUnitsOf(thing) : 1;
+					if (moreThan.has_value() && (!thing.pile || candidate.claimQuantity <= *moreThan)) {
+						continue;
+					}
 					candidate.trip = tripTo(candidate);
 					candidate.trip->favoredSeconds = tripWeight < 0.0F ? seed.apartFromTrip / -tripWeight : 0.0F;
 					if (const std::array<float, 2> atLeast = request.comingBack(candidate); atLeast[0] < cheapest[0] || atLeast[1] < cheapest[1]) {
@@ -2577,6 +2598,56 @@ namespace queries {
 			return room;
 		}
 
+		/// The nearest ground beside him with all of him clear of every item, sleeper, and wall, `planned` too, and no wall or door
+		/// between. None while he lies clear of the items where he stands, nor with no such ground: then he lies there.
+		[[nodiscard]] std::optional<world::WorldPoint> clearOfFurniture(const construction::PlannedGround& planned) const {
+			constexpr float									kStep = kBesideBedStepMeters;
+			constexpr float									kStopsShort = ecs::ActionSystem::kActionReachMeters;
+			constexpr float									kRounding = 1.0e-3F; // a place is kept to the millimetre
+			std::vector<const ecs::PlacedItemIndex::Entry*> items;
+			const glm::vec2									reach = glm::vec2(kBesideFurnitureMeters + kSleeperReachMeters);
+			world.placedItems->query(world::Frame::at(request.position), -reach, reach, items);
+			const auto offItems = [&](world::WorldPoint point) {
+				return std::ranges::all_of(items, [&](const ecs::PlacedItemIndex::Entry* item) {
+					return ecs::metersFromBody(*item, point) >= kSleeperReachMeters;
+				});
+			};
+			if (!haveMesh || offItems(request.position)) {
+				return std::nullopt;
+			}
+			const std::vector<world::WorldPoint> sleepers = otherSleepers();
+			const std::unordered_set<uint64_t>	 noDoors;
+			const geometry::nav::BeliefFilter	 doorsAreWalls{.knownSegments = &memory.knownSegments, .knownOpenings = &noDoors};
+			const auto							 directionOf = [](std::size_t direction) {
+				 const float angle = static_cast<float>(direction) * 2.0F * std::numbers::pi_v<float> / static_cast<float>(kBesideBedDirections);
+				 return glm::vec2{std::cos(angle), std::sin(angle)};
+			};
+			const auto liesClear = [&](world::WorldPoint point) {
+				if (!discFits(point) || !offItems(point) || planned.metersFrom(point) < kSleeperReachMeters ||
+					std::ranges::any_of(sleepers, [&](world::WorldPoint other) { return ecs::metersApart(other, point) < kSleeperReachMeters; })) {
+					return false;
+				}
+				const auto metersToWall = world.navigation->clearWalkFrom(point, kSleeperReachMeters, 0.0F, doorsAreWalls);
+				for (std::size_t direction = 0; direction < kBesideBedDirections; ++direction) {
+					if (metersToWall(point + directionOf(direction) * kSleeperReachMeters) < kSleeperReachMeters - kRounding) {
+						return false;
+					}
+				}
+				return true;
+			};
+			for (float meters = kStopsShort + kStep; meters <= kBesideFurnitureMeters; meters += kStep) {
+				for (std::size_t direction = 0; direction < kBesideBedDirections; ++direction) {
+					const world::WorldPoint point = request.position + directionOf(direction) * meters;
+					// The walk may end that much short, and he lies there.
+					if (liesClear(point) && liesClear(request.position + directionOf(direction) * (meters - kStopsShort)) && !knowsNoWay({}, point) &&
+						!world.navigation->wallBlocksWalking(request.position, point, doorsAreWalls)) {
+						return point;
+					}
+				}
+			}
+			return std::nullopt;
+		}
+
 		/// A bed the creature stands in and may not use: why, and who holds it.
 		struct RefusedBed {
 			PassOverReason					reason = PassOverReason::None;
@@ -2600,15 +2671,16 @@ namespace queries {
 		}
 
 		/// Where the creature stands. For a step that would sleep there, a bed it stands in and may not use is not ground: it
-		/// is the ground beside the beds. Nor does it lie on a blueprint when there is clear ground to go to.
+		/// is the ground beside the beds. Nor does it lie on a blueprint, or across furniture, when there is clear ground to go to.
 		void considerHere(const SourcePlan& source, bool fallbackPhase) {
 			QueryCandidate here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, request.position);
 			if (plan.seeksBeds && !counting && world.placedItems != nullptr && world.world != nullptr &&
 				namesClaim(request.claims.kinds, assets::ClaimKind::Use)) {
 				const std::optional<RefusedBed> refused = refusedBedHere();
-				const bool						onBlueprint =
-					construction::PlannedGround(world.construction, world.placedItems, request.position, kSleeperReachMeters)
-						.metersFrom(request.position) < kSleeperReachMeters;
+				const construction::PlannedGround plannedHere(
+					world.construction, world.placedItems, request.position, kBesideFurnitureMeters + kSleeperReachMeters
+				);
+				const bool onBlueprint = plannedHere.metersFrom(request.position) < kSleeperReachMeters;
 				if (refused.has_value() || onBlueprint) {
 					// Whose the beds are, who sleeps where, and what is planned are stamped nowhere.
 					waitable = false;
@@ -2632,6 +2704,10 @@ namespace queries {
 					if (beside.has_value()) {
 						here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
 					}
+				} else if (const std::optional<world::WorldPoint> beside = clearOfFurniture(plannedHere)) {
+					// Who sleeps where is stamped nowhere.
+					waitable = false;
+					here = directCandidate(ecs::PointPlace{}, source, fallbackPhase, *beside);
 				}
 			}
 			consider(here, nullptr);

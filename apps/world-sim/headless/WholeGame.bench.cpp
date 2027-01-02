@@ -128,6 +128,13 @@ namespace world_sim {
 					const ecs::DecisionCount total = decisions.decisionCounts().total(kind);
 					state.counters["decisions/" + who] = static_cast<double>(total.made) / static_cast<double>(kCountedSteps);
 					state.counters["changed/" + who] = static_cast<double>(total.changed) / static_cast<double>(kCountedSteps);
+					for (std::size_t cause = 0; cause < ecs::kDecisionCauses; ++cause) {
+						if (const ecs::DecisionCount& count = decisions.decisionCounts().of(kind, static_cast<ecs::DecisionCause>(cause)); count.made > 0) {
+							const std::string why = who + "/" + ecs::kDecisionCauseNames[cause];
+							state.counters["decisions/" + why] = static_cast<double>(count.made) / static_cast<double>(kCountedSteps);
+							state.counters["changed/" + why] = static_cast<double>(count.changed) / static_cast<double>(kCountedSteps);
+						}
+					}
 				}
 
 				const auto&			vision = entities.getSystem<ecs::VisionSystem>();

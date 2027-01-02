@@ -336,6 +336,9 @@ namespace ecs {
 		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
 
+		/// Its work is done and it waits for others, a wall for whoever stands in it, so he looks for something else to do.
+		bool waiting = false;
+
 		/// The target of the one row of the action that acts on one, by its kind.
 		ActionRowTarget rowTarget;
 
@@ -425,6 +428,7 @@ namespace ecs {
 			targetPosition = {};
 			startPosition = {};
 			interruptable = true;
+			waiting = false;
 			rowTarget = std::monostate{};
 			decidedDuring = false;
 			heldTarget = kInvalidEntity;

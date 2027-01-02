@@ -167,6 +167,9 @@ namespace ecs {
 		mutable std::uint64_t								  outlinesGeneration = UINT64_MAX;
 	};
 
+	/// How far `point` lies from `item`'s body, flat parts included; 0 on it.
+	[[nodiscard]] float metersFromBody(const PlacedItemIndex::Entry& item, world::WorldPoint point);
+
 	/// How far `point` lies from `item`'s body, flat parts included, and its use areas; 0 on any of them.
 	[[nodiscard]] float metersFromItem(const PlacedItemIndex::Entry& item, world::WorldPoint point);
 

@@ -260,6 +260,10 @@ namespace ecs {
 		/// drop what it kept for goals gone.
 		[[nodiscard]] uint64_t removals() const { return removalCount; }
 
+		/// Moves whenever a goal comes to be there to work at: made so, or no longer waiting for something. A poll that
+		/// writes a goal as it was moves nothing. Starts over as the registry is cleared, as the goal ids do.
+		[[nodiscard]] uint64_t openings() const { return openingCount; }
+
 		/// Moves whenever the registry is cleared, after which goal ids are given out from 1 again, so whatever is kept
 		/// per goal id must go whole rather than be read against the goals made since.
 		[[nodiscard]] uint64_t clears() const { return clearCount; }
@@ -447,6 +451,7 @@ namespace ecs {
 		uint64_t nextClaimSeq = 1;
 
 		uint64_t removalCount = 0;
+		uint64_t openingCount = 0;
 		uint64_t clearCount = 0;
 
 		// Internal helpers
@@ -455,6 +460,7 @@ namespace ecs {
 		void removeFromIndices(const GoalTask& goal);
 		/// Set a mark's MarkedThing::purpose from its region and its parent, before it is indexed.
 		void noteRoot(GoalTask& goal) const;
+		void noteOpening(std::optional<GoalStatus> was, GoalStatus now);
 	};
 
 	/// How many more of an item a crafting station's next job needs: the recipe's count, all its lines together, less what the

@@ -276,10 +276,10 @@ namespace ecs {
 		};
 		std::optional<NextWork> next;
 
-		/// Timestamp of last evaluation (game time in seconds)
-		float lastEvaluationTime = 0.0F;
+		/// The AI update it was last built in, so a reader can tell it has changed. 0 before the first.
+		std::uint64_t evaluatedAt = 0;
 
-		/// Clear the trace for re-evaluation (rowsOff and lastEvaluationTime are set by the system after building, needsOff
+		/// Clear the trace for re-evaluation (rowsOff and evaluatedAt are set by the system after building, needsOff
 		/// before it)
 		void clear() {
 			options.clear();

@@ -248,6 +248,7 @@ namespace world_sim {
 		ecsWorld.getSystem<ecs::CraftingGoalSystem>().setDropResourceCallback(enqueueResourceDrop);
 		aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
+		actionSystem.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 		constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		constructionSystem.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 		const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {

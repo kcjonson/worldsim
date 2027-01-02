@@ -1116,7 +1116,7 @@ namespace {
 				world.updateOnly(ai, kTickSeconds);
 				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 				for (const ecs::EntityID e : colonists) {
-					if (world.getComponent<ecs::Task>(e)->timeSinceEvaluation > 1.0F) {
+					if (world.getComponent<ecs::Task>(e)->decisionAskedFor.has_value()) {
 						return std::nullopt;
 					}
 				}
