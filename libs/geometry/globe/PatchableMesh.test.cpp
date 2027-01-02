@@ -990,45 +990,113 @@ TEST(GlobePatchableMesh, ManyEditsApart) {
 	EXPECT_EQ(mesh.validate(), "");
 }
 
-// A copy shares its pages with the mesh it was made from, and neither ever shows a patch on the other, also while another
-// thread reads it. Patched alike, they stay alike to the last id.
+// A copy shares its pages with the mesh it was made from, and neither ever shows a patch on the other: not while both are
+// patched at once, nor while a third copy is read and let go of on another thread. `alone` is never copied, and all stay
+// like it to the last id.
 TEST(GlobePatchableMesh, CopiesPatchedApart) {
 	constexpr double kSize = 12.0;
 	const Planet	 planet(kEarthRadiusMillimeters);
 	const Frame		 frame(planet, placeAtLatitudeLongitude(planet, 60.0, 40.0));
 	std::mt19937_64	 random(1841);
-	PatchableMesh	 mesh(planet);
-	mesh.applyPatch({.adds = {ground(placesOf(frame, {{-kSize, -kSize}, {kSize, -kSize}, {kSize, kSize}, {-kSize, kSize}}), 1000)}});
-	mesh.refreshWidths();
-	std::vector<RingId> ids;
+	const PatchEdits chunk{
+		.adds = {ground(placesOf(frame, {{-kSize, -kSize}, {kSize, -kSize}, {kSize, kSize}, {-kSize, kSize}}), 1000)}
+	};
+	PatchableMesh alone(planet);
+	PatchableMesh mesh(planet);
+	for (PatchableMesh* made : {&alone, &mesh}) {
+		made->applyPatch(chunk);
+		made->refreshWidths();
+	}
+	std::vector<RingId>		  ids;
+	std::vector<nav::DoorId>  doors;
+	std::vector<std::int64_t> groups;
+	RingId					  lastGroup = nav::kNoRing;
+	const auto				  take = [&random](auto& from) {
+		   const auto at = from.begin() + static_cast<std::ptrdiff_t>(random() % from.size());
+		   const auto taken = *at;
+		   from.erase(at);
+		   return taken;
+	};
 	for (std::int64_t step = 1; step <= 60; ++step) {
-		PatchEdits edits{.adds = {obstacle(frame, random, kSize, 2 * step), obstacle(frame, random, kSize, 2 * step + 1)}};
-		if (ids.size() > 12) {
-			for (int remove = 0; remove < 2; ++remove) {
-				const auto going = ids.begin() + static_cast<std::ptrdiff_t>(random() % ids.size());
-				edits.removes.push_back(*going);
-				ids.erase(going);
+		PatchEdits edits{.adds = {obstacle(frame, random, kSize, 4 * step)}};
+		if (ids.size() > 16) {
+			edits.removes = {take(ids), take(ids)};
+			const RingId moved = take(ids);
+			edits.moves.push_back({moved, obstacle(frame, random, kSize, 1).ring});
+			ids.push_back(moved);
+		}
+		const double west = between(random, -kSize, kSize - 3.0);
+		const double south = between(random, -kSize, kSize - 1.0);
+		const auto	 box = [&](double from, double to) {
+			  return placesOf(frame, {{west + from, south}, {west + to, south}, {west + to, south + 0.2}, {west + from, south + 0.2}});
+		};
+		if (step % 3 == 0) { // a wall with a door in it
+			edits.adds.push_back(blocked(box(0.0, 3.0), 4 * step + 1));
+			edits.adds.push_back(blocked(box(1.0, 2.0), 4 * step + 1));
+			edits.adds.back().openingId = 5000 + step;
+			edits.doorAdds.push_back({5000 + step, frame.toPlace(Meters{west + 1.0, south}), frame.toPlace(Meters{west + 2.0, south}), 900});
+			if (doors.size() > 4) {
+				edits.doorRemoves.push_back(take(doors));
+			}
+		} else if (step % 3 == 1) { // where two walls meet, and every other time in the place of the last, by its tag
+			const std::int64_t tag = nav::kBlockerGroupTagBase + step / 6;
+			if (step % 6 == 4) {
+				edits.removes.push_back(lastGroup);
+			}
+			edits.adds.push_back(blocked(box(0.0, 0.2), tag));
+			edits.adds.back().blockerGroup = {4 * step + 2, 4 * step + 3};
+			groups.push_back(tag);
+		}
+
+		const Held					 was = heldBy(mesh);
+		PatchableMesh				 kept(step % 2 == 0 ? mesh : PatchableMesh(planet));
+		PatchableMesh				 other(mesh);
+		std::optional<PatchableMesh> passing(mesh);
+		auto						 read = std::async(std::launch::async, [&passing] {
+			Held held = heldBy(*passing);
+			passing.reset();
+			return held;
+		});
+		const auto	patch = [&edits](PatchableMesh& patched) {
+			 PatchReport report = patched.applyPatch(edits);
+			 patched.refreshWidths();
+			 return report;
+		};
+		auto			  aside = std::async(std::launch::async, [&] { return patch(other); });
+		const PatchReport report = patch(mesh);
+		const PatchReport asideReport = aside.get();
+		ASSERT_TRUE(read.get() == was) << "step " << step;
+		if (step % 2 == 0) {
+			ASSERT_TRUE(heldBy(kept) == was) << "step " << step;
+		}
+		const PatchReport aloneReport = patch(alone);
+		const Held		  now = heldBy(alone);
+		ASSERT_TRUE(heldBy(mesh) == now) << "step " << step;
+		ASSERT_TRUE(heldBy(other) == now) << "step " << step;
+		for (const PatchReport* each : {&report, &asideReport}) {
+			ASSERT_EQ(each->added, aloneReport.added);
+			ASSERT_EQ(each->doorsAdded, aloneReport.doorsAdded);
+		}
+		for (const std::int64_t tag : groups) {
+			const std::vector<std::int64_t>* group = alone.blockerGroup(tag);
+			for (const PatchableMesh* each : {&mesh, &other}) {
+				const std::vector<std::int64_t>* found = each->blockerGroup(tag);
+				ASSERT_EQ(found == nullptr, group == nullptr) << "step " << step;
+				ASSERT_TRUE(found == nullptr || *found == *group) << "step " << step;
 			}
 		}
-		const PatchableMesh before(mesh);
-		PatchableMesh		other(mesh);
-		const Held			was = heldBy(mesh);
-		auto				read = std::async(std::launch::async, [&before] { return heldBy(before); });
-		const PatchReport	report = mesh.applyPatch(edits);
-		mesh.refreshWidths();
-		ASSERT_TRUE(read.get() == was) << "step " << step;
-		ASSERT_TRUE(heldBy(before) == was) << "step " << step;
-		ASSERT_TRUE(heldBy(other) == was) << "step " << step;
-		ASSERT_EQ(other.applyPatch(edits).added, report.added);
-		other.refreshWidths();
-		ASSERT_TRUE(heldBy(other) == heldBy(mesh)) << "step " << step;
 		if (step % 10 == 0) {
-			ASSERT_EQ(before.validate(), "");
-			ASSERT_EQ(other.validate(), "");
-			ASSERT_EQ(mesh.validate(), "");
+			for (const PatchableMesh* each : {&kept, &alone, &mesh, &other}) {
+				ASSERT_EQ(each->validate(), "");
+			}
 		}
-		ids.insert(ids.end(), report.added.begin(), report.added.end());
-		if (step % 2 == 0) {
+		std::ranges::copy_if(report.added, std::back_inserter(ids), [](RingId ring) { return ring != nav::kNoRing; });
+		if (step % 3 == 1) {
+			lastGroup = ids.back();
+			ids.pop_back();
+		}
+		doors.insert(doors.end(), report.doorsAdded.begin(), report.doorsAdded.end());
+		if (step % 3 == 0) {
 			mesh = std::move(other); // and a copy goes on as the mesh
 		}
 	}
