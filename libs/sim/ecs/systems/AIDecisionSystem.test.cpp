@@ -15581,7 +15581,8 @@ namespace ecs::test {
 		EXPECT_EQ(first.failed, 0) << "a wall he does not know let him out of the room";
 		EXPECT_EQ(first.walked, without.walked);
 
-		(void)strollsOver(colonist, kFrames, kFrame, hasLearntIt);
+		// Where his strolls go is drawn, so how many he takes before one goes past it is chance.
+		(void)strollsOver(colonist, 5 * kFrames, kFrame, hasLearntIt);
 		ASSERT_TRUE(hasLearntIt()) << "no stroll was drawn past the wall he does not know";
 		const Strolls after = strollsOver(colonist, kFrames, kFrame);
 		const int	  strolls = static_cast<int>(after.walked.size());

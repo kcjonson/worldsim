@@ -1068,6 +1068,35 @@ namespace {
 		return ring;
 	}
 
+	// For each side, how many sides before and after it lies the nearest that touches the convex ring at another corner. The
+	// sides between only touch the corner the two make, so it is those two that move it.
+	struct Beside {
+		std::size_t before = 1;
+		std::size_t after = 1;
+	};
+	std::array<Beside, geometry::kSightSides> besideOf(const geometry::Ring& ring) {
+		std::array<Vec2i64, geometry::kSightSides> touched{};
+		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
+			const auto& [normalX, normalY] = geometry::kSightSideNormals[side];
+			touched[side] = *std::ranges::max_element(ring, {}, [&](const Vec2i64& corner) { return (normalX * corner.x) + (normalY * corner.y); });
+		}
+		const auto isOneCorner = [&](std::size_t one, std::size_t other) {
+			const Vec2i64 apart = touched[one % geometry::kSightSides] - touched[other % geometry::kSightSides];
+			return std::max(std::abs(apart.x), std::abs(apart.y)) <= 2 * kRoundingMm;
+		};
+		std::array<Beside, geometry::kSightSides> result;
+		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
+			Beside& beside = result[side];
+			while (beside.before < geometry::kSightSides / 4 && isOneCorner(side, side + geometry::kSightSides - beside.before)) {
+				++beside.before;
+			}
+			while (beside.after < geometry::kSightSides / 4 && isOneCorner(side, side + beside.after)) {
+				++beside.after;
+			}
+		}
+		return result;
+	}
+
 	// The eased rim from frame to frame (sight-softening.md 6.3): on the frame a build restarts the ease
 	// no side moves, and between, no side moves more than his walk over rimEaseMm of the ease's span,
 	// from the shape drawn at the restart to the newest build's at the drawn radius. `sides` limits it to
@@ -1081,19 +1110,31 @@ namespace {
 		std::array<double, geometry::kSightSides> previous{};
 		std::array<double, geometry::kSightSides> start{};
 		std::array<double, geometry::kSightSides> newest{};
+		std::array<Beside, geometry::kSightSides> previousBeside{};
 
-		void frame(const VisionSystem::SightShape& shape, const std::vector<Vec2i64>& drawn, const Vec2i64& at, int frameIndex, const std::vector<std::size_t>& sides) {
+		void frame(const VisionSystem::SightShape& shape, const PlayerVisibilitySystem::DrawnShape& drawn, const vision::globe::SightFeed& feed, const world::WorldPoint& standing, int frameIndex, const std::vector<std::size_t>& sides) {
+			const Vec2i64 at = fromLandingMm(standing);
 			const double walked = before ? std::ceil(std::sqrt(geometry::dot(at - lastAt, at - lastAt).toDouble())) : 0.0;
 			lastAt				= at;
-			const std::array<double, geometry::kSightSides> now = supportsOf(drawn, at);
+			// By the sides of the build's eye, which the ease goes by and which by a pole face other ways than the landing's.
+			geometry::Ring fromEye;
+			for (const Vec2i64& vertex : drawn.outline) {
+				fromEye.push_back(shape.eye->millimeters(drawn.frame.point(vertex)));
+			}
+			const std::array<double, geometry::kSightSides> now = supportsOf(fromEye, shape.eye->millimeters(standing));
 			// This frame's walk moves the old ease on before a restart takes it as its start, so a restart
 			// moves nothing past what the old ease gives this frame. By a pole its sides are told anew by the new build's, each
 			// the lesser of the two it falls between.
-			// There a side here is told by the two it falls between, and one of those may only touch the shape, moved by its own two.
+			const std::array<Beside, geometry::kSightSides> beside = besideOf(fromEye);
 			for (const std::size_t side : sides) {
 				double span = std::abs(newest[side] - start[side]);
-				for (const std::size_t beside : {side + 1, side + 2, side + geometry::kSightSides - 1, side + geometry::kSightSides - 2}) {
-					span = northTurnsUnderHim() ? std::max(span, std::abs(newest[beside % geometry::kSightSides] - start[beside % geometry::kSightSides])) : span;
+				// There a side may only touch the shape, moved by those beside it.
+				if (northTurnsUnderHim()) {
+					const std::size_t first = side + geometry::kSightSides - std::max(beside[side].before, previousBeside[side].before);
+					const std::size_t last = side + geometry::kSightSides + std::max(beside[side].after, previousBeside[side].after);
+					for (std::size_t other = first; other <= last; ++other) {
+						span = std::max(span, std::abs(newest[other % geometry::kSightSides] - start[other % geometry::kSightSides]));
+					}
 				}
 				EXPECT_TRUE(!before || (northTurnsUnderHim() && shape.buildRevision != lastBuild) || std::abs(now[side] - previous[side]) <= walked / 400.0 * span + 4.0 + static_cast<double>(kRoundingMm))
 					<< "frame " << frameIndex << ", side " << side << (shape.buildRevision != lastBuild ? ", a restart" : "") << " moved "
@@ -1104,11 +1145,16 @@ namespace {
 				for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
 					drawnRanges[side] = (*shape.ranges)[side] - (sightMm - drawnMm);
 				}
-				newest	  = supportsOf(turnedToTheGround(shape, geometry::forestShape({0, 0}, drawnRanges)), {0, 0});
+				newest	  = supportsOf(geometry::forestShape({0, 0}, drawnRanges), {0, 0});
 				start	  = now;
+				// A side that only touches the shape starts from farther out than the shape shows.
+				if (northTurnsUnderHim()) {
+					std::ranges::transform(feed.drawnOffsets().value(), start.begin(), [](std::int64_t offset) { return static_cast<double>(offset); });
+				}
 				lastBuild = shape.buildRevision;
 			}
 			previous = now;
+			previousBeside = beside;
 			before	 = true;
 		}
 	};
@@ -1186,10 +1232,10 @@ TEST(PlayerVisibilitySystem, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHel
 			lastHeld  = at;
 			lastBuild = shape->buildRevision;
 		}
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
-		ASSERT_TRUE(drawn.has_value());
-		expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
-		ease.frame(*shape, *drawn, at, frames, everySide());
+		const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
+		ASSERT_NE(drawn, nullptr);
+		expectDrawnSeen(colony.visibility, *drawn, frames);
+		ease.frame(*shape, *drawn, *colony.visibility.feedOf(colonist), ecs::placeOf(colony.world, colonist), frames, everySide());
 		if (behind.has_value()) {
 			const PlayerVisibilitySystem::DrawnShape* late = colony.visibility.drawnVisible(colonist, *behind);
 			ASSERT_NE(late, nullptr);
@@ -1295,13 +1341,19 @@ TEST(PlayerVisibilitySystem, OpenGroundIntoForestToATallBodyAndOn) {
 	colony.place({45.0F, 4.0F}, 1.6F);
 	const EntityID colonist = colony.addColonist({-40.0F, 0.0F});
 
-	std::vector<std::size_t> west;
-	for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
-		const double normalX = static_cast<double>(geometry::kSightSideNormals[side][0]);
-		if (normalX < -0.9 * static_cast<double>(geometry::kSightSideNormalScale)) {
-			west.push_back(side);
+	// The way he came from, as the landing has it.
+	const auto sidesFacingWest = [](const world::Frame& eye) {
+		std::vector<std::size_t> west;
+		const double			 turn = eye.turnTo(world::Frame::at(kLanding));
+		for (std::size_t side = 0; side < geometry::kSightSides; ++side) {
+			const double x = static_cast<double>(geometry::kSightSideNormals[side][0]);
+			const double y = static_cast<double>(geometry::kSightSideNormals[side][1]);
+			if (x * std::cos(turn) - y * std::sin(turn) < -0.9 * static_cast<double>(geometry::kSightSideNormalScale)) {
+				west.push_back(side);
+			}
 		}
-	}
+		return west;
+	};
 	std::vector<VisionSystem::SightPath> paths;
 	EaseWatch							 ease;
 	int									 frames = 0;
@@ -1314,16 +1366,16 @@ TEST(PlayerVisibilitySystem, OpenGroundIntoForestToATallBodyAndOn) {
 		if (paths.empty() || paths.back() != shape->path) {
 			paths.push_back(shape->path);
 		}
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
-		if (!drawn.has_value()) {
+		const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
+		if (drawn == nullptr) {
 			continue;
 		}
 		if (shape->polygon == nullptr) {
-			expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
+			expectDrawnSeen(colony.visibility, *drawn, frames);
 		}
 		// Past the tall body its shadow falls behind him, west, so only the walk up to it is read there.
 		const bool westClear = shape->polygon == nullptr || at.x < 43000;
-		ease.frame(*shape, *drawn, at, frames, westClear ? west : std::vector<std::size_t>{});
+		ease.frame(*shape, *drawn, *colony.visibility.feedOf(colonist), ecs::placeOf(colony.world, colonist), frames, westClear ? sidesFacingWest(*shape->eye) : std::vector<std::size_t>{});
 	}
 	using Path = VisionSystem::SightPath;
 	EXPECT_EQ(paths, (std::vector<Path>{Path::Open, Path::Leg, Path::Polygon, Path::Leg, Path::Open}));

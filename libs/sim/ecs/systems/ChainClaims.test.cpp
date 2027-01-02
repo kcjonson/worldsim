@@ -1192,7 +1192,7 @@ namespace ecs::test {
 		const EntityID crate = world->createEntity();
 		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
 		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.4F, 0.0F)});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.5F, 0.0F)});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
@@ -14775,7 +14775,7 @@ namespace ecs::test {
 	// way to storage covers it for the chopper: nobody cuts a second time for goods already coming.
 	TEST_F(CutAndLeaveTest, GoodsComingAreNotCutForAgain) {
 		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
-		ruledStorageContainer({0.0F, -40.0F}, storageBoxRules());
+		ruledStorageContainer({0.0F, -30.0F}, storageBoxRules());
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
 		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
 		const EntityID other = createColonist({1.0F, 0.0F});
