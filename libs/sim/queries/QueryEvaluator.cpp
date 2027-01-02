@@ -610,16 +610,16 @@ namespace queries {
 				record->reserved = result.reserved;
 				record->reservedBy = result.reservedBy;
 			}
-			// More than he can lift ranks below a pick that fits, and is no less what he could come back for.
+			// More than he can lift ranks below what fits, and is no less what he could come back for.
 			const QueryCandidate* const target = result.target();
-			const bool belowToo = request.supply.has_value() && request.supply->mostLifted < std::numeric_limits<uint32_t>::max() &&
-								  target != nullptr && !target->fallback && target->preferClass == 0;
+			const QueryCandidate* const ahead = result.refused.has_value() ? &*result.refused : target;
+			const bool belowToo = ahead != nullptr && ahead->preferClass == 0 && !ahead->fallback && limitsAdded() &&
+								  request.supply->mostLifted < std::numeric_limits<uint32_t>::max();
 			if (request.comingBack.asked() && (result.refused.has_value() || belowToo)) {
-				const uint8_t preferClass = result.refused.has_value() ? result.refused->preferClass : 1;
-				findCheapestBack(result.refused.has_value() && result.refused->fallback, preferClass);
-				result.cheapestBack = cheapestBack[preferClass];
-				if (belowToo && preferClass == 0) {
-					findCheapestBack(false, 1);
+				findCheapestBack(ahead->fallback, ahead->preferClass);
+				result.cheapestBack = cheapestBack[ahead->preferClass];
+				if (belowToo) {
+					findCheapestBack(false, 1, request.supply->mostLifted);
 					for (std::size_t measure = 0; measure < result.cheapestBack.size(); ++measure) {
 						if (cheapestBackCost[1][measure] < cheapestBackCost[0][measure]) {
 							result.cheapestBack[measure] = cheapestBack[1][measure];
@@ -1709,7 +1709,7 @@ namespace queries {
 			if (limitsAdded() && !candidate.fallback) {
 				const bool kept = request.keepKey.has_value() && candidate.identity == ecs::TargetIdentity{*request.keepKey};
 				below = below || !joinsLoad(*candidate.trip, kept ? request.supply->keptMarginSeconds : 0.0F) ||
-						(isPile(candidate) && candidate.claimQuantity > request.supply->mostLifted);
+						(isPile(candidate) && candidate.trip->source.holds > static_cast<float>(request.supply->mostLifted));
 			}
 			// The kept thing's margin, in the score this query gives a metre of the walk to it.
 			if (request.keepMarginMeters > 0.0F && request.keepKey.has_value() &&
@@ -2356,8 +2356,9 @@ namespace queries {
 
 		/// The search passes by what can't be the pick, and one of those may lie beside the destination and be the cheapest to
 		/// come back for. Every remembered source within reach is costed as if all of it were his, and those that could cost
-		/// less than the cheapest found are considered, the likeliest first, until none left could; so for each measure.
-		void findCheapestBack(bool fallbackPhase, uint8_t preferClass) {
+		/// less than the cheapest found are considered, the likeliest first, until none left could; so for each measure. With
+		/// `moreThan`, only the piles that may hold more than that.
+		void findCheapestBack(bool fallbackPhase, uint8_t preferClass, std::optional<uint32_t> moreThan = std::nullopt) {
 			std::vector<SourceToComeBackFor>& sources = evaluator.toComeBackFor;
 			const std::array<float, 2>&		  cheapest = cheapestBackCost[preferClass];
 			sources.clear();
@@ -2386,6 +2387,9 @@ namespace queries {
 					QueryCandidate candidate = thingCandidate(known, thing.key, *row, fallbackPhase);
 					walkThrough(candidate, seed.through);
 					candidate.claimQuantity = thing.pile ? mostUnitsOf(thing) : 1;
+					if (moreThan.has_value() && (!thing.pile || candidate.claimQuantity <= *moreThan)) {
+						continue;
+					}
 					candidate.trip = tripTo(candidate);
 					candidate.trip->favoredSeconds = tripWeight < 0.0F ? seed.apartFromTrip / -tripWeight : 0.0F;
 					if (const std::array<float, 2> atLeast = request.comingBack(candidate); atLeast[0] < cheapest[0] || atLeast[1] < cheapest[1]) {

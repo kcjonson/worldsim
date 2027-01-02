@@ -503,7 +503,7 @@ namespace queries {
 		std::optional<QueryCandidate> refused;
 		/// With `refused`: of every source of its prefer class he could take from, refused or not and however poor a pick, the
 		/// one that costs least by each measure of QueryRequest::comingBack. With a limit on what he can lift
-		/// (SupplyReading::mostLifted) and a pick within it, of those ranked below too.
+		/// (SupplyReading::mostLifted), and something within it there, of the piles ranked below for that too.
 		std::array<std::optional<QueryCandidate>, 2> cheapestBack;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
 		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
