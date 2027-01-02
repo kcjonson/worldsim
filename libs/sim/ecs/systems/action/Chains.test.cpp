@@ -8371,35 +8371,53 @@ namespace ecs::test {
 
 	// Without it whoever lifts the last wood off a field, which makes it clear, puts it down there again to till.
 	TEST_F(ChainFieldAndBoxTest, TheFieldsLastWoodIsBroughtInBeforeWhoeverHoldsItTills) {
-		for (const bool isHauling : {true, false}) { // or it is in his arms from a cut, and no claim takes it anywhere yet
-			SCOPED_TRACE(isHauling);
+		struct LastWood {
+			const char* item;
+			uint32_t	units;
+			bool		isCut; // from a marked tree, so no claim takes it anywhere yet, or hauled from a pile
+		};
+		for (const LastWood& wood : {LastWood{"Timber", 5, false}, LastWood{"Log", 3, true}}) {
+			SCOPED_TRACE(wood.item);
 			TearDown();
 			SetUp();
-			constexpr uint32_t kWood = 5;
-			uint32_t		   putDown = 0;
-			ai->setDropResourceCallback(countedDrops([&putDown](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
-				putDown += quantity;
+			uint32_t putDown = 0;
+			ai->setDropResourceCallback(countedDrops([&putDown](const std::string&, world::WorldPoint, uint32_t units, world::WorldPoint) {
+				putDown += units;
 			}));
-			drawField(10, 1);
-			bool isClear = false;
-			strips->setIsClear([&isClear](EntityID) { return isClear; });
-			run(0.5F);
+			const GoalTask* till = GoalTaskRegistry::Get().getGoal(drawField(10, 1));
+			ASSERT_NE(till, nullptr);
+			ASSERT_TRUE(till->parentGoalId.has_value());
+			const EntityID field = till->destinationEntity;
+			const uint64_t root = *till->parentGoalId;
 			const EntityID colonist = createFieldhand({1.0F, 0.5F});
-			const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, "Timber", 0, StoragePriority::Medium);
-			if (isHauling) {
-				pileAt(colonist, {2.0F, 0.5F}, "Timber", kWood, kWood);
-				settle();
-				ASSERT_TRUE(runUntil([&] { return ecs::availableQuantity(inventory(colonist), "Timber") == kWood; }));
+			const auto	   isHeld = [&] { return ecs::availableQuantity(inventory(colonist), wood.item) == wood.units; };
+			bool		   isLifted = false;
+			strips->setIsClear([&](EntityID) {
+				isLifted = isLifted || isHeld();
+				return isLifted && putDown == 0 && dropped.empty();
+			});
+			const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, wood.item, 0, StoragePriority::Medium);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return GoalTaskRegistry::Get().getGoalByDestination(box) != nullptr; })) << "no goal stocks it";
+			if (wood.isCut) {
+				auto&			  marks = world->registerSystem<MarkSystem>();
+				const ChainTarget tree = remember(colonist, {2.0F, 0.5F}, "Tree", assets::CapabilityType::Harvestable);
+				const auto		  kind = ecs::testing::shippedEntries().findMark("harvest");
+				ASSERT_TRUE(kind.valid());
+				const RegionThing things[]{{.kind = kind, .defNameId = id("Tree"), .position = tree.position}};
+				marks.registry().keepRegion(
+					{.owner = field, .rootGoalId = root, .footprint = rectangleFootprint({0.0F, 0.0F}, {10.0F, 1.0F})}, things, 0.0
+				);
+				const uint64_t markGoal = marks.registry().find(*tree.thing())->goalId;
+				ASSERT_TRUE(startChainAt(colonist, "cut_marked", 0, {}, {.source = tree, .goal = {.goalId = markGoal, .rootGoalId = root}}));
 			} else {
-				ASSERT_EQ(ecs::liftArmful(inventory(colonist), assets::AssetRegistry::Get(), "Timber", kWood), kWood);
+				pileAt(colonist, {2.0F, 0.5F}, wood.item, wood.units, wood.units);
 			}
-			isClear = true;
-			strips->update(0.0F);
-			ASSERT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U);
-			ASSERT_EQ(ecs::availableQuantity(inventory(box), "Timber"), 0U);
+			ASSERT_TRUE(runUntil(isHeld));
+			ASSERT_EQ(carriesLoad(task(colonist)), !wood.isCut);
 			decideAtOnce(colonist);
 			EXPECT_TRUE(runUntil([&] {
-				const bool isIn = ecs::availableQuantity(inventory(box), "Timber") == kWood;
+				const bool isIn = ecs::availableQuantity(inventory(box), wood.item) == wood.units;
 				EXPECT_TRUE(isIn || !stripOf(colonist).has_value());
 				return isIn || stripOf(colonist).has_value();
 			}));
