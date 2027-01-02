@@ -5,12 +5,10 @@
 
 #include <boolean/RingBoolean.h>
 #include <core/IntegerDivision.h>
-#include <globe/StructureJoin.h>
 #include <predicates/Predicates.h>
 
-#include <glm/geometric.hpp>
-
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -57,12 +55,15 @@ namespace fields {
 			return kept;
 		}
 
-		// Whether a patch can lie on a field's ground: each is within a structure's reach of its frame's origin.
-		bool canMeet(const world::Frame& frame, const world::Frame& other) {
-			constexpr double kSpareMeters = 10.0; // what the flat ground stretches by that far out
-			const auto		 origin = other.origin();
-			return frame.reaches(origin) &&
-				   glm::length(frame.metersExact(origin)) <= 2.0 * geometry::globe::kStructureReachMeters + kSpareMeters;
+		// Those of `rings`, each with its box, that come near the rectangle.
+		template <typename BoxedRings>
+		void addNear(const BoxedRings& rings, const Rectangle& area, std::vector<Ring>& into) {
+			const geometry::TreeBox areaBox = boxOf(area.ring());
+			for (const auto& boxed : rings) {
+				if (boxed.box.meets(areaBox)) {
+					into.push_back(withoutFarCorners(boxed.ring, area));
+				}
+			}
 		}
 
 		std::vector<Ring> ringsOf(const geometry::RegionRings& ground) {
@@ -115,15 +116,15 @@ namespace fields {
 	}
 
 	void StripCutter::keepWorked(const WorkedGround& ground, const geometry::TreeBox& about) {
-		const auto keep = [&](const Ring& ring) {
-			if (const geometry::TreeBox box = boxOf(ring); box.meets(about)) {
-				worked.push_back({.ring = ring, .box = box});
-			}
-		};
 		for (const GroundPatch& patch : ground.patches()) {
-			if (!canMeet(rows.frame, patch.rows.frame)) {
+			if (patch.use.state == GroundState::Worked || patch.ground.empty() || !canMeet(rows.frame, patch.rows.frame)) {
 				continue;
 			}
+			const auto keep = [&about, &into = patch.use.state == GroundState::Sown ? sown : tilled](const Ring& ring) {
+				if (const geometry::TreeBox box = boxOf(ring); box.meets(about)) {
+					into.push_back({.ring = ring, .box = box});
+				}
+			};
 			for (const RegionPolygon& polygon : patch.ground) {
 				std::optional<RegionPolygon> moved;
 				if (patch.rows != rows) {
@@ -259,10 +260,10 @@ namespace fields {
 	bool StripCutter::isWorkedAt(const Vec2i64& point) const {
 		const geometry::TreeBox at = boxOf({point});
 		// No two polygons share ground, so a point in a hole, or on an island in one, tells by how many rings it is in.
-		const auto ringsRound = std::ranges::count_if(worked, [&](const BoxedRing& boxed) {
+		const auto isRound = [&](const BoxedRing& boxed) {
 			return boxed.box.meets(at) && geometry::pointInPolygon(point, boxed.ring) == geometry::PointInPolygon::Inside;
-		});
-		return ringsRound % 2 != 0;
+		};
+		return (std::ranges::count_if(tilled, isRound) + std::ranges::count_if(sown, isRound)) % 2 != 0;
 	}
 
 	Ring StripCutter::outlineAbout(const StripKey& key) const {
@@ -296,19 +297,32 @@ namespace fields {
 		return ground;
 	}
 
+	std::vector<RegionPolygon> StripCutter::groundOf(const StripKey& key, GroundState state) const {
+		assert(state != GroundState::Worked && "it is open, and not kept");
+		const Rectangle	  area = areaOf(key, size);
+		std::vector<Ring> ofState;
+		addNear(state == GroundState::Sown ? sown : tilled, area, ofState);
+		if (ofState.empty() || key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
+			return {};
+		}
+		std::vector<Ring> ofField;
+		addNear(outline, area, ofField);
+		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({std::move(ofField), {area.ring()}, std::move(ofState)});
+		std::vector<RegionPolygon>			 ground =
+			geometry::regionOfFills({snapped[0], snapped[1], snapped[2]}, {}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
+		simplifyWorked(ground);
+		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
+		return ground;
+	}
+
 	std::vector<RegionPolygon> StripCutter::openIn(const Vec2i64& low, const Vec2i64& high) const {
-		const Rectangle area{.low = low, .high = high};
-		const auto		areaBox = boxOf(area.ring());
-		const auto		near = [&](const std::vector<BoxedRing>& rings) {
-			 std::vector<Ring> found;
-			 for (const BoxedRing& boxed : rings) {
-				 if (boxed.box.meets(areaBox)) {
-					 found.push_back(withoutFarCorners(boxed.ring, area));
-				 }
-			 }
-			 return found;
-		};
-		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({near(outline), {area.ring()}, near(worked)});
+		const Rectangle	  area{.low = low, .high = high};
+		std::vector<Ring> ofField;
+		std::vector<Ring> closed;
+		addNear(outline, area, ofField);
+		addNear(tilled, area, closed);
+		addNear(sown, area, closed);
+		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({std::move(ofField), {area.ring()}, std::move(closed)});
 		std::vector<RegionPolygon>			 ground =
 			geometry::regionOfFills({snapped[0], snapped[1]}, {snapped[2]}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
 		simplifyWorked(ground);

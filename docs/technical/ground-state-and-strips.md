@@ -51,8 +51,14 @@ struct RowAxes {                     // x along the rows, y across them
     std::int32_t      rowMillidegrees;  // what the furrows follow
 };
 
-struct GroundPatch {                 // ground worked in one field's axes
+struct GroundUse {
+    GroundState                          state;            // Tilled, Sown, or Worked
+    PlantingId                           planting;         // of Sown ground, and none of any other
+};
+
+struct GroundPatch {                 // ground of one use, worked in one field's axes
     RowAxes                              rows;
+    GroundUse                            use;
     std::vector<geometry::RegionPolygon> ground;           // whole millimetres in `rows`
 };
 
@@ -69,12 +75,12 @@ struct Stretch {                     // one open length of a strip, with somebod
 };
 ```
 
-All of it is worked ground, so a patch has no state until there are two: step 4 adds Tilled, Sown, and Worked. A patch also has a `revision`, which moves with every join, so that its mesh can follow it. Patches are never taken away, so one is known by its place among them.
+Ground joins a patch of its own use and axes alone. `join` adds ground that is neither Tilled nor Sown, as Tilled, and takes it out of what was Worked. `move` takes what one use has under a shape and gives it another, kept in the axes of whoever worked it last, and `endPlanting` makes all of a planting's ground Worked. Each side of a cut is cut in the axes it is kept in, so what goes keeps to its strip's lines, and what stays isn't rounded again at every cut. Where the two are in different axes, corners within 3 mm of a line the shape is cut on are put on it, or two bands worked one after the other would leave a slit a millimetre wide between them. A patch also has a `revision`, which moves with every change, so that its mesh can follow it. Patches are never taken away, though all of one's ground may have moved on, so one is known by its place among them.
 
 - **Row axes.** Shapes are kept and cut in millimetres along the rows and across them. A band's lines and the place work stops are then whole numbers, so two bands, or two halves of a strip, share an edge exactly. In the frame's own axes every line of a turned field is slanted, and every stop on one rounds.
 - **Uncleared and Cleared** are never stored. They come from `RegionClearing`.
 - **Removing or turning a field changes nothing here.** A patch has its own axes. A field drawn later over the same ground finds it tilled.
-- **Nothing overlaps** by more than rounding. A strip is cut from what no patch covers, and the cutter knows nothing of stretches. Ground with a stretch on it is kept from others by the claim on its strip, by `queueCut`, which cuts no strip that has one, and by `isUnderEnded`, which lets no work begin on a strip that one still to be joined lies over.
+- **Nothing overlaps** by more than rounding. A strip is cut from what no Tilled or Sown patch covers, Worked ground being open again, and the cutter knows nothing of stretches. Ground with a stretch on it is kept from others by the claim on its strip, by `queueCut`, which cuts no strip that has one, and by `isUnderEnded`, which lets no work begin on a strip that one still to be joined lies over.
 - **Precision** is a structure's: whole millimetres in a flat frame within 2 km of its origin, the limit a field already has. Another field's patch is read through `movedToRows`: rounded once where the frames are one, and otherwise by way of places, good to a millimetre or two.
 
 ### Finishing a stretch
@@ -104,7 +110,7 @@ Cuts and joins drop a corner within a millimetre of the edge without it, but nev
 
 The rounded corners on a slanted edge are nearly all simplified away as the ground beside them is joined. What stays is about one corner for every 40 m of outline: 301 on 90 fields, 53 to 298 m round, worked in random stretches. Seven in ten lie within 2 mm of the outline. Nearly all the rest are the points of notches up to 10 cm deep, where ground too small to offer was never worked: a strip that only clips the outline, or the tip past a stop. Working such a tip along with the rest took away only 38% of the extra corners, so it is left.
 
-Once ground moves from one state to another, a state has to drop what it is left with that is too small to work. A field 160 m round, worked back and forth between two states 120 times in three orders, then swung between 3 and 14 extra corners, with no trend, and the state being left kept at most 0.022 m2 in crumbs. Without that rule slivers of about 5 cm2 stay behind, more of them each time: the state being left had up to 27 corners in crumbs by the hundredth.
+When ground moves from one state to another, what the state is left with that is too small to work goes along with it. That rule was tried in a script before it was built: a field 160 m round, worked back and forth between two states 120 times in three orders, then swung between 3 and 14 extra corners, with no trend, and the state being left kept at most 0.022 m2 in crumbs. Without that rule slivers of about 5 cm2 stay behind, more of them each time: the state being left had up to 27 corners in crumbs by the hundredth.
 
 ## Strips
 
@@ -141,7 +147,7 @@ Work begins (`StripSystem::beginStretch`) with cutting the strip anew, so it sta
 - **Ground was worked.** `WorkedGround` tells what was joined since it was last asked (`takeJoined`), and the strips under that are cut. The strip of the stretch just joined is cut in the same update, before any that wait, so the next to come is sent to where the work stopped.
 - **Rows turned, or the field removed.** Its strips and its goal go. Turned rows make all its strips others, which open as new ones do.
 
-At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update. An update that joins a stretch reads no tile, looks again at no half metre a worker found closed, and cuts no strip but the one just joined, as joining is the dearest thing it does. So while twenty who stopped at once are joined, what else changed waits for twenty updates.
+At most 4 changed tiles are read an update and `stripsCutPerUpdate` strips cut, in key order, besides the one just joined and those work begins on. Both are counts and never timers, so every machine cuts the same strips at the same update. An update that joins a stretch reads no tile, looks again at no half metre a worker found closed, and cuts no strip but the one just joined, as joining is the dearest thing it does. When something else changed the ground since the last update, such as a planting that ended, the strips under that are queued and the update does no more: a stretch waits for the next. So while twenty who stopped at once are joined, what else changed waits for twenty updates.
 
 **What a worker finds in the way.** A tile's round may be seconds old, so a half metre is looked at again as the work comes to it (`RegionClearing::takenNow`, by the rule the tiles go by). One with something in it is closed from then on, or they would be offered the same ground at once and stop there over and over. It isn't closed for good: one of those found so is looked at again each update, and the strip is cut anew when nothing lies there. Once its tile's round knows of it too, the tile tells when it opens.
 
@@ -234,7 +240,7 @@ Plant is on for everybody, as every row nobody has set is ([Work priorities, Def
 
 ### Panel
 
-A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area, rounded down (`StripSystem::percentWorked`). Ground something lies on is still to till, so a field with a rock nobody can clear stays short of 100%, and a strip somebody is at work on counts by how far along it they are. The workable area [Farming](../design/game-systems/world/farming.md) measures against leaves out only Unworkable ground (bare rock, or too stony), which no build item makes yet; good ground with a thing lying on it is not that. The row isn't there until all the field has been cut into strips once, which is also so for a moment after its rows are turned. With [Crops](./crops.md), Sown ground counts as tilled and Worked ground as still to till.
+A row under State: `Tilled: 45%`, the field's area less what is still to till, over the field's area, rounded down (`StripSystem::percentWorked`). Ground something lies on is still to till, so a field with a rock nobody can clear stays short of 100%, and a strip somebody is at work on counts by how far along it they are. The workable area [Farming](../design/game-systems/world/farming.md) measures against leaves out only Unworkable ground (bare rock, or too stony), which no build item makes yet; good ground with a thing lying on it is not that. The row isn't there until all the field has been cut into strips once, which is also so for a moment after its rows are turned. Sown ground counts as tilled and Worked ground as still to till.
 
 ## The look
 

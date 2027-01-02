@@ -1,17 +1,13 @@
 #pragma once
 
-// The seed a field's crop takes (docs/technical/crops.md, The field's crop): how much the field wants, and how much of it is
-// on hand. On hand is what the shared storage containers hold; StripSystem shares it among the fields.
+// The seed a crop takes (docs/technical/crops.md, The field's crop), and how much of it is on hand: what the shared storage
+// containers hold. StripSystem shares it among the fields, and knows what each of them wants.
 
 #include "EntityID.h"
 
 #include <cstdint>
 #include <map>
 #include <optional>
-
-namespace fields {
-	struct Field;
-}
 
 namespace ecs {
 
@@ -30,9 +26,6 @@ namespace ecs {
 
 	/// Of the plant `crop` names; nullopt for 0, or a plant nobody can grow.
 	[[nodiscard]] std::optional<CropSeed> seedOf(std::uint32_t crop);
-
-	/// What a field wants of its crop's seed for all of its ground; 0 with no crop.
-	[[nodiscard]] std::uint32_t seedWanted(const fields::Field& field);
 
 	/// Whether `container` is a storage container colony work stores in and draws on: a crate isn't set down yet, a station's
 	/// store only takes its recipe's bill, and somebody's own is for them.

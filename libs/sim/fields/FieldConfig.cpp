@@ -22,7 +22,11 @@ namespace fields {
 		constexpr const char* kLeastArea = "leastAreaSquareMeters";
 		constexpr const char* kStripWidth = "stripWidthMeters";
 		constexpr const char* kStripLength = "stripLengthMeters";
-		constexpr std::initializer_list<std::string_view> kNumbers{kMostPoints, kLeastPointDistance, kLeastArea, kStripWidth, kStripLength};
+		constexpr const char* kGrowthSpeed = "growthSpeed";
+		constexpr const char* kRipeHoldFloor = "ripeHoldFloorDays";
+		constexpr std::initializer_list<std::string_view> kNumbers{
+			kMostPoints, kLeastPointDistance, kLeastArea, kStripWidth, kStripLength, kGrowthSpeed, kRipeHoldFloor
+		};
 
 		// A smaller strip is no more than a few of the crumbs that count as done.
 		constexpr float kLeastStripMeters = 0.1F;
@@ -66,6 +70,7 @@ namespace fields {
 		if (stripLengthMeters > static_cast<double>(kMostStripMeters)) {
 			reader.refuseChild(root, kRoot, kStripLength, "at most 32");
 		}
+		const GrowthRules growth{.speed = moreThanNone(kGrowthSpeed), .ripeHoldFloorDays = moreThanNone(kRipeHoldFloor)};
 		assets::onlyChildren(root, kNumbers, std::string("<") + kRoot + ">", source, load.errors);
 		for (const std::string_view name : kNumbers) {
 			if (root.child(name.data()).next_sibling(name.data())) {
@@ -78,6 +83,7 @@ namespace fields {
 		if (load.errors.empty()) {
 			outline.leastPointDistanceMm = millimeters(leastPointDistanceMeters);
 			load.config.strips = {.widthMm = millimeters(stripWidthMeters), .lengthMm = millimeters(stripLengthMeters)};
+			load.config.growth = growth;
 		}
 		return load;
 	}

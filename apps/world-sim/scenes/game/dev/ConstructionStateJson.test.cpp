@@ -4,9 +4,12 @@
 #include "scenes/game/dev/JsonZero.test.h"
 #include <construction/ConstructionPoints.test.h>
 #include <construction/CourtyardFloor.test.h>
+#include <ecs/TestPlanetClock.test.h>
 #include <ecs/World.h>
 #include <ecs/systems/DoorSystem.h>
+#include <ecs/systems/TimeSystem.h>
 
+#include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 #include <ecs/LandingPoints.test.h>
@@ -16,6 +19,7 @@
 #include <test-support/RepoRoot.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -178,15 +182,67 @@ TEST_F(ConstructionStateJsonTest, TheDoorVerbSetsWhatTheDoorsViewReads) {
 
 TEST_F(ConstructionStateJsonTest, AFieldSaysItsNameItsRowsAndItsCorners) {
 	fields::FieldStore		  store(fields::test::kRules);
-	const ecs::StripSystem strips;
-	EXPECT_EQ(world_sim::fieldsJson(store, strips), "[]");
+	const ecs::StripSystem	   strips;
+	const ecs::CropSystem	   crops;
+	const fields::WorkedGround worked;
+	EXPECT_EQ(world_sim::fieldsJson(store, strips, crops, worked), "[]");
 	ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}, 30'500).refusal, "");
 	ASSERT_EQ(store.rename(1, "The \"big\" one"), "");
 	EXPECT_EQ(
-		world_sim::fieldsJson(store, strips),
-		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"crop\":\"\",\"openStrips\":0,\"corners\":" +
+		world_sim::fieldsJson(store, strips, crops, worked),
+		"[{\"id\":1,\"name\":\"The \\\"big\\\" one\",\"entity\":0,\"rowDegrees\":30.500,\"crop\":\"\",\"openStrips\":0,\"plantings\":[],\"corners\":" +
 			world_sim::cornersJson(store.get(1)->outline) + "}]"
 	);
+}
+
+// Without it a tester reads a crop as Ripe days before anybody may cut it, or can't tell one that is losing its yield.
+TEST_F(ConstructionStateJsonTest, AFieldSaysWhatStandsInIt) {
+	assets::AssetDefinition plant;
+	plant.defName = "Test_Grower";
+	plant.ageClasses = {{.name = "Young"}, {.name = "Ripe"}, {.name = "PastRipe"}};
+	plant.cultivation = assets::Cultivation{
+		.ceilingC = 30.0F,
+		.stages = {{.ageClass = 0, .degreeDays = 100.0F}, {.ageClass = 1, .degreeDays = 100.0F}},
+		.ripe = 1,
+		.pastRipe = 2,
+		.holdsDays = 10.0F,
+		.lossPerDay = 0.1F,
+	};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(plant));
+
+	fields::FieldStore	 store(fields::test::kRules);
+	fields::WorkedGround worked;
+	ecs::World			 world;
+	world.registerSystem<ecs::TimeSystem>(ecs::testPlanetClock());
+	auto& crops = world.registerSystem<ecs::CropSystem>();
+	crops.setFields(&store, &worked);
+	const ecs::StripSystem strips;
+	ASSERT_EQ(store.add(construction::test::landingFrame(), {{0, 0}, {4000, 0}, {4000, 3000}, {0, 3000}}, 0).refusal, "");
+	ASSERT_EQ(store.setCrop(1, assets::AssetRegistry::Get().getDefNameId("Test_Grower")), "");
+	store.setEntity(1, 7);
+	const std::vector<geometry::RegionPolygon> ground{{{{0, 0}, {4000, 0}, {4000, 1000}, {0, 1000}}, {}}};
+	worked.join(fields::axesOf(*store.get(1)), ground);
+	const fields::PlantingId id = crops.sow(*store.get(1), ground);
+
+	struct Case {
+		fields::Growth growth;
+		const char*	   json;
+	};
+	for (const Case& each : {
+			 Case{{}, "\"degreeDays\":0.000,\"daysSinceRipe\":0.000,\"stage\":\"Sown\",\"shareLeft\":1.000,"},
+			 Case{{.degreeDays = 100.0}, "\"degreeDays\":100.000,\"daysSinceRipe\":0.000,\"stage\":\"Young\",\"shareLeft\":1.000,"},
+			 Case{{.degreeDays = 200.0}, "\"degreeDays\":200.000,\"daysSinceRipe\":0.000,\"stage\":\"Young\",\"shareLeft\":1.000,"},
+			 Case{{.degreeDays = 210.0}, "\"degreeDays\":210.000,\"daysSinceRipe\":0.000,\"stage\":\"Ripe\",\"shareLeft\":1.000,"},
+			 Case{{.degreeDays = 210.0, .daysSinceRipe = 30.0},
+				  "\"degreeDays\":210.000,\"daysSinceRipe\":30.000,\"stage\":\"PastRipe\",\"shareLeft\":0.000,"},
+		 }) {
+		crops.setGrowth(id, each.growth);
+		const std::string json = world_sim::fieldsJson(store, strips, crops, worked);
+		EXPECT_TRUE(contains(
+			json, std::string("\"plantings\":[{\"id\":1,\"crop\":\"Test_Grower\",\"daySown\":1,") + each.json + "\"area\":4.000}]"
+		)) << json;
+	}
+	assets::AssetRegistry::Get().clearDefinitions();
 }
 
 TEST_F(ConstructionStateJsonTest, NoOpeningsIsAnEmptyList) {

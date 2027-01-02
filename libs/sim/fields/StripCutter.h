@@ -19,6 +19,7 @@ namespace fields {
 	struct Field;
 	struct Stretch;
 	class WorkedGround;
+	enum class GroundState : std::uint8_t;
 
 	/// From `first` up to `end`, which isn't one.
 	struct IndexRange {
@@ -51,10 +52,13 @@ namespace fields {
 		/// Every strip among those that `box` lies over, in key order. One it only borders isn't.
 		[[nodiscard]] std::vector<StripKey> keysTouching(const geometry::TreeBox& box) const;
 
-		/// The strip's ground that is in the field and not yet worked, less its closed half metres, a bit for each from its
+		/// The strip's ground that is in the field and neither Tilled nor Sown, less its closed half metres, a bit for each from its
 		/// start: none when it is done, or when the key is not of the field as it lies now. The same for a strip whatever
 		/// others were cut.
 		[[nodiscard]] std::vector<geometry::RegionPolygon> open(const StripKey& key, std::uint64_t closed = 0) const;
+
+		/// The strip's ground that is in the field and Tilled, or Sown with whatever, as `state` says: not for Worked, which is open.
+		[[nodiscard]] std::vector<geometry::RegionPolygon> groundOf(const StripKey& key, GroundState state) const;
 
 		/// The part of `piece`, one of open(key), worked by going along the row from `from`, one of its ends, to `to`. It is
 		/// cut on the field's own edge as open() is, so what is open afterwards begins at the stop. A stop within
@@ -63,7 +67,7 @@ namespace fields {
 		[[nodiscard]] std::vector<geometry::RegionPolygon>
 		openBetween(const StripKey& key, const geometry::RegionPolygon& piece, std::int64_t from, std::int64_t to) const;
 
-		/// Whether the ground there, in the field's rows, is worked. None on the edge of it is.
+		/// Whether the ground there, in the field's rows, is Tilled or Sown. None on the edge of it is.
 		[[nodiscard]] bool isWorkedAt(const geometry::Vec2i64& point) const;
 
 		/// The field's outline in its rows, with the corners about that strip and not all the others.
@@ -86,7 +90,8 @@ namespace fields {
 		RowAxes				   rows;
 		StripSize			   size;
 		std::vector<BoxedRing> outline;
-		std::vector<BoxedRing> worked;
+		std::vector<BoxedRing> tilled;
+		std::vector<BoxedRing> sown;
 	};
 
 } // namespace fields

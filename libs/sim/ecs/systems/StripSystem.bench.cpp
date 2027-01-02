@@ -154,6 +154,7 @@ namespace {
 			strips.setGroundTaken([&tilesOn](EntityID on) { return std::span<const TileGround>(tilesOn.at(on)); });
 			if (before == Before::WorkStopped) {
 				workInPart(store.all().front(), store.config().strips, worked);
+				(void)worked.takeJoined(); // long since
 			}
 
 			updates = 0.0;

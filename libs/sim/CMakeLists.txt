@@ -33,6 +33,7 @@ add_library(sim
     ecs/systems/ColonyStock.cpp
     ecs/systems/ColonySupply.cpp
     ecs/systems/CraftMaterials.cpp
+    ecs/systems/CropSystem.cpp
     ecs/systems/CraftingGoalSystem.cpp
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp
@@ -145,11 +146,14 @@ add_library(sim
     construction/WallShape.cpp
     construction/WallSides.cpp
     construction/WallStand.cpp
+    fields/CropGrowth.cpp
     fields/FieldConfig.cpp
     fields/FieldEntity.cpp
     fields/FieldGround.cpp
     fields/FieldStore.cpp
+    fields/Plantings.cpp
     fields/RowAxes.cpp
+    fields/StandLayout.cpp
     fields/StripCutter.cpp
     fields/WorkedGround.cpp
     nav/ClosedDoors.cpp

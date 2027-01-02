@@ -12,8 +12,6 @@
 #include "components/WorkQueue.h"
 
 #include <assets/AssetRegistry.h>
-#include <fields/FieldStore.h>
-#include <polygon/Polygon.h>
 
 #include <algorithm>
 #include <cmath>
@@ -34,11 +32,6 @@ namespace ecs {
 		}
 		const assets::Cultivation::Good& seed = plant->cultivation->seed;
 		return CropSeed{.item = registry.getDefNameId(seed.itemDefName), .unitsPerSquareMeter = static_cast<double>(seed.perSquareMeter)};
-	}
-
-	std::uint32_t seedWanted(const fields::Field& field) {
-		const std::optional<CropSeed> seed = seedOf(field.crop);
-		return seed.has_value() ? seed->unitsFor(std::abs(geometry::signedAreaSquareMeters(field.ring))) : 0U;
 	}
 
 	bool isSharedStorage(const World& world, EntityID container) {

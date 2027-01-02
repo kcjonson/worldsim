@@ -1,6 +1,6 @@
 # Low resolution mesh: sparse ground in the nav mesh
 
-**Status:** approved by Kevin, 2026-12-26. Nothing here is built. Whether it is one mesh or two waits for the prototype.
+**Status:** approved by Kevin, 2026-12-26. Kevin chose one mesh with versions on 2027-01-01, from the prototype's results (below). Nothing of it is in the game yet.
 **Created:** 2026-12-26
 **Companions:** [Far Simulation](./far-simulation.md) (who else will walk here), [The nav mesh's design rules](./nav-mesh-variable-resolution.md), [Pathfinding Architecture](./pathfinding-architecture.md) (the tiers), [World Coordinates](./world-coordinates.md) (chunks and what holds them), [Wild Animals](./wild-animals.md) (its first user)
 
@@ -18,7 +18,7 @@ Each is Kevin's, with the date it was given.
 
 ## The design
 
-Proposed. There is one nav mesh, and its ground is of two kinds:
+There is one nav mesh, and its ground is of two kinds:
 
 | Ground | Where | Holds |
 |---|---|---|
@@ -68,7 +68,7 @@ Today the mesh can't be read while it is being changed. On the old flat mesh a c
 
 Raiders, caravans, and visitors will all come from sparse ground right up to a door. In one mesh they get the best route by one search, each new feature of the land goes in once, and a shore is a single line. With two, one sparse and one detailed, a route needs a handover at an edge that is ragged and moves as colonists walk, and could take a worse way or miss one.
 
-What two meshes have for them is that work on one never holds up the other, and that a colonist's walk never touches sparse ground. Versions take away most of that. The prototype decides the rest.
+What two meshes have for them is that work on one never holds up the other, and that a colonist's walk never touches sparse ground. Versions take away most of that. The prototype timed both (below).
 
 ## Rules this changes
 
@@ -83,20 +83,48 @@ In [nav-mesh-variable-resolution.md](./nav-mesh-variable-resolution.md):
 
 ## The prototype
 
-It comes first, and settles whether this is built as one mesh or two. On real chunks from the Quick Start world, on the round planet, it runs the same recorded play three ways: one mesh changed in place, one mesh with versions, and a sparse mesh apart from the detailed one.
+It came first, to settle whether this is built as one mesh or two. It was to run, on real chunks from the Quick Start world, on the round planet, the same recorded play three ways: one mesh changed in place, one mesh with versions, and a sparse mesh apart from the detailed one.
 
 - 1, 10, and 30 colonists spread out, at normal speed and ten times, with 0, 100, and 300 animals.
 - Dry, river, and shore chunks, several becoming active at once, and chunks already crossed by 1, 10, and 50 km of old paths.
 - For each: the longest the main thread waits, how long colonists and animals wait for a route, what each step of a colonist's walk costs, animals' routes against the best possible, and memory.
 
-One mesh with versions passes if:
+One mesh with versions was to pass if:
 
 1. The main thread never waits more than 1 ms longer than with no sparse ground, and colonists' routes come no later.
 2. No animal waits without end for a route.
 3. After thousands of chunks have come and gone, the mesh is the same as one made fresh, and every answer to a colonist is the same as with no sparse ground at all.
 
+### What came of it
+
+Timed on 2027-01-01 on an idle machine, at ten times speed, with animals, three runs of each and the median taken. Times are in ms: today's mesh / one mesh with versions / two meshes. Today's mesh answers few of the animals' requests, since it has no ground past where colonists have been, so it does less work than the other two.
+
+| Place | Colonists, animals | Longest wait of the main thread | Slowest colonist's route |
+|---|---|---|---|
+| River | 30, 300 | 162 / 56 / 199 | 247 / 102 / 294 |
+| Shore | 30, 300 | 7 / 7 / 20 | 10 / 10 / 26 |
+| Forest | 30, 100 | 136 / 59 / 158 | 278 / 101 / 314 |
+| River, while building | 10, 100 | 43.7 / 47.3 / 43.9 | 24 / 25 / 33 |
+| River, much new ground at once | 10, 100 | 47.0 / 48.9 / 61.2 | 10 / 50 / 59 |
+| Shore, much new ground at once | 10, 100 | 10 / **438** / 99 | 10 / 10 / 10 |
+| River, ground coming and going | 10, 100 | 48 / 55 / 79 | 10 / 45 / 89 |
+
+- One mesh misses the first condition in four of the seven places, two meshes in all seven. One mesh's longest wait is shorter than two meshes' in five of the seven.
+- No animal waited without end with either. Where ground comes and goes, two meshes told animals 42 times out of 1,795 that there was no way when there was one; one mesh never did.
+- **Kevin chose one mesh with versions**, knowing what it misses.
+- The 438 ms came of putting in 12 new chunks of shore as one change. Six more runs there gave 363 and 445 ms at 12 chunks a change, 142 and 124 at 4, and 39 and 38 at 1. At 1, new ground was ready about as soon as at 12. One chunk of shore takes about 39 ms to put in, which is still over the condition.
+- Without animals, timed on 2026-12-28 with 30 colonists at ten times speed, one mesh waited 5 to 23 ms longer than today's in five places out of six, and 5 ms less in the sixth.
+- One mesh's memory was 165 to 183 MB at its peak in the largest case, against 126 MB today and 186 to 187 for two. Both take 1.5 to 11 times the worker time of today's.
+- Not timed with animals: normal speed, and ground with 50 km of old paths.
+- The third condition is still to be shown after thousands of chunks, by the game's own mesh.
+
+**What the game's own mesh has to do.** New shore has to meet the first condition: the main thread may wait at most 1 ms longer there than with today's mesh. That is part of building this and not a later improvement. The other three places that missed (by 2, 4, and 6 ms, two of them with colonists' routes 35 and 40 ms later) are timed again with it. Animals aren't switched on before the whole of this is ready.
+
 ## Open
 
+- **New shore.** How one chunk of shore goes in without a wait of 39 ms. Two ways weren't tried: putting a chunk in by parts, and letting a large change take over at a later tick than a small one.
+- **One route is 7.2 cm shorter than it should be.** One animal's route came out at 194.056 m, and at 194.129 m on a form of the mesh without the two kinds of ground, where the check allows 5 cm. It may cut a corner too closely. The cause isn't known, and has to be before the two kinds of ground go in.
+- **The single-chunk setting** was timed on the shore only, and not in the other six places.
 - **What people from elsewhere use on the way in**: sparse ground as animals do, or detailed ground of their own from the start.
 - **Very long routes** over dense ground may want a coarse index worked out from the mesh. Left until measurements call for it.
 - **Boats** would need widths and answers of their own, since water blocks everyone here. Fliers need no mesh.
