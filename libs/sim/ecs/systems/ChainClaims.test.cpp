@@ -6984,6 +6984,45 @@ namespace ecs::test {
 		}
 	}
 
+	// With room left for three sticks, twenty near him hide no two a little farther on. Those he adds with one stone on him. With
+	// eight he leaves them, as once those are down he can lift so many that coming back costs less a stick.
+	TEST_F(HaulingScoreTest, APileHeCantLiftAllOfHidesNoSmallerOneThatFits) {
+		struct Case {
+			uint32_t stones;
+			bool	 smaller;
+			bool	 adds;
+		};
+		for (const Case& each : {Case{1, false, false}, Case{1, true, true}, Case{8, true, false}}) {
+			SCOPED_TRACE(std::to_string(each.stones) + (each.smaller ? ", a small one behind it" : ", alone"));
+			startOver();
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, each.stones);
+			ASSERT_TRUE(lift(hauler, "Stone", each.stones));
+			Inventory&	his = *world->getComponent<Inventory>(hauler[0]);
+			const auto& registry = assets::AssetRegistry::Get();
+			const auto	sticksThatFit = [&] { return ecs::pickupUnitsThatFit(his, registry, "Stick", ecs::carriedCargoMassKg(his, registry)); };
+			for (his.carryCapacityKg = 0.0F; sticksThatFit() < 3;) {
+				his.carryCapacityKg += 0.05F;
+			}
+			ASSERT_EQ(sticksThatFit(), 3U);
+			lay(hauler, {23.0F, 0.0F}, stickId, 20);
+			if (each.smaller) {
+				lay(hauler, {26.0F, 0.0F}, stickId, 2);
+			}
+			letEverybodyDecide();
+			ASSERT_EQ(goesForAnother(hauler[0], "Stone"), each.adds);
+			EXPECT_EQ(bringsIn(hauler[0]), !each.adds);
+			if (each.adds) {
+				EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(26.0F, 0.0F));
+				ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") > 0U; }));
+				EXPECT_EQ(carried(hauler[0], "Stick") + stored(box, "Stick"), 2U);
+			}
+		}
+	}
+
 	// A load goes into the container it set out for, which is short of nothing, but for the kind another is short of: that is
 	// weighed there, and goes on.
 	TEST_F(HaulingScoreTest, AKindAnotherContainerIsShortOfGoesOnFromOneThatIsNot) {
@@ -13167,9 +13206,12 @@ namespace ecs::test {
 		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
 
+	/// A cutter shut in who may not bring her goods in, by the row that is off.
+	class ShutInCutterTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<const char*> {};
+
 	// What she leaves where she cuts it never goes to the storage container by her, so one outside her walls stops neither the
 	// cutting nor its work row.
-	TEST_F(ClaimsOnRealRoutesTest, OneShutInCutsForAStorageContainerOutside) {
+	TEST_P(ShutInCutterTest, CutsForAStorageContainerOutside) {
 		world->registerSystem<StorageGoalSystem>();
 		registerHarvestable("Oak", "Stone", 6, 6, 100.0F);
 		assets::AssetDefinition oak = *assets::AssetRegistry::Get().getDefinition("Oak");
@@ -13177,7 +13219,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
 		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
 		const EntityID				chopper = createColonist({0.0F, 0.0F});
-		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
+		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow(GetParam()), kWorkForbidden);
 		const EntityID box = makeStorageContainer({12.0F, 0.0F}, StoragePriority::Medium);
 		world->getComponent<StorageConfiguration>(box)->setRule(
 			StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30}
@@ -13204,7 +13246,7 @@ namespace ecs::test {
 		ASSERT_TRUE(reach.isShutIn());
 		const OpenWorkCount open = countOpenWork(*world, entries);
 		ASSERT_GT(open.open[row.index], 0U);
-		EXPECT_NE(WorkStalls(*world, entries, open).of(row).stall, WorkStall::Unreachable);
+		EXPECT_EQ(WorkStalls(*world, entries, open).of(row).stall, WorkStall::YetToLook);
 		bool cut = false;
 		for (int tick = 0; tick < 50 && !cut; ++tick) {
 			world->update(kTick);
@@ -13214,6 +13256,8 @@ namespace ecs::test {
 		ASSERT_TRUE(reach.isShutIn());
 		ASSERT_TRUE(knowsNoWayTo(*world, reach, nav, EntityKey{box}, world->getComponent<Location>(box)->point));
 	}
+
+	INSTANTIATE_TEST_SUITE_P(RowsOff, ShutInCutterTest, ::testing::Values("hauling", "stock_materials"));
 
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
 	// beside it, so it is no source, and no route is asked for it decision after decision.

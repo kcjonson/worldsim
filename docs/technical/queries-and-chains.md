@@ -1181,7 +1181,9 @@ pile, and stored goods by it ([Batching](./task-claims.md#batching)).
   each kind in it and of the item asked for (`coveredShare`, the largest share of them). The limit doesn't hold for food
   and tools added to a load of nothing else. The
   query ranks a source past that only when none is within it, so a far one that costs less a unit hides no near one, and with
-  none near enough it is still the pick. Once one within it is found the search goes no farther out than another could be.
+  none near enough it is still the pick. A pile with more of a kind he has none of than he can lift beside his load
+  (`SupplyReading::mostLifted`), and could lift with it down, is ranked with those past the limit, so it hides no small one on
+  his way that costs less to add than the big one costs to come back for. Once one within it is found the search goes no farther out than another could be.
   `rankGatheringLegs` puts a cut and a pile in the same order and adds from neither past the limit, and coming back is priced
   from the sources within it alone (`returnTripPerUnit`): the picks, and where a pick was refused or did not fit his arms,
   the cheapest to come back for of them all, with what the player and his work favor it by and without

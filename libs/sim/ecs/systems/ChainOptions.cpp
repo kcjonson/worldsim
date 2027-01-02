@@ -4166,6 +4166,11 @@ namespace ecs {
 				offer.supply->mostAddedSeconds = mostMeters * decision.secondsPerMeter;
 				// With no cost on distance there is no limit, and no margin past it.
 				offer.supply->keptMarginSeconds = std::isinf(mostMeters) ? 0.0F : (onHisWayMeters - mostMeters) * decision.secondsPerMeter;
+				// As rankGatheringLegs has it. What he has some of already goes by topUpCarry.
+				if (!hasSome && carryRoom < std::min(offer.goal.quantity, room) &&
+					carryRoom < liftOnceDelivered(decision, gathered.kinds.front(), item)) {
+					offer.supply->mostLifted = carryRoom;
+				}
 			}
 			if (gathering) {
 				const uint32_t carries = hasSome ? item : gathered.kinds.front();
@@ -5135,11 +5140,14 @@ namespace ecs {
 			return {weighedCostPerUnit(back, perUnit, back.wanted), perUnit};
 		};
 		const bool wasRefused = std::ranges::find(chainRefusals, decision.entity, &ChainRefusal::creature) != chainRefusals.end();
-		if (asksSource && (offer.topUpCarry.has_value() || wasRefused)) {
+		const bool passesOver = asksSource && (offer.topUpCarry.has_value() || wasRefused);
+		if (passesOver) {
 			request.refusal = queries::CandidateRefusal::of(refuses);
-			if (offer.supply.has_value() && offer.returnWanted.has_value()) {
-				request.comingBack = queries::CandidateCosts::of(comingBack);
-			}
+		}
+		// What is refused, or ranked below as more than he can lift, he may still come back for.
+		const bool ranksByLift = asksSource && offer.supply.has_value() && offer.supply->mostLifted < std::numeric_limits<uint32_t>::max();
+		if ((passesOver || ranksByLift) && offer.supply.has_value() && offer.returnWanted.has_value()) {
+			request.comingBack = queries::CandidateCosts::of(comingBack);
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {

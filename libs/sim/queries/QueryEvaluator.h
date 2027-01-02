@@ -330,7 +330,7 @@ namespace queries {
 		/// What the asker refuses gives way to the next it does not refuse, of the prefer class of the best it refused or a
 		/// better one: with none there, there is no pick (QueryResult::refused).
 		CandidateRefusal refusal{};
-		/// With `refusal` and `supply`: what coming back for a source later costs (QueryResult::cheapestBack).
+		/// With `supply`, and `refusal` or its `mostLifted`: what coming back for a source later costs (QueryResult::cheapestBack).
 		CandidateCosts comingBack{};
 		/// The room and the way points `gate` goes by, so that a wait recorded with one is never replayed for another; 0 for
 		/// none.
@@ -502,7 +502,8 @@ namespace queries {
 		/// The best candidate the request refused, when it ranks ahead of the pick or there is none.
 		std::optional<QueryCandidate> refused;
 		/// With `refused`: of every source of its prefer class he could take from, refused or not and however poor a pick, the
-		/// one that costs least by each measure of QueryRequest::comingBack.
+		/// one that costs least by each measure of QueryRequest::comingBack. With a limit on what he can lift
+		/// (SupplyReading::mostLifted), and something within it there, of the piles ranked below for that too.
 		std::array<std::optional<QueryCandidate>, 2> cheapestBack;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
 		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
