@@ -327,17 +327,27 @@ namespace fields {
 	}
 
 	void WorkedGround::join(const RowAxes& rows, const std::vector<RegionPolygon>& ground) {
-		add(rows, {.state = GroundState::Tilled}, ground);
+		if (ground.empty()) {
+			return;
+		}
+		std::vector<RegionPolygon> tilled = take(rows, ground, {.state = GroundState::Worked});
+		tilled.insert(tilled.begin(), ground.begin(), ground.end());
+		add(rows, {.state = GroundState::Tilled}, tilled);
 	}
 
 	void WorkedGround::move(const RowAxes& rows, const std::vector<RegionPolygon>& ground, const GroundUse& from, const GroundUse& to) {
-		std::vector<RegionPolygon> moved;
+		add(rows, to, take(rows, ground, from));
+	}
+
+	std::vector<RegionPolygon>
+	WorkedGround::take(const RowAxes& rows, const std::vector<RegionPolygon>& ground, const GroundUse& use) {
+		std::vector<RegionPolygon> taken;
 		for (GroundPatch& patch : records) {
-			if (patch.use == from && !patch.ground.empty() && canMeet(rows.frame, patch.rows.frame)) {
-				std::ranges::move(takeUnder(patch, rows, ground), std::back_inserter(moved));
+			if (patch.use == use && !patch.ground.empty() && canMeet(rows.frame, patch.rows.frame)) {
+				std::ranges::move(takeUnder(patch, rows, ground), std::back_inserter(taken));
 			}
 		}
-		add(rows, to, moved);
+		return taken;
 	}
 
 	void WorkedGround::endPlanting(PlantingId planting) {

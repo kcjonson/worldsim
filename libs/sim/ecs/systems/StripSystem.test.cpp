@@ -461,6 +461,81 @@ namespace ecs::test {
 		EXPECT_EQ(strips->stripsCut(), cut + 1);
 	}
 
+	// Without it a planting's end and a join fall on one update, which is a hitch.
+	TEST_F(StripSystemTest, AStretchIsJoinedInAnUpdateOfItsOwn) {
+		const EntityID		  field = drawField();
+		const fields::RowAxes rows = fields::axesOf(store.all().front());
+		constexpr fields::GroundUse kSown{.state = fields::GroundState::Sown, .planting = 1};
+		worked.join(rows, {{rectangle(0, 2000, 40'000, 4000), {}}});
+		worked.move(rows, {{rectangle(0, 2000, 40'000, 4000), {}}}, {.state = fields::GroundState::Tilled}, kSown);
+		settle();
+		ASSERT_EQ(strips->openStrips(field).size(), 8U);
+		const StripKey key = keyOf(field, 0, 0);
+		const EntityID worker = workerOn(key, kLanding);
+		ASSERT_TRUE(strips->moveOn(worker, key, 4000.0));
+		letGo(worker);
+		worked.endPlanting(1);
+		const std::size_t cut = strips->stripsCut();
+		step(1);
+		EXPECT_EQ(worked.stretches().size(), 1U);
+		EXPECT_EQ(strips->stripsCut(), cut);
+		step(1);
+		EXPECT_TRUE(worked.stretches().empty());
+		settle();
+		EXPECT_EQ(strips->openStrips(field).size(), 16U) << "where the crop stood may be tilled again";
+	}
+
+	// Without it ground is tilled over what stands in it, or none is once that has gone, or seed is gathered and kept for what is
+	// sown already.
+	TEST_F(StripSystemTest, SownGroundIsNeitherOpenNorWantsSeedUntilItIsWorked) {
+		const EntityID		  field = drawField(); // 160 square metres
+		const fields::RowAxes rows = fields::axesOf(store.all().front());
+		const std::uint32_t	  item = assets::AssetRegistry::Get().getDefNameId(kSeed);
+		const auto			  covered = [&] { return strips->seedShareOf(store.all().front())->squareMeters; };
+		const EntityID		  seed = seedStoreAt(*world, kLanding, 10); // for 20
+		const geometry::Ring  first = rectangle(0, 0, 10'000, 4000);
+		worked.join(rows, {{first, {}}});
+		settle();
+		EXPECT_EQ(strips->seedWanted(field, item), 80U) << "it is tilled and still to be sown";
+		EXPECT_FALSE(strips->mayBeginStrip(field)) << "40 is tilled";
+
+		worked.move(rows, {{first, {}}}, {.state = fields::GroundState::Tilled}, {.state = fields::GroundState::Sown, .planting = 1});
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 25);
+		EXPECT_EQ(strips->openStrips(field).size(), 12U);
+		EXPECT_EQ(strips->seedWanted(field, item), 60U);
+		EXPECT_TRUE(strips->mayBeginStrip(field)) << "none is tilled and unsown";
+		EXPECT_NEAR(covered(), 20.0, 0.01);
+		setSeedIn(*world, seed, 1000);
+		settle();
+		EXPECT_NEAR(covered(), 120.0, 0.01);
+
+		worked.endPlanting(1);
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 0);
+		EXPECT_EQ(strips->openStrips(field).size(), 16U);
+		EXPECT_EQ(strips->seedWanted(field, item), 80U);
+
+		worked.join(rows, {{first, {}}});
+		settle();
+		EXPECT_EQ(strips->percentWorked(field), 25);
+		EXPECT_NEAR(squareMetersWorked(), 40.0, kRounding) << "tilled, and no longer Worked as well";
+	}
+
+	// Without it a field sown all over wants a last unit of seed for good, for the rounding along its edge.
+	TEST_F(StripSystemTest, AFieldSownAllOverWantsNoSeed) {
+		const geometry::Ring  askew{{1500, 700}, {22'000, 1900}, {21'400, 10'900}, {2600, 9800}};
+		const EntityID		  field = drawField(askew, 17'000, {rectangle(0, 0, 12'000, 12'000), rectangle(12'000, 0, 24'000, 12'000)});
+		const fields::RowAxes rows = fields::axesOf(store.all().front());
+		const auto all = fields::movedToRows({.frame = frame, .origin = {}, .rowMillidegrees = 0}, rows, store.all().front().ring);
+		ASSERT_TRUE(all.has_value());
+		worked.join(rows, {*all});
+		worked.move(rows, {*all}, {.state = fields::GroundState::Tilled}, {.state = fields::GroundState::Sown, .planting = 1});
+		step(60);
+		EXPECT_EQ(strips->percentWorked(field), 100);
+		EXPECT_EQ(strips->seedWanted(field, assets::AssetRegistry::Get().getDefNameId(kSeed)), 0U);
+	}
+
 	// Without it ground is lost, worked twice, or shut for good after some order of events nobody thought of.
 	TEST_F(StripSystemTest, EveryBitOfAFieldIsWorkedOnceHoweverWorkIsBrokenOff) {
 		const std::array<geometry::Ring, 2> outlines{{

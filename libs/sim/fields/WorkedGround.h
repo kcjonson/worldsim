@@ -88,8 +88,9 @@ namespace fields {
 		/// what was made from it, a mesh or a Joined not yet taken, is known by its place and is still in those rows.
 		[[nodiscard]] const std::vector<GroundPatch>& patches() const { return records; }
 
-		/// Adds ground nobody had worked, in `rows`, to what is Tilled. Here and in a move, holes too small to work are filled,
-		/// whatever another use may have in one.
+		/// Makes ground that is neither Tilled nor Sown, in `rows`, Tilled. What of it was Worked no longer is, and what that leaves
+		/// too small to work comes with it, as in a move. Here and in a move, holes too small to work are filled, whatever another
+		/// use may have in one.
 		void join(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
 
 		/// Gives the use `to` to whatever under `ground`, in `rows`, has the use `from`, and leaves the rest of `ground` as it
@@ -122,6 +123,9 @@ namespace fields {
 		[[nodiscard]] std::vector<Joined> takeJoined() { return std::exchange(joins, {}); }
 
 	  private:
+		/// What was of that use under `ground`, and is now of none.
+		std::vector<geometry::RegionPolygon>
+			 take(const RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground, const GroundUse& use);
 		void add(const RowAxes& rows, const GroundUse& use, const std::vector<geometry::RegionPolygon>& ground);
 
 		std::vector<GroundPatch> records;
