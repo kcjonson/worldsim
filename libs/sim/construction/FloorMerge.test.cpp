@@ -5,6 +5,7 @@
 
 #include "ConstructionValidator.h"
 #include "CourtyardFloor.test.h"
+#include "MergeCheck.h"
 #include "OpeningGeometry.h"
 #include "RectangleSnap.h"
 #include "RoomDetection.h"
@@ -1928,6 +1929,234 @@ namespace {
 		EXPECT_EQ(wallBetween({4772, 350}, {5005, 324}), kInvalidSegment) << "straight past it" << describe(store);
 		EXPECT_NE(wallBetween({4772, 350}, {4929, 336}), kInvalidSegment) << describe(store);
 		EXPECT_NE(wallBetween({4929, 336}, {5005, 324}), kInvalidSegment) << describe(store);
+	}
+
+	// Houses round one corner whose walls a merge once put into one another or left a gap by, so that two that touch stayed
+	// two (WOR-1735): a wall meeting a corner past the end of a wall there, a hair beside the next one; two short walls
+	// across each other; an end short of the wall along the line, where short walls already led round to it; two side by
+	// side only at the ends a short wall joins; and a door a little nearer the corner for a short wall that leans over it.
+	TEST_F(FloorMergeTest, HousesRoundACornerBecomeOneWhereTheirWallsNearlyMeet) {
+		struct House {
+			Plan		plan;
+			const char* thickness = "Standard";
+		};
+		const std::vector<bool> all{true, true, true, true};
+		struct Layout {
+			const char*								 what;
+			std::vector<House>						 houses;
+			std::vector<std::size_t>				 order; // they are built in
+			std::optional<std::pair<Vec2i64, Vec2i64>> partition = std::nullopt; // on the second
+			std::optional<Vec2i64>					   door = std::nullopt;		 // on the second
+			bool									   gapsDrawn = false;
+			std::vector<SegmentId>					   builtFirst; // the others once every floor stands; empty, all are
+		};
+		const std::vector<Layout> layouts{
+			{"beside the next wall",
+			 {{{{{-6902, -201}, {-5413, -2210}, {-1409, 786}, {-2931, 2769}}, all}},
+			  {{{{-157, 4903}, {-2931, 2769}, {-1409, 786}, {1404, 2868}}, all}},
+			  {{{{-2931, 2769}, {-157, 4903}, {-1596, 6947}, {-4340, 4773}}, {false, true, true, true}}}},
+			 {0, 1, 2}},
+			{"short walls across each other",
+			 {{rectangle(-5615, -1315, -2046, 1123, all), "Light"},
+			  {rectangle(-2046, -1315, 1425, 1123)},
+			  {rectangle(-2046, 1123, 1425, 4059, all)},
+			  {rectangle(-5615, 1123, -2046, 4059, all), "Heavy"}},
+			 {0, 1, 2, 3}},
+			{"short walls round an end",
+			 {{rectangle(-5077, -1860, -582, 1623, all)},
+			  {rectangle(-5077, 1623, 4312, 5537, all), "Heavy"},
+			  {rectangle(-582, -1860, 4312, 1623, all), "Heavy"}},
+			 {0, 2, 1},
+			 std::pair{Vec2i64{416, 1775}, Vec2i64{415, 5385}}},
+			{"side by side at a joint",
+			 {{rectangle(2833, -1027, 6332, 2567, all), "Light"},
+			  {rectangle(-2147, -1027, 2833, 2567, all), "Heavy"},
+			  {rectangle(2833, 2567, 7353, 6068, all), "Light"},
+			  {rectangle(-641, 2567, 2833, 7201, {false, true, true, false}), "Heavy"}},
+			 {1, 3, 0, 2},
+			 std::pair{Vec2i64{2681, 372}, Vec2i64{-1995, 419}},
+			 std::nullopt,
+			 true,
+			 {2, 4, 7}},
+			{"a door by a leaning wall",
+			 {{rectangle(-2915, -3372, 62, 153, all), "Light"},
+			  {rectangle(-6810, -3372, -2915, 153, all)},
+			  {rectangle(-4393, 153, 62, 5160, {true, false, false, false})}},
+			 {0, 2, 1},
+			 std::pair{Vec2i64{-4245, -3270}, Vec2i64{-4254, 51}},
+			 Vec2i64{-5104, 51}},
+		};
+		const auto asMillimeters = [](const ConstructionWorld& store, VertexId id) {
+			const Vec2i64 at = construction::test::drawing::landingFrame().millimeters(store.getVertex(id)->point);
+			return Vec2d{static_cast<double>(at.x), static_cast<double>(at.y)};
+		};
+		for (const Layout& layout : layouts) {
+			for (const bool eachTime : {false, true}) {
+				SCOPED_TRACE(std::string(layout.what) + (eachTime ? ", merged as each is built" : ", merged at once"));
+				ConstructionWorld		  store;
+				std::vector<FoundationId> floors;
+				for (const House& house : layout.houses) {
+					floors.push_back(floorOf(store, house.plan));
+					inset = static_cast<double>(ConstructionRegistry::Get().getThicknessPreset("Wood", house.thickness)->halfThicknessMm + snap_guides::kFlushInsetSafetyMm);
+					wallsOf(store, house.plan, floors.back(), house.thickness);
+				}
+				if (layout.partition) {
+					const auto& [from, to] = *layout.partition;
+					ASSERT_TRUE(store.commitSegment(construction::test::drawing::landingFrame(), from, to, "Wood", layout.houses[1].thickness, floors[1], store.version()).ok());
+				}
+				if (layout.door) {
+					const auto host = std::ranges::find_if(store.segments(), [&](const WallSegment& wall) {
+						return wall.hostFoundation == floors[1] &&
+							   geometry::withinDistanceOfSegment(*layout.door, rounded(asMillimeters(store, wall.v0)), rounded(asMillimeters(store, wall.v1)), 5);
+					});
+					ASSERT_NE(host, store.segments().end());
+					const Vec2d from = asMillimeters(store, host->v0);
+					const Vec2d to = asMillimeters(store, host->v1);
+					(void)store.addOpening(
+						host->id, static_cast<float>((static_cast<double>(layout.door->x) - from.x) / (to.x - from.x)), "Door", "Wood",
+						ConstructionRegistry::Get().defaultOpeningThickness()
+					);
+				}
+				buildWalls(store);
+				const std::size_t rooms = detectRooms(store).size();
+				if (!layout.builtFirst.empty()) {
+					for (const WallSegment& wall : std::vector<WallSegment>(store.segments())) {
+						if (std::ranges::find(layout.builtFirst, wall.id) == layout.builtFirst.end()) {
+							store.setSegmentState(wall.id, FoundationState::Blueprint);
+						}
+					}
+				}
+				for (const std::size_t house : layout.order) {
+					store.setState(floors[house], FoundationState::Built);
+					if (eachTime) {
+						EXPECT_TRUE(store.mergeTouching({}).keptApart.empty()) << describe(store);
+					}
+				}
+				buildWalls(store);
+				EXPECT_TRUE(store.mergeTouching({}).keptApart.empty()) << describe(store);
+				expectOneSoundFloor(store, layout.gapsDrawn && eachTime);
+				EXPECT_EQ(gapsIn(store).size(), layout.gapsDrawn && eachTime ? 1U : 0U) << describe(store);
+				EXPECT_EQ(detectRooms(store).size(), rooms) << describe(store);
+			}
+		}
+	}
+
+	// A merge may leave a door a little short of its margin from a corner. Nothing done to the foundation later is refused
+	// for that, and no later merge takes more.
+	TEST_F(FloorMergeTest, ADoorAMergeLeftShortOfItsMarginLosesNoMoreAndStopsNoEdit) {
+		const std::vector<bool>				all{true, true, true, true};
+		const auto&							registry = ConstructionRegistry::Get();
+		const auto&							frame = construction::test::drawing::landingFrame();
+		const assets::ThicknessPreset&		standard = *registry.getThicknessPreset("Wood", "Standard");
+		const double						margin = static_cast<double>(registry.constraints().openingMarginMeters);
+		const double						width = static_cast<double>(registry.getOpeningType("Door")->widthMeters);
+		ConstructionWorld					store;
+		const auto							house = [&](const Plan& plan, const char* thickness = "Standard") {
+			   const FoundationId floor = floorOf(store, plan);
+			   inset = static_cast<double>(registry.getThicknessPreset("Wood", thickness)->halfThicknessMm + snap_guides::kFlushInsetSafetyMm);
+			   wallsOf(store, plan, floor, thickness);
+			   return floor;
+		};
+		const FoundationId light = house(rectangle(-2915, -3372, 62, 153, all), "Light");
+		const FoundationId doored = house(rectangle(-6810, -3372, -2915, 153, all));
+		const FoundationId above = house(rectangle(-4393, 153, 62, 5160, {true, false, false, false}));
+		ASSERT_TRUE(store.commitSegment(frame, {-4245, -3270}, {-4254, 51}, "Wood", "Standard", doored, store.version()).ok());
+		const auto host = std::ranges::find_if(store.segments(), [&](const WallSegment& wall) {
+			return wall.hostFoundation == doored &&
+				   geometry::withinDistanceOfSegment({-5104, 51}, frame.millimeters(store.getVertex(wall.v0)->point), frame.millimeters(store.getVertex(wall.v1)->point), 5);
+		});
+		ASSERT_NE(host, store.segments().end());
+		const double	from = static_cast<double>(frame.millimeters(store.getVertex(host->v0)->point).x);
+		const double	to = static_cast<double>(frame.millimeters(store.getVertex(host->v1)->point).x);
+		const OpeningId door = store.addOpening(host->id, static_cast<float>((-5104.0 - from) / (to - from)), "Door", "Wood", registry.defaultOpeningThickness());
+		buildWalls(store);
+
+		const auto room = [&] {
+			const Opening&	   standing = *store.getOpening(door);
+			const OpeningRange range = *openingRange(store, standing.segment, width, margin);
+			const double	   centre = static_cast<double>(standing.t) * range.lengthMeters;
+			return std::min(centre - range.trimAtV0Meters, range.lengthMeters - centre - range.trimAtV1Meters) - width / 2.0;
+		};
+		const auto merges = [&](FoundationId floor) {
+			buildWalls(store);
+			store.setState(floor, FoundationState::Built);
+			EXPECT_TRUE(store.mergeTouching({}).keptApart.empty()) << describe(store);
+		};
+		merges(light);
+		merges(above);
+		merges(doored);
+		ASSERT_EQ(store.foundations().size(), 1U);
+		const double left = room();
+		ASSERT_LT(left, margin - 0.01);
+		ASSERT_GT(left, margin - 0.022);
+
+		// Nearer by another centimetre would be a second helping.
+		const Opening	  standing = *store.getOpening(door);
+		ConstructionWorld nearer = store;
+		ASSERT_TRUE(nearer.removeOpening(door));
+		ConstructionWorld same = nearer;
+		const double	  length = openingRange(store, standing.segment, width, margin)->lengthMeters;
+		const bool		  cornerAtStart = static_cast<double>(standing.t) < 0.5;
+		const OpeningId	  moved = nearer.addOpening(standing.segment, standing.t + static_cast<float>((cornerAtStart ? -0.01 : 0.01) / length), "Door", "Wood", standing.thicknessPreset);
+		ASSERT_EQ(same.addOpening(standing.segment, standing.t, "Door", "Wood", standing.thicknessPreset), moved);
+		const StructureId structure = store.structures().front().id;
+		EXPECT_TRUE(mergeLosesNothing(same, same, structure));
+		EXPECT_FALSE(mergeLosesNothing(same, nearer, structure));
+
+		// Houses against it on every side, one after another.
+		for (const Plan& plan : {rectangle(-10000, -3372, -6810, 153, all), rectangle(-6810, 153, -4393, 5160, {false, false, true, true}), rectangle(-6810, -7000, -2915, -3372, all)}) {
+			merges(house(plan));
+			EXPECT_EQ(store.foundations().size(), 1U);
+			EXPECT_GE(room(), left - 0.002);
+		}
+
+		const auto wallAt = [&](const Vec2i64& place) {
+			for (const WallSegment& wall : store.segments()) {
+				if (geometry::withinDistanceOfSegment(place, frame.millimeters(store.getVertex(wall.v0)->point), frame.millimeters(store.getVertex(wall.v1)->point), 5)) {
+					return wall.id;
+				}
+			}
+			return kInvalidSegment;
+		};
+		const FoundationId whole = store.foundations().front().id;
+		const auto validator = [&] { return ConstructionValidator(registry.constraints(), store, frame); };
+		// A wall from the far corner of the door's own wall across its room.
+		const WallSegment& doorWall = *store.getSegment(store.getOpening(door)->segment);
+		const Vec2i64	   farCorner = frame.millimeters(store.getVertex(store.getOpening(door)->t < 0.5F ? doorWall.v1 : doorWall.v0)->point);
+		const Vec2i64	   across{-4247, -2400};
+		const ValidationResult verdict = validator().validateWallSegment(farCorner, across, standard, whole);
+		EXPECT_TRUE(verdict.ok()) << validationReason(verdict.code);
+		ASSERT_TRUE(store.commitSegment(frame, farCorner, across, "Wood", "Standard", whole, store.version()).ok());
+		EXPECT_GE(room(), left - 0.002);
+		const SegmentId other = wallAt({-4251, -1100});
+		ASSERT_NE(other, kInvalidSegment);
+		const ValidationResult second = validator().validateNewOpening(other, 0.5F, "Door", "Wood", registry.defaultOpeningThickness());
+		EXPECT_TRUE(second.ok()) << validationReason(second.code);
+		const OpeningId secondDoor = store.addOpening(other, 0.5F, "Door", "Wood", registry.defaultOpeningThickness());
+		EXPECT_TRUE(store.removeOpening(secondDoor));
+		EXPECT_TRUE(store.removeSegment(other));
+		merges(house(rectangle(-10000, -7000, -6810, -3372, all)));
+		EXPECT_EQ(store.foundations().size(), 1U);
+		EXPECT_GE(room(), left - 0.002);
+		EXPECT_TRUE(store.removeOpening(door));
+	}
+
+	// A room planned against the neighbour's wall is built by its builders, however its walls lead round to that wall.
+	TEST_F(FloorMergeTest, ARoomPlannedAgainstANeighboursWallStaysPlanned) {
+		ConstructionWorld store;
+		const Plan		  neighbour = rectangle(-4000, -5000, 0, 9000, {false, true, false, false});
+		const auto		  from = floorOf(store, neighbour);
+		wallsOf(store, neighbour, from);
+		buildWalls(store);
+		const auto						to = floorOf(store, rectangle(0, 0, 4000, 4000));
+		const std::vector<Vec2i64>		alcove{{103, 500}, {1100, 500}, {1100, 3500}, {103, 3500}};
+		for (std::size_t at = 0; at + 1 < alcove.size(); ++at) {
+			ASSERT_TRUE(store.commitSegment(construction::test::drawing::landingFrame(), alcove[at], alcove[at + 1], "Wood", "Standard", to, store.version()).ok());
+		}
+		store.setState(from, FoundationState::Built);
+		store.setState(to, FoundationState::Built);
+		EXPECT_TRUE(store.mergeTouching({}).keptApart.empty()) << describe(store);
+		EXPECT_EQ(std::ranges::count_if(store.segments(), [](const WallSegment& wall) { return !isBuilt(wall) && !wall.madeByMerge; }), 3) << describe(store);
 	}
 
 } // namespace
