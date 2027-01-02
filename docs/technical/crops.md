@@ -292,7 +292,7 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 **Built (WOR-1896).** The stands, the soil of Sown and Worked ground, and ground that is never bare between two uses. A ripe hectare in view was timed on a busy machine, to compare with the same ground tilled: it needs no detail levels. That is no baseline, which is still to be taken.
 
 - **Files:** new `libs/world-view/world/rendering/CropRenderer` and `RowsCamera`, `TilledGroundRenderer`, `EntityRenderer`, `GameScene.cpp`, `<TilledGround>` in `rendering.xml`, `docs/technical/rendering/world-depth-sorting.md`.
-- **Tests:** the lists equal the layout after any mix of days and cuts; only changed patches are made again, four blocks a frame; the same lists from a renderer made afresh, which covers a chunk that reloads, since lists know nothing of chunks; stands upright and north to south; the fade, and the colour the soil takes; soil in every frame as ground changes use.
+- **Tests:** the lists equal the layout after any mix of days and cuts; only changed patches are made again, four blocks a frame; the same lists from a renderer made afresh, which covers a chunk that reloads, since lists know nothing of chunks; stands upright and north to south, again after the view turns; stands drawn where the layout has them, at every test place; the fade, and the colour the soil takes; soil in every frame as ground changes use.
 - **Benchmark:** the perf capture. **Depends on:** 3, and step 2's item 3 (the look of tilled ground).
 
 ### 5. Colonists sow

@@ -10,18 +10,25 @@
 #include <cedar/backend/NullBackend.h>
 #include <cedar/primitives/Primitives.h>
 #include <construction/ConstructionPoints.test.h>
+#include <fields/RowAxes.h>
 #include <world/camera/GroundTurn.h>
 #include <world/camera/WorldCamera.h>
+#include <world/coordinates/Frame.h>
+#include <world/coordinates/WorldPointTestSupport.h>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <numbers>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -156,6 +163,58 @@ namespace {
 			}
 		}
 
+		void draw() const {
+			backend->clearRecord();
+			const assets::PlacementExecutor executor(assets::AssetRegistry::Get());
+			const assets::DrawBound			everywhere = assets::DrawBound::everywhere();
+			const assets::RenderFrame		now = view();
+			worldview::RenderStats			stats;
+			renderer->draw(
+				{.executor = executor, .viewChunks = {}, .dynamicEntities = nullptr, .frame = now, .drawBound = everywhere}, stats
+			);
+		}
+
+		/// Where each stand was drawn, in metres from the camera along the screen. Right for one block, as a mesh's instances
+		/// are those it was last drawn with.
+		[[nodiscard]] std::vector<glm::dvec2> drawnFromCamera() const {
+			std::vector<glm::dvec2> places;
+			for (const NullBackend::RecordedDraw& draw : backend->draws()) {
+				const std::span<const std::uint8_t> bytes = backend->bufferContents(backend->geometry(draw.call.geometry)->instances);
+				std::vector<cedar::InstanceData>	instances(draw.call.instanceCount);
+				if (bytes.size() < instances.size() * sizeof(cedar::InstanceData)) {
+					ADD_FAILURE() << "fewer instances than were drawn";
+					continue;
+				}
+				std::memcpy(instances.data(), bytes.data(), instances.size() * sizeof(cedar::InstanceData));
+				world::ViewTurn turn;
+				turn.cosine = static_cast<double>(draw.uniforms.cameraTurn.x);
+				turn.sine = static_cast<double>(draw.uniforms.cameraTurn.y);
+				for (const cedar::InstanceData& instance : instances) {
+					places.push_back(turn.toView(glm::dvec2(instance.worldPosition) - glm::dvec2(draw.uniforms.cameraPosition)));
+				}
+			}
+			return places;
+		}
+
+		/// Each stand within a redraw step of upright as its ground now stands, and after those to the north of it.
+		void expectUprightFromNorthToSouth(std::size_t patch) const {
+			const double turn = view().ground().footing(rows.frame).turn + kTurnDegrees * std::numbers::pi / 180.0;
+			const double step = world::kRedrawTurnDegrees * std::numbers::pi / 180.0;
+			ASSERT_FALSE(renderer->blocksOf(patch).empty());
+			for (const CropRenderer::Block& block : renderer->blocksOf(patch)) {
+				for (const CropRenderer::List& list : block.lists) {
+					double before = -1e9;
+					for (const cedar::InstanceData& instance : list.instances) {
+						const double upright = -static_cast<double>(instance.rotation);
+						EXPECT_LT(std::abs(world::turnPast(upright, turn)), step + 1e-3);
+						const double south = world::ViewTurn(upright).toView(glm::dvec2(instance.worldPosition)).y;
+						EXPECT_GE(south, before - 1e-3);
+						before = south;
+					}
+				}
+			}
+		}
+
 		/// What the layout and the growth say stands on a planting's ground.
 		[[nodiscard]] std::vector<Place> laidOut(PlantingId planting) const {
 			const assets::AssetDefinition& plant = *assets::AssetRegistry::Get().getDefinition(kGrower);
@@ -179,7 +238,7 @@ namespace {
 
 		const cedar::TessellatedMesh greenSquare = squareOf({0.0F, 1.0F, 0.0F});
 		const cedar::TessellatedMesh ripeSquare = squareOf({1.0F, 0.5F, 0.0F});
-		const fields::RowAxes	 rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = kTurnDegrees * 1000};
+		fields::RowAxes			 rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = kTurnDegrees * 1000};
 		const fields::GrowthPace pace{};
 		NullBackend*			 backend = nullptr;
 		world::WorldCamera		 camera;
@@ -226,18 +285,54 @@ namespace {
 		const PlantingId planting = sow(0, rectangle(0, 0, 20'000, 20'000));
 		plantings.setGrowth(planting, {.degreeDays = 250.0});
 		settle(*renderer);
-		ASSERT_FALSE(renderer->blocksOf(patchOf(planting)).empty());
-		const double		  turn = kTurnDegrees * std::numbers::pi / 180.0;
-		const world::ViewTurn axes(turn);
-		for (const CropRenderer::Block& block : renderer->blocksOf(patchOf(planting))) {
-			for (const CropRenderer::List& list : block.lists) {
-				double before = -1e9;
-				for (const cedar::InstanceData& instance : list.instances) {
-					EXPECT_NEAR(static_cast<double>(instance.rotation), -turn, 1e-3);
-					const double south = axes.toView(glm::dvec2(instance.worldPosition)).y;
-					EXPECT_GE(south, before - 1e-3);
-					before = south;
+		expectUprightFromNorthToSouth(patchOf(planting));
+	}
+
+	// The same once the view has panned to where the ground stands turned otherwise, which near a pole takes a few metres.
+	TEST_F(CropRendererTest, StandsAreUprightAndInOrderAgainAfterTheViewTurns) {
+		const world::WorldPoint byThePole = world::test::pointAt(world::test::kTestPlaces.back());
+		rows.frame = world::Frame::at(byThePole);
+		camera.setCenter(byThePole);
+		const PlantingId planting = sow(0, rectangle(0, 0, 20'000, 20'000));
+		plantings.setGrowth(planting, {.degreeDays = 250.0});
+		settle(*renderer);
+		const double before = view().ground().footing(rows.frame).turn;
+		for (const double east : {5.0, 10.0}) {
+			SCOPED_TRACE(east);
+			camera.setCenter(rows.frame.point(glm::dvec2(east, 0.0)));
+			ASSERT_GT(std::abs(world::turnPast(before, view().ground().footing(rows.frame).turn)), east / 200.0) << "it is 100 m off";
+			draw(); // four blocks, which is a frame's share
+			expectUprightFromNorthToSouth(patchOf(planting));
+		}
+	}
+
+	// Without it a crop stands beside its field far from where the field's frame does, or anywhere but at the landing.
+	TEST_F(CropRendererTest, StandsAreDrawnWhereTheLayoutHasThem) {
+		for (const world::test::TestPlace& place : world::test::kTestPlaces) {
+			SCOPED_TRACE(place);
+			rows.frame = world::Frame::at(construction::test::buildableAt(place));
+			rows.origin = {1'500'000, 20'000};
+			worked = {};
+			renderer = makeRenderer();
+			camera.setCenter(fields::placeOf(rows, {}));
+			const PlantingId planting = sow(0, rectangle(0, 0, 10'000, 10'000));
+			plantings.setGrowth(planting, {.degreeDays = 250.0});
+			settle(*renderer);
+			ASSERT_EQ(renderer->blocksOf(patchOf(planting)).size(), 1U);
+			draw();
+
+			const std::vector<glm::dvec2> stands = drawnFromCamera();
+			const std::vector<Place>	  expected = laidOut(planting);
+			ASSERT_FALSE(expected.empty());
+			ASSERT_EQ(stands.size(), expected.size());
+			const assets::RenderFrame now = view();
+			for (const auto& [ageClass, variant, east, south, size] : expected) {
+				const glm::dvec2 there(now.meters(fields::placeOf(rows, {east, south})) - now.cameraPosition());
+				double			 nearest = std::numeric_limits<double>::infinity();
+				for (const glm::dvec2& stand : stands) {
+					nearest = std::min(nearest, glm::length(stand - there));
 				}
+				EXPECT_LT(nearest, 0.01) << east << ", " << south;
 			}
 		}
 	}
@@ -288,22 +383,15 @@ namespace {
 		const std::size_t all = listedIn(*renderer, patch).size();
 		ASSERT_GT(all, 0U);
 
-		const assets::PlacementExecutor executor(assets::AssetRegistry::Get());
-		const assets::DrawBound			everywhere = assets::DrawBound::everywhere();
-		const auto						drawnAt = [&](float zoom, float alpha) {
-			 camera.setZoom(zoom);
-			 backend->clearRecord();
-			 const assets::RenderFrame now = view();
-			 worldview::RenderStats	   stats;
-			 renderer->draw(
-				 {.executor = executor, .viewChunks = {}, .dynamicEntities = nullptr, .frame = now, .drawBound = everywhere}, stats
-			 );
-			 std::size_t stands = 0;
-			 for (const NullBackend::RecordedDraw& draw : backend->draws()) {
-				 stands += draw.call.instanceCount;
-				 EXPECT_FLOAT_EQ(draw.uniforms.bakedAlpha, alpha);
-			 }
-			 return stands;
+		const auto drawnAt = [&](float zoom, float alpha) {
+			camera.setZoom(zoom);
+			draw();
+			std::size_t stands = 0;
+			for (const NullBackend::RecordedDraw& each : backend->draws()) {
+				stands += each.call.instanceCount;
+				EXPECT_FLOAT_EQ(each.uniforms.bakedAlpha, alpha);
+			}
+			return stands;
 		};
 		const auto overSoil = [&] {
 			return renderer->overSoil(view().scale()).at(patch);
