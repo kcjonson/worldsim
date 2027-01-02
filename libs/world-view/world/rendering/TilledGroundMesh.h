@@ -5,6 +5,7 @@
 // edges, so they cover it and no more, and lie on lines counted from the rows' origin, so that they go on from strip to strip and through
 // every join. Pure functions, safe on any thread.
 
+#include <cedar/math/Types.h>
 #include <cedar/vector/Types.h>
 #include <core/Vec2i64.h>
 #include <polygon/Region.h>
@@ -28,8 +29,8 @@ namespace worldview {
 	/// between them in a line; this is less than half a pixel at any zoom.
 	inline constexpr std::int64_t kSoilHemMm = 2;
 
-	/// Cut straws along the lines a crop's stands stood on, which are the middles of its rows. Where each lies follows from
-	/// its row and its place along it, so those left stay put when part of the ground is tilled.
+	/// Cut straws along the middles of rows `rowMm` apart. Where each lies follows from its row and its place along it, so
+	/// those left stay put when part of the ground is tilled.
 	struct Stubble {
 		std::int64_t rowMm = 1000;				  // from one row to the next
 		float		 strawsPerSquareMeter = 0.0F; // at most
@@ -46,6 +47,7 @@ namespace worldview {
 		std::vector<cedar::TessellatedMesh> furrows;
 		/// Each in a grey of its own, for the stubble's colour to tint. Cut by the ground's edges, as the furrows are.
 		std::vector<cedar::TessellatedMesh> straws;
+		std::vector<cedar::Rect>			strawBoxes; // round each of them
 	};
 
 	/// `ground` in the rows, in whole millimetres, with straws where `stubble` says how. Nullopt, and logged, when a polygon of

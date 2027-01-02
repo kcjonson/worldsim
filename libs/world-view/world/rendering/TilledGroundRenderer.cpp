@@ -39,14 +39,21 @@ namespace worldview {
 		}
 
 		void drawAll(
-			const std::vector<cedar::InstancedMeshHandle>& handles,
-			const cedar::Color&							   tint,
-			const cedar::Primitives::WorldCamera&		   camera
+			std::span<const cedar::InstancedMeshHandle> handles,
+			const cedar::Color&							tint,
+			const cedar::Primitives::WorldCamera&		camera
 		) {
 			const cedar::InstanceData instance({0.0F, 0.0F}, 0.0F, 1.0F, tint);
 			for (const cedar::InstancedMeshHandle& handle : handles) {
 				cedar::Primitives::drawInstanced(handle, &instance, 1, camera);
 			}
+		}
+
+		// Whether any of `box` is within `reach` of `from`.
+		bool isNear(const cedar::Rect& box, const glm::vec2& from, float reach) {
+			const float along = std::max({box.x - from.x, from.x - box.x - box.width, 0.0F});
+			const float across = std::max({box.y - from.y, from.y - box.y - box.height, 0.0F});
+			return std::hypot(along, across) <= reach;
 		}
 
 		// What ground of one use is tinted with.
@@ -135,27 +142,35 @@ namespace worldview {
 			}
 		};
 		// Of what is drawn together all of the soil comes first, so that no hem lies over furrows.
-		const auto drawInView = [&inView] {
-			for (const InView& ground : inView) {
-				drawAll(ground.mesh->soil, ground.look.soil, ground.camera);
-			}
-			for (const InView& ground : inView) {
-				if (ground.look.furrows.a > 0.0F) {
-					drawAll(ground.mesh->furrows, ground.look.furrows, ground.camera);
-				}
-			}
-			for (const InView& ground : inView) {
-				if (ground.look.straws.a > 0.0F) {
-					drawAll(ground.mesh->straws, ground.look.straws, ground.camera);
-				}
-			}
-			inView.clear();
+		const assets::VisibleBounds view = frame.visible(0.0F);
+		const float					viewReach = std::hypot(view.maxX - view.minX, view.maxY - view.minY) / 2.0F;
+		const auto					drawInView = [&inView, viewReach] {
+			 for (const InView& ground : inView) {
+				 drawAll(ground.mesh->soil, ground.look.soil, ground.camera);
+			 }
+			 for (const InView& ground : inView) {
+				 if (ground.look.furrows.a > 0.0F) {
+					 drawAll(ground.mesh->furrows, ground.look.furrows, ground.camera);
+				 }
+			 }
+			 for (const InView& ground : inView) {
+				 if (ground.look.straws.a <= 0.0F) {
+					 continue;
+				 }
+				 // Close up, most of a field's straws are out of view.
+				 for (std::size_t chunk = 0; chunk < ground.mesh->straws.size(); ++chunk) {
+					 if (isNear(ground.mesh->strawBoxes[chunk], glm::vec2(ground.camera.position), viewReach)) {
+						 drawAll({&ground.mesh->straws[chunk], 1}, ground.look.straws, ground.camera);
+					 }
+				 }
+			 }
+			 inView.clear();
 		};
 		const cedar::Color bare = cedar::Color::transparent();
 
 		const auto addKept = [&](bool isStretch) {
 			for (const Kept& old : kept) {
-				if (old.isStretch == isStretch) {
+				if (old.joinedTo.has_value() == isStretch) {
 					add(old.mesh, old.rows, old.state, bare);
 				}
 			}
@@ -228,10 +243,10 @@ namespace worldview {
 	}
 
 	void TilledGroundRenderer::keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds) {
-		const bool isJoined = std::ranges::any_of(grounds, [&shown](const fields::GroundPatch& each) {
+		const auto joined = std::ranges::find_if(grounds, [&shown](const fields::GroundPatch& each) {
 			return each.rows == shown.stretch.rows && each.use.state == fields::GroundState::Tilled;
 		});
-		if (!isJoined) {
+		if (joined == grounds.end()) {
 			return; // too little was worked
 		}
 		// All of them: the ground may have been Worked until now, or be sown already.
@@ -244,7 +259,7 @@ namespace worldview {
 			.mesh = std::move(shown.drawn),
 			.rows = shown.stretch.rows,
 			.state = fields::GroundState::Tilled,
-			.isStretch = true,
+			.joinedTo = static_cast<std::size_t>(std::distance(grounds.begin(), joined)),
 			.awaited = std::move(awaited),
 		});
 	}
@@ -259,10 +274,9 @@ namespace worldview {
 	std::vector<TilledGroundRenderer::Awaited> TilledGroundRenderer::notYetDrawn(const std::vector<fields::GroundPatch>& grounds) const {
 		std::vector<Awaited> awaited;
 		for (std::size_t index = 0; index < grounds.size(); ++index) {
-			const Patch& patch = patches[index];
-			const bool	 hasFailed = patch.revision == grounds[index].revision && !patch.built;
-			if (patch.drawnRevision != grounds[index].revision && !hasFailed) {
-				awaited.push_back({.patch = index, .revision = grounds[index].revision});
+			const std::uint64_t revision = grounds[index].revision;
+			if (patches[index].drawnRevision != revision && !patches[index].hasFailed(revision)) {
+				awaited.push_back({.patch = index, .revision = revision});
 			}
 		}
 		return awaited;
@@ -280,6 +294,13 @@ namespace worldview {
 			if (isPassed) {
 				old->awaited = notYetDrawn(grounds);
 			}
+			// A stretch lies over all patches, so one that waits for a failed build hides what is sown there later. The patch that
+			// took it is still waited for: without the stretch its ground is bare.
+			if (old->joinedTo) {
+				std::erase_if(old->awaited, [&](const Awaited& change) {
+					return change.patch != *old->joinedTo && patches[change.patch].hasFailed(change.revision);
+				});
+			}
 			old = old->awaited.empty() ? kept.erase(old) : std::next(old);
 		}
 	}
@@ -294,7 +315,15 @@ namespace worldview {
 			if (patch.built) {
 				patch.rising.origin = patch.built->origin;
 				patch.rising.reachMeters = patch.built->reachMeters;
-				uploadQueue.push_back(done.key.patch);
+				patch.rising.strawBoxes = std::move(patch.built->strawBoxes);
+				patch.builtVertices = 0;
+				for (const std::vector<cedar::TessellatedMesh>* chunks :
+					 {&patch.built->soil, &patch.built->furrows, &patch.built->straws}) {
+					for (const cedar::TessellatedMesh& chunk : *chunks) {
+						patch.builtVertices += chunk.vertices.size();
+					}
+				}
+				toUpload.push_back(done.key.patch);
 			}
 		}
 	}
@@ -313,14 +342,15 @@ namespace worldview {
 			 }
 			 return true;
 		};
-		while (!uploadQueue.empty()) {
-			const std::size_t index = uploadQueue.front();
+		while (!toUpload.empty()) {
+			const auto smallest = std::ranges::min_element(toUpload, {}, [&](std::size_t each) { return patches[each].builtVertices; });
+			const std::size_t index = *smallest;
 			Patch&			  patch = patches[index];
 			if (!upload(patch.built->soil, patch.rising.soil) || !upload(patch.built->furrows, patch.rising.furrows) ||
 				!upload(patch.built->straws, patch.rising.straws)) {
 				return;
 			}
-			uploadQueue.pop_front();
+			toUpload.erase(smallest);
 			Uploaded before = std::exchange(patch.drawn, std::exchange(patch.rising, {}));
 			patch.drawnRevision = patch.revision; // no other is built while one waits here
 			patch.built.reset();

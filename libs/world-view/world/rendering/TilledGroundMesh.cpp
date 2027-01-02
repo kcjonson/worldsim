@@ -3,6 +3,7 @@
 #include <cedar/graphics/Color.h>
 #include <cedar/math/Types.h>
 #include <cedar/utils/Log.h>
+#include <cedar/vector/MeshBounds.h>
 #include <cedar/vector/Tessellator.h>
 #include <core/IntegerDivision.h>
 #include <polygon/Polygon.h>
@@ -238,7 +239,9 @@ namespace worldview {
 		constexpr double kLeastShareOfStraws = 0.3;
 
 		struct Straw {
-			std::array<glm::dvec2, 4> corners; // in order round it, in millimetres in the rows
+			std::array<glm::dvec2, 4> corners;	 // in order round it, in millimetres in the rows
+			double					  low = 0.0; // across the rows
+			double					  high = 0.0;
 			float					  tone = 1.0F;
 		};
 
@@ -265,7 +268,13 @@ namespace worldview {
 			const glm::dvec2 middle(along, across);
 			const glm::dvec2 end = glm::dvec2(std::cos(turn), std::sin(turn)) * halfLength;
 			const glm::dvec2 side = glm::dvec2(-std::sin(turn), std::cos(turn)) * halfWidth;
-			return {.corners = {middle - end - side, middle + end - side, middle + end + side, middle - end + side}, .tone = tone};
+			const double	 rise = std::abs(end.y) + std::abs(side.y);
+			return {
+				.corners = {middle - end - side, middle + end - side, middle + end + side, middle - end + side},
+				.low = across - rise,
+				.high = across + rise,
+				.tone = tone,
+			};
 		}
 
 		/// Cuts off what of a convex shape `distance`, which is even over the ground, has below 0. `kept` is for its use.
@@ -316,6 +325,10 @@ namespace worldview {
 					for (std::int64_t index = 0; index < straws; ++index) {
 						const Straw straw =
 							strawFrom(foundation::deriveSeed(slotSeed, static_cast<std::uint64_t>(index)), row, slot, rowMm);
+						// Every corner of the ground ends the pieces beside it, so many are thinner than a straw is high.
+						if (straw.high <= top || straw.low >= end) {
+							continue;
+						}
 						corners.assign(straw.corners.begin(), straw.corners.end());
 						cutBelow([&](const glm::dvec2& at) { return at.y - top; }, corners, kept);
 						cutBelow([&](const glm::dvec2& at) { return end - at.y; }, corners, kept);
@@ -423,6 +436,9 @@ namespace worldview {
 			if (stubble) {
 				appendStraws(polygon, *stubble, mesh.origin, mesh.straws);
 			}
+		}
+		for (const cedar::TessellatedMesh& chunk : mesh.straws) {
+			mesh.strawBoxes.push_back(cedar::computeBounds(chunk));
 		}
 		return mesh;
 	}

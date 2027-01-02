@@ -19,13 +19,13 @@
 
 #include <assets/placement/RenderFrame.h>
 #include <cedar/graphics/Color.h>
+#include <cedar/math/Types.h>
 #include <cedar/primitives/InstanceData.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -75,15 +75,20 @@ namespace worldview {
 			std::vector<cedar::InstancedMeshHandle> soil;
 			std::vector<cedar::InstancedMeshHandle> furrows;
 			std::vector<cedar::InstancedMeshHandle> straws;
+			std::vector<cedar::Rect>				strawBoxes; // round each of them, in metres from `origin`
 		};
 
 		struct Patch {
 			std::uint64_t					revision = 0; // of the last build finished
 			std::optional<TilledGroundKey>	building;
 			std::optional<TilledGroundMesh> built; // until all of it is in `rising`
+			std::size_t						builtVertices = 0;
 			Uploaded						rising;
 			Uploaded						drawn;
 			std::uint64_t					drawnRevision = 0;
+
+			/// Whether it will not be drawn as it was at `wanted`, since that build or a later one failed.
+			[[nodiscard]] bool hasFailed(std::uint64_t wanted) const { return revision >= wanted && drawnRevision < wanted && !built; }
 		};
 
 		struct ShownStretch {
@@ -100,15 +105,16 @@ namespace worldview {
 
 		/// What was drawn, on ground that another mesh will have.
 		struct Kept {
-			Uploaded			 mesh;
-			fields::RowAxes		 rows;
-			fields::GroundState	 state = fields::GroundState::Tilled;
-			bool				 isStretch = false;
-			std::vector<Awaited> awaited;
+			Uploaded				   mesh;
+			fields::RowAxes			   rows;
+			fields::GroundState		   state = fields::GroundState::Tilled;
+			std::optional<std::size_t> joinedTo; // of a stretch: the patch that took it
+			std::vector<Awaited>	   awaited;
 		};
 
 		void collectFinished();
-		/// At most kTilledChunkVertices a frame, or one larger mesh.
+		/// At most kTilledChunkVertices a frame, or one larger mesh. The smallest patch first: a hectare of stubble takes over ten
+		/// frames, and nothing small is to wait for that.
 		void uploadBuilt(const std::vector<fields::GroundPatch>& grounds);
 		void followStretches(const fields::WorkedGround& worked);
 		/// Keeps a stretch that is no longer worked, if it was joined, while any patch isn't drawn as it is now.
@@ -122,7 +128,7 @@ namespace worldview {
 		std::vector<Patch>		  patches; // as WorkedGround has them
 		std::vector<ShownStretch> stretches;
 		std::vector<Kept>		  kept;
-		std::deque<std::size_t>	  uploadQueue; // the patches whose mesh is built, the first built first
+		std::vector<std::size_t>  toUpload; // the patches whose mesh is built, the first built first
 		std::uint64_t			  laid = 0;
 		Builder::BuildFn		  build;
 		std::optional<Builder>	  builder; // made with the first patch, as its threads are

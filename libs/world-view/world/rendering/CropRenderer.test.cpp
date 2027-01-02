@@ -293,15 +293,18 @@ namespace {
 		const world::WorldPoint byThePole = world::test::pointAt(world::test::kTestPlaces.back());
 		rows.frame = world::Frame::at(byThePole);
 		camera.setCenter(byThePole);
-		const PlantingId planting = sow(0, rectangle(0, 0, 20'000, 20'000));
+		camera.setZoom(2.0F);
+		const PlantingId planting = sow(0, rectangle(0, 0, 36'000, 20'000));
 		plantings.setGrowth(planting, {.degreeDays = 250.0});
 		settle(*renderer);
+		ASSERT_EQ(renderer->blocksOf(patchOf(planting)).size(), 6U);
 		const double before = view().ground().footing(rows.frame).turn;
 		for (const double east : {5.0, 10.0}) {
 			SCOPED_TRACE(east);
 			camera.setCenter(rows.frame.point(glm::dvec2(east, 0.0)));
 			ASSERT_GT(std::abs(world::turnPast(before, view().ground().footing(rows.frame).turn)), east / 200.0) << "it is 100 m off";
-			draw(); // four blocks, which is a frame's share
+			draw(); // four blocks are put in order in a frame
+			draw();
 			expectUprightFromNorthToSouth(patchOf(planting));
 		}
 	}
