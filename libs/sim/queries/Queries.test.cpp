@@ -700,6 +700,36 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(0)}) << "one no longer open is let go";
 	}
 
+	// Without it what loses its grain waits for every strip that is a step nearer.
+	TEST_F(QueriesTest, AStripPastRipeIsWorthALongerWalk) {
+		behaviorQuery = false;
+		load(
+			"",
+			R"(<query id="ripe_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="past_ripe" by="600"/></query>)"
+		);
+		const auto keyOfBand = [](std::int32_t band) {
+			return fields::StripKey{.field = 70, .band = band, .work = fields::StripWork::Reap};
+		};
+		ecs::OpenStrips open;
+		open.put({.key = keyOfBand(0), .firstEnd = fromLanding(4.0F, 0.0F), .lastEnd = fromLanding(14.0F, 0.0F), .squareMeters = 10.0F});
+		const QueryGoal goal{.goalId = 4, .destination = 70, .destinationPosition = kLanding, .strips = &open};
+		QueryRequest	asked = request("ripe_strip");
+		asked.goal = &goal;
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 10};
+		asked.claims.kinds = kUseClaim;
+		for (const float away : {20.0F, 28.0F}) {
+			SCOPED_TRACE(away);
+			open.put(
+				{.key = keyOfBand(1),
+				 .firstEnd = fromLanding(-away, 0.0F),
+				 .lastEnd = fromLanding(-away - 10.0F, 0.0F),
+				 .squareMeters = 10.0F,
+				 .isPastRipe = true}
+			);
+			EXPECT_EQ(pickOf(run(asked)).identity, ecs::TargetIdentity{keyOfBand(away < 24.0F ? 1 : 0)});
+		}
+	}
+
 	// Without it a strip somebody left is begun again from its other end when that is nearer.
 	TEST_F(QueriesTest, AStripIsGoneOnWithFromWhereItsWorkStopped) {
 		behaviorQuery = false;
