@@ -126,7 +126,7 @@ Rows run along the field's direction from its first corner, `ring.front()`, so a
 - A **strip** is one segment of one band, and its key says so:
 
 ```cpp
-struct StripKey { ecs::EntityID field; std::int32_t rowMillidegrees; std::int32_t band; std::int32_t segment; StripWork work; std::uint32_t patch; };
+struct StripKey { ecs::EntityID field; std::int32_t rowMillidegrees; std::int32_t band; std::int16_t segment; StripWork work; std::uint32_t patch; };
 ```
 
 The key names a place in the field's layout and not a piece of ground, so cutting again never changes it. What is *open* in a strip is worked out: the strip, inside the field, less every patch, less the lengths where something is in the way. A colonist works the band's whole width, so a thing standing anywhere across it closes every half metre it touches, counted from the segment's start, and one that blocks nothing (a pile, a plant) closes the half metre it lies on. So that a strip's half metres fit one 64-bit mask, it can be 32 m long at most. The action looks at the ground again by the same half metres. The key also names its work, tilling, sowing, or reaping, and which ground is open depends on that: Tilled ground is what there is to sow, and a ripe planting's what there is to reap. A strip to reap is counted in the rows of the patch it is cut from, which its key names too, and nothing that lies on the ground closes any of it. Strips to sow are a whole number of the crop's rows wide, as near 1 m as that comes ([Crops](./crops.md#strip-work)).
