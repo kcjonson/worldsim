@@ -275,6 +275,44 @@ TEST_F(SelectionVisibilityTest, ThingWithCapabilityAndNoStackIsSelectableWhereSe
 	EXPECT_TRUE(selected<world_sim::NoSelection>());
 }
 
+// A spawned tree is hit on all of its drawn shape, its crown farther from its foot than the selection radius included.
+TEST_F(SelectionVisibilityTest, ATallSpawnedThingIsSelectedOnAllItDraws) {
+	constexpr const char*	kTall = "Test_SelectableTall";
+	assets::TempAssetFolder folder;
+	folder.write(
+		"Test_SelectableTall/tall.svg",
+		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 100\"><path d=\"M0,0 L40,0 L40,100 L0,100 Z\" fill=\"#808080\"/></svg>"
+	);
+	folder.write(
+		"Test_SelectableTall/Test_SelectableTall.xml",
+		"<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Test_SelectableTall</defName><assetType>simple</assetType>"
+		"<svgPath>tall.svg</svgPath><worldHeight>8.0</worldHeight><capabilities><waste/></capabilities></AssetDef></AssetDefinitions>"
+	);
+	auto& registry = assets::AssetRegistry::Get();
+	registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Authoring);
+	ASSERT_NE(registry.getDefinition(kTall), nullptr);
+	const assets::AssetSilhouette* shape = registry.getSilhouette(kTall, {});
+	ASSERT_TRUE(shape != nullptr && shape->valid);
+	glm::vec2 top{0.0F};
+	for (const geometry::Ring& ring : shape->rings) {
+		for (const geometry::Vec2i64& point : ring) {
+			top.y = std::min(top.y, static_cast<float>(point.y) * 0.001F);
+		}
+	}
+	ASSERT_LT(top.y, -3.0F) << "its top is farther from its foot than the selection radius";
+
+	const ecs::EntityID tree = addMarker(kSeenPoint, kTall);
+	clickAt(kSeenPoint + top + glm::vec2{0.0F, 0.2F});
+	ASSERT_TRUE(selected<world_sim::GroundThingSelection>());
+	EXPECT_EQ(std::get<world_sim::GroundThingSelection>(selection->current()).entityId, tree);
+	clickAt(kSeenPoint + top - glm::vec2{0.0F, 0.2F});
+	EXPECT_TRUE(selected<world_sim::NoSelection>()) << "over its top is the ground";
+	addMarker(kSeenPoint);
+	seen.world.destroyEntity(tree);
+	clickAt(kSeenPoint + glm::vec2{0.0F, 2.5F});
+	EXPECT_TRUE(selected<world_sim::NoSelection>()) << "a thing with no shape is hit no farther off than before";
+}
+
 // An order tool's click lists the placed and the spawned things under it as one, frontmost first: a placed tree between
 // two spawned ones sorts between them, whichever kind each is.
 TEST_F(SelectionVisibilityTest, AnOrderClickListsPlacedAndSpawnedThingsFrontmostTogether) {

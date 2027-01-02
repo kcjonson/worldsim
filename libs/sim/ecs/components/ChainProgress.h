@@ -125,6 +125,8 @@ namespace ecs {
 		bool refills = false;
 		/// The goods go into storage, not to a craft or a build site.
 		bool stocks = false;
+		/// He left other work to bring the goods in, as they leave no room for a refill (AIDecisionSystem::weighRefillsAgainstWork).
+		bool makesRoom = false;
 		/// The one thing the chain brings to storage by its id, a garment put away or what a hauler moves for its owner; none
 		/// for goods by name. A hauler claims the use of it until it is put (cargoOnClaims), and the room it takes as any goods.
 		EntityID uniqueItem = kInvalidEntity;

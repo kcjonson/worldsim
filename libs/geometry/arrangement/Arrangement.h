@@ -19,8 +19,7 @@
 //
 // It cuts over and over until nothing crosses, where the globe's cutter does it in one
 // pass (SnapRounding.h). One pass pulls an edge to every corner it comes within half a
-// unit of, and callers here test points against the outlines as they were before that:
-// with it, ringsInteriorOverlap missed overlaps of turned rectangles it finds now.
+// unit of, which here would bend the outlines the boolean layer gives back.
 
 namespace geometry {
 

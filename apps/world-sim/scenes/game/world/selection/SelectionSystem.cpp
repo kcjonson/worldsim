@@ -174,36 +174,30 @@ namespace {
 	}
 
 	// True if the click is under a parts item standing at `itemPos`: its hit region is its view's at `turnQuanta`, the turn
-	// already in it, so placed with no rotation but `rest` (rotatable-placed-items 15). No cached silhouette: true.
-	bool itemUnderClick(uint32_t templateId, uint32_t turnQuanta, float rest, glm::vec2 itemPos, glm::vec2 worldPos) {
+	// already in it, so placed with no rotation but `rest` (rotatable-placed-items 15). No cached silhouette: within
+	// `fallbackRadius` of where it stands.
+	bool itemUnderClick(uint32_t templateId, uint32_t turnQuanta, float rest, glm::vec2 itemPos, glm::vec2 worldPos, float fallbackRadius) {
 		const assets::ItemSilhouette* item = assets::AssetRegistry::Get().itemSilhouette(templateId, turnQuanta);
 		if (item == nullptr || !item->silhouette.valid) {
-			return true;
+			return glm::distance(itemPos, worldPos) < fallbackRadius;
 		}
 		return silhouetteRingsContain(item->silhouette, assets::InstanceTransform(itemPos, rest, 1.0F), worldPos);
 	}
 
 	// True if the click is under a dynamic ECS entity's rendered silhouette. Resolves the
 	// render defName (Appearance defName + facing suffix) and the instance transform
-	// exactly as DynamicEntityRenderSystem. Returns true (defer to the caller's
-	// centroid pre-cull) when the def has no cached silhouette so silhouette-less types
-	// stay selectable.
+	// exactly as DynamicEntityRenderSystem. One with no cached silhouette is hit within
+	// `fallbackRadius` of its position, so silhouette-less types stay selectable.
 	bool dynamicUnderClick(
-		const worldview::DrawnMover& drawn, const ecs::Appearance& appearance, const worldview::ViewFrame& view, glm::vec2 worldPos
+		const worldview::DrawnMover& drawn, const ecs::Appearance& appearance, const worldview::ViewFrame& view, glm::vec2 worldPos,
+		float fallbackRadius
 	) {
-		auto&			registry = assets::AssetRegistry::Get();
 		const glm::vec2 entityPos = view.meters(drawn.place);
 		const uint32_t	templateId = dynamicRenderTemplate(drawn, appearance, view);
 		if (isPartsTemplate(templateId)) {
-			return itemUnderClick(templateId, turnOf(drawn, view), view.at(drawn.place).itemRest(), entityPos, worldPos);
+			return itemUnderClick(templateId, turnOf(drawn, view), view.at(drawn.place).itemRest(), entityPos, worldPos, fallbackRadius);
 		}
-		const auto* sil = registry.getSilhouette(templateId);
-		if (sil == nullptr || !sil->valid) {
-			return true;
-		}
-		return silhouetteRingsContain(
-			*sil, assets::InstanceTransform(entityPos, 0.0F, appearance.scale), worldPos
-		);
+		return underClick(templateId, assets::InstanceTransform(entityPos, 0.0F, appearance.scale), worldPos, fallbackRadius);
 	}
 
 	// The depth a placed parts item draws at a world point: the largest anchor among its strips whose region
@@ -476,7 +470,7 @@ std::vector<ecs::EntityID> SelectionSystem::animalsUnder(world::WorldPoint point
 		}
 		const float distance = glm::length(view.meters(shown->place) - worldPos);
 		if (distance >= kSelectionRadius || !sight.seesCreature(*ecsWorld, *movers, entity) ||
-			!dynamicUnderClick(*shown, appearance, view, worldPos)) {
+			!dynamicUnderClick(*shown, appearance, view, worldPos, kSelectionRadius)) {
 			continue;
 		}
 		hits.emplace_back(distance, entity);
@@ -649,7 +643,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (dist >= kSelectionRadius || !isPartsTemplate(dynamicRenderTemplate(*thing, appearance, view))) {
 			continue;
 		}
-		if (!dynamicUnderClick(*thing, appearance, view, worldPos)) {
+		if (!dynamicUnderClick(*thing, appearance, view, worldPos, kSelectionRadius)) {
 			continue;
 		}
 		if (const SelectionPick pick = pickOf(entity, appearance, *thing, dist, false); pick.beats(station)) {
@@ -672,13 +666,16 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 	// click within kPilePickSlop of its center also hits. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;
 	SelectionPick groundThing;
+	// A thing not in its crate is hit on all it draws, as a placed one is: a spawned tree's crown is far from its foot.
+	const float drawnReach = std::max(assets::AssetRegistry::Get().maxReachMeters(), kSelectionRadius);
 	for (auto [entity, location, appearance] : ecsWorld->view<ecs::Location, ecs::Appearance>()) {
 		const glm::vec2 meters = view.meters(location.point);
 		float dx = meters.x - worldPos.x;
 		float dy = meters.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
 
-		if (dist >= kSelectionRadius) {
+		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entity);
+		if (dist >= (packaging != nullptr ? kSelectionRadius : drawnReach)) {
 			continue;
 		}
 		// Installed stations are picked above.
@@ -690,7 +687,6 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		if (movers->carries(entity)) {
 			continue;
 		}
-		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entity);
 		if (!selectableAt(entity, location.point)) {
 			continue;
 		}
@@ -706,7 +702,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 			if (def == nullptr || !def->capabilities.hasAny()) {
 				continue;
 			}
-			if (dist >= kPilePickSlop && !dynamicUnderClick(*thing, appearance, view, worldPos)) {
+			if (dist >= kPilePickSlop && !dynamicUnderClick(*thing, appearance, view, worldPos, kSelectionRadius)) {
 				continue;
 			}
 			if (const SelectionPick pick = pickOf(entity, appearance, *thing, dist, false); pick.beats(groundThing)) {
@@ -721,7 +717,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 								   worldview::cratedItem(appearance.defName), worldview::crateStands(seen),
 								   seen.itemTurn(worldview::kGroundCrateTurnQuanta), worldPos, seen.itemRest()
 							   )
-							 : dynamicUnderClick(*thing, appearance, view, worldPos);
+							 : dynamicUnderClick(*thing, appearance, view, worldPos, kSelectionRadius);
 		if (!under) {
 			continue;
 		}
@@ -746,7 +742,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(world::WorldPoint point
 		}
 		const worldview::StandingView seen = view.at(install->point);
 		const uint32_t				  turn = seen.itemTurn(install->turnQuanta);
-		if (!itemUnderClick(templateId, turn, seen.itemRest(), stands, worldPos)) {
+		if (!itemUnderClick(templateId, turn, seen.itemRest(), stands, worldPos, kSelectionRadius)) {
 			continue;
 		}
 		const SelectionPick pick{

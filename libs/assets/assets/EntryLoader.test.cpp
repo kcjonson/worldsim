@@ -2261,7 +2261,7 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 		const auto found = std::ranges::find(kFacts, fact, &FactDeclaration::name);
 		return loaded.library.factTuning[static_cast<std::size_t>(found - kFacts.begin())];
 	};
-	EXPECT_FLOAT_EQ(tuning("on_shore"), 1.5F);
+	EXPECT_FLOAT_EQ(tuning("on_shore"), 1.9F);
 	EXPECT_FLOAT_EQ(tuning("waste_nearby"), 8.0F);
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);

@@ -464,7 +464,7 @@ namespace ecs {
 			}
 			hash.addAll(
 				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.goal.expectedYield,
-				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.stocks, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
+				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.stocks, chain.goal.makesRoom, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
 				chain.takenItem, chain.takenQuantity, chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff,
 				chain.goodsTaken, chain.goodsClaimed, chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
 			);
@@ -650,6 +650,20 @@ namespace ecs {
 				look.ways.stepsFromStart()
 			);
 			return hash.value();
+		}
+
+		[[nodiscard]] uint64_t ownWaysAsked(const World& world) {
+			uint64_t sum = 0;
+			if (const auto* decisions = world.tryGetSystem<AIDecisionSystem>()) {
+				decisions->visitOwnWaysAsked([&sum](EntityID cutter, uint32_t item, const PlaceKey& pile, bool hadWay, uint64_t count) {
+					StateHash hash(cutter);
+					hash.add(item);
+					add(hash, pile);
+					hash.addAll(hadWay, count);
+					sum += hash.value();
+				});
+			}
+			return sum;
 		}
 
 		[[nodiscard]] uint64_t goals(const World& world) {
@@ -878,7 +892,7 @@ namespace ecs {
 		SimulationChecksum sum;
 		sum.of(ChecksumPart::Clock) = clock(world);
 		sum.of(ChecksumPart::Random) = draws(world);
-		sum.of(ChecksumPart::Routes) = routes(world) + waysLookedFor(world);
+		sum.of(ChecksumPart::Routes) = routes(world) + waysLookedFor(world) + ownWaysAsked(world);
 		sum.of(ChecksumPart::Positions) = positions(world);
 		sum.of(ChecksumPart::Memories) = memories(world);
 		sum.of(ChecksumPart::People) = people(world);

@@ -2033,8 +2033,10 @@ namespace queries::test {
 		const QueryCandidate& latrine = pickOf(run("relief"));
 		EXPECT_EQ(std::get<ecs::PlaceKey>(latrine.identity), keyOf({4.0F, 0.0F}, kToilet));
 		EXPECT_NEAR(latrine.score, -4.0F, ecs::test::kPlaceRoundingMeters);
-		EXPECT_TRUE(onShoreAtDistance(1500.0, library.factTuning[fact::kOnShore])) << "exactly the tuned distance is on the shore";
-		EXPECT_FALSE(onShoreAtDistance(1500.5, library.factTuning[fact::kOnShore]));
+		const float	 within = library.factTuning[fact::kOnShore];
+		const double withinMm = static_cast<double>(within) * 1000.0;
+		EXPECT_TRUE(onShoreAtDistance(withinMm, within)) << "exactly the tuned distance is on the shore";
+		EXPECT_FALSE(onShoreAtDistance(withinMm + 0.5, within));
 	}
 
 	// --- Claims ----------------------------------------------------------------------------------------------------

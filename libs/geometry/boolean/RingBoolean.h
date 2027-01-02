@@ -36,10 +36,12 @@ namespace geometry {
 	// share a length of edge. Simplified (1 mm) and re-validated before return.
 	BooleanResult unionRegions(const RegionRings& a, const RegionRings& b);
 
-	// Exact interior-intersection predicate: do the open interiors of a and b
+	// Interior-intersection predicate: do the open interiors of a and b
 	// overlap? Sharing only an edge or a vertex is NOT an interior overlap (that
 	// is the legal snapped-adjacent foundation case), so this returns false there;
-	// it returns true only when the rings share positive area. Used to reject two
+	// it returns true only when the rings share ground wider than the 1.5 mm that the rounding of corners to whole
+	// millimetres can make two turned shapes share that only touch. Shared ground 3 mm wide always counts; between the two
+	// it depends on how the strip is turned. Used to reject two
 	// separate foundations placed on top of each other while allowing edge-to-edge
 	// snapping. A region in the other's hole does not overlap it. Returns false on invalid (non-simple) input.
 	bool ringsInteriorOverlap(const RegionRings& a, const RegionRings& b);
