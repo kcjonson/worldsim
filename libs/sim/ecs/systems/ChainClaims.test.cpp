@@ -13698,42 +13698,113 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return running(hauler, "build"); })) << "and then he builds";
 	}
 
-	// Sticks nobody is short of fill his pack and wait while he builds. An empty container near by is worth leaving the site for, but
-	// he can lift no stone for it, so the sticks go in first. One too far off, or with no stone he knows of, leaves them waiting.
-	TEST_F(RefillAgainstWorkTest, WithAFullPackHeBringsInWhatIsInTheWayOfARefill) {
+	/// Sticks nobody is short of fill a builder's pack, bound for a container 30 m off, and wait while he builds.
+	class FullPackRefillTest : public RefillAgainstWorkTest {
+	  protected:
+		static constexpr glm::vec2 kSticksGoTo{0.0F, 30.0F};
+
+		EntityID sticksBox = kInvalidEntity;
+
+		/// Full of sticks, each from a pile where he stands.
+		std::vector<EntityID> fullBuilders(const std::vector<glm::vec2>& at) {
+			sticksBox =
+				ruledStorageContainer(kSticksGoTo, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}});
+			std::vector<EntityID> builders;
+			for (const glm::vec2 place : at) {
+				builders.push_back(createColonist(place));
+				makePile(place, stickId, 40);
+				remember(builders.back(), place, "Stick", assets::CapabilityType::Carryable);
+			}
+			EXPECT_TRUE(runStill([&] { return std::ranges::all_of(builders, [&](EntityID each) { return carried(each, "Stick") > 0; }); }, 600));
+			std::vector<glm::vec2> spots;
+			for (const EntityID builder : builders) {
+				Inventory& his = *world->getComponent<Inventory>(builder);
+				his.maxCapacity = his.usedSlots();
+				EXPECT_EQ(ecs::pickupUnitsThatFit(his, assets::AssetRegistry::Get(), "Stone", 0.0F), 0U);
+				spots.push_back({static_cast<float>(spots.size()), 0.5F});
+			}
+			buildSite({0.0F, 1.0F}, spots);
+			letHimDecide();
+			for (const EntityID builder : builders) {
+				EXPECT_TRUE(running(builder, "build"));
+			}
+			return builders;
+		}
+
+		[[nodiscard]] bool takesSticksIn(EntityID builder) { return getTask(builder)->chain.destination.entity() == sticksBox; }
+	};
+
+	// An empty container may be worth leaving the site for, but he can lift no stone for it, so the sticks go in first. One too far
+	// off, the walk with the sticks counted, or with no stone he knows of, leaves them waiting.
+	TEST_F(FullPackRefillTest, WhatIsInTheWayOfARefillGoesInFirst) {
 		struct Case {
 			float meters;
 			bool  knowsStones;
 			bool  leaves;
 		};
-		for (const Case& each : {Case{20.0F, true, true}, Case{20.0F, false, false}, Case{900.0F, true, false}}) {
+		for (const Case& each : {Case{20.0F, true, true}, Case{20.0F, false, false}, Case{240.0F, true, true}, Case{290.0F, true, false}}) {
 			SCOPED_TRACE(::testing::Message() << each.meters << (each.knowsStones ? "" : ", no stones"));
 			startOver();
-			const EntityID builder = createColonist({0.0F, 0.0F});
-			const EntityID sticks = ruledStorageContainer({0.0F, 30.0F}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}});
-			Inventory&	   his = *world->getComponent<Inventory>(builder);
-			makePile({0.0F, 0.0F}, stickId, 40);
-			remember(builder, {0.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
-			ASSERT_TRUE(runStill([&] { return carried(builder, "Stick") > 0; }, 600));
-			his.maxCapacity = his.usedSlots();
-			ASSERT_EQ(ecs::pickupUnitsThatFit(his, assets::AssetRegistry::Get(), "Stone", 0.0F), 0U);
-			buildSite({0.0F, 1.0F}, {{0.0F, 0.5F}});
-			letHimDecide();
-			ASSERT_TRUE(running(builder, "build"));
+			const EntityID builder = fullBuilders({{0.0F, 0.0F}}).front();
 			boxOf({each.meters, 0.0F}, 0, StoragePriority::Medium);
 			if (each.knowsStones) {
 				stonesAt(builder, {each.meters * 0.5F, 0.0F});
 			}
 			letHimDecide();
 			EXPECT_EQ(running(builder, "build"), !each.leaves);
-			EXPECT_EQ(getTask(builder)->chain.destination.entity() == sticks, each.leaves);
-			if (each.leaves) {
-				const auto& next = world->getComponent<DecisionTrace>(builder)->next;
-				ASSERT_TRUE(next.has_value()) << "the others can't see what he goes for";
-				EXPECT_EQ(next->item, stoneId);
+			EXPECT_EQ(takesSticksIn(builder), each.leaves);
+			if (!each.leaves) {
+				continue;
+			}
+			const auto& next = world->getComponent<DecisionTrace>(builder)->next;
+			ASSERT_TRUE(next.has_value()) << "the others can't see what he goes for";
+			EXPECT_EQ(next->item, stoneId);
+			// The refill looks dearer from where he is with the sticks, and he goes on.
+			for (int decision = 0; decision < 40; ++decision) {
+				requestDecision(*getTask(builder));
+				world->update(0.016F);
+				ASSERT_TRUE(takesSticksIn(builder)) << decision;
+			}
+			if (each.meters < 100.0F) {
 				EXPECT_TRUE(runUntil([&] { return running(builder, "haul_from_pile"); })) << "and then he goes for the stones";
 			}
 		}
+	}
+
+	// The load of one covers what is missing, so the other builds on.
+	TEST_F(FullPackRefillTest, OnlyOneOfTwoMakesRoom) {
+		const std::vector<EntityID> builders = fullBuilders({{0.0F, 0.0F}, {1.0F, 0.0F}});
+		boxOf({20.0F, 0.0F}, 0, StoragePriority::Medium);
+		for (const EntityID builder : builders) {
+			stonesAt(builder, {10.0F, 0.0F});
+		}
+		letHimDecide();
+		for (int decision = 0; decision < 40; ++decision) {
+			for (const EntityID builder : builders) {
+				requestDecision(*getTask(builder));
+			}
+			world->update(0.016F);
+			ASSERT_EQ(std::ranges::count_if(builders, [&](EntityID each) { return takesSticksIn(each); }), 1) << decision;
+			ASSERT_EQ(std::ranges::count_if(builders, [&](EntityID each) { return running(each, "build"); }), 1) << decision;
+		}
+	}
+
+	// A thing to install goes before the rest of his work, and before what would make room for a refill too.
+	TEST_F(FullPackRefillTest, AThingToInstallGoesFirst) {
+		registerItem("Shelf", 2, 12.0F);
+		const EntityID builder = fullBuilders({{0.0F, 0.0F}}).front();
+		const EntityID shelf = world->createEntity();
+		ecs::setPosition(*world, shelf, fromLanding(3.0F, -3.0F));
+		world->addComponent<Appearance>(shelf, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = fromLanding(8.0F, -3.0F)});
+		boxOf({20.0F, 0.0F}, 0, StoragePriority::Medium);
+		stonesAt(builder, {10.0F, 0.0F});
+		for (int decision = 0; decision < 40; ++decision) {
+			requestDecision(*getTask(builder));
+			world->update(0.016F);
+			ASSERT_FALSE(takesSticksIn(builder)) << decision;
+		}
+		EXPECT_TRUE(running(builder, "place_packaged"));
 	}
 
 	// The order of the refills themselves is as it was: the one that scores best of those that beat the work.

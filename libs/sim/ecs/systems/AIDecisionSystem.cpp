@@ -2201,12 +2201,14 @@ namespace ecs {
 		}
 		std::optional<float>  best;
 		bool				  mayCraft = false;
+		bool				  goesBeforeCarryIn = false; // a thing to install, or goods on him for a site
 		std::vector<uint32_t> fetched; // the items he could fetch for a site or a strip
 		for (const EvaluatedOption& option : options) {
 			if (option.status != OptionStatus::Available || option.tier != m_rungs.committedWork ||
 				option.chainOffer >= chainOffers.size() || refillOf(option) != nullptr) {
 				continue;
 			}
+			goesBeforeCarryIn = goesBeforeCarryIn || chainOffers[option.chainOffer].goesFirst || chainOffers[option.chainOffer].carriesIn;
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(chainOffers[option.chainOffer].goal.rootGoalId);
 			mayCraft = mayCraft || (root != nullptr && root->type == GoalType::Craft);
 			const ChainGoal& served = chainOffers[option.chainOffer].goal;
@@ -2258,7 +2260,24 @@ namespace ecs {
 			}
 		}
 
-		// One he has no room for goes up with the carry-in that makes room, unless one he has room for goes before it.
+		// One he has no room for goes up with the carry-in that makes room, unless one he has room for goes before it. That carry-in he
+		// walks to its end, though the refill looks dearer on the way: turned back, he would only set out again.
+		const auto stocksPlainly = [&](const EvaluatedOption& option) {
+			return option.status == OptionStatus::Available && option.chainOffer < chainOffers.size() && chainOffers[option.chainOffer].carriesIn &&
+				   loadGoesTo(chainOffers[option.chainOffer]) != kInvalidEntity &&
+				   std::ranges::find(fetched, chainOffers[option.chainOffer].goal.item) == fetched.end();
+		};
+		bool isMakingRoom = false;
+		for (EvaluatedOption& option : options) {
+			if (stocksPlainly(option) && task.priorityTier == m_rungs.committedWork && chainMatches(chainOffers[option.chainOffer], task) &&
+				containerBoundFor(task, chainOffers[option.chainOffer].goal.item) != chainOffers[option.chainOffer].destination.entity()) {
+				option.tier = m_rungs.committedWork;
+				isMakingRoom = true;
+			}
+		}
+		if (goesBeforeCarryIn && !isMakingRoom) {
+			return;
+		}
 		const EvaluatedOption* first = nullptr;
 		for (const EvaluatedOption& option : options) {
 			if (refillOf(option) != nullptr && option.status == OptionStatus::Available && option.tier == m_rungs.committedWork &&
@@ -2266,12 +2285,12 @@ namespace ecs {
 				first = &option;
 			}
 		}
-		const auto makesRoomFor = [&](const EvaluatedOption& option, uint32_t item) {
-			return option.status == OptionStatus::Available && option.chainOffer < chainOffers.size() &&
-				   loadGoesTo(chainOffers[option.chainOffer]) != kInvalidEntity && chainOffers[option.chainOffer].carriesIn &&
-				   std::ranges::find(fetched, chainOffers[option.chainOffer].goal.item) == fetched.end() &&
-				   liftOnceDelivered(decision, chainOffers[option.chainOffer].goal.item, item) > 0;
+		struct Waiting {
+			EvaluatedOption*	   refill = nullptr;
+			const EvaluatedOption* carryIn = nullptr; // the nearest that makes room
+			float				   most = 0.0F;
 		};
+		std::vector<Waiting> waiting;
 		for (EvaluatedOption& option : options) {
 			AwaitingRoom* awaiting = awaitingRoomOf(option);
 			if (awaiting == nullptr || option.status != OptionStatus::NoRoom || !chainOffers[option.chainOffer].goal.refills ||
@@ -2279,28 +2298,55 @@ namespace ecs {
 				continue;
 			}
 			const ChainOffer& refill = chainOffers[option.chainOffer];
-			const uint32_t	  item = refill.goal.item;
-			if (!awaiting->found.has_value()) {
-				const float most = mostWithRoom(decision, *awaiting, option) - tuning.calculateBelowMinimumBonus(refill.missingShare) +
-								   tuning.calculateRefillAgainstWork(missingOf(refill));
-				if (most <= *best || std::ranges::none_of(options, [&](const EvaluatedOption& each) { return makesRoomFor(each, item); })) {
-					continue;
+			Waiting			  each{.refill = &option};
+			for (const EvaluatedOption& carryIn : options) {
+				if (stocksPlainly(carryIn) && (each.carryIn == nullptr || carryIn.distanceToTarget < each.carryIn->distanceToTarget) &&
+					liftOnceDelivered(decision, chainOffers[carryIn.chainOffer].goal.item, refill.goal.item) > 0) {
+					each.carryIn = &carryIn;
 				}
-				findSourceOf(decision, *awaiting, option);
 			}
-			if (!refill.first.resolved() || !option.targetReachable || againstWork(option, refill) <= *best) {
+			each.most = awaiting->found.has_value() ? option.score : mostWithRoom(decision, *awaiting, option);
+			const float mostAgainstWork =
+				each.most - tuning.calculateBelowMinimumBonus(refill.missingShare) + tuning.calculateRefillAgainstWork(missingOf(refill));
+			if (each.carryIn != nullptr && (isMakingRoom || mostAgainstWork > *best)) {
+				waiting.push_back(each);
+			}
+		}
+		std::ranges::sort(waiting, [](const Waiting& a, const Waiting& b) {
+			return a.most != b.most ? a.most > b.most : a.refill->tiebreakId < b.refill->tiebreakId;
+		});
+		const Waiting* next = nullptr;
+		for (const Waiting& each : waiting) {
+			if (next != nullptr && each.most <= next->refill->score) {
+				break;
+			}
+			EvaluatedOption& option = *each.refill;
+			AwaitingRoom&	 awaiting = *awaitingRoomOf(option);
+			if (!awaiting.found.has_value()) {
+				findSourceOf(decision, awaiting, option);
+			}
+			// The walk in is part of the trip he leaves his work for.
+			const float walkIn = tuning.calculateDistanceFactor(option.distanceToTarget) -
+								 tuning.calculateDistanceFactor(option.distanceToTarget + each.carryIn->distanceToTarget);
+			if (!isMakingRoom && againstWork(option, chainOffers[option.chainOffer]) - walkIn <= *best) {
 				continue;
 			}
 			EvaluatedOption up = option;
 			up.tier = m_rungs.committedWork;
-			if (first != nullptr && !EvaluatedOption::higherPriority(up, *first)) {
-				continue;
+			if ((first == nullptr || EvaluatedOption::higherPriority(up, *first)) &&
+				(next == nullptr || EvaluatedOption::higherPriority(option, *next->refill)) &&
+				workOnceDelivered(decision, option, chainOffers[each.carryIn->chainOffer].goal.item).has_value()) {
+				next = &each;
 			}
-			for (EvaluatedOption& carryIn : options) {
-				if (makesRoomFor(carryIn, item)) {
-					carryIn.tier = m_rungs.committedWork;
-					option.tier = m_rungs.committedWork;
-				}
+		}
+		if (next == nullptr) {
+			return;
+		}
+		next->refill->tier = m_rungs.committedWork;
+		const uint32_t item = chainOffers[next->refill->chainOffer].goal.item;
+		for (EvaluatedOption& option : options) {
+			if (stocksPlainly(option) && liftOnceDelivered(decision, chainOffers[option.chainOffer].goal.item, item) > 0) {
+				option.tier = m_rungs.committedWork;
 			}
 		}
 	}
