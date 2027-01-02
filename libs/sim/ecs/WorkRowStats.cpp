@@ -165,7 +165,8 @@ namespace ecs {
 				countGoals(GoalType::Build, assets::WorkGoal::Build);
 				countGoals(GoalType::Deconstruct, assets::WorkGoal::Deconstruct);
 				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
-				countTilling();
+				countStrips(GoalType::Till, assets::WorkGoal::Till);
+				countStrips(GoalType::Sow, assets::WorkGoal::Sow);
 				countSeed();
 				// What a craft or a build needs of the stock is theirs before a storage container's.
 				stockContainers();
@@ -542,9 +543,10 @@ namespace ecs {
 				}
 			}
 
-			void countTilling() {
-				const WorkHandle work = kinds.forGoal(assets::WorkGoal::Till);
-				goals.forEachGoalOfType(GoalType::Till, [&](const GoalTask& goal) {
+			/// The work on a field's strips, which a goal under its own stands for.
+			void countStrips(GoalType type, assets::WorkGoal worked) {
+				const WorkHandle work = kinds.forGoal(worked);
+				goals.forEachGoalOfType(type, [&](const GoalTask& goal) {
 					++count.reads.goals;
 					const GoalTask* field = goal.parentGoalId.has_value() ? goals.getGoal(*goal.parentGoalId) : nullptr;
 					open(work, goal, field != nullptr ? *field : goal);
@@ -1345,6 +1347,7 @@ namespace ecs {
 				case assets::WorkGoal::Marked: return {std::nullopt, Build, Field};
 				case assets::WorkGoal::Till:
 				case assets::WorkGoal::Seed:
+				case assets::WorkGoal::Sow:
 					return {Field};
 				case assets::WorkGoal::Deconstruct:
 				case assets::WorkGoal::PlacePackaged:

@@ -270,6 +270,11 @@ namespace ecs {
 				 }},
 				{ChecksumPart::Ground,
 				 [&] {
+					 stretch.seedUnits = 1.0;
+					 begin();
+				 }},
+				{ChecksumPart::Ground,
+				 [&] {
 					 stretch.outline.push_back({0, 500});
 					 begin();
 				 }},
@@ -408,6 +413,7 @@ namespace ecs {
 				 [](Action& action) { action.workedStrip()->halfMetre = 1; },
 				 [](Action& action) { action.workedStrip()->isAtStart = true; },
 				 [](Action& action) { action.workedStrip()->millimetersPerSecond = 2.0; },
+				 [](Action& action) { action.workedStrip()->millimetersPerSeed = 2000.0; },
 				 [](Action& action) { action.workedStrip()->metersToStart = 1.0; }}
 			);
 			SimulationChecksum before = checksumOf(world, &construction, &store, &worked);

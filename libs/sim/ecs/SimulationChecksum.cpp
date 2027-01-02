@@ -100,7 +100,7 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
-		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment); }
+		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment, key.work); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -149,7 +149,7 @@ namespace ecs {
 		void add(StateHash& hash, const ChangedGarment& garment) { hash.add(garment.item); }
 		void add(StateHash& hash, const WorkedStrip& till) {
 			add(hash, till.strip);
-			hash.addAll(till.millimetersPerSecond, till.stand, till.standMm, till.halfMetre, till.isAtStart, till.metersToStart);
+			hash.addAll(till.millimetersPerSecond, till.millimetersPerSeed, till.stand, till.standMm, till.halfMetre, till.isAtStart, till.metersToStart);
 		}
 
 		template <typename... Alternatives>
@@ -655,7 +655,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed, GoalType::Sow}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);
@@ -789,7 +789,8 @@ namespace ecs {
 		}
 
 		// Which ends of strips have been asked about decides what the next query finds out, so it is state. What was told of them
-		// is the ground's. So is which half metre is looked at again next, and the seed as it was last counted.
+		// is the ground's. So is which half metre is looked at again next, and the seed as it was last counted, and
+		// what each field has to its credit.
 		[[nodiscard]] uint64_t stripsLookedAt(const World& world) {
 			StateHash hash;
 			if (const auto* strips = world.tryGetSystem<StripSystem>()) {
@@ -797,6 +798,9 @@ namespace ecs {
 				hash.add(strips->seedCount().updatesLeft);
 				for (const auto& [item, units] : strips->seedCount().onHand) {
 					hash.addAll(item, units);
+				}
+				for (const auto& [field, credit] : strips->seedCredits()) {
+					hash.addAll(field, credit.crop, credit.units);
 				}
 				addEach(hash, strips->foundClosed(), [](StateHash& into, const StripSystem::FoundClosed& each) {
 					add(into, each.strip);
@@ -841,7 +845,8 @@ namespace ecs {
 					add(into, stretch.rows);
 					add(into, stretch.ground);
 					add(into, stretch.outline);
-					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded);
+					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded, stretch.crop, stretch.seedUnits);
+					into.addAll(stretch.size.widthMm, stretch.size.lengthMm);
 				});
 			}
 			return hash.value();

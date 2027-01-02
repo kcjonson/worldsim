@@ -10,6 +10,7 @@
 #include "../ChainClaims.h"
 #include "../ChainWiring.test.h"
 #include "../CollisionSystem.h"
+#include "../CropSystem.h"
 #include "../DeliveryStands.h"
 #include "../FootprintRectangle.test.h"
 #include "../MarkSystem.h"
@@ -25,6 +26,7 @@
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
 #include "../WallCollisionSystem.h"
+#include "../WeatherSystem.h"
 #include <construction/ConstructionPoints.test.h>
 
 #include "../../ChainEntries.h"
@@ -37,6 +39,7 @@
 #include "../../SimulationChecksum.h"
 #include "../../StorageChanges.h"
 #include "../../SyntheticEntries.test.h"
+#include "../../TestClimate.test.h"
 #include "../../ThoughtTesting.test.h"
 #include "../../UniqueItems.h"
 #include "../../Wearing.h"
@@ -471,6 +474,16 @@ namespace ecs::test {
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use inbound in_flight"/></chain>
   <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
+</colonyWork>)";
+		/// Sowing at the pace kRealTillWork tills, the seed for a strip fetched first as shipped.
+		constexpr const char* kSowWork = R"(<colonyWork>
+  <row id="sowing" label="Sowing"/>
+  <work id="sow" goal="sow" category="sowing" rung="committed_work"><source query="open_strip"/><chain id="sow"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+  <query id="seed_to_get"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="sow"><have item="seed" fetch="get_seed"/><go to="source"/><do action="sow_strip" claims="use inbound in_flight"/></chain>
+  <chain id="get_seed"><go query="seed_to_get"/><do action="withdraw" claims="source_quantity"/></chain>
+  <action id="sow_strip" label="Sow" interruptable="true" pays="along"><sow squareMetersPerHour="36" skill="Farming"/></action>
 </colonyWork>)";
 		/// The cut for a field's seed, whose own chain leaves it where it was cut.
 		constexpr const char* kSeedWork = R"(<colonyWork>
@@ -8317,6 +8330,56 @@ namespace ecs::test {
 			}
 		};
 
+		/// The strips are sown, half a unit of seed to the square metre, on ground a test has tilled.
+		class ChainSowingTest : public ChainTillingTest {
+		  protected:
+			ChainSowingTest() { tillWork = kSowWork; }
+			void SetUp() override {
+				ChainTillingTest::SetUp();
+				world->registerSystem<WeatherSystem>(test::planetAt(120, swing));
+				crops = &world->registerSystem<CropSystem>();
+				crops->setFields(&*store, &worked);
+				dropped.clear();
+				ai->setDropResourceCallback(
+					countedDrops([this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+						dropped.emplace_back(defName, quantity);
+					})
+				);
+			}
+
+			void till(std::int64_t lowX, std::int64_t highX, std::int64_t width) {
+				worked.join(fields::axesOf(store->all().front()), {{metersRectangle(lowX, 0, highX, width), {}}});
+			}
+			/// A field tilled as far as `tilled` metres along, and no seed in storage yet.
+			void drawTilled(std::int64_t length, std::int64_t width, std::int64_t tilled) {
+				drawField(length, width);
+				till(0, tilled, width);
+				setSeedIn(*world, seedStore, 0);
+			}
+			EntityID seedFor(EntityID colonist, uint32_t units) {
+				return ruledContainer(colonist, {-3.0F, -6.0F}, kSeed, units, StoragePriority::Medium);
+			}
+			void putSeedIn(EntityID container, uint32_t units) {
+				setSeedIn(*world, container, units);
+				ecs::storageChanged(*world);
+			}
+
+			[[nodiscard]] double squareMeters(fields::GroundState state) const {
+				double area = 0.0;
+				for (const fields::GroundPatch& patch : worked.patches()) {
+					for (const geometry::RegionPolygon& polygon : patch.ground) {
+						area += patch.use.state == state ? geometry::regionAreaSquareMeters(polygon) : 0.0;
+					}
+				}
+				return area;
+			}
+			[[nodiscard]] double sown() const { return squareMeters(fields::GroundState::Sown); }
+			[[nodiscard]] uint32_t seedIn(EntityID holder) { return ecs::availableQuantity(inventory(holder), kSeed); }
+
+			CropSystem*	 crops = nullptr;
+			std::int16_t swing = 0; // of the year's warmth about 12 C, in tenths of a degree
+		};
+
 		/// One who tills a long field, a storage container and a pile for it near by.
 		class ChainFieldAndBoxTest : public ChainTillingTest {
 		  protected:
@@ -8980,6 +9043,137 @@ namespace ecs::test {
 		EXPECT_TRUE(dropped.empty());
 		world->getComponent<ResourceStack>(pile)->quantity = 9;
 		EXPECT_TRUE(runUntil([&] { return !dropped.empty(); })) << "one short";
+	}
+
+	// Without it a field takes more or less seed than its area does, a strip stops when the last seed has left storage, or too
+	// little seed leaves ground that nobody goes on with.
+	TEST_F(ChainSowingTest, AFieldTakesTheSeedOfItsAreaAndWhatThatFallsShortOfStaysTilled) {
+		drawTilled(20, 1, 20);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		const EntityID container = seedFor(colonist, 7);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return seedIn(colonist) > 0; }));
+		EXPECT_EQ(seedIn(colonist), 5U) << "for one strip";
+		ASSERT_TRUE(runUntil([&] { return sown() > 13.9; }, 120.0F));
+		run(5.0F);
+		EXPECT_NEAR(sown(), 14.0, 0.01);
+		EXPECT_NEAR(squareMeters(fields::GroundState::Tilled), 6.0, 0.01);
+		EXPECT_EQ(seedIn(colonist) + seedIn(container), 0U);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
+
+		putSeedIn(container, 3);
+		ASSERT_TRUE(runUntil([&] { return sown() > 19.99; }, 90.0F));
+		EXPECT_EQ(seedIn(colonist) + seedIn(container), 0U);
+		EXPECT_EQ(crops->plantings().all().size(), 1U) << "all sown in one day";
+		EXPECT_TRUE(dropped.empty());
+	}
+
+	// Without it each stretch rounds its seed up, and a field's last corner waits for a unit it has had already.
+	TEST_F(ChainSowingTest, TheLastCornerIsSownOnWhatTheFieldIsOwed) {
+		drawTilled(10, 1, 1);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		const EntityID container = seedFor(colonist, 1);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return sown() > 0.99; }));
+		EXPECT_EQ(seedIn(colonist) + seedIn(container), 0U);
+		till(1, 2, 1);
+		ASSERT_TRUE(runUntil([&] { return sown() > 1.99; }));
+		till(2, 3, 1);
+		run(5.0F);
+		EXPECT_NEAR(sown(), 2.0, 0.01) << "the unit is used up";
+	}
+
+	// Without it two sowers fetch for the same ground, or a replay parts from the game it is of.
+	TEST_F(ChainSowingTest, TwoSowersTakeWhatTheirStripsWantAndTheSameWayEachRun) {
+		const auto sowBoth = [this] {
+			TearDown();
+			SetUp();
+			registerCollisions();
+			drawTilled(10, 2, 10);
+			const std::array<EntityID, 2> sowers{createFieldhand({-3.0F, 0.5F}), createFieldhand({-3.0F, 1.5F})};
+			const EntityID				  container = seedFor(sowers[0], 13);
+			remember(sowers[1], {-3.0F, -6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			settle();
+			EXPECT_TRUE(runUntil([&] { return worked.stretches().size() == 2; }));
+			run(10.0F);
+			const SimulationChecksum midway = checksumOf(*world, &construction, &*store, &worked);
+			EXPECT_TRUE(runUntil([&] { return sown() > 19.99; }, 60.0F));
+			EXPECT_EQ(seedIn(container), 3U);
+			EXPECT_EQ(seedIn(sowers[0]) + seedIn(sowers[1]), 0U);
+			return std::pair(midway, checksumOf(*world, &construction, &*store, &worked));
+		};
+		const auto first = sowBoth();
+		const auto second = sowBoth();
+		EXPECT_EQ(first.first.partsUnlike(second.first), std::vector<ChecksumPart>{});
+		EXPECT_EQ(first.second.partsUnlike(second.second), std::vector<ChecksumPart>{});
+	}
+
+	// Without it whoever stops partway loses the seed he still has, or what he had sown.
+	TEST_F(ChainSowingTest, CalledAwayHeKeepsTheSeedLeftAsFoodOrSetsItDown) {
+		for (const bool isFood : {true, false}) {
+			SCOPED_TRACE(isFood);
+			TearDown();
+			SetUp();
+			if (isFood) {
+				assets::AssetDefinition grain = *assets::AssetRegistry::Get().getDefinition(kSeed);
+				grain.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(grain));
+			}
+			drawTilled(10, 1, 10);
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			remember(colonist, {-12.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+			const EntityID container = seedFor(colonist, 5);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 3000); }, 60.0F));
+			EXPECT_EQ(seedIn(colonist), 3U) << "two are in the ground";
+			setNeed(colonist, "thirst", 5.0F);
+			decideAtOnce(colonist);
+			ASSERT_TRUE(runUntil([&] { return !stripOf(colonist).has_value(); }, 1.0F));
+			run(0.3F);
+			EXPECT_GE(sown(), 3.0);
+			EXPECT_LT(sown(), 4.0);
+			if (isFood) {
+				run(3.0F);
+				EXPECT_EQ(seedIn(colonist), 3U);
+				EXPECT_TRUE(dropped.empty());
+			} else {
+				EXPECT_TRUE(runUntil([&] { return !dropped.empty(); }, 60.0F));
+				EXPECT_EQ(dropped, (std::vector<std::pair<std::string, uint32_t>>{{kSeed, 3U}}));
+				EXPECT_EQ(seedIn(colonist), 0U);
+			}
+
+			putSeedIn(container, 3);
+			EXPECT_TRUE(runUntil([&] { return sown() > 9.99; }, 90.0F));
+			EXPECT_EQ(seedIn(container), 0U) << "and no more than the rest takes";
+		}
+	}
+
+	// Without it seed goes into cold ground, or never into any once a field has been too cold.
+	TEST_F(ChainSowingTest, NobodySowsUntilADayIsWarmEnough) {
+		TearDown();
+		swing = 150;
+		SetUp();
+		auto&		 time = world->getSystem<TimeSystem>();
+		const auto&	 weather = world->getSystem<WeatherSystem>();
+		const auto	 meanOf = [&](std::int64_t day) { return weather.dailyMeanTemperature(kLanding, time.middayOf(day)); };
+		const auto	 today = time.gameDay();
+		std::int64_t warmer = today;
+		while (warmer < today + 400 && meanOf(warmer) < meanOf(today) + 0.2) {
+			++warmer;
+		}
+		ASSERT_LT(warmer, today + 400) << "every day is as warm here";
+		assets::AssetDefinition plant = *assets::AssetRegistry::Get().getDefinition(kCrop);
+		plant.cultivation->sowAtLeastC = static_cast<float>(meanOf(today) + 0.1);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(plant));
+
+		drawTilled(10, 1, 10);
+		setSeedIn(*world, seedStore, 5);
+		run(3.0F);
+		EXPECT_FALSE(strips->openStrips(store->all().front().entity, fields::StripWork::Sow).empty());
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
+		time.skipTime(static_cast<double>(warmer - today) * time.gameDaySeconds());
+		run(3.0F);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 1U);
 	}
 
 	// Without it a field partly behind walls is left alone for the strips he can't get to, or for what lies between them: the

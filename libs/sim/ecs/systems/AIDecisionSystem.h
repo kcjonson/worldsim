@@ -1862,6 +1862,9 @@ private:
 		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, struct DecisionTrace& trace
 	);
 
+	/// The units of seed `offer` brings for the strip it goes to: none when he has what he came with or sows on credit.
+	[[nodiscard]] uint32_t seedToBring(const ChainDecision& decision, const ChainOffer& offer, const fields::StripKey& key) const;
+
 	/// The place an idle row with `about` has him idle about (LastPlaces::idle), before its own query reads it: the one he
 	/// has while its hours last, else one drawn afresh, else, with nothing to draw, where he fell idle.
 	void settleIdlePlace(const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option);

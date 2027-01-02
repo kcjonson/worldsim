@@ -103,8 +103,8 @@ namespace assets {
 		}
 
 		/// The first action a chain does, in its own steps or in a chain it runs, which decides what the work is, and where the
-		/// walk before it went, in whichever of those chains it is: a group is no one action, and getting the tool for the work
-		/// is no part of it. With no action, where the chain's own walks end. It walks the runs, so no chain may run itself.
+		/// walk before it went, in whichever of those chains it is: a group is no one action, and getting the tool or the seed
+		/// for the work is no part of it. With no action, where the chain's own walks end. It walks the runs, so no chain may run itself.
 		struct FirstAction {
 			const ActionEntry*		  action = nullptr;
 			std::optional<StepTarget> at;
@@ -119,7 +119,7 @@ namespace assets {
 					if (!action.group) {
 						return {.action = &action, .at = doStep->on ? doStep->on : first.at};
 					}
-				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have == nullptr || !have->sourceTool) {
+				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have == nullptr || !have->isForTheWork()) {
 					if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid()) {
 						const FirstAction found = firstActionOf(library, nested.index, first.at);
 						if (found.action != nullptr) {

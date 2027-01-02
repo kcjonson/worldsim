@@ -16,6 +16,8 @@ namespace ecs {
 		bool			  isWorkedToFirst = false; // work on the strip stopped at that end
 		bool			  isWorkedToLast = false;
 		float			  squareMeters = 0.0F;	// of its open ground
+		float			  firstSquareMeters = 0.0F; // of the one piece of it that ends there
+		float			  lastSquareMeters = 0.0F;
 		float			  storageMeters = 0.0F; // from the nearer end to the nearest shared storage container; 0 with none
 
 		/// Where somebody at `from` begins: where work on the strip stopped, and at the nearer end when that is at neither or both.
@@ -25,6 +27,9 @@ namespace ecs {
 			}
 			return metersApart(from, lastEnd) < metersApart(from, firstEnd) ? lastEnd : firstEnd;
 		}
+
+		/// What whoever begins at `end`, one of its two, comes to before something lies in the way.
+		[[nodiscard]] float squareMetersFrom(const world::WorldPoint& end) const { return end == firstEnd ? firstSquareMeters : lastSquareMeters; }
 	};
 
 } // namespace ecs

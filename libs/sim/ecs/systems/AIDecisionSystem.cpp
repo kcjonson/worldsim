@@ -1699,9 +1699,11 @@ namespace ecs {
 	std::vector<world::WorldPoint> AIDecisionSystem::endsOfStrips(EntityID field) const {
 		std::vector<world::WorldPoint> ends;
 		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
-			for (const OpenStrip& strip : strips->openStrips(field)) {
-				ends.push_back(strip.firstEnd);
-				ends.push_back(strip.lastEnd);
+			for (const fields::StripWork work : {fields::StripWork::Till, fields::StripWork::Sow}) {
+				for (const OpenStrip& strip : strips->openStrips(field, work)) {
+					ends.push_back(strip.firstEnd);
+					ends.push_back(strip.lastEnd);
+				}
 			}
 		}
 		// Two strips of a row meet in one end.

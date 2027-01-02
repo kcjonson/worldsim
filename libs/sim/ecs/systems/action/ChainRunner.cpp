@@ -1742,7 +1742,9 @@ namespace ecs {
 				if (inbound > 0) {
 					take(Claim::inbound(static_cast<uint64_t>(destination), goal.item, inbound));
 				}
-				take(Claim::inFlight(goal.rootGoalId, goal.item, inFlight));
+				if (inFlight > 0) {
+					take(Claim::inFlight(goal.rootGoalId, goal.item, inFlight));
+				}
 			}
 		}
 		if (!fits) {
@@ -2110,6 +2112,10 @@ namespace ecs {
 		const assets::HaveStep& step
 	) {
 		const auto& registry = assets::AssetRegistry::Get();
+		const bool	isSeed = step.item && step.item->kind == assets::ItemArgument::Kind::Seed;
+		if (isSeed && goal.quantity == 0) {
+			return true; // the field's credit covers his strip, or he has what he was to bring
+		}
 		if (step.sourceTool) {
 			return ecs::holdsOwnToolToCut(world, holder, inventory, *world.getComponent<Task>(holder), registry, registry.getDefinitionById(source.defNameId));
 		}
@@ -2134,11 +2140,12 @@ namespace ecs {
 			return holdsItem(inventory, goal.uniqueItem);
 		}
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
-			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
+			const bool	   isForGoal = isSeed || step.item->kind == assets::ItemArgument::Kind::Goal;
+			const uint32_t item = isForGoal ? goal.item : step.item->defNameId;
 			// Goods for a goal are shared ones; anything else he holds is his to use.
-			held = item == 0												  ? 0U
-				   : step.item->kind == assets::ItemArgument::Kind::Goal ? sharedQuantity(world, inventory, registry.getDefName(item))
-																		 : ecs::availableQuantity(inventory, registry.getDefName(item));
+			held = item == 0   ? 0U
+				   : isForGoal ? sharedQuantity(world, inventory, registry.getDefName(item))
+							   : ecs::availableQuantity(inventory, registry.getDefName(item));
 			held -= std::min(held, setAsideUnits(episode, item));
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;

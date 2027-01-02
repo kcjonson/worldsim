@@ -4,6 +4,7 @@
 // removed or its rows are turned. It knows nothing of fields. The strips being worked now are here too (Stretch), until
 // their ground is joined to the rest.
 
+#include "FieldConfig.h"
 #include "Plantings.h"
 #include "RowAxes.h"
 #include "StripKey.h"
@@ -14,13 +15,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace fields {
-
-	struct StripSize;
 
 	/// The least length of work along a row, and the least width ground is worked at.
 	inline constexpr std::int64_t kLeastWorkedMm = 20;
@@ -66,6 +66,7 @@ namespace fields {
 	/// One open length of a strip, with somebody at work on it or not yet joined to the patch it will be part of.
 	struct Stretch {
 		StripKey				strip;
+		StripSize				size; // of the strips it was cut among
 		ecs::EntityID			worker = ecs::kInvalidEntity;
 		RowAxes					rows;
 		geometry::RegionPolygon ground;	  // all that was open there when work began
@@ -75,9 +76,14 @@ namespace fields {
 		/// Of the way to `to`. A tick's work can be under a millimetre, so the fraction is kept.
 		double workedMm = 0.0;
 		bool   isEnded = false; // nobody works it any more
+		/// Sowing alone: what is sown, and the seed spent on it, the field's credit at the start with it.
+		std::uint32_t crop = 0;
+		double		  seedUnits = 0.0;
 
 		/// Where along the row work has come to.
 		[[nodiscard]] std::int64_t reached() const;
+		/// Of its ground, by the share of the way behind him.
+		[[nodiscard]] double squareMetersDone() const;
 		/// fields::middleAhead of it.
 		[[nodiscard]] geometry::Vec2i64 middleAhead() const;
 	};
@@ -109,10 +115,15 @@ namespace fields {
 		/// Moves `worker`'s work on a strip on by that much of its way, as far as its end. False when they have none there any
 		/// more: it can be ended, and joined, between two ticks of it.
 		[[nodiscard]] bool moveOn(ecs::EntityID worker, const StripKey& strip, double millimeters);
+		/// Spends one more unit of seed on that strip, which has a stretch.
+		void spendSeed(const StripKey& strip);
 		/// The strip has a stretch.
 		void end(const StripKey& strip);
-		/// Joins what was worked of the first stretch that is ended, and lets the stretch go. Its strip, or nothing when none is.
-		std::optional<StripKey> joinEnded(const StripSize& size);
+		/// Makes `ground`, in the rows of `stretch`, Sown with its crop (CropSystem::sow).
+		using SowGround = std::function<void(const Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground)>;
+		/// Joins what was worked of the first stretch that is ended, and lets the stretch go. Its strip, or nothing when none is. `sow`
+		/// is asked for one of sowing, with no ground when none was done.
+		std::optional<StripKey> joinEnded(const SowGround& sow);
 
 		struct Joined {
 			std::size_t		  patch = 0; // among patches()

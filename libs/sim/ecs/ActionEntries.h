@@ -17,6 +17,7 @@
 #include "components/Needs.h"
 
 #include <assets/Entries.h>
+#include <fields/StripKey.h>
 
 #include <cassert>
 #include <cstdint>
@@ -88,19 +89,20 @@ namespace ecs {
 		bool gear = false;
 	};
 
-	/// A `<till>` row: the strip of a field the step acts on, tilled along its rows.
-	struct TillRow {
-		float		squareMetersPerHour = 0.0F;
-		std::string skill;
+	/// A `<till>` or a `<sow>` row: the strip of a field the step acts on, worked along its rows.
+	struct StripRow {
+		fields::StripWork work = fields::StripWork::Till;
+		float			  squareMetersPerHour = 0.0F;
+		std::string		  skill;
 	};
 
 	/// One effect row as the engine applies it. `<damage>` has no row: the sim has no condition for it to lower.
 	using EffectRow =
-		std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow, WearRow, UndressRow, TillRow>;
+		std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow, WearRow, UndressRow, StripRow>;
 
-	/// What an open-ended action runs until: its `<work>` reaching its bound, its `<till>` the end of
+	/// What an open-ended action runs until: its `<work>` reaching its bound, its `<till>` or `<sow>` the end of
 	/// the strip, or the `<restore>` or `<consume>` with an upTo bringing its need there.
-	enum class ActionBound : uint8_t { None, Work, Restore, Consume, Till };
+	enum class ActionBound : uint8_t { None, Work, Restore, Consume, Strip };
 
 	inline constexpr uint8_t kNoRow = std::numeric_limits<uint8_t>::max();
 

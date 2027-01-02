@@ -128,7 +128,7 @@ namespace ecs {
 		bool kills = false;
 		bool wears = false;
 		bool undresses = false;
-		bool tills = false;
+		bool worksStrip = false;
 		bool bySleepQuality = false;
 		bool onTarget = false;
 		bool consumes = false;
@@ -142,7 +142,7 @@ namespace ecs {
 			wears = wears || std::holds_alternative<WearRow>(row);
 			const auto* undress = std::get_if<UndressRow>(&row);
 			undresses = undresses || (undress != nullptr && !undress->gear);
-			tills = tills || std::holds_alternative<TillRow>(row);
+			worksStrip = worksStrip || std::holds_alternative<StripRow>(row);
 			consumes = consumes || std::holds_alternative<ConsumeRow>(row);
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
 				bySleepQuality = bySleepQuality || restore->bySleepQuality;
@@ -207,10 +207,10 @@ namespace ecs {
 			if (change != DoStart::Started) {
 				return change;
 			}
-		} else if (tills) {
-			const DoStart till = buildTill(actor, target, started);
-			if (till != DoStart::Started) {
-				return till;
+		} else if (worksStrip) {
+			const DoStart strip = buildStripWork(actor, target, started);
+			if (strip != DoStart::Started) {
+				return strip;
 			}
 		}
 		if (values.holdsTarget && target.kind() == ChainTarget::Kind::Mover) {
