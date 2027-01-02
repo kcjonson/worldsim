@@ -150,7 +150,7 @@ namespace ecs {
 		void beginFieldRound(World& world);
 		/// Look over the next tile of the field `owner` stands for, and match its marks there; whether that was the last one.
 		/// With another outline than last time it lets the marks go and begins again. It goes by where a thing stands, so a
-		/// trunk leaning in from outside is left. Goods storage would take are left to ordinary hauling, and gear laid by to
+		/// trunk leaning in from outside is left. Goods that storage they can be brought to takes are left to ordinary hauling, and gear laid by to
 		/// sleep to the sleeper.
 		bool followField(World& world, EntityID owner, const world::PointRing& outline, uint64_t rootGoalId);
 		/// What was found the last time that field was looked over whole.
@@ -203,7 +203,7 @@ namespace ecs {
 			std::optional<Tile>	  tile = std::nullopt; // the part looked at; all of it with none
 			std::vector<OnRegion> standing;
 			std::vector<OnRegion> loose;
-			std::vector<OnRegion> fixed = {};	 // on a field's tile, what blocks it and nobody can clear: no mark is made of it
+			std::vector<OnRegion> fixed = {};	 // on a field, what blocks it and nobody can clear: no mark is made of it
 			uint32_t			  leftLying = 0; // loose things on a field that somebody else sees to
 			bool				  isPlaced = false; // every chunk under it
 			std::vector<GroundTaken> taken;			 // on a field's tile alone, by loose goods and plants that are entities
@@ -331,7 +331,8 @@ namespace ecs {
 		void findPile(World& world, Region& region, const Lying& pile);
 		/// Whether ordinary hauling takes `stack`, lying on a field, to storage, or a sleeper takes it up again.
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
-		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing.
+		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing:
+		/// some container in hauling's reach takes them, and the nav mesh joins it to them.
 		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool isAwaited);
 		/// Any but one to be installed there or where it lies; on a placement, any but its own. One in somebody's arms is
 		/// still where he lifted it, until he sets it down or carries it to its placement: work begun before then would have

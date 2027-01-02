@@ -3100,6 +3100,68 @@ namespace ecs::test {
 		EXPECT_TRUE(isMarked()) << "farther than anybody hauls";
 	}
 
+	// Without it goods that only a container across the water takes lie on the field for good, and hold all of it up.
+	TEST_F(FieldClearingTest, GoodsWhoseStorageNobodyCanWalkToAreCarriedOff) {
+		auto& registry = assets::AssetRegistry::Get();
+		auto  pebble = *registry.getDefinition("Pebble");
+		pebble.category = assets::ItemCategory::RawMaterial;
+		registry.registerTestDefinition(std::move(pebble));
+		// An island 8 m across, in water 6 m wide on each side.
+		const glm::dvec2 island{36.0, 5.0};
+		const auto		 lake = [&](glm::dvec2 northShore, double alongMeters, double acrossMeters) {
+			  const world::WorldPoint shore = kLanding + (island + northShore);
+			  const glm::dvec2		  east = world::offsetExact(shore, shore + glm::dvec2{50.0, 0.0});
+			  land.addLake({
+				  .shore = shore.place(),
+				  .heading = std::atan2(east.y, east.x),
+				  .shoreMeters = alongMeters,
+				  .acrossMeters = acrossMeters,
+			  });
+		};
+		lake({0.0, 10.0}, 20.0, 6.0);
+		lake({0.0, -4.0}, 20.0, 6.0);
+		lake({-7.0, 10.0}, 6.0, 20.0);
+		lake({7.0, 10.0}, 6.0, 20.0);
+		placeBareChunk({4.0F, 4.0F});
+		land.stand(kLanding.place(), 300.0);
+		placeEveryChunk(land.keeper());
+		placeNothingElsewhere(executor);
+		auto& navigation = world->registerSystem<NavigationSystem>();
+		navigation.setGround(&land.keeper());
+		navigation.setPlacementData(&executor);
+		navigation.setConstructionWorld(&topology);
+		const EntityID	field = drawField();
+		const glm::vec2 lying{18.0F, 5.0F};
+		pileAt(lying, "Pebble");
+		const EntityID container = storageAt(glm::vec2(island));
+		const EntityID colonist = createColonist({10.0F, 5.0F}, {});
+		world->addComponent<AgentRadius>(colonist, AgentRadius{});
+		world->getComponent<Memory>(colonist)->sightRadius = 60.0F;
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), WorkPrioritySetting{.forbidden = true});
+		const auto becomesMarked = [&](bool expected) {
+			return runUntil(
+				[&] {
+					navigation.finishPendingBuilds();
+					return (fieldMark(field, lying, "Pebble") != nullptr) == expected && construction->leftOn(field).loose == 1;
+				},
+				300, colonist
+			);
+		};
+		const auto groundAt = [&](glm::vec2 at) { return navigation.componentAt(kLanding + at); };
+		ASSERT_TRUE(runUntil(
+			[&] {
+				navigation.finishPendingBuilds();
+				return groundAt(lying) != geometry::nav::kNoComponent && groundAt(glm::vec2(island)) != geometry::nav::kNoComponent;
+			},
+			300, colonist
+		));
+		ASSERT_NE(groundAt(lying), groundAt(glm::vec2(island))) << "test setup: there is a way to the island";
+		EXPECT_TRUE(becomesMarked(true));
+		ecs::setPosition(*world, container, fromLanding(18.0F, 16.0F));
+		EXPECT_TRUE(becomesMarked(false)) << "on his side of the water it is hauling's";
+	}
+
 	// Without it a field taken away goes on being cleared until the next poll, or takes the player's own marks with it.
 	TEST_F(FieldClearingTest, RemovingAFieldEndsItsClearingAtOnce) {
 		const glm::vec2 tree{14.0F, 2.0F};
@@ -3552,6 +3614,9 @@ namespace ecs::test {
 		ASSERT_EQ(left.standing.size(), 1U) << "the rock, and not the tree that leans in";
 		EXPECT_EQ(left.standing.front().defNameId, assets::AssetRegistry::Get().getDefNameId(kRock));
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U) << "nobody can clear it";
+		const FieldLeft would = construction->wouldClear(store.all().front().outline);
+		ASSERT_EQ(would.standing.size(), 1U) << "the player is told as he draws it";
+		EXPECT_EQ(would.standing.front().defNameId, left.standing.front().defNameId);
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
 		ASSERT_TRUE(executor.removeEntity((kLanding + rock).chunk(), kLanding + rock, kRock));
 		poll();

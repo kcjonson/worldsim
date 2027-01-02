@@ -6,7 +6,9 @@
 #include "Doorway.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
+#include "PlacedItemSystem.h"
 #include "TimeSystem.h"
+#include "UseRoom.h"
 
 #include "../ClothesChange.h"
 #include "../ColliderEntityIndex.h"
@@ -14,6 +16,7 @@
 #include "../Ownership.h"
 #include "../WhereItGoes.h"
 #include "../World.h"
+#include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Inventory.h"
 #include "../components/Location.h"
@@ -120,7 +123,7 @@ namespace ecs {
 				   assetRegistry.hasCapability(defNameId, assets::CapabilityType::Carryable);
 		}
 
-		/// Whether a read of a field's tile looks at anything placed of `defName`: not at grass.
+		/// Whether a read of a field looks at anything placed of `defName`: not at grass.
 		bool isReadOnTiles(const assets::AssetRegistry& assetRegistry, uint32_t defNameId, const std::string& defName) {
 			return isCleared(assetRegistry, defNameId) || collidesAtAnyAge(assetRegistry.getDefinition(defName));
 		}
@@ -132,6 +135,28 @@ namespace ecs {
 			return !assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) &&
 				   assetRegistry.hasCapability(defNameId, assets::CapabilityType::Carryable) && marks != nullptr &&
 				   marks->regionKindOf(defNameId).valid();
+		}
+
+		/// Whether the nav mesh joins the ground `from` lies on to a spot `container`, which stands at `at`, is used from. It
+		/// reads walls as open. True while the ground at `from` isn't meshed: nobody can say yet.
+		bool isJoinedToStorage(const World& world, const world::WorldPoint& from, EntityID container, const world::WorldPoint& at) {
+			const auto* navigation = world.tryGetSystem<NavigationSystem>();
+			if (navigation == nullptr || !navigation->hasMesh()) {
+				return true;
+			}
+			// A stone in its own body lies on the ground beside it.
+			const std::optional<world::WorldPoint> beside =
+				navigation->isValidPosition(from) ? std::optional(from) : navigation->nearestPathablePoint(from);
+			const geometry::nav::ComponentLabel label = beside.has_value() ? navigation->componentAt(*beside) : geometry::nav::kNoComponent;
+			if (label == geometry::nav::kNoComponent) {
+				return true;
+			}
+			const auto*					  items = world.tryGetSystem<PlacedItemSystem>();
+			const PlacedItemIndex::Entry* item = items != nullptr ? items->items().find(container) : nullptr;
+			if (item != nullptr && !item->pending && !item->world.useAreas.empty()) {
+				return !item->judged || standPointIn(*navigation, item->frame, item->standing, from, label).has_value();
+			}
+			return navigation->hasStandPointOn(label, at, AgentRadius{}.radiusMeters);
 		}
 
 		/// Whether whoever carries `crate` is taking it somewhere for another goal than `goalId`.
@@ -581,7 +606,11 @@ namespace ecs {
 		if (!mayTake(world, kInvalidEntity, stack.uniqueItem)) {
 			return std::ranges::any_of(
 				storageFor(world, stack.uniqueItem, kInvalidEntity, at, kWorkDistanceLimitMeters),
-				[](const StorageChoice& choice) { return isInHaulingReach(choice.meters, choice.isShort); }
+				[&](const StorageChoice& choice) {
+					const auto* stands = world.getComponent<Location>(choice.container);
+					return isInHaulingReach(choice.meters, choice.isShort) && stands != nullptr &&
+						   isJoinedToStorage(world, at, choice.container, stands->point);
+				}
 			);
 		}
 		return isTakenToStorage(world, defNameId, at, isAwaitedInStorage(world, stack, defNameId));
@@ -592,8 +621,9 @@ namespace ecs {
 		if (taking == storageByKind.end()) {
 			taking = storageByKind.emplace(defNameId, storageTaking(world, defNameId)).first;
 		}
-		return std::ranges::any_of(taking->second, [&at, isAwaited](const StorageTaking& container) {
-			return isInHaulingReach(metersApart(at, container.at), container.isShort || isAwaited);
+		return std::ranges::any_of(taking->second, [&](const StorageTaking& storage) {
+			return isInHaulingReach(metersApart(at, storage.at), storage.isShort || isAwaited) &&
+				   isJoinedToStorage(world, at, storage.container, storage.at);
 		});
 	}
 
@@ -843,7 +873,7 @@ namespace ecs {
 					continue;
 				}
 				const uint32_t defNameId = assetRegistry.getDefNameId(name);
-				if (isTile ? isReadOnTiles(assetRegistry, defNameId, name) : isCleared(assetRegistry, defNameId)) {
+				if (isField ? isReadOnTiles(assetRegistry, defNameId, name) : isCleared(assetRegistry, defNameId)) {
 					const world::WorldPoint at = placed->point(coord);
 					const bool				canBeCleared = isCleared(assetRegistry, defNameId);
 					// On a field by where it stands; on a site inside the ring, or with a body reaching over its edge from outside.
@@ -852,10 +882,10 @@ namespace ecs {
 						const bool stands = assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable);
 						(stands ? found.standing : found.carryable).push_back({.defNameId = defNameId, .position = at});
 					}
+					if (isField && !canBeCleared && region.holds(at)) {
+						found.fixed.push_back({.defNameId = defNameId, .position = at});
+					}
 					if (isTile) {
-						if (!canBeCleared && region.holds(at)) {
-							found.fixed.push_back({.defNameId = defNameId, .position = at});
-						}
 						noteTaken(region, at, *placed, found.taken);
 					}
 				} else {
