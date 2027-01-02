@@ -5,6 +5,7 @@
 // edges, so they cover it and no more, and lie on lines counted from the rows' origin, so that they go on from strip to strip and through
 // every join. Pure functions, safe on any thread.
 
+#include <cedar/graphics/Rect.h>
 #include <cedar/math/Types.h>
 #include <cedar/vector/Types.h>
 #include <core/Vec2i64.h>
