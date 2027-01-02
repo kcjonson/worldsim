@@ -110,6 +110,47 @@ TEST(AssetMarksTest, TemplateKeyCarriesTheMarkAndLuaSeesIt) {
 	registry.clearDefinitions();
 }
 
+// The load builds a tree's marked templates with its unmarked ones: built on first ask, the first field drawn over a stand
+// of oaks ran each one's Lua on the game thread, about 75 ms a template (WOR-1995). The unmarked ones come first, and a
+// class's collision is theirs.
+TEST(AssetMarksTest, TheLoadBuildsATreesMarkedTemplates) {
+	auto&					 registry = AssetRegistry::Get();
+	test_support::TempFolder temporary{"asset-marks-aged"};
+	const fs::path			 folder = temporary.path() / "AgedSignTree";
+	fs::create_directories(folder);
+	std::ofstream(folder / "gen.lua") << "local p = Path()\n"
+												   "p:addVertex(0, 0) p:addVertex(1, 0) p:addVertex(0, -1)\n"
+												   "asset:addPath(p)\n"
+												   "if mark ~= nil then asset:setCollisionRect(0.3, 0.3, 0, 0) end\n";
+	std::ofstream(folder / "AgedSignTree.xml")
+		<< "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef>"
+		   "<defName>AgedSignTree</defName><assetType>procedural</assetType>"
+		   "<generator><scriptPath>gen.lua</scriptPath><marks>chop</marks></generator>"
+		   "<ageClasses><ageClass name=\"sapling\" weight=\"0.5\" variants=\"2\"/>"
+		   "<ageClass name=\"mature\" weight=\"0.5\" variants=\"3\"/></ageClasses>"
+		   "</AssetDef></AssetDefinitions>";
+	registry.clear();
+	ASSERT_GT(registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game), 0U);
+	const AssetDefinition* def = registry.getDefinition("AgedSignTree");
+	ASSERT_NE(def, nullptr);
+	ASSERT_EQ(def->ageClasses.size(), 2U);
+
+	constexpr uint32_t kVariants = 5;
+	EXPECT_EQ(registry.templateCount(), 2 * kVariants);
+	for (uint8_t ageClass = 0; ageClass < 2; ++ageClass) {
+		for (uint16_t variant = 0; variant < def->ageClasses[ageClass].variants; ++variant) {
+			const TreeTraits traits{.ageClass = ageClass, .variant = variant};
+			EXPECT_LE(registry.templateId("AgedSignTree", traits), kVariants) << "an unmarked id doesn't follow the marks";
+			const uint32_t marked = registry.templateId("AgedSignTree", traits, "chop");
+			EXPECT_EQ(registry.templateMark(marked), "chop");
+			EXPECT_NE(registry.getTemplate(marked), nullptr);
+		}
+		EXPECT_FALSE(def->collisionFor(ageClass).blocks()) << "only an unmarked build gives the class its collision";
+	}
+	EXPECT_EQ(registry.templateCount(), 2 * kVariants) << "asking for a marked one built it";
+	registry.clear();
+}
+
 // An SVG's mark-<kind> group is cut out of its normal template and drawn only in the template of that kind.
 TEST(AssetMarksTest, SvgMarkGroupIsHiddenUnlessMarkedWithItsKind) {
 	auto&					 registry = AssetRegistry::Get();

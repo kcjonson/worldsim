@@ -13,6 +13,7 @@
 
 #include <cedar/primitives/Primitives.h>
 #include <world/rendering/DrawnMovers.h>
+#include <world/rendering/TemplateBounds.h>
 #include <world/rendering/ViewFrame.h>
 #include <glm/geometric.hpp>
 #include <sitka/icons/IconService.h>
@@ -178,25 +179,10 @@ namespace world_sim {
 			if (sameDrawing) {
 				top.highest = cached->second.highest;
 				top.lowest = cached->second.lowest;
-			} else if (const assets::AssetSilhouette* silhouette = registry.getSilhouette(thing.templateId);
-					   silhouette != nullptr && silhouette->valid) {
-				// The silhouette's highest and lowest points as drawn, from the thing's point: its rings turned and
-				// scaled as the renderers place it.
-				const assets::InstanceTransform drawn({0.0F, 0.0F}, thing.rotation, thing.scale);
-				float							highest = std::numeric_limits<float>::max();
-				float							lowest = std::numeric_limits<float>::lowest();
-				for (const geometry::Ring& ring : silhouette->rings) {
-					for (const geometry::Vec2i64& millimetres : ring) {
-						const cedar::Vec2 local = geometry::dequantize(millimetres);
-						const float		  y = drawn.toWorld({local.x, local.y}).y;
-						highest = std::min(highest, y);
-						lowest = std::max(lowest, y);
-					}
-				}
-				if (highest != std::numeric_limits<float>::max()) {
-					top.highest = highest;
-					top.lowest = lowest;
-				}
+			} else {
+				const assets::MeshYExtent extent = args.boxes.drawnExtent(registry, thing.templateId, thing.rotation, thing.scale);
+				top.highest = extent.minY;
+				top.lowest = extent.maxY;
 			}
 			top.stands = foundAt;
 		}
@@ -325,9 +311,12 @@ namespace world_sim {
 				if (waiting && pointerWorld.has_value()) {
 					const glm::vec2					fromThing = worldview::ViewFrame(*top->stands, args.camera.ground()).meters(*pointerWorld);
 					const assets::InstanceTransform drawn({0.0F, 0.0F}, top->rotation, top->scale);
-					const glm::vec2					local = drawn.toLocal(fromThing);
-					const geometry::Vec2i64			localMm = geometry::quantize(cedar::Vec2{local.x, local.y});
-					const assets::AssetSilhouette*	silhouette = registry.getSilhouette(top->templateId);
+					const glm::vec2					fromPivot = drawn.toLocal(fromThing);
+					const cedar::Vec2				local{fromPivot.x, fromPivot.y};
+					const geometry::Vec2i64			localMm = geometry::quantize(local);
+					// Only for the thing whose box the pointer is in: a tree's silhouette not built yet takes 100 ms or more.
+					const assets::AssetSilhouette*	silhouette =
+						args.boxes.opaqueBounds(registry, top->templateId).contains(local) ? registry.getSilhouette(top->templateId) : nullptr;
 					const bool						over =
 						silhouette != nullptr && silhouette->valid &&
 						std::ranges::any_of(silhouette->hitRegion, [&](const geometry::Ring& ring) {

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "assets/placement/InstanceTransform.h"
+
 #include <polygon/Polygon.h>
+#include <cedar/graphics/Rect.h>
 #include <cedar/vector/Types.h>
 
 #include <cstdint>
@@ -41,6 +44,10 @@ namespace assets {
 	/// The silhouette of a mesh's triangles, those under kSilhouetteMinAlpha left out. `valid` is false only
 	/// when nothing opaque is drawn.
 	[[nodiscard]] AssetSilhouette silhouetteOfMesh(const cedar::TessellatedMesh& mesh);
+
+	/// The box round the triangles silhouetteOfMesh takes, each corner placed by `placed`; a zero rect with none. It
+	/// costs one walk of the mesh, where the silhouette costs a union, and holds the silhouette to within rounding.
+	[[nodiscard]] cedar::Rect opaqueBounds(const cedar::TessellatedMesh& mesh, const InstanceTransform& placed);
 
 	/// The silhouette of filled shapes in millimetres, any winding, known to cover what is drawn (a parts item's
 	/// lifted footprints grown by the outline's half width): their union, and its hit region as silhouetteOfMesh's.
