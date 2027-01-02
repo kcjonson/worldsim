@@ -4,12 +4,12 @@
 #include "../ActionSystem.h"
 #include "../MarkSystem.h"
 
+#include "../../EntityPosition.h"
 #include "../../MoverNames.h"
 #include "../../PointText.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
-#include "../../components/Location.h"
 #include "../../components/Memory.h"
 
 #include <assets/AssetRegistry.h>
@@ -44,7 +44,7 @@ namespace ecs {
 			);
 			return DoStart::Refused;
 		}
-		started.targetPosition = world->getComponent<Location>(creature)->point;
+		started.targetPosition = placeOf(*world, creature);
 		if (started.values->duration == assets::ActionDuration::FromDurability) {
 			started.duration = def->capabilities.huntable->durability;
 		}
@@ -60,12 +60,11 @@ namespace ecs {
 		// One killed earlier this update is destroyed only as it ends, so it is still alive here; another kill on it is none.
 		const bool	gone =
 			!world->isAlive(killing->creature) || std::ranges::find(killed, killing->creature, &Killed::entity) != killed.end();
-		const auto* location = gone ? nullptr : world->getComponent<Location>(killing->creature);
-		if (location == nullptr) {
+		const world::WorldPoint fell = gone ? world::WorldPoint{} : placeOf(*world, killing->creature);
+		if (!fell.isSomewhere()) {
 			LOG_DEBUG(Engine, "[Action] %s: the creature it hunted is gone, so it kills nothing", action.values->id.c_str());
 			return false;
 		}
-		const world::WorldPoint fell = location->point;
 		const MoverName			who = moverNameOf(*world, killing->creature);
 		const auto*				animal = std::get_if<AnimalKey>(&who);
 		auto*					marks = world->tryGetSystem<MarkSystem>();

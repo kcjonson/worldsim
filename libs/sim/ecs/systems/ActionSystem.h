@@ -683,6 +683,8 @@ private:
 
 	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.
 	[[nodiscard]] world::WorldPoint standingAt(const ChainTarget& target) const;
+	/// Where the entity `target` names is now; nowhere for none, or for one that is gone.
+	[[nodiscard]] world::WorldPoint livePlaceOf(const ChainTarget& target) const;
 
 	/// The decision system whose claim index and storage container list the runner reads, found once; none in a world without one.
 	[[nodiscard]] AIDecisionSystem* decisionSystem();

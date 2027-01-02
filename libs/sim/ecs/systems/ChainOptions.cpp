@@ -3091,8 +3091,8 @@ namespace ecs {
 		}
 		goals.forEachMarkedCreature(work.mark->handle, [&](const GoalTask& goal) {
 			// None for one not simulated, which is offered to nobody.
-			const auto* creature = world->getComponent<Location>(world->liveAnimals().find(std::get<AnimalKey>(goal.marked->key)));
-			if (goal.id != running && creature != nullptr && metersApart(decision.position, creature->point) <= kWorkDistanceLimitMeters) {
+			const world::WorldPoint creature = placeOf(*world, world->liveAnimals().find(std::get<AnimalKey>(goal.marked->key)));
+			if (goal.id != running && creature.isSomewhere() && metersApart(decision.position, creature) <= kWorkDistanceLimitMeters) {
 				offer(goal);
 			}
 		});

@@ -171,7 +171,7 @@ namespace world_sim {
 	BENCHMARK(BM_WholeGame)
 		->ArgNames({"colonists", "deer", "speed"})
 		->ArgsProduct({{1, 10, 30, 50}, {0}, {1, 10}})
-		->ArgsProduct({{1}, {30, 100}, {1, 10}})
+		->ArgsProduct({{1}, {30, 100, 300}, {1, 10}})
 		->Iterations(1)
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);

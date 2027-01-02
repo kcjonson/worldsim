@@ -288,6 +288,7 @@ if(BUILD_TESTING)
         UserSettings.test.cpp
         WorldGround.test.cpp
         WorldSaver.test.cpp
+        headless/FarAnimals.test.cpp
         headless/HeadlessGame.test.cpp
         headless/HoleInTheGround.test.cpp
         scenes/game/dev/CameraCommand.test.cpp
