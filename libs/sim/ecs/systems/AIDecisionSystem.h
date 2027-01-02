@@ -939,7 +939,8 @@ private:
 
 	/// The route stands as failed: stopped, CantFindWayTo, and, by `why`, a verdict on every target it was
 	/// asked for (SourceReachMemo) under the current connectivity epoch, so the next decision takes his
-	/// next choice. One place of a building site is only noted as tried while the site has others. A need's nearest-of round that found no known way widens its next round.
+	/// next choice. One place of a building site is only noted as tried while the site
+	/// has others. A need's nearest-of round that found no known way widens its next round.
 	void failRoute(EntityID entity, struct Task& task, const struct Memory& memory, struct MovementTarget& movementTarget, RouteFailure why);
 
 	/// A route's search found no known way for his task: after enough of them his ground is walked over from his side

@@ -760,7 +760,7 @@ only the point nearest him is asked about. A route that fails for all of them pu
 later, for the place chosen, or a walk held short of it, rules out that place alone, the middle like any other
 (`SourceReachMemo::TriedPlaces`), and his next decision asks for the others. Held by another
 mover he rules out nothing, since that one moves on. With none left he makes for the middle, and
-failing there puts the verdict on the site. The places he tried are kept until two minutes after the last, apart from the
+failing there puts the verdict on the site. The places he tried are kept until then, or two minutes after the last, apart from the
 verdicts: those lapse as the ground changes elsewhere, and he would go between the same few places for ever. An opening
 takes its materials at its own place, below; so do storage containers and stations at theirs.
 

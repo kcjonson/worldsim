@@ -279,7 +279,7 @@ namespace ecs {
 		static constexpr std::uint64_t kTriedTicks = ticks::updatesFor(120.0);
 
 		/// Nearer than this to one he tried is that place again: the nearest to him is worked out from where he stands, so it
-		/// moves a little with him. A site's other places lie half a metre apart or more.
+		/// moves a little with him. A site's other places mostly lie farther apart.
 		static constexpr double kSamePlaceMeters = 0.25;
 
 		[[nodiscard]] bool hasTried(EntityID site, world::WorldPoint place) const {

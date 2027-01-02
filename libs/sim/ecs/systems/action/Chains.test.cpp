@@ -6811,7 +6811,6 @@ namespace ecs::test {
 				}
 			}
 
-
 			/// Where `hauler` stands as the first sticks reach `site`.
 			glm::vec2 standsAsHeDelivers(EntityID hauler, const Root& site) {
 				EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0U; }, 60.0F)) << "nothing was delivered";
