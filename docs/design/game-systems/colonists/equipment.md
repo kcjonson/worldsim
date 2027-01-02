@@ -100,7 +100,7 @@ Hands are scarce. When a colonist needs to pick up a two-hand item but is alread
 holding a one-hand item, they first **stow the held item, then pick up.** Stow
 preference order:
 
-1. A free **belt slot** (if the held item is one-hand and a slot is open).
+1. A free **belt slot** (if the held item is a one-hand tool or garment and a slot is open).
 2. The **pack** (by weight, if it fits).
 3. Otherwise the action is blocked, or the held item is dropped on the ground
    (player setting / context dependent).
