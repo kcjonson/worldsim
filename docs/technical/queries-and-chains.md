@@ -1124,7 +1124,8 @@ whatever the row's `when`. A query takes at most 64 rows with a `when`; more is 
 A query weighs `distance` with a negative weight or excludes it above a bound, on a row with no `when`;
 one that does neither is a load error, since nothing would end its search (see
 [Evaluation](#evaluation)). Weighing `trip_seconds` with a negative weight does as well for a query that only
-work sources name, each of work whose first action takes from its source: any other asker has no trip to cost, so
+work sources name, each of work whose first action takes from its source or whose source is a strip, or that is the first
+walk of the fetch work on a strip begins with (`seed_to_get`), and of nothing else: any other asker has no trip to cost, so
 naming one there is a load error too. A query only counted (`count_of`), which no `go` step, work `<source>`, or
 low-mood `<target>` names, ranks nothing and is exempt.
 

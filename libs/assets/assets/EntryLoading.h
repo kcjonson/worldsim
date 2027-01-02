@@ -456,7 +456,7 @@ namespace assets::entry_loading {
 		void checkMealTakes();
 		/// A query a go step, a work source, or a low-mood target names ranks its candidates, so it must weigh
 		/// distance by a negative number or exclude it above a bound, or weigh `trip_seconds` so when only work sources
-		/// for a goal's goods name it; one nothing names is only counted
+		/// for a goal's goods name it, or the first walk of the fetch that work on a strip begins with; one nothing names is only counted
 		/// (count_of), ranks nothing, and is exempt, but may not draw random points (`place="around"`).
 		void checkQueryBounds();
 		void warnUnstarted();

@@ -1356,6 +1356,13 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		 "<work id=\"w\"> gives both source=\"carried\" and a <source> row; give one"},
 		{R"(<work id="w" goal="haul" category="farming" rung="opportunistic_work"><source query="q"/><chain id="c"/></work><query id="q"><from pile="goal"/></query>)",
 		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
+		// The fetch of work on a strip is asked with its trip, and the same fetch run by another chain is not.
+		{R"(<work id="w" goal="sow" category="farming" rung="committed_work"><source query="strips"/><chain id="sow"/></work>
+<query id="strips"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+<query id="q"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+<chain id="sow"><have item="seed" fetch="get"/><go to="source"/></chain><chain id="get"><go query="q"/></chain>
+<chain id="again"><run chain="get"/></chain>)",
+		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
