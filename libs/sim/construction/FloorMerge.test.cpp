@@ -2159,4 +2159,36 @@ namespace {
 		EXPECT_EQ(std::ranges::count_if(store.segments(), [](const WallSegment& wall) { return !isBuilt(wall) && !wall.madeByMerge; }), 3) << describe(store);
 	}
 
+	// Short walls that end a hair from the corners a merge joins. The first once split two crossing short walls without end,
+	// and the second cut a wall at a corner it already had and went over that one twice.
+	TEST_F(FloorMergeTest, AMergeEndsWhereShortWallsStandAHairFromACorner) {
+		struct Layout {
+			std::int64_t					  across; // the corner over the line from (-102, 2000)
+			std::vector<std::array<Vec2i64, 2>> shortWalls;
+			std::vector<bool>				  onFirst;
+		};
+		const std::vector<Layout> layouts{
+			{1983, {{Vec2i64{100, 1986}, Vec2i64{27, 1906}}, {Vec2i64{102, 1984}, Vec2i64{89, 1918}}}, {true, false}},
+			{2021, {{Vec2i64{99, 2019}, Vec2i64{31, 2122}}, {Vec2i64{102, 2021}, Vec2i64{88, 1904}}, {Vec2i64{-104, 2000}, Vec2i64{-11, 1891}}}, {false, true, true}},
+		};
+		for (const Layout& layout : layouts) {
+			SCOPED_TRACE(layout.across);
+			ConstructionWorld  store;
+			const FoundationId first = floorOf(store, rectangle(-4000, 0, 0, 4000));
+			const FoundationId second = floorOf(store, rectangle(0, 0, 4000, 4000));
+			const auto		   wall = [&](const Vec2i64& start, const Vec2i64& end, FoundationId host, const char* thickness) {
+				ASSERT_TRUE(store.commitSegment(construction::test::drawing::landingFrame(), start, end, "Wood", thickness, host, store.version()).ok());
+			};
+			wall({-102, 2000}, {-102, 3898}, first, "Standard");
+			wall({-102, 2000}, {-3000, 2000}, first, "Standard");
+			wall({102, layout.across}, {102, 300}, second, "Standard");
+			wall({102, layout.across}, {3000, layout.across}, second, "Standard");
+			for (std::size_t index = 0; index < layout.shortWalls.size(); ++index) {
+				wall(layout.shortWalls[index][0], layout.shortWalls[index][1], layout.onFirst[index] ? first : second, "Light");
+			}
+			allBuilt(store);
+			EXPECT_LE(store.segments().size(), 20U) << describe(store);
+		}
+	}
+
 } // namespace

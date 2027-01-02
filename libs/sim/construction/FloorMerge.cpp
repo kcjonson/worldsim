@@ -1514,12 +1514,13 @@ namespace construction {
 						offset += 1.0;
 					}
 					cut = split(of, cutLine.at(level + inward * (offset < room ? offset : 0.0)));
-					std::erase(gone.walls, of);
-					for (const SegmentId piece : world.segmentsOfVertex(cut)) {
-						gone.walls.push_back(piece);
+					// Further in, it may be at a corner there already, and nothing is split.
+					if (world.getSegment(of) == nullptr) {
+						std::erase(gone.walls, of);
+						std::ranges::copy(replaced.at(of).by, std::back_inserter(gone.walls));
+						gone.vertices.emplace_back(line.along(positionOf(cut)), cut);
+						std::ranges::sort(gone.vertices);
 					}
-					gone.vertices.emplace_back(line.along(positionOf(cut)), cut);
-					std::ranges::sort(gone.vertices);
 				}
 				*side = {line.along(positionOf(cut)), cut};
 			}
@@ -1540,9 +1541,9 @@ namespace construction {
 				const bool atLow = lowCut && lowCut->second == vertex;
 				if (atLow || (highCut && highCut->second == vertex)) {
 					link(vertex, atLow ? kept.vertices.front().second : kept.vertices.back().second);
-					continue;
+				} else {
+					runOnto(vertex, kept);
 				}
-				runOnto(vertex, kept);
 				kept = asItStands(std::move(kept));
 			}
 		}
