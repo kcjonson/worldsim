@@ -112,7 +112,11 @@ namespace ecs {
 			const auto* at = world.getComponent<Location>(container);
 			if (at != nullptr && ownerOf(world, container) == kInvalidEntity && hasRoomFor(world, container, defName) &&
 				!nowhereToStand(world, container)) {
-				places.push_back({.at = at->point, .isShort = storageLevelOf(world, registry, container, defNameId).shortage() > 0});
+				places.push_back({
+					.container = container,
+					.at = at->point,
+					.isShort = storageLevelOf(world, registry, container, defNameId).shortage() > 0,
+				});
 			}
 			return true;
 		});

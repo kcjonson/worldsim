@@ -1,6 +1,6 @@
 // What a change to a patch of worked ground costs the thread that makes its mesh again. The arguments are the patch's size
-// in square metres and whether every strip of it stopped somewhere along its length. The label gives the vertices that go
-// to the GPU.
+// in square metres, whether every strip of it stopped somewhere along its length, and whether it has stubble. The label
+// gives the vertices that go to the GPU.
 
 #include "world/rendering/TilledGroundMesh.h"
 
@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,11 +46,13 @@ namespace {
 
 	void BM_TilledGroundMesh(benchmark::State& state) {
 		const std::vector<geometry::RegionPolygon> ground = patchOf(state.range(0), state.range(1) == 1);
-		std::size_t								   vertices = 0;
+		const std::optional<worldview::Stubble>	   stubble =
+			   state.range(2) == 1 ? std::optional(worldview::Stubble{.rowMm = 1000, .strawsPerSquareMeter = 18.0F}) : std::nullopt;
+		std::size_t vertices = 0;
 		for (auto _ : state) {
-			const worldview::TilledGroundMesh mesh = worldview::buildTilledGroundMesh(ground).value();
+			const worldview::TilledGroundMesh mesh = worldview::buildTilledGroundMesh(ground, stubble).value();
 			vertices = 0;
-			for (const std::vector<cedar::TessellatedMesh>* chunks : {&mesh.soil, &mesh.furrows}) {
+			for (const std::vector<cedar::TessellatedMesh>* chunks : {&mesh.soil, &mesh.furrows, &mesh.straws}) {
 				for (const cedar::TessellatedMesh& chunk : *chunks) {
 					vertices += chunk.vertices.size();
 				}
@@ -58,6 +61,6 @@ namespace {
 		}
 		state.SetLabel(std::to_string(vertices) + " vertices");
 	}
-	BENCHMARK(BM_TilledGroundMesh)->ArgsProduct({{1000, 10'000, 50'000}, {0, 1}})->Unit(benchmark::kMillisecond);
+	BENCHMARK(BM_TilledGroundMesh)->ArgsProduct({{1000, 10'000, 50'000}, {0, 1}, {0, 1}})->Unit(benchmark::kMillisecond);
 
 } // namespace

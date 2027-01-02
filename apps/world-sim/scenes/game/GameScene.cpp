@@ -99,6 +99,7 @@
 #include <ecs/components/WorkQueue.h>
 #include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/CropSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -1255,7 +1256,10 @@ namespace {
 			// whose view cannot be built draws flat, as bare lines.
 			m_entityRenderer->syncWalls(m_drawingSystem->world(), *ecsWorld, m_wallLook, renderFrame);
 			m_entityRenderer->syncFloors(m_drawingSystem->world(), renderFrame);
-			m_entityRenderer->drawTilledGround(simulation->workedGround(), renderFrame);
+			const auto& crops = ecsWorld->getSystem<ecs::CropSystem>();
+			m_entityRenderer->drawTilledGround(
+				{.worked = simulation->workedGround(), .plantings = crops.plantings(), .pace = crops.pace()}, renderFrame
+			);
 			m_entityRenderer->drawFloors(renderFrame);
 			m_drawingSystem->renderCommitted(
 				w, h, m_entityRenderer->wallsDrawnFlat(), {.selected = selectedField(), .turning = rowHandle->turning()}

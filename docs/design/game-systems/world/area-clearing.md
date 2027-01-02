@@ -40,7 +40,7 @@ One policy, used by every user:
 | User | Region | Release | Groundcover | Kept |
 |------|--------|---------|-------------|------|
 | Foundation | Its footprint | Whole region: material hauling and building wait until the footprint is clear | Bared, as construction starts | Nothing |
-| Field | Its polygon | By position: tilling strips are cut over Cleared ground, so tilling starts while clearing goes on | Left: tilling turns it under | Nothing, wild plants of the field's own crop included |
+| Field | Its polygon | Whole region: no strip is begun, to till or to sow, until all of it is clear, and none while something that arrived later lies on it | Left: tilling turns it under | Nothing, wild plants of the field's own crop included |
 | Dumping zone | Its polygon | By position: dumping starts on cleared ground | Left | Nothing |
 | Path | Its polygon | By position | Bared | Nothing |
 
@@ -74,7 +74,7 @@ The region is the user's polygon.
 ## Related documents
 
 - [Building and construction](./building-construction.md): foundations, which clear their footprint.
-- [Farming](./farming.md): fields, which mark cleared ground Cleared by position and keep groundcover for tilling.
+- [Farming](./farming.md): fields, which wait for all their ground to be clear and keep groundcover for tilling.
 - [Drawing system](./drawing-system.md): the shared tools regions are drawn with.
 - [Wild plant spread](./wild-plant-spread.md): what grows back into cleared ground, and persistence.
 - [Storage system](../../features/storage-system.md): where cleared produce goes.

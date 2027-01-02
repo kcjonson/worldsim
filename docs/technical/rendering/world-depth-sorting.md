@@ -44,12 +44,12 @@ From back to front:
 
 1. The ground (`GlobeGroundRenderer`), never sorted.
 2. What lies flat on the ground, above terrain and below all uprights: worked ground first (`EntityRenderer::drawTilledGround`, [Ground state and strips](../ground-state-and-strips.md#the-look)), then foundations, built floors first (`EntityRenderer::drawFloors`, the floor views of [Walls with height](./walls-with-height.md), section 17, with their joints and step faces), then the committed pass (`DrawingSystem::renderCommitted`: unbuilt foundations with their step lines, and the centrelines and openings of a wall graph with no view).
-3. Groundcover grass + baked short flora (<1m), single unsorted passes on their existing fast paths.
+3. Baked short flora (<1m), groundcover grass, then the crops standing in fields (`CropRenderer`, [Crops](../crops.md#the-look)), single passes on fast paths, not sorted among each other. A crop's stands of one shape run from north to south.
 4. The Y-sorted upright stream: tall flora, rocks, walls (blueprint walls' wireframes among them) and placed items as depth strips, colonists, dropped/packaged items, merged and drawn in ascending `anchorY`.
 5. In-progress construction preview, placement ghost, selection indicator.
 6. UI.
 
-Deliberate simplification: a colonist always covers sub-1m grass and short flora even when standing slightly south of it, because those stay on the fast background path. Acceptable, and consistent with the far-zoom impostor-cutoff rationale that already excludes dense cheap geometry from per-entity work.
+Deliberate simplification: a colonist always covers sub-1m grass, short flora, and crops even when standing slightly south of it, because those stay on the fast background path. Acceptable, and consistent with the far-zoom impostor-cutoff rationale that already excludes dense cheap geometry from per-entity work.
 
 ## Approach
 

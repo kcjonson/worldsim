@@ -494,11 +494,16 @@ namespace assets {
 		float rowHandleRadiusPx = 7.0F;
 	};
 
-	/// Ground colonists have worked, drawn by worldview::TilledGroundRenderer: one flat colour, and the furrows over it that
-	/// much darker and lighter than it.
+	/// Ground colonists have worked, drawn by worldview::TilledGroundRenderer: one flat colour, and over it along the rows
+	/// furrows that much darker and lighter than it. Worked ground has the furrows of sown ground, and on them cut straws.
 	struct TilledGroundStyle {
 		StyleColor soilColor{0.333F, 0.255F, 0.192F, 1.0F}; // rgb only, the ground under it never shows
 		float	   furrowStrength = 0.17F;
+		float	   sownFurrowStrength = 0.05F;
+		StyleColor stubbleColor{0.722F, 0.627F, 0.408F, 1.0F}; // rgb only
+		float	   stubbleStrength = 0.85F;
+		float	   stubbleStrawsPerSquareMeter = 18.0F; // at most
+		float	   stubbleRowMeters = 1.0F;				// the ground doesn't keep what stood on it, so one for every crop
 	};
 
 	/// A wall's look beside its material. Walls are drawn by the wall views; fallbackColor is

@@ -1506,6 +1506,7 @@ namespace {
 			clearing.setFields(&hectares.store);
 			clearing.setPlacementData(&placement, ecs::testing::openLand());
 			strips.setGroundTaken([&clearing](ecs::EntityID field) { return clearing.groundTaken(field); });
+			// No setIsClear: the trunks are there to be tilled round, as those just off a field are, and would hold it up.
 			std::size_t looks = 0;
 			strips.setTakenNow([&](ecs::EntityID field, const world::PointRing& about) {
 				++looks;

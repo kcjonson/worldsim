@@ -193,6 +193,36 @@ namespace worldview {
 			EXPECT_NEAR(areaOf(trianglesOf(west, west.furrows)) + areaOf(trianglesOf(east, east.furrows)), areaOf(slanted), 1e-4);
 		}
 
+		// Without it straws stick out over the grass, or those left jump to other places as the ground beside them is tilled.
+		TEST(TilledGroundMeshTest, StrawsLieAlongTheRowsAndAreCutWithTheGround) {
+			constexpr Stubble				 kStubble{.rowMm = 1000, .strawsPerSquareMeter = 18.0F};
+			const Ring						 hole{{-2000, 2100}, {-1500, 3700}, {-900, 2600}};
+			const std::vector<RegionPolygon> whole{{{{-6000, -3210}, {5000, -2400}, {4300, 5130}, {-5200, 4700}}, {hole}}};
+			// Cut slantwise, clear of the hole.
+			const std::vector<RegionPolygon> west{{{{-6000, -3210}, {500, -2731}, {900, 4976}, {-5200, 4700}}, {hole}}};
+			const std::vector<RegionPolygon> east{{{{500, -2731}, {5000, -2400}, {4300, 5130}, {900, 4976}}, {}}};
+			const auto						 strawsOn = [&kStubble](const std::vector<RegionPolygon>& ground) {
+				  const TilledGroundMesh mesh = buildTilledGroundMesh(ground, kStubble).value();
+				  return trianglesOf(mesh, mesh.straws);
+			};
+			const std::vector<Triangle> straws = strawsOn(whole);
+			ASSERT_FALSE(straws.empty());
+			// The largest is 230 by 20 mm.
+			EXPECT_LT(areaOf(straws), areaOf(whole) * 18.0 * 0.23 * 0.02);
+			for (const Triangle& straw : straws) {
+				const double fromRow = std::abs(std::remainder(static_cast<double>(straw.middle.y) - 0.5, 1.0));
+				EXPECT_LT(fromRow, 0.15 + 0.125) << "at " << straw.middle.y;
+				const geometry::Vec2i64 middle{std::llround(straw.middle.x * 1000.0F), std::llround(straw.middle.y * 1000.0F)};
+				EXPECT_TRUE(
+					geometry::vertexTouchesRegion(middle, whole.front(), 2) ||
+					geometry::pointInRegion(middle, whole.front()) == geometry::PointInPolygon::Inside
+				) << middle.x
+				  << ", " << middle.y;
+			}
+			EXPECT_NEAR(areaOf(strawsOn(west)) + areaOf(strawsOn(east)), areaOf(straws), 1e-3);
+			EXPECT_TRUE(buildTilledGroundMesh(whole).value().straws.empty());
+		}
+
 		// Furrows with no soil under them would look like a fault in the ground.
 		TEST(TilledGroundMeshTest, APolygonWithTooManyCornersToFillMakesNoMesh) {
 			Ring comb{{0, 2000}};
