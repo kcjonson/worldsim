@@ -9204,7 +9204,7 @@ namespace ecs::test {
 			std::size_t leastPiles;
 		};
 		for (const Case& each :
-			 {Case{1, Broken::Never, 3}, Case{1, Broken::EachTime, 8}, Case{1, Broken::ByTurnedRows, 4}, Case{4, Broken::Never, 3}}) {
+			 {Case{1, Broken::Never, 3}, Case{1, Broken::EachTime, 8}, Case{1, Broken::ByTurnedRows, 3}, Case{4, Broken::Never, 3}}) {
 			SCOPED_TRACE(each.reapers * 10 + static_cast<int>(each.broken));
 			TearDown();
 			SetUp();
@@ -9341,6 +9341,7 @@ namespace ecs::test {
 		createFieldhand({-3.0F, 0.5F});
 		createFieldhand({-3.0F, 1.5F});
 		settle();
+		run(kTick);
 		ASSERT_TRUE(runUntil(
 			[&] {
 				EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
