@@ -2701,6 +2701,14 @@ namespace ecs {
 			return decision.memory.getWorldEntity(key) != nullptr && standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false) &&
 				   !knowsNoWayTo(decision.sourceReach, m_navSystem, key);
 		};
+		const auto isRefusedToSomebody = [&](const PlaceKey& key) {
+			for (auto [colonist, reach, member] : world->view<SourceReachMemo, ColonyMember>()) {
+				if (reach.hasVerdict(key)) {
+					return true;
+				}
+			}
+			return false;
+		};
 		const ClaimExclusion self{.colonist = decision.entity};
 		countedPiles.clear();
 		for (auto [colonist, memory, member] : colonyMemories(*world)) {
@@ -2720,12 +2728,16 @@ namespace ecs {
 				if (units <= claimed) {
 					continue;
 				}
-				if (someoneCanFetch(fetchers, key, at, false)) {
+				const bool canFetch = someoneCanFetch(fetchers, key, at, false);
+				if (!canFetch && !mayHaveWayHimself(key, at)) {
+					continue;
+				}
+				if (canFetch || !isRefusedToSomebody(key)) {
 					lying += units - claimed;
 					if (covered()) {
 						return lying;
 					}
-				} else if (mayHaveWayHimself(key, at)) {
+				} else {
 					ownPiles.push_back({.key = key, .at = at, .units = units - claimed, .meters = meters});
 				}
 			}
@@ -2795,7 +2807,7 @@ namespace ecs {
 		for (const OwnPile& pile : ownPiles) {
 			// Too few steps to tell leave the pile out for now: counted, one he can't get to would stop the cutting for good.
 			const std::optional<bool> hasWay = hasWayHimself(pile);
-			// One that had none left to it keeps its turn. One that used them up on its own waits for the others.
+			// One that had none left to it keeps its turn. The first of the others has had its turn even so.
 			if (hasWay.has_value() || pile.last.hadWay || !isOtherAsked) {
 				asked[pile.key] = {.hadWay = hasWay.value_or(false), .count = ownWayCounts};
 			}

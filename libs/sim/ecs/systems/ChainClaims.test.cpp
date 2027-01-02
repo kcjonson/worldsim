@@ -13206,11 +13206,17 @@ namespace ecs::test {
 		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
 
-	class WoodByHerTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<std::optional<float>> {};
+	struct WoodByHer {
+		const char*			 name;
+		std::optional<float> north = {};
+		bool				 isRefused = true; // to the hauler
+		bool				 isFoundAtOnce = false;
+	};
+	class WoodByHerTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<WoodByHer> {};
 
 	// The hauler has found no way to any of the wood. What lies in the room with her, this far from her, is found though her look
-	// has too few steps for all that lies in the closed rooms on either side of it: at once where it is the nearest, and else
-	// after a few counts more.
+	// has too few steps for all that lies in the closed rooms on either side of it: at once where it is the nearest or
+	// nobody has been refused it, and else after a few counts more.
 	TEST_P(WoodByHerTest, IsFoundPastManyPilesSheCantGetTo) {
 		world->registerSystem<StorageGoalSystem>();
 		registerHarvestable("Oak", "Wood", 6, 6, 100.0F);
@@ -13259,8 +13265,11 @@ namespace ecs::test {
 				lay({side + (2.0F * static_cast<float>(pile % 4)) - 3.0F, -9.0F + (2.0F * static_cast<float>(pile / 4))}, 1);
 			}
 		}
-		if (GetParam().has_value()) {
-			lay({0.0F, *GetParam()}, 20);
+		if (GetParam().north.has_value()) {
+			lay({0.0F, *GetParam().north}, 20);
+			if (!GetParam().isRefused) {
+				keys.pop_back();
+			}
 		}
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->hasMesh());
@@ -13288,13 +13297,23 @@ namespace ecs::test {
 			cutting = running(chopper, "cut_and_leave") ? cutting + 1 : 0;
 			cuts += cutting == 1;
 		}
-		EXPECT_EQ(cutting == 0, GetParam().has_value());
-		if (GetParam() == 2.0F) {
+		EXPECT_EQ(cutting == 0, GetParam().north.has_value());
+		if (GetParam().isFoundAtOnce) {
 			EXPECT_EQ(cuts, 0);
 		}
 	}
 
-	INSTANTIATE_TEST_SUITE_P(WithAndWithout, WoodByHerTest, ::testing::Values(std::nullopt, 2.0F, 20.0F));
+	INSTANTIATE_TEST_SUITE_P(
+		Wood,
+		WoodByHerTest,
+		::testing::Values(
+			WoodByHer{.name = "None"},
+			WoodByHer{.name = "Near", .north = 2.0F, .isFoundAtOnce = true},
+			WoodByHer{.name = "Far", .north = 20.0F},
+			WoodByHer{.name = "FarAndNobodyRefusedIt", .north = 20.0F, .isRefused = false, .isFoundAtOnce = true}
+		),
+		[](const auto& info) { return std::string(info.param.name); }
+	);
 
 	/// A cutter shut in who may not bring her goods in, by the row that is off.
 	class ShutInCutterTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<const char*> {};
