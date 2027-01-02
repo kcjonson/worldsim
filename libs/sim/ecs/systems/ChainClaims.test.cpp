@@ -75,6 +75,7 @@
 #include "StorageGoalSystem.h"
 #include "StripSystem.h"
 #include "TimeSystem.h"
+#include "UseRoom.h"
 #include "WallCollisionSystem.h"
 #include "WeatherSystem.h"
 #include "assets/AssetRegistry.h"
@@ -1195,13 +1196,38 @@ namespace ecs::test {
 		const EntityID crate = world->createEntity();
 		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
 		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.4F, 0.0F)});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.5F, 0.0F)});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(placingLeg(colonist), 0U);
 		act(colonist, {3.0F, 0.0F});
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(crate));
+	}
+
+	// A station ordered moved before the next poll still has its old job's goals. Nothing is fetched to where it is going, which
+	// would end as it started, and the work he can do is taken up at once.
+	TEST_F(ChainClaimsTest, AStationBeingMovedKeepsNobodyFromOtherWork) {
+		std::vector<EntityID> stations;
+		for (const glm::vec2 at : {glm::vec2{6.0F, 0.0F}, glm::vec2{30.0F, 0.0F}}) {
+			const EntityID station = world->createEntity();
+			ecs::setPosition(*world, station, kLanding + at);
+			world->addComponent<Appearance>(station, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			childGoal(GoalType::Haul, craftRoot(station, at, "Stone", 2), station, at, stoneId);
+			stations.push_back(station);
+		}
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, fromLanding(2.0F, 0.0F));
+		makeLoosePile(*world, pile, stoneId, fromLanding(2.0F, 0.0F), 2);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		remember(colonist, {2.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		// Kept from placing it, or he would do that.
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		world->addComponent<Packaged>(stations[0], Packaged{.targetPosition = fromLanding(7.0F, 0.0F)});
+		setWorkPriority(*world, entries.workRows, colonist, entries.findWorkRow("furniture_install"), kWorkForbidden);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity(), stations[1]);
 	}
 
 	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
@@ -12913,6 +12939,8 @@ namespace ecs::test {
 	struct WoodToFetch {
 		const char* name;
 		bool		walledIn = false;
+		bool		chopperWalledIn = false; // with the wood and her tree
+		bool		chopperKnowsADoor = false; // in the walls round the wood
 		bool		inStorage = false;
 		bool		nowhereToStand = false;
 		bool		packaged = false;
@@ -12963,9 +12991,22 @@ namespace ecs::test {
 				}
 			}
 		} else if (wood.walledIn) {
-			wallIn(construction, {10000, -4000}, {18000, 4000}, hauler);
+			const auto west = wallIn(construction, {10000, -4000}, {18000, 4000}, hauler);
+			if (wood.chopperKnowsADoor) {
+				const auto door = construction.addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
+				ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+				world->getComponent<Memory>(chopper)->rememberOpening(static_cast<std::uint64_t>(door));
+			}
 			for (const auto& wall : construction.segments()) {
 				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+			}
+		}
+		if (wood.chopperWalledIn) {
+			wallIn(construction, {-14000, -4000}, {8000, 9000}, hauler);
+			for (const auto& wall : construction.segments()) {
+				for (const EntityID each : {unaware, chopper}) {
+					world->getComponent<Memory>(each)->rememberSegment(static_cast<std::uint64_t>(wall.id));
+				}
 			}
 		}
 		const glm::vec2 at{wood.woodEast, 0.0F};
@@ -13019,6 +13060,8 @@ namespace ecs::test {
 			WoodToFetch{.name = "InAPackagedStorageContainer", .inStorage = true, .packaged = true, .cuts = true},
 			WoodToFetch{.name = "WalledIn", .walledIn = true, .cuts = true},
 			WoodToFetch{.name = "WalledInAStorageContainer", .walledIn = true, .inStorage = true, .cuts = true},
+			WoodToFetch{.name = "WalledInWithTheChopper", .chopperWalledIn = true, .woodEast = 4.0F, .haulersEast = 20.0F},
+			WoodToFetch{.name = "BehindADoorTheChopperKnows", .walledIn = true, .chopperKnowsADoor = true},
 			WoodToFetch{.name = "NowhereToStand", .nowhereToStand = true, .cuts = true},
 			WoodToFetch{.name = "NobodyCarries", .carries = nullptr},
 			WoodToFetch{.name = "TheHaulerOnOtherGround", .haulersEast = 400.0F},
@@ -13076,6 +13119,100 @@ namespace ecs::test {
 			}
 		}
 		EXPECT_EQ(lying, 6U);
+	}
+
+	// Shut in with stone to store, he asks for no route to the storage containers outside, one after another. A site is asked
+	// about, as it is worked from all round.
+	TEST_F(ClaimsOnRealRoutesTest, OneShutInTriesNoStorageContainerOutside) {
+		world->registerSystem<StorageGoalSystem>();
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		wallIn(construction, {-4000, -4000}, {4000, 4000}, colonist);
+		constexpr int kContainers = 6;
+		std::vector<EntityID> containers;
+		for (int container = 0; container < kContainers; ++container) {
+			containers.push_back(makeStorageContainer({12.0F, -10.0F + (4.0F * static_cast<float>(container))}, StoragePriority::Medium));
+		}
+		const EntityID pile = world->createEntity();
+		ecs::setPosition(*world, pile, fromLanding(2.0F, 0.0F));
+		makeLoosePile(*world, pile, stoneId, fromLanding(2.0F, 0.0F), 3);
+		remember(colonist, {2.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		Memory&					memory = *world->getComponent<Memory>(colonist);
+		SourceReachMemo&		reach = *world->getComponent<SourceReachMemo>(colonist);
+		const world::WorldPoint at = world->getComponent<Location>(colonist)->point;
+		const float				radius = world->getComponent<AgentRadius>(colonist)->radiusMeters;
+		reach.keep({.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0);
+		reach.recordGround(
+			{.at = at, .radius = radius, .extent = nav->extentWalkedFrom(at, radius, {&memory.knownSegments, &memory.knownOpenings}, colonist)}
+		);
+		ASSERT_TRUE(reach.isShutIn());
+		int hauls = 0;
+		uint64_t lastHaul = 0;
+		for (int tick = 0; tick < 200; ++tick) {
+			world->update(kTick);
+			const Task& task = *getTask(colonist);
+			if (running(colonist, "haul_from_pile") && task.instanceId != lastHaul) {
+				lastHaul = task.instanceId;
+				++hauls;
+			}
+		}
+		ASSERT_TRUE(reach.isShutIn());
+		const EntityID container = containers.front();
+		const world::WorldPoint lies = world->getComponent<Location>(container)->point;
+		EXPECT_TRUE(knowsNoWayTo(*world, reach, nav, EntityKey{container}, lies));
+		world->removeComponent<StorageConfiguration>(container);
+		EXPECT_FALSE(knowsNoWayTo(*world, reach, nav, EntityKey{container}, lies));
+		EXPECT_EQ(hauls, 0);
+		EXPECT_EQ(reach.verdictCount(), 0U);
+	}
+
+	// What she leaves where she cuts it never goes to the storage container by her, so one outside her walls stops neither the
+	// cutting nor its work row.
+	TEST_F(ClaimsOnRealRoutesTest, OneShutInCutsForAStorageContainerOutside) {
+		world->registerSystem<StorageGoalSystem>();
+		registerHarvestable("Oak", "Stone", 6, 6, 100.0F);
+		assets::AssetDefinition oak = *assets::AssetRegistry::Get().getDefinition("Oak");
+		oak.capabilities.harvestable->orderKind = "chop";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const EntityID				chopper = createColonist({0.0F, 0.0F});
+		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
+		const EntityID box = makeStorageContainer({12.0F, 0.0F}, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(box)->setRule(
+			StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30}
+		);
+		wallIn(construction, {-4000, -4000}, {4000, 4000}, chopper);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		remember(chopper, {-2.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		// The container's goals are there before she may cut for them.
+		const auto row = entries.findWorkRow("fell_trees");
+		setWorkPriority(*world, entries.workRows, chopper, row, kWorkForbidden);
+		for (int tick = 0; tick < 50; ++tick) {
+			world->update(kTick);
+		}
+		setWorkPriority(*world, entries.workRows, chopper, row, {});
+		Memory&					memory = *world->getComponent<Memory>(chopper);
+		SourceReachMemo&		reach = *world->getComponent<SourceReachMemo>(chopper);
+		const world::WorldPoint at = world->getComponent<Location>(chopper)->point;
+		const float				radius = world->getComponent<AgentRadius>(chopper)->radiusMeters;
+		reach.keep({.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0);
+		reach.recordGround(
+			{.at = at, .radius = radius, .extent = nav->extentWalkedFrom(at, radius, {&memory.knownSegments, &memory.knownOpenings}, chopper)}
+		);
+		ASSERT_TRUE(reach.isShutIn());
+		const OpenWorkCount open = countOpenWork(*world, entries);
+		ASSERT_GT(open.open[row.index], 0U);
+		EXPECT_NE(WorkStalls(*world, entries, open).of(row).stall, WorkStall::Unreachable);
+		bool cut = false;
+		for (int tick = 0; tick < 50 && !cut; ++tick) {
+			world->update(kTick);
+			cut = running(chopper, "cut_and_leave");
+		}
+		EXPECT_TRUE(cut);
+		ASSERT_TRUE(reach.isShutIn());
+		ASSERT_TRUE(knowsNoWayTo(*world, reach, nav, EntityKey{box}, world->getComponent<Location>(box)->point));
 	}
 
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
@@ -14818,7 +14955,7 @@ namespace ecs::test {
 	// way to storage covers it for the chopper: nobody cuts a second time for goods already coming.
 	TEST_F(CutAndLeaveTest, GoodsComingAreNotCutForAgain) {
 		makeStation({0.0F, 6.0F}, {{"Wood", 2}}, 1);
-		ruledStorageContainer({0.0F, -40.0F}, storageBoxRules());
+		ruledStorageContainer({0.0F, -30.0F}, storageBoxRules());
 		const EntityID chopper = createChopper({0.0F, 0.0F}, {{-30.0F, 0.0F}, {-30.0F, 9.0F}});
 		ASSERT_TRUE(runStill([&] { return running(chopper, "cut_and_leave"); }));
 		const EntityID other = createColonist({1.0F, 0.0F});

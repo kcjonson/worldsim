@@ -1111,6 +1111,14 @@ namespace world_sim {
 
 	DrawingSystem::SnapMemoKey
 	DrawingSystem::snapMemoKey(cedar::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const {
+		std::vector<ecs::EntityID> orderedDown;
+		if (activeTool_ == ToolKind::Wall && ecsWorld_ != nullptr) {
+			for (auto [entity, blueprint] : ecsWorld_->view<ecs::StructureBlueprint>()) {
+				if (blueprint.demolishing) {
+					orderedDown.push_back(entity);
+				}
+			}
+		}
 		return SnapMemoKey{
 			.tool = activeTool_,
 			.area = area_,
@@ -1123,6 +1131,7 @@ namespace world_sim {
 			.wallHost = wallHost_,
 			.modifyTarget = modifyTarget_,
 			.placedItemsRevision = placedItemsRevision(),
+			.orderedDown = std::move(orderedDown),
 		};
 	}
 
@@ -2169,12 +2178,7 @@ namespace world_sim {
 		const std::vector<WallHome>& homes = wallHomes_.back();
 		SnapMemoKey					 key = snapMemoKey(pointer, freeform, preset);
 		key.wallHost = ec::kInvalidFoundation;
-		std::vector<bool> demolishing;
-		for (const WallHome& home : homes) {
-			demolishing.push_back(foundationIsDemolishing(home.foundation));
-		}
-		if (!wallHomeChoice_ || wallHomeChoice_->key != key || wallHomeChoice_->demolishing != demolishing ||
-			!closesStillAnswer(wallHomeChoice_->closesAsked)) {
+		if (!wallHomeChoice_ || wallHomeChoice_->key != key || !closesStillAnswer(wallHomeChoice_->closesAsked)) {
 			std::vector<ec::FoundationId> among;
 			for (const WallHome& home : homes) {
 				among.push_back(home.foundation);
@@ -2224,7 +2228,6 @@ namespace world_sim {
 				.foundation = order[*taker]->foundation,
 				.check = std::move(checks[*taker]),
 				.closesAsked = std::move(closesAsked),
-				.demolishing = std::move(demolishing),
 			};
 		}
 		const auto home = std::ranges::find(homes, wallHomeChoice_->foundation, &WallHome::foundation);

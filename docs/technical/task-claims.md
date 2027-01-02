@@ -1308,7 +1308,8 @@ new record replaces that instance's entries with its smaller ones, an adopted re
 its own instance id after its old entries are retired (never counted twice), a kept meal re-sized at a
 decision is appended again, a discarded record or `enterControl` retires its instance, and the off-mesh
 recovery at the top of the update retires the task it clears. ActionSystem files its rewrites and clears
-as it makes them (`appendClaims`), and the next build reads the tasks again. Any staleness only over-claims: another colonist may
+as it makes them (`appendClaims`), the records of work set down with them, since what a colonist turns from may be the sleep for
+which they held nothing. The next build reads the tasks again. Any staleness only over-claims: another colonist may
 skip a free item for one update, and nothing is double-booked.
 
 Cost: dozens to low hundreds of colonists, each holding at most a handful of claims, is a few

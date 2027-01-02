@@ -89,13 +89,11 @@ namespace world_sim {
 			keeper->hold({.kind = world::HoldKind::Landing, .outline = {start.drop.place()}, .takeMeters = meters, .keepMeters = meters});
 		camera.setCenter(start.drop);
 
-		// The loading scene places the ground, and the game scene again for itself.
+		// The loading scene places the ground, and the game scene keeps what it placed.
 		plantPlacing = std::make_unique<assets::AsyncChunkProcessor>(placingArgs());
 		keeper->finish();
 		plantPlacing->update();
 		plantPlacing->waitAll();
-		plantPlacing.reset();
-		plantPlacing = std::make_unique<assets::AsyncChunkProcessor>(placingArgs());
 
 		const GameConfigLoad& rules = args.data.rules();
 		simulation = std::make_unique<GameSimulation>(GameSimulation::Args{

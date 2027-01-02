@@ -1581,6 +1581,9 @@ namespace ecs {
 		const auto	hasWay = [&, navigation = world.tryGetSystem<NavigationSystem>()](const PlaceKey& key) {
 			return who.reach == nullptr || !knowsNoWayTo(*who.reach, navigation, key);
 		};
+		const auto	hasWayToPlaced = [&, navigation = world.tryGetSystem<NavigationSystem>()](EntityID placed, world::WorldPoint at) {
+			return who.reach == nullptr || !knowsNoWayTo(world, *who.reach, navigation, EntityKey{placed}, at);
+		};
 		const auto	toolNamed = [&](uint32_t definition) { return toolToCut(definitions.getDefinitionById(definition)); };
 		++readCount.sightings;
 		bool		way = false;
@@ -1602,9 +1605,9 @@ namespace ecs {
 			}
 			taking = toolNamed(goal.destinationDefNameId);
 			const auto* lying = crate ? world.getComponent<Location>(goal.destinationEntity) : nullptr;
-			way = hasWay(creature != nullptr ? creatureVerdictKey(world.liveAnimals().find(*creature))
-						 : lying != nullptr	 ? verdictKeyOf(EntityKey{goal.destinationEntity}, lying->point)
-											 : *thing);
+			way = lying != nullptr && creature == nullptr
+					  ? hasWayToPlaced(goal.destinationEntity, lying->point)
+					  : hasWay(creature != nullptr ? creatureVerdictKey(world.liveAnimals().find(*creature)) : *thing);
 		} else {
 			// Its row is by the kind of cut, so only a source of that kind is one.
 			if (work.source != 0) {
@@ -1654,8 +1657,12 @@ namespace ecs {
 			} else {
 				way = true;
 			}
-			const auto hasWayTo = [&](const GoalTask* root) {
-				return root != nullptr && hasWay(verdictKeyOf(EntityKey{root->destinationEntity}, root->destinationPosition));
+			// A cutter who may not carry the goods in leaves them where he cuts them.
+			const auto* decisions = work.source != 0 ? world.tryGetSystem<AIDecisionSystem>() : nullptr;
+			const auto* priorities = world.getComponent<WorkPriorities>(who.entity);
+			const auto	hasWayTo = [&](const GoalTask* root) {
+				return root != nullptr && (hasWayToPlaced(root->destinationEntity, root->destinationPosition) ||
+										   (decisions != nullptr && decisions->carryingForbidden(priorities, *root, work.item)));
 			};
 			way = way && (hasWayTo(&goal) || std::ranges::any_of(work.otherRoots, [&](uint64_t root) {
 							  return hasWayTo(GoalTaskRegistry::Get().getGoal(root));

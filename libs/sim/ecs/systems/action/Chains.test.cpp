@@ -4786,7 +4786,7 @@ namespace ecs::test {
 	// hand he goes on. His own promise filling the last of the room ends nothing.
 	TEST_F(ChainPullTest, AHaulEndsOnTheWayToItsPileOnceTheContainerIsAtItsLimit) {
 		const EntityID	  colonist = createTester();
-		const StorageRoot box = ruledRoot(colonist, {30.0F, 0.0F}, "Pebble", 6, StoragePriority::Medium, 0, 9);
+		const StorageRoot box = ruledRoot(colonist, {25.0F, 0.0F}, "Pebble", 6, StoragePriority::Medium, 0, 9);
 		EntityID		  pile = kInvalidEntity;
 		pileAt(colonist, {-20.0F, 0.0F}, "Pebble", 3, 3, &pile);
 		const auto limit = [&](uint32_t maximum) {
