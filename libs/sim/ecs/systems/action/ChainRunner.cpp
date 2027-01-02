@@ -677,15 +677,13 @@ namespace ecs {
 		};
 		std::vector<world::WorldPoint> stands =
 			deliveryStands(*world, constructionWorld, navigation, target.entity(), target.position, who, SourceChoices::kCapacity);
-		// One he was held short of has a verdict of its own. With none left he heads for the site's own place, whose verdict is
-		// the site's.
+		const PlaceKey site = verdictKeyOf(target.identity, target.position);
 		if (const auto* reach = world->getComponent<SourceReachMemo>(actor.entity)) {
-			std::erase_if(stands, [&](const world::WorldPoint& stand) { return reach->hasVerdict(verdictKeyOf(target.identity, stand)); });
+			std::erase_if(stands, [&](const world::WorldPoint& stand) { return reach->hasTried(site, stand); });
 		}
 		if (stands.empty()) {
 			return;
 		}
-		const PlaceKey site = verdictKeyOf(target.identity, target.position);
 		for (const world::WorldPoint& stand : stands) {
 			actor.task.sourceChoices.push({.target = stand, .goal = stand, .sourceKey = site});
 		}

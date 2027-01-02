@@ -6791,6 +6791,27 @@ namespace ecs::test {
 			}
 
 			/// Where `hauler` stands as the first sticks reach `site`.
+			/// A built door in `wall`, locked.
+			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
+				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
+				EXPECT_NE(door, construction::kInvalidOpening);
+				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+				EXPECT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+				return door;
+			}
+
+			/// In a wall nobody knows, out of everybody's way.
+			construction::OpeningId lockedDoorFarOff() {
+				return lockedDoorIn(wall({-20.0F, -14.0F}, {-20.0F, -10.0F}, construction::FoundationState::Built));
+			}
+			/// Unlocks or locks it once a second, and each unlocking moves the connectivity epoch.
+			void turnTheKeyNowAndThen(construction::OpeningId door, int update) {
+				if (update % 10 == 0) {
+					const auto setting = update % 20 == 0 ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary;
+					EXPECT_TRUE(construction.setDoorSetting(door, setting));
+				}
+			}
+
 			glm::vec2 standsAsHeDelivers(EntityID hauler, const Root& site) {
 				EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0U; }, 60.0F)) << "nothing was delivered";
 				return position(hauler);
@@ -7022,6 +7043,49 @@ namespace ecs::test {
 			180.0F
 		)) << "the site was never given up";
 		EXPECT_EQ(deliveredTo(site, "Stick"), 0U);
+	}
+
+	// Held short of the middle, where he was sent first, he still has the wall's other places.
+	TEST_F(ChainDeliveryTest, AHaulerHeldShortOfTheMiddleOfASiteGoesToAnotherPlace) {
+		const Root	   site = wallSite({8.0F, -3.0F}, {8.0F, 3.0F}, 2);
+		const EntityID hauler = createTester({0.0F, 0.0F});
+		pileAt(hauler, {2.0F, 0.0F}, "Stick", 2, 2);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return task(hauler).chain.goodsTaken && task(hauler).navState == NavState::Traveling; }, 10.0F));
+		const world::WorldPoint middle = fromLanding(8.0F, 0.0F);
+		ASSERT_LT(world::distanceMeters(task(hauler).chain.stepTarget.position, middle), 0.05F);
+		EXPECT_TRUE(runUntil(
+			[&] {
+				if (position(hauler).x > 4.0F && world::distanceMeters(task(hauler).chain.stepTarget.position, middle) < SourceReachMemo::kSamePlaceMeters) {
+					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, 0.0F});
+				}
+				return deliveredTo(site, "Stick") > 0U;
+			},
+			60.0F
+		)) << "the site was given up after one place";
+	}
+
+	// The connectivity epoch moving every few seconds, as in a busy colony, doesn't bring back the places he tried first.
+	TEST_F(ChainDeliveryTest, AHaulerHeldShortOfEveryPlaceLetsTheSiteGoWhileTheGroundKeepsChanging) {
+		const Root					  site = wallSite({8.0F, -1.0F}, {8.0F, 5.0F}, 2);
+		const EntityID				  hauler = createTester({0.0F, 0.0F});
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		pileAt(hauler, {2.0F, 0.0F}, "Stick", 2, 2);
+		settle();
+		std::set<std::uint64_t> epochs;
+		int						update = 0;
+		EXPECT_TRUE(runUntil(
+			[&] {
+				turnTheKeyNowAndThen(farDoor, ++update);
+				epochs.insert(nav->connectivityEpoch());
+				if (position(hauler).x > 4.0F) {
+					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, 0.0F});
+				}
+				return hasVerdict(hauler, verdictKeyOf(EntityKey{site.site}, fromLanding(8.0F, 2.0F)));
+			},
+			180.0F
+		)) << "he goes between the same places for ever";
+		EXPECT_GT(epochs.size(), 5U);
 	}
 
 	// A floor round a courtyard: from the courtyard he delivers at its side, and the courtyard is no part of the floor.
@@ -8189,27 +8253,6 @@ namespace ecs::test {
 					wall(kCorners[corner], kCorners[(corner + 1) % kCorners.size()], construction::FoundationState::Built);
 				}
 				knowTheBuiltWalls(colonist);
-			}
-
-			/// A built door in `wall`, locked.
-			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
-				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
-				EXPECT_NE(door, construction::kInvalidOpening);
-				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
-				EXPECT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
-				return door;
-			}
-
-			/// In a wall nobody knows, out of everybody's way.
-			construction::OpeningId lockedDoorFarOff() {
-				return lockedDoorIn(wall({-20.0F, -14.0F}, {-20.0F, -10.0F}, construction::FoundationState::Built));
-			}
-			/// Unlocks or locks it once a second, and each unlocking moves the connectivity epoch.
-			void turnTheKeyNowAndThen(construction::OpeningId door, int update) {
-				if (update % 10 == 0) {
-					const auto setting = update % 20 == 0 ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary;
-					EXPECT_TRUE(construction.setDoorSetting(door, setting));
-				}
 			}
 
 			/// How long what was found of a field stands at the least, as runUntil counts: an AI update is kTick of it.

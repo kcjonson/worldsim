@@ -756,10 +756,11 @@ with no way in counts as one, so a wall that short in there waits for a door.
 
 The site is offered while one of these can be stood at, and who can supply it is read the same way. A site with none
 for the ground he stands on is kept as such (`DeliveryReach`) until the mesh or the construction changes, and meanwhile
-only the point nearest him is asked about. A route that fails for all of them puts its verdict on the site; one that fails
-later, for the place chosen, or a walk held short of it, puts it on that place alone, and his next decision asks for the
-others. A verdict on the middle is the site's, and gives it up until dropped; with every other place held against him and the
-middle not among them, he still makes for it. An opening takes its materials at its own place, below; so do storage containers and
+only the point nearest him is asked about. A route that fails for all of them puts its verdict on the site. One that fails
+later, for the place chosen, or a walk held short of it, rules out that place alone, the middle like any other
+(`SourceReachMemo::TriedPlaces`), and his next decision asks for the others. With none left he makes for the middle, and
+failing there puts the verdict on the site. The places he tried are kept until two minutes after the last, apart from the
+verdicts: those lapse as the ground changes elsewhere, and he would go between the same few places for ever. An opening takes its materials at its own place, below; so do storage containers and
 stations at theirs.
 
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
