@@ -554,7 +554,7 @@ namespace ecs {
 			}
 
 			/// A field's seed is open to gather while what is stored, is carried to storage, and lies known, less what other fields
-			/// take of it, is short of what the field wants.
+			/// take of it, is short of what the field wants beyond the seed in its sowers' hands.
 			void countSeed() {
 				const WorkHandle			 work = kinds.forGoal(assets::WorkGoal::Seed);
 				std::vector<const GoalTask*> wanting;
@@ -587,7 +587,8 @@ namespace ecs {
 							}
 						}
 					}
-					const uint32_t need = goals.remainingNeed(world, field->id, item, NeedBasis::Stock);
+					const uint32_t wanted = goals.remainingNeed(world, field->id, item, NeedBasis::Stock);
+					const uint32_t need = wanted - inHandFor(*field, item, wanted).units;
 					const uint32_t covered = std::min(need, stock->second);
 					stock->second -= covered;
 					const uint32_t source = covered < need ? sourceOf(item) : 0U;
