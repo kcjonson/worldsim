@@ -9103,6 +9103,31 @@ namespace ecs::test {
 		EXPECT_NEAR(sown(), 2.0, 0.01) << "the unit is used up";
 	}
 
+	// Without it what a field is owed lies idle for as long as more is open than it covers, and there is no seed.
+	TEST_F(ChainSowingTest, WhatTheFieldIsOwedIsSownThoughMoreIsOpen) {
+		crop = defineCrop(0.3F);
+		drawOutline({{0, 0}, {1000, 0}, {1000, 3000}, {10'000, 3000}, {10'000, 4000}, {0, 4000}}, 4);
+		const EntityID field = store->all().front().entity;
+		till(0, 1, 3);
+		setSeedIn(*world, seedStore, 0);
+		const std::array<EntityID, 3> sowers{
+			createFieldhand({-3.0F, 0.5F}), createFieldhand({-3.0F, 1.5F}), createFieldhand({-3.0F, 2.5F})
+		};
+		const EntityID container = seedFor(sowers[0], 3);
+		remember(sowers[1], {-3.0F, -6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		remember(sowers[2], {-3.0F, -6.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return sown() > 2.99; }, 60.0F));
+		ASSERT_EQ(seedIn(container) + seedIn(sowers[0]) + seedIn(sowers[1]) + seedIn(sowers[2]), 0U) << "each brought one for 0.3";
+
+		worked.join(fields::axesOf(store->all().front()), {{metersRectangle(0, 3, 10, 4), {}}});
+		ASSERT_TRUE(runUntil([&] { return sown() > 9.9; }, 60.0F));
+		run(5.0F);
+		EXPECT_NEAR(sown(), 10.0, 0.05) << "three units' ground, and no more";
+		EXPECT_FALSE(strips->mayBeginStrip(field, fields::StripWork::Sow));
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
+	}
+
 	// Without it whoever has no room for seed walks to the container for none, over and over, and holds a strip all the while.
 	TEST_F(ChainSowingTest, NobodyWithAFullPackSetsOutToSow) {
 		drawTilled(10, 1, 10);
@@ -9206,22 +9231,25 @@ namespace ecs::test {
 		}
 	}
 
-	// Without it two sowers fetch for the same ground, or a replay parts from the game it is of.
-	TEST_F(ChainSowingTest, TwoSowersTakeWhatTheirStripsWantAndTheSameWayEachRun) {
+	// Without it two sowers fetch for the same ground, or each rounds his strip's seed up time after time, or a replay parts from
+	// the game it is of.
+	TEST_F(ChainSowingTest, TwoSowersTakeWhatTheirFieldWantsAndTheSameWayEachRun) {
 		const auto sowBoth = [this] {
 			TearDown();
 			SetUp();
 			registerCollisions();
-			drawTilled(10, 2, 10);
+			crop = defineCrop(0.5F, 1.05F);
+			drawTilled(10, 4, 10);
 			const std::array<EntityID, 2> sowers{createFieldhand({-3.0F, 0.5F}), createFieldhand({-3.0F, 1.5F})};
-			const EntityID				  container = seedFor(sowers[0], 13);
+			const EntityID				  container = seedFor(sowers[0], 24);
 			remember(sowers[1], {-3.0F, -6.0F}, "StorageContainer", assets::CapabilityType::Storage);
 			settle();
 			EXPECT_TRUE(runUntil([&] { return worked.stretches().size() == 2; }));
 			run(10.0F);
 			const SimulationChecksum midway = checksumOf(*world, &construction, &*store, &worked);
-			EXPECT_TRUE(runUntil([&] { return sown() > 19.99; }, 60.0F));
-			EXPECT_EQ(seedIn(container), 3U);
+			EXPECT_TRUE(runUntil([&] { return sown() > 39.99; }, 180.0F));
+			EXPECT_GE(seedIn(container), 3U) << "20 for 40 square metres, and at most one over";
+			EXPECT_LE(seedIn(container), 4U);
 			EXPECT_EQ(seedIn(sowers[0]) + seedIn(sowers[1]), 0U);
 			return std::pair(midway, checksumOf(*world, &construction, &*store, &worked));
 		};

@@ -52,6 +52,8 @@ namespace fields {
 
 namespace ecs {
 
+	struct Task;
+
 	/// What the strips of a goal of that type are worked for; nullopt for one without strips.
 	[[nodiscard]] std::optional<fields::StripWork> stripWorkOf(GoalType type);
 
@@ -122,7 +124,8 @@ namespace ecs {
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
 		/// Whether anybody who holds no strip of that field may take one: it is clear and has a crop. To till, it has all been cut once,
 		/// and its share of the seed on hand covers more than is tilled of it and unsown. To sow, it has all been cut once too, the day's
-		/// mean is warm enough, and storage has some of its seed or its credit covers all there is to sow. As of the last update.
+		/// mean is warm enough, and storage has some of its seed or its credit covers a unit's ground, or all there is to sow if that is
+		/// less. As of the last update.
 		[[nodiscard]] bool mayBeginStrip(EntityID field, fields::StripWork work = fields::StripWork::Till) const;
 		/// Whether `worker`, who holds that strip, may keep it: he is at work on it, or its field is clear.
 		[[nodiscard]] bool mayKeepStrip(EntityID worker, const fields::StripKey& key) const;
@@ -145,8 +148,8 @@ namespace ecs {
 		};
 		/// By field, those that have had any sown, for a checksum too.
 		[[nodiscard]] const std::map<EntityID, SeedCredit>& seedCredits() const { return credits; }
-		/// The units `worker` is to bring to sow a strip from that end of it: as many as its ground there takes, less the credit when
-		/// nobody else is on the way to sow with that in mind.
+		/// The units `worker` is to bring to sow a strip from that end of it: as many as its ground there takes, less the
+		/// credit that is free for him. None when there is no seed on hand and that credit begins the strip, if not all of it.
 		[[nodiscard]] std::uint32_t seedToBring(EntityID worker, const OpenStrip& strip, const world::WorldPoint& end) const;
 		/// The seed on hand of each crop grown. Counted again when a field or a shared container has come, gone, or changed, and
 		/// every kUpdatesBetweenCounts updates, as nothing tells of what is put into a container.
@@ -301,6 +304,12 @@ namespace ecs {
 		shareSeed(std::uint32_t item, std::uint32_t units, const std::map<EntityID, std::uint32_t>& carried) const;
 		/// By field, the seed its sowers have on them for it.
 		[[nodiscard]] std::map<EntityID, std::uint32_t> seedInSowersHands() const;
+		/// The units of that field's credit that nobody else on the way to sow there counts on: each of them on what his strip takes
+		/// beyond the seed he brings.
+		[[nodiscard]] double creditFor(EntityID worker, EntityID field) const;
+		/// Whether credit alone is worth setting out on: it covers a unit's ground, or all of `squareMeters` if that is less.
+		[[nodiscard]] static bool isEnoughToBegin(double credit, double squareMeters, const CropSeed& seed);
+		[[nodiscard]] bool isAnyOnHand(const CropSeed& seed) const;
 		[[nodiscard]] bool mayBeginSowing(EntityID field, FieldStrips& strips);
 		/// Whether the mean of this day where the field is lets its crop be sown. Worked out once a day.
 		[[nodiscard]] bool isWarmEnough(const fields::Field& field, FieldStrips& strips) const;
@@ -321,8 +330,8 @@ namespace ecs {
 		/// Whether anybody has a claim on a strip of that field for `work`, as its rows lie now, or a stretch on one is still to be
 		/// joined.
 		[[nodiscard]] bool isAnyHeld(EntityID field, std::int32_t rowMillidegrees, fields::StripWork work) const;
-		/// Calls `visit` with each strip somebody claims, and who, until it answers false.
-		void visitClaims(const std::function<bool(EntityID worker, const fields::StripKey& strip)>& visit) const;
+		/// Calls `visit` with each strip somebody claims, who, and the task that claims it, until it answers false.
+		void visitClaims(const std::function<bool(EntityID worker, const fields::StripKey& strip, const Task& task)>& visit) const;
 		/// Whether a stretch of the same work that is ended and not yet joined, in whatever rows, lies over that strip.
 		[[nodiscard]] bool isUnderEnded(const FieldStrips& strips, const fields::StripKey& key) const;
 

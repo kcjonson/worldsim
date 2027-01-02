@@ -28,6 +28,7 @@
 #include <iterator>
 #include <limits>
 #include <utility>
+#include <variant>
 
 namespace ecs {
 
@@ -303,11 +304,11 @@ namespace ecs {
 		}
 		stretch.outline = cutterOf(*fieldOf(key.field), strips).outlineAbout(key);
 		if (const std::optional<CropSeed> seed = key.work == StripWork::Sow ? seedOf(strips.crop) : std::nullopt; seed.has_value()) {
-			// What is beyond his own need stays for whoever set out counting on it.
 			SeedCredit&	 credit = credits.try_emplace(key.field, SeedCredit{.crop = strips.crop}).first->second;
+			const double freeUnits = creditFor(worker, key.field);
 			const double lacking = geometry::regionAreaSquareMeters(stretch.ground) * seed->unitsPerSquareMeter - seedUnits;
 			stretch.crop = strips.crop;
-			stretch.seedUnits = std::clamp(lacking, std::min(credit.units, 0.0), std::max(credit.units, 0.0));
+			stretch.seedUnits = std::clamp(lacking, std::min(freeUnits, 0.0), std::max(freeUnits, 0.0));
 			credit.units -= stretch.seedUnits;
 		}
 		worked->begin(std::move(stretch));
@@ -452,16 +453,46 @@ namespace ecs {
 		if (!seed.has_value()) {
 			return 0;
 		}
-		const auto its = credits.find(field);
-		double	   credit = its != credits.end() ? its->second.units : 0.0;
-		if (credit > CropSeed::kSlackUnits) {
-			visitClaims([&](EntityID other, const StripKey& key) {
-				const bool countsOnIt = other != worker && key.work == StripWork::Sow && key.field == field && worked->stretchOn(key) == nullptr;
-				credit = countsOnIt ? 0.0 : credit;
-				return !countsOnIt;
-			});
+		const double squareMeters = strip.squareMetersFrom(end);
+		const double credit = creditFor(worker, field);
+		if (!isAnyOnHand(*seed) && isEnoughToBegin(credit, squareMeters, *seed)) {
+			return 0;
 		}
-		return seed->unitsFor(static_cast<double>(strip.squareMetersFrom(end)) - credit / seed->unitsPerSquareMeter);
+		return seed->unitsFor(squareMeters - credit / seed->unitsPerSquareMeter);
+	}
+
+	double StripSystem::creditFor(EntityID worker, EntityID field) const {
+		const auto					  its = credits.find(field);
+		const std::optional<CropSeed> seed = its != credits.end() ? seedOf(its->second.crop) : std::nullopt;
+		if (!seed.has_value() || its->second.units <= CropSeed::kSlackUnits) {
+			return seed.has_value() ? its->second.units : 0.0;
+		}
+		double units = its->second.units;
+		visitClaims([&](EntityID other, const StripKey& key, const Task& task) {
+			const bool		 isOnHisWay = other != worker && key.work == StripWork::Sow && key.field == field && worked->stretchOn(key) == nullptr;
+			const OpenStrip* strip = isOnHisWay ? find(key) : nullptr;
+			if (strip != nullptr) {
+				const auto*	 walksTo = std::get_if<StripKey>(&task.chain.source.identity); // none for a job held while he dresses
+				const double squareMeters =
+					walksTo != nullptr && *walksTo == key ? strip->squareMetersFrom(task.chain.source.position) : strip->squareMeters;
+				double brings = 0.0;
+				for (const Claim& claim : task.claims) {
+					brings += claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == seed->item ? claim.quantity() : 0U;
+				}
+				units -= std::max(squareMeters * seed->unitsPerSquareMeter - brings, 0.0);
+			}
+			return units > 0.0;
+		});
+		return std::max(units, 0.0);
+	}
+
+	bool StripSystem::isEnoughToBegin(double credit, double squareMeters, const CropSeed& seed) {
+		return credit > CropSeed::kSlackUnits && credit + CropSeed::kSlackUnits >= std::min(squareMeters * seed.unitsPerSquareMeter, 1.0);
+	}
+
+	bool StripSystem::isAnyOnHand(const CropSeed& seed) const {
+		const auto counted = seeds.onHand.find(seed.item);
+		return counted != seeds.onHand.end() && counted->second > 0;
 	}
 
 	bool StripSystem::mayBeginStrip(EntityID field, StripWork work) const {
@@ -948,7 +979,7 @@ namespace ecs {
 
 	void StripSystem::keepSowingBehindTilling() {
 		std::vector<StripKey> held;
-		visitClaims([&held](EntityID, const StripKey& key) {
+		visitClaims([&held](EntityID, const StripKey& key, const Task&) {
 			held.push_back(key);
 			return true;
 		});
@@ -1000,10 +1031,9 @@ namespace ecs {
 
 	std::map<EntityID, std::uint32_t> StripSystem::seedInSowersHands() const {
 		std::map<EntityID, std::uint32_t> units;
-		visitClaims([&](EntityID worker, const StripKey& strip) {
-			const Task* task = strip.work == StripWork::Sow ? world->getComponent<Task>(worker) : nullptr;
-			if (task != nullptr && chainItem(*task) == seedItemOf(strip.field)) {
-				if (const std::uint32_t cargo = taskCargo(*task); cargo > 0) {
+		visitClaims([&](EntityID, const StripKey& strip, const Task& task) {
+			if (strip.work == StripWork::Sow && chainItem(task) == seedItemOf(strip.field)) {
+				if (const std::uint32_t cargo = taskCargo(task); cargo > 0) {
 					units[strip.field] += cargo;
 				}
 			}
@@ -1065,18 +1095,18 @@ namespace ecs {
 		if (!seed.has_value() || !strips.isCutOnce || strips.sow.open.all().empty() || !isFieldClear(field) || !isWarmEnough(drawn, strips)) {
 			return false;
 		}
-		if (const auto counted = seeds.onHand.find(seed->item); counted != seeds.onHand.end() && counted->second > 0) {
+		if (isAnyOnHand(*seed)) {
 			return true;
 		}
-		const auto its = credits.find(field);
-		if (its == credits.end() || its->second.units <= CropSeed::kSlackUnits) {
+		const double credit = creditFor(kInvalidEntity, field);
+		if (credit <= CropSeed::kSlackUnits) {
 			return false;
 		}
 		double squareMeters = 0.0;
 		for (const OpenStrip& strip : strips.sow.open.all()) {
 			squareMeters += strip.squareMeters;
 		}
-		return squareMeters * seed->unitsPerSquareMeter <= its->second.units + CropSeed::kSlackUnits;
+		return isEnoughToBegin(credit, squareMeters, *seed);
 	}
 
 	bool StripSystem::isWarmEnough(const fields::Field& field, FieldStrips& strips) const {
@@ -1157,7 +1187,7 @@ namespace ecs {
 		};
 		bool isAny = std::ranges::any_of(worked->stretches(), isOne, &fields::Stretch::strip);
 		if (!isAny) {
-			visitClaims([&](EntityID, const StripKey& strip) {
+			visitClaims([&](EntityID, const StripKey& strip, const Task&) {
 				isAny = isOne(strip);
 				return !isAny;
 			});
@@ -1165,12 +1195,12 @@ namespace ecs {
 		return isAny;
 	}
 
-	void StripSystem::visitClaims(const std::function<bool(EntityID worker, const StripKey& strip)>& visit) const {
+	void StripSystem::visitClaims(const std::function<bool(EntityID worker, const StripKey& strip, const Task& task)>& visit) const {
 		bool	   goesOn = true;
 		const auto visitThose = [&](EntityID worker, const Task& task) {
 			for (const Claim& claim : task.claims) {
 				if (const StripKey* strip = claim.target().stripKey(); goesOn && strip != nullptr) {
-					goesOn = visit(worker, *strip);
+					goesOn = visit(worker, *strip, task);
 				}
 			}
 			return goesOn;
