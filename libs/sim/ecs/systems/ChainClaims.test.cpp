@@ -6585,8 +6585,9 @@ namespace ecs::test {
 			}
 			uint32_t laid = 0;
 			for (uint32_t pile = 6 + upTo(8); pile > 0; --pile) {
-				const uint32_t units = 1 + upTo(2);
-				lay(haulers, somewhere(), assets::AssetRegistry::Get().getDefNameId(items[upTo(2)]), units);
+				const uint32_t  units = 1 + upTo(2);
+				const glm::vec2 at = somewhere(); // on its own, for the same places whichever argument a compiler takes first
+				lay(haulers, at, assets::AssetRegistry::Get().getDefNameId(items[upTo(2)]), units);
 				laid += units;
 			}
 			for (uint32_t bush = upTo(2); bush > 0; --bush) {
