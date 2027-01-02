@@ -10,8 +10,8 @@ namespace ecs {
 	  public:
 		virtual ~ISystem() = default;
 
-		/// Called each frame to update the system
-		/// @param deltaTime Time elapsed since last frame in seconds
+		/// Called once each update of the world
+		/// @param deltaTime Seconds of play the update covers (ticks::kSeconds in a game)
 		virtual void update(float deltaTime) = 0;
 
 		/// Called once per World::update after every system's update, for work that must not

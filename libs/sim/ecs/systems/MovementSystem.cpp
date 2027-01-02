@@ -12,7 +12,6 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 #include "NavigationSystem.h"
-#include "TimeSystem.h"
 #include "WallCollisionSystem.h"
 
 #include <construction/ConstructionWorld.h>
@@ -28,6 +27,7 @@
 #include <cedar/utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <vector>
 #include <glm/geometric.hpp>
@@ -35,17 +35,10 @@
 namespace ecs {
 
 namespace {
-// When fast-forwarding, cap the per-tick speed so one scaled integration step lands on the target
-// at `distance` instead of overshooting it. PhysicsSystem integrates pos += vel * deltaTime *
-// timeScale, so at 10x a 2 m/s colonist would step ~0.33 m -- past the 0.1 m arrival threshold --
-// and circle its goal without ever registering Arrived. Capping the step also stops a colonist
-// cutting across a path corner (through a wall) when a big step would skip a waypoint. A no-op at 1x
-// (scaledDt == deltaTime) and in TimeSystem-less tests, so existing movement behavior is unchanged.
-float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForward) {
-    if (fastForward && speed * scaledDt > distance) {
-        return distance / scaledDt;
-    }
-    return speed;
+// The speed at which an update's step ends on the target `distance` away and not past it: a step can be longer than the 0.1 m
+// that counts as arrived, and he would circle his goal and never be there.
+float clampStepSpeed(float speed, float distance, float seconds) {
+    return speed * seconds > distance ? distance / seconds : speed;
 }
 
 // The stall check (WalkProgress) goes by the metres a mover is told to walk, so it runs alike at every speed and on any
@@ -54,8 +47,6 @@ float clampStepSpeed(float speed, float distance, float scaledDt, bool fastForwa
 constexpr float        kLookMeters = 1.0f;
 constexpr float        kLeftSpotMeters = 0.5f;
 constexpr std::uint8_t kStallLooks = 6;
-// A frame's stride counts for no more than this, so fast-forward gives movers pushing past each other frames to do it in.
-constexpr float kMostCountedStride = 0.25f;
 
 // A task's routeBeliefVersion that no belief of his has, so a route refused under it says nothing of its target for good
 // (AIDecisionSystem::failRoute).
@@ -63,7 +54,7 @@ constexpr std::uint64_t kNoBelief = std::numeric_limits<std::uint64_t>::max();
 
 // Counts the `stride` metres a mover is told to walk. Whether a look is due.
 bool lookIsDue(WalkProgress& progress, float stride) {
-    progress.orderedMeters += std::min(stride, kMostCountedStride);
+    progress.orderedMeters += stride;
     return progress.orderedMeters >= kLookMeters;
 }
 
@@ -170,12 +161,8 @@ float MovementSystem::groundSpeedScale(world::WorldPoint position) const {
 }
 
 void MovementSystem::update(float deltaTime) {
-    // Walking runs at the player's speed alone, never the clock rate, so it keeps its on-screen pace
-    // (game-clock.md, Walking is the exception). PhysicsSystem scales the integration step by the same
-    // factor, and a route's step is spent along it so fast-forward can't overshoot a waypoint; the direct
-    // movement below caps its step the same way (see clampStepSpeed).
-    const float scaledDt = deltaTime * world->getSystem<TimeSystem>().speedScale();
-    const bool  fastForward = scaledDt > deltaTime;
+    assert(deltaTime > 0.0f && "a step is divided by its length");
+    // Walking goes by the seconds of play, never the clock rate (game-clock.md, Walking is the exception).
     NavigationSystem* nav = world->tryGetSystem<NavigationSystem>();
 
     // Process all entities with movement targets
@@ -192,8 +179,8 @@ void MovementSystem::update(float deltaTime) {
             if (out.has_value()) {
                 const glm::vec2 toOut = glm::vec2(world::offsetExact(location.point, *out));
                 const float     distance = glm::length(toOut);
-                const float     stride = std::min(target.speed * groundSpeedScale(location.point) * scaledDt, distance);
-                vel.value = distance > 0.0f ? toOut * (stride / (distance * scaledDt)) : vel.value;
+                const float     stride = std::min(target.speed * groundSpeedScale(location.point) * deltaTime, distance);
+                vel.value = distance > 0.0f ? toOut * (stride / (distance * deltaTime)) : vel.value;
             }
             continue;
         }
@@ -241,7 +228,7 @@ void MovementSystem::update(float deltaTime) {
                 ++navPath->current;
             }
 
-            // This frame's stride is spent along the route, through every corner it reaches, so
+            // This update's stride is spent along the route, through every corner it reaches, so
             // corners closer together than a stride (a route threading trees) are walked, never
             // overshot and stepped back to; the stride ends on the final waypoint, not past it. Each
             // leg of it stops where he would see past meshed ground, and a corner he stops short of
@@ -262,7 +249,7 @@ void MovementSystem::update(float deltaTime) {
                 }
                 return frame.meters(reached);
             };
-            float     left = speed * scaledDt;
+            float     left = speed * deltaTime;
             glm::vec2 at = position;
             while (!isFinal() && glm::distance(at, waypointAt(navPath->current)) <= left) {
                 const glm::vec2 waypoint = waypointAt(navPath->current);
@@ -281,7 +268,7 @@ void MovementSystem::update(float deltaTime) {
             const glm::vec2 end = within(at, distance > 0.0001f ? at + toWaypoint * (std::min(left, distance) / distance) : at);
             // Waiting at the edge of meshed ground (end is position) isn't being kept off.
             navPath->toCorner = navPath->current == headedFor && end != position ? toCorner : std::numeric_limits<float>::max();
-            vel.value = (end - position) / scaledDt;
+            vel.value = (end - position) / deltaTime;
             if (lookIsDue(target.progress, glm::distance(end, position))) {
                 // The stand point beside a target may be picked anew with each route to it, and a creature he follows
                 // moves.
@@ -316,7 +303,7 @@ void MovementSystem::update(float deltaTime) {
 
         // Set velocity toward target at movement speed
         glm::vec2 direction = toTarget / distance;  // Normalize
-        vel.value = direction * clampStepSpeed(speed, distance, scaledDt, fastForward);
+        vel.value = direction * clampStepSpeed(speed, distance, deltaTime);
     }
 
     // Update facing direction based on velocity

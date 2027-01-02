@@ -1,10 +1,9 @@
 // PlayerVisibilitySystem's main-thread time a tick (player-visibility.md 6.5, 6.6): colonists walking
-// in open ground from the landing, and in a building of many rooms beyond it (BM_PlayerVisibilityRooms, below), at 1x
-// and 10x. Each walk run is 36,000 ticks, ten minutes of frames at
-// 60 a second: the landing polygon goes in first, then every colonist walks at 2 m/s (20 m/s at 10x)
+// in open ground from the landing, and in a building of many rooms beyond it (BM_PlayerVisibilityRooms, below).
+// Each run is 36,000 ticks, half an hour of play: the landing polygon goes in first, then every colonist walks at 2 m/s
 // on headings that change by up to 60 degrees every 2 to 15 s, turned back toward the drop past
-// 400 m from it. Vision runs every 5th tick as in the game; only PlayerVisibilitySystem::update is
-// timed. Arguments: colonists, game speed.
+// 400 m from it. Vision runs its passes as in the game; only PlayerVisibilitySystem::update is
+// timed. Argument: colonists.
 
 #include "PlayerVisibilitySystem.h"
 #include <construction/ConstructionPoints.test.h>
@@ -40,6 +39,7 @@
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -72,9 +72,7 @@ namespace {
 
 	void BM_PlayerVisibilityWalk(benchmark::State& state) {
 		const int	colonists = static_cast<int>(state.range(0));
-		const float speed	  = static_cast<float>(state.range(1));
-		constexpr float kTick		   = 1.0F / 60.0F;
-		constexpr int	kTicks		   = 60 * 60 * 10;
+		constexpr int	kTicks		   = 36'000;
 		constexpr float kWalkMps	   = 2.0F;
 		constexpr float kTurnBackMeters = 400.0F;
 
@@ -106,7 +104,7 @@ namespace {
 			for (int tick = 0; tick < kTicks; ++tick) {
 				for (Walker& walker : walkers) {
 					glm::vec2 at = world::offset(kLanding, world.getComponent<ecs::Location>(walker.colonist)->point);
-					walker.untilTurn -= kTick * speed;
+					walker.untilTurn -= ticks::kSeconds;
 					if (walker.untilTurn <= 0.0F) {
 						const float turn  = (unit(random) - 0.5F) * 2.0F * std::numbers::pi_v<float> / 3.0F;
 						const float pause = 2.0F + 13.0F * unit(random);
@@ -116,19 +114,19 @@ namespace {
 							walker.heading = std::atan2(-at.y, -at.x) + turn / 2.0F;
 						}
 					}
-					at += glm::vec2{std::cos(walker.heading), std::sin(walker.heading)} * (kWalkMps * speed * kTick);
+					at += glm::vec2{std::cos(walker.heading), std::sin(walker.heading)} * (kWalkMps * ticks::kSeconds);
 					ecs::setPosition(world, walker.colonist, kLanding + at);
 				}
-				vision.update(kTick);
+				vision.update(ticks::kSeconds);
 				const auto start = std::chrono::steady_clock::now();
-				visibility.update(kTick);
+				visibility.update(ticks::kSeconds);
 				tickMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 				mostPending = std::max(mostPending, visibility.seenArea().shapesPending());
 			}
 
 			const TickTimes times = timesOf(tickMs);
-			std::fprintf(stderr, "[PlayerVisibility] %d colonists at %.0fx: tick ms mean %.4f p99 %.4f max %.3f; rings %zu, dropped %zu, pending at most %zu, seen %.0f m2\n",
-						 colonists, static_cast<double>(speed), times.mean, times.p99, times.most, visibility.seenArea().ringsRegistered(),
+			std::fprintf(stderr, "[PlayerVisibility] %d colonists: tick ms mean %.4f p99 %.4f max %.3f; rings %zu, dropped %zu, pending at most %zu, seen %.0f m2\n",
+						 colonists, times.mean, times.p99, times.most, visibility.seenArea().ringsRegistered(),
 						 visibility.seenArea().shapesDropped(), mostPending, visibility.seenArea().record().squareMeters());
 			state.counters["meanMs"] = times.mean;
 			state.counters["p99Ms"]	 = times.p99;
@@ -143,7 +141,7 @@ namespace {
 	// Eight rooms in two rows (columns 5, 8, 4 and 6.5 m, rows 6 and 4.5 m), Wood walls of the Standard
 	// preset with a door in the middle of every inner wall and of the two west and the two north
 	// outer walls of the end rooms, 250 m east of a landing of 150 m: the record starts with nothing
-	// of it. Colonists walk at 2 m/s (20 m/s at 10x) from room to room through the doors, which open as
+	// of it. Colonists walk at 2 m/s from room to room through the doors, which open as
 	// they are walked into and shut behind them, and one walk in four goes out of the west door of the
 	// first room to a point 3 to 40 m out and back. Walls and shut doors block sight and seen walls join
 	// the record, as in the game. Same timing as the walk, and VisionSystem::update timed on its own:
@@ -240,9 +238,7 @@ namespace {
 
 	void BM_PlayerVisibilityRooms(benchmark::State& state) {
 		const int		colonists = static_cast<int>(state.range(0));
-		const float		speed	  = static_cast<float>(state.range(1));
-		constexpr float kTick	  = 1.0F / 60.0F;
-		constexpr int	kTicks	  = 60 * 60 * 10;
+		constexpr int	kTicks	  = 36'000;
 		constexpr float kWalkMps  = 2.0F;
 
 		assets::ConstructionRegistry::Get().clear();
@@ -295,7 +291,7 @@ namespace {
 			for (int tick = 0; tick < kTicks; ++tick) {
 				for (Resident& resident : residents) {
 					glm::vec2  at		 = world::offset(kLanding, world.getComponent<ecs::Location>(resident.colonist)->point);
-					float	   remaining = kWalkMps * speed * kTick;
+					float	   remaining = kWalkMps * ticks::kSeconds;
 					while (remaining > 0.0F) {
 						if (resident.route.empty()) {
 							planWalk(resident, random);
@@ -313,15 +309,15 @@ namespace {
 					}
 					ecs::setPosition(world, resident.colonist, kLanding + at);
 				}
-				time.update(kTick); // a door waits for a look later than its last need
-				doors.update(kTick);
+				time.update(ticks::kSeconds); // a door waits for a look later than its last need
+				doors.update(ticks::kSeconds);
 				const auto visionStart = std::chrono::steady_clock::now();
-				vision.update(kTick);
+				vision.update(ticks::kSeconds);
 				visionMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - visionStart).count();
 				const std::size_t ringsBefore	   = visibility.seenArea().ringsRegistered();
 				const std::size_t footprintsBefore = visibility.footprintsEntered();
 				const auto		  start			   = std::chrono::steady_clock::now();
-				visibility.update(kTick);
+				visibility.update(ticks::kSeconds);
 				tickMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 				mostPending = std::max(mostPending, visibility.seenArea().shapesPending());
 				mostSweeps	= std::max(mostSweeps, visibility.seenArea().sweepsWaiting());
@@ -332,9 +328,9 @@ namespace {
 
 			const TickTimes times = timesOf(tickMs);
 			std::fprintf(stderr,
-						 "[PlayerVisibility rooms] %d colonists at %.0fx: tick ms mean %.4f p99 %.4f max %.3f (tick %d: %zu rings registered, %zu footprints "
+						 "[PlayerVisibility rooms] %d colonists: tick ms mean %.4f p99 %.4f max %.3f (tick %d: %zu rings registered, %zu footprints "
 						 "queued); rings %zu, dropped %zu, skipped %zu, footprints %zu, pending at most %zu and %zu at the end, sweeps built %zu, waiting at most %zu and %zu at the end, seen %.0f m2\n",
-						 colonists, static_cast<double>(speed), times.mean, times.p99, times.most, slowest.tick, slowest.rings, slowest.footprints,
+						 colonists, times.mean, times.p99, times.most, slowest.tick, slowest.rings, slowest.footprints,
 						 visibility.seenArea().ringsRegistered(), visibility.seenArea().shapesDropped(), visibility.seenArea().shapesSkipped(),
 						 visibility.footprintsEntered(), mostPending, visibility.seenArea().shapesPending(), visibility.seenArea().sweepsBuilt(), mostSweeps,
 						 visibility.seenArea().sweepsWaiting(), visibility.seenArea().record().squareMeters());
@@ -344,8 +340,8 @@ namespace {
 			state.counters["rings"]	  = static_cast<double>(visibility.seenArea().ringsRegistered());
 			state.counters["pending"] = static_cast<double>(mostPending);
 			const double visionTickMs = visionMs / static_cast<double>(kTicks);
-			std::fprintf(stderr, "  vision: %zu occluders, %llu polygons built, %.3f ms a tick, %.1f ms a second at 60 ticks\n", vision.walls().edgeCount(),
-						 static_cast<unsigned long long>(vision.polygonBuildCount()), visionTickMs, visionTickMs * 60.0);
+			std::fprintf(stderr, "  vision: %zu occluders, %llu polygons built, %.3f ms a tick\n", vision.walls().edgeCount(),
+						 static_cast<unsigned long long>(vision.polygonBuildCount()), visionTickMs);
 			state.counters["visionTickMs"] = visionTickMs;
 			benchmark::DoNotOptimize(iteration);
 		}
@@ -354,14 +350,11 @@ namespace {
 
 } // namespace
 
-BENCHMARK(BM_PlayerVisibilityRooms)->Args({10, 1})->Args({50, 1})->Args({10, 10})->Args({50, 10})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_PlayerVisibilityRooms)->Arg(10)->Arg(50)->Iterations(1)->Unit(benchmark::kMillisecond);
 
 BENCHMARK(BM_PlayerVisibilityWalk)
-	->Args({1, 1})
-	->Args({10, 1})
-	->Args({50, 1})
-	->Args({1, 10})
-	->Args({10, 10})
-	->Args({50, 10})
+	->Arg(1)
+	->Arg(10)
+	->Arg(50)
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);

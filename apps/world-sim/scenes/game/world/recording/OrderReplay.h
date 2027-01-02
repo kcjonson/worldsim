@@ -1,7 +1,6 @@
 #pragma once
 
-// Gives a recorded game's orders again (RecordedGame.h), each before the first update that begins no earlier than it was
-// given.
+// Gives a recorded game's orders again (RecordedGame.h), each before the update it was given before.
 
 #include "RecordedGame.h"
 
@@ -34,8 +33,8 @@ namespace world_sim {
 		explicit OrderReplay(Args args)
 			: with(std::move(args)) {}
 
-		/// Before the update that begins with the game `seconds` old.
-		void giveUntil(double seconds);
+		/// Before each update: those given by now.
+		void giveDue();
 
 		[[nodiscard]] bool isOver() const { return next == with.orders.size(); }
 

@@ -198,7 +198,7 @@ namespace ecs {
 		[[nodiscard]] uint64_t clock(const World& world) {
 			StateHash hash;
 			if (const auto* time = world.tryGetSystem<TimeSystem>()) {
-				hash.addAll(time->simulationSeconds(), time->speed());
+				hash.add(time->simulationSeconds());
 			}
 			return hash.value();
 		}
@@ -226,7 +226,7 @@ namespace ecs {
 				   }) +
 				   sumOver<Task>(world, [](StateHash& hash, const Task& task) {
 					   hash.addAll(
-						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.routeWaitTicks, task.awaitingSnap,
+						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.awaitingSnap,
 						   task.snapWaitDecisions, task.routeFailureDecided
 					   );
 					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {

@@ -393,9 +393,8 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(moodOf(colonist).target, 80.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).value, 100.0F);
 
-		time->setSpeed(GameSpeed::VeryFast);
-		world.update(6.0F);
-		EXPECT_FLOAT_EQ(moodOf(colonist).value, 95.0F) << "6 real seconds at 10x is one game hour";
+		world.update(60.0F);
+		EXPECT_FLOAT_EQ(moodOf(colonist).value, 95.0F) << "a minute of play is one game hour";
 	}
 
 	TEST_F(MoodSystemTest, CauseIsTheLargestNegativeNeedOrThought) {

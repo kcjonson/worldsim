@@ -6,7 +6,7 @@
 // containers that want items. It's the primary goal generator for Haul tasks.
 //
 // Design:
-// - Runs periodically (not every frame)
+// - Runs periodically (not every update)
 // - One umbrella goal per installed storage container with rules, full or not; none while it is packaged. Somebody's own
 //   accepts nothing by name, so the colony's goods stay out of it: only what its owner owns goes in, by its id
 // - Lists the owned things that belong in another storage container (OwnedHaul), whoever hauls them
@@ -55,10 +55,10 @@ namespace ecs {
 	class StorageGoalSystem : public ISystem {
 	  public:
 		/// The updates from one pass over the containers to the next.
-		static constexpr uint32_t updateFrameInterval = ticks::updatesFor(1.0);
+		static constexpr uint32_t kPassUpdates = ticks::updatesFor(1.0);
 
 		/// Update storage goals
-		/// @param deltaTime Time since last frame (seconds)
+		/// @param deltaTime Seconds of play in this update
 		void update(float deltaTime) override;
 
 		[[nodiscard]] int		  priority() const override { return 55; }
@@ -93,9 +93,9 @@ namespace ecs {
 
 		std::vector<OwnedHaul> hauls;
 
-		// Throttle updates (not needed every frame), but one given to somebody wants nothing from that moment
+		// Throttle updates (not needed every time), but one given to somebody wants nothing from that moment
 		uint64_t				 ownersSeen = 0;
-		uint32_t				 frameCounter = 0;
+		uint32_t				 updatesSincePass = 0;
 
 		// Statistics
 		size_t activeGoalCount = 0;

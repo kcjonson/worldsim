@@ -98,6 +98,7 @@
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
 #include <ecs/LandingPoints.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::kLanding;
@@ -121,7 +122,7 @@ namespace {
 	template struct ExposeNeedVisits<&ecs::AIDecisionSystem::needSourceVisits>;
 #endif
 
-	constexpr float kTickSeconds = 1.0F / 60.0F;
+	constexpr float kTickSeconds = ticks::kSeconds;
 	constexpr int	kWarmup = 3;
 	constexpr int	kDecisions = 200;
 

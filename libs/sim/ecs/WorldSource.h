@@ -45,7 +45,7 @@ namespace ecs {
 	void layOnPile(ResourceStack& pile, Goods goods);
 
 	/// A pile of `defNameId` has landed at `position`, let go by whoever stands at `droppedFrom`: each colonist there knows
-	/// of it at once. Sight looks at a colonist one update in five, and until it did, the goods he had just put down would
+	/// of it at once. Sight looks at a colonist one update in three, and until it did, the goods he had just put down would
 	/// be neither claimed nor known, and he would set out to cut the same again.
 	void rememberLandedPile(World& world, uint32_t defNameId, world::WorldPoint position, world::WorldPoint droppedFrom);
 

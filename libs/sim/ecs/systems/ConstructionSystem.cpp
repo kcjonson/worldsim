@@ -101,8 +101,8 @@ namespace ecs {
 		refreshWallStands();
 		emptyItemsBeingTakenApart();
 
-		m_frameCounter++;
-		if (m_frameCounter < kUpdateFrameInterval) {
+		m_updatesSincePass++;
+		if (m_updatesSincePass < kPassUpdates) {
 			if (structureCompleted) {
 				structureCompleted = false;
 				openHostedSites();
@@ -110,10 +110,10 @@ namespace ecs {
 			if (!suppliedSites.empty()) {
 				startSuppliedSites();
 			}
-			lookOverNextTile();
+			lookOverTiles();
 			return;
 		}
-		m_frameCounter = 0;
+		m_updatesSincePass = 0;
 		structureCompleted = false;
 		suppliedSites.clear();
 		sitesAwaitingHost.clear();
@@ -159,6 +159,14 @@ namespace ecs {
 		clearing.clearDoorways(*world);
 		clearing.endPass();
 		bareSites();
+	}
+
+	void ConstructionSystem::lookOverTiles() {
+		const auto			dearLooks = [this] { return clearing.placedReads() + clearing.setDownSearches(); };
+		const std::uint64_t before = dearLooks();
+		for (int tile = 0; tile < kTilesPerUpdate && fieldLookedOver.has_value() && dearLooks() == before; ++tile) {
+			lookOverNextTile();
+		}
 	}
 
 	void ConstructionSystem::lookOverNextTile() {

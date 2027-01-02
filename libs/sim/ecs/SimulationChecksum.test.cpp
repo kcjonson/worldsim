@@ -162,7 +162,7 @@ namespace ecs {
 				worked.begin(stretch);
 			};
 			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
-				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast); }},
+				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().skipTime(1.0); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
 				{ChecksumPart::Positions, [&] { setPosition(world, mover, pointFromLanding({1.001F, 2.0F})); }},
 				{ChecksumPart::Memories, [&] { world.getComponent<Memory>(mover)->rememberWorldEntity(pointFromLanding({9.0F, 9.0F}), 3, 1); }},

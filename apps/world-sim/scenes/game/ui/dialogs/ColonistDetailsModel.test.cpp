@@ -175,6 +175,35 @@ namespace world_sim::test {
 	}
 
 	// A mod may give a creature its own need, which no behavior labels: the task reads as it would serving none.
+	// Without it the wait for a route flickers up at every trip, or stays hidden however long it is.
+	TEST_F(ColonistDetailsBelongingsTest, AWaitForARouteIsToldOnceItHasLastedARealMoment) {
+		ecs::Task waiting;
+		ASSERT_TRUE(ecs::testing::holdChain(waiting, ecs::testing::shippedEntries(), "common/wander"));
+		waiting.state = ecs::TaskState::Moving;
+		waiting.navState = ecs::NavState::AwaitingRoute;
+		waiting.routeTicket = 7;
+		world.addComponent<ecs::Task>(colonist, std::move(waiting));
+		ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
+		const auto after = [&](float seconds) {
+			(void)model.refresh(world, colonist, seconds);
+			return model.bio().currentTask;
+		};
+
+		const std::string onTheWay = after(0.1F);
+		EXPECT_NE(onTheWay, "Finding a way");
+		EXPECT_EQ(after(0.1F), onTheWay);
+		EXPECT_EQ(after(0.1F), "Finding a way");
+
+		task.navState = ecs::NavState::Traveling;
+		EXPECT_EQ(after(0.1F), "Re-routing");
+		task.routeTicket = 8;
+		EXPECT_EQ(after(0.1F), onTheWay) << "another route, asked for just now";
+		EXPECT_EQ(after(0.1F), onTheWay);
+		EXPECT_EQ(after(0.1F), "Re-routing");
+		task.routeTicket = 0;
+		EXPECT_EQ(after(0.1F), onTheWay);
+	}
+
 	TEST_F(ColonistDetailsBelongingsTest, AChainForANeedWithNoBehaviorLabelReadsAsOneServingNone) {
 		assets::EntryLibrary library;
 		library.needIds = {"wonder"};

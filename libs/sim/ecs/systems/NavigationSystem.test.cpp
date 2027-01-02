@@ -95,6 +95,7 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <ecs/TestPlanetClock.test.h>
+#include <ticks/Tick.h>
 
 using ecs::test::fromLanding;
 using ecs::test::isNear;
@@ -1691,7 +1692,7 @@ TEST_F(NavigationSystemTest, MovedColliderEntityLeavesItsOldSpotPastARemovalBack
 	registerSpawnables();
 	registerObstacle("Test_NavBacklogPost", 0.1F);
 	std::vector<glm::vec2> posts;
-	for (int row = 0; row < 10; ++row) {
+	for (int row = 0; row < 15; ++row) {
 		for (int column = 0; column < 20; ++column) {
 			posts.push_back({100.0F + 2.0F * static_cast<float>(column), 100.0F + 2.0F * static_cast<float>(row)});
 		}
@@ -2243,8 +2244,8 @@ TEST_F(NavigationSystemTest, FelledBacklogDoesntHoldBackAdds) {
 	std::vector<glm::vec2>				ahead;
 	const glm::vec2						aheadAt{-228.0F, 214.0F};
 	for (int i = 0; i < 20; ++i) {
-		for (int j = 0; j < 10; ++j) {
-			lost.push_back({200.0F + 3.0F * static_cast<float>(i), 200.0F + 3.0F * static_cast<float>(j)});
+		for (int j = 0; j < 15; ++j) {
+			lost.push_back({202.0F + 2.6F * static_cast<float>(i), 196.0F + 2.6F * static_cast<float>(j)});
 		}
 	}
 	// Two rings past the other mover's first limit, inside the one his grown sight takes.
@@ -4298,10 +4299,16 @@ TEST_F(NavigationSystemTest, RemovalsInATickArePatchedOnce) {
 // limit lands without it, and its ground there is walkable.
 TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	registerObstacle("Test_NavWaitFellObstacle", 0.4F);
-	const std::array<glm::vec2, 2> movers{glm::vec2{-200.0F, 100.0F}, glm::vec2{200.0F, 100.0F}};
-	const glm::vec2				   band{kColonistRange + 0.5F * kSightGrowthShortOfUrgent, 0.0F};
-	const std::array<glm::vec2, 2> obstacles{movers[0] + band, movers[1] + band};
-	const std::array<glm::vec2, 2> past{movers[0] - band, movers[1] - band};
+	constexpr std::size_t kMovers = kBudget.grounds + 1;
+	const glm::vec2		  band{kColonistRange + 0.5F * kSightGrowthShortOfUrgent, 0.0F};
+	std::array<glm::vec2, kMovers> movers{};
+	std::array<glm::vec2, kMovers> obstacles{};
+	std::array<glm::vec2, kMovers> past{};
+	for (std::size_t mover = 0; mover < kMovers; ++mover) {
+		movers[mover] = {-200.0F + 200.0F * static_cast<float>(mover), 100.0F};
+		obstacles[mover] = movers[mover] + band;
+		past[mover] = movers[mover] - band;
+	}
 	PlacementExecutor				executor(AssetRegistry::Get());
 	placeObstacles(executor, "Test_NavWaitFellObstacle", std::vector<glm::vec2>(obstacles.begin(), obstacles.end()));
 
@@ -4315,16 +4322,17 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 		lookouts.push_back(meshDisc(world, at, kColonistRange));
 	}
 	settle(sys);
-	ASSERT_FALSE(sys.inSimArea(kLanding + obstacles[0]));
-	ASSERT_FALSE(sys.inSimArea(kLanding + obstacles[1]));
-	// Their sight grows: two limits, neither urgent, one a tick.
+	for (const glm::vec2 obstacle : obstacles) {
+		ASSERT_FALSE(sys.inSimArea(kLanding + obstacle));
+	}
+	// Their sight grows: one limit more than a tick takes, none urgent.
 	for (const EntityID lookout : lookouts) {
 		world.getComponent<Memory>(lookout)->sightRadius += kSightGrowthShortOfUrgent;
 	}
-	ASSERT_EQ(kBudget.grounds, 1U);
 	step(world, sys);
-	ASSERT_NE(sys.inSimArea(kLanding + past[0]), sys.inSimArea(kLanding + past[1])) << "one limit a tick";
-	const std::size_t waiting = sys.inSimArea(kLanding + past[0]) ? 1 : 0;
+	const auto isWaiting = [&](glm::vec2 at) { return !sys.inSimArea(kLanding + at); };
+	ASSERT_EQ(std::ranges::count_if(past, isWaiting), 1) << "so many limits a tick";
+	const auto waiting = static_cast<std::size_t>(std::ranges::find_if(past, isWaiting) - past.begin());
 	ASSERT_TRUE(sys.isBuilding());
 	ASSERT_TRUE(executor.removeEntity((kLanding + glm::vec2(obstacles[waiting].x, obstacles[waiting].y)).chunk(), kLanding + obstacles[waiting], "Test_NavWaitFellObstacle"));
 
@@ -4334,7 +4342,7 @@ TEST_F(NavigationSystemTest, FelledWhileItsLimitWaitsNeverEnters) {
 	const world::WorldPoint felled = kLanding + obstacles[waiting];
 	const PlacedEntity		felledObstacle{.defName = "Test_NavWaitFellObstacle", .offset = assets::ChunkOffset::of(felled)};
 	EXPECT_FALSE(sys.placedObstacleInNavMesh(felledObstacle.point(felled.chunk()), felledObstacle));
-	EXPECT_TRUE(obstacleMeshed(sys, obstacles[1 - waiting])) << "the other stays";
+	EXPECT_TRUE(obstacleMeshed(sys, obstacles[waiting == 0 ? 1 : 0])) << "the others stay";
 	EXPECT_FALSE(sys.isBuilding());
 }
 
@@ -4526,29 +4534,24 @@ TEST_F(NavigationSystemTest, GoalRingedByObstaclesHasNoKnownWay) {
 	}
 }
 
-// A colonist's route runs through a built wall he has never seen. Held against it, he learns it is there and walks round it,
-// at the slowest and the fastest speed.
+// A colonist's route runs through a built wall he has never seen. Held against it, he learns it is there and walks round it.
 TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
 	const glm::vec2 from{15.0F, 20.0F};
 	const glm::vec2 goal{25.0F, 20.0F};
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-		SCOPED_TRACE(static_cast<int>(speed));
-		WalkRig			rig({20.0F, 20.0F});
-		const SegmentId wall = buildWall(rig.cw, {20000, 16000}, {20000, 24000});
-		rig.start();
-		rig.addWallCollision();
-		rig.clock.setSpeed(speed);
-		const EntityID colonist = rig.walker(from, goal);
-		const Memory&  memory = *rig.world.getComponent<Memory>(colonist);
-		ASSERT_FALSE(memory.knowsSegment(wall));
+	WalkRig			rig({20.0F, 20.0F});
+	const SegmentId wall = buildWall(rig.cw, {20000, 16000}, {20000, 24000});
+	rig.start();
+	rig.addWallCollision();
+	const EntityID colonist = rig.walker(from, goal);
+	const Memory&  memory = *rig.world.getComponent<Memory>(colonist);
+	ASSERT_FALSE(memory.knowsSegment(wall));
 
-		const auto at = [&] { return world::offset(kLanding, rig.world.getComponent<Location>(colonist)->point); };
-		for (int i = 0; i < 1800 && glm::distance(at(), goal) > 0.2F; ++i) {
-			rig.world.update(1.0F / 60.0F);
-		}
-		EXPECT_TRUE(memory.knowsSegment(wall));
-		EXPECT_LT(glm::distance(at(), goal), 0.2F) << "stood at (" << at().x << ", " << at().y << ")";
+	const auto at = [&] { return world::offset(kLanding, rig.world.getComponent<Location>(colonist)->point); };
+	for (int i = 0; i < 600 && glm::distance(at(), goal) > 0.2F; ++i) {
+		rig.world.update(ticks::kSeconds);
 	}
+	EXPECT_TRUE(memory.knowsSegment(wall));
+	EXPECT_LT(glm::distance(at(), goal), 0.2F) << "stood at (" << at().x << ", " << at().y << ")";
 }
 
 // Shoved back out of a corridor he was walking into, to beside its mouth, he still makes for the far end and is held on the
@@ -5808,15 +5811,14 @@ namespace {
 
 		// One tick, in which nobody goes farther than he walks, and the door shuts on nobody.
 		void tick(const std::vector<EntityID>& movers) {
-			constexpr float		   kTick = 1.0F / 60.0F;
 			std::vector<glm::vec2> before;
 			for (const EntityID mover : movers) {
 				before.push_back(at(mover));
 			}
-			world.update(kTick);
+			world.update(ticks::kSeconds);
 			for (std::size_t index = 0; index < movers.size(); ++index) {
 				const EntityID mover = movers[index];
-				const float	   stride = world.getComponent<MovementTarget>(mover)->speed * clock.speedScale() * kTick;
+				const float	   stride = world.getComponent<MovementTarget>(mover)->speed * ticks::kSeconds;
 				EXPECT_LT(glm::distance(at(mover), before[index]), stride + kTolerance) << "pushed at (" << at(mover).x << ", " << at(mover).y << ")";
 				EXPECT_TRUE(doors.stateOf(door)->isOpen || !isInDoorway(mover)) << "shut on at y " << at(mover).y;
 			}
@@ -5830,87 +5832,74 @@ namespace {
 
 // Locked with no more than his leading edge in the doorway, he goes through all the same, or back out if he is sent there.
 TEST_F(NavigationSystemTest, WhoeverIsInADoorwayAsItLocksLeavesItEitherWay) {
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-		for (const bool isSentBack : {false, true}) {
-			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << (isSentBack ? ", sent back" : ", going on"));
-			LockRig		   rig;
-			const EntityID mover = rig.sent({2.0F, -2.0F}, {1.0F, 2.0F});
-			rig.clock.setSpeed(speed);
-			for (int tick = 0; tick < 600 && !rig.isInDoorway(mover); ++tick) {
-				rig.tick({mover});
-			}
-			ASSERT_TRUE(rig.isInDoorway(mover));
-			if (speed == GameSpeed::Normal) {
-				ASSERT_LT(rig.at(mover).y, -0.1F) << "only his edge is to be in it";
-			}
-			ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
-			if (isSentBack) {
-				ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(mover, fromLanding(6.0F, -2.0F)).has_value());
-			}
-			for (int tick = 0; tick < 600; ++tick) {
-				rig.tick({mover});
-			}
-			const glm::vec2 stands = rig.at(mover);
-			const glm::vec2 goal = isSentBack ? glm::vec2{6.0F, -2.0F} : glm::vec2{1.0F, 2.0F};
-			EXPECT_LT(glm::distance(stands, goal), 0.5F) << "he stands at (" << stands.x << ", " << stands.y << ")";
-
-			// Out of it, the door is locked to him as to anyone.
-			const bool wasInside = stands.y > 0.0F;
-			ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(mover, kLanding + (wasInside ? kOutside : kInside)).has_value());
-			for (int tick = 0; tick < 300; ++tick) {
-				rig.tick({mover});
-			}
-			EXPECT_EQ(rig.at(mover).y > 0.0F, wasInside);
-			EXPECT_FALSE(rig.isTold(mover)) << "left walking at the shut door";
+	for (const bool isSentBack : {false, true}) {
+		SCOPED_TRACE(::testing::Message() << (isSentBack ? "sent back" : "going on"));
+		LockRig		   rig;
+		const EntityID mover = rig.sent({2.0F, -2.0F}, {1.0F, 2.0F});
+		for (int tick = 0; tick < 600 && !rig.isInDoorway(mover); ++tick) {
+			rig.tick({mover});
 		}
+		ASSERT_TRUE(rig.isInDoorway(mover));
+		ASSERT_LT(rig.at(mover).y, -0.1F) << "only his edge is to be in it";
+		ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+		if (isSentBack) {
+			ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(mover, fromLanding(6.0F, -2.0F)).has_value());
+		}
+		for (int tick = 0; tick < 600; ++tick) {
+			rig.tick({mover});
+		}
+		const glm::vec2 stands = rig.at(mover);
+		const glm::vec2 goal = isSentBack ? glm::vec2{6.0F, -2.0F} : glm::vec2{1.0F, 2.0F};
+		EXPECT_LT(glm::distance(stands, goal), 0.5F) << "he stands at (" << stands.x << ", " << stands.y << ")";
+
+		// Out of it, the door is locked to him as to anyone.
+		const bool wasInside = stands.y > 0.0F;
+		ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(mover, kLanding + (wasInside ? kOutside : kInside)).has_value());
+		for (int tick = 0; tick < 300; ++tick) {
+			rig.tick({mover});
+		}
+		EXPECT_EQ(rig.at(mover).y > 0.0F, wasInside);
+		EXPECT_FALSE(rig.isTold(mover)) << "left walking at the shut door";
 	}
 }
 
 // Standing in the doorway with nowhere to go as it locks, he steps out of it by the nearer side at his walking pace, and it
 // shuts behind him. So does one shoved in before the first is out. An unlocked doorway he may stand in.
 TEST_F(NavigationSystemTest, WhoeverStandsInADoorwayAsItLocksStepsOutOfIt) {
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-		for (const float off : {-0.2F, 0.1F}) {
-			SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed) << ", standing at y " << off);
-			LockRig				 rig;
-			const EntityID		 first = rig.sent({2.0F, -3.0F}, {2.0F, -3.0F});
-			const EntityID		 second = rig.sent({5.0F, -3.0F}, {5.0F, -3.0F});
-			const std::vector	 both{first, second};
-			const auto			 setAt = [&rig](EntityID mover, glm::vec2 at) { ecs::setPosition(rig.world, mover, kLanding + at); };
-			for (int tick = 0; tick < 60; ++tick) {
-				rig.tick(both);
-			}
-			ASSERT_FALSE(rig.isTold(first) || rig.isTold(second));
-			setAt(first, {2.0F, off});
-			rig.clock.setSpeed(speed);
-			for (int tick = 0; tick < 60; ++tick) {
-				rig.tick(both);
-			}
-			EXPECT_LT(glm::distance(rig.at(first), {2.0F, off}), LockRig::kTolerance) << "moved from an unlocked doorway";
-
-			ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+	for (const float off : {-0.2F, 0.1F}) {
+		SCOPED_TRACE(::testing::Message() << "standing at y " << off);
+		LockRig				 rig;
+		const EntityID		 first = rig.sent({2.0F, -3.0F}, {2.0F, -3.0F});
+		const EntityID		 second = rig.sent({5.0F, -3.0F}, {5.0F, -3.0F});
+		const std::vector	 both{first, second};
+		const auto			 setAt = [&rig](EntityID mover, glm::vec2 at) { ecs::setPosition(rig.world, mover, kLanding + at); };
+		for (int tick = 0; tick < 60; ++tick) {
 			rig.tick(both);
-			EXPECT_GT(std::abs(rig.at(first).y), std::abs(off)) << "he waits";
-			const bool isShovedIn = speed == GameSpeed::Normal;
-			if (isShovedIn) {
-				ASSERT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
-				setAt(second, {1.7F, -off});
-			}
-			for (int tick = 0; tick < 60; ++tick) {
-				rig.tick(both);
-			}
-			EXPECT_FALSE(rig.isInDoorway(first)) << "at y " << rig.at(first).y;
-			EXPECT_EQ(rig.at(first).y > 0.0F, off > 0.0F);
-			if (isShovedIn) {
-				EXPECT_FALSE(rig.isInDoorway(second)) << "at y " << rig.at(second).y;
-			}
-			EXPECT_FALSE(rig.doors.stateOf(rig.door)->isOpen);
-			const glm::vec2 stands = rig.at(first);
-			for (int tick = 0; tick < 60; ++tick) {
-				rig.tick(both);
-			}
-			EXPECT_LT(glm::distance(rig.at(first), stands), LockRig::kTolerance) << "he goes on past it";
 		}
+		ASSERT_FALSE(rig.isTold(first) || rig.isTold(second));
+		setAt(first, {2.0F, off});
+		for (int tick = 0; tick < 60; ++tick) {
+			rig.tick(both);
+		}
+		EXPECT_LT(glm::distance(rig.at(first), {2.0F, off}), LockRig::kTolerance) << "moved from an unlocked doorway";
+
+		ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+		rig.tick(both);
+		EXPECT_GT(std::abs(rig.at(first).y), std::abs(off)) << "he waits";
+		ASSERT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+		setAt(second, {1.7F, -off});
+		for (int tick = 0; tick < 60; ++tick) {
+			rig.tick(both);
+		}
+		EXPECT_FALSE(rig.isInDoorway(first)) << "at y " << rig.at(first).y;
+		EXPECT_EQ(rig.at(first).y > 0.0F, off > 0.0F);
+		EXPECT_FALSE(rig.isInDoorway(second)) << "at y " << rig.at(second).y;
+		EXPECT_FALSE(rig.doors.stateOf(rig.door)->isOpen);
+		const glm::vec2 stands = rig.at(first);
+		for (int tick = 0; tick < 60; ++tick) {
+			rig.tick(both);
+		}
+		EXPECT_LT(glm::distance(rig.at(first), stands), LockRig::kTolerance) << "he goes on past it";
 	}
 }
 
@@ -5988,47 +5977,43 @@ TEST_F(NavigationSystemTest, HeStepsOutOfALockedDoorwayWhereThereIsRoom) {
 // A stride short of a doorway somebody ahead of him holds open as it locks, he stops there, and neither follows him in nor
 // walks at the door once it is shut.
 TEST_F(NavigationSystemTest, NobodyFollowsAnotherThroughADoorLockedWhileItIsHeldOpen) {
-	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-		SCOPED_TRACE(::testing::Message() << "speed " << static_cast<int>(speed));
-		LockRig		   rig;
-		const EntityID leader = rig.sent({2.0F, -3.0F}, {1.0F, 2.0F});
-		const EntityID follower = rig.sent({2.0F, -3.65F}, {3.0F, 2.0F});
-		for (int tick = 0; tick < 60 && !(rig.isTold(leader) && rig.isTold(follower)); ++tick) {
-			rig.tick({leader, follower});
-		}
-		ASSERT_TRUE(rig.isTold(leader) && rig.isTold(follower));
-
-		rig.clock.setSpeed(speed);
-		const auto isAStrideOff = [&rig, follower] {
-			const float stride = rig.world.getComponent<MovementTarget>(follower)->speed * rig.clock.speedScale() / 60.0F;
-			return rig.at(follower).y + stride > -LockRig::kInDoorway;
-		};
-		for (int tick = 0; tick < 600 && !isAStrideOff(); ++tick) {
-			rig.tick({leader, follower});
-		}
-		ASSERT_TRUE(isAStrideOff());
-		ASSERT_FALSE(rig.isInDoorway(follower));
-		ASSERT_LT(rig.at(follower).y, 0.0F);
-		ASSERT_TRUE(rig.isInDoorway(leader)) << "at y " << rig.at(leader).y;
-		ASSERT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
-		ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
-
-		float	   farthest = rig.at(follower).y;
-		const auto standsOutside = [&] {
-			for (int tick = 0; tick < 600; ++tick) {
-				rig.tick({leader, follower});
-				farthest = std::max(farthest, rig.at(follower).y);
-			}
-			EXPECT_LT(farthest, LockRig::kTolerance - LockRig::kInDoorway) << "he went in after the lock";
-			EXPECT_FALSE(rig.isTold(follower)) << "left walking at the shut door";
-		};
-		standsOutside();
-		EXPECT_LT(glm::distance(rig.at(leader), {1.0F, 2.0F}), 0.5F) << "whoever held it open goes on";
-		EXPECT_FALSE(rig.doors.stateOf(rig.door)->isOpen);
-
-		ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(follower, kLanding + kInside).has_value());
-		standsOutside();
+	LockRig		   rig;
+	const EntityID leader = rig.sent({2.0F, -3.0F}, {1.0F, 2.0F});
+	const EntityID follower = rig.sent({2.0F, -3.65F}, {3.0F, 2.0F});
+	for (int tick = 0; tick < 60 && !(rig.isTold(leader) && rig.isTold(follower)); ++tick) {
+		rig.tick({leader, follower});
 	}
+	ASSERT_TRUE(rig.isTold(leader) && rig.isTold(follower));
+
+	const auto isAStrideOff = [&rig, follower] {
+		const float stride = rig.world.getComponent<MovementTarget>(follower)->speed * ticks::kSeconds;
+		return rig.at(follower).y + stride > -LockRig::kInDoorway;
+	};
+	for (int tick = 0; tick < 600 && !isAStrideOff(); ++tick) {
+		rig.tick({leader, follower});
+	}
+	ASSERT_TRUE(isAStrideOff());
+	ASSERT_FALSE(rig.isInDoorway(follower));
+	ASSERT_LT(rig.at(follower).y, 0.0F);
+	ASSERT_TRUE(rig.isInDoorway(leader)) << "at y " << rig.at(leader).y;
+	ASSERT_TRUE(rig.doors.stateOf(rig.door)->isOpen);
+	ASSERT_TRUE(rig.cw.setDoorSetting(rig.door, DoorSetting::LockedClosed));
+
+	float	   farthest = rig.at(follower).y;
+	const auto standsOutside = [&] {
+		for (int tick = 0; tick < 600; ++tick) {
+			rig.tick({leader, follower});
+			farthest = std::max(farthest, rig.at(follower).y);
+		}
+		EXPECT_LT(farthest, LockRig::kTolerance - LockRig::kInDoorway) << "he went in after the lock";
+		EXPECT_FALSE(rig.isTold(follower)) << "left walking at the shut door";
+	};
+	standsOutside();
+	EXPECT_LT(glm::distance(rig.at(leader), {1.0F, 2.0F}), 0.5F) << "whoever held it open goes on";
+	EXPECT_FALSE(rig.doors.stateOf(rig.door)->isOpen);
+
+	ASSERT_TRUE(rig.ai->issuePlayerMoveOrder(follower, kLanding + kInside).has_value());
+	standsOutside();
 }
 
 // --- Anchored ground stays -----------------------------------------------------------------------
@@ -6699,15 +6684,14 @@ TEST_F(NavigationSystemTest, EachSearchHoldsLimitsForItsOwnWindowOnly) {
 	EXPECT_EQ(sys.routeStats().ticksHeld, static_cast<std::uint64_t>(kLastHeld - 1));
 }
 
-// A mover walking out of meshed ground at the fastest game speed while searches hold every limit
+// A mover walking out of meshed ground at 20 m/s while searches hold every limit
 // that is not urgent: each tick what he sees is meshed, because his limit goes in the tick it turns
 // urgent, through the hold.
 TEST_F(NavigationSystemTest, UrgentLimitLandsThroughAHold) {
 	RouteField		  field;
 	NavigationSystem& sys = field.sys;
-	TimeSystem&		  time = field.world.registerSystem<TimeSystem>(testPlanetClock());
-	time.setSpeed(GameSpeed::VeryFast);
-	const float		stride = MovementTarget{}.speed * time.speedScale() * kTick;
+	field.world.registerSystem<TimeSystem>(testPlanetClock());
+	const float		stride = 20.0F * kTick;
 	const glm::vec2 from{64.0F, 130.0F}; // beside the field, his limit reaching past its meshed ground
 	const EntityID	walker = field.world.createEntity();
 	ecs::setPosition(field.world, walker, kLanding + from);
@@ -7584,7 +7568,7 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 	placeObstacles(executor, "Test_NavCrowdWalkObstacle", obstacles);
 	World			  world;
 	NavigationSystem& sys  = world.registerSystem<NavigationSystem>();
-	TimeSystem&		  time = world.registerSystem<TimeSystem>(testPlanetClock());
+	world.registerSystem<TimeSystem>(testPlanetClock());
 	sys.setGround(openLand());
 	sys.setPlacementData(&executor);
 	std::vector<EntityID> walkers;
@@ -7593,9 +7577,8 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 	}
 	settle(sys);
 
-	const auto walk = [&](GameSpeed speed, float distance) {
-		time.setSpeed(speed);
-		const float stride = MovementTarget{}.speed * time.speedScale() * kTick;
+	const auto walk = [&](float metersPerSecond, float distance) {
+		const float stride = metersPerSecond * kTick;
 		for (int tick = 0; static_cast<float>(tick) * stride < distance; ++tick) {
 			for (const EntityID w : walkers) {
 				ecs::setPosition(world, w, kLanding + (world::offset(kLanding, world.getComponent<ecs::Location>(w)->point) + glm::vec2{stride, 0.0F}));
@@ -7610,9 +7593,9 @@ TEST_F(NavigationSystemTest, WalkersNeverSeePastTheMesh) {
 			}
 		}
 	};
-	walk(GameSpeed::Normal, 1.25F * kSightBufferMeters); // past the buffer, so on ground meshed as they go
+	walk(2.0F, 1.25F * kSightBufferMeters); // past the buffer, so on ground meshed as they go
 	ASSERT_FALSE(HasFailure());
-	walk(GameSpeed::VeryFast, 8.0F * kSightBufferMeters);
+	walk(20.0F, 8.0F * kSightBufferMeters);
 }
 
 // A mover whose urgent limit cannot go in (its chunk's placement is not ready) stops where what he
@@ -7635,7 +7618,7 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
-	world.registerSystem<TimeSystem>(testPlanetClock()).setSpeed(GameSpeed::VeryFast);
+	world.registerSystem<TimeSystem>(testPlanetClock());
 	sys.setGround(openLand());
 	sys.setPlacementData(&executor);
 	const std::vector<glm::vec2> route{from, {edge + 60.0F, from.y}};
@@ -7646,8 +7629,9 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 	const NavPath&	path	 = *world.getComponent<NavPath>(walker);
 	float			last	 = world::offset(kLanding, position.point).x;
 	int				still	 = 0;
+	constexpr float kLongTick = 1.0F / 6.0F; // a third of a metre's stride
 	for (int tick = 0; tick < 600 && still < 60; ++tick) {
-		world.update(1.0F / 60.0F);
+		world.update(kLongTick);
 		ASSERT_TRUE(sightMeshed(sys, world::offset(kLanding, position.point), kDefaultSightRadius)) << "tick " << tick;
 		ASSERT_GE(world::offset(kLanding, position.point).x, last) << "tick " << tick << ": stepped back";
 		ASSERT_NEAR(world::offset(kLanding, position.point).y, from.y, 0.01F) << "tick " << tick << ": slid";
@@ -7667,7 +7651,7 @@ TEST_F(NavigationSystemTest, MoverWhoseUrgentLimitCannotLandStopsShortAndWalksOn
 
 	placeNothingElsewhere(executor);
 	for (int tick = 0; tick < 600 && world.getComponent<Task>(walker)->state == TaskState::Moving; ++tick) {
-		world.update(1.0F / 60.0F);
+		world.update(kLongTick);
 		ASSERT_TRUE(sightMeshed(sys, world::offset(kLanding, position.point), kDefaultSightRadius)) << "tick " << tick;
 		ASSERT_GE(world::offset(kLanding, position.point).x, last) << "tick " << tick << ": stepped back";
 		last = world::offset(kLanding, position.point).x;
@@ -7684,8 +7668,7 @@ TEST_F(NavigationSystemTest, MoverInsideGroundOthersMeshedIsNeitherUrgentNorStop
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	world.registerSystem<MovementSystem>();
 	world.registerSystem<PhysicsSystem>();
-	TimeSystem& time = world.registerSystem<TimeSystem>(testPlanetClock());
-	time.setSpeed(GameSpeed::VeryFast);
+	world.registerSystem<TimeSystem>(testPlanetClock());
 	sys.setGround(openLand());
 	wireEmptyPlacement(sys);
 	const float r = kDefaultSightRadius + kSightBufferMeters;
@@ -7695,11 +7678,12 @@ TEST_F(NavigationSystemTest, MoverInsideGroundOthersMeshedIsNeitherUrgentNorStop
 	const EntityID				 walker = routeWalker(world, route);
 	settle(sys);
 
-	const float		stride	 = MovementTarget{}.speed * time.speedScale() / 60.0F;
+	constexpr float	kLongTick = 1.0F / 6.0F;
+	const float		stride	 = MovementTarget{}.speed * kLongTick;
 	const Location& position = *world.getComponent<Location>(walker);
 	for (int tick = 0; tick < 600 && world.getComponent<Task>(walker)->state == TaskState::Moving; ++tick) {
 		const float before = world::offset(kLanding, position.point).x;
-		world.update(1.0F / 60.0F);
+		world.update(kLongTick);
 		if (before < route.back().x - stride) {
 			ASSERT_GT(world::offset(kLanding, position.point).x - before, 0.5F * stride) << "tick " << tick << ": held back";
 		}

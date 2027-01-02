@@ -10,7 +10,7 @@
 
 namespace ecs {
 
-// Dynamic spatial hash for moving agents, keyed by the active grid's cells (WorldGrid::cell). Rebuilt each frame: clear() empties every cell, then every agent is
+// Dynamic spatial hash for moving agents, keyed by the active grid's cells (WorldGrid::cell). Rebuilt each update: clear() empties every cell, then every agent is
 // re-inserted at its new position. A cell keeps its storage while agents stand in it and goes at the first clear
 // after a rebuild left it empty, so the map holds only cells occupied in the last two rebuilds (it cannot
 // accumulate empty cells as agents roam the world).

@@ -257,7 +257,7 @@ TEST(CanceledPlanGameTest, ARecordedCancelIsPlayedAgain) {
 			}
 			recorder->beforeUpdate();
 			game.step();
-			recorder->afterUpdate(1.0F / 60.0F);
+			recorder->afterUpdate();
 			played.push_back(game.checksum());
 		}
 		EXPECT_EQ(plans.world().get(floor), nullptr);
@@ -383,7 +383,7 @@ TEST(TakenApartGameTest, ARecordedOrderItsCancelAndARemovalArePlayedAgain) {
 			}
 			recorder->beforeUpdate();
 			game.step();
-			recorder->afterUpdate(1.0F / 60.0F);
+			recorder->afterUpdate();
 			played.push_back(game.checksum());
 		}
 	}

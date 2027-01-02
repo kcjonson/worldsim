@@ -234,7 +234,9 @@ namespace ecs {
 			struct Chunk {
 				world::ChunkCoordinate coord;
 				bool				   isPlaced = false;
-				std::uint64_t		   index = 0; // SpatialIndex::membershipVersion, which no two indices share
+				/// SpatialIndex::membershipVersion, which no two indices share; 0 unless placed, or a chunk only the camera
+				/// holds would have a tile read, and a read decides how far a round gets in an update.
+				std::uint64_t index = 0;
 
 				bool operator==(const Chunk&) const = default;
 			};

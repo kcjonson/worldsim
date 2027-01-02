@@ -6,6 +6,8 @@ Created: 2026-11-09
 Epic: WOR-603 (takes the non-Rust parts of WOR-471: headless mode, fixed timestep in the host, one
 seeded RNG path)
 
+**Since the steady tick (2027-01-01).** The game itself now moves in fixed updates of 0.05 s of play, whatever its speed and frame rate ([Main Loop Timing](./main-loop-timing.md#updates-and-frames)), and a game without a window already runs by them (`HeadlessGame`, `world-sim-replay`). So the tool needs no step or rate of its own: read `dt = 1 / hz`, `hz`, and `speed` below as 0.05 s and how many updates to run.
+
 **Since the round planet (2026-12-25).** The world part of this plan was written for the flat map. There is no `ChunkManager`, sampler, or synthetic sampler any more: chunks come from `world::globe::GroundKeeper`, which is handed what makes them (`world::PlanetGround` in the game, `MadeUpGround` in tests), and the tool's flat map becomes made-up ground on the planet. Read those sections as what the tool needs, and settle how when it is built.
 
 A headless command-line tool that runs the colonist simulation without the game: no window, no GPU,
@@ -391,9 +393,8 @@ Positions: `x,y`, or an anchor, or an anchor plus an offset: `shore+(-4,0)`. Anc
 `shore`, and any entity name. Where a verb acts on the entity nearest a position (`storage`, `craft`,
 `give where=storage|station`), a bare name selects that entity itself, not whatever is nearest to its
 position. Durations are game time: `30m`, `2h`, `1d`, and a bare number is minutes (as `time skip`
-reads it today). Simulation time is game seconds (`TimeSystem::simulationSeconds`, the sum of
-`dt * gameTimeScale()`), and at speed 1 a game minute takes one real second, or one second of ticks
-at `dt = 1 / hz`. Colonist selectors (`colonist=`) take an entity id or a name; a name that matches
+reads it today). Simulation time is game seconds (`TimeSystem::simulationSeconds`, 3 an
+update), and a game minute takes one second of play, which is 20 updates. Colonist selectors (`colonist=`) take an entity id or a name; a name that matches
 more than one live colonist is rejected as `ambiguous`.
 
 The session keeps a name table mapping each name to an ECS id or to an index entity's key (position
@@ -896,13 +897,6 @@ independent of each other.
 
 These are out of scope here and need their own tickets; each changes what a scenario can assert.
 
-- AI timers advance on raw `deltaTime`, not game-scaled time (`m_elapsedTime` and
-  `timeSinceEvaluation`, both advanced in `AIDecisionSystem::update`), while needs, actions, and movement scale by game speed. A colonist
-  re-evaluates ten times less often per game minute at speed 3 than at speed 1, so results depend on
-  speed. Scenarios pin a speed in `world` until this is fixed (decided as a separate ticket).
-- Vision and the goal systems throttle by frame count (`VisionSystem::m_updateInterval`, every 5 frames; frame
-  counters in StorageGoalSystem, CraftingGoalSystem, BuildGoalSystem, ConstructionSystem), so the tick
-  rate matters as well as the speed. Scenarios keep the default 60 Hz.
 - A static entity spawned at runtime lives in its chunk's placement index, so it is gone when that
   chunk unloads and does not come back on reload. Only the game streams chunks, so only dev-spawned
   things in the game are affected; persisting runtime statics belongs with save and load.

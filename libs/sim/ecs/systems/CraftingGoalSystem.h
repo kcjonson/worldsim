@@ -6,7 +6,7 @@
 // for stations with pending work. It's the primary goal generator for Craft tasks.
 //
 // Design:
-// - Runs periodically (not every frame), and for one station at the update after a craft there ends
+// - Runs periodically (not every update), and for one station at the update after a craft there ends
 // - One goal per crafting station with pending work
 // - Goal specifies the recipe to craft and station location
 // - A recipe with a choice of material is held to one the colony has enough of to finish the unit
@@ -41,17 +41,17 @@ namespace ecs {
 	class CraftingGoalSystem : public ISystem {
 	  public:
 		/// The updates from one pass over the stations to the next.
-		static constexpr uint32_t updateFrameInterval = ticks::updatesFor(1.0);
+		static constexpr uint32_t kPassUpdates = ticks::updatesFor(1.0);
 
 		/// Update crafting goals
-		/// @param deltaTime Time since last frame (seconds)
+		/// @param deltaTime Seconds of play in this update
 		void update(float deltaTime) override;
 
 		[[nodiscard]] int		  priority() const override { return 56; }
 		[[nodiscard]] const char* name() const override { return "CraftingGoal"; }
 
 		/// A craft at `station` ended: its goals are brought up to date at the next update, before anyone decides, so the
-		/// next craft of its order is on offer to whoever made the last. The rest wait for the poll, which keeps its frame.
+		/// next craft of its order is on offer to whoever made the last. The rest wait for the poll, which keeps its update.
 		void craftEnded(EntityID station) { craftedStations.push_back(station); }
 
 		/// Get count of crafting goals at the last poll
@@ -92,8 +92,8 @@ namespace ecs {
 		std::vector<EntityID>	 craftedStations;
 		std::vector<UnseenGoods> unseen;
 
-		// Throttle updates (not needed every frame)
-		uint32_t				 frameCounter = 0;
+		// Throttle updates (not needed every time)
+		uint32_t				 updatesSincePass = 0;
 
 		// Statistics
 		size_t activeGoalCount = 0;

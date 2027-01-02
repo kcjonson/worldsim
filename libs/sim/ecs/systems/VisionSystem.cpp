@@ -511,88 +511,89 @@ namespace ecs {
 		}
 		clock.charge(SightPart::Walls);
 
-		// Throttle: only run every N frames to reduce CPU overhead
-		// Colonists walk 2 m/s, so a pass every 5 frames (12 a second at 60 fps, 24 at 120) is plenty
-		m_frameCounter++;
-		const bool isPass = m_frameCounter >= m_updateInterval;
-		if (!isPass && waitingLooks.empty()) {
-			return;
-		}
+		turnNow = (turnNow + 1) % m_updateInterval;
 		m_sightingTime.reset();
-		placesInUse.emplace(*world);
-		const TimeSystem& time = world->getSystem<TimeSystem>();
+		isReadyForLooks = false;
+		const double now = world->getSystem<TimeSystem>().simulationSeconds();
 
-		// The walking clock arrivals are read against, and how long until the next pass in walking time: the
-		// measured frame interval times the interval's frames times the player's speed, never the clock rate.
-		const double	timeScale = static_cast<double>(time.speedScale());
+		// The walking clock arrivals are read against, and how long until his next turn.
 		const PassTerms terms{
 			.clockMs		 = walkingMilliseconds(*world),
-			.intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval) * timeScale,
+			.intervalSeconds = static_cast<double>(deltaTime) * static_cast<double>(m_updateInterval),
 			.forest			 = tunables.forest(),
 			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
 		};
 
-		if (isPass) {
-			counts.passes += isCounted ? 1 : 0;
-			gatherSeeables();
-			clock.charge(SightPart::Index);
-			m_frameCounter = 0;
-			const std::optional<double> passBefore = std::exchange(passAt, time.simulationSeconds());
-			placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
-			wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
-			refreshWalls();
-			refreshDoors();
-			findShoreDefinition();
-			clock.charge(SightPart::Walls);
-			takeRemovals();
-			clock.charge(SightPart::Remembered);
+		counts.passes += isCounted && turnNow == 0 ? 1 : 0;
+		placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
+		wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
+		refreshWalls();
+		refreshDoors();
+		findShoreDefinition();
+		clock.charge(SightPart::Walls);
+		takeRemovals();
+		clock.charge(SightPart::Remembered);
 
-			const std::vector<WaitingLook> stillWaiting = std::exchange(waitingLooks, {});
-			for (auto [entity, location, memory] : world->view<Location, Memory>()) {
-				const MoverTimer timer = world->moverTimer(entity);
-				VisibilityCache& entry = m_visibilityCache[entity];
-				entry.seenThisTick	   = true;
-				if (isAsleep(*world, entity)) {
-					// Nothing holds him to what his last build met, which may be gone when he wakes.
-					entry.built = false;
+		waitersLooking.clear();
+		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
+			VisibilityCache& entry = m_visibilityCache[entity];
+			entry.seenThisTick	   = true;
+			if (isAsleep(*world, entity)) {
+				// Nothing holds him to what his last build met, which may be gone when he wakes.
+				entry.built = false;
+				entry.turn.reset();
+				continue;
+			}
+			if (!entry.turn.has_value()) {
+				entry.turn = emptiestTurn();
+			} else if (*entry.turn % m_updateInterval != turnNow) {
+				continue;
+			}
+			const MoverTimer timer = world->moverTimer(entity);
+			readyForLooks(clock);
+			const auto	 waiting = std::ranges::find(waitingLooks, entity, &WaitingLook::observer);
+			const Stride stride	 = strideOf(entity, location.point, memory.sightRadius, terms, entry);
+			if (isDue(location.point, memory.sightRadius, stride, terms, entry)) {
+				buildSight(location.point, stride, terms, memory, entry);
+			} else {
+				if (!entry.hasPolygon) {
+					entry.center = location.point;
+				}
+				// `lead` is the farthest he walks from one turn to the next since the build: a walk the reach lead's
+				// margin absorbs keeps the build but lengthens the lead the drawing widens by.
+				entry.leadMm = std::max(entry.leadMm, stride.leadMm);
+				if (const std::optional<std::int64_t> doorMm = nearestMovedDoorMm(entry); doorMm.has_value()) {
+					if (waiting == waitingLooks.end()) {
+						waitingLooks.push_back({.observer = entity, .doorMm = *doorMm, .askedAt = now});
+					}
+					waitersLooking.push_back(entity);
 					continue;
 				}
-				const Stride stride	   = strideOf(entity, location.point, memory.sightRadius, terms, entry);
-				if (isDue(location.point, memory.sightRadius, stride, terms, entry)) {
-					buildSight(location.point, stride, terms, memory, entry);
-				} else {
-					if (!entry.hasPolygon) {
-						entry.center = location.point;
-					}
-					// `lead` is the farthest he walks a pass since the build: a pass whose walk the reach lead's
-					// margin absorbs keeps the build but lengthens the lead the drawing widens by.
-					entry.leadMm = std::max(entry.leadMm, stride.leadMm);
-					if (const std::optional<std::int64_t> doorMm = nearestMovedDoorMm(entry); doorMm.has_value()) {
-						const auto earlier = std::ranges::find(stillWaiting, entity, &WaitingLook::observer);
-						waitingLooks.push_back(
-							earlier != stillWaiting.end()
-								? *earlier
-								: WaitingLook{.observer = entity, .doorMm = *doorMm, .askedAt = *passAt, .passBefore = passBefore}
-						);
-						continue;
-					}
-				}
-				takeLook(entity, location.point, memory, entry, clock);
 			}
-			std::ranges::sort(waitingLooks, {}, [](const WaitingLook& look) { return std::tuple(look.askedAt, look.doorMm, look.observer); });
+			if (waiting != waitingLooks.end()) {
+				waitingLooks.erase(waiting);
+			}
+			entry.shapeAt = now;
+			takeLook(entity, location.point, memory, entry, clock);
+			entry.lookedAt = now;
+			entry.sawAllAt = now;
+		}
+		std::ranges::sort(waitingLooks, {}, [](const WaitingLook& look) { return std::tuple(look.askedAt, look.doorMm, look.observer); });
 
-			// Prune cache entries for observers not seen this tick (dead/despawned).
-			// Mark-and-sweep keeps the map bounded.
-			std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
-			// Whoever had one of them in reach has just been built again without it.
-			placedSight.forgetGone();
+		// Prune cache entries for observers not seen this tick (dead/despawned).
+		// Mark-and-sweep keeps the map bounded.
+		std::erase_if(m_visibilityCache, [](auto& entry) { return !std::exchange(entry.second.seenThisTick, false); });
+		takeWaitingLooks(terms, now, clock);
+		m_lastPassAt = now;
+		// Whoever had a ring since gone in reach builds again without it at his next turn.
+		std::uint64_t placedSeenTo = placedSight.version();
+		for (const auto& [observer, entry] : m_visibilityCache) {
+			if (entry.turn.has_value()) {
+				m_lastPassAt = std::min(*m_lastPassAt, entry.sawAllAt);
+				placedSeenTo = std::min(placedSeenTo, entry.placedVersion);
+			}
 		}
-		takeWaitingLooks(terms, isPass, clock);
-		if (oldestUntaken.has_value()) {
-			m_lastPassAt = oldestUntaken->passBefore;
-		} else {
-			m_lastPassAt = waitingLooks.empty() ? passAt : waitingLooks.front().passBefore;
-		}
+		placedSight.forgetGone(placedSeenTo);
 
 		for (const Discovery& discovery : m_learnedScratch) {
 			for (const DiscoveryObserver& listener : m_discoveryObservers) {
@@ -602,38 +603,56 @@ namespace ecs {
 		m_learnedScratch.clear();
 	}
 
-	void VisionSystem::takeWaitingLooks(const PassTerms& terms, bool isPass, SightClock& clock) {
-		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerFrame, waitingLooks.size()));
+	std::optional<double> VisionSystem::lastLookAt(EntityID observer) const {
+		const auto found = m_visibilityCache.find(observer);
+		return found != m_visibilityCache.end() && found->second.turn.has_value() ? std::optional(found->second.lookedAt) : std::nullopt;
+	}
+
+	std::uint32_t VisionSystem::emptiestTurn() {
+		turnScratch.assign(m_updateInterval, 0);
+		for (const auto& [observer, entry] : m_visibilityCache) {
+			if (entry.turn.has_value()) {
+				++turnScratch[*entry.turn % m_updateInterval];
+			}
+		}
+		std::uint32_t emptiest = turnNow;
+		for (std::uint32_t later = 1; later < m_updateInterval; ++later) {
+			const std::uint32_t turn = (turnNow + later) % m_updateInterval;
+			emptiest = turnScratch[turn] < turnScratch[emptiest] ? turn : emptiest;
+		}
+		return emptiest;
+	}
+
+	void VisionSystem::readyForLooks(SightClock& clock) {
+		if (!std::exchange(isReadyForLooks, true)) {
+			placesInUse.emplace(*world);
+			gatherSeeables();
+			clock.charge(SightPart::Index);
+		}
+	}
+
+	void VisionSystem::takeWaitingLooks(const PassTerms& terms, double now, SightClock& clock) {
+		const auto taken = waitingLooks.begin() + static_cast<std::ptrdiff_t>(std::min(kDoorLooksPerUpdate, waitingLooks.size()));
 		for (const WaitingLook& look : std::ranges::subrange(waitingLooks.begin(), taken)) {
 			const auto* location = world->getComponent<Location>(look.observer);
 			auto*		memory	 = world->getComponent<Memory>(look.observer);
 			const auto	found	 = m_visibilityCache.find(look.observer);
-			if (location == nullptr || memory == nullptr || found == m_visibilityCache.end()) {
-				continue; // gone since the pass began
-			}
-			if (isAsleep(*world, look.observer)) {
-				found->second.built = false;
+			// Gone since he was told to wait, or asleep.
+			if (location == nullptr || memory == nullptr || found == m_visibilityCache.end() || !found->second.turn.has_value()) {
 				continue;
 			}
 			const MoverTimer timer = world->moverTimer(look.observer);
 			VisibilityCache& entry = found->second;
 			buildSight(location->point, strideOf(look.observer, location->point, memory->sightRadius, terms, entry), terms, *memory, entry);
+			entry.shapeAt = now;
 		}
 		clock.charge(SightPart::Shapes);
-		if (isPass) {
-			// Everybody waiting: those just built by their new sight, the others by the one they have.
-			for (const WaitingLook& look : waitingLooks) {
-				takeLook(
-					look.observer,
-					world->getComponent<Location>(look.observer)->point,
-					*world->getComponent<Memory>(look.observer),
-					m_visibilityCache.at(look.observer),
-					clock
-				);
-			}
-			oldestUntaken.reset();
-		} else if (!oldestUntaken.has_value()) {
-			oldestUntaken = waitingLooks.front();
+		// Those waiting whose turn it is: one just built by his new sight, the others by the one they have.
+		for (const EntityID observer : waitersLooking) {
+			VisibilityCache& entry = m_visibilityCache.at(observer);
+			takeLook(observer, world->getComponent<Location>(observer)->point, *world->getComponent<Memory>(observer), entry, clock);
+			entry.lookedAt = now;
+			entry.sawAllAt = entry.shapeAt;
 		}
 		waitingLooks.erase(waitingLooks.begin(), taken);
 	}
@@ -690,8 +709,8 @@ namespace ecs {
 	// `lead` is how far he can be from his build eye before the next pass: the rebuild step plus the
 	// farthest he walks until then. A still colonist walks nothing. `lead` is the pass's walk as it is, what the
 	// drawing widens by. What the shape is built to takes the walk up to whole kLeadWalkStepMm, and a build stores
-	// that with one kLeadWalkStepMm more, its reach lead, so a frame time jittering across one such
-	// boundary at a steady walk never outgrows it, while a real speed-up does. Nothing older than
+	// that with one kLeadWalkStepMm more, its reach lead, so a pace wavering across one such
+	// boundary never outgrows it, while a real speed-up does. Nothing older than
 	// the pass that builds goes into what it stores.
 	VisionSystem::Stride VisionSystem::strideOf(
 		EntityID observer, const world::WorldPoint& standing, float sightRadius, const PassTerms& terms, VisibilityCache& entry
@@ -1011,7 +1030,7 @@ namespace ecs {
 		// nor among the ECS entities pass 2 sees this tick, is stale -- forget it so
 		// tasks fail gracefully and belief replans trigger. This is the continuous, look-and-correct corrector for
 		// targets the colonist is away from; ActionSystem keeps its at-target
-		// forgets (the synchronous backstop that closes the 0-5 frame throttle
+		// forgets (the synchronous backstop that closes the 0-3 update throttle
 		// window where AIDecision could re-select a just-failed phantom).
 		//
 		// Only what's both in range AND not occluded gets verified: you can't

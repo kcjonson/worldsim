@@ -22,6 +22,9 @@
 #include <ecs/components/Task.h>
 #include <ecs/systems/AIDecisionSystem.h>
 
+#include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace world_sim {
@@ -67,6 +70,9 @@ namespace world_sim {
 		[[nodiscard]] static std::vector<TendencyLine> tendencyLinesOf(std::vector<ecs::AIDecisionSystem::AffinityReading> readings);
 
 	  private:
+		/// Counts the real time his route has been out.
+		void countRouteWait(const ecs::World& world, ecs::EntityID colonistId, float deltaTime, bool colonistChanged);
+
 		/// Extract Bio tab data
 		void extractBioData(const ecs::World& world, ecs::EntityID colonistId);
 
@@ -109,6 +115,9 @@ namespace world_sim {
 		// The bio "Current:" line is derived from the chain, state, navState, and labels;
 		// diffing the rendered string catches every change to it without enumerating inputs.
 		std::string			 prevBioTask;
+		// How long he has waited for the route he asked for last, in real time, and its ticket (0 where the snap holds him).
+		std::optional<float> routeWaitSeconds;
+		std::uint64_t		 routeWaitedFor = 0;
 		std::vector<TendencyLine> prevTendencies;
 		float				 prevCurrentProgress = -1.0F;
 		float				 timeSinceTasksRefresh = 0.0F;

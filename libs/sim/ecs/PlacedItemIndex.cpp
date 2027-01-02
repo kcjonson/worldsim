@@ -91,7 +91,7 @@ namespace ecs {
 					grow(entry.useLower, entry.useUpper, firstUse, polygon.outer);
 				}
 			}
-			// The whole box holds the position too, so installedAt finds an item whose outlines all lie off its pivot.
+			// The whole box holds the position too, so an item whose outlines all lie off its pivot is found there.
 			entry.lower = glm::min(entry.useLower, position);
 			entry.upper = glm::max(entry.useUpper, position);
 			bool first = false;
@@ -168,6 +168,9 @@ namespace ecs {
 		boxOf(entry);
 		const auto [lower, upper] = worldBoxOf(entry);
 		eachBucket(lower, upper, [&](BucketKey bucket) { buckets[bucket].push_back(key); });
+		if (!key.pending) {
+			installedByPosition.emplace(position, key.entity);
+		}
 		changed.emplace_back(lower, upper);
 		entries.emplace(key, std::move(entry));
 		return true;
@@ -264,6 +267,9 @@ namespace ecs {
 	}
 
 	void PlacedItemIndex::unlist(const Key& key, const Entry& entry) {
+		if (!key.pending) {
+			installedByPosition.erase({entry.position, key.entity});
+		}
 		const auto [lower, upper] = worldBoxOf(entry);
 		changed.emplace_back(lower, upper);
 		eachBucket(lower, upper, [&](BucketKey bucket) {
@@ -295,14 +301,8 @@ namespace ecs {
 	}
 
 	const PlacedItemIndex::Entry* PlacedItemIndex::installedAt(world::WorldPoint position) const {
-		std::vector<const Entry*> near;
-		query(world::Frame::at(position), {0.0F, 0.0F}, {0.0F, 0.0F}, near);
-		for (const Entry* entry : near) {
-			if (!entry->pending && entry->position == position) {
-				return entry;
-			}
-		}
-		return nullptr;
+		const auto first = installedByPosition.lower_bound({position, EntityID{0}});
+		return first != installedByPosition.end() && first->first == position ? &entries.at({first->second, false}) : nullptr;
 	}
 
 	std::optional<UseState> PlacedItemIndex::setUse(EntityID entity, bool pending, UseState use, assets::StandingRegion standing, bool reachesUnexplored) {

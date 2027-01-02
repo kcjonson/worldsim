@@ -2,14 +2,14 @@
 
 #include "ComponentPool.h"
 #include "EntityID.h"
+#include "TypeNumber.h"
 
 #include <cedar/utils/Log.h>
 
 #include <cassert>
 #include <memory>
 #include <queue>
-#include <typeindex>
-#include <unordered_map>
+#include <typeinfo>
 #include <vector>
 
 namespace ecs {
@@ -56,8 +56,10 @@ public:
         uint32_t index = getIndex(entity);
 
         // Remove all components
-        for (auto& [typeIndex, pool] : pools) {
-            pool->remove(entity);
+        for (const auto& pool : pools) {
+            if (pool != nullptr) {
+                pool->remove(entity);
+            }
         }
 
         // Increment generation to invalidate existing handles
@@ -125,41 +127,34 @@ public:
     /// Get the component pool for a type (returns nullptr if none exists)
     template <typename T>
     [[nodiscard]] ComponentPool<T>* getPool() {
-        auto it = pools.find(std::type_index(typeid(T)));
-        if (it == pools.end()) {
-            return nullptr;
-        }
-        return static_cast<ComponentPool<T>*>(it->second.get());
+        const std::size_t number = TypeNumber<IComponentPool>::of<T>();
+        return number < pools.size() ? static_cast<ComponentPool<T>*>(pools[number].get()) : nullptr;
     }
 
     /// Get the component pool for a type (const version)
     template <typename T>
     [[nodiscard]] const ComponentPool<T>* getPool() const {
-        auto it = pools.find(std::type_index(typeid(T)));
-        if (it == pools.end()) {
-            return nullptr;
-        }
-        return static_cast<const ComponentPool<T>*>(it->second.get());
+        const std::size_t number = TypeNumber<IComponentPool>::of<T>();
+        return number < pools.size() ? static_cast<const ComponentPool<T>*>(pools[number].get()) : nullptr;
     }
 
 private:
     template <typename T>
     ComponentPool<T>& getOrCreatePool() {
-        auto typeIndex = std::type_index(typeid(T));
-        auto it = pools.find(typeIndex);
-        if (it == pools.end()) {
-            auto pool = std::make_unique<ComponentPool<T>>();
-            auto* rawPtr = pool.get();
-            pools[typeIndex] = std::move(pool);
-            return *rawPtr;
+        const std::size_t number = TypeNumber<IComponentPool>::of<T>();
+        if (number >= pools.size()) {
+            pools.resize(number + 1);
         }
-        return *static_cast<ComponentPool<T>*>(it->second.get());
+        if (pools[number] == nullptr) {
+            pools[number] = std::make_unique<ComponentPool<T>>();
+        }
+        return *static_cast<ComponentPool<T>*>(pools[number].get());
     }
 
     std::vector<uint32_t> generations;  // Generation counter per entity index
     std::queue<uint32_t> freeList;      // Recycled entity indices
 
-    std::unordered_map<std::type_index, std::unique_ptr<IComponentPool>> pools;
+    std::vector<std::unique_ptr<IComponentPool>> pools;  // By TypeNumber; null for a type nobody has had
 };
 
 }  // namespace ecs

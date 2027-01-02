@@ -1,5 +1,6 @@
 #include "SeenRules.h"
 
+#include <ticks/Tick.h>
 #include <visibility/ForestShape.h>
 
 #include <algorithm>
@@ -14,8 +15,7 @@ namespace vision {
 		constexpr std::int64_t kRebuildStepMm = 500;
 		// The walker the leg tolerance is given for, in metres a second.
 		constexpr double kToleranceMetersPerSecond = 2.0;
-		// Vision's five frames at 60 a second.
-		constexpr double kVisionIntervalSeconds = 5.0 / 60.0;
+		constexpr double kVisionIntervalSeconds = static_cast<double>(kSightPassUpdates) / ticks::kUpdatesPerSecond;
 		// A walk that divides the rebuild step exactly takes that many intervals, not one more.
 		constexpr double kWholeIntervalSlack = 1e-9;
 

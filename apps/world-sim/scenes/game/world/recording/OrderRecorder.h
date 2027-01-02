@@ -5,7 +5,7 @@
 // lead from one to the other.
 //
 // What it can't put as an order it writes as `unrecorded`, with what changed. The simulation's checksum catches what it
-// doesn't look at, such as a need the dev tools set, with two gaps:
+// doesn't look at, such as a need the dev tools set. The game's speed it doesn't write: no update knows of it. Two gaps:
 // - an order hides any other change in the same gap to the parts it reaches: a goal the dev tools make in the frame of a
 //   mark, or the rules of a storage container set in the frame it was placed
 // - what the checksum leaves out (SimulationChecksum.h) can change unseen, but for the player's outfits
@@ -52,7 +52,7 @@ namespace world_sim {
 
 		/// Around each of the simulation's updates, with nothing between the update and `afterUpdate` that the player does.
 		void beforeUpdate();
-		void afterUpdate(double seconds);
+		void afterUpdate();
 
 	  private:
 		OrderRecorder(std::ofstream file, const Args& args);
@@ -64,7 +64,6 @@ namespace world_sim {
 		const fields::WorkedGround&			   worked;
 		const assets::EntryLibrary&			   entries;
 		std::ofstream						   out;
-		double								   secondsRun = 0.0;
 		bool								   toldOfUnrecorded = false;
 		PlayerState							   before;
 		ecs::SimulationChecksum				   sumBefore;

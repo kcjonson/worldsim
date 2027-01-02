@@ -55,7 +55,7 @@ namespace ecs {
 		constexpr std::int64_t kRoundingMillimeters = 10;
 		constexpr float		   kRoundingMeters = static_cast<float>(kRoundingMillimeters) / geometry::kMillimetersPerMeter;
 
-		/// One tile is read and marked in one update: 400 m2 in thick growth, all of it marked for the first time, is to
+		/// No more than one tile is read and marked in one update: 400 m2 in thick growth, all of it marked for the first time, is to
 		/// stay under half a millisecond (BM_FieldClearing).
 		constexpr std::int64_t kTileMillimeters = 20'000;
 		/// What the last tile of a row may be longer by: a box comes out a little off the lengths drawn, being laid in the
@@ -744,7 +744,7 @@ namespace ecs {
 		for (ReadFrom::Chunk& chunk : now.chunks) {
 			const assets::SpatialIndex* index = placementExecutor->getChunkIndex(chunk.coord);
 			chunk.isPlaced = index != nullptr && ground->isPlaced(chunk.coord, world::globe::GroundScope::Simulation);
-			chunk.index = index != nullptr ? index->membershipVersion() : 0;
+			chunk.index = chunk.isPlaced ? index->membershipVersion() : 0;
 		}
 		return now;
 	}
