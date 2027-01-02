@@ -1,6 +1,7 @@
 #include "WallCollisionSystem.h"
 
 #include "DoorSystem.h"
+#include "FarAnimalSystem.h"
 
 #include "../EntityPosition.h"
 #include "../World.h"
@@ -190,6 +191,9 @@ void WallCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 				++next;
+			}
+			if (isFarAnimal(*world, entity)) {
+				continue;
 			}
 			const world::ChunkCoordinate chunk = location.point.chunk();
 			const world::Frame			 frame(chunk);

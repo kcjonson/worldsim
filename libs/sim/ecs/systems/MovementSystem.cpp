@@ -11,6 +11,7 @@
 #include "../components/NavPath.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
+#include "FarAnimalSystem.h"
 #include "NavigationSystem.h"
 #include "WallCollisionSystem.h"
 
@@ -169,6 +170,10 @@ void MovementSystem::update(float deltaTime) {
     // Process all entities with movement targets
     for (auto [entity, location, vel, target] :
          world->view<Location, Velocity, MovementTarget>()) {
+        const float step = stepOf(*world, entity, deltaTime);
+        if (step == 0.0F) {
+            continue;
+        }
         const MoverTimer timer = world->moverTimer(entity);
         // An inactive target means standing still, whoever switched it off (arrival here, an
         // in-place need action, a nav hold, taking control). Zeroing here, before PhysicsSystem
@@ -180,8 +185,8 @@ void MovementSystem::update(float deltaTime) {
             if (out.has_value()) {
                 const glm::vec2 toOut = glm::vec2(world::offsetExact(location.point, *out));
                 const float     distance = glm::length(toOut);
-                const float     stride = std::min(target.speed * groundSpeedScale(location.point) * deltaTime, distance);
-                vel.value = distance > 0.0f ? toOut * (stride / (distance * deltaTime)) : vel.value;
+                const float     stride = std::min(target.speed * groundSpeedScale(location.point) * step, distance);
+                vel.value = distance > 0.0f ? toOut * (stride / (distance * step)) : vel.value;
             }
             continue;
         }
@@ -250,7 +255,7 @@ void MovementSystem::update(float deltaTime) {
                 }
                 return frame.meters(reached);
             };
-            float     left = speed * deltaTime;
+            float     left = speed * step;
             glm::vec2 at = position;
             while (!isFinal() && glm::distance(at, waypointAt(navPath->current)) <= left) {
                 const glm::vec2 waypoint = waypointAt(navPath->current);
@@ -269,7 +274,7 @@ void MovementSystem::update(float deltaTime) {
             const glm::vec2 end = within(at, distance > 0.0001f ? at + toWaypoint * (std::min(left, distance) / distance) : at);
             // Waiting at the edge of meshed ground (end is position) isn't being kept off.
             navPath->toCorner = navPath->current == headedFor && end != position ? toCorner : std::numeric_limits<float>::max();
-            vel.value = (end - position) / deltaTime;
+            vel.value = (end - position) / step;
             if (lookIsDue(target.progress, glm::distance(end, position))) {
                 // The stand point beside a target may be picked anew with each route to it, and a creature he follows
                 // moves.
@@ -304,7 +309,7 @@ void MovementSystem::update(float deltaTime) {
 
         // Set velocity toward target at movement speed
         glm::vec2 direction = toTarget / distance;  // Normalize
-        vel.value = direction * clampStepSpeed(speed, distance, deltaTime);
+        vel.value = direction * clampStepSpeed(speed, distance, step);
     }
 
     // Update facing direction based on velocity

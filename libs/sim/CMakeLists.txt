@@ -1,5 +1,6 @@
 add_library(sim
     ecs/systems/TimeSystem.cpp
+    ecs/systems/FarAnimalSystem.cpp
     ecs/systems/MovementSystem.cpp
     ecs/systems/PhysicsSystem.cpp
     ecs/systems/NeedsDecaySystem.cpp

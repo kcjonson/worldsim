@@ -43,6 +43,7 @@
 #include "../components/WildAnimal.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
+#include "FarAnimalSystem.h"
 #include "NavigationSystem.h"
 #include "ObtainableTools.h"
 #include "PlacedItemSystem.h"
@@ -492,7 +493,9 @@ namespace ecs {
 		}
 
 		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
-			keepRouteVerdicts(sourceReach, memory, location.point);
+			if (stepOf(*world, entity, deltaTime) > 0.0F) {
+				keepRouteVerdicts(sourceReach, memory, location.point);
+			}
 		}
 		walkOverSharedGround();
 		lookForWaysDue();
@@ -503,6 +506,10 @@ namespace ecs {
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
+			const float step = stepOf(*world, entity, deltaTime);
+			if (step == 0.0F) {
+				continue;
+			}
 			const MoverTimer timer = world->moverTimer(entity);
 
 			// Stranded-colonist recovery. A colonist standing off the walkable mesh -- it beelined
@@ -628,14 +635,14 @@ namespace ecs {
 				continue;
 			}
 
-			task.playSinceDecision += deltaTime;
+			task.playSinceDecision += step;
 
 			// Check if we should re-evaluate (uses current timer value)
 			const bool						   wild = world->hasComponent<WildAnimal>(entity);
 			const std::optional<DecisionCause> cause = shouldReEvaluate(entity, task, needs, movementTarget.active, wild);
 			if (!cause.has_value()) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
-				task.timeSinceEvaluation += deltaTime;
+				task.timeSinceEvaluation += step;
 				continue;
 			}
 			// Held by the snap inside a placed obstacle he is connected to nothing, so a decision there could
@@ -645,7 +652,7 @@ namespace ecs {
 			if (m_navSystem != nullptr && m_navSystem->snapHolds(entity)) {
 				if (task.snapWaitDecisions < Task::kSnapWaitDecisions) {
 					if (task.timeSinceEvaluation < kReEvalInterval) {
-						task.timeSinceEvaluation += deltaTime;
+						task.timeSinceEvaluation += step;
 						continue;
 					}
 					task.timeSinceEvaluation = 0.0F;

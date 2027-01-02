@@ -39,7 +39,7 @@ The player's own people are outside this document. Sending a party of them a lon
 
 | State | What it is | Used for | Cost |
 |---|---|---|---|
-| Real | Entities in the world, run by the same systems as colonists | Anything near a colonist | Every frame in sight, now and then out of it (3.1) |
+| Real | Entities in the world, run by the same systems as colonists | Anything near a colonist | Every update near a colonist, twice a second out of sight (3.1) |
 | Record | Who, where, what they are doing, and when that ends | Travelling groups and settlements | Only when its next moment comes |
 | Implied | Nothing stored: the land and the seed give the answer | Animals nobody has met | None |
 
@@ -132,17 +132,19 @@ Two ways, making the same thing: when the planet is set up at the first landing,
 
 ### 3.1 How often a mover is updated
 
-Proposed, from requirement 17. The ground a mover walks on, sparse or detailed, follows from where it is ([Low Resolution Mesh](./low-resolution-mesh.md)), and how often it is updated follows from whether a colonist can see it. The camera has no part in either: something a colonist sees and the player isn't looking at is simulated the same, and only its drawing is skipped.
+The ground a mover walks on, sparse or detailed, follows from where it is ([Low Resolution Mesh](./low-resolution-mesh.md)), and how often it is updated follows from whether a colonist could see it. The camera has no part in either: something a colonist sees and the player isn't looking at is simulated the same, and only its drawing is skipped.
 
-- **In a colonist's sight**: every tick ([Simulation Threading](./simulation-threading.md)).
-- **Out of sight**: its place at any moment is worked out from its route and when it set out. It leaves everything that goes through movers one by one (sight, collision, physics), since the place stored on it is out of date. One function answers where it is now, and anything that asks uses that.
-- **What wakes it**: it arrives; it chooses what to do next; detailed ground grows or changes over it or over the rest of its route; a chunk on its route is dropped. If the mesh has grown over it and it stands in a tree, it moves to the nearest place it can stand, still out of sight.
-- **Coming into sight**: each one's next check is set by how long it and the nearest colonist would need to close the gap between it and his sight, so it depends on neither the game speed nor the frame rate. Its place is written back before sight is worked out.
-- **Acting on something real**, as a raider attacking from out of sight: every tick, seen or not. A hunted animal that nobody sees isn't one of these, since its hunter goes by what he knows.
-- **Bodies don't collide** out of sight.
-- **Colonists**: every tick, always.
+- **Colonists**: every update, always.
+- **A wild animal within a colonist's reach**: every update. His reach is his sight, all that he and the animal can walk in half a second, and 4 m.
+- **A wild animal out of everybody's reach**: in turns, twice a second of play, each time by all the time since its last turn. `FarAnimalSystem` says who is far and whose turn it is, and every system that goes through movers one by one asks it. Turns go by the update number and the animal's key, so they are spread over the updates, and the same start plays the same way again.
+- **Coming near**: whether anybody is near is looked at in the animal's own turn, before it moves. So one that comes near is brought up to date in that same update, still out of sight, and from then on is updated every time.
+- **An animal somebody hunts or walks to**: every update, however far off it is.
+- **A long step** goes along the route through every corner and ends on it, never across, and a route that the ground or a door has changed under is dropped before the step.
+- **Bodies don't collide** out of reach, neither with each other nor with walls and placed things.
 
-It is built with sleeping and waking, step 3 of [Simulation Threading](./simulation-threading.md).
+People from elsewhere (section 2) are not in it yet: they come with records.
+
+**Dropped, and why.** This section first had a mover out of sight leave all that, its place worked out from its route and when it set out whenever something asked, with a time set for its next look at who is near. That is cheaper still for one that walks or stands for long. But every reader of a place would have had to ask for it, each thing that ends a route would have had to wake it, and its place would have had to be written back before anyone could see it. Turns keep one place, always written down and at most half a second old, and the cost falls to about a tenth, which is enough for the 300 animals of [Wild Animals](./wild-animals.md). If a lot more are ever wanted, this is where to look again.
 
 ## 4. Another colony
 

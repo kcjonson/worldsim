@@ -32,7 +32,7 @@ Proposed. Colonist ground is the chunks a colonist keeps active. An animal is si
   - Followers wake when the leader sets off, stops, or takes fright, so a group on the move costs about one decision and one long route. Each still finds its own way for the last few steps, so none is led through a wall or into deep water.
   - When a leader dies, another of the group takes over at once, unless the species' data says the group scatters first.
   - A follower cut off from its leader makes its own way to the group's place.
-  - Out of sight, a follower's place is worked out from the leader's route.
+  - Out of sight, followers are updated twice a second like any other animal ([Far Simulation](./far-simulation.md), 3.1).
   - Which place the group is on still follows from the seed and the time, so a group nobody is near needs no leader worked out.
 - **Water off colonist ground** is read from the planet's own water outlines, which can be worked out for any spot without keeping it active.
 - **A place has to be open.** One that is built on, or walled off from the open ground outside, is passed over for the group's next, both when the group walks and when it is found again.

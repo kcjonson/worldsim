@@ -49,6 +49,7 @@
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/CraftingGoalSystem.h>
 #include <ecs/systems/DoorSystem.h>
+#include <ecs/systems/FarAnimalSystem.h>
 #include <ecs/systems/MarkSystem.h>
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/MovementSystem.h>
@@ -125,6 +126,7 @@ namespace world_sim {
 		ecsWorld.registerSystem<ecs::ThoughtSystem>(*rules.colonists.thoughtTypes); // Priority 11 - ends mood effects
 		ecsWorld.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get()); // Priority 12 - mood follows needs and thoughts
 		ecsWorld.registerSystem<ecs::WeatherSystem>(args.planet); // Priority 13 - how warm the air is, when asked
+		ecsWorld.registerSystem<ecs::FarAnimalSystem>(); // Priority 43 - which animals are far off, and whose turn it is
 		ecsWorld.registerSystem<ecs::DoorSystem>(); // Priority 44 - doors open and close before sight
 		ecsWorld.registerSystem<ecs::VisionSystem>(); // Priority 45
 		ecsWorld.registerSystem<ecs::PlayerVisibilitySystem>(); // Priority 46

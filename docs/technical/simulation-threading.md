@@ -56,7 +56,7 @@ The rest is proposed.
 | | How its walking is worked out | Thinks |
 |---|---|---|
 | Colonists, and whoever a colonist can see | a step every tick | when woken |
-| Movers no colonist can see | from its route and when it set out, whenever something needs to know where it is ([Far Simulation](./far-simulation.md), 3.1) | when woken |
+| Wild animals no colonist can see | a step twice a second of play, by all the time since the last ([Far Simulation](./far-simulation.md), 3.1) | when woken |
 | Groups that are records | the same way, along a route across the planet | when their next moment comes |
 
 **Everyone keeps moving, seen or not.** A mover out of sight walks its route at its usual speed, round water, and can walk into view. It goes round trees and walls too wherever colonists have been; on sparse ground the mesh holds no trees ([Low Resolution Mesh](./low-resolution-mesh.md)). Only the bookkeeping differs.
@@ -255,7 +255,7 @@ Each step leaves the game playable.
 
 1. Count what wakes and what costs. Record orders, and compare whole games by a checksum.
 2. The steady tick, blended drawing, true pause, and random numbers for each entity, all still on the main thread.
-3. Sleeping and waking, checking work apart from choosing it, and places worked out for movers out of sight. **Measure again: most of the saving should be here.**
+3. Sleeping and waking, checking work apart from choosing it, and animals out of sight updated in turns. **Measure again: most of the saving should be here.**
 4. Deciding apart from Commit, still on one thread. Orders in a queue. Goals and claims for each settlement.
 5. Mesh storage by area, with versions.
 6. One pool, places side by side, then each step that earns it.

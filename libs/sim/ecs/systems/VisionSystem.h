@@ -446,6 +446,7 @@ class VisionSystem : public ISystem {
 		bool		   hasPolygon = false;
 		bool		   hasForest = false; // `forest` holds the half-planes of `ranges`
 		bool		   seenThisTick = false; // mark-and-sweep prune flag
+		bool		   isInTurns = false;	 // a far animal: he looks at his own turns (FarAnimalSystem)
 		// What his last look read, movers left out; none while looks aren't counted.
 		struct LookRead {
 			world::WorldPoint standing;

@@ -1,5 +1,6 @@
 #include "PlacedObstacleCollisionSystem.h"
 
+#include "FarAnimalSystem.h"
 #include "NavigationSystem.h"
 
 #include "../EntityPosition.h"
@@ -188,6 +189,9 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 					continue;
 				}
 				++next;
+			}
+			if (isFarAnimal(*world, entity)) {
+				continue;
 			}
 			const MoverTimer timer = world->moverTimer(entity);
 			if (detail->snapHolds(entity)) {

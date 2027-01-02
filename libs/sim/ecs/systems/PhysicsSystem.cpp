@@ -4,6 +4,7 @@
 #include "../World.h"
 #include "../components/Location.h"
 #include "../components/Movement.h"
+#include "FarAnimalSystem.h"
 
 #include <world/coordinates/WorldGrid.h>
 
@@ -17,8 +18,12 @@ void PhysicsSystem::update(float deltaTime) {
         if (vel.value == glm::vec2(0.0F)) {
             continue;
         }
+        const float step = stepOf(*world, entity, deltaTime);
+        if (step == 0.0F) {
+            continue;
+        }
         const geometry::globe::MoverPosition next = geometry::globe::moved(
-            planet, {.place = location.point.place(), .remainder = location.remainderMillimeters}, glm::dvec2(vel.value * deltaTime)
+            planet, {.place = location.point.place(), .remainder = location.remainderMillimeters}, glm::dvec2(vel.value * step)
         );
         setPosition(*world, entity, next.place);
         location.remainderMillimeters = next.remainder;
