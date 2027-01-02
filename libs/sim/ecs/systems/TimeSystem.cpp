@@ -70,11 +70,30 @@ ClockTime TimeSystem::clockTime() const {
 	};
 }
 
-worldgen::PlanetTime TimeSystem::planetTime() const {
+worldgen::PlanetTime TimeSystem::planetTimeAt(double simulationSeconds) const {
 	return {
 		.startOrbitFraction = clockStart.planetTimeOrigin.startOrbitFraction,
-		.secondsSinceStart = clockStart.planetTimeOrigin.secondsSinceStart + elapsedSimulationSeconds
+		.secondsSinceStart = clockStart.planetTimeOrigin.secondsSinceStart + simulationSeconds
 	};
+}
+
+double TimeSystem::gameDaySeconds() const {
+	return orbit->solarDaysPerOrbit == 0.0 ? kSimulationSecondsPerGameDay : orbit->solarDaySeconds;
+}
+
+std::int64_t TimeSystem::gameDay() const {
+	const worldgen::ClockReading clock = clockReading();
+	if (orbit->solarDaysPerOrbit != 0.0) {
+		return clock.dayNumber;
+	}
+	return 1 + static_cast<std::int64_t>(
+				   std::floor((clock.secondsSinceMidnight + worldgen::kClockRoundingSeconds) / kSimulationSecondsPerGameDay)
+			   );
+}
+
+worldgen::PlanetTime TimeSystem::middayOf(std::int64_t gameDay) const {
+	const double clockSeconds = (static_cast<double>(gameDay) - 0.5) * gameDaySeconds();
+	return planetTimeAt(clockSeconds - clockStart.clockSecondsAtStart - clockStart.planetTimeOrigin.secondsSinceStart);
 }
 
 worldgen::SunState TimeSystem::sunAt(world::WorldPoint point) const {
