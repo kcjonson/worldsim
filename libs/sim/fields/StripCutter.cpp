@@ -70,13 +70,26 @@ namespace fields {
 			return {ground.begin(), ground.end()};
 		}
 
-		// But for the rounding along their edges.
-		bool isWithin(const RegionPolygon& part, const RegionPolygon& piece) {
-			double shared = 0.0;
-			for (const RegionPolygon& each : geometry::regionOfFills(geometry::snapRounded({ringsOf(part), ringsOf(piece)}), {})) {
-				shared += geometry::regionAreaSquareMeters(each);
+		// Adds what of `part` is in `piece`. All of it, where only the rounding along their edges is beyond; less when more
+		// was opened beside the piece after it was cut, which the two are now one part with.
+		void addWithin(RegionPolygon part, const RegionPolygon& piece, std::vector<RegionPolygon>& into) {
+			const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({ringsOf(part), ringsOf(piece)});
+			std::vector<RegionPolygon>			 shared =
+				geometry::regionOfFills({snapped[0], snapped[1]}, {}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
+			const std::vector<RegionPolygon> beyond =
+				geometry::regionOfFills({snapped[0]}, {snapped[1]}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
+			const auto isSmall = [](const RegionPolygon& each) { return tooSmallToWork(each); };
+			double	   sharedSquareMeters = 0.0;
+			for (const RegionPolygon& each : shared) {
+				sharedSquareMeters += geometry::regionAreaSquareMeters(each);
 			}
-			return shared > 0.5 * geometry::regionAreaSquareMeters(part);
+			if (sharedSquareMeters > 0.5 * geometry::regionAreaSquareMeters(part) && std::ranges::all_of(beyond, isSmall)) {
+				into.push_back(std::move(part));
+				return;
+			}
+			simplifyWorked(shared);
+			std::erase_if(shared, isSmall);
+			std::ranges::move(shared, std::back_inserter(into));
 		}
 
 		bool isClosed(std::uint64_t closed, std::int64_t halfMetre) {
@@ -382,12 +395,14 @@ namespace fields {
 			std::min(start + geometry::ceilDiv(std::llround(box.highX) - start, kHalfMetreMm) * kHalfMetreMm, start + size.lengthMm);
 		const std::int64_t		   near = key.band * size.widthMm;
 		const auto				   between = [&](std::int64_t low, std::int64_t high) {
-			std::vector<RegionPolygon> ground = openIn(
-				key.work,
-				{static_cast<double>(low) <= box.lowX ? lineBefore : low, near},
-				{static_cast<double>(high) >= box.highX ? lineAfter : high, near + size.widthMm}
-			);
-			std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+			std::vector<RegionPolygon> ground;
+			for (RegionPolygon& part : openIn(
+					 key.work,
+					 {static_cast<double>(low) <= box.lowX ? lineBefore : low, near},
+					 {static_cast<double>(high) >= box.highX ? lineAfter : high, near + size.widthMm}
+				 )) {
+				addWithin(std::move(part), piece, ground);
+			}
 			return ground;
 		};
 		std::vector<RegionPolygon> ground = between(std::min(from, stop), std::max(from, stop));
