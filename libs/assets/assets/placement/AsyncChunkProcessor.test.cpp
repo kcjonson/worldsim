@@ -223,6 +223,28 @@ TEST_F(AsyncChunkProcessorTests, ReloadedChunkKeepsItsLayout) {
 	EXPECT_TRUE(sameLayout(storedLayout(), atLoad));
 }
 
+// The game's processor takes over from the loading scene's: what that one placed stands from the first update on.
+TEST_F(AsyncChunkProcessorTests, AProcessorAfterAnotherLeavesWhatIsPlaced) {
+	{
+		AsyncChunkProcessor loading(world.with(*executor));
+		ASSERT_TRUE(placeAndWait(loading, world));
+	}
+	const SpatialIndex* placed = executor->getChunkIndex(world.chunk);
+	ASSERT_NE(placed, nullptr);
+	const uint64_t version = placed->membershipVersion();
+
+	AsyncChunkProcessor game(world.with(*executor));
+	game.update(AsyncChunkProcessor::kNone);
+	EXPECT_FALSE(game.isProcessing(world.chunk));
+	ASSERT_NE(executor->getChunkIndex(world.chunk), nullptr);
+	EXPECT_EQ(executor->getChunkIndex(world.chunk)->membershipVersion(), version);
+
+	world.keeper.remake(std::vector{world::test::origin().place()});
+	world.keeper.finish();
+	game.update(AsyncChunkProcessor::kNone);
+	EXPECT_TRUE(game.isProcessing(world.chunk)) << "other ground is placed afresh";
+}
+
 // A felled tree stays felled: what removeEntity took out of a chunk is not placed again when the
 // chunk scrolls out and is loaded again, and the rest of the chunk comes back as it was.
 TEST_F(AsyncChunkProcessorTests, RemovedEntityStaysRemovedWhenItsChunkReloads) {
