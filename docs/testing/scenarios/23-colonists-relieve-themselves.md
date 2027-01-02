@@ -34,7 +34,7 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 
 1. Wait 5 s after the game scene is up, then note the highest `id` in Bob's `thoughts.recent` (none when the list is missing), and his `x, y`.
 2. Set Bob's Bladder to 25 (`/api/dev/need?colonist=<id>&need=Bladder&value=25`): the log has an `[AI]` line for Bob, "Bladder at 24%" or "Bladder at 25%"; note the spot (its `workTarget`). It is within 20 m of his `x, y`.
-3. Read `/api/dev/ground?pts=<spot x>,<spot y>`: `valid` is true and `toWaterM` is above 1.5 (or null, water far off).
+3. Read `/api/dev/ground?pts=<spot x>,<spot y>`: `valid` is true and `toWaterM` is above 1.9 (or null, water far off).
 4. Read the log: "Started human/urinate action (120.0s duration)", then "Completed human/urinate action (restored 100.0%)", and no "Spawned Bio Pile" line.
 5. Read Bob: `needs.bladder` is 100 (or a hair under) and `thoughts.recent` has exactly one new `sweet_relief`; note the highest `id`.
 6. Set Bob's Digestion to 25: the log reads "Started human/defecate action (240.0s duration)".
@@ -48,7 +48,7 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 14. Set Bob's Thirst to 40 and read the log until it shows "Started common/drink action", then pause: he stays at the shore.
 15. Read Bob's `x, y` and `/api/dev/ground` there: `toWaterM` below 1.5.
 16. Set his Bladder to 25 and resume.
-17. Read the log after "Completed common/drink action": `/api/dev/ground` at the `[AI]` "Bladder at" line's spot reads `toWaterM` above 1.5, and "Started human/urinate action" follows.
+17. Read the log after "Completed common/drink action": `/api/dev/ground` at the `[AI]` "Bladder at" line's spot reads `toWaterM` above 1.9, and "Started human/urinate action" follows; where he squats it is above 1.5.
 18. Pause, draw a foundation about 10 m square round Bob and confirm it, so it stays a blueprint. Set his Digestion to 25 and resume: the `[AI]` line's spot is off the blueprint, and so is the pile.
 19. Spawn a hole 10 m from Bob, in his sight (`/api/dev/spawn?def=HoleInTheGround&at=<x>,<y>&n=1&scatter=0`), and set his Digestion to 25: he walks to the hole, the log reads "Completed human/defecate action", his Digestion is 100, and no "Spawned Bio Pile" line follows.
 20. Teleport a second colonist to 5 to 10 m from the hole, in sight of it, and set both their Digestions to 25 in one pause, then resume: one uses the hole, the other goes on the ground at once, and one pile is spawned, away from the hole.
@@ -60,11 +60,11 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 
 ## Pass / fail
 
-**Pass:** each relief picks valid ground more than 1.5 m from water, logs 120.0s for Bladder, 240.0s for
+**Pass:** each relief picks valid ground more than 1.9 m from water and happens more than 1.5 m from it, logs 120.0s for Bladder, 240.0s for
 Digestion, and 300.0s for both (game seconds; about 2, 4, and 5 real seconds at 1x), refills what it served, and only a poop on the ground leaves a bio pile; a known pile
 draws the next spot toward it. A hole is used by one colonist at a time and leaves no pile.
 
-**Fail:** a chosen spot within 1.5 m of water or in it; Bob stands still or wanders with Bladder or
+**Fail:** a chosen spot within 1.9 m of water, or a relief within 1.5 m of it; Bob stands still or wanders with Bladder or
 Digestion below 30; a pee leaves a bio pile; a combined relief leaves two piles or logs other than
 300.0s (about 5 real seconds at 1x); a spot more than 20 m from him; three tries of step 11 in a row with no spot nearer the
 pile than he stood; a pile left by somebody who used the hole; two in the hole at once, or one waiting for it.
@@ -78,5 +78,5 @@ miss, let the relief finish, take its new pile as `PX, PY`, and repeat steps 9 t
 fresh highest `id` each time), up to three tries in all; steps 12 and 13 read the final try.
 
 Bob arrives within about half a meter of the spot, short of it on the side he came from, and squats
-where he stops, so in step 17 the squat point (his `x, y` while his `action` is `human/urinate`) can be nearer the water
-than 1.5 m even though the spot he chose is not.
+where he stops, so in step 17 the squat point (his `x, y` while his `action` is `human/urinate`) can be up to 0.4 m nearer
+the water than the spot he chose.
