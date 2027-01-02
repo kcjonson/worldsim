@@ -9295,6 +9295,34 @@ namespace ecs::test {
 		EXPECT_NEAR(sown(), 2.0, 0.01) << "the unit is used up";
 	}
 
+	// Without it the last of a field lies untilled for good once what was taken for the rest covers it, seed in storage or not.
+	TEST_F(ChainSowingTest, TheLastOfAFieldIsTilledOnWhatItIsOwed) {
+		for (const uint32_t left : {0U, 5U}) {
+			SCOPED_TRACE(left);
+			TearDown();
+			SetUp();
+			drawOutline(metersRectangle(0, 0, 1, 6), 6);
+			const EntityID field = store->all().front().entity;
+			const auto	   tillBands = [this](std::int64_t from, std::int64_t to) {
+				worked.join(fields::axesOf(store->all().front()), {{metersRectangle(0, from, 1, to), {}}});
+			};
+			tillBands(0, 5);
+			setSeedIn(*world, seedStore, 0);
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			const EntityID container = seedFor(colonist, 3);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return sown() > 4.99; }, 120.0F));
+			putSeedIn(container, left);
+			run(1.0F);
+			EXPECT_TRUE(strips->mayBeginStrip(field));
+			tillBands(5, 6);
+			ASSERT_TRUE(runUntil([&] { return sown() > 5.99; }));
+			EXPECT_EQ(seedIn(colonist) + seedIn(container), left) << "the third unit covers it";
+			run(1.0F);
+			EXPECT_FALSE(strips->mayBeginStrip(field));
+		}
+	}
+
 	// Without it what a field is owed lies idle for as long as more is open than it covers, and there is no seed.
 	TEST_F(ChainSowingTest, WhatTheFieldIsOwedIsSownThoughMoreIsOpen) {
 		crop = defineCrop(0.3F);

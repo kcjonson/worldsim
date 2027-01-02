@@ -347,7 +347,8 @@ namespace ecs {
 		struct SharedSeed {
 			const fields::Field* field = nullptr;
 			double				 unitsPerSquareMeter = 0.0;
-			double				 tilled = 0.0; // square metres, and unsown; none until the field has been cut once
+			double				 unsown = 0.0; // square metres
+			double				 tilled = 0.0; // of `unsown`; none until the field has been cut once
 			double				 covered = 0.0;
 			double				 fromStorage = 0.0; // of `covered`, by seed on hand or carried and not by what is paid for
 		};

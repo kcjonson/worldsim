@@ -565,6 +565,7 @@ namespace ecs {
 				shares.push_back({
 					.field = &field,
 					.unitsPerSquareMeter = seed->unitsPerSquareMeter,
+					.unsown = unsown,
 					.tilled = tilled,
 					.covered = paidFor + inHands,
 					.fromStorage = inHands,
@@ -573,7 +574,7 @@ namespace ecs {
 			}
 		}
 		for (SharedSeed& share : shares) {
-			cover(share, squareMetersUnsown(*share.field) - std::max(share.tilled, share.covered));
+			cover(share, share.unsown - std::max(share.tilled, share.covered));
 		}
 		return shares;
 	}
@@ -1178,9 +1179,11 @@ namespace ecs {
 		for (const auto& [item, units] : seeds.onHand) {
 			for (const SharedSeed& share : shareSeed(item, units, seedCarried)) {
 				if (const auto found = stripsOf.find(share.field->entity); found != stripsOf.end()) {
+					// On what is paid for alone only the last of a field is tilled: else a whole strip would be for part of a unit.
+					const bool isAnyFromStorage = share.fromStorage * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
+					const bool isAllCovered = (share.unsown - share.covered) * share.unitsPerSquareMeter <= CropSeed::kSlackUnits;
 					found->second.till.mayBegin =
-						found->second.isCutOnce && isFieldClear(share.field->entity) &&
-						share.fromStorage * share.unitsPerSquareMeter > CropSeed::kSlackUnits &&
+						found->second.isCutOnce && isFieldClear(share.field->entity) && (isAnyFromStorage || isAllCovered) &&
 						(share.covered - share.tilled) * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
 				}
 			}
