@@ -7,6 +7,7 @@
 #include "BuildGoalSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "CropSystem.h"
 #include "DoorSystem.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
@@ -62,6 +63,8 @@
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/Plantings.h>
+#include <fields/RowAxes.h>
 #include <fields/StripCutter.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
@@ -1861,6 +1864,28 @@ namespace ecs::test {
 		EXPECT_TRUE(jumped.empty());
 		ASSERT_EQ(laid.size(), 1U) << "the berry is set down, not lost";
 		EXPECT_GT(laid.front().at.x, 8.0F) << "out past the nearest edge";
+	}
+
+	// Without it plants whose field is gone stand in the house built over them, or go while the site may still be cancelled.
+	TEST_F(FootprintClearingTest, PlantsUnderAFoundationEndAsBuildingStarts) {
+		fields::FieldStore	 store{fields::test::kRules};
+		fields::WorkedGround worked;
+		auto&				 crops = world->registerSystem<CropSystem>();
+		crops.setFields(&store, &worked);
+		crops.update(0.0F); // with nothing sown, every day so far has passed
+		const fields::RowAxes					   rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const std::vector<geometry::RegionPolygon> ground{{{{6000, 2000}, {12'000, 2000}, {12'000, 4000}, {6000, 4000}}, {}}};
+		worked.join(rows, ground);
+		const fields::PlantingId planting = crops.sow(world->createEntity(), defineCrop(), rows, ground);
+		placeAroundTheSite({});
+
+		runUntil([] { return false; }, 2 * kPoll);
+		ASSERT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials);
+		EXPECT_NEAR(worked.squareMetersSown(planting), 12.0, 0.01);
+		deliverEverything();
+		ASSERT_TRUE(runUntil([&] { return building(); }));
+		crops.update(0.0F);
+		EXPECT_NEAR(worked.squareMetersSown(planting), 8.0, 0.01) << "what stands outside it";
 	}
 
 	// A foundation the dev tools complete at once skips the clear and the start of building. Its ground
