@@ -103,8 +103,8 @@ namespace assets {
 		}
 
 		/// The first action a chain does, in its own steps or in a chain it runs, which decides what the work is, and where the
-		/// walk before it went, in whichever of those chains it is: a group is no one action, and getting the tool for the work
-		/// is no part of it. With no action, where the chain's own walks end. It walks the runs, so no chain may run itself.
+		/// walk before it went, in whichever of those chains it is: a group is no one action, and getting the tool or the seed
+		/// for the work is no part of it. With no action, where the chain's own walks end. It walks the runs, so no chain may run itself.
 		struct FirstAction {
 			const ActionEntry*		  action = nullptr;
 			std::optional<StepTarget> at;
@@ -119,7 +119,7 @@ namespace assets {
 					if (!action.group) {
 						return {.action = &action, .at = doStep->on ? doStep->on : first.at};
 					}
-				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have == nullptr || !have->sourceTool) {
+				} else if (const auto* have = std::get_if<HaveStep>(&step.step); have == nullptr || !have->isForTheWork()) {
 					if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid()) {
 						const FirstAction found = firstActionOf(library, nested.index, first.at);
 						if (found.action != nullptr) {
@@ -169,6 +169,14 @@ namespace assets {
 			}
 			const auto* consume = std::get_if<ConsumeEffect>(&row);
 			return consume != nullptr && consume->upTo ? consume->need : std::nullopt;
+		}
+
+		/// Whether `work` takes a strip of its field as its source.
+		bool worksStrip(const EntryLibrary& library, const WorkEntry& work) {
+			return (work.goal == WorkGoal::Till || work.goal == WorkGoal::Sow) && work.source && work.source->handle.valid() &&
+				   std::ranges::all_of(library.queries[work.source->handle.index].from, [](const FromRow& from) {
+					   return from.source == CandidateSource::GoalStrips;
+				   });
 		}
 
 		/// Every chain something other than a chain starts, and what does.
@@ -1215,8 +1223,8 @@ namespace assets::entry_loading {
 	void Loader::checkQueryBounds() {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);
-		// `trip_seconds` reads the trip of work fetching goods for a goal, and 0 for any other asker, whose search it then
-		// does not end. Whether a work entry's chain fetches from its source is ecs::resolveChainEntries's to check.
+		// `trip_seconds` reads the trip of work fetching goods for a goal or working a strip, and 0 for any other asker, whose
+		// search it then does not end. Whether a work entry's chain fetches from its source is ecs::resolveChainEntries's to check.
 		std::vector<bool> askedForNoTrip(library.queries.size(), false);
 		const auto		  ranks = [&](const std::optional<EntryReference<QueryEntry>>& query, bool forATrip = false) {
 			 if (query && query->handle.valid()) {
@@ -1224,10 +1232,37 @@ namespace assets::entry_loading {
 				 askedForNoTrip[query->handle.index] = askedForNoTrip[query->handle.index] || !forATrip;
 			 }
 		};
+		// Work on a strip that begins with a fetch is offered with where its first walk goes, picked by the trip on to the
+		// strip, and the chain never asks again. So that walk is asked with its trip, if nothing else runs the fetch.
+		std::vector<int> runs(library.chains.size(), 0);
+		std::vector<int> runsForAStrip(library.chains.size(), 0);
+		forEachStarted(library, [&](const EntryReference<ChainEntry>& chain, std::string_view) {
+			if (chain.handle.valid()) {
+				++runs[chain.handle.index];
+			}
+		});
 		for (const ChainEntry& chain : library.chains) {
 			for (const ChainStep& step : chain.steps) {
-				if (const auto* go = std::get_if<GoStep>(&step.step)) {
-					ranks(go->query);
+				if (const EntryHandle<ChainEntry> nested = nestedChain(step); nested.valid()) {
+					++runs[nested.index];
+				}
+			}
+		}
+		for (const WorkEntry& work : library.work) {
+			if (!worksStrip(library, work) || !work.chain.handle.valid() || runs[work.chain.handle.index] != 1) {
+				continue;
+			}
+			const std::vector<ChainStep>& steps = library.chains[work.chain.handle.index].steps;
+			const auto*					  have = !steps.empty() ? std::get_if<HaveStep>(&steps.front().step) : nullptr;
+			if (have != nullptr && have->fetch.handle.valid()) {
+				++runsForAStrip[have->fetch.handle.index];
+			}
+		}
+		for (std::size_t index = 0; index < library.chains.size(); ++index) {
+			const std::vector<ChainStep>& steps = library.chains[index].steps;
+			for (std::size_t position = 0; position < steps.size(); ++position) {
+				if (const auto* go = std::get_if<GoStep>(&steps[position].step)) {
+					ranks(go->query, position == 0 && runs[index] > 0 && runs[index] == runsForAStrip[index]);
 				}
 			}
 		}

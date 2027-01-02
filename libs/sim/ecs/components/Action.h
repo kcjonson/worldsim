@@ -202,10 +202,11 @@ namespace ecs {
 		float skillLevel = 0.0F;
 	};
 
-	/// The strip of a field a `<till>` works. How far it has come is the strip's Stretch.
+	/// The strip of a field a `<till>` or a `<sow>` works. How far it has come is the strip's Stretch.
 	struct WorkedStrip {
 		fields::StripKey strip;
 		double			 millimetersPerSecond = 0.0; // along the row, of game time
+		double			 millimetersPerSeed = 0.0;	 // that a unit of seed sows; 0 when tilling
 		glm::vec2		 ahead{0.0F};				 // the way work goes, in metres from where it began
 		/// Where he stands for the ground work has come to, found when it had come `standMm` of its way.
 		world::WorldPoint stand;

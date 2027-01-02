@@ -8,10 +8,12 @@
 //
 // Priority 50: after the clock, and before StripSystem (59), which joins no stretch in an update a planting ended in.
 
+#include "../EntityID.h"
 #include "../ISystem.h"
 
 #include <fields/CropGrowth.h>
 #include <fields/Plantings.h>
+#include <fields/RowAxes.h>
 #include <polygon/Region.h>
 
 #include <cstddef>
@@ -47,8 +49,11 @@ namespace ecs {
 		[[nodiscard]] std::int64_t		 lastDayPassed() const { return lastPassed; }
 		[[nodiscard]] fields::GrowthPace pace() const;
 
-		/// Sows what is Tilled under `ground`, in the rows of `field`, with the crop it has: it joins the planting sown there today,
-		/// or begins one. Some of it must be Tilled. For one update alone, as WorkedGround::move is.
+		/// Sows what is Tilled under `ground`, in `rows`, with `crop`: it joins the planting of it sown in that field today, or begins
+		/// one. Some of it must be Tilled. For one update alone, as WorkedGround::move is.
+		fields::PlantingId
+		sow(EntityID field, std::uint32_t crop, const fields::RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground);
+		/// With the crop and the rows `field` has now.
 		fields::PlantingId sow(const fields::Field& field, const std::vector<geometry::RegionPolygon>& ground);
 		/// For the dev tools.
 		void setGrowth(fields::PlantingId planting, const fields::Growth& growth) { sown.setGrowth(planting, growth); }

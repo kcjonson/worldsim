@@ -71,10 +71,14 @@ namespace ecs {
 	}
 
 	fields::PlantingId CropSystem::sow(const fields::Field& field, const std::vector<geometry::RegionPolygon>& ground) {
+		return sow(field.entity, field.crop, fields::axesOf(field), ground);
+	}
+
+	fields::PlantingId
+	CropSystem::sow(EntityID field, std::uint32_t crop, const fields::RowAxes& rows, const std::vector<geometry::RegionPolygon>& ground) {
 		assert(!ground.empty());
-		const fields::RowAxes	 rows = fields::axesOf(field);
 		const geometry::Vec2d	 within = geometry::interiorPoint(ground.front());
-		const fields::Sowing	 sowing{.field = field.entity, .crop = field.crop, .day = world->getSystem<TimeSystem>().gameDay()};
+		const fields::Sowing	 sowing{.field = field, .crop = crop, .day = world->getSystem<TimeSystem>().gameDay()};
 		const fields::PlantingId planting = sown.joinOrBegin(sowing, fields::placeOf(rows, {std::llround(within.x), std::llround(within.y)}));
 		worked->move(rows, ground, {.state = fields::GroundState::Tilled}, {.state = fields::GroundState::Sown, .planting = planting});
 		return planting;

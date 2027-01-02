@@ -590,6 +590,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<chain id=\"c\"> step 1 <have> names nothing to have; give exactly one of item, capability, tool"},
 		{R"(<chain id="c"><have tool="source" fetch="c"/></chain>)",
 		 "<chain id=\"c\"> step 1 <have> tool is the one a work option's source takes to cut, which only a chain in work/ has"},
+		{R"(<chain id="c"><have item="seed" fetch="c"/></chain>)",
+		 "<chain id=\"c\"> step 1 <have> item \"seed\" is that of the crop a work option's field grows, which only a chain in work/ has"},
 		{R"(<query id="q"><from pile="tool"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> pile \"tool\" is the tool a work option's source takes to cut, which only a pile or container of a "
 		 "query in work/ has"},
@@ -681,11 +683,11 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<action id=\"drink\"> has no duration; give seconds, workFrom with skill, or an open-ended effect"},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" seconds="5" interruptable="true" pays="along"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
-		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work> or <till> effect or an upTo bound) runs until its bound, "
+		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work>, <till>, or <sow> effect or an upTo bound) runs until its bound, "
 		 "got \"5\""},
 		{std::string(kThirst) +
 			 R"(<action id="sip" seconds="2" interruptable="false"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/></action>)",
-		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work> or <till> effect or an upTo bound) runs until its bound, "
+		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work>, <till>, or <sow> effect or an upTo bound) runs until its bound, "
 		 "got \"2\""},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" interruptable="true" pays="end"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
@@ -1336,7 +1338,7 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, seed, "
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, seed, sow, "
 		 "got \"mine\""},
 		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
@@ -1353,6 +1355,13 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="root" source="carried" category="farming" rung="committed_work"><source query="q"/><chain id="c"/></work>)",
 		 "<work id=\"w\"> gives both source=\"carried\" and a <source> row; give one"},
 		{R"(<work id="w" goal="haul" category="farming" rung="opportunistic_work"><source query="q"/><chain id="c"/></work><query id="q"><from pile="goal"/></query>)",
+		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
+		// The fetch of work on a strip is asked with its trip, and the same fetch run by another chain is not.
+		{R"(<work id="w" goal="sow" category="farming" rung="committed_work"><source query="strips"/><chain id="sow"/></work>
+<query id="strips"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+<query id="q"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+<chain id="sow"><have item="seed" fetch="get"/><go to="source"/></chain><chain id="get"><go query="q"/></chain>
+<chain id="again"><run chain="get"/></chain>)",
 		 "<query id=\"q\"> neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"},
 	};
 	for (const Case& entry : cases) {
@@ -2380,7 +2389,7 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 	const std::vector<Expected>	   expected = {
 		{{"build"}, {.root = WorkRoot::Build}, "raise_structures"},
 		{{"deconstruct"}, {}, "deconstruct"},
-		{{"till"}, {.root = WorkRoot::Field}, "plant"},
+		{{"till", "sow"}, {.root = WorkRoot::Field}, "plant"},
 		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::Food, .cut = harvest}, "foraging"},
 		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::RawMaterial, .cut = harvest}, "foraging"},
 		{{"place_packaged"}, {}, "furniture_install"},

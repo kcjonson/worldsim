@@ -11,8 +11,8 @@ namespace ecs {
 
 	namespace {
 
-		/// The effect besides `<restore>` and `<spawn>` a row performs, which can take nothing (all but `<work>` and `<till>`).
-		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Kill, Wear, Undress, Work, Till };
+		/// The effect besides `<restore>` and `<spawn>` a row performs, which can take nothing (all but `<work>`, `<till>`, and `<sow>`).
+		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Kill, Wear, Undress, Work, Strip };
 
 		using assets::ActionDuration;
 		using assets::CapabilityType;
@@ -31,8 +31,8 @@ namespace ecs {
 		static_assert(kSleepQualityFact < assets::kFacts.size(), "the sim provides the sleep_quality fact");
 
 		/// Each effect row's element, in `assets::EffectRow`'s order.
-		constexpr std::array<const char*, 13> kEffectElements =
-			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till"};
+		constexpr std::array<const char*, 14> kEffectElements =
+			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till", "sow"};
 		static_assert(kEffectElements.size() == std::variant_size_v<assets::EffectRow>, "an element for every effect");
 
 		/// The capabilities whose things need components a `<spawn>` on the ground does not build.
@@ -72,8 +72,8 @@ namespace ecs {
 			if (std::holds_alternative<assets::WorkEffect>(row)) {
 				return Performs::Work;
 			}
-			if (std::holds_alternative<assets::TillEffect>(row)) {
-				return Performs::Till;
+			if (std::holds_alternative<assets::TillEffect>(row) || std::holds_alternative<assets::SowEffect>(row)) {
+				return Performs::Strip;
 			}
 			return Performs::Nothing;
 		}
@@ -81,7 +81,7 @@ namespace ecs {
 		/// A row that can take nothing, which stops the rows after it and leaves the action unfinished.
 		[[nodiscard]] bool canFail(const assets::EffectRow& row) {
 			const Performs performs = performedBy(row);
-			return performs != Performs::Nothing && performs != Performs::Work && performs != Performs::Till;
+			return performs != Performs::Nothing && performs != Performs::Work && performs != Performs::Strip;
 		}
 
 		[[nodiscard]] std::string whereOf(const assets::ActionEntry& entry) {
@@ -156,7 +156,10 @@ namespace ecs {
 				return UndressRow{.gear = undress->gear};
 			}
 			if (const auto* till = std::get_if<assets::TillEffect>(&row)) {
-				return TillRow{.squareMetersPerHour = till->squareMetersPerHour, .skill = till->skill};
+				return StripRow{.work = fields::StripWork::Till, .squareMetersPerHour = till->squareMetersPerHour, .skill = till->skill};
+			}
+			if (const auto* sow = std::get_if<assets::SowEffect>(&row)) {
+				return StripRow{.work = fields::StripWork::Sow, .squareMetersPerHour = sow->squareMetersPerHour, .skill = sow->skill};
 			}
 			return std::nullopt;
 		}
@@ -166,8 +169,8 @@ namespace ecs {
 			if (std::holds_alternative<WorkRow>(row)) {
 				return ActionBound::Work;
 			}
-			if (std::holds_alternative<TillRow>(row)) {
-				return ActionBound::Till;
+			if (std::holds_alternative<StripRow>(row)) {
+				return ActionBound::Strip;
 			}
 			if (const auto* restore = std::get_if<RestoreRow>(&row); restore != nullptr && restore->seconds > 0.0F) {
 				return ActionBound::Restore;
@@ -202,8 +205,8 @@ namespace ecs {
 				const auto index = static_cast<uint8_t>(values.effects.size());
 				if (const auto* work = std::get_if<WorkRow>(&*resolved)) {
 					values.skill = work->skill;
-				} else if (const auto* till = std::get_if<TillRow>(&*resolved)) {
-					values.skill = till->skill;
+				} else if (const auto* strip = std::get_if<StripRow>(&*resolved)) {
+					values.skill = strip->skill;
 				}
 				if (const ActionBound bound = boundOf(*resolved); bound != ActionBound::None && values.bound == ActionBound::None) {
 					values.bound = bound;

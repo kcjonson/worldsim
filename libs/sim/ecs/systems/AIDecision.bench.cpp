@@ -67,14 +67,17 @@
 // - 2: all come to another half metre in one update, and it alone is timed. Ten times, at the shipped pace, so that
 //   nobody is through his 10 m strip before the last has come to his.
 // Each round begins with everybody at his work and where he stands for it. The run fails if somebody doesn't get there, or in
-// case 2 if not all twenty looked at their ground. Logging is silenced (QuietLogs): an unquieted run prints a line for every
-// tuft turned under and every action begun, inside what is timed.
+// case 2 if not all twenty looked at their ground. range(1) at 1 has them sow fields tilled beforehand, each fetching the
+// seed for his strip from a storage container of his own 5 m off. That isn't run in case 2: a sower looks at his ground by the
+// same code as a tiller, and at the shipped pace is through his strip before the last has come to his. Logging is silenced
+// (QuietLogs): an unquieted run prints a line for every tuft turned under and every action begun, inside what is timed.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "CropSystem.h"
 #include "MarkSystem.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
@@ -86,6 +89,7 @@
 #include "StorageGoalSystem.h"
 #include "StripSystem.h"
 #include "TimeSystem.h"
+#include "WeatherSystem.h"
 
 #include "../ActionEntries.h"
 #include "../ClaimIndex.h"
@@ -95,6 +99,7 @@
 #include "../InventoryMass.h"
 #include "../MarkRegistry.h"
 #include "../ShippedConfig.test.h"
+#include "../TestClimate.test.h"
 #include "../World.h"
 #include "../WorkPriorities.h"
 #include "../WorkServices.h"
@@ -689,8 +694,8 @@ namespace {
 	constexpr const char* kChainCreature = "BenchChain";
 
 	/// What a run wires: BM_ChainWorkDecision's resting creature and cut, or BM_ChainGatheringDecision's shipped work
-	/// entries, or BM_FieldStripsDecision's tilling, for a creature with no chain of its own.
-	enum class BenchChains : uint8_t { RestingAndCutting, Gathering, Tilling };
+	/// entries, or BM_FieldStripsDecision's tilling or BM_Tilling's sowing, for a creature with no chain of its own.
+	enum class BenchChains : uint8_t { RestingAndCutting, Gathering, Tilling, Sowing };
 
 	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired, std::string_view tilledPerHour = "36") {
 		auto loaded = std::make_unique<ChainLibrary>();
@@ -725,6 +730,15 @@ namespace {
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
   <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour=")" << tilledPerHour << R"(" skill="Farming"/></action>
+</colonyWork>)";
+		} else if (wired == BenchChains::Sowing) {
+			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
+  <row id="farming" label="Farming"/>
+  <work id="sow" goal="sow" category="farming" rung="committed_work"><source query="open_strip"/><chain id="sow"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="storage_distance" by="-6"/></query>
+  <query id="seed_to_get"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="sow"><have item="seed" fetch="get_seed"/><go to="source"/><do action="sow" claims="use inbound in_flight"/></chain>
+  <chain id="get_seed"><go query="seed_to_get"/><do action="withdraw" claims="source_quantity"/></chain>
 </colonyWork>)";
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
@@ -910,7 +924,7 @@ namespace {
 		void place(ecs::World& world, int count, std::int64_t away, std::int64_t thirdAway) {
 			constexpr std::int64_t kSideMm = 100'000;
 			const world::Frame&	   frame = construction::test::landingFrame();
-			const std::uint32_t	   crop = ecs::test::defineCrop();
+			const std::uint32_t	   crop = ecs::test::defineCrop(0.5F, 1.05F); // as wide as the shipped one
 			for (int index = 0; index < count; ++index) {
 				const std::int64_t			  x = (index % 5) * (kSideMm + 1000);
 				const std::int64_t			  y = ((index == 2 ? thirdAway : away) * 1000) + (index / 5 * (kSideMm + 1000));
@@ -1463,6 +1477,7 @@ namespace {
 		constexpr int kFields = 5;
 		constexpr int kMostUpdates = 2000;
 		const auto	  atOnce = static_cast<AtOnce>(state.range(0));
+		const bool	  sows = state.range(1) != 0;
 		registerWorkDefs();
 		auto& materials = assets::ConstructionRegistry::Get();
 		materials.clear();
@@ -1474,7 +1489,8 @@ namespace {
 			state.SkipWithError("priority-tuning.xml did not load");
 			return;
 		}
-		const std::unique_ptr<ChainLibrary> chains = loadChainLibrary(BenchChains::Tilling, atOnce == AtOnce::EnterHalfMetre ? "2" : "36");
+		const std::unique_ptr<ChainLibrary> chains =
+			sows ? loadChainLibrary(BenchChains::Sowing) : loadChainLibrary(BenchChains::Tilling, atOnce == AtOnce::EnterHalfMetre ? "2" : "36");
 		if (!chains->errors.empty()) {
 			state.SkipWithError(chains->errors.front().c_str());
 			return;
@@ -1500,6 +1516,14 @@ namespace {
 			ecs::StripSystem& strips = world.registerSystem<ecs::StripSystem>();
 			storeSeed(world);
 			hectares.place(world, kFields, 5, 5);
+			if (sows) {
+				world.registerSystem<ecs::WeatherSystem>(ecs::test::planetAt(120, 0));
+				world.registerSystem<ecs::CropSystem>().setFields(&hectares.store, &hectares.worked);
+				for (const fields::Field& field : hectares.store.all()) {
+					const fields::RowAxes drawn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
+					hectares.worked.join(fields::axesOf(field), {fields::movedToRows(drawn, fields::axesOf(field), field.ring).value()});
+				}
+			}
 			strips.setFields(&hectares.store, &hectares.worked);
 			ecs::ConstructionSystem& clearing = world.registerSystem<ecs::ConstructionSystem>();
 			clearing.setConstructionWorld(&construction);
@@ -1524,7 +1548,10 @@ namespace {
 			// The fields are looked over and cut before anybody comes.
 			strips.setStripsCutPerUpdate(100'000);
 			const auto isCut = [&] {
-				return std::ranges::all_of(hectares.entities, [&](ecs::EntityID field) { return strips.openStrips(field).size() == 1000U; });
+				return std::ranges::all_of(hectares.entities, [&](ecs::EntityID field) {
+					// 95 of 1.05 m across a hectare are whole, and what is left at its edge is narrower.
+					return sows ? strips.openStrips(field, fields::StripWork::Sow).size() >= 950U : strips.openStrips(field).size() == 1000U;
+				});
 			};
 			for (int update = 0; update < kMostUpdates && !isCut(); ++update) {
 				world.update(kTickSeconds);
@@ -1537,7 +1564,19 @@ namespace {
 
 			std::vector<ecs::EntityID> colonists;
 			for (int c = 0; c < kColonists; ++c) {
-				colonists.push_back(addWorker(world, {(static_cast<float>(c) * 25.0F) + 5.0F, 0.0F}, ecs::Memory{}));
+				const float x = (static_cast<float>(c) * 25.0F) + 5.0F;
+				ecs::Memory known;
+				if (sows) {
+					const world::WorldPoint at = fromLanding(x + 5.0F, 0.0F);
+					const ecs::EntityID		container = ecs::test::seedStoreAt(world, at, 10'000);
+					world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef});
+					known.rememberWorldEntity(
+						at,
+						assets::AssetRegistry::Get().getDefNameId(kStorageContainerDef),
+						static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Storage))
+					);
+				}
+				colonists.push_back(addWorker(world, {x, 0.0F}, known));
 			}
 			ecs::NavigationSystem& nav = world.registerSystem<ecs::NavigationSystem>();
 			nav.setGround(ecs::testing::openLand());
@@ -1658,4 +1697,12 @@ BENCHMARK(BM_FieldStripsDecision)
 	->ArgNames({"colonists", "fields", "tiller"})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_Tilling)->Arg(0)->Arg(1)->Arg(2)->ArgNames({"atOnce"})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_Tilling)
+	->Args({0, 0})
+	->Args({1, 0})
+	->Args({2, 0})
+	->Args({0, 1})
+	->Args({1, 1})
+	->ArgNames({"atOnce", "sows"})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);

@@ -18,6 +18,7 @@
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../TakeApart.h"
+#include "../TestClimate.test.h"
 #include "../UniqueItems.h"
 #include "../Wearing.h"
 #include "../WorkPriorities.h"
@@ -61,6 +62,7 @@
 #include "ConstructionSystem.h"
 #include "CraftMaterials.h"
 #include "CraftingGoalSystem.h"
+#include "CropSystem.h"
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
@@ -75,6 +77,7 @@
 #include "TimeSystem.h"
 #include "UseRoom.h"
 #include "WallCollisionSystem.h"
+#include "WeatherSystem.h"
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
 #include "assets/PartsAsset.h"
@@ -13866,6 +13869,46 @@ namespace ecs::test {
 		getTask(hauler)->clear();
 		letHimDecide();
 		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+	}
+
+	// Without it the seed in the container a sower draws on is topped up again and again, and never sown.
+	TEST_F(SeedFromAfarTest, AFieldIsSownBeforeTheContainerItsSeedIsInIsFilled) {
+		const uint32_t					crop = ecs::test::defineCrop();
+		const geometry::Ring			outline{{0, 0}, {10'000, 0}, {10'000, 1'000}, {0, 1'000}};
+		const world::Frame				frame = construction::test::landingFrame();
+		const std::array<TileGround, 1> ground{{{.corners = frame.ring(outline), .known = true}}};
+		store.emplace(fields::test::kRules);
+		world->registerSystem<WeatherSystem>(ecs::test::planetAt(120, 0));
+		world->registerSystem<CropSystem>().setFields(&*store, &worked);
+		auto& strips = world->registerSystem<StripSystem>();
+		strips.setFields(&*store, &worked);
+		strips.setGroundTaken([&ground](EntityID) { return std::span<const TileGround>(ground); });
+		const auto added = store->add(frame, outline, 0);
+		ASSERT_EQ(added.refusal, "");
+		ASSERT_EQ(store->setCrop(added.id, crop), "");
+		const EntityID field = world->createEntity();
+		store->setEntity(added.id, field);
+		worked.join(fields::axesOf(store->all().front()), {{outline, {}}});
+		GoalTask root;
+		root.type = GoalType::Field;
+		root.owner = GoalOwner::ConstructionGoalSystem;
+		root.destinationEntity = field;
+		root.destinationPosition = kLanding;
+		root.status = GoalStatus::Blocked;
+		GoalTaskRegistry::Get().createGoal(std::move(root));
+
+		const EntityID sower = createColonist({-2.0F, 0.5F});
+		const EntityID box = ruledStorageContainer(
+			{3.0F, -3.0F},
+			{StorageRule{.defName = ecs::test::kSeed, .category = assets::ItemCategory::Food, .priority = StoragePriority::High, .minAmount = 20}}
+		);
+		remember(sower, {3.0F, -3.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		ecs::test::setSeedIn(*world, box, 5);
+		makePile({2.0F, -3.0F}, assets::AssetRegistry::Get().getDefNameId(ecs::test::kSeed), 20);
+		remember(sower, {2.0F, -3.0F}, ecs::test::kSeed, assets::CapabilityType::Carryable);
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_TRUE(running(sower, "sow"));
 	}
 
 	struct SwitchedOffWork {

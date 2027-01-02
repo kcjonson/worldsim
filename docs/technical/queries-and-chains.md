@@ -41,7 +41,7 @@ The code that hard-wires what a creature can do and how each thing is done:
   `startPlacePackagedAction`) and the `Action` factories. The `ActionRowTarget` variant stays, with one
   struct per kind of thing a row acts on (`TakeSource`, `PutReceiver`, `WorkedBlueprint`, `CraftAtStation`,
   `PackagedThing`, `WorkedStrip`): it holds the target of the one row of a `do`'s action that acts on one (`take`, `put`,
-  `work`, `craft`, `install`, or `till`). A row names no target and the `do` fills it, so the variant is not a list
+  `work`, `craft`, `install`, `till`, or `sow`). A row names no target and the `do` fills it, so the variant is not a list
   a modder's data extends.
 - The hand-written leg sequencing: `Task::chainStep`, `ActionSystem::headToDeposit`,
   `ActionSystem::carryHarvestIn`, and the PlacePackaged legs.
@@ -842,6 +842,7 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<wear>` | puts on the garment the creature holds, for the reason its change of clothes gives; what it clashes with comes off and goes where it goes ([Changing clothes](#changing-clothes)). A garment no longer held takes nothing |
 | `<undress what>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing. With `what="gear"` it takes off every pack and piece of armour the creature has on instead, whatever the step's target, and lays them down beside it ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
 | `<till squareMetersPerHour skill>` | tills the strip of a field the step acts on, from the end the creature was offered or from where its work there stopped, walking along with it ([The moving action](./ground-state-and-strips.md#the-moving-action)). The rate is that of level 10 in `skill`. The action is open-ended and ends at the end of the strip |
+| `<sow squareMetersPerHour skill>` | sows the strip of a field the step acts on, as `<till>` tills one, with the crop its field grows. It uses a unit of the seed the chain brought as it begins the ground that unit sows, and ends at the end of the strip or where the seed runs out ([Sowing](./crops.md#sowing)) |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
@@ -862,7 +863,7 @@ finish.
   [Game clock](../design/features/game-clock.md)); `workFrom="durability" skill="Harvesting"`, the target's
   durability over the work rate that skill gives, 10 a game minute untrained; `workFrom="job"`, the station's current job's work amount
   at the fixed rate of 100 work ticks a game minute, with no `skill`; or nothing, with an open-ended effect
-  (`<work>`, `<till>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
+  (`<work>`, `<till>`, `<sow>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
 - An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
   changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. One with
@@ -1091,7 +1092,7 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
 | `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
-| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills, the walk to a strip for the ground it has open; 0 for any other asker |
+| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills or sows, the walk to a strip for the ground it has open; 0 for any other asker |
 | `storage_distance` | item | 0 m and up | straight-line metres from a strip of a field to the nearest shared storage container; 0 with none, and for any other candidate |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
@@ -1123,7 +1124,8 @@ whatever the row's `when`. A query takes at most 64 rows with a `when`; more is 
 A query weighs `distance` with a negative weight or excludes it above a bound, on a row with no `when`;
 one that does neither is a load error, since nothing would end its search (see
 [Evaluation](#evaluation)). Weighing `trip_seconds` with a negative weight does as well for a query that only
-work sources name, each of work whose first action takes from its source: any other asker has no trip to cost, so
+work sources name, each of work whose first action takes from its source or whose source is a strip, or that is the first
+walk of the fetch work on a strip begins with (`seed_to_get`), and of nothing else: any other asker has no trip to cost, so
 naming one there is a load error too. A query only counted (`count_of`), which no `go` step, work `<source>`, or
 low-mood `<target>` names, ranks nothing and is exempt.
 
@@ -1387,6 +1389,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
 | `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target and the work is not a mark's, which carries it off; otherwise it runs the named chain, which gets it |
+| `<have item="seed" fetch="..."/>` | a goal: met when he carries the seed his strip takes beyond what he held when it was offered, or it takes none, the field having enough to its credit; otherwise it runs the named chain, which gets it. Only in a chain in `work/` ([Sowing](./crops.md#sowing)) |
 | `<have tool="source" fetch="..."/>` | a goal: met when he has the tool the option's source takes to cut in a hand, on the belt, or in the pack, or it takes none; otherwise it runs the named chain, which gets one. The first step of a chain a work entry names, and nowhere else ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<think thought="..." to="self"/>` | gives a thought to `self`, `target` (a creature with a mood), or `witnesses` (every other creature with a mood that sees the step; a sleeper sees nothing) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
@@ -1768,7 +1771,7 @@ per goal, item, and work entry to every colony member.
 ```
 
 - `goal` names the goal type the entry serves (`haul`, `harvest`, `clear`, `craft`, `build`,
-  `deconstruct`, `place_packaged`, `till`, `seed`, `care`, with `need` naming the need for a care goal), or `root`
+  `deconstruct`, `place_packaged`, `till`, `seed`, `sow`, `care`, with `need` naming the need for a care goal), or `root`
   for any root goal (the carry-in). The engine offers the entry once per goal of that type and, for
   goals that take items, once per item the goal still wants; `goal` in the entry's queries is that
   item.

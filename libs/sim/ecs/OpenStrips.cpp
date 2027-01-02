@@ -158,6 +158,13 @@ namespace ecs {
 		return *ground;
 	}
 
+	bool OpenStrips::isOffMesh(const fields::StripKey& key) const {
+		const OpenStrip* strip = find(key);
+		return strip != nullptr && std::ranges::all_of(endGrounds[static_cast<std::size_t>(strip - strips.data())], [](const auto& ground) {
+				   return ground.has_value() && !ground->isOnMesh;
+			   });
+	}
+
 	bool OpenStrips::isAnyJoinedTo(geometry::nav::ComponentLabel his) const {
 		return std::ranges::any_of(groundsFound, [his](const auto& counted) { return counted.first.isJoinedTo(his); });
 	}

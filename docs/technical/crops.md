@@ -1,6 +1,6 @@
 # Crops: seed, sowing, growing, and harvest
 
-**Status:** Settled. Items 1, the plant and its grain, 2, a field's crop and seed for it, 3, plantings that grow, and 4, the look of a crop, are built; the rest isn't.
+**Status:** Settled. Items 1, the plant and its grain, 2, a field's crop and seed for it, 3, plantings that grow, 4, the look of a crop, and 5, sowing, are built; harvest isn't.
 **Created:** 2026-12-27
 **Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
 **Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
@@ -137,7 +137,7 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 
 **On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
 
-The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to what of its own area isn't Sown. A field's place in the order holds seed for all its ground, so one that can't be worked yet keeps that seed from the later ones until there is enough for both. A clear field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground that isn't Sown, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
+The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to what of its own area isn't Sown. A field's place in the order holds seed for all its ground, so one that can't be worked yet keeps that seed from the later ones until there is enough for both. A clear field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Here the seed its sowers carry counts as its own, so that tilling doesn't close each time some is fetched; the panel leaves that out. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground that isn't Sown, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
 
 Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
 
@@ -161,35 +161,47 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 
 | | Ground | The goal is there while |
 |---|---|---|
-| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed on hand covers more than is tilled of it |
-| Sow | Tilled | The field is clear (`RegionClearing::isClear`), the day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a strip, a strip claimed, or a stretch held |
+| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed covers more than is tilled of it, some of it with seed on hand and not by credit alone |
+| Sow | Tilled | The field is clear (`RegionClearing::isClear`), the day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a unit's ground or for all that is open, a strip claimed, or a stretch held |
 | Harvest | Sown, of a Ripe or PastRipe planting | There is any |
 
-Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes. Harvest strips follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants.
+Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes, so one usually lies over two or three till strips. Harvest strips follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants.
 
-When a stretch ends, its ground leaves the patch it was cut from and joins the patch of its new state. Worked ground is tilled at 8 m2 an hour.
+When a stretch ends, its ground leaves the patch it was cut from and joins the patch of its new state. That is only ever ground that was open when the stretch began: what came open beside it since stays as it is. Worked ground is tilled at 8 m2 an hour.
 
 ### Sowing
 
 ```xml
-<work id="sow" goal="sow" category="plant" rung="committed_work" skill="Farming" label="Sowing field" card="Sowing" ages="false">
+<work id="sow" goal="sow" category="plant" rung="committed_work" skill="Farming" label="Sowing field" card="Sowing">
   <source query="open_strip"/>
   <chain id="sow"/>
 </work>
 <chain id="sow">
   <have item="seed" fetch="get_seed"/>
   <go to="source"/>
-  <do action="sow" claims="use"/>
+  <do action="sow" claims="use inbound in_flight"/>
 </chain>
+<chain id="get_seed">
+  <go query="seed_to_get"/>
+  <do action="withdraw" claims="source_quantity"/>
+</chain>
+<query id="seed_to_get">
+  <from container="goal"/>
+  <weigh fact="trip_seconds" by="-1"/>
+</query>
 ```
 
-- `item="seed"` is new: the seed of the crop the goal's field grows, as much as the strip held still takes. `get_seed` goes to the shared storage container that makes the shortest trip, and takes.
+- `item="seed"` is the seed of the crop the goal's field grows, as much as the strip held still takes. `get_seed` goes to the shared storage container they know of that makes the shortest trip to the strip, and takes.
+- **Behind the tilling.** A strip isn't offered while ground in it is still to be tilled and the field may be tilled now, or somebody holds the till strip that ground is in. Sown sooner, it would leave a sliver a few centimetres wide for another trip. Once no more may be tilled, because the seed covers no more or nothing is left that can be, what is Tilled is offered as it is. A till strip found to have both ends off the mesh holds nothing back either. One whose ends are on ground nobody has a way to still does, for as long as the field may be tilled. What something lies on isn't ground still to be tilled here, nor is ground past it in the same strip, which a wall may shut off. A strip somebody already holds stays theirs. The strips are sorted a few an update, and tilling that opens waits for that. (`StripSystem::keepSowingBehindTilling`)
 - **How much.** Seed goes to the field strip by strip, as the spec has it. A strip of Crop One takes 5 units. The take claims them at the storage container (`source_quantity`) and toward the field's root (`in_flight`), as any fetch for a root does, and the strip is held by one sower, so two never fetch for the same ground.
-- **Using it.** `<sow squareMetersPerHour="60" skill="Farming"/>` spends one unit as it starts each unit's worth of ground (2 m2 for Crop One). The part of a unit left when a stretch ends is the field's credit, so a field takes the same seed however many hands sow it.
-- **The last corner.** The strip's amount is taken after the credit. Where the credit covers all of it the amount is none, `<have>` passes at an amount of 0, which it doesn't today, and the goal is there even with no seed on hand.
+- **Using it.** `<sow squareMetersPerHour="60" skill="Farming"/>` spends one unit as it starts each unit's worth of ground (2 m2 for Crop One). The part of a unit left when a stretch ends is the field's credit, which the next stretch there begins with. `StripSystem` keeps it, by field and crop, and it goes with either. A sower plans on what the others on their way to sow there leave of it, each of them counting on what their strip takes beyond the seed they bring. A field takes its area's seed and less than a unit more for each who sows a last strip of it at the same time, since what one of them has over is known only once their strip ends. (`StripSystem::creditFor`)
+- **A full pack.** A sower brings no more than they can carry. With room for none the work shows as having no room, and they don't set out.
+- **The container gone.** When the one a sower is walking to is gone, empty, or can't be reached, the chain ends and they decide again, since only the decision weighs the trip on to the strip.
+- **The last corner.** The strip's amount is taken after the credit. Where the credit covers all of it the amount is none, and `<have>` is met with nothing in hand. With no seed on hand the goal is there while the credit covers one unit's ground, or all that is open to sow if that is less. Whoever sets out then brings nothing, sows what the credit covers, and leaves a clean edge, as when seed runs out. Less than a unit's worth waits for the next seed, so nobody walks out for less than that.
 - **The last seed.** Taking it from storage leaves none on hand, so the goal stays while a strip is claimed or a stretch is held. Sow is offered by its open strips and not by how much seed the field still needs, and whoever holds a strip is always offered it again.
 - **Running out.** With less in storage than the strip takes, the sower takes what there is. The action ends where it runs out. The ground passed is Sown with a clean edge, and the rest stays Tilled.
-- **Left over.** A sower stopped partway may hold a few units. They go the way of any goods whose delivery ends ([Task claims](./task-claims.md#cargo-whose-delivery-ends)): a material is set down, and food, as this grain is, becomes the colonist's provisions.
+- **Left over.** A sower stopped partway may hold a few units. They go the way of any goods whose delivery ends ([Task claims](./task-claims.md#cargo-whose-delivery-ends)): a material is set down, and food, as this grain is, becomes the colonist's provisions, which are theirs to eat and aren't sown.
+- **Against stocking.** A colonist who could sow doesn't refill a container with that seed on the same footing as work (`AIDecisionSystem::weighRefillsAgainstWork`), as with what a building site is waiting for. It holds for that colonist alone: one who can't sow may still refill it.
 - **When it may be sown** is asked when a day ends and when a field, its crop, or its ground changes. A day that turns cold closes the goal, and strips already started are finished.
 
 ### Harvest
@@ -230,7 +242,7 @@ Nothing is said of where the plant grows, what temperature it wants, when it wil
 
 ## Recorder, checksum, and later a save
 
-The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` gains each field's crop and seed credit, the plantings in id order, and the last day ticked; `ChecksumPart::Ground` gains the planting on a patch. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
+The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` has each field's crop and seed credit, the plantings in id order, and the last day ticked; `ChecksumPart::Ground` gains the planting on a patch. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
 
 ## Cost
 
@@ -256,7 +268,7 @@ The recorder gains `field_crop` (field, crop). All else is colonists' work, and 
 | Document | Change |
 |---|---|
 | [Ground state and strips](./ground-state-and-strips.md) | A state on each patch, and a planting on a Sown one. Ground can leave a patch. `StripKey` names its work, and what is open depends on it. Till waits for a crop and for seed in storage. The panel's `Tilled` counts Sown ground too. Worked ground has its rate, two rows join the work table, and Sown and Worked ground have looks. The sowing rate is the action's and not the crop's |
-| [Fields](./fields-architecture.md) | The record gains the crop and the seed credit, the panel four rows, and the recorder `field_crop`. A field's `rootNeed` answers for seed |
+| [Fields](./fields-architecture.md) | The record gains the crop, the panel four rows, and the recorder `field_crop`. A field's `rootNeed` answers for seed |
 | [Air temperature](./air-temperature.md) | `dailyMeanTemperature` takes a time, and `planetTimeAt` comes now and not with the daily swing |
 
 ## Build order
@@ -298,9 +310,11 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 ### 5. Colonists sow
 
+**Built (WOR-1897).** The Sow goal and its strips, `item="seed"`, the `<sow>` effect, the field's credit, and the planting each stretch joins. The Seed row says what it said before.
+
 - **Files:** `StripKey`, `StripSystem`, `StripCutter`, `GoalTaskRegistry`, `action/FieldActions.cpp`, `ActionSystem`, the chain runner and `ChainOptions` for `item="seed"`; `Entries.h` and its readers; `farming.xml` in actions and work; `tree.xml`; the panel; `docs/public/data/`, `docs/technical/queries-and-chains.md`.
-- **Tests:** seed used equals area times rate however the field is split; seed running out mid-strip leaves a clean edge; two sowers take no more than their strips want; the last corner sown on credit; exactly one strip's seed in storage, sown to the end with other committed work waiting; a stopped sower keeps grain as provisions, and sets down a seed that is no food; hunger mid-strip; too cold, then warm; seed eaten after tilling; a replay to the same checksum. A scenario, "Sow a field".
-- **Benchmark:** 20 colonists sowing, for the whole update. **Depends on:** 2, 3, and 4.
+- **Tests:** seed used equals area times rate however the field is split, and two sowers of several strips take at most one unit over; seed running out mid-strip leaves a clean edge; two sowers take no more than their strips want, and come to the same checksum in two runs; the last corner sown on credit, credit sown though more is open than it covers, and nothing tilled for credit alone; a full pack; a stopped sower keeps grain as provisions, and sets down a seed that is no food, with thirst to stop them; the crop changed and the field removed mid-strip; sowing behind tilling, with seed for all of a field and for part; ground tilled beside a sower; too cold, then warm; the credit in the checksum. [Scenario 71, Sow a field](../testing/scenarios/71-sow-a-field.md).
+- **Benchmark:** 20 colonists sowing, for the whole update (`BM_Tilling` with `sows` at 1). **Depends on:** 2, 3, and 4.
 
 ### 6. Colonists harvest, and sow again
 

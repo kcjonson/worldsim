@@ -6,6 +6,10 @@
   as a fifth of a metre walked. The strip is held from selection to the end of the work on it. See
   /docs/technical/ground-state-and-strips.md (The work).
 
+  Sowing what was tilled, strip by strip in the same way, while the day is warm enough and there is seed for it. A colonist
+  takes the seed for one strip from storage, and spends it as the strip is sown. What the field has left over of a unit
+  goes first. See /docs/technical/crops.md (Sowing).
+
   Gathering seed for a field's crop from the wild plants that give it. Of those he knows a colonist cuts the one that is
   the shortest trip, and leaves the seed where he cut it, which is then hauled to storage like any item. See
   /docs/technical/crops.md (The field's crop).
@@ -21,6 +25,29 @@
     <go to="source"/>
     <do action="till" claims="use"/>
   </chain>
+
+  <work id="sow" goal="sow" category="plant" rung="committed_work" skill="Farming"
+        label="Sowing field" card="Sowing">
+    <source query="open_strip"/>
+    <chain id="sow"/>
+  </work>
+
+  <!-- The seed is claimed for the field from the start, so what is on its way counts. -->
+  <chain id="sow">
+    <have item="seed" fetch="get_seed"/>
+    <go to="source"/>
+    <do action="sow" claims="use inbound in_flight"/>
+  </chain>
+
+  <chain id="get_seed">
+    <go query="seed_to_get"/>
+    <do action="withdraw" claims="source_quantity"/>
+  </chain>
+
+  <query id="seed_to_get">
+    <from container="goal"/>
+    <weigh fact="trip_seconds" by="-1"/>
+  </query>
 
   <work id="gather_seed" goal="seed" category="gathering" rung="opportunistic_work" skill="Farming"
         label="Gathering seed" card="Gathering seed">

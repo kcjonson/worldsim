@@ -15,6 +15,14 @@ glm::vec3 OrbitCamera::position() const {
     );
 }
 
+glm::vec3 OrbitCamera::lightDirection() const {
+    // North is z, and kPolePitch keeps the camera off the axis, so the cross never vanishes.
+    const glm::vec3 toCamera = glm::normalize(position());
+    const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0.0F, 0.0F, 1.0F), toCamera));
+    const glm::vec3 up = glm::cross(toCamera, right);
+    return glm::normalize(toCamera + 0.45F * right + 0.35F * up);
+}
+
 glm::mat4 OrbitCamera::viewMatrix() const {
     return glm::lookAt(position(), glm::vec3(0.0F), glm::vec3(0.0F, 0.0F, 1.0F));
 }

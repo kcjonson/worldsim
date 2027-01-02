@@ -582,8 +582,9 @@ private:
 	DoStart buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
 	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
 	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
-	/// `<till>`: Started once his stretch of the strip is begun, or goes on; else Ended, as nothing there is open to him now.
-	DoStart buildTill(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<till>` and `<sow>`: Started once his stretch of the strip is begun, or goes on; else Ended, as nothing there is open to
+	/// him now.
+	DoStart buildStripWork(const ChainActor& actor, const ChainTarget& target, Action& started);
 	/// `<craft>`: Started on the station's current job while its store holds every input of it, else Ended, as the
 	/// station holds nothing to make.
 	DoStart buildCraft(const ChainTarget& target, Action& started);
@@ -879,10 +880,13 @@ private:
 	/// @return true if the action reached completion this tick.
 	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action, EntityID worker);
 
-	/// `<till>` (systems/action/FieldActions.cpp): moves his stretch on by `gameSeconds` of work and him along with it, and
-	/// completes at its end. His chain ends, what is done being kept, when something lies on a half metre he comes to, when
-	/// the stretch is over, or when he is too far from it. One who can't get near enough to begin passes that end by for a while.
-	void advanceTill(float gameSeconds, const Actor& actor, struct Action& action);
+	/// `<till>` and `<sow>` (systems/action/FieldActions.cpp): moves his stretch on by `gameSeconds` of work and him along with it,
+	/// and completes at its end, or where the seed he sows runs out. His chain ends, what is done being kept, when something lies
+	/// on a half metre he comes to, when the stretch is over, or when he is too far from it. One who can't get near enough to begin
+	/// passes that end by for a while.
+	void advanceStripWork(float gameSeconds, const Actor& actor, struct Action& action);
+	/// Spends one more unit of the seed he brought for that strip. False when none of it is left.
+	bool spendSeed(EntityID worker, const fields::StripKey& strip);
 
 	/// Readies the wall `blueprintEntity` to complete, true when it may. It is held, moving nobody, while it
 	/// would shut in one of its builders (construction::WallClosure::shutsIn; his whole chain ends, so he decides

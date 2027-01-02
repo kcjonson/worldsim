@@ -70,13 +70,26 @@ namespace fields {
 			return {ground.begin(), ground.end()};
 		}
 
-		// But for the rounding along their edges.
-		bool isWithin(const RegionPolygon& part, const RegionPolygon& piece) {
-			double shared = 0.0;
-			for (const RegionPolygon& each : geometry::regionOfFills(geometry::snapRounded({ringsOf(part), ringsOf(piece)}), {})) {
-				shared += geometry::regionAreaSquareMeters(each);
+		// Adds what of `part` is in `piece`. All of it, where only the rounding along their edges is beyond; less when more
+		// was opened beside the piece after it was cut, which the two are now one part with.
+		void addWithin(RegionPolygon part, const RegionPolygon& piece, std::vector<RegionPolygon>& into) {
+			const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({ringsOf(part), ringsOf(piece)});
+			std::vector<RegionPolygon>			 shared =
+				geometry::regionOfFills({snapped[0], snapped[1]}, {}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
+			const std::vector<RegionPolygon> beyond =
+				geometry::regionOfFills({snapped[0]}, {snapped[1]}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
+			const auto isSmall = [](const RegionPolygon& each) { return tooSmallToWork(each); };
+			double	   sharedSquareMeters = 0.0;
+			for (const RegionPolygon& each : shared) {
+				sharedSquareMeters += geometry::regionAreaSquareMeters(each);
 			}
-			return shared > 0.5 * geometry::regionAreaSquareMeters(part);
+			if (sharedSquareMeters > 0.5 * geometry::regionAreaSquareMeters(part) && std::ranges::all_of(beyond, isSmall)) {
+				into.push_back(std::move(part));
+				return;
+			}
+			simplifyWorked(shared);
+			std::erase_if(shared, isSmall);
+			std::ranges::move(shared, std::back_inserter(into));
 		}
 
 		bool isClosed(std::uint64_t closed, std::int64_t halfMetre) {
@@ -92,25 +105,25 @@ namespace fields {
 
 	} // namespace
 
-	StripCutter::StripCutter(const Field& ofField, const WorkedGround& ground, const StripSize& stripSize)
+	StripCutter::StripCutter(const Field& ofField, const WorkedGround& ground, const StripSizes& stripSizes)
 		: StripCutter(
 			  ofField.entity,
 			  axesOf(ofField),
 			  movedToRows({.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0}, axesOf(ofField), ofField.ring).value().outer,
-			  stripSize
+			  stripSizes
 		  ) {
 		keepWorked(ground, outline.front().box);
 	}
 
-	StripCutter::StripCutter(const Stretch& stretch, const WorkedGround& ground, const StripSize& stripSize)
-		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, stripSize) {
-		keepWorked(ground, boxOf(areaOf(stretch.strip, stripSize).ring()));
+	StripCutter::StripCutter(const Stretch& stretch, const WorkedGround& ground)
+		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, stretch.size) {
+		keepWorked(ground, boxOf(areaOf(stretch.strip, stretch.size).ring()));
 	}
 
-	StripCutter::StripCutter(ecs::EntityID ofField, const RowAxes& ofRows, Ring outlineInRows, const StripSize& stripSize)
+	StripCutter::StripCutter(ecs::EntityID ofField, const RowAxes& ofRows, Ring outlineInRows, const StripSizes& stripSizes)
 		: field(ofField),
 		  rows(ofRows),
-		  size(stripSize) {
+		  sizes(stripSizes) {
 		const auto outlineBox = boxOf(outlineInRows);
 		outline.push_back({.ring = std::move(outlineInRows), .box = outlineBox});
 	}
@@ -140,12 +153,13 @@ namespace fields {
 		}
 	}
 
-	IndexRange StripCutter::bands() const {
+	IndexRange StripCutter::bands(StripWork work) const {
 		const geometry::TreeBox& box = outline.front().box;
-		return rangeOver(static_cast<std::int64_t>(box.lowY), static_cast<std::int64_t>(box.highY), size.widthMm);
+		return rangeOver(static_cast<std::int64_t>(box.lowY), static_cast<std::int64_t>(box.highY), sizes.of(work).widthMm);
 	}
 
-	IndexRange StripCutter::segments(std::int32_t band) const {
+	IndexRange StripCutter::segments(std::int32_t band, StripWork work) const {
+		const StripSize&   size = sizes.of(work);
 		const std::int64_t near = band * size.widthMm;
 		const std::int64_t far = near + size.widthMm;
 		std::int64_t	   low = std::numeric_limits<std::int64_t>::max();
@@ -173,26 +187,27 @@ namespace fields {
 		return low < high ? rangeOver(low, high, size.lengthMm) : IndexRange{};
 	}
 
-	std::vector<StripKey> StripCutter::keysTouching(const geometry::TreeBox& box) const {
+	std::vector<StripKey> StripCutter::keysTouching(const geometry::TreeBox& box, StripWork work) const {
+		const StripSize& size = sizes.of(work);
 		const auto over = [](double low, double high, std::int64_t length) {
 			const auto first = std::llround(low);
 			return rangeOver(first, std::max(std::llround(high), first + 1), length);
 		};
 		const IndexRange	  across = over(box.lowY, box.highY, size.widthMm);
 		const IndexRange	  along = over(box.lowX, box.highX, size.lengthMm);
-		const IndexRange	  all = bands();
+		const IndexRange	  all = bands(work);
 		std::vector<StripKey> keys;
 		for (std::int32_t band = std::max(across.first, all.first); band < std::min(across.end, all.end); ++band) {
-			const IndexRange there = segments(band);
+			const IndexRange there = segments(band, work);
 			for (std::int32_t segment = std::max(along.first, there.first); segment < std::min(along.end, there.end); ++segment) {
-				keys.push_back({.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment});
+				keys.push_back({.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment, .work = work});
 			}
 		}
 		return keys;
 	}
 
 	std::vector<ClosedStrip>
-	closedBy(ecs::EntityID field, std::int32_t rowMillidegrees, const StripSize& size, const Ring& outline) {
+	closedBy(ecs::EntityID field, std::int32_t rowMillidegrees, const StripSize& size, const Ring& outline, StripWork work) {
 		const geometry::TreeBox	 box = boxOf(outline);
 		const auto				 lowX = std::llround(box.lowX);
 		const auto				 highX = std::max(std::llround(box.highX), lowX + 1);
@@ -249,7 +264,7 @@ namespace fields {
 				}
 				if (closed != 0) {
 					strips.push_back(
-						{.key = {.field = field, .rowMillidegrees = rowMillidegrees, .band = band, .segment = segment}, .halfMetres = closed}
+						{.key = {.field = field, .rowMillidegrees = rowMillidegrees, .band = band, .segment = segment, .work = work}, .halfMetres = closed}
 					);
 				}
 			}
@@ -257,23 +272,30 @@ namespace fields {
 		return strips;
 	}
 
-	bool StripCutter::isWorkedAt(const Vec2i64& point) const {
+	bool StripCutter::isWorkedAt(const Vec2i64& point, StripWork work) const {
 		const geometry::TreeBox at = boxOf({point});
 		// No two polygons share ground, so a point in a hole, or on an island in one, tells by how many rings it is in.
 		const auto isRound = [&](const BoxedRing& boxed) {
 			return boxed.box.meets(at) && geometry::pointInPolygon(point, boxed.ring) == geometry::PointInPolygon::Inside;
 		};
-		return (std::ranges::count_if(tilled, isRound) + std::ranges::count_if(sown, isRound)) % 2 != 0;
+		const auto ofTilled = work == StripWork::Till ? std::ranges::count_if(tilled, isRound) : 0;
+		return (ofTilled + std::ranges::count_if(sown, isRound)) % 2 != 0;
+	}
+
+	bool StripCutter::mayHaveTilled(const StripKey& key) const {
+		const geometry::TreeBox area = boxOf(areaOf(key, sizes.of(key.work)).ring());
+		return std::ranges::any_of(tilled, [&area](const BoxedRing& boxed) { return boxed.box.meets(area); });
 	}
 
 	Ring StripCutter::outlineAbout(const StripKey& key) const {
-		return withoutFarCorners(outline.front().ring, areaOf(key, size));
+		return withoutFarCorners(outline.front().ring, areaOf(key, sizes.of(key.work)));
 	}
 
 	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {
 		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
 			return {};
 		}
+		const StripSize&		   size = sizes.of(key.work);
 		const Vec2i64			   low{key.segment * size.lengthMm, key.band * size.widthMm};
 		const std::int64_t		   halfMetres = geometry::ceilDiv(size.lengthMm, kHalfMetreMm);
 		std::vector<RegionPolygon> ground;
@@ -287,7 +309,9 @@ namespace fields {
 			}
 			std::ranges::move(
 				openIn(
-					low + Vec2i64{first * kHalfMetreMm, 0}, low + Vec2i64{std::min(end * kHalfMetreMm, size.lengthMm), size.widthMm}
+					key.work,
+					low + Vec2i64{first * kHalfMetreMm, 0},
+					low + Vec2i64{std::min(end * kHalfMetreMm, size.lengthMm), size.widthMm}
 				),
 				std::back_inserter(ground)
 			);
@@ -299,10 +323,21 @@ namespace fields {
 
 	std::vector<RegionPolygon> StripCutter::groundOf(const StripKey& key, GroundState state) const {
 		assert(state != GroundState::Worked && "it is open, and not kept");
-		const Rectangle	  area = areaOf(key, size);
+		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
+			return {};
+		}
+		const Rectangle			   area = areaOf(key, sizes.of(key.work));
+		std::vector<RegionPolygon> ground = groundIn(state == GroundState::Sown ? sown : tilled, area.low, area.high);
+		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
+		return ground;
+	}
+
+	std::vector<RegionPolygon>
+	StripCutter::groundIn(const std::vector<BoxedRing>& rings, const Vec2i64& low, const Vec2i64& high) const {
+		const Rectangle	  area{.low = low, .high = high};
 		std::vector<Ring> ofState;
-		addNear(state == GroundState::Sown ? sown : tilled, area, ofState);
-		if (ofState.empty() || key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
+		addNear(rings, area, ofState);
+		if (ofState.empty()) {
 			return {};
 		}
 		std::vector<Ring> ofField;
@@ -311,11 +346,13 @@ namespace fields {
 		std::vector<RegionPolygon>			 ground =
 			geometry::regionOfFills({snapped[0], snapped[1], snapped[2]}, {}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact);
 		simplifyWorked(ground);
-		std::erase_if(ground, [](const RegionPolygon& piece) { return tooSmallToWork(piece); });
 		return ground;
 	}
 
-	std::vector<RegionPolygon> StripCutter::openIn(const Vec2i64& low, const Vec2i64& high) const {
+	std::vector<RegionPolygon> StripCutter::openIn(StripWork work, const Vec2i64& low, const Vec2i64& high) const {
+		if (work == StripWork::Sow) {
+			return groundIn(tilled, low, high);
+		}
 		const Rectangle	  area{.low = low, .high = high};
 		std::vector<Ring> ofField;
 		std::vector<Ring> closed;
@@ -350,6 +387,7 @@ namespace fields {
 		}
 		// An end of the piece may be a rounded corner, so there the cut goes on to the next half metre, the nearest place that
 		// open() can have cut it.
+		const StripSize&		   size = sizes.of(key.work);
 		const geometry::TreeBox	   box = boxOf(piece.outer);
 		const std::int64_t		   start = key.segment * size.lengthMm;
 		const std::int64_t		   lineBefore = start + geometry::floorDiv(std::llround(box.lowX) - start, kHalfMetreMm) * kHalfMetreMm;
@@ -357,11 +395,14 @@ namespace fields {
 			std::min(start + geometry::ceilDiv(std::llround(box.highX) - start, kHalfMetreMm) * kHalfMetreMm, start + size.lengthMm);
 		const std::int64_t		   near = key.band * size.widthMm;
 		const auto				   between = [&](std::int64_t low, std::int64_t high) {
-			std::vector<RegionPolygon> ground = openIn(
-				{static_cast<double>(low) <= box.lowX ? lineBefore : low, near},
-				{static_cast<double>(high) >= box.highX ? lineAfter : high, near + size.widthMm}
-			);
-			std::erase_if(ground, [&piece](const RegionPolygon& part) { return !isWithin(part, piece); });
+			std::vector<RegionPolygon> ground;
+			for (RegionPolygon& part : openIn(
+					 key.work,
+					 {static_cast<double>(low) <= box.lowX ? lineBefore : low, near},
+					 {static_cast<double>(high) >= box.highX ? lineAfter : high, near + size.widthMm}
+				 )) {
+				addWithin(std::move(part), piece, ground);
+			}
 			return ground;
 		};
 		std::vector<RegionPolygon> ground = between(std::min(from, stop), std::max(from, stop));

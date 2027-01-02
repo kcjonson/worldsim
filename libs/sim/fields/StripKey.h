@@ -9,6 +9,12 @@
 
 namespace fields {
 
+	/// What a strip is worked for. Each has strips of its own, of other ground and maybe another width.
+	enum class StripWork : std::uint8_t {
+		Till,
+		Sow,
+	};
+
 	/// A strip of a field, by where it lies in the field's rows and not by the ground in it, so cutting again never changes
 	/// it. Turning the rows makes every key another.
 	struct StripKey {
@@ -16,6 +22,7 @@ namespace fields {
 		std::int32_t  rowMillidegrees = 0;
 		std::int32_t  band = 0;	   // counted across the rows from the field's first corner
 		std::int32_t  segment = 0; // counted along them
+		StripWork	  work = StripWork::Till;
 
 		bool				 operator==(const StripKey&) const = default;
 		std::strong_ordering operator<=>(const StripKey&) const = default;
@@ -29,7 +36,7 @@ struct std::hash<fields::StripKey> {
 		std::uint64_t mixed = 0;
 		for (const std::uint64_t part :
 			 {key.field,
-			  std::uint64_t{static_cast<std::uint32_t>(key.rowMillidegrees)},
+			  std::uint64_t{static_cast<std::uint32_t>(key.rowMillidegrees)} << 8U | static_cast<std::uint64_t>(key.work),
 			  std::uint64_t{static_cast<std::uint32_t>(key.band)} << 32U | static_cast<std::uint32_t>(key.segment)}) {
 			mixed = (mixed ^ part) * 0x9E3779B97F4A7C15ULL;
 			mixed ^= mixed >> 32U;

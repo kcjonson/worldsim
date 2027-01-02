@@ -97,6 +97,14 @@ namespace fields {
 		return std::llround(static_cast<double>(crop.standWidthMeters) * static_cast<double>(geometry::kMillimetersPerMeter));
 	}
 
+	StripSize sowingSize(const StripSize& tilling, std::int64_t standMm) {
+		if (standMm <= 0) {
+			return tilling;
+		}
+		const std::int64_t rows = std::max((tilling.widthMm + standMm / 2) / standMm, std::int64_t{1});
+		return {.widthMm = rows * standMm, .lengthMm = tilling.lengthMm};
+	}
+
 	StandBlock blockOver(const std::vector<RegionPolygon>& ground, std::int64_t standMm) {
 		if (ground.empty()) {
 			return {};

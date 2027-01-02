@@ -38,6 +38,10 @@ namespace fields {
 	/// A crop's stand width, and so the distance between its rows and the length of its slots.
 	[[nodiscard]] std::int64_t standMillimeters(const assets::Cultivation& crop);
 
+	/// Of the strips a crop is sown in: a whole number of its rows, as near the width tilled at once as that comes. With no stand
+	/// to go by, the width tilled.
+	[[nodiscard]] StripSize sowingSize(const StripSize& tilling, std::int64_t standMm);
+
 	/// Some rows, and some of the slots along each.
 	struct StandBlock {
 		IndexRange rows;
