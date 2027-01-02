@@ -711,7 +711,7 @@ namespace world_sim {
 		const float					 reach = nav::placedObstacleReachMeters(registry);
 		const auto					 isInReach = [&](const assets::PlacementExecutor::PlacedHit& hit) {
 			  return glm::length(world::Frame::at(point).meters(hit.point)) <=
-					 nav::placedObstacleCollider(registry, *hit.entity)->reachMeters() * std::abs(hit.entity->scale);
+					 nav::colliderOfIndexedEntity(registry, *hit.entity)->reachMeters() * std::abs(hit.entity->scale);
 		};
 		return placementExecutor != nullptr &&
 			   std::ranges::none_of(nav::placedObstaclesNear(*placementExecutor, registry, point, reach), isInReach);

@@ -76,7 +76,7 @@ namespace nav {
 		return registry.maxCollisionReachMeters() + padCornerReachMeters() * registry.maxCollidingScale();
 	}
 
-	const assets::CollisionShape* placedObstacleCollider(const assets::AssetRegistry& registry, const assets::PlacedEntity& entity) {
+	const assets::CollisionShape* colliderOfIndexedEntity(const assets::AssetRegistry& registry, const assets::PlacedEntity& entity) {
 		const assets::AssetDefinition* def = registry.getDefinitionById(entity.defNameId);
 		if (def == nullptr) {
 			return nullptr;
@@ -89,7 +89,7 @@ namespace nav {
 		const assets::PlacementExecutor& placement, const assets::AssetRegistry& registry, world::WorldPoint center, float radius
 	) {
 		return placement.placedNear(center, radius, [&registry](const assets::PlacedEntity& entity) {
-			return placedObstacleCollider(registry, entity) != nullptr;
+			return colliderOfIndexedEntity(registry, entity) != nullptr;
 		});
 	}
 

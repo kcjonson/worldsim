@@ -197,7 +197,7 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 			for (const assets::PlacementExecutor::PlacedHit& hit : nav::placedObstaclesNear(*placement, registry, location.point, queryMeters)) {
 				const assets::PlacedEntity&	  placed	= *hit.entity;
 				const glm::vec2				  position	= frame.meters(hit.point);
-				const assets::CollisionShape* collision = nav::placedObstacleCollider(registry, placed);
+				const assets::CollisionShape* collision = nav::colliderOfIndexedEntity(registry, placed);
 				if (!near(placed, position, *collision, center) || !detail->placedObstacleInNavMesh(hit.point, placed)) {
 					continue;
 				}

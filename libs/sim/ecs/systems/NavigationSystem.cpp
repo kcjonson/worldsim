@@ -993,8 +993,8 @@ namespace ecs {
 
 	const assets::PlacedEntity* NavigationSystem::placedEntityOf(const ObstacleKey& key) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(key.place, kSamePlaceMeters)) {
-			if (hit.point.place() == key.place && registry.getDefNameId(hit.entity->defName) == key.kind) {
+		for (const assets::PlacementExecutor::PlacedHit& hit : nav::placedObstaclesNear(*placement, registry, key.place, kSamePlaceMeters)) {
+			if (hit.point.place() == key.place && hit.entity->defNameId == key.kind) {
 				return hit.entity;
 			}
 		}
@@ -1007,8 +1007,7 @@ namespace ecs {
 			assert(false && "asked for something obstaclesNear didn't give");
 			return {};
 		}
-		const assets::CollisionShape& collider =
-			assets::AssetRegistry::Get().getDefinition(entity->defName)->collisionFor(entity->traits.ageClass);
+		const assets::CollisionShape& collider = *nav::colliderOfIndexedEntity(assets::AssetRegistry::Get(), *entity);
 		noteSolid(key, *entity, std::span(&collider, 1));
 		return nav::placedObstacleNavOutline(key.place, *entity, collider);
 	}

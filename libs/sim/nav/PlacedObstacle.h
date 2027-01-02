@@ -29,8 +29,9 @@ namespace nav {
 	// collision) must look this far, so no collider is missed by construction.
 	[[nodiscard]] float placedObstacleReachMeters(const assets::AssetRegistry& registry);
 
-	// The collider of one filed in an index, as `registry` has its def now; null when it blocks nothing.
-	[[nodiscard]] const assets::CollisionShape* placedObstacleCollider(const assets::AssetRegistry& registry, const assets::PlacedEntity& entity);
+	// The collider of one filed in a placement index, as `registry` has its def now; null when it blocks nothing. An
+	// installed item is in none, and may have several: placedObstacleColliders.
+	[[nodiscard]] const assets::CollisionShape* colliderOfIndexedEntity(const assets::AssetRegistry& registry, const assets::PlacedEntity& entity);
 
 	// PlacementExecutor::placedNear's, of those that have one.
 	[[nodiscard]] std::vector<assets::PlacementExecutor::PlacedHit> placedObstaclesNear(
