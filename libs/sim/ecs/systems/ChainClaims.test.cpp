@@ -13794,6 +13794,22 @@ namespace ecs::test {
 		EXPECT_TRUE(running(builder, "build"));
 	}
 
+	// Planks left of a site are on him too, with a container for them nearer than the one for the sticks.
+	TEST_F(FullPackRefillTest, WhatIsLeftOfASiteDoesNotStandInTheSticksPlace) {
+		registerItem("Plank", 1, 0.2F);
+		const EntityID builder = fullBuilders({{0.0F, 0.0F}}).front();
+		Inventory&	   his = *world->getComponent<Inventory>(builder);
+		++his.maxCapacity;
+		addItem(his, "Plank", 5);
+		getTask(builder)->abandon(assets::AssetRegistry::Get().getDefNameId("Plank"), 5);
+		his.maxCapacity = his.usedSlots();
+		ruledStorageContainer({0.0F, 10.0F}, {StorageRule{.defName = "Plank", .category = assets::ItemCategory::RawMaterial}});
+		boxOf({20.0F, 0.0F}, 0, StoragePriority::Medium);
+		stonesAt(builder, {10.0F, 0.0F});
+		letHimDecide();
+		EXPECT_TRUE(takesSticksIn(builder));
+	}
+
 	// The sticks go where they would go anyway, and that walk is the one weighed.
 	TEST_F(FullPackRefillTest, TheWalkToTheContainerHeWouldChooseCounts) {
 		for (const float farAway : {100.0F, 290.0F}) {

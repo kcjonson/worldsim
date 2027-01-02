@@ -2272,9 +2272,10 @@ namespace ecs {
 			const ChainOffer& offer = chainOffers[option.chainOffer];
 			const uint32_t	  goods = offer.goal.item;
 			const auto		  bound = boundForStorage(task, goods);
-			// All of it goes in there, or he may have as little room after. Goods don't go back where they were pulled from.
+			// All of it goes in there, or he may have as little room after. Goods don't go back where they were pulled from, and
+			// what is left of a site or a craft is brought in only once there is no work.
 			return offer.carriesIn && loadGoesTo(offer) != kInvalidEntity && std::ranges::find(fetched, goods) == fetched.end() &&
-				   (!bound.has_value() || bound->pulledFrom != offer.destination.entity()) &&
+				   bound.has_value() && bound->pulledFrom != offer.destination.entity() &&
 				   offer.goal.quantity >= sharedQuantity(*world, decision.inventory, m_registry.getDefName(goods)) &&
 				   liftOnceDelivered(decision, goods, item) > 0;
 		};
