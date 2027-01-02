@@ -131,12 +131,13 @@ When a field is removed, its plantings grow on, ripen, and die back the same way
 - **What it offers:** each plant with `<cultivation>` that some living colonist has seen (`Knowledge::knownDefs`). This stands in for knowing how to cultivate it, which research (WOR-1222, research basics) will own.
 - **A new choice** affects the next sowing. What stands in the field is harvested first.
 - **No crop, no tilling.** Nothing says how much ground to till, so a new field is cleared and then waits for a choice.
+- **Clear first.** Nobody begins to till or sow a strip while anything is left to clear on the field ([Ground state and strips](./ground-state-and-strips.md#cutting)). Its seed is gathered and hauled meanwhile.
 
 ### Seed in storage, and how it limits tilling
 
 **On hand** is what shared storage holds of a crop's seed, and nothing else: no piles, and nothing carried. Tilling, the sower's fetch, and the panel all read that one figure.
 
-The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to what of its own area isn't Sown. A field's place in the order holds seed for all its ground, so one that can't be worked yet keeps that seed from the later ones until there is enough for both. A field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground that isn't Sown, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
+The fields growing a crop share its seed by one rule (`StripSystem::shareSeed`), which both tilling and the panel go by. First what is already Tilled and unsown in each field is covered, in the order the fields were drawn; then what is left goes to the fields in that order, each up to what of its own area isn't Sown. A field's place in the order holds seed for all its ground, so one that can't be worked yet keeps that seed from the later ones until there is enough for both. A clear field's Till goal is open while its share covers more ground than is Tilled and unsown in it. Among the fields whose goals are open, colonists choose by distance, skill, and priority as for any work. Each field still wants seed for all of its ground that isn't Sown, so what they want together is gathered. A strip already started is finished, so tilling can pass the limit by one strip a worker. A strip counts as far as its worker has come. Storage is counted every 10 updates, and at once when a field comes, goes, or changes, or a container comes, goes, or is moved. A change of what is in a container may wait up to 10 updates to be counted. What is tilled in a field is known once all its strips have been cut, so until then, as just after it is drawn or its rows are turned, nobody begins a strip of it. It keeps its place in the order meanwhile, but what is tilled of it isn't covered ahead of the others' open ground until it is cut. Seed that is only expected isn't counted, since the forecast needs the normals.
 
 Seed is an ordinary item, stored, hauled, and eaten like any other. If it is eaten after the ground was tilled, sowing covers what is left and the rest stays tilled.
 
@@ -160,8 +161,8 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 
 | | Ground | The goal is there while |
 |---|---|---|
-| Till | Neither Tilled nor Sown | A crop is chosen, and the field's share of the seed on hand covers more than is tilled of it |
-| Sow | Tilled | The day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a strip, a strip claimed, or a stretch held |
+| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed on hand covers more than is tilled of it |
+| Sow | Tilled | The field is clear (`RegionClearing::isClear`), the day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a strip, a strip claimed, or a stretch held |
 | Harvest | Sown, of a Ripe or PastRipe planting | There is any |
 
 Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes. Harvest strips follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants.
@@ -197,7 +198,7 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 
 - **Which strip.** Distance and `storage_distance`, as for tilling, and one new fact, `past_ripe`, worth about 20 m. Losing grain outweighs a short walk and is no hard order.
 - **What it gives.** Area cut times `perM2`, less what the planting has lost by then. The stretch counts its grain as it goes. When the stretch ends, however it ends, whole units go down as one pile at the worker's feet, through `dropPiles`, and the part left goes to `owed` for the next, so a planting gives the same total however it is cut up. A full strip gives 30 units, and a stack holds 200.
-- **Then** hauling takes the piles to storage as it does any goods. Where no container takes them, step 1 has them carried off the field before it is tilled again. A pile holds up tilling where it lies, and never sowing or harvest.
+- **Then** hauling takes the piles to storage as it does any goods. Where no container takes them, step 1 has them carried off the field before it is tilled again. A pile left on the field holds up tilling and sowing all over it, and never harvest.
 - **After it** the ground is Worked, and the field wants seed for all of it again. Hauling brings the harvest into storage, so the ground is tilled, and sown when it is warm enough. That is the loop.
 
 ### In the work table
