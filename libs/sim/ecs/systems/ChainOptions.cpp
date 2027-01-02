@@ -5239,6 +5239,13 @@ namespace ecs {
 			noteReturnTrip(decision, offer, picked.ranked.front());
 			if (const auto* strip = std::get_if<fields::StripKey>(&offer.source.identity); strip != nullptr && strip->work == fields::StripWork::Sow) {
 				offer.goal.quantity = seedToBring(decision, offer, *strip);
+				if (offer.goal.quantity > 0) {
+					offer.goal.quantity = std::min(offer.goal.quantity, liftForWork(decision, offer.goal.item));
+					if (offer.goal.quantity == 0) {
+						option.status = OptionStatus::NoRoom;
+						return;
+					}
+				}
 			}
 		}
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
