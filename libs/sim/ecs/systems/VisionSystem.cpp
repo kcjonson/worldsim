@@ -2,6 +2,7 @@
 
 #include "ColonyStock.h"
 #include "DoorSystem.h"
+#include "FarAnimalSystem.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -524,6 +525,9 @@ namespace ecs {
 			.movementSystem	 = world->tryGetSystem<MovementSystem>(),
 		};
 
+		PassTerms farTerms = terms;
+		farTerms.intervalSeconds = static_cast<double>(deltaTime) * FarAnimalSystem::kTurnUpdates;
+
 		counts.passes += isCounted && turnNow == 0 ? 1 : 0;
 		placedSight.setOpaqueLeastDiameterMm(tunables.placedOpaqueLeastDiameterMm);
 		wallSight.setOpaqueLeastDiameterMm(tunables.wallOpaqueLeastDiameterMm);
@@ -538,6 +542,11 @@ namespace ecs {
 		for (auto [entity, location, memory] : world->view<Location, Memory>()) {
 			VisibilityCache& entry = m_visibilityCache[entity];
 			entry.seenThisTick	   = true;
+			if (isBetweenTurns(*world, entity)) {
+				continue;
+			}
+			const bool isFar = isFarAnimal(*world, entity);
+			const bool looksNow = std::exchange(entry.isInTurns, isFar) || isFar;
 			if (isAsleep(*world, entity)) {
 				// Nothing holds him to what his last build met, which may be gone when he wakes.
 				entry.built = false;
@@ -546,13 +555,13 @@ namespace ecs {
 			}
 			if (!entry.turn.has_value()) {
 				entry.turn = emptiestTurn();
-			} else if (*entry.turn % m_updateInterval != turnNow) {
+			} else if (!looksNow && *entry.turn % m_updateInterval != turnNow) {
 				continue;
 			}
 			const MoverTimer timer = world->moverTimer(entity);
 			readyForLooks(clock);
 			const auto	 waiting = std::ranges::find(waitingLooks, entity, &WaitingLook::observer);
-			const Stride stride	 = strideOf(entity, location.point, memory.sightRadius, terms, entry);
+			const Stride stride	 = strideOf(entity, location.point, memory.sightRadius, isFar ? farTerms : terms, entry);
 			if (isDue(location.point, memory.sightRadius, stride, terms, entry)) {
 				buildSight(location.point, stride, terms, memory, entry);
 			} else {
@@ -589,7 +598,8 @@ namespace ecs {
 		std::uint64_t placedSeenTo = placedSight.version();
 		for (const auto& [observer, entry] : m_visibilityCache) {
 			if (entry.turn.has_value()) {
-				m_lastPassAt = std::min(*m_lastPassAt, entry.sawAllAt);
+				// What a far animal sees is nothing anybody waits for.
+				m_lastPassAt = entry.isInTurns ? *m_lastPassAt : std::min(*m_lastPassAt, entry.sawAllAt);
 				placedSeenTo = std::min(placedSeenTo, entry.placedVersion);
 			}
 		}

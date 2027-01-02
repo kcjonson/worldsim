@@ -1,5 +1,7 @@
 #include "CollisionSystem.h"
 
+#include "FarAnimalSystem.h"
+
 #include "../EntityPosition.h"
 #include "../World.h"
 #include "../components/AgentRadius.h"
@@ -63,10 +65,15 @@ void CollisionSystem::update(float /*deltaTime*/) {
         // updated positions, not a hash built from stale ones.
         m_hash.clear();
         for (auto [entity, location, radius] : world->view<Location, AgentRadius>()) {
-            m_hash.insert(entity, location.point);
+            if (!isFarAnimal(*world, entity)) {
+                m_hash.insert(entity, location.point);
+            }
         }
 
         for (auto [entityA, locationA, radiusA] : world->view<Location, AgentRadius>()) {
+            if (isFarAnimal(*world, entityA)) {
+                continue;
+            }
             m_hash.queryNeighbors(locationA.point, 2.0f * kMaxAgentRadius, m_scratch);
 
             for (EntityID entityB : m_scratch) {

@@ -43,6 +43,7 @@
 #include "../components/WildAnimal.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
+#include "FarAnimalSystem.h"
 #include "NavigationSystem.h"
 #include "ObtainableTools.h"
 #include "PlacedItemSystem.h"
@@ -492,7 +493,9 @@ namespace ecs {
 		}
 
 		for (auto [entity, location, sourceReach, memory] : world->view<Location, SourceReachMemo, Memory>()) {
-			keepRouteVerdicts(sourceReach, memory, location.point);
+			if (!isBetweenTurns(*world, entity)) {
+				keepRouteVerdicts(sourceReach, memory, location.point);
+			}
 		}
 		walkOverSharedGround();
 		lookForWaysDue();
@@ -503,6 +506,15 @@ namespace ecs {
 		// Process all entities with the required components
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
+			if (isBetweenTurns(*world, entity)) {
+				// Nav checks an answer against the ground only until it gives it out, so he takes his at once, and a route of his
+				// own is checked as anybody's.
+				if (task.routeTicket != 0 && task.state == TaskState::Moving) {
+					takeRouteAnswer(entity, task, location.point, memory, movementTarget);
+				}
+				continue;
+			}
+			const float step = stepOf(*world, entity, deltaTime);
 			const MoverTimer timer = world->moverTimer(entity);
 
 			// Stranded-colonist recovery. A colonist standing off the walkable mesh -- it beelined
@@ -628,14 +640,14 @@ namespace ecs {
 				continue;
 			}
 
-			task.playSinceDecision += deltaTime;
+			task.playSinceDecision += step;
 
 			// Check if we should re-evaluate (uses current timer value)
 			const bool						   wild = world->hasComponent<WildAnimal>(entity);
 			const std::optional<DecisionCause> cause = shouldReEvaluate(entity, task, needs, movementTarget.active, wild);
 			if (!cause.has_value()) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
-				task.timeSinceEvaluation += deltaTime;
+				task.timeSinceEvaluation += step;
 				continue;
 			}
 			// Held by the snap inside a placed obstacle he is connected to nothing, so a decision there could
@@ -645,7 +657,7 @@ namespace ecs {
 			if (m_navSystem != nullptr && m_navSystem->snapHolds(entity)) {
 				if (task.snapWaitDecisions < Task::kSnapWaitDecisions) {
 					if (task.timeSinceEvaluation < kReEvalInterval) {
-						task.timeSinceEvaluation += deltaTime;
+						task.timeSinceEvaluation += step;
 						continue;
 					}
 					task.timeSinceEvaluation = 0.0F;
@@ -1091,8 +1103,8 @@ namespace ecs {
 		sourceReach.noteStand(position);
 		// A creature that has walked out of the place there was no way to may be reached again.
 		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
-			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
-			return at != nullptr ? std::optional(at->point) : std::nullopt;
+			const world::WorldPoint at = world->isAlive(creature) ? placeOf(*world, creature) : world::WorldPoint{};
+			return at.isSomewhere() ? std::optional(at) : std::nullopt;
 		});
 		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
 			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
@@ -1474,7 +1486,7 @@ namespace ecs {
 	void AIDecisionSystem::requestRoute(EntityID entity, Task& task, world::WorldPoint position, const Memory& memory,
 										MovementTarget& movementTarget, bool keepWalking) {
 		auto* navPath = world->getComponent<NavPath>(entity);
-		const bool walking = keepWalking && navPath != nullptr && !navPath->done() && movementTarget.active;
+		const bool walking = keepWalking && !isUpdatedInTurns(*world, entity) && navPath != nullptr && !navPath->done() && movementTarget.active;
 		if (!walking && navPath != nullptr) {
 			navPath->valid = false;
 		}

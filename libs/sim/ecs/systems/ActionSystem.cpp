@@ -1,6 +1,7 @@
 #include "ActionSystem.h"
 
 #include "../World.h"
+#include "FarAnimalSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 #include "../components/Action.h"
@@ -25,7 +26,6 @@
 namespace ecs {
 
 	void ActionSystem::update(float deltaTime) {
-		const float gameSeconds = deltaTime * kClockRate;
 		forgetGoneWalls();
 		builderStands.clear();
 		held.clear();
@@ -42,12 +42,16 @@ namespace ecs {
 		// a cut stays on its job, blueprint or plant for whoever takes it up next.
 		for (auto [entity, location, task, action, needs, memory, inventory] :
 			 world->view<Location, Task, Action, NeedsComponent, Memory, Inventory>()) {
+			if (isBetweenTurns(*world, entity)) {
+				continue;
+			}
+			const float step = stepOf(*world, entity, deltaTime);
 			const MoverTimer timer = world->moverTimer(entity);
 
 			if (task.chain.active()) {
 				foundation::Pcg32 draws = world->drawsFor(entity, DrawPurpose::Chain);
 				runChain(
-					gameSeconds,
+					step * kClockRate,
 					{.entity = entity,
 					 .position = location.point,
 					 .task = task,
