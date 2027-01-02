@@ -108,9 +108,6 @@ namespace geometry {
 		ConstIterator begin() const { return {this, 0}; }
 		ConstIterator end() const { return {this, count}; }
 
-		// All of it, element by element, for who wants it apart from any pages.
-		operator std::vector<T>() const { return std::vector<T>(begin(), end()); }
-
 	  private:
 		// A copy counts itself in once for each group, and not for each page.
 		static constexpr std::size_t kPagesInGroup = 64;

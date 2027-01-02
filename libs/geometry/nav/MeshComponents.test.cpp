@@ -196,7 +196,7 @@ namespace {
 			s.tris.push_back(mesh.triangles()[static_cast<std::size_t>(t)]);
 			s.live.push_back(mesh.triangleLive(t) ? 1 : 0);
 		}
-		s.verts = mesh.vertices();
+		s.verts.assign(mesh.vertices().begin(), mesh.vertices().end());
 		return s;
 	}
 
