@@ -319,8 +319,8 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 ### 6. Colonists harvest, and sow again
 
-**Built (WOR-1898).** The Reap goal and its strips, the `<reap>` effect, the `past_ripe` fact, tilling Worked ground, the Harvest Crops row, and plants that go as they are reaped.
+**Built (WOR-1898).** The Reap goal and its strips, the `<reap>` effect, the `past_ripe` fact, tilling Worked ground, the Harvest Crops row, and plants that go as they are reaped. One rule is not built yet: a foundation built over plants whose field is gone doesn't end their planting (WOR-2006).
 
 - **Files:** as 5, less the seed, with the `reap` effect, the `past_ripe` fact, tilling Worked ground, and the Harvest Crops row.
 - **Tests:** the total is the same for one worker or ten, whole strips or broken ones; grain past ripe gives less; one pile a stretch; a planting that dies back under a reaper; a removed field dies back, and a new field over it is harvested; the whole loop twice from wild seed, with no hand from the player after the crop is chosen; stands and stubble in every frame while a stretch is reaped and joined. [Scenario 72, From wild seed to a second sowing](../testing/scenarios/72-from-wild-seed-to-a-second-sowing.md).
-- **Benchmark:** 20 colonists harvesting (`BM_Tilling` with `work` at 2), and `StripCutter.bench.cpp` with mixed ground (`BM_CutAFieldToReap`). **Depends on:** 5.
+- **Benchmark:** 20 colonists harvesting (`BM_Tilling` with `work` at 2), and `StripCutter.bench.cpp` with mixed ground (`BM_CutAFieldToReap`), and ten fields that ripen, or begin to lose their yield, at once (`BM_StripSystem` with its third argument at 5 and 6). **Depends on:** 5.

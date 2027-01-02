@@ -8,6 +8,8 @@
 // - 3: twenty at work stop at once, on a field whose every strip is worked for part of its length.
 // - 4: seed comes into storage for such a field, so tilling opens once the strips to sow are taken back to wait for it, and
 //   then it goes again, and they are put back on offer. The updates are all those.
+// - 5: it and the others, all sown, ripen at once.
+// - 6: what stands ripe on them all begins to lose its yield at once.
 // The time is of all the updates until one cuts nothing. It tells how many those were, the dearest of them in microseconds,
 // and the strips open at the end, and fails when none is.
 
@@ -28,6 +30,7 @@
 #include <core/Vec2i64.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/RowAxes.h>
 #include <fields/StripCutter.h>
 #include <fields/StripKey.h>
 #include <fields/WorkedGround.h>
@@ -52,7 +55,7 @@ namespace {
 	using namespace ecs;
 	using Microseconds = std::chrono::duration<double, std::micro>;
 
-	enum class Before : std::uint8_t { Nothing, RowsTurned, Settled, WorkStopped, TillingOpens };
+	enum class Before : std::uint8_t { Nothing, RowsTurned, Settled, WorkStopped, TillingOpens, Ripens, TurnsPastRipe };
 
 	constexpr std::int64_t kTileMm = 20'000;
 	constexpr std::int64_t kTrunkMm = 200; // from its middle to each side
@@ -129,6 +132,24 @@ namespace {
 		}
 	}
 
+	// All of each field, a planting to each.
+	void sowAll(const fields::FieldStore& store, fields::WorkedGround& worked, CropSystem& crops) {
+		for (const fields::Field& field : store.all()) {
+			const fields::RowAxes					   drawn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
+			const std::vector<geometry::RegionPolygon> whole{fields::movedToRows(drawn, fields::axesOf(field), field.ring).value()};
+			worked.join(fields::axesOf(field), whole);
+			(void)crops.sow(field, whole);
+		}
+	}
+
+	void setAllGrowth(CropSystem& crops, const fields::Growth& growth) {
+		std::vector<fields::PlantingId> sown;
+		std::ranges::transform(crops.plantings().all(), std::back_inserter(sown), &fields::Planting::id);
+		for (const fields::PlantingId planting : sown) {
+			crops.setGrowth(planting, growth);
+		}
+	}
+
 	void BM_StripSystem(benchmark::State& state) {
 		const auto					  side = std::llround(1000.0 * std::sqrt(static_cast<double>(state.range(0))));
 		const auto					  before = static_cast<Before>(state.range(2));
@@ -148,8 +169,9 @@ namespace {
 			store.setEntity(id, field);
 			(void)store.setCrop(id, ecs::test::defineCrop(0.5F, 1.05F));
 			const bool	   opens = before == Before::TillingOpens;
+			const bool	   ripens = before == Before::Ripens || before == Before::TurnsPastRipe;
 			const EntityID seed = ecs::test::seedStoreAt(world, frame.point(geometry::Vec2i64{-5000, 0}), opens ? 0 : 1'000'000);
-			if (opens) {
+			if (opens || ripens) {
 				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<WeatherSystem>(ecs::test::planetAt(120, 0));
 				world.registerSystem<CropSystem>().setFields(&store, &worked);
@@ -170,6 +192,9 @@ namespace {
 			if (before == Before::WorkStopped || opens) {
 				workInPart(store.all().front(), store.config().strips, worked);
 				(void)worked.takeJoined(); // long since
+			}
+			if (ripens) {
+				sowAll(store, worked, world.getSystem<CropSystem>());
 			}
 
 			updates = 0.0;
@@ -211,13 +236,20 @@ namespace {
 					(void)store.setRows(id, 61'000);
 				} else if (before == Before::WorkStopped) {
 					stopWork(strips, worked, field, world.createEntity());
+				} else if (ripens) {
+					constexpr fields::Growth kRipe{.degreeDays = static_cast<double>(ecs::test::kRipeDegreeDays)};
+					setAllGrowth(world.getSystem<CropSystem>(), kRipe);
+					if (before == Before::TurnsPastRipe) {
+						run(1);
+						setAllGrowth(world.getSystem<CropSystem>(), {.degreeDays = kRipe.degreeDays, .daysSinceRipe = 6.0});
+					}
 				}
 				dearest = 0.0;
 				updates = 0.0;
 				micros = run(before == Before::Settled ? kSettledUpdates : 1);
 			}
 			state.SetIterationTime(micros / 1e6);
-			open = static_cast<double>(strips.openStrips(field).size());
+			open = static_cast<double>(strips.openStrips(field, ripens ? fields::StripWork::Reap : fields::StripWork::Till).size());
 		}
 		if (open == 0.0) {
 			state.SkipWithError("no strip is open");
@@ -234,6 +266,10 @@ namespace {
 		->Args({50'000, 2500, static_cast<std::int64_t>(Before::WorkStopped), 0})
 		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Nothing), 0})
 		->Args({30'000, 0, static_cast<std::int64_t>(Before::TillingOpens), 0})
+		->Args({10'000, 0, static_cast<std::int64_t>(Before::Ripens), 9})
+		->Args({30'000, 0, static_cast<std::int64_t>(Before::Ripens), 9})
+		->Args({10'000, 0, static_cast<std::int64_t>(Before::TurnsPastRipe), 9})
+		->Args({30'000, 0, static_cast<std::int64_t>(Before::TurnsPastRipe), 9})
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);
 	// So little of a settled run is timed that the library, left to choose, would cut the field afresh thousands of times.
