@@ -306,22 +306,22 @@ namespace world_sim {
 			}
 			const assets::AssetDefinition* def = registry.getDefinition(registry.getDefName(mark.defNameId));
 			if (!top->spawned && !markBadgeShows(def, kind.id, top->lowest - top->highest, args.camera, args.pixelsPerMeter)) {
-				// The thing's own mark stands in for the badge; the pointer over the thing (its silhouette's hit
-				// region, as a click selects it) reads why it waits.
+				// The thing's own mark stands in for the badge; the pointer over the thing reads why it waits:
+				// in its silhouette's hit region, as a click selects it, or in its box until the background has built
+				// that. Never built here, as it takes a tree 100 ms or more, and a field's trees overlap.
 				if (waiting && pointerWorld.has_value()) {
 					const glm::vec2					fromThing = worldview::ViewFrame(*top->stands, args.camera.ground()).meters(*pointerWorld);
 					const assets::InstanceTransform drawn({0.0F, 0.0F}, top->rotation, top->scale);
 					const glm::vec2					fromPivot = drawn.toLocal(fromThing);
 					const cedar::Vec2				local{fromPivot.x, fromPivot.y};
 					const geometry::Vec2i64			localMm = geometry::quantize(local);
-					// Only for the thing whose box the pointer is in: a tree's silhouette not built yet takes 100 ms or more.
+					const bool						inBox = args.boxes.opaqueBounds(registry, top->templateId).contains(local);
 					const assets::AssetSilhouette*	silhouette =
-						args.boxes.opaqueBounds(registry, top->templateId).contains(local) ? registry.getSilhouette(top->templateId) : nullptr;
+						inBox && registry.hasSilhouette(top->templateId) ? registry.getSilhouette(top->templateId) : nullptr;
 					const bool						over =
-						silhouette != nullptr && silhouette->valid &&
-						std::ranges::any_of(silhouette->hitRegion, [&](const geometry::Ring& ring) {
-							return geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside;
-						});
+						inBox && (silhouette == nullptr || std::ranges::any_of(silhouette->hitRegion, [&](const geometry::Ring& ring) {
+									  return geometry::pointInPolygon(localMm, ring) == geometry::PointInPolygon::Inside;
+								  }));
 					const float distance = glm::length(fromThing) * screenPixelsPerMeter;
 					if (over && distance < hoveredDistance) {
 						hovered = &mark;

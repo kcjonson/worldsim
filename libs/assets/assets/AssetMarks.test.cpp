@@ -49,6 +49,21 @@ namespace {
 											   "</AssetDef></AssetDefinitions>";
 	}
 
+	// A tree of two age classes and five variants, drawn by `script`, with <marks>chop</marks>.
+	void writeAgedTree(const fs::path& root, const std::string& script) {
+		const fs::path folder = root / "AgedSignTree";
+		fs::create_directories(folder);
+		std::ofstream(folder / "gen.lua") << script;
+		std::ofstream(folder / "AgedSignTree.xml") << "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef>"
+													  "<defName>AgedSignTree</defName><assetType>procedural</assetType>"
+													  "<generator><scriptPath>gen.lua</scriptPath><marks>chop</marks></generator>"
+													  "<ageClasses><ageClass name=\"sapling\" weight=\"0.5\" variants=\"2\"/>"
+													  "<ageClass name=\"mature\" weight=\"0.5\" variants=\"3\"/></ageClasses>"
+													  "</AssetDef></AssetDefinitions>";
+	}
+	constexpr uint32_t	  kAgedVariants = 5;
+	constexpr const char* kTriangle = "local p = Path() p:addVertex(0, 0) p:addVertex(1, 0) p:addVertex(0, -1) asset:addPath(p)\n";
+
 	// A rock drawn green, with a red chalk cross in its mark-mine group.
 	constexpr const char* kMarkedSvg = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10">
   <rect x="0" y="0" width="10" height="10" fill="#3a6b2a"/>
@@ -116,38 +131,47 @@ TEST(AssetMarksTest, TemplateKeyCarriesTheMarkAndLuaSeesIt) {
 TEST(AssetMarksTest, TheLoadBuildsATreesMarkedTemplates) {
 	auto&					 registry = AssetRegistry::Get();
 	test_support::TempFolder temporary{"asset-marks-aged"};
-	const fs::path			 folder = temporary.path() / "AgedSignTree";
-	fs::create_directories(folder);
-	std::ofstream(folder / "gen.lua") << "local p = Path()\n"
-												   "p:addVertex(0, 0) p:addVertex(1, 0) p:addVertex(0, -1)\n"
-												   "asset:addPath(p)\n"
-												   "if mark ~= nil then asset:setCollisionRect(0.3, 0.3, 0, 0) end\n";
-	std::ofstream(folder / "AgedSignTree.xml")
-		<< "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef>"
-		   "<defName>AgedSignTree</defName><assetType>procedural</assetType>"
-		   "<generator><scriptPath>gen.lua</scriptPath><marks>chop</marks></generator>"
-		   "<ageClasses><ageClass name=\"sapling\" weight=\"0.5\" variants=\"2\"/>"
-		   "<ageClass name=\"mature\" weight=\"0.5\" variants=\"3\"/></ageClasses>"
-		   "</AssetDef></AssetDefinitions>";
+	writeAgedTree(temporary.path(), std::string(kTriangle) + "if mark ~= nil then asset:setCollisionRect(0.3, 0.3, 0, 0) end\n");
 	registry.clear();
 	ASSERT_GT(registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game), 0U);
 	const AssetDefinition* def = registry.getDefinition("AgedSignTree");
 	ASSERT_NE(def, nullptr);
 	ASSERT_EQ(def->ageClasses.size(), 2U);
 
-	constexpr uint32_t kVariants = 5;
-	EXPECT_EQ(registry.templateCount(), 2 * kVariants);
+	EXPECT_EQ(registry.templateCount(), 2 * kAgedVariants);
 	for (uint8_t ageClass = 0; ageClass < 2; ++ageClass) {
 		for (uint16_t variant = 0; variant < def->ageClasses[ageClass].variants; ++variant) {
 			const TreeTraits traits{.ageClass = ageClass, .variant = variant};
-			EXPECT_LE(registry.templateId("AgedSignTree", traits), kVariants) << "an unmarked id doesn't follow the marks";
+			EXPECT_LE(registry.templateId("AgedSignTree", traits), kAgedVariants) << "an unmarked id doesn't follow the marks";
 			const uint32_t marked = registry.templateId("AgedSignTree", traits, "chop");
 			EXPECT_EQ(registry.templateMark(marked), "chop");
 			EXPECT_NE(registry.getTemplate(marked), nullptr);
 		}
 		EXPECT_FALSE(def->collisionFor(ageClass).blocks()) << "only an unmarked build gives the class its collision";
 	}
-	EXPECT_EQ(registry.templateCount(), 2 * kVariants) << "asking for a marked one built it";
+	EXPECT_EQ(registry.templateCount(), 2 * kAgedVariants) << "asking for a marked one built it";
+	registry.clear();
+}
+
+// A mark whose script fails costs the tree none of its unmarked templates: a def's builds stop at its first failure, so a
+// marked one ahead of them would leave the rest to be built on the game thread, as the world first draws them.
+TEST(AssetMarksTest, AMarkThatFailsLeavesTheUnmarkedTemplatesBuilt) {
+	auto&					 registry = AssetRegistry::Get();
+	test_support::TempFolder temporary{"asset-marks-failing"};
+	writeAgedTree(temporary.path(), std::string(kTriangle) + "if mark ~= nil then error('no axe') end\n");
+	registry.clear();
+	ASSERT_GT(registry.loadDefinitionsFromFolder(temporary.path().string(), AssetChecks::Game), 0U);
+	const AssetDefinition* def = registry.getDefinition("AgedSignTree");
+	ASSERT_NE(def, nullptr);
+
+	EXPECT_EQ(registry.templateCount(), kAgedVariants + 1) << "every unmarked one, and the first marked one, which failed";
+	for (uint8_t ageClass = 0; ageClass < def->ageClasses.size(); ++ageClass) {
+		for (uint16_t variant = 0; variant < def->ageClasses[ageClass].variants; ++variant) {
+			const uint32_t unmarked = registry.templateId("AgedSignTree", {.ageClass = ageClass, .variant = variant});
+			EXPECT_LE(unmarked, kAgedVariants);
+			EXPECT_NE(registry.getTemplate(unmarked), nullptr);
+		}
+	}
 	registry.clear();
 }
 

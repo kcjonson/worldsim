@@ -12,6 +12,7 @@
 #include <assets/placement/InstanceTransform.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <cedar/backend/NullBackend.h>
+#include <cedar/font/FontRenderer.h>
 #include <cedar/primitives/Primitives.h>
 #include <core/Vec2i64.h>
 #include <ecs/EntityPosition.h>
@@ -43,8 +44,8 @@ namespace world_sim {
 	namespace {
 		constexpr const char* kSignTree = "Mark_Markers_Test_Sign_Tree";
 
-		// Loads a trunk 1 m wide and 2 m tall that draws its own chop mark, over a faint shadow that reaches further every
-		// way but up.
+		// Loads a trunk 1 m wide and 2 m tall that draws its own chop mark, with a branch out to the right at its top, over a
+		// faint shadow that reaches further every way but up.
 		void loadSignTree(const test_support::TempFolder& folder) {
 			const std::filesystem::path assetFolder = folder.path() / "SignTree";
 			std::filesystem::create_directories(assetFolder);
@@ -57,6 +58,7 @@ namespace world_sim {
 														"end\n"
 														"box(-2, -0.5, 3, 1.5, 0.3)\n"
 														"box(-0.5, -2, 0.5, 0, 1)\n"
+														"box(0.5, -2, 1.5, -1.6, 1)\n"
 														"if mark ~= nil then box(-0.2, -1, 0.2, -0.6, 1) end\n";
 			std::ofstream(assetFolder / "SignTree.xml") << "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>" << kSignTree
 														  << "</defName><assetType>procedural</assetType>"
@@ -134,14 +136,18 @@ namespace world_sim {
 	}
 
 	// Drawing marks builds no silhouette, which takes a tree 80 to 230 ms: the first field drawn over a dozen trees froze the
-	// game for two seconds (WOR-1995). Only the thing under the pointer, when its mark waits, has one built.
-	TEST(MarkMarkers, OnlyAWaitingMarkUnderThePointerAsksForASilhouette) {
+	// game for two seconds (WOR-1995). Nor does the pointer over a waiting one, as it is over the field just drawn: the
+	// thing's box stands in until the silhouette is there, which then decides.
+	TEST(MarkMarkers, DrawingMarksAndHoveringOneBuildNoSilhouette) {
 		const test_support::TempFolder folder{"mark-markers-silhouette"};
 		loadSignTree(folder);
 		cedar::Primitives::init(std::make_unique<cedar::backend::NullBackend>(), base_shader::source());
 		cedar::Primitives::setViewport(800, 600);
 		ecs::GoalTaskRegistry::Get().clear();
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		// Holds no atlas: a reason's words draw nothing, but the plate behind them does.
+		auto fonts = std::make_unique<cedar::FontRenderer>();
+		cedar::Primitives::setFontRenderer(fonts.get());
 		{
 			constexpr float			  kScale = 1.5F;
 			constexpr float			  kRotation = 0.4F;
@@ -208,10 +214,18 @@ namespace world_sim {
 			EXPECT_EQ(drawn(glm::vec2(10.0F, 10.0F)), 0U) << "its own sign stands in for the badge";
 			EXPECT_FALSE(registry.hasSilhouette(marked)) << "the pointer is nowhere near it";
 			const assets::InstanceTransform onScreen({400.0F, 300.0F}, kRotation, kScale * kPixelsPerMeter * camera.zoom());
-			drawn(onScreen.toWorld({0.0F, -1.0F}));
-			EXPECT_TRUE(registry.hasSilhouette(marked)) << "the pointer is over the trunk, so it reads why the mark waits";
+			const glm::vec2					onTrunk = onScreen.toWorld({0.0F, -1.0F});
+			const glm::vec2					underBranch = onScreen.toWorld({1.2F, -0.3F});
+			EXPECT_GT(drawn(onTrunk), 0U) << "it reads why the mark waits";
+			EXPECT_GT(drawn(underBranch), 0U) << "in the box, which is all there is to go by";
+			EXPECT_FALSE(registry.hasSilhouette(marked)) << "the hover built one";
+			ASSERT_NE(registry.getSilhouette(marked), nullptr);
+			EXPECT_GT(drawn(onTrunk), 0U);
+			EXPECT_EQ(drawn(underBranch), 0U) << "in the box but not on the tree, now its silhouette is there";
 			marks.clear();
 		}
+		cedar::Primitives::setFontRenderer(nullptr);
+		fonts.reset();
 		registry.clear();
 		ecs::GoalTaskRegistry::Get().clear();
 		cedar::Primitives::shutdown();
