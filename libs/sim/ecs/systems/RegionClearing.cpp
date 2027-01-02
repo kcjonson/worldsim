@@ -286,7 +286,7 @@ namespace ecs {
 			++placedReadCount;
 			// The index gives things in no lasting order, and what is kept must not tell when it was read.
 			std::ranges::sort(placed.taken);
-			for (std::vector<OnRegion>* things : {&placed.standing, &placed.carryable}) {
+			for (std::vector<OnRegion>* things : {&placed.standing, &placed.carryable, &placed.fixed}) {
 				std::ranges::sort(*things, [](const OnRegion& left, const OnRegion& right) {
 					return std::tie(left.position, left.defNameId) < std::tie(right.position, right.defNameId);
 				});
@@ -402,6 +402,11 @@ namespace ecs {
 		return field != followedFields.end() ? field->second.left : FieldLeft{};
 	}
 
+	bool RegionClearing::isClear(EntityID owner) const {
+		const auto field = followedFields.find(owner);
+		return field != followedFields.end() && field->second.left.isClear();
+	}
+
 	std::span<const TileGround> RegionClearing::groundTaken(EntityID owner) const {
 		const auto field = followedFields.find(owner);
 		return field != followedFields.end() ? std::span<const TileGround>(field->second.tiles) : std::span<const TileGround>{};
@@ -481,12 +486,14 @@ namespace ecs {
 	void RegionClearing::addLeft(FieldLeft& left, const Region& region) {
 		left.loose += static_cast<uint32_t>(region.loose.size()) + region.leftLying;
 		left.isKnown = left.isKnown && region.isPlaced;
-		for (const OnRegion& thing : region.standing) {
-			auto kind = std::ranges::find(left.standing, thing.defNameId, &FieldLeft::Kind::defNameId);
-			if (kind == left.standing.end()) {
-				kind = left.standing.insert(kind, {.defNameId = thing.defNameId});
+		for (const std::vector<OnRegion>* things : {&region.standing, &region.fixed}) {
+			for (const OnRegion& thing : *things) {
+				auto kind = std::ranges::find(left.standing, thing.defNameId, &FieldLeft::Kind::defNameId);
+				if (kind == left.standing.end()) {
+					kind = left.standing.insert(kind, {.defNameId = thing.defNameId});
+				}
+				++kind->count;
 			}
-			++kind->count;
 		}
 	}
 
@@ -505,6 +512,7 @@ namespace ecs {
 		storageByKind.clear();
 		region.standing.clear();
 		region.loose.clear();
+		region.fixed.clear();
 		region.leftLying = 0;
 		region.taken.clear();
 		geometry::globe::SpaceBox around{};
@@ -757,6 +765,7 @@ namespace ecs {
 		const StructureBlueprint* blueprint = blueprintOf(world, region.owner, region.purpose);
 		region.isPlaced = placed.isPlaced;
 		std::ranges::copy(placed.standing, std::back_inserter(region.standing));
+		std::ranges::copy(placed.fixed, std::back_inserter(region.fixed));
 		for (const OnRegion& thing : placed.carryable) {
 			if (!canBeCarriedOff(world, thing.defNameId) ||
 				(blueprint != nullptr && blueprint->remaining(assets::AssetRegistry::Get().getDefName(thing.defNameId)) > 0)) {
@@ -836,13 +845,17 @@ namespace ecs {
 				const uint32_t defNameId = assetRegistry.getDefNameId(name);
 				if (isTile ? isReadOnTiles(assetRegistry, defNameId, name) : isCleared(assetRegistry, defNameId)) {
 					const world::WorldPoint at = placed->point(coord);
+					const bool				canBeCleared = isCleared(assetRegistry, defNameId);
 					// On a field by where it stands; on a site inside the ring, or with a body reaching over its edge from outside.
-					if (isCleared(assetRegistry, defNameId) &&
+					if (canBeCleared &&
 						(isField ? region.holds(at) : region.outline.overlappedBy(assetRegistry, at, *placed))) {
 						const bool stands = assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable);
 						(stands ? found.standing : found.carryable).push_back({.defNameId = defNameId, .position = at});
 					}
 					if (isTile) {
+						if (!canBeCleared && region.holds(at)) {
+							found.fixed.push_back({.defNameId = defNameId, .position = at});
+						}
 						noteTaken(region, at, *placed, found.taken);
 					}
 				} else {

@@ -3024,8 +3024,7 @@ namespace ecs::test {
 		std::set<std::string> told;
 		const auto			  isClear = [&] {
 			   told.insert(world->getComponent<Task>(colonist)->reason);
-			   const FieldLeft left = construction->leftOn(field);
-			   return left.isKnown && left.standing.empty() && left.loose == 0;
+			   return construction->isClear(field);
 		};
 		EXPECT_TRUE(runUntil(isClear, 20'000));
 		EXPECT_FALSE(stands(tree));
@@ -3517,10 +3516,12 @@ namespace ecs::test {
 		EXPECT_EQ(taken.front().position, kLanding + at);
 	}
 
-	// Without it strips are offered under what leans in or can't be cleared, or are never offered again once goods are gone.
+	// Without it strips are cut under what leans in or can't be cleared, or never open again once goods are gone, or a field is
+	// tilled round a rock, or never at all for a tree beside it.
 	TEST_F(FieldClearingTest, AFieldsStripsOpenRoundWhatIsInTheWay) {
 		// A square rock reaches further along the rows where north turns: kept within the first half metre whichever way it lies.
-		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, {12.15F, 2.5F})});
+		const glm::vec2 rock{12.15F, 2.5F};
+		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, rock)});
 		const EntityID		 lying = pileAt({12.2F, 7.5F}, "Pebble");
 		const EntityID		 field = drawField();
 		giveCropAndSeed();
@@ -3528,6 +3529,7 @@ namespace ecs::test {
 		auto&				 strips = world->registerSystem<StripSystem>();
 		strips.setFields(&store, &worked);
 		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setIsClear([this](EntityID of) { return construction->isClear(of); });
 		strips.setStripsCutPerUpdate(100);
 		const auto startsAt = [&](std::int32_t band) {
 			const OpenStrip* strip = strips.find({.field = field, .rowMillidegrees = 0, .band = band, .segment = 0});
@@ -3546,11 +3548,55 @@ namespace ecs::test {
 		EXPECT_NEAR(startsAt(7), 0.0F, kRounding);
 		EXPECT_NEAR(startsAt(2), 0.5F, kRounding);
 
+		const FieldLeft left = construction->leftOn(field);
+		ASSERT_EQ(left.standing.size(), 1U) << "the rock, and not the tree that leans in";
+		EXPECT_EQ(left.standing.front().defNameId, assets::AssetRegistry::Get().getDefNameId(kRock));
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U) << "nobody can clear it";
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+		ASSERT_TRUE(executor.removeEntity((kLanding + rock).chunk(), kLanding + rock, kRock));
+		poll();
+		EXPECT_NEAR(startsAt(2), 0.0F, kRounding);
+		EXPECT_NEAR(startsAt(4), 0.5F, kRounding);
+
 		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(field);
 		ASSERT_NE(root, nullptr);
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U);
 		ASSERT_EQ(fields::removeField(*world, store, store.all().front().id), "");
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U) << "at once, with the field";
+	}
+
+	// Without it colonists till between the trees, or a new field before anybody has looked what stands on it.
+	TEST_F(FieldClearingTest, NoStripIsOfferedUntilTheWholeFieldIsClear) {
+		const glm::vec2 tree{22.0F, 8.0F};
+		plantTrees({tree});
+		const EntityID field = drawField();
+		giveCropAndSeed();
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setIsClear([this](EntityID of) { return construction->isClear(of); });
+		strips.setStripsCutPerUpdate(100);
+		const auto isOffered = [&] {
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till) == 1U, strips.mayBeginStrip(field));
+			return strips.mayBeginStrip(field);
+		};
+		strips.update(0.0F);
+		EXPECT_FALSE(construction->isClear(field)) << "not looked over yet";
+		EXPECT_FALSE(isOffered());
+
+		poll();
+		ASSERT_TRUE(construction->leftOn(field).isKnown);
+		const fields::StripKey key{.field = field, .rowMillidegrees = 0, .band = 0, .segment = 0};
+		ASSERT_NE(strips.find(key), nullptr) << "far from the tree";
+		EXPECT_FALSE(isOffered());
+		const EntityID worker = world->createEntity();
+		EXPECT_FALSE(strips.beginStretch(worker, key, strips.find(key)->firstEnd));
+
+		ASSERT_TRUE(executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kTree));
+		poll();
+		EXPECT_TRUE(isOffered());
+		EXPECT_TRUE(strips.beginStretch(worker, key, strips.find(key)->firstEnd));
 	}
 
 	// Without it nobody gathers the seed of the crop picked, or they go on with the last one's.

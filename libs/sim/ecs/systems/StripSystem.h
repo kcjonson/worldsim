@@ -4,7 +4,8 @@
 // them). It hears what lies on a field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts
 // again only the strips under what changed, a fixed number an update. While a field has one that may be begun or one claimed
 // it has a Till goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. A strip may be
-// begun while the field's share of the seed in storage covers more than is tilled of it and unsown. It also begins the stretches
+// begun while the field is clear of all that its clearing counts, and its share of the seed in storage covers more than is
+// tilled of it and unsown. It also begins the stretches
 // colonists work, ends each once its worker no longer claims the strip, and joins one of the ended an update, in which
 // nothing but that strip is cut; it looks at the ground for them as they come to it, and keeps what they find in their way
 // closed until it is gone; and it shares out how much of the ground at strips' ends is asked about in an update.
@@ -49,6 +50,7 @@ namespace ecs {
 	class StripSystem : public ISystem {
 	  public:
 		using GroundTakenOn = std::function<std::span<const TileGround>(EntityID field)>;
+		using IsClear = std::function<bool(EntityID field)>;
 		using TakenNow = std::function<std::vector<GroundTaken>(EntityID field, const world::PointRing& about)>;
 		using TurnUnder = std::function<void(const world::PointRing& about, const std::function<bool(const world::WorldPoint&)>& isWorked)>;
 
@@ -65,6 +67,8 @@ namespace ecs {
 		}
 		/// Where the ground taken on a field is told, by tile (RegionClearing::groundTaken).
 		void setGroundTaken(GroundTakenOn newGroundTaken) { groundTaken = std::move(newGroundTaken); }
+		/// How it is asked whether nothing is left to clear on a field (RegionClearing::isClear); without it every field is clear.
+		void setIsClear(IsClear newIsClear) { isClear = std::move(newIsClear); }
 		/// How what lies on a small part of a field now is asked (RegionClearing::takenNow); without it nothing does.
 		void setTakenNow(TakenNow newTakenNow) { takenNow = std::move(newTakenNow); }
 		/// How the grass on ground about to be worked goes (RegionClearing::turnUnder); without it there is none.
@@ -80,8 +84,8 @@ namespace ecs {
 		/// Begins the work of `worker`, who claims that strip, at the end of its open ground nearest `from`, and up
 		/// to the far end of that length. `from` is the end he was offered and not where he stands, which may be nearer another.
 		/// The strip is cut first, so it may end elsewhere than when he chose it. True as well when he is at work on it already,
-		/// and then he goes on from Stretch::reached(). False when nothing is open there, somebody else is at work on it, or
-		/// ground worked there is still to be joined.
+		/// and then he goes on from Stretch::reached(). False when nothing is open there, somebody else is at work on it, ground
+		/// worked there is still to be joined, or the field isn't clear.
 		bool beginStretch(EntityID worker, const fields::StripKey& key, const world::WorldPoint& from);
 		/// The work of `worker` on that strip; null for none, or once it has ended. Good until the next is begun or joined.
 		[[nodiscard]] const fields::Stretch* stretchOf(EntityID worker, const fields::StripKey& key) const;
@@ -104,9 +108,11 @@ namespace ecs {
 		/// have come. Ground something lies on is still to work, so a field with a rock on it stays short of 100. Nullopt until all of
 		/// it has been cut once as its rows lie now.
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
-		/// Whether anybody who holds no strip of that field may take one: it has a crop, all of it has been cut once, and its share
+		/// Whether anybody who holds no strip of that field may take one: it is clear, has a crop, has all been cut once, and its share
 		/// of the seed on hand covers more than is tilled of it and unsown. As of the last update.
 		[[nodiscard]] bool mayBeginStrip(EntityID field) const;
+		/// Whether `worker`, who holds that strip, may keep it: he is at work on it, or its field is clear.
+		[[nodiscard]] bool mayKeepStrip(EntityID worker, const fields::StripKey& key) const;
 		struct SeedShare {
 			std::uint32_t onHand = 0;		  // units, for all the fields that take it
 			double		  squareMeters = 0.0; // of this field, that its share covers
@@ -217,6 +223,7 @@ namespace ecs {
 		/// Tilled or Sown of a field that has been cut once, what is under way counted.
 		[[nodiscard]] static double
 		squareMetersWorked(const fields::Field& field, const FieldStrips& strips, const std::map<EntityID, double>& underWay);
+		[[nodiscard]] bool					 isFieldClear(EntityID field) const { return !isClear || isClear(field); }
 		[[nodiscard]] bool					 claims(EntityID worker, const fields::StripKey& key) const;
 		/// Whether anybody has a claim on a strip of that field, as its rows lie now, or a stretch on one is still to be joined.
 		[[nodiscard]] bool isAnyHeld(EntityID field, std::int32_t rowMillidegrees) const;
@@ -231,6 +238,7 @@ namespace ecs {
 		const fields::FieldStore*		fieldStore = nullptr;
 		fields::WorkedGround*			worked = nullptr;
 		GroundTakenOn					groundTaken;
+		IsClear							isClear;
 		TakenNow						takenNow;
 		TurnUnder						turnUnder;
 		std::map<EntityID, FieldStrips> stripsOf;

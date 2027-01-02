@@ -72,9 +72,11 @@ namespace ecs {
 			uint32_t defNameId = 0;
 			uint32_t count = 0;
 		};
-		std::vector<Kind> standing;	 // in the order they were met
+		std::vector<Kind> standing;	 // in the order they were met, a rock nobody can clear included
 		uint32_t		  loose = 0; // piles, crates, and small stones, those that wait to be hauled to storage included
 		bool			  isKnown = false; // the field was looked over whole, with every chunk under it placed
+
+		[[nodiscard]] bool isClear() const { return isKnown && standing.empty() && loose == 0; }
 	};
 
 	/// Something in the way of work on a field, whoever is to clear it: a tree, a plant, a boulder, furniture, loose goods.
@@ -153,6 +155,9 @@ namespace ecs {
 		bool followField(World& world, EntityID owner, const world::PointRing& outline, uint64_t rootGoalId);
 		/// What was found the last time that field was looked over whole.
 		[[nodiscard]] FieldLeft leftOn(EntityID owner) const;
+		/// Whether nothing was left to clear on that field then, which all work on its ground waits for. False before its first
+		/// round is over. What leans in from outside isn't the field's to clear and holds nothing up.
+		[[nodiscard]] bool isClear(EntityID owner) const;
 		/// The ground taken on that field, by tile; none before its first round.
 		[[nodiscard]] std::span<const TileGround> groundTaken(EntityID owner) const;
 		/// What is in the way now on the box round `about`, by the rule the tiles go by, whose round may be seconds old; none
@@ -198,6 +203,7 @@ namespace ecs {
 			std::optional<Tile>	  tile = std::nullopt; // the part looked at; all of it with none
 			std::vector<OnRegion> standing;
 			std::vector<OnRegion> loose;
+			std::vector<OnRegion> fixed = {};	 // on a field's tile, what blocks it and nobody can clear: no mark is made of it
 			uint32_t			  leftLying = 0; // loose things on a field that somebody else sees to
 			bool				  isPlaced = false; // every chunk under it
 			std::vector<GroundTaken> taken;			 // on a field's tile alone, by loose goods and plants that are entities
@@ -239,6 +245,7 @@ namespace ecs {
 		struct Placed {
 			std::vector<OnRegion>	 standing;	// to harvest
 			std::vector<OnRegion>	 carryable; // small stones; who sees to them is asked at every look
+			std::vector<OnRegion>	 fixed;		// Region::fixed
 			std::vector<GroundTaken> taken;		// of a field's tile alone
 			bool					 isPlaced = true; // every chunk under it
 			bool					 isTakenKnown = true;
