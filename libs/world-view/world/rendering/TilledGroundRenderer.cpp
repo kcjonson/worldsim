@@ -126,7 +126,7 @@ namespace worldview {
 				inView.push_back({&mesh, there->camera, lookOf(state, over, frame.scale())});
 			}
 		};
-		// All of the soil first, so that no hem lies over furrows.
+		// Of what is drawn together all of the soil comes first, so that no hem lies over furrows.
 		const auto drawInView = [&inView] {
 			for (const InView& ground : inView) {
 				drawAll(ground.mesh->soil, ground.look.soil, ground.camera);
@@ -140,9 +140,15 @@ namespace worldview {
 		};
 		const cedar::Color bare = cedar::Color::transparent();
 
-		for (const Kept& old : kept) {
-			add(old.mesh, old.rows, old.state, bare);
-		}
+		const auto addKept = [&](bool isStretch) {
+			for (const Kept& old : kept) {
+				if (old.isStretch == isStretch) {
+					add(old.mesh, old.rows, old.state, bare);
+				}
+			}
+		};
+
+		addKept(false);
 		drawInView();
 
 		for (std::size_t index = 0; index < patches.size(); ++index) {
@@ -167,6 +173,9 @@ namespace worldview {
 		if (builder) {
 			builder->endFrame();
 		}
+		drawInView();
+
+		addKept(true);
 		for (ShownStretch& shown : stretches) {
 			constexpr double   kLeastMovePx = 0.5;
 			const double	   pixelsPerMm = static_cast<double>(frame.scale()) / static_cast<double>(geometry::kMillimetersPerMeter);
@@ -205,14 +214,15 @@ namespace worldview {
 	}
 
 	void TilledGroundRenderer::keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds) {
-		const auto patch = std::ranges::find_if(grounds, [&shown](const fields::GroundPatch& each) {
+		const bool isJoined = std::ranges::any_of(grounds, [&shown](const fields::GroundPatch& each) {
 			return each.rows == shown.stretch.rows && each.use.state == fields::GroundState::Tilled;
 		});
-		if (patch == grounds.end()) {
-			return; // too little was worked to be joined
+		if (!isJoined) {
+			return; // too little was worked
 		}
-		const Awaited joined{.patch = static_cast<std::size_t>(std::distance(grounds.begin(), patch)), .revision = patch->revision};
-		if (patches[joined.patch].drawnRevision >= joined.revision) {
+		// All of them: the ground may have been Worked until now, or be sown already.
+		std::vector<Awaited> awaited = notYetDrawn(grounds);
+		if (awaited.empty()) {
 			return;
 		}
 		cutToReached(shown); // where it ends, since somebody may go on from there
@@ -220,7 +230,8 @@ namespace worldview {
 			.mesh = std::move(shown.drawn),
 			.rows = shown.stretch.rows,
 			.state = fields::GroundState::Tilled,
-			.awaited = {joined},
+			.isStretch = true,
+			.awaited = std::move(awaited),
 		});
 	}
 

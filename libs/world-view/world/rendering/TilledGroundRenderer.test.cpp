@@ -147,7 +147,7 @@ namespace {
 			return lengths.empty() ? 0.0 : lengths.front();
 		}
 
-		/// The same of all ground drawn, first what is kept for a patch, then the patches, and then stretches: by its soil, or by
+		/// The same of all ground drawn, first what was replaced, then the patches, and then stretches: by its soil, or by
 		/// its furrows.
 		[[nodiscard]] std::vector<double> lengthsDrawn(bool isSoil) const {
 			std::vector<double> lengths;
@@ -188,18 +188,35 @@ namespace {
 			}
 		}
 
-		/// Whether soil is drawn that many metres along the rows of a patch whose frame and axes are the view's.
+		/// Whether a mesh reaches over the ground that many metres along the rows of a patch whose frame and axes are the view's.
+		[[nodiscard]] static bool isOver(const Drawn& mesh, double along) {
+			double west = std::numeric_limits<double>::infinity();
+			double east = -west;
+			for (std::size_t vertex = 0; vertex < mesh.vertices.size(); ++vertex) {
+				const double there = mesh.fromCamera(vertex).x;
+				west = std::min(west, there);
+				east = std::max(east, there);
+			}
+			return west <= along && along <= east;
+		}
+
 		[[nodiscard]] bool isSoilAt(double along) const {
-			return std::ranges::any_of(drawn(), [along](const Drawn& mesh) {
-				double west = std::numeric_limits<double>::infinity();
-				double east = -west;
-				for (std::size_t vertex = 0; vertex < mesh.vertices.size(); ++vertex) {
-					const double there = mesh.fromCamera(vertex).x;
-					west = std::min(west, there);
-					east = std::max(east, there);
+			return std::ranges::any_of(drawn(), [along](const Drawn& mesh) { return mesh.isSoil() && isOver(mesh, along); });
+		}
+
+		/// How strong each of the furrows is that shows there, which are those drawn after the last soil.
+		[[nodiscard]] std::vector<float> furrowsAt(double along) const {
+			std::vector<float> strengths;
+			for (const Drawn& mesh : drawn()) {
+				if (isOver(mesh, along)) {
+					if (mesh.isSoil()) {
+						strengths.clear();
+					} else {
+						strengths.push_back(mesh.instance.colorTint.a);
+					}
 				}
-				return mesh.isSoil() && west <= along && along <= east;
-			});
+			}
+			return strengths;
 		}
 
 		static constexpr float kStrength = 0.17F; // the shipped rendering.xml's
@@ -367,7 +384,7 @@ namespace {
 		}
 		for (int waited = 0; waited < 5; ++waited) {
 			frame();
-			expectLengths({3.0, 4.0});
+			expectLengths({4.0, 3.0});
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		EXPECT_EQ(builds.load(), 2U) << "tried again with nothing changed";
@@ -416,13 +433,13 @@ namespace {
 
 			const std::vector<Drawn> meshes = drawn();
 			ASSERT_EQ(meshes.size(), 4U);
-			EXPECT_TRUE(meshes[0].isSoil() && meshes[1].isSoil()) << "soil over the furrows it meets";
+			EXPECT_TRUE(meshes[0].isSoil() && meshes[2].isSoil()) << "the patch, then the stretch over it";
 			// From the middle of the stretch's ground, with work going east.
 			const double way = isBackward ? -1.0 : 1.0;
 			double		 begun = 0.0;
 			double		 reached = -10.0;
 			double		 side = 0.0;
-			for (const cedar::InstancedMeshVertex& vertex : meshes[1].vertices) {
+			for (const cedar::InstancedMeshVertex& vertex : meshes[2].vertices) {
 				begun = std::min(begun, way * static_cast<double>(vertex.position.x));
 				reached = std::max(reached, way * static_cast<double>(vertex.position.x));
 				side = std::max(side, std::abs(static_cast<double>(vertex.position.y)));
@@ -454,7 +471,7 @@ namespace {
 		expectLengthsWhileHeld({5.0, 2.0});
 		held = false;
 		ASSERT_TRUE(framesUntilLaid(1));
-		expectLengths({2.0, 5.0}); // the first from its patch now, over the second, which that has yet to get
+		expectLengths({5.0, 2.0}); // the first from its patch now, which has yet to get the second
 		ASSERT_TRUE(framesUntilLaid(2));
 		expectLengths({7.0});
 	}
@@ -496,6 +513,57 @@ namespace {
 				expectSoil(1);
 			}
 			expectLengths({4.0, 4.0}); // the Tilled and the Worked, with nothing kept
+		}
+	}
+
+	// Ground that was harvested is worked again. Its stubble is drawn from a patch of its own, which gives the ground up when
+	// that patch is made again, before or after the Tilled one has it. Without the order of the two, stubble lies over the soil
+	// being tilled, or comes back for some frames once the stretch is joined.
+	TEST_F(TilledGroundRendererTest, WorkedGroundStaysTilledFromTheMomentItIs) {
+		const float stubble = assets::ConstructionRegistry::Get().rendering().tilledGround.stubbleStrength;
+		camera.setZoom(4.0F);
+		for (const std::size_t late : {0U, 1U}) {
+			SCOPED_TRACE(late);
+			renderer = std::make_unique<TilledGroundRenderer>([this, late](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+				while (held && key.patch == late) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				return worldview::buildTilledGroundMesh(*key.ground);
+			});
+			const fields::Stretch stretch = stretchAlong(4000, 8000);
+			worked = {};
+			worked.join(stretch.rows, {{rectangle({0, 0}, {8000, 1000}), {}}});
+			worked.move(
+				stretch.rows,
+				{{rectangle({0, 0}, {8000, 1000}), {}}},
+				{.state = fields::GroundState::Tilled},
+				{.state = fields::GroundState::Worked}
+			);
+			ASSERT_TRUE(framesUntilLaid(2));
+			worked.begin(stretch);
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
+			frame();
+			EXPECT_EQ(furrowsAt(6.0), std::vector<float>{kStrength});
+			EXPECT_EQ(furrowsAt(7.5), std::vector<float>{stubble});
+
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 1000.0));
+			held = true;
+			finish(stretch.strip);
+			const auto expectTilled = [this, stubble] {
+				frame();
+				ASSERT_EQ(furrowsAt(6.0), std::vector<float>{kStrength});
+				ASSERT_EQ(furrowsAt(2.0), std::vector<float>{stubble});
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			};
+			for (int waited = 0; waited < 20; ++waited) {
+				expectTilled();
+			}
+			held = false;
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+			while (renderer->meshesLaid() < 4 && std::chrono::steady_clock::now() < giveUp) {
+				expectTilled();
+			}
+			expectLengths({4.0, 4.0}); // the two patches, and no stretch
 		}
 	}
 

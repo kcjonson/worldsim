@@ -10,8 +10,9 @@
 // A stretch being worked draws the same way, as far as work has come. Its mesh is made once, here, and cut again when work
 // has moved by half a pixel.
 //
-// Ground that passes from one patch to another, or from a stretch to a patch, always has soil. Each patch's mesh is laid by
-// itself, so one that is replaced is kept under the rest until every patch that changed by then is drawn with its change.
+// Ground that passes from one patch to another always has soil. Each patch's mesh is laid by itself, so one that is replaced
+// is kept under the rest until every patch that changed by then is drawn with its change. A stretch lies over the patches,
+// since what it works may have another look in one of them, and once joined it is kept there by the same rule.
 
 #include "world/rendering/LevelBuilder.h"
 #include "world/rendering/TilledGroundMesh.h"
@@ -99,6 +100,7 @@ namespace worldview {
 			Uploaded			 mesh;
 			fields::RowAxes		 rows;
 			fields::GroundState	 state = fields::GroundState::Tilled;
+			bool				 isStretch = false;
 			std::vector<Awaited> awaited;
 		};
 
@@ -106,7 +108,7 @@ namespace worldview {
 		/// At most kTilledChunkVertices a frame, or one larger mesh.
 		void uploadBuilt(const std::vector<fields::GroundPatch>& grounds);
 		void followStretches(const fields::WorkedGround& worked);
-		/// Keeps a stretch that is no longer worked, if a patch has it and isn't drawn with it yet.
+		/// Keeps a stretch that is no longer worked, if it was joined, while any patch isn't drawn as it is now.
 		void							   keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds);
 		void							   dropKept(const std::vector<fields::GroundPatch>& grounds);
 		[[nodiscard]] std::vector<Awaited> notYetDrawn(const std::vector<fields::GroundPatch>& grounds) const;
