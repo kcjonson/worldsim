@@ -6,6 +6,7 @@
 #include "GoalTaskRegistry.h"
 #include "LandingPoints.test.h"
 #include "ShippedConfig.test.h"
+#include "TestClimate.test.h"
 #include "TestPlanetClock.test.h"
 #include "WorkPriorities.h"
 #include "World.h"
@@ -37,6 +38,7 @@
 #include "systems/CropSystem.h"
 #include "systems/StripSystem.h"
 #include "systems/TimeSystem.h"
+#include "systems/WeatherSystem.h"
 
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
@@ -130,6 +132,52 @@ namespace ecs {
 			EXPECT_EQ(after(kRound - 1), counted);
 			test::setSeedIn(world, container, 6);
 			EXPECT_NE(after(kRound), counted);
+			assets::AssetRegistry::Get().clearDefinitions();
+		}
+
+		// Without it two games read as one in which the next sower brings another amount of seed.
+		TEST_F(SimulationChecksumTest, WhatAFieldIsOwedOfItsSeedIsPartOfIt) {
+			const auto afterSowingWith = [](int units) {
+				GoalTaskRegistry::Get().clear();
+				World				 world;
+				fields::FieldStore	 store(fields::test::kRules);
+				fields::WorkedGround worked;
+				const geometry::Ring ring{{0, 0}, {4000, 0}, {4000, 1000}, {0, 1000}};
+				const auto			 added = store.add(construction::test::landingFrame(), ring, 0);
+				EXPECT_EQ(added.refusal, "");
+				EXPECT_EQ(store.setCrop(added.id, test::defineCrop()), "");
+				const EntityID field = world.createEntity();
+				store.setEntity(added.id, field);
+				worked.join(fields::axesOf(*store.get(added.id)), {{ring, {}}});
+				world.registerSystem<TimeSystem>(testPlanetClock());
+				world.registerSystem<WeatherSystem>(test::planetAt(120, 0));
+				world.registerSystem<CropSystem>().setFields(&store, &worked);
+				const std::array<TileGround, 1> ground{{{.corners = construction::test::landingFrame().ring(ring), .known = true}}};
+				auto&							strips = world.registerSystem<StripSystem>();
+				strips.setFields(&store, &worked);
+				strips.setGroundTaken([&ground](EntityID) { return std::span<const TileGround>(ground); });
+				const auto run = [&strips] {
+					for (int update = 0; update < 10; ++update) {
+						strips.update(0.0F);
+					}
+				};
+				run();
+				const fields::StripKey key{.field = field, .work = fields::StripWork::Sow};
+				const EntityID		   sower = world.createEntity();
+				EXPECT_TRUE(world.addComponent<Task>(sower).claims.push(Claim::use(key)));
+				EXPECT_TRUE(strips.beginStretch(sower, key, pointFromLanding({0.0F, 0.5F}), 5));
+				for (int unit = 0; unit < units; ++unit) {
+					strips.spendSeed(key);
+				}
+				EXPECT_TRUE(strips.moveOn(sower, key, 1.0e9));
+				world.getComponent<Task>(sower)->claims.clear();
+				run();
+				EXPECT_TRUE(worked.stretches().empty());
+				return checksumOf(world, nullptr, &store, &worked).of(ChecksumPart::Fields);
+			};
+			const auto owedOne = afterSowingWith(3);
+			EXPECT_EQ(afterSowingWith(3), owedOne);
+			EXPECT_NE(afterSowingWith(4), owedOne);
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
 
