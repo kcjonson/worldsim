@@ -151,6 +151,9 @@ namespace ecs {
 		/// The units `worker` is to bring to sow a strip from that end of it: as many as its ground there takes, less the
 		/// credit that is free for him. None when there is no seed on hand and that credit begins the strip, if not all of it.
 		[[nodiscard]] std::uint32_t seedToBring(EntityID worker, const OpenStrip& strip, const world::WorldPoint& end) const;
+		/// Whether `worker` may sow that strip from that end with no seed on them: the credit that is free for them covers a unit's
+		/// ground, or all there is if that is less.
+		[[nodiscard]] bool mayBeginOnCredit(EntityID worker, const OpenStrip& strip, const world::WorldPoint& end) const;
 		/// The seed on hand of each crop grown. Counted again when a field or a shared container has come, gone, or changed, and
 		/// every kUpdatesBetweenCounts updates, as nothing tells of what is put into a container.
 		struct SeedCount {

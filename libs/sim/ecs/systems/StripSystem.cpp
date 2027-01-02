@@ -453,12 +453,16 @@ namespace ecs {
 		if (!seed.has_value()) {
 			return 0;
 		}
-		const double squareMeters = strip.squareMetersFrom(end);
-		const double credit = creditFor(worker, field);
-		if (!isAnyOnHand(*seed) && isEnoughToBegin(credit, squareMeters, *seed)) {
+		if (!isAnyOnHand(*seed) && mayBeginOnCredit(worker, strip, end)) {
 			return 0;
 		}
-		return seed->unitsFor(squareMeters - credit / seed->unitsPerSquareMeter);
+		return seed->unitsFor(strip.squareMetersFrom(end) - creditFor(worker, field) / seed->unitsPerSquareMeter);
+	}
+
+	bool StripSystem::mayBeginOnCredit(EntityID worker, const OpenStrip& strip, const world::WorldPoint& end) const {
+		const auto					  found = stripsOf.find(strip.key.field);
+		const std::optional<CropSeed> seed = found != stripsOf.end() ? seedOf(found->second.crop) : std::nullopt;
+		return seed.has_value() && isEnoughToBegin(creditFor(worker, strip.key.field), strip.squareMetersFrom(end), *seed);
 	}
 
 	double StripSystem::creditFor(EntityID worker, EntityID field) const {

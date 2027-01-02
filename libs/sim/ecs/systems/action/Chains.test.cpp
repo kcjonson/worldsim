@@ -9120,8 +9120,10 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return sown() > 2.99; }, 60.0F));
 		ASSERT_EQ(seedIn(container) + seedIn(sowers[0]) + seedIn(sowers[1]) + seedIn(sowers[2]), 0U) << "each brought one for 0.3";
 
+		putSeedIn(seedStore, 1); // which none of them knows of
 		worked.join(fields::axesOf(store->all().front()), {{metersRectangle(0, 3, 10, 4), {}}});
 		ASSERT_TRUE(runUntil([&] { return sown() > 9.9; }, 60.0F));
+		putSeedIn(seedStore, 0);
 		run(5.0F);
 		EXPECT_NEAR(sown(), 10.0, 0.05) << "three units' ground, and no more";
 		EXPECT_FALSE(strips->mayBeginStrip(field, fields::StripWork::Sow));

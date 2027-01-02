@@ -5258,7 +5258,7 @@ namespace ecs {
 			offer.sourceLeft = picked.ranked.front().left;
 			noteReturnTrip(decision, offer, picked.ranked.front());
 			if (const auto* strip = std::get_if<fields::StripKey>(&offer.source.identity); strip != nullptr && strip->work == fields::StripWork::Sow) {
-				offer.goal.quantity = seedToBring(decision, offer, *strip);
+				offer.goal.quantity = offer.isOnCredit ? 0U : seedToBring(decision, offer, *strip);
 				if (offer.goal.quantity > 0) {
 					offer.goal.quantity = std::min(offer.goal.quantity, liftForWork(decision, offer.goal.item));
 					if (offer.goal.quantity == 0) {
@@ -5352,6 +5352,15 @@ namespace ecs {
 			}
 #endif
 			if (!takeQueryPick(picked, first, option)) {
+				const auto* key = std::get_if<fields::StripKey>(&offer.source.identity);
+				const bool	fetchesSeed = key != nullptr && key->work == fields::StripWork::Sow && offer.goal.quantity > 0;
+				const auto* strips = fetchesSeed ? world->tryGetSystem<StripSystem>() : nullptr;
+				const OpenStrip* strip = strips != nullptr ? strips->find(*key) : nullptr;
+				if (strip != nullptr && !offer.isOnCredit && strips->mayBeginOnCredit(decision.entity, *strip, offer.source.position)) {
+					offer.isOnCredit = true;
+					option.reservedBy = {};
+					resolveChainTarget(decision, offer, option);
+				}
 				return;
 			}
 			// A refused pick gives way to the next candidate the query already ranked that is not refused; no query is
