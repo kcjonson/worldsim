@@ -61,6 +61,7 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
+#include <ticks/Tick.h>
 
 #include <algorithm>
 #include <array>
@@ -1329,6 +1330,7 @@ namespace ecs::test {
 
 	// Without it all but the last armful of a marked wood far from storage lies where it was cut.
 	TEST_F(MarkedWorkTest, WhatComesOfAMarkIsHauledInFromAfarAndWhatJustLiesThereIsNot) {
+		playedAFrame = ticks::kSeconds;
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition carryable = *registry.getDefinition("Wood");
 		carryable.capabilities.carryable = assets::CarryableCapability{1};
