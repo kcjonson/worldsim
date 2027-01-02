@@ -34,6 +34,7 @@
 #include "components/WorkHistory.h"
 #include "components/WorkQueue.h"
 #include "systems/ActionSystem.h"
+#include "systems/CropSystem.h"
 #include "systems/StripSystem.h"
 #include "systems/TimeSystem.h"
 
@@ -70,6 +71,7 @@ namespace ecs {
 				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<ActionSystem>(actions);
 				world.registerSystem<StripSystem>();
+				world.registerSystem<CropSystem>();
 				std::array<EntityID, 3> movers{};
 				for (EntityID& mover : movers) {
 					mover = world.createEntity();
@@ -143,6 +145,14 @@ namespace ecs {
 					 {{{{0, 0}, {4000, 0}, {4000, 1000}, {0, 1000}}, {}}}
 				 );
 			};
+			// The same ground each time, but for what it is used for.
+			const auto						use = [&worked, &till](const fields::GroundUse& now) {
+				 worked = {};
+				 till(0);
+				 const fields::RowAxes rows = worked.patches().front().rows;
+				 const auto			   ground = worked.patches().front().ground;
+				 worked.move(rows, ground, {.state = fields::GroundState::Tilled}, now);
+			};
 			EntityID						mover = kInvalidEntity;
 			world.visitEach<Task>([&mover](EntityID entity, const Task& /*task*/) {
 				mover = entity;
@@ -190,6 +200,14 @@ namespace ecs {
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.rename(1, "By the creek"), ""); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.setCrop(1, 1), ""); }},
 				{ChecksumPart::Fields, [&] { store.setEntity(1, mover); }},
+				{ChecksumPart::Fields,
+				 [&] {
+					 auto& crops = world.getSystem<CropSystem>();
+					 crops.setFields(&store, &worked);
+					 EXPECT_EQ(crops.sow(*store.get(1), {{strip, {}}}), 1U); // none of it is Tilled yet, so the ground stays as it is
+				 }},
+				{ChecksumPart::Fields, [&] { world.getSystem<CropSystem>().setGrowth(1, {.degreeDays = 0.001}); }},
+				{ChecksumPart::Fields, [&] { world.getSystem<CropSystem>().setGrowth(1, {.degreeDays = 0.001, .daysSinceRipe = 1.0}); }},
 				{ChecksumPart::Fields, [&] { ASSERT_EQ(store.remove(1), ""); }},
 				{ChecksumPart::Fields, [&] { --world.getSystem<StripSystem>().groundAsks().left; }},
 				{ChecksumPart::Fields,
@@ -207,6 +225,9 @@ namespace ecs {
 					 worked = {};
 					 till(1);
 				 }},
+				{ChecksumPart::Ground, [&] { use({.state = fields::GroundState::Worked}); }},
+				{ChecksumPart::Ground, [&] { use({.state = fields::GroundState::Sown, .planting = 1}); }},
+				{ChecksumPart::Ground, [&] { use({.state = fields::GroundState::Sown, .planting = 2}); }},
 				{ChecksumPart::Ground, [&] { worked.begin(stretch); }},
 				{ChecksumPart::Ground, begin}, // the patch goes, and then one thing at a time is another
 				{ChecksumPart::Ground,

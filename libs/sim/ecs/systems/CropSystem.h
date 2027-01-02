@@ -1,0 +1,65 @@
+#pragma once
+
+// CropSystem - what has been sown, and how it grows by the day's warmth (docs/technical/crops.md, Growing and Never
+// harvested). When a game day ends, each planting sown before it passes that day, by the day's mean at its own place. A
+// skip in time is stepped through day by day, over as many updates as that takes. One with nothing left to harvest ends: its
+// ground becomes Worked. That is a whole update's work, so they end one an update, by id, and no day passes until all have:
+// however time was skipped, the same plantings end in the same order.
+//
+// Priority 50: after the clock, and before StripSystem (59), which joins no stretch in an update a planting ended in.
+
+#include "../ISystem.h"
+
+#include <fields/CropGrowth.h>
+#include <fields/Plantings.h>
+#include <polygon/Region.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace fields {
+	struct Field;
+	class FieldStore;
+	class WorkedGround;
+} // namespace fields
+
+namespace ecs {
+
+	class CropSystem : public ISystem {
+	  public:
+		/// How many times a planting passes a day in one update, in whole days and at least one.
+		static constexpr std::size_t kPlantingDaysPerUpdate = 500;
+
+		void update(float deltaTime) override;
+
+		[[nodiscard]] int		  priority() const override { return 50; }
+		[[nodiscard]] const char* name() const override { return "Crop"; }
+
+		/// The world needs its TimeSystem and WeatherSystem once these are set.
+		void setFields(const fields::FieldStore* newFields, fields::WorkedGround* newWorked) {
+			fieldStore = newFields;
+			worked = newWorked;
+		}
+
+		[[nodiscard]] const fields::Plantings& plantings() const { return sown; }
+		/// The game day every planting sown before it has passed: TimeSystem::gameDay() - 1, but for a skip not yet stepped through.
+		[[nodiscard]] std::int64_t		 lastDayPassed() const { return lastPassed; }
+		[[nodiscard]] fields::GrowthPace pace() const;
+
+		/// Sows what is Tilled under `ground`, in the rows of `field`, with the crop it has: it joins the planting sown there today,
+		/// or begins one. Some of it must be Tilled. For one update alone, as WorkedGround::move is.
+		fields::PlantingId sow(const fields::Field& field, const std::vector<geometry::RegionPolygon>& ground);
+		/// For the dev tools.
+		void setGrowth(fields::PlantingId planting, const fields::Growth& growth) { sown.setGrowth(planting, growth); }
+
+	  private:
+		void passDay(std::int64_t day, const fields::GrowthPace& growing);
+
+		const fields::FieldStore* fieldStore = nullptr;
+		fields::WorkedGround*	  worked = nullptr;
+		fields::Plantings		  sown;
+		std::int64_t			  lastPassed = 0;
+	};
+
+} // namespace ecs

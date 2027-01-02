@@ -48,8 +48,8 @@ namespace ecs {
 		Inventories, // what is carried, stored, and lying about, and whose it is
 		Goals,		 // goals, claims, marks, the work done on crafts and part-cut plants, and what the player set that makes them
 		Construction,
-		Fields, // as they are drawn, and how much is known of the ground at their strips' ends
-		Ground, // what has been worked
+		Fields, // as they are drawn, how much is known of the ground at their strips' ends, and what has been sown and how it grows
+		Ground, // what has been worked, and for what
 	};
 	inline constexpr std::size_t kChecksumParts = static_cast<std::size_t>(ChecksumPart::Ground) + 1;
 

@@ -32,6 +32,7 @@ add_library(sim
     ecs/systems/ColonyStock.cpp
     ecs/systems/ColonySupply.cpp
     ecs/systems/CraftMaterials.cpp
+    ecs/systems/CropSystem.cpp
     ecs/systems/CraftingGoalSystem.cpp
     ecs/systems/BuildGoalSystem.cpp
     ecs/systems/ConstructionSystem.cpp

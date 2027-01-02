@@ -47,6 +47,7 @@
 #include "components/WorkQueue.h"
 #include "systems/AIDecisionSystem.h"
 #include "systems/ActionSystem.h"
+#include "systems/CropSystem.h"
 #include "systems/MarkSystem.h"
 #include "systems/StripSystem.h"
 #include "systems/ThoughtSystem.h"
@@ -810,11 +811,26 @@ namespace ecs {
 			return hash.value();
 		}
 
+		[[nodiscard]] uint64_t cropsGrowing(const World& world) {
+			StateHash hash;
+			if (const auto* crops = world.tryGetSystem<CropSystem>()) {
+				hash.add(crops->lastDayPassed());
+				addEach(hash, crops->plantings().all(), [](StateHash& into, const fields::Planting& planting) {
+					into.addAll(
+						planting.id, planting.sowing.field, planting.sowing.crop, planting.sowing.day, planting.place, planting.growth.degreeDays,
+						planting.growth.daysSinceRipe, planting.owed
+					);
+				});
+			}
+			return hash.value();
+		}
+
 		[[nodiscard]] uint64_t groundWorked(const fields::WorkedGround* worked) {
 			StateHash hash;
 			if (worked != nullptr) {
 				addEach(hash, worked->patches(), [](StateHash& into, const fields::GroundPatch& patch) {
 					add(into, patch.rows);
+					into.addAll(patch.use.state, patch.use.planting);
 					addEach(into, patch.ground, [](StateHash& polygons, const geometry::RegionPolygon& polygon) {
 						add(polygons, polygon);
 					});
@@ -864,7 +880,7 @@ namespace ecs {
 		sum.of(ChecksumPart::Inventories) = inventories(world);
 		sum.of(ChecksumPart::Goals) = goals(world);
 		sum.of(ChecksumPart::Construction) = constructed(world, construction);
-		sum.of(ChecksumPart::Fields) = fieldsSet(fields) + stripsLookedAt(world);
+		sum.of(ChecksumPart::Fields) = fieldsSet(fields) + stripsLookedAt(world) + cropsGrowing(world);
 		sum.of(ChecksumPart::Ground) = groundWorked(worked);
 		return sum;
 	}
