@@ -13225,7 +13225,7 @@ namespace ecs::test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
 		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
 		const EntityID				chopper = createColonist({0.0F, 0.0F});
-		const EntityID				hauler = createColonist({0.0F, 34.0F});
+		const EntityID				hauler = createColonist({400.0F, 0.0F}); // on ground not joined to hers
 		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
 		setWorkPriority(*world, entries.workRows, hauler, entries.findWorkRow("gathering"), kWorkForbidden);
 		remember(chopper, {-2.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
