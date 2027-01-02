@@ -48,8 +48,6 @@ float clampStepSpeed(float speed, float distance, float seconds) {
 constexpr float        kLookMeters = 1.0f;
 constexpr float        kLeftSpotMeters = 0.5f;
 constexpr std::uint8_t kStallLooks = 6;
-// Collision leaves a body clear of what it is against by up to a place's rounding.
-constexpr float        kTouchMeters = 0.05f;
 
 // A task's routeBeliefVersion that no belief of his has, so a route refused under it says nothing of its target for good
 // (AIDecisionSystem::failRoute).
@@ -79,24 +77,11 @@ bool hasStalled(WalkProgress& progress, EntityID creature, world::WorldPoint goa
 }
 }  // namespace
 
-void MovementSystem::askAgainFromTheWall(EntityID entity, world::WorldPoint point, MovementTarget& target, NavPath& route) {
-    auto* task = world->getComponent<Task>(entity);
-    if (constructionWorld == nullptr || task == nullptr || task->state != TaskState::Moving) {
-        return;
-    }
-    const auto* agent = world->getComponent<AgentRadius>(entity);
-    const float radius = (agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters) + kTouchMeters;
-    if (builtWallsTouched(*constructionWorld, point, radius).walls.empty()) {
-        return;
-    }
-    route.valid = false;
-    target.active = false;
-    task->navState = NavState::AwaitingRoute;
-}
-
 void MovementSystem::stall(EntityID entity, const Location& location, MovementTarget& target, NavPath& route, NavigationSystem* nav) {
-    const auto* agent = world->getComponent<AgentRadius>(entity);
-    const float radius = (agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters) + kTouchMeters;
+    // Collision leaves a body clear of what it is against by up to a place's rounding.
+    constexpr float kTouchMeters = 0.05f;
+    const auto*     agent = world->getComponent<AgentRadius>(entity);
+    const float     radius = (agent != nullptr ? agent->radiusMeters : AgentRadius{}.radiusMeters) + kTouchMeters;
 
     auto*       memory = world->getComponent<Memory>(entity);
     bool        learned = false;
@@ -299,10 +284,8 @@ void MovementSystem::update(float deltaTime) {
                 const world::WorldPoint goal = task != nullptr ? task->workTarget() : target.target;
                 if (hasStalled(target.progress, creature, goal, frame, location.point, position)) {
                     stall(entity, location, target, *navPath, nav);
-                } else if (target.progress.looksHeld == 1 && nav != nullptr) {
-                    askAgainFromTheWall(entity, location.point, target, *navPath);
+                    vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
                 }
-                vel.value = target.active ? vel.value : glm::vec2{0.0f, 0.0f};
             }
             continue;
         }

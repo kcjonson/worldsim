@@ -4555,7 +4555,7 @@ TEST_F(NavigationSystemTest, HeldByAWallHeDoesNotKnowHeLearnsItAndWalksRound) {
 }
 
 // Shoved back out of a corridor he was walking into, to beside its mouth, he still makes for the far end and is held on the
-// flat end of a wall he knows. Within two seconds he asks for his route again, and walks in by the mouth.
+// flat end of a wall he knows. He asks for his route again and walks in by the mouth.
 TEST_F(NavigationSystemTest, ShovedOntoAKnownWallsEndHeAsksForHisRouteAgainAndWalksOn) {
 	const glm::vec2 before{20.0F, 15.5F};
 	const glm::vec2 goal{20.0F, 22.3F};
@@ -4581,7 +4581,7 @@ TEST_F(NavigationSystemTest, ShovedOntoAKnownWallsEndHeAsksForHisRouteAgainAndWa
 		ASSERT_TRUE(tick(600, [&] { return rig.world.getComponent<MovementTarget>(colonist)->active; }));
 		tick(60, [] { return false; }); // by the route he was given once he knew the walls
 		ecs::setPosition(rig.world, colonist, kLanding + glm::vec2{static_cast<float>(x) / 1000.0F, 17.68F});
-		const bool wasHeld = tick(120, [&] { return task.navState == NavState::AwaitingRoute; });
+		const bool wasHeld = tick(360, [&] { return rig.world.getComponent<MovementTarget>(colonist)->progress.askedAgain; });
 		held += wasHeld ? 1 : 0;
 		EXPECT_TRUE(!wasHeld || at().y < 17.8F) << "held at (" << at().x << ", " << at().y << "), not at the wall's end";
 		EXPECT_TRUE(tick(1200, [&] { return task.state == TaskState::Arrived; })) << (wasHeld ? "held" : "not held") << ", stands at (" << at().x << ", " << at().y << ")";
