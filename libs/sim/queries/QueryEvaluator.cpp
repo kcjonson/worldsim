@@ -2492,9 +2492,9 @@ namespace queries {
 			std::vector<world::WorldPoint> sleepers;
 			world.world->visitEach<ecs::Colonist>([&](ecs::EntityID other, const ecs::Colonist&) {
 				const auto* task = world.world->getComponent<ecs::Task>(other);
-				const auto* location = world.world->getComponent<ecs::Location>(other);
-				if (other != request.creature && task != nullptr && location != nullptr && task->boundForSleep) {
-					sleepers.push_back(task->state == ecs::TaskState::Moving ? task->targetPosition : location->point);
+				const world::WorldPoint standing = ecs::placeOf(*world.world, other);
+				if (other != request.creature && task != nullptr && standing.isSomewhere() && task->boundForSleep) {
+					sleepers.push_back(task->state == ecs::TaskState::Moving ? task->targetPosition : standing);
 				}
 				return true;
 			});

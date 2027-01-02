@@ -26,6 +26,10 @@ namespace ecs {
 	/// Whether `entity` is an animal updated in turns: too far off to push anybody or be pushed.
 	[[nodiscard]] bool isFarAnimal(const World& world, EntityID entity);
 
+	/// Whether `entity` is a far animal, or one just come near who catches up in this update: what he walks into stops him too
+	/// late, so he never walks on along a route being asked again.
+	[[nodiscard]] bool isUpdatedInTurns(const World& world, EntityID entity);
+
 	/// Says which animals are far, and whose turn it is. Priority 43, before whatever reads where anybody stands.
 	class FarAnimalSystem : public ISystem {
 	  public:

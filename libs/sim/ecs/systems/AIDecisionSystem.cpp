@@ -507,6 +507,11 @@ namespace ecs {
 		for (auto [entity, location, needs, memory, task, movementTarget, inventory] :
 			 world->view<Location, NeedsComponent, Memory, Task, MovementTarget, Inventory>()) {
 			if (isBetweenTurns(*world, entity)) {
+				// Nav checks an answer against the ground only until it gives it out, so he takes his at once, and a route of his
+				// own is checked as anybody's.
+				if (task.routeTicket != 0 && task.state == TaskState::Moving) {
+					takeRouteAnswer(entity, task, location.point, memory, movementTarget);
+				}
 				continue;
 			}
 			const float step = stepOf(*world, entity, deltaTime);
@@ -1481,7 +1486,7 @@ namespace ecs {
 	void AIDecisionSystem::requestRoute(EntityID entity, Task& task, world::WorldPoint position, const Memory& memory,
 										MovementTarget& movementTarget, bool keepWalking) {
 		auto* navPath = world->getComponent<NavPath>(entity);
-		const bool walking = keepWalking && navPath != nullptr && !navPath->done() && movementTarget.active;
+		const bool walking = keepWalking && !isUpdatedInTurns(*world, entity) && navPath != nullptr && !navPath->done() && movementTarget.active;
 		if (!walking && navPath != nullptr) {
 			navPath->valid = false;
 		}

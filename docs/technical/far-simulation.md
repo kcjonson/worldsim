@@ -139,7 +139,7 @@ The ground a mover walks on, sparse or detailed, follows from where it is ([Low 
 - **A wild animal out of everybody's reach**: in turns, twice a second of play, each time by all the time since its last turn. `FarAnimalSystem` says who is far and whose turn it is, and every system that goes through movers one by one asks it. Turns go by the update number and the animal's key, so they are spread over the updates, and the same start plays the same way again.
 - **Coming near**: whether anybody is near is looked at in the animal's own turn, before it moves. So one that comes near is brought up to date in that same update, still out of sight, and from then on is updated every time.
 - **An animal somebody hunts or walks to**: every update, however far off it is.
-- **A long step** goes along the route through every corner and ends on it, never across, and a route that the ground or a door has changed under is dropped before the step.
+- **A long step** goes along the route through every corner and ends on it, never across, and it stands for a turn when the ground, a wall it has just seen, or a door has changed its route, instead of walking on while it is asked again.
 - **Bodies don't collide** out of reach, neither with each other nor with walls and placed things.
 
 People from elsewhere (section 2) are not in it yet: they come with records.

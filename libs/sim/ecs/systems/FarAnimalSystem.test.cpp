@@ -37,9 +37,8 @@ namespace ecs {
 		constexpr float	 kTick = static_cast<float>(ticks::kSeconds);
 		constexpr double kCloseMeters = 0.02;
 
-		class FarAnimalSystemTest : public ::testing::Test {
-		  protected:
-			FarAnimalSystemTest() {
+		struct Rig {
+			Rig() {
 				world.registerSystem<TimeSystem>(testPlanetClock());
 				world.registerSystem<FarAnimalSystem>();
 				world.registerSystem<MovementSystem>();
@@ -89,6 +88,8 @@ namespace ecs {
 			World world;
 		};
 
+		class FarAnimalSystemTest : public ::testing::Test, protected Rig {};
+
 		float distanceToLeg(glm::vec2 point, glm::vec2 from, glm::vec2 to) {
 			const glm::vec2 along = to - from;
 			const float		part = std::clamp(glm::dot(point - from, along) / glm::dot(along, along), 0.0F, 1.0F);
@@ -129,6 +130,27 @@ namespace ecs {
 			}
 			EXPECT_TRUE(std::ranges::all_of(turns, [](std::uint32_t count) { return count == 1; }));
 			EXPECT_GE(updatesWithTurns.size(), 8U);
+		}
+
+		// By the key, so animals made in another order have the same turns.
+		TEST_F(FarAnimalSystemTest, TurnsGoByTheKeyAndNotTheEntity) {
+			colonist({0.0F, 0.0F});
+			Rig other;
+			other.colonist({0.0F, 0.0F});
+			constexpr std::uint32_t kHerd = 20;
+			std::vector<EntityID>	first(kHerd);
+			std::vector<EntityID>	second(kHerd);
+			for (std::uint32_t number = 0; number < kHerd; ++number) {
+				first[number] = deer({200.0F, static_cast<float>(number)}, number);
+				second[kHerd - 1 - number] = other.deer({200.0F, static_cast<float>(kHerd - 1 - number)}, kHerd - 1 - number);
+			}
+			for (std::uint32_t update = 0; update < 3 * FarAnimalSystem::kTurnUpdates; ++update) {
+				world.update(kTick);
+				other.world.update(kTick);
+				for (std::uint32_t number = 0; number < kHerd; ++number) {
+					EXPECT_EQ(stepOf(world, first[number], kTick), stepOf(other.world, second[number], kTick));
+				}
+			}
 		}
 
 		// The route goes round something as a wall does: his long steps end on it, and never cut across.

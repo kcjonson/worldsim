@@ -50,6 +50,11 @@ namespace ecs {
 		return animal != nullptr && animal->isFar;
 	}
 
+	bool isUpdatedInTurns(const World& world, EntityID entity) {
+		const auto* animal = world.getComponent<WildAnimal>(entity);
+		return animal != nullptr && (animal->isFar || animal->step.has_value());
+	}
+
 	void FarAnimalSystem::update(float deltaTime) {
 		const double		turnSeconds = static_cast<double>(deltaTime) * kTurnUpdates;
 		const std::uint64_t now = world->updateNumber();
