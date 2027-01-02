@@ -1,6 +1,6 @@
 # Crops: seed, sowing, growing, and harvest
 
-**Status:** Settled. Items 1, the plant and its grain, 2, a field's crop and seed for it, and 3, plantings that grow, are built; the rest isn't.
+**Status:** Settled. Items 1, the plant and its grain, 2, a field's crop and seed for it, 3, plantings that grow, and 4, the look of a crop, are built; the rest isn't.
 **Created:** 2026-12-27
 **Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
 **Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
@@ -217,13 +217,15 @@ Nothing is said of where the plant grows, what temperature it wants, when it wil
 
 ## The look
 
-`CropRenderer` (`libs/world-view/world/rendering/`) draws stands as groundcover is drawn: one uploaded mesh for each stage and variant, and lists of places. A patch's lists are split into blocks 64 m on a side, so only what is in view is sent. It draws in the short flora pass, after groundcover, so a colonist always covers it.
+`CropRenderer` (`libs/world-view/world/rendering/`) draws stands as groundcover is drawn: one uploaded mesh for each stage and variant, and lists of places. A patch's lists are split into blocks 64 m on a side, counted from the rows' origin, so only what is in view is sent. It draws in the short flora pass, after groundcover, so a colonist always covers it.
 
-- **A list is made again** when its patch changes or a day's tick moves a stand to another stage. Nothing is baked. The stands under a stretch being harvested are left out as `reached` passes them.
+- **A list is made again** when its patch changes or a day's tick moves a stand to another stage, which is when the slowest stand there can be or the fastest has begun another. Nothing is baked. One block is listed a frame, patches taking turns in the order they changed, and a patch's old lists draw until all its new ones are there. A change that comes meanwhile waits for the next turn. Once harvest has its stretches (item 6), the stands under one are to be left out as `reached` passes them.
+- **Meshes** are the registry's templates. The load makes every stage and variant of every crop, so none is made in play. They go to the GPU one a frame once the crop is first sown, before it sprouts.
+- **Upright.** Lists are in metres along the rows, drawn with a camera that has the rows' turn. Each stand is turned back by as much, and the list sorted again, when the view has turned by a redraw step, as groundcover is.
 - **Order.** Each list runs from north to south, so stands of one variant and stage cover each other rightly. Between lists the order is fixed and not by place, so where a stand overlaps its neighbour in the next row, the farther one can lie on top. Groundcover does this today. It is accepted because neighbours are one plant in one set of colours, leaning over each other by part of a metre. It could show in the days when two stages stand mixed, so item 4 is judged there, close up.
-- **An instance is 32 bytes**, so a hectare in view sends about 320 KB a frame. When zoomed out, stands fade below the same size on screen as short flora, and over the same span. The fill under them then takes the stage's average colour, so a ripe field still looks ripe from far off. Detail levels are tags on the one asset ([Asset definitions](./asset-system/asset-definitions.md)), if the capture shows a need.
-- **Soil.** `TilledGroundRenderer` draws Sown ground with its furrows raked flat, and Worked ground with stubble in place of furrows.
-- **Asset manager.** A crop gets a grid in its detail pane: a row for each stage, a column for each variant.
+- **An instance is 32 bytes**, so a hectare in view sends about 320 KB a frame. When zoomed out, stands fade at the same sizes on screen as short flora (`shortFloraAlpha`), each stage by its own height. The soil under them takes the stages' average colour by as much as they have faded, weighed by how many stands are at each and how much of a slot one covers. So a ripe field still looks ripe from far off. Detail levels are tags on the one asset ([Asset definitions](./asset-system/asset-definitions.md)), if the capture shows a need.
+- **Soil.** `TilledGroundRenderer` draws Sown ground with its furrows raked nearly flat, and Worked ground with stubble, pale lines along the rows, in place of furrows. Both are the furrows' mesh in another tone. The tones are in `rendering.xml`, and ground that changes use is never bare for a frame ([Ground state and strips](./ground-state-and-strips.md#the-look)).
+- **Asset manager.** A crop has a grid in its detail pane: a row for each stage, a column for each variant.
 
 ## Recorder, checksum, and later a save
 
@@ -234,10 +236,10 @@ The recorder gains `field_crop` (field, crop). All else is colonists' work, and 
 | Work | When | Size |
 |---|---|---|
 | The daily tick | Once a game day | A few plantings a field, one temperature each. Ten fields should not show in a frame |
-| Making stand lists | When a patch or stage changes | 10,000 slots a hectare, each tested against the patch's ground. By row, with the row's crossings found once, and not a point test each. At most one patch a frame |
+| Making stand lists | When a patch or stage changes | 10,000 slots a hectare, each tested against the patch's ground. By row, with the row's crossings found once, and not a point test each. At most one block a frame, some 4,000 stands |
 | Cutting strips | When ground changes state | Step 2's cost, over three kinds of ground, and one more boolean to join a stretch |
 | Harvested piles | After a harvest | A hectare gives 30,000 units: 1,000 drops of 30, and at least 150 full stacks. Step 1 tests 200 piles |
-| Drawing | Each frame | 10,000 to 30,000 instances, against groundcover's hundreds of thousands |
+| Drawing | Each frame | 10,000 to 30,000 instances, against groundcover's hundreds of thousands. But by its script a ripe stand of the stand-in has some 700 vertices and 550 triangles, so a hectare in view has about 7 million vertices |
 
 `Crops.bench.cpp` times the tick for ten fields of 1 ha with ten plantings each, 60 days skipped at once, `CropSystem`'s update at the most days it passes in one, the updates in which a planting ends and `StripSystem` cuts its field again, and stand lists for 1 and 3 ha, whole and half harvested. `StripCutter.bench.cpp` gains fields half sown and half ripe. `RegionClearing.bench.cpp` gains a field with 1,000 piles, and `AIDecision.bench.cpp` the hauling of them and ten fields with every goal open. A perf capture takes a ripe hectare in view, at the zooms where stands are largest, start to fade, and are gone, under the rules in [Testing](../testing/README.md).
 
@@ -287,8 +289,10 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 ### 4. The look of a crop
 
-- **Files:** new `libs/world-view/world/rendering/CropRenderer`, `TilledGroundRenderer`, `EntityRenderer`, `GameScene.cpp`, `docs/technical/rendering/world-depth-sorting.md`.
-- **Tests:** the lists equal the layout after any mix of ticks and cuts; only changed patches are made again; the same picture after a chunk reloads.
+**Built (WOR-1896).** The stands, the soil of Sown and Worked ground, and ground that is never bare between two uses. The perf capture is still to be taken.
+
+- **Files:** new `libs/world-view/world/rendering/CropRenderer` and `RowsCamera`, `TilledGroundRenderer`, `EntityRenderer`, `GameScene.cpp`, `<TilledGround>` in `rendering.xml`, `docs/technical/rendering/world-depth-sorting.md`.
+- **Tests:** the lists equal the layout after any mix of days and cuts; only changed patches are made again, a block a frame; the same lists from a renderer made afresh, which covers a chunk that reloads, since lists know nothing of chunks; stands upright and north to south; the fade, and the colour the soil takes; soil in every frame as ground changes use.
 - **Benchmark:** the perf capture. **Depends on:** 3, and step 2's item 3 (the look of tilled ground).
 
 ### 5. Colonists sow
