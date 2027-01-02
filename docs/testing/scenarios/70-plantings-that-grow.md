@@ -1,7 +1,7 @@
 # Scenario 70: Plantings that grow
 
-**Status:** not yet played  
-**Last verified:** never
+**Status:** played  
+**Last verified:** 2027-01-01
 
 Part of a field is sown by a verb, and its plantings go through their stages as days pass, ripen, and die back. Spec: [crops.md](../../technical/crops.md#growing).
 
@@ -27,7 +27,7 @@ Nothing grows or ends while the game is paused. "Skip a day" is `time?skip=1d`, 
 
 1. `sow?id=<field>&area=10` is refused: the field has no crop. `field-crop?id=<field>&crop=CropOne`, and the same `sow` is refused again: none of it is tilled.
 2. `till?id=<field>&area=20`, then `sow?id=<field>&area=10`: it answers an `area` within a few hundredths of 10, and a `planting`.
-3. The field has one planting, with that `id`, `crop` `CropOne`, `degreeDays` 0, `stage` `Sown`, `shareLeft` 1, and the same `area`. Select the field: it still reads 50% tilled, or 49%.
+3. The field has one planting, with that `id`, `crop` `CropOne`, `degreeDays` 0, `stage` `Sown`, `shareLeft` 1, and the same `area`. Select the field: it still reads 50% tilled, or 49%. With a tree on the field there is no Tilled row until somebody has felled it, so give a colonist an axe and let it run.
 4. Skip a day: `degreeDays` is still 0, as a planting sown today starts tomorrow. Skip another: it has risen, if the day's mean (`dailyMeanTemperatureC` in `what=time`) is above 0.
 5. `sow?id=<field>&area=5&degreeDays=1400`: there are two plantings, the new one's `daySown` two later, and its `stage` is `Ripening`.
 6. Skip days until the second reads `Ripe`, at about 1458 `degreeDays`. That takes one to three warm days. From then on `degreeDays` stays and `daysSinceRipe` rises by 1 a day, with `shareLeft` 1.
