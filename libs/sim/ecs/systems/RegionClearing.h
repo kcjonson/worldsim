@@ -150,8 +150,8 @@ namespace ecs {
 		void beginFieldRound(World& world);
 		/// Look over the next tile of the field `owner` stands for, and match its marks there; whether that was the last one.
 		/// With another outline than last time it lets the marks go and begins again. It goes by where a thing stands, so a
-		/// trunk leaning in from outside is left. Goods that storage they can be brought to takes are left to ordinary hauling, and gear laid by to
-		/// sleep to the sleeper.
+		/// trunk leaning in from outside is left. Goods that storage they can be brought to takes, and that the
+		/// player lets somebody stock, are left to ordinary hauling, and gear laid by to sleep to the sleeper.
 		bool followField(World& world, EntityID owner, const world::PointRing& outline, uint64_t rootGoalId);
 		/// What was found the last time that field was looked over whole.
 		[[nodiscard]] FieldLeft leftOn(EntityID owner) const;
@@ -332,7 +332,7 @@ namespace ecs {
 		/// Whether ordinary hauling takes `stack`, lying on a field, to storage, or a sleeper takes it up again.
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
 		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing:
-		/// some container in hauling's reach takes them, and the nav mesh joins it to them.
+		/// some container in hauling's reach takes them, the nav mesh joins it to them, and somebody may stock them.
 		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool isAwaited);
 		/// Any but one to be installed there or where it lies; on a placement, any but its own. One in somebody's arms is
 		/// still where he lifted it, until he sets it down or carries it to its placement: work begun before then would have
@@ -383,7 +383,8 @@ namespace ecs {
 		LooseThings					  roundLoose;
 		std::optional<GroundOffSites> offFields; // kept from tile to tile while the ground stays as at offFieldsAt
 		SpotTriggers				  offFieldsAt;
-		/// Where the storage stands that takes each kind of goods asked about since the last read began.
+		/// Where the storage stands that takes each kind of goods asked about since the last read began; none for a kind nobody
+		/// may stock.
 		std::map<uint32_t, std::vector<StorageTaking>> storageByKind;
 		bool					   isPassing = false;
 		bool					   hasLooked = false; // in this pass

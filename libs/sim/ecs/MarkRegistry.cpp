@@ -244,7 +244,13 @@ namespace ecs {
 					standing[target] = crate;
 					continue;
 				}
-				if (isOnAnotherPart(target, crate)) {
+				const auto isAnotherRegions = [&](EntityID owner) {
+					return owner != region.owner && std::ranges::any_of(regions.at(owner).thingsByPart, [&](const auto& each) {
+						const auto there = each.second.find(target);
+						return there != each.second.end() && there->second == crate;
+					});
+				};
+				if (isOnAnotherPart(target, crate) || std::ranges::any_of(found->second.regions, isAnotherRegions)) {
 					continue;
 				}
 				erase(found, true);

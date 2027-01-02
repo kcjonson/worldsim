@@ -37,12 +37,13 @@ Nothing grows or ends while the game is paused. "Skip a day" is `time?skip=1d`, 
 8. `sow?id=<field>&area=5&degreeDays=1500&daysSinceRipe=200`: a third planting, `PastRipe`, with `shareLeft` 0. Run for a second: it is gone, and the panel's tilled percent has fallen by about 12. Look: its ground is as flat as sown soil, with short pale straws lying unevenly along the lines the plants would stand on, none past its edges, and nothing like the bands of tilled soil. They stay put, fade as you zoom out, and at no moment did the ground show grass.
 9. `time?skip=200d`, and run for a few seconds: the second planting is gone too. The first has gone through its stages, and is Ripe or later, or gone.
 10. `field-remove?id=<field>`, and skip a day: no error in the log.
+11. A foundation over plants whose field is gone. On fresh ground beside it, `field?pts=-46,6;-36,6;-36,10;-46,10&rows=0`, give it CropOne, run until it no longer reads `Clearing:`, pause, `till?id=<field>&area=40`, `sow?id=<field>&area=40&degreeDays=1400`, and `field-remove?id=<field>`. Run for a second: the plants still stand. Then `foundation?pts=-41,6;-36,6;-36,10;-41,10&material=Wood&built=0`, and run for a second: they still stand under the blueprint. Pause, `complete?id=<its entity>`, and run for a second: none stands in or shows through the floor, and those on the 20 m² beside it stand as before.
 
 ---
 
 ## Pass / fail
 
-**Pass:** steps 1 to 10 read as written, with no error in the log.
+**Pass:** steps 1 to 11 read as written, with no error in the log.
 
 ---
 

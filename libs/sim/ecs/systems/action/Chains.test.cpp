@@ -6790,6 +6790,33 @@ namespace ecs::test {
 				return things;
 			}
 
+			/// A built door in `wall`, locked.
+			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
+				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
+				EXPECT_NE(door, construction::kInvalidOpening);
+				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+				EXPECT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
+				return door;
+			}
+
+			/// In a wall nobody knows, out of everybody's way.
+			construction::OpeningId lockedDoorFarOff() {
+				return lockedDoorIn(wall({-20.0F, -14.0F}, {-20.0F, -10.0F}, construction::FoundationState::Built));
+			}
+			/// Unlocks or locks it once a second, and each unlocking moves the connectivity epoch.
+			void turnTheKeyNowAndThen(construction::OpeningId door, int update) {
+				if (update % 10 == 0) {
+					const auto setting = update % 20 == 0 ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary;
+					EXPECT_TRUE(construction.setDoorSetting(door, setting));
+				}
+			}
+
+			/// Whether `hauler`'s chain sends him to within `meters` of `place`. One that has ended sends him nowhere.
+			bool isSentTo(EntityID hauler, const world::WorldPoint& place, float meters) {
+				const world::WorldPoint& sentTo = task(hauler).chain.stepTarget.position;
+				return sentTo.isSomewhere() && world::distanceMeters(sentTo, place) < meters;
+			}
+
 			/// Where `hauler` stands as the first sticks reach `site`.
 			glm::vec2 standsAsHeDelivers(EntityID hauler, const Root& site) {
 				EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0U; }, 60.0F)) << "nothing was delivered";
@@ -7008,7 +7035,7 @@ namespace ecs::test {
 		};
 		EXPECT_TRUE(runUntil(
 			[&] {
-				holdWhile([&] { return world::distanceMeters(task(hauler).chain.stepTarget.position, first) < 0.1F; });
+				holdWhile([&] { return isSentTo(hauler, first, 0.1F); });
 				return position(hauler).x > 6.0F && task(hauler).chain.stepTarget.entity() == site.site;
 			},
 			60.0F
@@ -7022,6 +7049,79 @@ namespace ecs::test {
 			180.0F
 		)) << "the site was never given up";
 		EXPECT_EQ(deliveredTo(site, "Stick"), 0U);
+	}
+
+	// Held short of the middle, where he was sent first, he still has the wall's other places.
+	TEST_F(ChainDeliveryTest, AHaulerHeldShortOfTheMiddleOfASiteGoesToAnotherPlace) {
+		// Well inside a place key's cell, so the spot he is sent to has the key the site's own place has.
+		const auto isInsideACell = [](float aside) {
+			return std::ranges::all_of(std::array{-0.01F, 0.01F}, [&](float off) {
+				return placeKey(fromLanding(8.0F + aside + off, aside), 0) == placeKey(fromLanding(8.0F + aside, aside), 0) &&
+					   placeKey(fromLanding(8.0F + aside, aside + off), 0) == placeKey(fromLanding(8.0F + aside, aside), 0);
+			});
+		};
+		const std::array asides{0.0F, 0.02F, 0.04F, 0.06F, 0.08F};
+		const auto		 aside = std::ranges::find_if(asides, isInsideACell);
+		ASSERT_NE(aside, asides.end());
+		const glm::vec2 centre{8.0F + *aside, *aside};
+		const Root		site = wallSite(centre - glm::vec2{0.0F, 3.0F}, centre + glm::vec2{0.0F, 3.0F}, 2);
+		const EntityID	hauler = createTester({0.0F, centre.y});
+		pileAt(hauler, {2.0F, centre.y}, "Stick", 2, 2);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return task(hauler).chain.goodsTaken && task(hauler).navState == NavState::Traveling; }, 10.0F));
+		const world::WorldPoint middle = fromLanding(centre.x, centre.y);
+		ASSERT_TRUE(isSentTo(hauler, middle, 0.05F));
+		bool isGivenUp = false;
+		EXPECT_TRUE(runUntil(
+			[&] {
+				if (position(hauler).x > 4.0F && isSentTo(hauler, middle, SourceReachMemo::kSamePlaceMeters)) {
+					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, centre.y});
+				}
+				isGivenUp = isGivenUp || hasVerdict(hauler, verdictKeyOf(EntityKey{site.site}, middle));
+				return deliveredTo(site, "Stick") > 0U;
+			},
+			60.0F
+		)) << "he never went to another place";
+		EXPECT_FALSE(isGivenUp) << "after one place of several";
+	}
+
+	// The connectivity epoch moving every few seconds, as in a busy colony, doesn't bring back the places he tried first.
+	TEST_F(ChainDeliveryTest, AHaulerHeldShortOfEveryPlaceLetsTheSiteGoWhileTheGroundKeepsChanging) {
+		const Root					  site = wallSite({8.0F, -1.0F}, {8.0F, 5.0F}, 2);
+		const EntityID				  hauler = createTester({0.0F, 0.0F});
+		const construction::OpeningId farDoor = lockedDoorFarOff();
+		pileAt(hauler, {2.0F, 0.0F}, "Stick", 2, 2);
+		settle();
+		std::set<std::uint64_t> epochs;
+		int						update = 0;
+		EXPECT_TRUE(runUntil(
+			[&] {
+				turnTheKeyNowAndThen(farDoor, ++update);
+				epochs.insert(nav->connectivityEpoch());
+				if (position(hauler).x > 4.0F) {
+					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, 0.0F});
+				}
+				return hasVerdict(hauler, verdictKeyOf(EntityKey{site.site}, fromLanding(8.0F, 2.0F)));
+			},
+			180.0F
+		)) << "he goes between the same places for ever";
+		EXPECT_GT(epochs.size(), 5U);
+	}
+
+	// On the site already he puts them down where he stands, though he was held short of a place beside it a moment ago.
+	TEST_F(ChainDeliveryTest, AHaulerOnTheSiteDeliversWhereHeStandsBesideAPlaceHeTried) {
+		const Root	   site = squareSite(2);
+		const EntityID hauler = createTester({8.0F, 0.0F});
+		pileAt(hauler, {9.0F, 0.0F}, "Stick", 2, 2);
+		// Wherever he lifts them from, he tried a place within kSamePlaceMeters of it.
+		for (int column = -6; column <= 6; ++column) {
+			for (int row = -6; row <= 6; ++row) {
+				const world::WorldPoint place = fromLanding(9.0F + 0.3F * static_cast<float>(column), 0.3F * static_cast<float>(row));
+				EXPECT_TRUE(world->getComponent<SourceReachMemo>(hauler)->noteTried(site.site, place, 0));
+			}
+		}
+		settle();
+		EXPECT_LT(glm::distance(standsAsHeDelivers(hauler, site), glm::vec2{9.0F, 0.0F}), 1.0F) << "he walked off to the middle";
 	}
 
 	// A floor round a courtyard: from the courtyard he delivers at its side, and the courtyard is no part of the floor.
@@ -8191,27 +8291,6 @@ namespace ecs::test {
 				knowTheBuiltWalls(colonist);
 			}
 
-			/// A built door in `wall`, locked.
-			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
-				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
-				EXPECT_NE(door, construction::kInvalidOpening);
-				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
-				EXPECT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::LockedClosed));
-				return door;
-			}
-
-			/// In a wall nobody knows, out of everybody's way.
-			construction::OpeningId lockedDoorFarOff() {
-				return lockedDoorIn(wall({-20.0F, -14.0F}, {-20.0F, -10.0F}, construction::FoundationState::Built));
-			}
-			/// Unlocks or locks it once a second, and each unlocking moves the connectivity epoch.
-			void turnTheKeyNowAndThen(construction::OpeningId door, int update) {
-				if (update % 10 == 0) {
-					const auto setting = update % 20 == 0 ? construction::DoorSetting::LockedClosed : construction::DoorSetting::Ordinary;
-					EXPECT_TRUE(construction.setDoorSetting(door, setting));
-				}
-			}
-
 			/// How long what was found of a field stands at the least, as runUntil counts: an AI update is kTick of it.
 			static constexpr float kFindingSeconds = static_cast<float>(SourceReachMemo::kVerdictMinTicks) * kTick;
 
@@ -9220,6 +9299,34 @@ namespace ecs::test {
 		tillBand(2);
 		run(5.0F);
 		EXPECT_NEAR(sown(), 2.0, 0.01) << "the unit is used up";
+	}
+
+	// Without it the last of a field lies untilled for good once what was taken for the rest covers it, seed in storage or not.
+	TEST_F(ChainSowingTest, TheLastOfAFieldIsTilledOnWhatItIsOwed) {
+		for (const uint32_t left : {0U, 5U}) {
+			SCOPED_TRACE(left);
+			TearDown();
+			SetUp();
+			drawOutline(metersRectangle(0, 0, 1, 6), 6);
+			const EntityID field = store->all().front().entity;
+			const auto	   tillBands = [this](std::int64_t from, std::int64_t to) {
+				worked.join(fields::axesOf(store->all().front()), {{metersRectangle(0, from, 1, to), {}}});
+			};
+			tillBands(0, 5);
+			setSeedIn(*world, seedStore, 0);
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			const EntityID container = seedFor(colonist, 3);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return sown() > 4.99; }, 120.0F));
+			putSeedIn(container, left);
+			run(1.0F);
+			EXPECT_TRUE(strips->mayBeginStrip(field));
+			tillBands(5, 6);
+			ASSERT_TRUE(runUntil([&] { return sown() > 5.99; }));
+			EXPECT_EQ(seedIn(colonist) + seedIn(container), left) << "the third unit covers it";
+			run(1.0F);
+			EXPECT_FALSE(strips->mayBeginStrip(field));
+		}
 	}
 
 	// Without it what a field is owed lies idle for as long as more is open than it covers, and there is no seed.

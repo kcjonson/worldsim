@@ -882,7 +882,7 @@ namespace ecs::test {
 		EXPECT_NE(tillGoal(), nullptr);
 	}
 
-	// Without it a small field waits for every strip of a large new one.
+	// Without it a small field waits for every strip of a large new one, whichever was drawn first.
 	TEST_F(StripSystemTest, AFieldIsBegunOnceItsOwnStripsAreCut) {
 		const EntityID little = drawField();
 		const EntityID large = drawField(
@@ -890,10 +890,16 @@ namespace ecs::test {
 			0,
 			{rectangle(0, 10'000, 100'000, 110'000), rectangle(100'000, 10'000, 200'000, 110'000)}
 		);
+		const EntityID later = drawField(
+			rectangle(0, 120'000, 40'000, 124'000), 0, {rectangle(0, 120'000, 25'000, 124'000), rectangle(25'000, 120'000, 40'000, 124'000)}
+		);
 		seedStoreAt(*world, kLanding, 1000);
 		settle();
 		EXPECT_TRUE(strips->mayBeginStrip(little));
 		EXPECT_FALSE(strips->mayBeginStrip(large)) << "most of it is still to be cut";
+		EXPECT_EQ(strips->percentWorked(large), std::nullopt);
+		EXPECT_EQ(strips->openStrips(later).size(), 16U);
+		EXPECT_EQ(strips->percentWorked(later), 0) << "every strip of it is cut";
 	}
 
 	// Without it a field whose rows turn while somebody is at work on it has no seed until storage is next counted.

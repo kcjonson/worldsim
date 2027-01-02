@@ -6,6 +6,7 @@
 #include "../World.h"
 
 #include <assets/AssetRegistry.h>
+#include <core/BoxTree.h>
 #include <fields/FieldStore.h>
 #include <fields/RowAxes.h>
 #include <fields/WorkedGround.h>
@@ -40,6 +41,9 @@ namespace ecs {
 			sown.remove(id);
 			return;
 		}
+		if (endNextUnderFloor()) {
+			return;
+		}
 		const std::int64_t lastEnded = world->getSystem<TimeSystem>().gameDay() - 1;
 		if (sown.all().empty()) {
 			lastPassed = lastEnded;
@@ -50,6 +54,46 @@ namespace ecs {
 			passDay(++lastPassed, growing);
 			passed += sown.all().size();
 		}
+	}
+
+	bool CropSystem::endNextUnderFloor() {
+		const auto isOfField = [this](EntityID entity) {
+			return std::ranges::any_of(fieldStore->all(), [entity](const fields::Field& field) { return field.entity == entity; });
+		};
+		// What somebody had sown when their field was removed is joined first, or it would be sown under the floor after.
+		if (!underFloors.empty() &&
+			std::ranges::any_of(worked->stretches(), [&](const fields::Stretch& stretch) { return !isOfField(stretch.strip.field); })) {
+			return false;
+		}
+		for (; !underFloors.empty(); underFloors.pop_front()) {
+			Floor& floor = underFloors.front();
+			while (floor.patchesLookedAt < worked->patches().size()) {
+				const fields::GroundPatch& patch = worked->patches()[floor.patchesLookedAt++];
+				if (patch.use.state != fields::GroundState::Sown || patch.ground.empty() || !fields::canMeet(floor.rows.frame, patch.rows.frame)) {
+					continue;
+				}
+				if (isOfField(sown.get(patch.use.planting)->sowing.field)) {
+					continue;
+				}
+				// Copied: the move may begin a patch.
+				const fields::RowAxes	rows = patch.rows;
+				const fields::GroundUse use = patch.use;
+				const auto				under = fields::movedToRows(floor.rows, rows, floor.ground);
+				if (!under.has_value()) {
+					continue;
+				}
+				const geometry::TreeBox box = fields::boxOf(under->outer);
+				if (std::ranges::none_of(patch.ground, [&box](const geometry::RegionPolygon& each) { return box.meets(fields::boxOf(each.outer)); })) {
+					continue;
+				}
+				worked->move(rows, {*under}, use, {.state = fields::GroundState::Worked});
+				if (worked->squareMetersSown(use.planting) <= 0.0) {
+					sown.remove(use.planting);
+				}
+				return true;
+			}
+		}
+		return false;
 	}
 
 	fields::GrowthPace CropSystem::pace() const {

@@ -7,6 +7,7 @@
 #include "BuildGoalSystem.h"
 #include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
+#include "CropSystem.h"
 #include "DoorSystem.h"
 #include "MarkSystem.h"
 #include "NavigationSystem.h"
@@ -62,6 +63,8 @@
 #include <fields/FieldEntity.h>
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
+#include <fields/Plantings.h>
+#include <fields/RowAxes.h>
 #include <fields/StripCutter.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
@@ -1863,6 +1866,28 @@ namespace ecs::test {
 		EXPECT_GT(laid.front().at.x, 8.0F) << "out past the nearest edge";
 	}
 
+	// Without it plants whose field is gone stand in the house built over them, or go while the site may still be cancelled.
+	TEST_F(FootprintClearingTest, PlantsUnderAFoundationEndAsBuildingStarts) {
+		fields::FieldStore	 store{fields::test::kRules};
+		fields::WorkedGround worked;
+		auto&				 crops = world->registerSystem<CropSystem>();
+		crops.setFields(&store, &worked);
+		crops.update(0.0F); // with nothing sown, every day so far has passed
+		const fields::RowAxes					   rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const std::vector<geometry::RegionPolygon> ground{{{{6000, 2000}, {12'000, 2000}, {12'000, 4000}, {6000, 4000}}, {}}};
+		worked.join(rows, ground);
+		const fields::PlantingId planting = crops.sow(world->createEntity(), defineCrop(), rows, ground);
+		placeAroundTheSite({});
+
+		runUntil([] { return false; }, 2 * kPoll);
+		ASSERT_EQ(phase(), StructureBlueprint::BuildPhase::AwaitingMaterials);
+		EXPECT_NEAR(worked.squareMetersSown(planting), 12.0, 0.01);
+		deliverEverything();
+		ASSERT_TRUE(runUntil([&] { return building(); }));
+		crops.update(0.0F);
+		EXPECT_NEAR(worked.squareMetersSown(planting), 8.0, 0.01) << "what stands outside it";
+	}
+
 	// A foundation the dev tools complete at once skips the clear and the start of building. Its ground
 	// is bared all the same, the tree standing on it and what lies there included.
 	TEST_F(FootprintClearingTest, AFoundationCompletedAtOnceIsBaredToo) {
@@ -3138,7 +3163,9 @@ namespace ecs::test {
 		world->addComponent<AgentRadius>(colonist, AgentRadius{});
 		world->getComponent<Memory>(colonist)->sightRadius = 60.0F;
 		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		// He may stock, which nothing here asks of him, and may not carry the pile off.
 		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), WorkPrioritySetting{.forbidden = true});
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("stock"), workPriorityOn());
 		const auto becomesMarked = [&](bool expected) {
 			return runUntil(
 				[&] {
@@ -3160,6 +3187,41 @@ namespace ecs::test {
 		EXPECT_TRUE(becomesMarked(true));
 		ecs::setPosition(*world, container, fromLanding(18.0F, 16.0F));
 		EXPECT_TRUE(becomesMarked(false)) << "on his side of the water it is hauling's";
+	}
+
+	// Without it goods that a container takes, and that the player lets nobody put there, lie on the field for good.
+	TEST_F(FieldClearingTest, GoodsNobodyMayStockAreCarriedOff) {
+		auto& registry = assets::AssetRegistry::Get();
+		auto  pebble = *registry.getDefinition("Pebble");
+		pebble.category = assets::ItemCategory::RawMaterial;
+		registry.registerTestDefinition(std::move(pebble));
+		placeBareChunk({4.0F, 4.0F});
+		const EntityID				  field = drawField();
+		const std::array<EntityID, 2> colonists{world->createEntity(), world->createEntity()};
+		std::ranges::for_each(colonists, [this](EntityID colonist) { joinColony(*world, colonist); });
+		const glm::vec2 shared{18.0F, 5.0F};
+		const glm::vec2 owned{20.0F, 5.0F};
+		pileAt(shared, "Pebble");
+		setOwner(*world, packAt(owned), colonists.front());
+		(void)storageAt({30.0F, 4.0F});
+		(void)storageAt({30.0F, 7.0F}, assets::ItemCategory::Tool);
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const auto					set = [&](EntityID colonist, const char* row, const WorkPrioritySetting& setting) {
+			 setWorkPriority(*world, library.workRows, colonist, library.findWorkRow(row), setting);
+		};
+		const auto expectMarked = [&](bool isShared, bool isOwned) {
+			poll();
+			EXPECT_EQ(construction->leftOn(field).loose, 2U);
+			EXPECT_EQ(fieldMark(field, shared, "Pebble") != nullptr, isShared);
+			EXPECT_EQ(fieldMark(field, owned, "Pack") != nullptr, isOwned);
+		};
+		expectMarked(false, false);
+		set(colonists[0], "stock", kWorkForbidden);
+		expectMarked(false, false); // the other still may
+		set(colonists[1], "stock", kWorkForbidden);
+		expectMarked(true, true);
+		set(colonists[1], "stock_materials", workPriorityOn());
+		expectMarked(false, true);
 	}
 
 	// Without it a field taken away goes on being cleared until the next poll, or takes the player's own marks with it.
