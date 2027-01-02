@@ -4178,7 +4178,7 @@ namespace ecs {
 			const auto*							  strips = world->tryGetSystem<StripSystem>();
 			const std::optional<fields::StripKey> held = heldStrip(decision.currentTask, offer);
 			// He finishes a delivery he has begun first, and begins no strip with an armful: goods he lifted off the field would
-			// be put down on it again, and it is clear only while he holds them.
+			// be put down on it again, and to till or sow it is clear only while he holds them. To reap he needs his hands free.
 			const bool isLaden = carriesLoad(decision.currentTask) || holdsArmful(decision.inventory);
 			if (strips == nullptr || !(held.has_value() ? strips->mayKeepStrip(decision.entity, *held)
 														: !isLaden && strips->mayBeginStrip(goal.destinationEntity, *stripWork))) {
