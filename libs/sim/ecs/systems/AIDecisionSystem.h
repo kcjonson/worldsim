@@ -52,12 +52,14 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -2298,6 +2300,15 @@ private:
 	/// The deciding colonist's shortfalls (cutShortfallOf), and the piles one has been counted from; reused across colonists.
 	std::vector<CutShortfall>	 cutShortfalls;
 	std::unordered_set<PlaceKey> countedPiles;
+	/// What came of looking for a cutter's own way to a pile, and at which count of them all.
+	struct OwnWayAsked {
+		bool		  hadWay = false;
+		std::uint64_t count = 0; // 0 for never
+	};
+	static constexpr std::size_t kOwnWaySteps = 2000; // for all the piles of one count
+	/// By cutter and item, of the piles her last count had to look for. It tells only which she asks about first.
+	std::map<std::pair<EntityID, uint32_t>, std::unordered_map<PlaceKey, OwnWayAsked>> ownWaysAsked;
+	std::uint64_t ownWayCounts = 0;
 	/// Whoever could fetch `fetchedItem` (findFetchers), 0 before the decision asks.
 	std::vector<Fetcher> fetchers;
 	uint32_t			 fetchedItem = 0;
