@@ -57,6 +57,14 @@ namespace ecs {
 	}
 
 	bool CropSystem::endNextUnderFloor() {
+		const auto isOfField = [this](EntityID entity) {
+			return std::ranges::any_of(fieldStore->all(), [entity](const fields::Field& field) { return field.entity == entity; });
+		};
+		// What somebody had sown when their field was removed is joined first, or it would be sown under the floor after.
+		if (!underFloors.empty() &&
+			std::ranges::any_of(worked->stretches(), [&](const fields::Stretch& stretch) { return !isOfField(stretch.strip.field); })) {
+			return false;
+		}
 		for (; !underFloors.empty(); underFloors.pop_front()) {
 			Floor& floor = underFloors.front();
 			while (floor.patchesLookedAt < worked->patches().size()) {
@@ -64,8 +72,7 @@ namespace ecs {
 				if (patch.use.state != fields::GroundState::Sown || patch.ground.empty() || !fields::canMeet(floor.rows.frame, patch.rows.frame)) {
 					continue;
 				}
-				const EntityID sownBy = sown.get(patch.use.planting)->sowing.field;
-				if (std::ranges::any_of(fieldStore->all(), [sownBy](const fields::Field& field) { return field.entity == sownBy; })) {
+				if (isOfField(sown.get(patch.use.planting)->sowing.field)) {
 					continue;
 				}
 				// Copied: the move may begin a patch.
