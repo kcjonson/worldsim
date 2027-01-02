@@ -7,6 +7,7 @@
   <AssetDef>
     <defName>BigRock</defName>
     <label>Big Rock</label>
+    <noun one="rock" other="rocks"/>
     <assetType>simple</assetType>
     <svgPath>big_rock.svg</svgPath>
     <worldHeight>1.5</worldHeight>

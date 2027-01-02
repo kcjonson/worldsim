@@ -548,8 +548,11 @@ namespace queries {
 					walkPhase(true);
 				}
 			}
-			// Nothing of the upper class survived: the kept target, met first, stays the pick among the lower.
+			// Nothing of the upper class survived: the kept target, met first, stays the pick among the lower. What is held or
+			// refused is still told of only ahead of the best free one, which is where the walk may have ended.
+			std::optional<QueryCandidate> bestFree;
 			if (keptBelow.has_value() && evaluator.upperClass.empty()) {
+				bestFree = evaluator.lowerClass.front();
 				evaluator.lowerClass.assign(1, *keptBelow);
 				keptAlone = true;
 			}
@@ -581,12 +584,13 @@ namespace queries {
 				}
 			}
 			result.ranked = evaluator.ranked;
-			if (bestRefused.has_value() && (chosen.empty() || ranksAhead(*bestRefused, chosen.front()))) {
+			const QueryCandidate* const free = chosen.empty() ? nullptr : bestFree.has_value() ? &*bestFree : &chosen.front();
+			if (bestRefused.has_value() && (free == nullptr || ranksAhead(*bestRefused, *free))) {
 				result.refused = bestRefused;
 			}
 			// A goal's builder spots read reserved only while others hold every one of them: with one free that does not
 			// serve him, there is no source.
-			const QueryCandidate* const best = !chosen.empty() ? &chosen.front() : result.refused.has_value() ? &*result.refused : nullptr;
+			const QueryCandidate* const best = free != nullptr ? free : result.refused.has_value() ? &*result.refused : nullptr;
 			if (bestClaimed.has_value() && (best == nullptr ? !spotFreeButPassedOver : ranksAhead(*bestClaimed, *best))) {
 				result.reserved = bestClaimed;
 				result.reservedBy = bestClaimedHolder;

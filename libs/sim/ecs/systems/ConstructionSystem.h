@@ -239,6 +239,8 @@ namespace ecs {
 
 		/// What the field `field` stands for still had on it when it was last looked over whole; not known before that.
 		[[nodiscard]] FieldLeft leftOn(EntityID field) const { return clearing.leftOn(field); }
+		/// Whether that was nothing, so that its ground may be worked (RegionClearing::isClear).
+		[[nodiscard]] bool isClear(EntityID field) const { return clearing.isClear(field); }
 		/// The ground taken on it, by tile (RegionClearing::groundTaken).
 		[[nodiscard]] std::span<const TileGround> groundTaken(EntityID field) const { return clearing.groundTaken(field); }
 		/// What is in the way now on a small part of it (RegionClearing::takenNow).

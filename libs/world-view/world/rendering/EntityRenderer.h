@@ -15,6 +15,7 @@
 #include "assets/placement/WorldDepthSort.h"
 #include "world/chunk/ChunkCoordinate.h"
 #include "world/rendering/BakedChunkRenderer.h"
+#include "world/rendering/CropRenderer.h"
 #include "world/rendering/FloorViews.h"
 #include "world/rendering/GroundcoverRenderer.h"
 #include "world/rendering/InstancedEntityRenderer.h"
@@ -116,8 +117,8 @@ class EntityRenderer {
 	void drawFloors(const assets::RenderFrame& frame);
 
 	/// The ground colonists have worked, drawn at once over the terrain and under everything else: before drawFloors, and
-	/// like it with nothing queued.
-	void drawTilledGround(const fields::WorkedGround& worked, const assets::RenderFrame& frame);
+	/// like it with nothing queued. What stands on it is taken from here too, and drawn by render().
+	void drawTilledGround(const SownGround& sown, const assets::RenderFrame& frame);
 
 	/// What the floor views hold and last drew, for `what=floors`.
 	[[nodiscard]] FloorViewsReport floorReport() const { return floors.report(); }
@@ -152,6 +153,7 @@ class EntityRenderer {
 	// --- Path sub-renderers (owned by value) ---
 	BakedChunkRenderer		 baked;
 	GroundcoverRenderer		 groundcover;
+	CropRenderer			 crops;
 	InstancedEntityRenderer	 instancedDynamic;
 	WallViews				 walls;
 	FloorViews				 floors;

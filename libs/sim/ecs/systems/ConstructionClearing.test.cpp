@@ -3024,8 +3024,7 @@ namespace ecs::test {
 		std::set<std::string> told;
 		const auto			  isClear = [&] {
 			   told.insert(world->getComponent<Task>(colonist)->reason);
-			   const FieldLeft left = construction->leftOn(field);
-			   return left.isKnown && left.standing.empty() && left.loose == 0;
+			   return construction->isClear(field);
 		};
 		EXPECT_TRUE(runUntil(isClear, 20'000));
 		EXPECT_FALSE(stands(tree));
@@ -3099,6 +3098,68 @@ namespace ecs::test {
 		EXPECT_FALSE(isMarked()) << "short of its minimum";
 		ecs::setPosition(*world, container, fromLanding(2100.0F, 5.0F));
 		EXPECT_TRUE(isMarked()) << "farther than anybody hauls";
+	}
+
+	// Without it goods that only a container across the water takes lie on the field for good, and hold all of it up.
+	TEST_F(FieldClearingTest, GoodsWhoseStorageNobodyCanWalkToAreCarriedOff) {
+		auto& registry = assets::AssetRegistry::Get();
+		auto  pebble = *registry.getDefinition("Pebble");
+		pebble.category = assets::ItemCategory::RawMaterial;
+		registry.registerTestDefinition(std::move(pebble));
+		// An island 8 m across, in water 6 m wide on each side.
+		const glm::dvec2 island{36.0, 5.0};
+		const auto		 lake = [&](glm::dvec2 northShore, double alongMeters, double acrossMeters) {
+			  const world::WorldPoint shore = kLanding + (island + northShore);
+			  const glm::dvec2		  east = world::offsetExact(shore, shore + glm::dvec2{50.0, 0.0});
+			  land.addLake({
+				  .shore = shore.place(),
+				  .heading = std::atan2(east.y, east.x),
+				  .shoreMeters = alongMeters,
+				  .acrossMeters = acrossMeters,
+			  });
+		};
+		lake({0.0, 10.0}, 20.0, 6.0);
+		lake({0.0, -4.0}, 20.0, 6.0);
+		lake({-7.0, 10.0}, 6.0, 20.0);
+		lake({7.0, 10.0}, 6.0, 20.0);
+		placeBareChunk({4.0F, 4.0F});
+		land.stand(kLanding.place(), 300.0);
+		placeEveryChunk(land.keeper());
+		placeNothingElsewhere(executor);
+		auto& navigation = world->registerSystem<NavigationSystem>();
+		navigation.setGround(&land.keeper());
+		navigation.setPlacementData(&executor);
+		navigation.setConstructionWorld(&topology);
+		const EntityID	field = drawField();
+		const glm::vec2 lying{18.0F, 5.0F};
+		pileAt(lying, "Pebble");
+		const EntityID container = storageAt(glm::vec2(island));
+		const EntityID colonist = createColonist({10.0F, 5.0F}, {});
+		world->addComponent<AgentRadius>(colonist, AgentRadius{});
+		world->getComponent<Memory>(colonist)->sightRadius = 60.0F;
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		setWorkPriority(*world, library.workRows, colonist, library.findWorkRow("hauling"), WorkPrioritySetting{.forbidden = true});
+		const auto becomesMarked = [&](bool expected) {
+			return runUntil(
+				[&] {
+					navigation.finishPendingBuilds();
+					return (fieldMark(field, lying, "Pebble") != nullptr) == expected && construction->leftOn(field).loose == 1;
+				},
+				300, colonist
+			);
+		};
+		const auto groundAt = [&](glm::vec2 at) { return navigation.componentAt(kLanding + at); };
+		ASSERT_TRUE(runUntil(
+			[&] {
+				navigation.finishPendingBuilds();
+				return groundAt(lying) != geometry::nav::kNoComponent && groundAt(glm::vec2(island)) != geometry::nav::kNoComponent;
+			},
+			300, colonist
+		));
+		ASSERT_NE(groundAt(lying), groundAt(glm::vec2(island))) << "test setup: there is a way to the island";
+		EXPECT_TRUE(becomesMarked(true));
+		ecs::setPosition(*world, container, fromLanding(18.0F, 16.0F));
+		EXPECT_TRUE(becomesMarked(false)) << "on his side of the water it is hauling's";
 	}
 
 	// Without it a field taken away goes on being cleared until the next poll, or takes the player's own marks with it.
@@ -3517,10 +3578,12 @@ namespace ecs::test {
 		EXPECT_EQ(taken.front().position, kLanding + at);
 	}
 
-	// Without it strips are offered under what leans in or can't be cleared, or are never offered again once goods are gone.
+	// Without it strips are cut under what leans in or can't be cleared, or never open again once goods are gone, or a field is
+	// tilled round a rock, or never at all for a tree beside it.
 	TEST_F(FieldClearingTest, AFieldsStripsOpenRoundWhatIsInTheWay) {
 		// A square rock reaches further along the rows where north turns: kept within the first half metre whichever way it lies.
-		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, {12.15F, 2.5F})});
+		const glm::vec2 rock{12.15F, 2.5F};
+		placeAroundTheSite({placed(kTree, {11.9F, 4.5F}), placed(kRock, rock)});
 		const EntityID		 lying = pileAt({12.2F, 7.5F}, "Pebble");
 		const EntityID		 field = drawField();
 		giveCropAndSeed();
@@ -3528,6 +3591,7 @@ namespace ecs::test {
 		auto&				 strips = world->registerSystem<StripSystem>();
 		strips.setFields(&store, &worked);
 		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setIsClear([this](EntityID of) { return construction->isClear(of); });
 		strips.setStripsCutPerUpdate(100);
 		const auto startsAt = [&](std::int32_t band) {
 			const OpenStrip* strip = strips.find({.field = field, .rowMillidegrees = 0, .band = band, .segment = 0});
@@ -3546,11 +3610,58 @@ namespace ecs::test {
 		EXPECT_NEAR(startsAt(7), 0.0F, kRounding);
 		EXPECT_NEAR(startsAt(2), 0.5F, kRounding);
 
+		const FieldLeft left = construction->leftOn(field);
+		ASSERT_EQ(left.standing.size(), 1U) << "the rock, and not the tree that leans in";
+		EXPECT_EQ(left.standing.front().defNameId, assets::AssetRegistry::Get().getDefNameId(kRock));
+		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U) << "nobody can clear it";
+		const FieldLeft would = construction->wouldClear(store.all().front().outline);
+		ASSERT_EQ(would.standing.size(), 1U) << "the player is told as he draws it";
+		EXPECT_EQ(would.standing.front().defNameId, left.standing.front().defNameId);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+		ASSERT_TRUE(executor.removeEntity((kLanding + rock).chunk(), kLanding + rock, kRock));
+		poll();
+		EXPECT_NEAR(startsAt(2), 0.0F, kRounding);
+		EXPECT_NEAR(startsAt(4), 0.5F, kRounding);
+
 		const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(field);
 		ASSERT_NE(root, nullptr);
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U);
 		ASSERT_EQ(fields::removeField(*world, store, store.all().front().id), "");
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U) << "at once, with the field";
+	}
+
+	// Without it colonists till between the trees, or a new field before anybody has looked what stands on it.
+	TEST_F(FieldClearingTest, NoStripIsOfferedUntilTheWholeFieldIsClear) {
+		const glm::vec2 tree{22.0F, 8.0F};
+		plantTrees({tree});
+		const EntityID field = drawField();
+		giveCropAndSeed();
+		fields::WorkedGround worked;
+		auto&				 strips = world->registerSystem<StripSystem>();
+		strips.setFields(&store, &worked);
+		strips.setGroundTaken([this](EntityID of) { return construction->groundTaken(of); });
+		strips.setIsClear([this](EntityID of) { return construction->isClear(of); });
+		strips.setStripsCutPerUpdate(100);
+		const auto isOffered = [&] {
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till) == 1U, strips.mayBeginStrip(field));
+			return strips.mayBeginStrip(field);
+		};
+		strips.update(0.0F);
+		EXPECT_FALSE(construction->isClear(field)) << "not looked over yet";
+		EXPECT_FALSE(isOffered());
+
+		poll();
+		ASSERT_TRUE(construction->leftOn(field).isKnown);
+		const fields::StripKey key{.field = field, .rowMillidegrees = 0, .band = 0, .segment = 0};
+		ASSERT_NE(strips.find(key), nullptr) << "far from the tree";
+		EXPECT_FALSE(isOffered());
+		const EntityID worker = world->createEntity();
+		EXPECT_FALSE(strips.beginStretch(worker, key, strips.find(key)->firstEnd));
+
+		ASSERT_TRUE(executor.removeEntity((kLanding + tree).chunk(), kLanding + tree, kTree));
+		poll();
+		EXPECT_TRUE(isOffered());
+		EXPECT_TRUE(strips.beginStretch(worker, key, strips.find(key)->firstEnd));
 	}
 
 	// Without it nobody gathers the seed of the crop picked, or they go on with the last one's.

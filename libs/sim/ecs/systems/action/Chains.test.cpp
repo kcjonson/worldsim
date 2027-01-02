@@ -8369,6 +8369,64 @@ namespace ecs::test {
 		EXPECT_TRUE(stripOf(colonist).has_value());
 	}
 
+	// Without it whoever lifts the last wood off a field, which makes it clear, puts it down there again to till.
+	TEST_F(ChainFieldAndBoxTest, TheFieldsLastWoodIsBroughtInBeforeWhoeverHoldsItTills) {
+		struct LastWood {
+			const char* item;
+			uint32_t	units;
+			bool		isCut; // from a marked tree, so no claim takes it anywhere yet, or hauled from a pile
+		};
+		for (const LastWood& wood : {LastWood{"Timber", 5, false}, LastWood{"Log", 3, true}}) {
+			SCOPED_TRACE(wood.item);
+			TearDown();
+			SetUp();
+			uint32_t putDown = 0;
+			ai->setDropResourceCallback(countedDrops([&putDown](const std::string&, world::WorldPoint, uint32_t units, world::WorldPoint) {
+				putDown += units;
+			}));
+			const GoalTask* till = GoalTaskRegistry::Get().getGoal(drawField(10, 1));
+			ASSERT_NE(till, nullptr);
+			ASSERT_TRUE(till->parentGoalId.has_value());
+			const EntityID field = till->destinationEntity;
+			const uint64_t root = *till->parentGoalId;
+			const EntityID colonist = createFieldhand({1.0F, 0.5F});
+			const auto	   isHeld = [&] { return ecs::availableQuantity(inventory(colonist), wood.item) == wood.units; };
+			bool		   isLifted = false;
+			strips->setIsClear([&](EntityID) {
+				isLifted = isLifted || isHeld();
+				return isLifted && putDown == 0 && dropped.empty();
+			});
+			const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, wood.item, 0, StoragePriority::Medium);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return GoalTaskRegistry::Get().getGoalByDestination(box) != nullptr; })) << "no goal stocks it";
+			if (wood.isCut) {
+				auto&			  marks = world->registerSystem<MarkSystem>();
+				const ChainTarget tree = remember(colonist, {2.0F, 0.5F}, "Tree", assets::CapabilityType::Harvestable);
+				const auto		  kind = ecs::testing::shippedEntries().findMark("harvest");
+				ASSERT_TRUE(kind.valid());
+				const RegionThing things[]{{.kind = kind, .defNameId = id("Tree"), .position = tree.position}};
+				marks.registry().keepRegion(
+					{.owner = field, .rootGoalId = root, .footprint = rectangleFootprint({0.0F, 0.0F}, {10.0F, 1.0F})}, things, 0.0
+				);
+				const uint64_t markGoal = marks.registry().find(*tree.thing())->goalId;
+				ASSERT_TRUE(startChainAt(colonist, "cut_marked", 0, {}, {.source = tree, .goal = {.goalId = markGoal, .rootGoalId = root}}));
+			} else {
+				pileAt(colonist, {2.0F, 0.5F}, wood.item, wood.units, wood.units);
+			}
+			ASSERT_TRUE(runUntil(isHeld));
+			ASSERT_EQ(carriesLoad(task(colonist)), !wood.isCut);
+			decideAtOnce(colonist);
+			EXPECT_TRUE(runUntil([&] {
+				const bool isIn = ecs::availableQuantity(inventory(box), wood.item) == wood.units;
+				EXPECT_TRUE(isIn || !stripOf(colonist).has_value());
+				return isIn || stripOf(colonist).has_value();
+			}));
+			EXPECT_EQ(putDown, 0U);
+			EXPECT_TRUE(dropped.empty());
+			EXPECT_TRUE(runUntil([&] { return isTilling(colonist); }));
+		}
+	}
+
 	// Without it two colonists walk to one strip, or the second stands by while others are open.
 	TEST_F(ChainStripTest, OneStripGoesToOneOfTwoColonistsAndTwoStripsToBoth) {
 		drawField(10, 2);
@@ -8614,30 +8672,46 @@ namespace ecs::test {
 		EXPECT_EQ(stretchOf(second)->to, 10'000);
 	}
 
-	// Without it he is sent to a pile laid in his way over and over, or its ground is never tilled once it is gone.
-	TEST_F(ChainTillingTest, APileLaidInHisWayIsWorkedRoundAndItsGroundOnceItIsGone) {
+	// Without it he is sent to a pile laid in his way over and over, or the rest is never tilled once it is gone.
+	TEST_F(ChainTillingTest, APileLaidInHisWayEndsHisStripAndTheRestIsTilledOnceItIsGone) {
 		drawField(10, 1);
 		std::vector<GroundTaken> lying{{.position = kLanding + glm::vec2{5.2F, 0.5F}, .outline = {}}};
 		strips->setTakenNow([&lying](EntityID, const world::PointRing&) { return lying; });
+		bool isCounted = false;
+		strips->setIsClear([&](EntityID) { return !isCounted || lying.empty(); });
 		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
 		settle();
 		std::set<std::uint64_t> tries;
+		const auto				noteTry = [&] {
+			 if (action(colonist).workedStrip() != nullptr) {
+				 tries.insert(task(colonist).instanceId);
+			 }
+		};
+		ASSERT_TRUE(runUntil([&] {
+			noteTry();
+			return hasReached(colonist, 3000);
+		}));
+		isCounted = true;
 		ASSERT_TRUE(runUntil(
 			[&] {
-				if (action(colonist).workedStrip() != nullptr) {
-					tries.insert(task(colonist).instanceId);
-				}
-				return tilledSquareMeters() > 9.49;
+				noteTry();
+				return tilledSquareMeters() > 4.99;
 			},
 			60.0F
-		));
-		EXPECT_EQ(tries.size(), 2U) << "up to it, and past it";
-		run(3.0F);
-		EXPECT_NEAR(tilledSquareMeters(), 9.5, 0.01);
+		)) << "he goes on up to it";
+		runUntil(
+			[&] {
+				noteTry();
+				return false;
+			},
+			5.0F
+		);
+		EXPECT_EQ(tries.size(), 1U);
+		EXPECT_NEAR(tilledSquareMeters(), 5.0, 0.01);
 		EXPECT_FALSE(stripOf(colonist).has_value());
 
 		lying.clear();
-		EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 9.99; }));
+		EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 9.99; }, 60.0F));
 	}
 
 	// Without it he stops where he arrives beside a strip's end that he can't stand on, over and over.

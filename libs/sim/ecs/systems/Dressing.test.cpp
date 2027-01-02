@@ -1184,7 +1184,12 @@ namespace ecs {
 			setNeed(ada, "energy", 100.0F);
 			world->getComponent<Memory>(ada)->forgetWorldEntity(kLanding + glm::vec2{5.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId("Bed"));
 			walking = false;
-			ASSERT_TRUE(runUntil([&] { return inventoryOf(box).getQuantity("Stone") == 4; }));
+			ClaimIndex scratch;
+			ASSERT_TRUE(runUntil([&] {
+				// Whoever looks later in the update finds her claims on it again.
+				EXPECT_EQ(ai->claimIndex().findViolation(*world, scratch), std::nullopt);
+				return inventoryOf(box).getQuantity("Stone") == 4;
+			}));
 			expectNothingLostOrDoubled("the haul done");
 		}
 

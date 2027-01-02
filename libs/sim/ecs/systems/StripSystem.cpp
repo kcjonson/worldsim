@@ -202,7 +202,8 @@ namespace ecs {
 			return begun->worker == worker && !begun->isEnded;
 		}
 		const auto found = stripsOf.find(key.field);
-		if (found == stripsOf.end() || !found->second.closed.contains(key) || isUnderEnded(found->second, key)) {
+		if (found == stripsOf.end() || !isFieldClear(key.field) || !found->second.closed.contains(key) ||
+			isUnderEnded(found->second, key)) {
 			return false;
 		}
 		FieldStrips&	   strips = found->second;
@@ -348,6 +349,10 @@ namespace ecs {
 	bool StripSystem::mayBeginStrip(EntityID field) const {
 		const auto found = stripsOf.find(field);
 		return found != stripsOf.end() && found->second.mayBegin;
+	}
+
+	bool StripSystem::mayKeepStrip(EntityID worker, const StripKey& key) const {
+		return stretchOf(worker, key) != nullptr || isFieldClear(key.field);
 	}
 
 	std::optional<StripSystem::SeedShare> StripSystem::seedShareOf(const fields::Field& field) const {
@@ -691,7 +696,8 @@ namespace ecs {
 			for (const SharedSeed& share : shareSeed(item, units)) {
 				if (const auto found = stripsOf.find(share.field->entity); found != stripsOf.end()) {
 					found->second.mayBegin =
-						found->second.isCutOnce && (share.covered - share.tilled) * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
+						found->second.isCutOnce && isFieldClear(share.field->entity) &&
+						(share.covered - share.tilled) * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
 				}
 			}
 		}

@@ -1478,7 +1478,7 @@ namespace queries::test {
 		uint32_t				held = 0;
 		uint32_t				refusedAhead = 0;
 		uint32_t				cases = 0;
-		for (uint32_t layout = 0; layout < 240; ++layout) {
+		for (uint32_t layout = 0; layout < 340; ++layout) {
 			SCOPED_TRACE("layout " + std::to_string(layout));
 			const std::size_t hugePiles = layout % 3;
 			memory = ecs::Memory{};
@@ -2606,6 +2606,43 @@ namespace queries::test {
 			) << index;
 		}
 		EXPECT_EQ(passedOver.visits, 9U);
+	}
+
+	// He goes on to the pile he is bound for, though both add more to his trip than they may and a free one costs less. One held
+	// that costs more than the free one is not what kept him from better.
+	TEST_F(QueriesTest, AHeldPileIsNamedOnlyAheadOfTheBestFreeOneWhateverHeIsBoundFor) {
+		behaviorQuery = false;
+		load("", R"(<query id="pile"><from pile="goal"/><weigh fact="trip_seconds" by="-1"/></query>)");
+		const auto pileAt = [](float north) { return glm::vec2{0.0F, north}; };
+		ecs::World			pileWorld;
+		ecs::LoosePileIndex piles;
+		world.world = &pileWorld;
+		world.piles = &piles;
+		for (const float north : {30.0F, 40.0F, 50.0F}) {
+			const ecs::EntityID pile = pileWorld.createEntity();
+			pileWorld.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{.quantity = 8});
+			piles.add(pile, berry, kLanding + pileAt(north));
+			remember(pileAt(north), berry, assets::CapabilityType::Carryable);
+		}
+		const QueryGoal goal{.goalId = 1, .destination = 70, .destinationPosition = kLanding + glm::vec2{20.0F, 0.0F}, .item = berry};
+		QueryRequest	asked = request("pile");
+		asked.goal = &goal;
+		asked.claims = {.kinds = kSourceClaim, .wanted = 8};
+		asked.keepKey = keyOf(pileAt(50.0F), berry);
+		asked.keepWorthSeconds = 0.0F;
+		asked.supply = SupplyReading{.secondsPerMeter = 30.0F, .wanted = 8, .takeSeconds = 30.0F, .carriesSome = true, .mostAddedSeconds = 10.0F * 30.0F};
+		holdClaim(ecs::Claim::sourceQuantity(keyOf(pileAt(40.0F), berry), berry, 8), Holding::Work, "committed_work");
+		evaluator->beginDecision();
+		const QueryResult behindAFreeOne = run(asked);
+		ASSERT_EQ(std::get<ecs::PlaceKey>(pickOf(behindAFreeOne).identity), keyOf(pileAt(50.0F), berry));
+		EXPECT_FALSE(behindAFreeOne.reserved.has_value());
+
+		holdClaim(ecs::Claim::sourceQuantity(keyOf(pileAt(30.0F), berry), berry, 8), Holding::Work, "committed_work");
+		evaluator->beginDecision();
+		const QueryResult noFreeOne = run(asked);
+		ASSERT_EQ(std::get<ecs::PlaceKey>(pickOf(noFreeOne).identity), keyOf(pileAt(50.0F), berry));
+		ASSERT_TRUE(noFreeOne.reserved.has_value());
+		EXPECT_EQ(std::get<ecs::PlaceKey>(noFreeOne.reserved->identity), keyOf(pileAt(30.0F), berry));
 	}
 
 	// A storage container is remembered under the same key the colony files it by: kept, it is still asked as a storage container.

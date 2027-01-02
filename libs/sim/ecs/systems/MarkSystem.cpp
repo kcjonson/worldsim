@@ -279,26 +279,29 @@ namespace ecs {
 		const auto knowsAWay = [navigation = world->tryGetSystem<NavigationSystem>()](const Member& member, const PlaceKey& target) {
 			return member.reach == nullptr || !knowsNoWayTo(*member.reach, navigation, target);
 		};
-		const auto waitOfSighted = [&](const PlaceKey& verdict, const auto& knows) {
+		const auto waitOfSighted = [&](const auto& hasWay, const auto& knows) {
 			bool seen = false;
 			bool wayKnown = false;
 			for (const Member& member : colony) {
 				if (knows(*member.memory)) {
 					seen = true;
-					wayKnown = wayKnown || knowsAWay(member, verdict);
+					wayKnown = wayKnown || hasWay(member);
 				}
 			}
 			return !seen ? MarkWait::Unseen : wayKnown ? MarkWait::None : MarkWait::Unreachable;
 		};
 		if (const AnimalKey* creature = mark.creature()) {
-			return waitOfSighted(creatureVerdictKey(world->liveAnimals().find(*creature)), [creature](const Memory& memory) {
+			const PlaceKey verdict = creatureVerdictKey(world->liveAnimals().find(*creature));
+			return waitOfSighted([&](const Member& member) { return knowsAWay(member, verdict); }, [creature](const Memory& memory) {
 				return memory.knowsDynamicEntity(*creature);
 			});
 		}
 		const PlaceKey& target = std::get<PlaceKey>(mark.target);
 		if (mark.crate != kInvalidEntity) {
-			const MarkWait wait =
-				waitOfSighted(verdictKeyOf(EntityKey{mark.crate}, mark.position), [&](const Memory& memory) { return memory.knowsCrate(mark.crate, target); });
+			const auto hasWay = [&, navigation = world->tryGetSystem<NavigationSystem>()](const Member& member) {
+				return member.reach == nullptr || !knowsNoWayTo(*world, *member.reach, navigation, EntityKey{mark.crate}, mark.position);
+			};
+			const MarkWait wait = waitOfSighted(hasWay, [&](const Memory& memory) { return memory.knowsCrate(mark.crate, target); });
 			return wait != MarkWait::Unseen && !mark.setDownAt.has_value() ? MarkWait::NoSpot : wait;
 		}
 		const std::string& tool = toolToCut(assets::AssetRegistry::Get().getDefinitionById(mark.defNameId));

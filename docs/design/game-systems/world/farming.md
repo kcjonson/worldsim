@@ -146,7 +146,7 @@ Trees, rocks, bushes, wild plants, and loose items don't stop a field being draw
 A field clears its ground with [Area clearing](./area-clearing.md), the one clear-area behaviour foundations, dumping zones, and paths use too. A field sets it this way:
 
 - Region: the field's polygon.
-- Release: by position. Any spot of the field with nothing left standing on it takes the Cleared state as soon as it is clear, and tilling strips are cut over Cleared ground, so tilling starts at one end while felling goes on at the other.
+- Release: the whole region. Nobody begins to till or sow a strip while anything is left to clear anywhere on the field, and something that lands on it later holds the next strip up until it is gone; a strip somebody is already on is finished. What can't be cleared yet, as a big rock, holds the field up for good, and the panel says it is there. A tree just outside isn't the field's to clear: it holds nothing up, and the ground its trunk takes is left.
 - Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under. Groundcover spreading in later is a weed on Tilled or Sown ground ([Weeds](#weeds)).
 - Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colonist clearing it knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
 - Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant cuts it out of the field's edge with Modify.
@@ -159,7 +159,7 @@ A field is one polygon the player drew and one keep-clear area for its whole lif
 | State | Meaning |
 |-------|---------|
 | Uncleared | Something stands or lies on it that the field's clearing has not yet dealt with |
-| Cleared | Nothing stands on it; ready to be tilled |
+| Cleared | Nothing stands on it; ready to be tilled once all of the field is clear |
 | Tilled | Turned and prepared; ready to be sown while the window is open |
 | Sown | Carries a planting (its crop and row direction), which grows as stands |
 | Unworkable | Skipped by tilling and sowing |
@@ -633,7 +633,7 @@ The dialog takes the room its content needs and doesn't resize as entries are se
 
 ## Work and task ordering
 
-A field is one work source. What it needs is, on each part of its ground, the step of its schedule that ground is ready for: tilling Cleared ground the seed covers, sowing Tilled ground while the window is open, weeding where weeds compete, harvest where stands have reached a product's stage. It offers that work as strips.
+A field is one work source. What it needs is clearing first, and once it is clear, on each part of its ground, the step of its schedule that ground is ready for: tilling Cleared ground the seed covers, sowing Tilled ground while the window is open, weeding where weeds compete, harvest where stands have reached a product's stage. It offers that work as strips.
 
 ### Work types
 
@@ -674,7 +674,7 @@ The weights are tuning, in config.
 
 ### What overlaps
 
-Different parts of the ground are at different steps at once, so one colonist fells trees at the far end while another tills behind them and a third sows behind the tiller. Hauling seed and fertilizer runs alongside. Gathering seed runs whenever a crop's upcoming sowings need more seed than storage holds and a source is in seed. A biennial's seed share and the next crop beside it are worked independently.
+Clearing comes first, over the whole field. After it different parts of the ground are at different steps at once, so one colonist tills while another sows behind them. Hauling seed and fertilizer runs alongside. Gathering seed runs whenever a crop's upcoming sowings need more seed than storage holds and a source is in seed. A biennial's seed share and the next crop beside it are worked independently.
 
 ### A big field with few hands
 
@@ -776,7 +776,7 @@ The walkthroughs use the example crops, the default planet's year of about 365 g
 2. A colonist investigates the wild turnip and another the wild barley. Each now knows how to harvest, gather seed from, and cultivate the plant they investigated, so the crop picker offers both, and a standing seed goal opens for each.
 3. Around the longest day the flowering turnips set seed, and the colonist who knows how, on Harvest Wild, gathers about 60 g of it into storage. The barley isn't in seed yet.
 4. The player opens Zones, Field, picks Turnips in the strip, and paints along the bank with a large circle brush where the overlay is green: damp, loam, high Fertility. 120 m2. The strip reads `Clears 4 berry bushes, 1 rock`, the predicted harvest `about 230 kg`, seed `0.04 kg, 0.06 kg in storage`. Turnips are brassicas and need two years' rest, so the field's rotation fills as Turnips, Barley, Fallow. The scheduler shows the turnip sow window open now and its latest-sow date, about 50 days after the longest day.
-5. A colonist picks the ripe berries off the bushes in the way, then clears them; the rock is hauled to the nearest ground outside the field. Nobody has a spade, so tilling is scratching, from the end nearest camp as the ground there clears, and sowing follows a strip behind. Watering says `Can't water: no vessel. Relies on rain and damp soil`, and the damp soil makes that fine.
+5. A colonist picks the ripe berries off the bushes in the way, then clears them; the rock is hauled to the nearest ground outside the field. Nobody has a spade, so once all of the field is clear tilling is scratching, from the end nearest camp, and sowing follows a strip behind. Watering says `Can't water: no vessel. Relies on rain and damp soil`, and the damp soil makes that fine.
 6. Turnips are up within days. Nobody weeds much and it hardly matters.
 7. About 60 days after the longest day the wild barley comes into seed, and the barley goal sends the colonist who knows it to gather some: about 0.8 kg goes into storage, where it waits for the soil to warm the next year.
 8. About 90 days after the longest day the turnips are ripe, the farmers pull them, and 200-odd kg of Turnips are hauled from the field to storage. The default seed share stays in the ground at one end.
@@ -800,7 +800,7 @@ How the designer's six steps map to the systems above:
 1. Land near a river: the landing brings the colony to a floodplain, the best early farmland on the map.
 2. Discover local plants, investigate them, learn to harvest them and gather their seed as separate actions: the three plant facts research basics provides.
 3. With seed in hand, draw a field and pick what to plant: Zones, Field, the shared drawing tools, the crop picker, the default schedule and rotation.
-4. Colonists clear and prepare the field and gather seed as needed, never waiting for all of it: area clearing, strips, the standing seed goal, and sowing what the seed covers.
+4. Colonists clear the whole field, then prepare it, and gather seed as needed, never waiting for all the seed: area clearing, strips, the standing seed goal, and sowing what the seed covers.
 5. Crops grow: phenology driven by the weather, shown by stage art.
 6. Crops get harvested: Harvest Crops, the harvest hauled to storage with the seed it holds, the schedule moves on to the next entry.
 
@@ -1142,3 +1142,7 @@ Decisions of 2026-12-27. Where an entry above says otherwise, these are later:
 - 2026-12-27: calls made by the design, not the owner, who left them to it ("Use your best judgement to move forward based on the other tools and systems we've built so far"): the panel counts what is left to clear, since trunks cover too little ground for a share of area to say anything; a placed field always shows its outline and a faint fill, as an unbuilt foundation does, and its row lines while it is selected or a field is being drawn; a field may be drawn over an installed item, as a foundation may, and the item stays until uninstalling is built (WOR-1231, uninstall a placed item back into its packaged form). How large farms get is settled after the first farm has been played.
 - 2026-12-27: tilled and sown ground is kept as the exact shapes that were worked, in place of being written to the tile data at the ground's points, since a strip is only about as wide as the points are apart. The soil values and the ground's history stay in the tile data. The design's call: asked whether to change it, the owner answered "Up to you".
 - 2026-12-27: calls made by the design for the first build, on the owner's "Use your best judgement": clicking a crop selects its field, and single stands can be selected once they carry something of their own; wild plants bear grain all year, until plants change over the year; and a field with no crop chosen is cleared, then waits for the choice before it is tilled.
+
+Decision of 2027-01-01. Where an entry above says otherwise, this is later:
+
+- 2027-01-01: nothing on a field is tilled or sown until the whole field is clear, in place of tilling the clear ground while trees still stand elsewhere. This is a fixed order, unlike the choices weighed by score above. Owner, on a picture of a field sown between its trees: "Shouldn't be able to plant while the field isn't clear", and, asked whether tilling should wait too: "Yes, wait for the whole field to be cleared".

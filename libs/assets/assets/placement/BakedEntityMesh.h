@@ -14,6 +14,7 @@
 #include <cedar/math/Types.h>
 #include <cedar/vector/Tessellator.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -30,6 +31,11 @@ namespace assets {
 /// Y-sorted upright stream (WorldDepthSort) so they interleave with colonists by
 /// ground-contact Y.
 inline constexpr float kImpostorCutoffPx = 3.0F; // on-screen height where short flora fades out
+
+/// How much of short flora `heightMeters` tall shows, from 0 to 1: whole at twice kImpostorCutoffPx on the screen.
+[[nodiscard]] inline float shortFloraAlpha(float heightMeters, float pixelsPerMeter) {
+	return std::clamp((heightMeters * pixelsPerMeter - kImpostorCutoffPx) / kImpostorCutoffPx, 0.0F, 1.0F);
+}
 
 /// Per-vertex data: position (Vec2) + color (Color) = 24 bytes
 struct BakedVertex {

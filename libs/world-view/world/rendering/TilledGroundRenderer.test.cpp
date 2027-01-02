@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -72,7 +73,10 @@ namespace {
 		glm::dvec2								cameraInPatch{0.0};
 		world::ViewTurn							turn;
 
-		[[nodiscard]] bool		 isSoil() const { return instance.colorTint.a == 1.0F; }
+		[[nodiscard]] bool isSoil() const { return instance.colorTint.a == 1.0F; }
+		[[nodiscard]] bool isStraws() const {
+			return instance.colorTint.r == assets::ConstructionRegistry::Get().rendering().tilledGround.stubbleColor.r;
+		}
 		[[nodiscard]] glm::dvec2 fromCamera(std::size_t vertex) const {
 			return turn.toView(glm::dvec2(vertices[vertex].position) - cameraInPatch);
 		}
@@ -106,7 +110,7 @@ namespace {
 				while (held) {
 					std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				}
-				return worldview::buildTilledGroundMesh(*key.ground);
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
 			});
 		}
 
@@ -147,11 +151,12 @@ namespace {
 			return lengths.empty() ? 0.0 : lengths.front();
 		}
 
-		/// The same of all ground drawn, the patches first: by its soil, or by its furrows.
+		/// The same of all ground drawn, first what was replaced, then the patches, and then stretches: by its soil, or by
+		/// its furrows.
 		[[nodiscard]] std::vector<double> lengthsDrawn(bool isSoil) const {
 			std::vector<double> lengths;
 			for (const Drawn& mesh : drawn()) {
-				if (mesh.isSoil() != isSoil) {
+				if (mesh.isSoil() != isSoil || mesh.isStraws()) {
 					continue;
 				}
 				const auto [west, east] =
@@ -185,6 +190,37 @@ namespace {
 				expectLengths(expected);
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
+		}
+
+		/// Whether a mesh reaches over the ground that many metres along the rows of a patch whose frame and axes are the view's.
+		[[nodiscard]] static bool isOver(const Drawn& mesh, double along) {
+			double west = std::numeric_limits<double>::infinity();
+			double east = -west;
+			for (std::size_t vertex = 0; vertex < mesh.vertices.size(); ++vertex) {
+				const double there = mesh.fromCamera(vertex).x;
+				west = std::min(west, there);
+				east = std::max(east, there);
+			}
+			return west <= along && along <= east;
+		}
+
+		[[nodiscard]] bool isSoilAt(double along) const {
+			return std::ranges::any_of(drawn(), [along](const Drawn& mesh) { return mesh.isSoil() && isOver(mesh, along); });
+		}
+
+		/// How strong the furrows and the straws are that show there, which are those drawn after the last soil.
+		[[nodiscard]] std::vector<float> strengthsAt(double along) const {
+			std::vector<float> strengths;
+			for (const Drawn& mesh : drawn()) {
+				if (isOver(mesh, along)) {
+					if (mesh.isSoil()) {
+						strengths.clear();
+					} else {
+						strengths.push_back(mesh.instance.colorTint.a);
+					}
+				}
+			}
+			return strengths;
 		}
 
 		static constexpr float kStrength = 0.17F; // the shipped rendering.xml's
@@ -292,6 +328,81 @@ namespace {
 		EXPECT_EQ(drawn().size(), 3U);
 	}
 
+	// A large field's stubble takes many frames to go up. Were it first, a strip just tilled would keep its old look for as long.
+	TEST_F(TilledGroundRendererTest, ASmallPatchGoesUpBeforeALargeOneThatWasBuiltFirst) {
+		constexpr std::size_t kSmall = 3;
+		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+			while (key.patch == 1 && builds == 0) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			cedar::TessellatedMesh chunk;
+			chunk.vertices.resize(key.patch == 0 ? worldview::kTilledChunkVertices : kSmall);
+			chunk.indices = {0, 1, 2};
+			TilledGroundMesh mesh;
+			mesh.soil.assign(key.patch == 0 ? 20 : 1, chunk);
+			++builds;
+			return mesh;
+		});
+		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const RowAxes turned{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 90'000};
+		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
+		worked.join(turned, {{rectangle({5000, 5000}, {9000, 6000}), {}}});
+		frame();
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+		while (builds < 2 && std::chrono::steady_clock::now() < giveUp) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		ASSERT_TRUE(framesUntilLaid(1));
+		frame();
+		ASSERT_EQ(drawn().size(), 1U);
+		EXPECT_EQ(drawn().front().vertices.size(), kSmall);
+	}
+
+	// Without it every straw of a large field is drawn close up, or some in view are left out.
+	TEST_F(TilledGroundRendererTest, OnlyStrawsNearTheViewAreDrawn) {
+		const assets::TilledGroundStyle&		   style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+		const RowAxes							   rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const std::vector<geometry::RegionPolygon> ground{{rectangle({0, 0}, {100'000, 100'000}), {}}};
+		worked.join(rows, ground);
+		worked.move(rows, ground, {.state = fields::GroundState::Tilled}, {.state = fields::GroundState::Worked});
+		camera.setCenter(fields::placeOf(rows, {50'000, 50'000}));
+		camera.setZoom(20.0F);
+		ASSERT_TRUE(framesUntilLaid(2));
+		frame();
+
+		// The view is 12.5 m each way, about the middle of the mesh.
+		const auto inView = [](const auto& vertices) {
+			return std::ranges::count_if(vertices, [](const cedar::Vec2& vertex) {
+				return std::abs(vertex.x) < 6.25F && std::abs(vertex.y) < 6.25F;
+			});
+		};
+		const TilledGroundMesh whole = worldview::buildTilledGroundMesh(
+										   ground,
+										   worldview::Stubble{
+											   .rowMm = std::llround(style.stubbleRowMeters * 1000.0F),
+											   .strawsPerSquareMeter = style.stubbleStrawsPerSquareMeter,
+										   }
+		)
+										   .value();
+		std::ptrdiff_t expected = 0;
+		for (const cedar::TessellatedMesh& chunk : whole.straws) {
+			expected += inView(chunk.vertices);
+		}
+		std::ptrdiff_t shown = 0;
+		std::size_t	   chunks = 0;
+		for (const Drawn& mesh : drawn()) {
+			if (mesh.isStraws()) {
+				++chunks;
+				std::vector<cedar::Vec2> places;
+				std::ranges::transform(mesh.vertices, std::back_inserter(places), &cedar::InstancedMeshVertex::position);
+				shown += inView(places);
+			}
+		}
+		EXPECT_GT(shown, 0);
+		EXPECT_EQ(shown, expected);
+		EXPECT_LT(chunks, whole.straws.size() / 2);
+	}
+
 	// The large patch's mesh takes all of a frame's uploads, and its next is ready by every frame after.
 	TEST_F(TilledGroundRendererTest, ALargePatchThatAlwaysChangesHoldsBackNoOther) {
 		constexpr std::size_t kSmall = 3;
@@ -334,7 +445,7 @@ namespace {
 			if (++builds == 2) {
 				return std::nullopt;
 			}
-			return worldview::buildTilledGroundMesh(*key.ground);
+			return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
 		});
 		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
 		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
@@ -401,13 +512,13 @@ namespace {
 
 			const std::vector<Drawn> meshes = drawn();
 			ASSERT_EQ(meshes.size(), 4U);
-			EXPECT_TRUE(meshes[0].isSoil() && meshes[1].isSoil()) << "soil over the furrows it meets";
+			EXPECT_TRUE(meshes[0].isSoil() && meshes[2].isSoil()) << "the patch, then the stretch over it";
 			// From the middle of the stretch's ground, with work going east.
 			const double way = isBackward ? -1.0 : 1.0;
 			double		 begun = 0.0;
 			double		 reached = -10.0;
 			double		 side = 0.0;
-			for (const cedar::InstancedMeshVertex& vertex : meshes[1].vertices) {
+			for (const cedar::InstancedMeshVertex& vertex : meshes[2].vertices) {
 				begun = std::min(begun, way * static_cast<double>(vertex.position.x));
 				reached = std::max(reached, way * static_cast<double>(vertex.position.x));
 				side = std::max(side, std::abs(static_cast<double>(vertex.position.y)));
@@ -442,6 +553,161 @@ namespace {
 		expectLengths({5.0, 2.0}); // the first from its patch now, which has yet to get the second
 		ASSERT_TRUE(framesUntilLaid(2));
 		expectLengths({7.0});
+	}
+
+	// The patch that lost ground and the one that gained it are made apart, and either may be first. Without what is kept, the
+	// grass or the bare terrain flashes where a crop was sown or cut.
+	TEST_F(TilledGroundRendererTest, GroundThatChangesUseHasSoilInEveryFrame) {
+		constexpr fields::GroundUse kTilled{.state = fields::GroundState::Tilled};
+		constexpr fields::GroundUse kSown{.state = fields::GroundState::Sown, .planting = 1};
+		constexpr fields::GroundUse kWorked{.state = fields::GroundState::Worked};
+		const RowAxes				rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		for (const std::size_t late : {0U, 1U, 2U}) {
+			SCOPED_TRACE(late);
+			renderer = std::make_unique<TilledGroundRenderer>([this, late](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+				while (held && key.patch == late) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
+			});
+			worked = {};
+			worked.join(rows, {{rectangle({0, 0}, {8000, 1000}), {}}});
+			ASSERT_TRUE(framesUntilLaid(1));
+
+			held = true;
+			const auto expectSoil = [&](int frames) {
+				for (int waited = 0; waited < frames; ++waited) {
+					frame();
+					ASSERT_TRUE(isSoilAt(2.0) && isSoilAt(6.0)) << "frame " << waited;
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+			};
+			worked.move(rows, {{rectangle({4000, 0}, {8000, 1000}), {}}}, kTilled, kSown);
+			expectSoil(20);
+			worked.move(rows, {{rectangle({4000, 0}, {8000, 1000}), {}}}, kSown, kWorked);
+			expectSoil(20);
+			held = false;
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+			while (renderer->meshesLaid() < 5 && std::chrono::steady_clock::now() < giveUp) {
+				expectSoil(1);
+			}
+			expectLengths({4.0, 4.0}); // the Tilled and the Worked, with nothing kept
+		}
+	}
+
+	// Ground that was harvested is worked again. Its stubble is drawn from a patch of its own, which gives the ground up when
+	// that patch is made again, before or after the Tilled one has it. Without the order of the two, stubble lies over the soil
+	// being tilled, or comes back for some frames once the stretch is joined.
+	TEST_F(TilledGroundRendererTest, WorkedGroundStaysTilledFromTheMomentItIs) {
+		const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+		const std::vector<float>		 tilled{kStrength};
+		const std::vector<float>		 stubble{style.sownFurrowStrength, style.stubbleStrength};
+		camera.setZoom(4.0F);
+		for (const std::size_t late : {0U, 1U}) {
+			SCOPED_TRACE(late);
+			renderer = std::make_unique<TilledGroundRenderer>([this, late](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+				while (held && key.patch == late) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
+			});
+			const fields::Stretch stretch = stretchAlong(4000, 8000);
+			worked = {};
+			worked.join(stretch.rows, {{rectangle({0, 0}, {8000, 1000}), {}}});
+			worked.move(
+				stretch.rows,
+				{{rectangle({0, 0}, {8000, 1000}), {}}},
+				{.state = fields::GroundState::Tilled},
+				{.state = fields::GroundState::Worked}
+			);
+			ASSERT_TRUE(framesUntilLaid(2));
+			worked.begin(stretch);
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
+			frame();
+			EXPECT_EQ(strengthsAt(6.0), tilled);
+			EXPECT_EQ(strengthsAt(7.1), stubble);
+
+			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 1000.0));
+			held = true;
+			finish(stretch.strip);
+			const auto expectTilled = [&] {
+				frame();
+				ASSERT_EQ(strengthsAt(6.0), tilled);
+				ASSERT_EQ(strengthsAt(2.0), stubble);
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			};
+			for (int waited = 0; waited < 20; ++waited) {
+				expectTilled();
+			}
+			held = false;
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+			while (renderer->meshesLaid() < 4 && std::chrono::steady_clock::now() < giveUp) {
+				expectTilled();
+			}
+			expectLengths({4.0, 4.0}); // the two patches, and no stretch
+		}
+	}
+
+	// The stretch lies over every patch, so one that waited for a build that failed would hide what is sown there next.
+	TEST_F(TilledGroundRendererTest, AStretchGoesWhenAnotherPatchFailsToBuild) {
+		renderer = std::make_unique<TilledGroundRenderer>([this](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+			if (key.patch == 1 && ++builds == 2) {
+				return std::nullopt;
+			}
+			return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
+		});
+		const fields::Stretch					   stretch = stretchAlong(4000, 8000);
+		const std::vector<geometry::RegionPolygon> ground{{rectangle({0, 0}, {8000, 1000}), {}}};
+		worked.join(stretch.rows, ground);
+		worked.move(stretch.rows, ground, {.state = fields::GroundState::Tilled}, {.state = fields::GroundState::Worked});
+		ASSERT_TRUE(framesUntilLaid(2));
+		worked.begin(stretch);
+		ASSERT_TRUE(worked.moveOn(1, stretch.strip, 4000.0));
+		frame();
+		expectLengths({8.0, 4.0});
+		finish(stretch.strip);
+		ASSERT_TRUE(framesUntilLaid(3));
+		const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+		while (lengthsDrawn(true).size() > 2 && std::chrono::steady_clock::now() < giveUp) {
+			frame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		expectLengths({4.0, 8.0}); // the Tilled patch, and the Worked as it was
+	}
+
+	// A sown field is told from a tilled one and a cut one, and one far off takes the colour of what stands on it.
+	TEST_F(TilledGroundRendererTest, EachUseIsTintedAsItsStyleHasIt) {
+		const assets::TilledGroundStyle&		   style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+		const RowAxes							   rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const std::vector<geometry::RegionPolygon> ground{{rectangle({0, 0}, {4000, 1000}), {}}};
+		const fields::GroundUse					   sown{.state = fields::GroundState::Sown, .planting = 1};
+		camera.setZoom(4.0F);
+		worked.join(rows, ground);
+		worked.move(rows, ground, {.state = fields::GroundState::Tilled}, sown);
+		ASSERT_TRUE(framesUntilLaid(2));
+		backend->clearRecord();
+		renderer->draw(worked, view(), std::vector<cedar::Color>{{}, {1.0F, style.soilColor.g, 0.0F, 0.5F}});
+		std::vector<Drawn> meshes = drawn();
+		ASSERT_EQ(meshes.size(), 2U);
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, (1.0F + style.soilColor.r) / 2.0F);
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.g, style.soilColor.g);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, style.sownFurrowStrength);
+
+		worked.move(rows, ground, sown, {.state = fields::GroundState::Worked});
+		ASSERT_TRUE(framesUntilLaid(4));
+		frame();
+		meshes = drawn();
+		ASSERT_EQ(meshes.size(), 3U);
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, style.soilColor.r);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.r, style.soilColor.r);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, style.sownFurrowStrength);
+		EXPECT_TRUE(meshes[2].isStraws());
+		EXPECT_FLOAT_EQ(meshes[2].instance.colorTint.a, style.stubbleStrength);
+		camera.setZoom(1.0F);
+		frame();
+		meshes = drawn();
+		ASSERT_EQ(meshes.size(), 1U) << "the soil alone";
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, style.soilColor.r);
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchIsCutAgainOnceItsEndHasMovedOnTheScreen) {
