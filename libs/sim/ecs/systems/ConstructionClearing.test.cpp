@@ -3093,6 +3093,10 @@ namespace ecs::test {
 		EXPECT_TRUE(isMarked()) << "full";
 		held.items.clear();
 		EXPECT_FALSE(isMarked()) << "emptied";
+		ecs::setPosition(*world, container, fromLanding(80.0F, 5.0F));
+		EXPECT_TRUE(isMarked()) << "farther than anybody goes only to stock it";
+		world->getComponent<StorageConfiguration>(container)->rules.front().minAmount = 10;
+		EXPECT_FALSE(isMarked()) << "short of its minimum";
 		ecs::setPosition(*world, container, fromLanding(2100.0F, 5.0F));
 		EXPECT_TRUE(isMarked()) << "farther than anybody hauls";
 	}
@@ -3206,6 +3210,9 @@ namespace ecs::test {
 		EXPECT_TRUE(isMarked()) << "no storage";
 		const EntityID container = storageAt({30.0F, 5.0F}, assets::ItemCategory::Tool);
 		EXPECT_FALSE(isMarked());
+		ecs::setPosition(*world, container, fromLanding(80.0F, 5.0F));
+		EXPECT_TRUE(isMarked()) << "too far to be put away in";
+		ecs::setPosition(*world, container, fromLanding(30.0F, 5.0F));
 		setOwner(*world, container, world->createEntity());
 		EXPECT_TRUE(isMarked()) << "another's container";
 	}

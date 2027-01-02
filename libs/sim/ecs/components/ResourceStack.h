@@ -44,6 +44,8 @@ struct ResourceStack {
 	/// The storage container whose minimum its goods were cut or fetched for (GoodsBound::boundFor), the last laid here
 	/// where they differ; none for others. One since gone matches no container, as an EntityID is never used again.
 	EntityID boundFor = kInvalidEntity;
+	/// Some of it comes of what the player marked or ordered (Goods::askedFor).
+	bool askedFor = false;
 };
 
 // Ground-drop spacing. Tuning is deferred; these are the only knobs.

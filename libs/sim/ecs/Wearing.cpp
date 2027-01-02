@@ -44,6 +44,7 @@ namespace ecs {
 			return off;
 		}
 		const EntityID item = garment.uniqueItems().front();
+		garment.askedFor = false;
 		setOwner(world, item, colonist);
 		if (auto* thing = world.getComponent<UniqueItem>(item)) {
 			thing->putOnFor = putOnFor;

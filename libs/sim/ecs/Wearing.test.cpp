@@ -68,12 +68,14 @@ namespace ecs::test {
 		EXPECT_TRUE(wouldComeOff(of(ada), "Boots").empty());
 		Goods			   jacket = makeGoods(world, "PaddedJacket", 1);
 		const EntityID	   jacketItem = jacket.uniqueItems().front();
+		jacket.askedFor = true;
 		std::vector<Goods> off = putOn(world, ada, std::move(jacket));
 		ASSERT_EQ(off.size(), 1U);
 		ASSERT_EQ(off[0].uniqueItems().size(), 1U);
 		EXPECT_EQ(off[0].uniqueItems()[0], coat);
 		EXPECT_EQ(ownerOf(world, coat), ada) << "still theirs";
 		EXPECT_EQ(wornItems(of(ada)), (std::vector<EntityID>{shirt, trousers, jacketItem}));
+		EXPECT_FALSE(of(ada).worn.back().askedFor) << "used, it is like any other";
 		EXPECT_TRUE(of(ada).addItem(std::move(off[0])).empty());
 		expectNoFaults();
 	}

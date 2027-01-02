@@ -137,6 +137,7 @@ namespace assets {
 		storagePriorityConfig = StoragePriorityConfig{};
 		belowMinimumConfig = BelowMinimumConfig{};
 		refillAgainstWorkConfig = RefillAgainstWorkConfig{};
+		stockingConfig = StockingConfig{};
 		sameGoodsConfig = SameGoodsConfig{};
 		boundGoodsConfig = BoundGoodsConfig{};
 		waitingConfig = WaitingConfig{};
@@ -226,6 +227,12 @@ namespace assets {
 		refillAgainstWorkConfig.startsAt = reader.childNumber(refillNode, "RefillAgainstWork", "startsAt");
 		if (refillAgainstWorkConfig.startsAt <= 0.0F || refillAgainstWorkConfig.startsAt > 1.0F) {
 			reader.refuseChild(refillNode, "RefillAgainstWork", "startsAt", "above 0 and at most 1");
+		}
+
+		const pugi::xml_node stockingNode = node.child("Stocking");
+		stockingConfig.withinMeters = reader.childNumber(stockingNode, "Stocking", "withinMeters");
+		if (stockingConfig.withinMeters <= 0.0F) {
+			reader.refuseChild(stockingNode, "Stocking", "withinMeters", "above 0");
 		}
 
 		sameGoodsConfig.bonus =

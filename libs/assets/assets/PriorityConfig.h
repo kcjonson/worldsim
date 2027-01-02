@@ -54,6 +54,11 @@ namespace assets {
 		float	startsAt = 0.0F;
 	};
 
+	/// How far from a storage container goods may lie that only stock it.
+	struct StockingConfig {
+		float withinMeters = 0.0F;
+	};
+
 	/// What the source a hauler tops his load up from gains: more of the goods he carries.
 	struct SameGoodsConfig {
 		int16_t bonus = 0;
@@ -222,6 +227,9 @@ namespace assets {
 		/// The share of a minimum missing from which a refill is weighed against that work.
 		[[nodiscard]] float getRefillStartsAt() const { return refillAgainstWorkConfig.startsAt; }
 
+		/// How far from a storage container goods may lie that only stock it, with no minimum short of them.
+		[[nodiscard]] float getStockingMeters() const { return stockingConfig.withinMeters; }
+
 		/// What the source a hauler tops his load up from gains.
 		[[nodiscard]] int16_t getSameGoodsBonus() const { return sameGoodsConfig.bonus; }
 
@@ -268,6 +276,7 @@ namespace assets {
 		StoragePriorityConfig storagePriorityConfig;
 		BelowMinimumConfig	  belowMinimumConfig;
 		RefillAgainstWorkConfig refillAgainstWorkConfig;
+		StockingConfig		  stockingConfig;
 		SameGoodsConfig		  sameGoodsConfig;
 		BoundGoodsConfig	  boundGoodsConfig;
 		WaitingConfig		  waitingConfig;

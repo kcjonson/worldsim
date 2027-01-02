@@ -92,8 +92,8 @@ namespace world_sim {
 			const worldview::DrawnMovers& movers;
 			const HuntSightings&		  sightings;
 			const PlayerSight&			  sight;
-			/// The sprite boxes a drag's lone creature badge is read from, over the creature where it is drawn. Its top is
-			/// never kept: a preview is no mark, so it never stands in for the held top of one.
+			/// The boxes a marked thing's top is read from, and a drag's lone creature badge, over the creature where it is
+			/// drawn. The creature's top is never kept: a preview is no mark, so it never stands in for the held top of one.
 			worldview::TemplateBoundsCache& boxes;
 			const world::WorldCamera&		 camera;
 			int								 viewportW = 0;
@@ -124,7 +124,7 @@ namespace world_sim {
 			uint32_t templateId = 0;
 			float	 scale = 0.0F;
 			float	 rotation = 0.0F;
-			/// The silhouette's highest and lowest points as drawn, down the screen from the thing's point.
+			/// Its highest and lowest points as drawn, a cast shadow left out, down the screen from the thing's point.
 			float							 highest = 0.0F;
 			float							 lowest = 0.0F;
 			std::optional<world::WorldPoint> stands;
@@ -141,7 +141,7 @@ namespace world_sim {
 		};
 
 		/// The top of the thing of `defNameId` at `position` (its place `target`), placed or spawned, marked or in a drag's
-		/// preview: the highest point of its silhouette as drawn. Null while it is not placed.
+		/// preview: its highest point as drawn. Null while it is not placed.
 		[[nodiscard]] const Top*
 		thingTop(const ecs::PlaceKey& target, world::WorldPoint position, uint32_t defNameId, const RenderArgs& args);
 

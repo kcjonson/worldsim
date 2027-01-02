@@ -2,11 +2,13 @@
 
 #include "ClaimIndex.h"
 #include "ColonyMembership.h"
+#include "EntityPosition.h"
 #include "GoalTaskRegistry.h"
 #include "GoalWorkRow.h"
 #include "InventoryMass.h"
 #include "LoosePileIndex.h"
 #include "Ownership.h"
+#include "WhereItGoes.h"
 #include "WorkPriorities.h"
 #include "World.h"
 #include "components/DecisionTrace.h"
@@ -223,6 +225,13 @@ namespace ecs {
 			[[nodiscard]] const OpenWorkCount& counted() const { return count; }
 
 		  private:
+			/// A pile of one item, and what is left of it for other work.
+			struct Lying {
+				PlaceKey		  key;
+				world::WorldPoint at;
+				uint32_t		  units = 0;
+				bool			  isAwaited = false; // isAwaitedInStorage
+			};
 			struct Stored {
 				EntityID storageContainer = kInvalidEntity;
 				PlaceKey key;
@@ -333,18 +342,18 @@ namespace ecs {
 
 				struct Before {
 					uint32_t			item = 0;
-					uint32_t			lying = 0;
+					std::vector<Lying>	lying;
 					std::vector<Stored> held;
 				};
 				std::vector<Before> before;
 				for (const Choice& each : fitting) {
 					const uint32_t item = each.stocking->item;
 					const auto	   held = stored.find(item);
-					before.push_back({.item = item, .lying = looseUnits(item), .held = held != stored.end() ? held->second : std::vector<Stored>{}});
+					before.push_back({.item = item, .lying = loosePiles(item), .held = held != stored.end() ? held->second : std::vector<Stored>{}});
 				}
 				const auto restoreStock = [&] {
 					for (const Before& each : before) {
-						looseUnits(each.item) = each.lying;
+						loosePiles(each.item) = each.lying;
 						if (const auto held = stored.find(each.item); held != stored.end()) {
 							held->second = each.held;
 						}
@@ -559,7 +568,9 @@ namespace ecs {
 					}
 					const auto [stock, isNew] = inStock.try_emplace(item, 0U);
 					if (isNew) {
-						stock->second = looseUnits(item);
+						for (const Lying& pile : loosePiles(item)) {
+							stock->second += pile.units;
+						}
 						if (const auto held = stored.find(item); held != stored.end()) {
 							for (const Stored& each : held->second) {
 								stock->second += each.units;
@@ -664,12 +675,15 @@ namespace ecs {
 				std::ranges::stable_sort(turns, std::ranges::greater{}, &Turn::rank);
 				for (const Turn& turn : turns) {
 					Stocking& stocking = *turn.stocking;
-					if (!available(*stocking.root, stocking.item, turn.rank)) {
+					// Past its minimum it is only stocked, with what lies near it.
+					const std::optional<world::WorldPoint> nearOnly =
+						turn.basis == NeedBasis::Stock ? positionOf(stocking.root->destinationEntity) : std::nullopt;
+					if (!available(*stocking.root, stocking.item, turn.rank, nearOnly)) {
 						continue;
 					}
 					const uint32_t before = stocking.coming.units;
 					const uint32_t wanted = before + roomFor(stocking, turn.basis, arriving(stocking));
-					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank);
+					takeStock(stocking.coming, *stocking.root, stocking.item, wanted, turn.rank, nearOnly);
 					comingOf[{stocking.root->id, categoryOf(stocking.item)}] += stocking.coming.units - before;
 				}
 				// What an item is short of is cut for by itself. What its category is short of past those is one more task, which any
@@ -798,6 +812,7 @@ namespace ecs {
 						root = goals.getGoal(world.getComponent<Task>(claimant->colonist)->chain.goal.rootGoalId);
 					} else {
 						ways = open.waysFor(haul.item, loose ? kInvalidEntity : haul.from.holder, haul.choices);
+						std::erase_if(ways, [](const OpenStorage::Way& way) { return !isInHaulingReach(way.choice.meters, way.choice.isShort); });
 						root = !ways.empty() ? ways.front().root : nullptr;
 					}
 					const WorkHandle work = kinds.haulFrom(loose ? assets::CandidateSource::Pile : assets::CandidateSource::StorageContainer);
@@ -857,7 +872,7 @@ namespace ecs {
 					}
 					const auto cut = cuts.find(item);
 					const bool inHand = carried.contains({root.id, item});
-					if (cut == cuts.end() && !inHand && looseUnits(item) == 0 && !stored.contains(item)) {
+					if (cut == cuts.end() && !inHand && !anyLying(item) && !stored.contains(item)) {
 						continue;
 					}
 					Stocking& stocking = stockings.emplace_back(Stocking{.root = &root, .item = item, .cut = cut != cuts.end() ? cut->second : nullptr});
@@ -943,9 +958,11 @@ namespace ecs {
 					return;
 				}
 				for (const Claim& share : shares->second) {
-					if (share.target().place() != nullptr) {
-						uint32_t& lying = looseUnits(item);
-						lying -= std::min(lying, share.quantity());
+					if (const PlaceKey* place = share.target().place(); place != nullptr) {
+						std::vector<Lying>& lying = loosePiles(item);
+						if (const auto pile = std::ranges::find(lying, *place, &Lying::key); pile != lying.end()) {
+							pile->units -= std::min(pile->units, share.quantity());
+						}
 					} else if (const auto held = stored.find(item); held != stored.end()) {
 						const auto from = std::ranges::find(held->second, share.target().entityId(), &Stored::storageContainer);
 						if (from != held->second.end()) {
@@ -980,20 +997,33 @@ namespace ecs {
 			}
 
 			/// Speak for stock of `item` for `root` until `wanted` units are coming: loose ones, then stored ones. `rank` is a
-			/// storage container's (destinationRank), none for any other destination.
-			void takeStock(Coming& coming, const GoalTask& root, uint32_t item, uint32_t wanted, std::optional<uint8_t> rank) {
+			/// storage container's (destinationRank), none for any other destination. `nearOnly` leaves out what hauling that only
+			/// stocks a container there doesn't go for.
+			void takeStock(
+				Coming&									coming,
+				const GoalTask&							root,
+				uint32_t								item,
+				uint32_t								wanted,
+				std::optional<uint8_t>					rank,
+				const std::optional<world::WorldPoint>& nearOnly = std::nullopt
+			) {
 				if (coming.units >= wanted) {
 					return;
 				}
-				uint32_t&	   lying = looseUnits(item);
-				const uint32_t picked = std::min(wanted - coming.units, lying);
-				lying -= picked;
+				uint32_t picked = 0;
+				for (Lying& pile : loosePiles(item)) {
+					const uint32_t units = std::min(wanted - coming.units, pile.units);
+					if (units > 0 && isHauledTo(nearOnly, pile)) {
+						pile.units -= units;
+						picked += units;
+						coming.units += units;
+					}
+				}
 				coming.taken += picked;
-				coming.units += picked;
 				if (const auto held = stored.find(item); held != stored.end()) {
 					for (Stored& each : held->second) {
 						const uint32_t units = std::min(wanted - coming.units, unitsToPull(each, root, item, rank));
-						if (units > 0) {
+						if (units > 0 && isHauledTo(nearOnly, each)) {
 							dealFrom(each, item, units);
 							coming.taken += units;
 							coming.units += units;
@@ -1044,11 +1074,32 @@ namespace ecs {
 				return *looseKnown;
 			}
 
+			[[nodiscard]] std::optional<world::WorldPoint> positionOf(EntityID entity) const {
+				const auto* at = world.getComponent<Location>(entity);
+				return at != nullptr ? std::optional(at->point) : std::nullopt;
+			}
+
+			/// Whether hauling that only stocks a container at `nearOnly` fetches from `from`; any work does where it is none.
+			[[nodiscard]] static bool isHauledTo(const std::optional<world::WorldPoint>& nearOnly, world::WorldPoint from) {
+				return !nearOnly.has_value() || isInHaulingReach(metersApart(*nearOnly, from), false);
+			}
+			[[nodiscard]] static bool isHauledTo(const std::optional<world::WorldPoint>& nearOnly, const Lying& from) {
+				return from.isAwaited || isHauledTo(nearOnly, from.at);
+			}
+			[[nodiscard]] bool isHauledTo(const std::optional<world::WorldPoint>& nearOnly, const Stored& from) const {
+				const std::optional<world::WorldPoint> at = positionOf(from.storageContainer);
+				return !at.has_value() || isHauledTo(nearOnly, *at);
+			}
+
+			[[nodiscard]] bool anyLying(uint32_t item) {
+				return std::ranges::any_of(loosePiles(item), [](const Lying& pile) { return pile.units > 0; });
+			}
+
 			/// Shared units of `item` lying in the piles the colony remembers, less what is already spoken for and what somebody
 			/// is on their way for by its id. A pile gone since it was seen is one unit, as the colony still believes in it and
 			/// somebody will go to look, but none once a member knows it is gone.
-			[[nodiscard]] uint32_t& looseUnits(uint32_t item) {
-				const auto [found, asked] = loose.try_emplace(item, 0U);
+			[[nodiscard]] std::vector<Lying>& loosePiles(uint32_t item) {
+				const auto [found, asked] = loose.try_emplace(item);
 				if (asked && std::ranges::binary_search(looseItems(), item)) {
 					auto*						 actions = world.tryGetSystem<ActionSystem>();
 					if (!knownGone.has_value()) {
@@ -1063,9 +1114,12 @@ namespace ecs {
 							++count.reads.piles;
 							const world::WorldPoint at = memory.getWorldEntity(key)->position;
 							if (actions == nullptr || actions->loosePiles().any(world, item, at) == kInvalidEntity) {
-								found->second += knownGone->contains(key) ? 0U : 1U;
+								if (!knownGone->contains(key)) {
+									found->second.push_back({.key = key, .at = at, .units = 1U});
+								}
 							} else if (const EntityID pile = actions->loosePiles().find(world, item, at, kInvalidEntity, claimedById); pile != kInvalidEntity) {
-								found->second += world.getComponent<ResourceStack>(pile)->quantity;
+								const auto& stack = *world.getComponent<ResourceStack>(pile);
+								found->second.push_back({.key = key, .at = at, .units = stack.quantity, .isAwaited = isAwaitedInStorage(world, stack, item)});
 							}
 						}
 					}
@@ -1074,11 +1128,14 @@ namespace ecs {
 			}
 
 			/// Whether any of `item` that work for `root` would take is left, lying loose or in a storage container.
-			[[nodiscard]] bool available(const GoalTask& root, uint32_t item, std::optional<uint8_t> rank) {
+			[[nodiscard]] bool available(
+				const GoalTask& root, uint32_t item, std::optional<uint8_t> rank, const std::optional<world::WorldPoint>& nearOnly
+			) {
 				const auto held = stored.find(item);
-				return looseUnits(item) > 0 || (held != stored.end() && std::ranges::any_of(held->second, [&](const Stored& each) {
-						   return unitsToPull(each, root, item, rank) > 0;
-					   }));
+				return std::ranges::any_of(loosePiles(item), [&](const Lying& pile) { return pile.units > 0 && isHauledTo(nearOnly, pile); }) ||
+					   (held != stored.end() && std::ranges::any_of(held->second, [&](const Stored& each) {
+							return unitsToPull(each, root, item, rank) > 0 && isHauledTo(nearOnly, each);
+						}));
 			}
 
 			/// How many of the units left in `from` work for `root` may take: the sim's rule on which storage container is pulled
@@ -1153,7 +1210,7 @@ namespace ecs {
 			std::map<InCategory, uint32_t>								comingOf; // to each root, in hand or dealt
 			std::unordered_map<EntityID, std::optional<CategoryTotals>>	totalsOf; // by storage container
 			std::unordered_set<uint64_t>								worked;	  // the goals colonists are on
-			std::unordered_map<uint32_t, uint32_t>						loose;
+			std::unordered_map<uint32_t, std::vector<Lying>>				loose;
 			std::optional<std::vector<uint32_t>>						looseKnown;
 			std::optional<std::unordered_set<PlaceKey>>				knownGone;
 			std::unordered_map<uint32_t, uint32_t>						sources;

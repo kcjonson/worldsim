@@ -13,6 +13,7 @@
 #include "../MarkRegistry.h"
 #include "../SetDownSpotCallback.h"
 #include "../SpawnedThings.h"
+#include "../WhereItGoes.h"
 #include "../components/ResourceStack.h"
 
 #include <assets/placement/RemovalCursor.h>
@@ -324,7 +325,7 @@ namespace ecs {
 		/// Whether ordinary hauling takes `stack`, lying on a field, to storage, or a sleeper takes it up again.
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
 		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing.
-		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at);
+		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at, bool isAwaited);
 		/// Any but one to be installed there or where it lies; on a placement, any but its own. One in somebody's arms is
 		/// still where he lifted it, until he sets it down or carries it to its placement: work begun before then would have
 		/// him set it down off that ground, metres away.
@@ -375,7 +376,7 @@ namespace ecs {
 		std::optional<GroundOffSites> offFields; // kept from tile to tile while the ground stays as at offFieldsAt
 		SpotTriggers				  offFieldsAt;
 		/// Where the storage stands that takes each kind of goods asked about since the last read began.
-		std::map<uint32_t, std::vector<world::WorldPoint>> storageByKind;
+		std::map<uint32_t, std::vector<StorageTaking>> storageByKind;
 		bool					   isPassing = false;
 		bool					   hasLooked = false; // in this pass
 		SpawnedHarvestables		   spawnedHarvestables;

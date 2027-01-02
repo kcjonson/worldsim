@@ -3529,11 +3529,12 @@ TEST_F(HandMaterialActionTest, CraftedToolsAreSetDownByTheStation) {
 	std::optional<bool> craftedCrated;
 	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
 	uint32_t setDown = 0;
-	world->getSystem<ActionSystem>().setDropResourceCallback(countedDrops([&](const std::string& item, world::WorldPoint at, uint32_t quantity, world::WorldPoint) {
-		EXPECT_EQ(item, "AxePrimitive");
+	world->getSystem<ActionSystem>().setDropResourceCallback([&](Goods goods, world::WorldPoint at, world::WorldPoint) {
+		EXPECT_EQ(goods.defName(), "AxePrimitive");
 		EXPECT_EQ(at, fromLanding(0.0F, 0.0F));
-		setDown += quantity;
-	}));
+		EXPECT_TRUE(goods.askedFor) << "far from storage nobody would fetch them";
+		setDown += unitsOf(std::move(goods));
+	});
 
 	EntityID station = world->createEntity();
 	ecs::setPosition(*world, station, fromLanding(0.0F, 0.0F));

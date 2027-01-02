@@ -255,8 +255,8 @@ namespace assets {
 		/// Starts building, in the background, the selection silhouettes still missing: those of the templates in
 		/// `firstTemplateIds` (the placed world's) first, then those of every selectable procedural def that isn't
 		/// groundcover, its mature class first and then the older classes before the younger (every tree age class and
-		/// variant, every variant of a palm, pine or procedural bush), and last the marked templates of the defs that draw
-		/// their own marks (AssetMarks.h), with their silhouettes. Returns at once: a tree's silhouette costs 47 to
+		/// variant, every variant of a palm, pine or procedural bush), and last those of the marked templates of the defs that
+		/// draw their own marks (AssetMarks.h). Returns at once: a tree's silhouette costs 47 to
 		/// 157 ms (seconds in Debug), too long for the click that would first ask for it. Each one is filed in the cache
 		/// as it lands; getSilhouette never waits on the work, and builds one not yet landed itself. One thread
 		/// (SilhouettePrewarm says why). With nothing missing it starts no thread; with a builder for this registry
@@ -370,7 +370,7 @@ namespace assets {
 		/// reference level's. For the render smoke, not for load.
 		void checkDetailLevels(ValidationReport& report, const DefFilter& isWanted = {});
 
-		/// Runs each procedural def's generator for what neither the load nor checkDetailLevels runs it for, in parallel: every
+		/// Runs each procedural def's generator for what neither the load nor checkDetailLevels reports on, in parallel: every
 		/// variant of a def without <ageClasses> or <detailLevels>, every kind of mark a def draws at each of its levels, and
 		/// each groundcover seed. Adds an error to `report` for a def's first that fails. Ground defs aren't run: their seeds
 		/// are the ground tile baker's. For the render smoke, not for load.
@@ -597,10 +597,11 @@ namespace assets {
 		/// `def`, with what fails in the validation report. The derived collider is admitted with the rest.
 		void loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks);
 
-		/// Builds every variant of each named def with age classes at its reference detail level (the
-		/// default view's; the renderer requests the others as the camera needs them), in parallel,
-		/// before the first chunk asks for one. A def's first variant to fail (one over kMaxMeshVertices does) is an
-		/// error in the validation report, and those after it get no template here.
+		/// Builds every variant of each named def with age classes, unmarked and with each mark the def draws
+		/// (AssetMarks.h), at its reference detail level (the default view's; the renderer requests the others as the
+		/// camera needs them), in parallel, before the first chunk or mark asks for one. A def's first variant to fail
+		/// (one over kMaxMeshVertices does) is an error in the validation report (under a mark, only checkGeneratorRuns
+		/// reports it), and those after it get no template here.
 		/// Each class's collision rect is taken from its variant 0 (unless the def authors one).
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);

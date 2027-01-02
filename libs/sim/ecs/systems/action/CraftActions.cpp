@@ -80,6 +80,12 @@ namespace ecs {
 		const world::WorldPoint dropPos = action.targetPosition;
 		bool			crated = false;
 		for (const auto& [itemName, count, material] : craft.outputs) {
+			// Everything crafted is off an order in the station's queue, which the player put there.
+			const auto make = [&] {
+				Goods made = makeGoods(*world, itemName, count, material);
+				made.askedFor = true;
+				return made;
+			};
 			const auto* outputDef = assetRegistry.getDefinition(itemName);
 			const bool	isFurniture =
 				outputDef != nullptr && outputDef->category == assets::ItemCategory::Furniture;
@@ -100,13 +106,13 @@ namespace ecs {
 			}
 
 			if (outputDef != nullptr && outputDef->category == assets::ItemCategory::Tool) {
-				const uint32_t stored = ecs::storeOrDrop(*world, makeGoods(*world, itemName, count), dropPos, m_onDropResource);
+				const uint32_t stored = ecs::storeOrDrop(*world, make(), dropPos, m_onDropResource);
 				LOG_INFO(Engine, "[Action] Crafted %u x %s (%u stored nearby, the rest beside the station)", count, itemName.c_str(), stored);
 				continue;
 			}
 
 			const uint32_t carried = ecs::giveItemToColonist(
-				inventory, assetRegistry, makeGoods(*world, itemName, count, material),
+				inventory, assetRegistry, make(),
 				[&](Goods goods) {
 					// Overflow goes into storage within reach, else a loose ground pile at the
 					// colonist's position -- which is on the mesh, so the pile is reachable/haulable.

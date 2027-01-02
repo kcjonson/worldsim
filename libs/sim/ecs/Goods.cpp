@@ -43,6 +43,7 @@ namespace ecs {
 
 	Goods::Goods(Goods&& other) noexcept
 		: boundFor(other.boundFor),
+		  askedFor(other.askedFor),
 		  name(std::move(other.name)),
 		  units(std::exchange(other.units, 0U)),
 		  items(std::exchange(other.items, {})) {}
@@ -57,6 +58,7 @@ namespace ecs {
 			units = std::exchange(other.units, 0U);
 			items = std::exchange(other.items, {});
 			boundFor = other.boundFor;
+			askedFor = other.askedFor;
 		}
 		return *this;
 	}
@@ -76,6 +78,7 @@ namespace ecs {
 		items.erase(items.begin(), end);
 		Goods apart{name, taken, std::move(ids)};
 		apart.boundFor = boundFor;
+		apart.askedFor = askedFor;
 		return apart;
 	}
 
@@ -91,6 +94,7 @@ namespace ecs {
 		name = std::move(other.name);
 		units += std::exchange(other.units, 0U);
 		boundFor = other.boundFor != kInvalidEntity ? other.boundFor : boundFor;
+		askedFor = askedFor || other.askedFor;
 		items.insert(items.end(), other.items.begin(), other.items.end());
 		other.items.clear();
 	}

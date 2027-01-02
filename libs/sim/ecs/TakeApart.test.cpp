@@ -210,6 +210,32 @@ namespace {
 		EXPECT_EQ(landed, (Counts{{"Test_Stick", 7}}));
 	}
 
+	// Without it what comes out of something taken apart far from storage lies there for good.
+	TEST_F(TakeApartTest, WhatComesOutIsAskedForUntilItIsStored) {
+		const EntityID box = item("Test_Box");
+		ASSERT_EQ(addItem(world.addComponent<Inventory>(box, Inventory::createForStorage()), "Test_Stick", 7), 7U);
+		ASSERT_TRUE(orderApart(world, box));
+		std::vector<std::pair<std::uint32_t, bool>> out; // units, and whether they are asked for
+		const DropResourceCallback land = [&](Goods goods, world::WorldPoint, world::WorldPoint) {
+			const bool askedFor = goods.askedFor;
+			out.emplace_back(unitsOf(std::move(goods)), askedFor);
+		};
+		putDownContents(world, box, land);
+		EXPECT_EQ(out, (std::vector<std::pair<std::uint32_t, bool>>{{7U, true}}));
+
+		// A container beside it takes some of the salvage. Out of there again those are like any other, the rest still asked for.
+		const EntityID beside = item("Test_Box");
+		world.addComponent<StorageConfiguration>(beside, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+		world.addComponent<Inventory>(beside, Inventory{}).maxCapacity = 1;
+		const std::uint32_t room = world.getComponent<Inventory>(beside)->addableCount("Test_Stick");
+		out.clear();
+		EXPECT_EQ(storeOrDrop(world, makeSalvage(world, "Test_Stick", room + 5), placeOf(world, box), land), room);
+		EXPECT_EQ(out, (std::vector<std::pair<std::uint32_t, bool>>{{5U, true}}));
+		out.clear();
+		land(world.getComponent<Inventory>(beside)->takeFromSlot(0, room), placeOf(world, box), placeOf(world, box));
+		EXPECT_EQ(out, (std::vector<std::pair<std::uint32_t, bool>>{{room, false}}));
+	}
+
 	TEST_F(TakeApartTest, AnOwnedThingPutDownStaysItsOwners) {
 		assets::AssetDefinition axe;
 		axe.defName = "Test_Axe";

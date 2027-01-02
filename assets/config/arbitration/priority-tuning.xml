@@ -81,6 +81,13 @@
       <startsAt>0.25</startsAt>
     </RefillAgainstWork>
 
+    <!-- Stocking distance: how far from a storage container, in metres, goods may lie that only stock it, with no minimum of its
+         short of them. Goods farther off stay where they are until something needs them. Filling a minimum, a building site, a
+         craft, and what the player marked go as far as any work, 2 km. -->
+    <Stocking>
+      <withinMeters>50</withinMeters>
+    </Stocking>
+
     <!-- More of the same: what the source a hauler tops his load up from gains over any other haul. -->
     <SameGoods>
       <bonus>150</bonus>

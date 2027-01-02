@@ -13,13 +13,17 @@
 #include "components/Location.h"
 #include "components/Memory.h"
 #include "components/Packaged.h"
+#include "components/ResourceStack.h"
 #include "components/StorageConfiguration.h"
 #include "components/UniqueItem.h"
 #include "components/WorkQueue.h"
+#include "systems/AIDecisionSystem.h"
 #include "systems/ColonyStock.h"
 #include "systems/PlacedItemSystem.h"
+#include "systems/StripSystem.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/PriorityConfig.h>
 #include <assets/figure/FigureGarments.h>
 
 #include <algorithm>
@@ -91,14 +95,24 @@ namespace ecs {
 		return thing != nullptr && (owner == kInvalidEntity || owner == ownerOf(world, item)) && hasRoomFor(world, container, thing->defName);
 	}
 
-	std::vector<world::WorldPoint> storageTaking(const World& world, uint32_t defNameId) {
-		const std::string&			   defName = assets::AssetRegistry::Get().getDefName(defNameId);
-		std::vector<world::WorldPoint> places;
+	bool isAwaitedInStorage(const World& world, const ResourceStack& pile, uint32_t defNameId) {
+		const auto* strips = world.tryGetSystem<StripSystem>();
+		return pile.askedFor || (strips != nullptr && strips->isSeedAwaited(defNameId));
+	}
+
+	bool isInHaulingReach(float meters, bool isNeeded) {
+		return meters <= (isNeeded ? kWorkDistanceLimitMeters : assets::PriorityConfig::Get().getStockingMeters());
+	}
+
+	std::vector<StorageTaking> storageTaking(const World& world, uint32_t defNameId) {
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const std::string&			 defName = registry.getDefName(defNameId);
+		std::vector<StorageTaking>	 places;
 		world.visitEach<StorageConfiguration>([&](EntityID container, const StorageConfiguration&) {
 			const auto* at = world.getComponent<Location>(container);
 			if (at != nullptr && ownerOf(world, container) == kInvalidEntity && hasRoomFor(world, container, defName) &&
 				!nowhereToStand(world, container)) {
-				places.push_back(at->point);
+				places.push_back({.at = at->point, .isShort = storageLevelOf(world, registry, container, defNameId).shortage() > 0});
 			}
 			return true;
 		});

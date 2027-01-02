@@ -97,7 +97,9 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 TEST_F(StoreOrDropTest, OnlyASharedContainerSetDownWithRoomTakesGoods) {
 	const uint32_t wood = assets::AssetRegistry::Get().getDefNameId("Wood");
 	const EntityID container = createStorageContainer({3.0F, 0.0F});
-	EXPECT_EQ(storageTaking(world, wood), std::vector{fromLanding(3.0F, 0.0F)});
+	ASSERT_EQ(storageTaking(world, wood).size(), 1U);
+	EXPECT_EQ(storageTaking(world, wood).front().at, fromLanding(3.0F, 0.0F));
+	EXPECT_FALSE(storageTaking(world, wood).front().isShort);
 
 	setOwner(world, container, world.createEntity());
 	EXPECT_TRUE(storageTaking(world, wood).empty()) << "somebody's own";

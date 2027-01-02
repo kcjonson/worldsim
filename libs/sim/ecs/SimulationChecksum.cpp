@@ -127,7 +127,7 @@ namespace ecs {
 			hash.addAll(
 				source.itemDefName, source.quantity, source.sourcePosition, source.sourceDefName, source.destroySource, source.regrowthTime,
 				source.clears, source.setsAside, source.dropAt, source.leavesGoods, source.sourceStorageId, source.uniqueItem,
-				source.leavesMinimum, source.boundFor, source.asEquipment, source.workPerSecond
+				source.leavesMinimum, source.boundFor, source.askedFor, source.asEquipment, source.workPerSecond
 			);
 		}
 		void add(StateHash& hash, const WorkedBlueprint& work) { hash.addAll(work.targetEntityId, work.skillLevel); }
@@ -544,7 +544,7 @@ namespace ecs {
 				   clothesToChange(world);
 		}
 
-		void add(StateHash& hash, const ItemStack& stack) { hash.addAll(stack.defName, stack.quantity, stack.uniqueItem); }
+		void add(StateHash& hash, const ItemStack& stack) { hash.addAll(stack.defName, stack.quantity, stack.uniqueItem, stack.askedFor); }
 		void add(StateHash& hash, const std::optional<ItemStack>& stack) {
 			hash.add(stack.has_value());
 			if (stack.has_value()) {
@@ -573,7 +573,7 @@ namespace ecs {
 					   }
 				   ) +
 				   sumOver<ResourceStack>(
-					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince, pile.boundFor); }
+					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince, pile.boundFor, pile.askedFor); }
 				   ) +
 				   sumOver<Packaged>(
 					   world,
