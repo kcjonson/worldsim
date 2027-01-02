@@ -3115,13 +3115,13 @@ namespace queries {
 								}
 								// Memory says whom he knows is about; where one stands is where it is now, so a range or a
 								// distance never reaches someone who has walked off since he saw them.
-								const ecs::Location* live = world.world != nullptr ? world.world->getComponent<ecs::Location>(entity) : nullptr;
-								QueryCandidate		 candidate = moverCandidate(
+								const world::WorldPoint live = world.world != nullptr ? ecs::placeOf(*world.world, entity) : world::WorldPoint{};
+								QueryCandidate			candidate = moverCandidate(
 									known,
 									entity,
 									source,
 									fallbackPhase,
-									live != nullptr ? live->point : known.lastKnownPosition
+									live.isSomewhere() ? live : known.lastKnownPosition
 								  );
 								considerDefined(candidate, fallbackPhase);
 								return true;

@@ -585,31 +585,30 @@ namespace ecs {
 	bool ActionSystem::besideCreature(const ChainActor& actor, const ChainTarget& target, bool follows) const {
 		const bool	alive = target.entity() != kInvalidEntity && world->isAlive(target.entity());
 		const bool	carrier = alive && target.kind() == ChainTarget::Kind::StorageContainer && world->hasComponent<Task>(target.entity());
-		const auto* at = alive && (carrier || target.kind() == ChainTarget::Kind::Mover)
-							 ? world->getComponent<Location>(target.entity())
-							 : nullptr;
-		if (at == nullptr) {
+		const world::WorldPoint at = alive && (carrier || target.kind() == ChainTarget::Kind::Mover) ? placeOf(*world, target.entity())
+																										 : world::WorldPoint{};
+		if (!at.isSomewhere()) {
 			return false;
 		}
 		const auto* own = world->getComponent<AgentRadius>(actor.entity);
 		const auto* theirs = world->getComponent<AgentRadius>(target.entity());
 		const float apart = (own != nullptr ? own->radiusMeters : 0.0F) + (theirs != nullptr ? theirs->radiusMeters : 0.0F);
-		return world::distanceMeters(actor.position, follows ? at->point : target.position) <= apart + kActionReachMeters;
+		return world::distanceMeters(actor.position, follows ? at : target.position) <= apart + kActionReachMeters;
 	}
 
 	std::optional<world::WorldPoint> ActionSystem::sightedAt(const ChainActor& actor, EntityID creature) const {
-		const auto* live = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
-		if (live == nullptr) {
+		const world::WorldPoint live = world->isAlive(creature) ? placeOf(*world, creature) : world::WorldPoint{};
+		if (!live.isSomewhere()) {
 			return std::nullopt;
 		}
 		// A fellow colonist is where he stands, as a `<from kind>` row finds him: the colony keeps track of its own.
 		if (isColonyMember(*world, creature)) {
-			return live->point;
+			return live;
 		}
 		const MoverName who = moverNameOf(*world, creature);
 		const auto		sighting = actor.memory.knownDynamicEntities.find(who);
 		if (sighting == actor.memory.knownDynamicEntities.end() || inSight(actor.memory, who)) {
-			return live->point;
+			return live;
 		}
 		return sighting->second.lastKnownPosition;
 	}
@@ -1009,17 +1008,15 @@ namespace ecs {
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
 				// a target the option named keeps its task, which holds only the goods it carries until a route is found.
-				const auto* live = target.entity() != kInvalidEntity && world->isAlive(target.entity())
-									   ? world->getComponent<Location>(target.entity())
-									   : nullptr;
+				const world::WorldPoint live = livePlaceOf(target);
 				const bool	byId = target.kind() == ChainTarget::Kind::StorageContainer && target.uniqueItem != kInvalidEntity;
 				const auto* goods = byId ? goodsAt(*world, target.entity()) : nullptr;
 				const bool	gone =
 					(byId && (goods == nullptr || !holdsItem(*goods, target.uniqueItem) || !stillGivesUp(target.entity(), target.uniqueItem, actor.entity))) ||
 					(target.thing() != nullptr && actor.memory.getWorldEntity(*target.thing()) == nullptr) ||
 					((target.kind() == ChainTarget::Kind::StorageContainer || target.kind() == ChainTarget::Kind::Entity) &&
-					 (live == nullptr || world::distanceMeters(live->point, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
-					(target.kind() == ChainTarget::Kind::Mover && live == nullptr);
+					 (!live.isSomewhere() || world::distanceMeters(live, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
+					(target.kind() == ChainTarget::Kind::Mover && !live.isSomewhere());
 				const auto*		memo = world->getComponent<SourceReachMemo>(actor.entity);
 				const PlaceKey	verdictKey = verdictKeyOf(target.identity, target.position);
 				const bool		picked = go->query.has_value();
@@ -1280,10 +1277,13 @@ namespace ecs {
 		};
 	}
 
+	world::WorldPoint ActionSystem::livePlaceOf(const ChainTarget& target) const {
+		return target.entity() != kInvalidEntity && world->isAlive(target.entity()) ? placeOf(*world, target.entity()) : world::WorldPoint{};
+	}
+
 	world::WorldPoint ActionSystem::standingAt(const ChainTarget& target) const {
-		const auto* live =
-			target.entity() != kInvalidEntity && world->isAlive(target.entity()) ? world->getComponent<Location>(target.entity()) : nullptr;
-		return live != nullptr ? live->point : target.position;
+		const world::WorldPoint live = livePlaceOf(target);
+		return live.isSomewhere() ? live : target.position;
 	}
 
 	AIDecisionSystem* ActionSystem::decisionSystem() {
@@ -1467,9 +1467,9 @@ namespace ecs {
 		const float					off = burstWalkMeters(actor, go, walked);
 		const bool					closing = episode->walkCheckMeters - off >= kBurstWalkClosingMeters;
 		const std::optional<float>	range = rangeOf(chainWiring.library->queries[go.query->handle.index]);
-		const auto*				   standing = world->getComponent<Location>(walked.entity());
+		const world::WorldPoint		standing = placeOf(*world, walked.entity());
 		const bool					inRange =
-			!range.has_value() || (standing != nullptr && world::distanceMeters(actor.position, standing->point) <= *range);
+			!range.has_value() || (standing.isSomewhere() && world::distanceMeters(actor.position, standing) <= *range);
 		if (inRange && closing) {
 			episode->walkCheckedAt = clockSeconds();
 			episode->walkCheckMeters = off;
@@ -2056,8 +2056,7 @@ namespace ecs {
 		if (names(ends, assets::EndEvent::HeldGone) && progress.heldAtStart > 0 && heldUnits(actor, progress.heldItem) == 0) {
 			return true;
 		}
-		const auto* live =
-			target.entity() != kInvalidEntity && world->isAlive(target.entity()) ? world->getComponent<Location>(target.entity()) : nullptr;
+		const world::WorldPoint live = livePlaceOf(target);
 		if (names(ends, assets::EndEvent::TargetGone)) {
 			switch (target.kind()) {
 				case ChainTarget::Kind::Thing:
@@ -2067,12 +2066,12 @@ namespace ecs {
 					break;
 				case ChainTarget::Kind::StorageContainer:
 				case ChainTarget::Kind::Entity:
-					if (live == nullptr || world::distanceMeters(live->point, progress.targetAtStepStart) > kSameSpotMeters) {
+					if (!live.isSomewhere() || world::distanceMeters(live, progress.targetAtStepStart) > kSameSpotMeters) {
 						return true;
 					}
 					break;
 				case ChainTarget::Kind::Mover:
-					if (live == nullptr) {
+					if (!live.isSomewhere()) {
 						return true;
 					}
 					break;
@@ -2082,7 +2081,7 @@ namespace ecs {
 					break;
 			}
 		}
-		if (names(ends, assets::EndEvent::TargetAsleep) && target.kind() == ChainTarget::Kind::Mover && live != nullptr) {
+		if (names(ends, assets::EndEvent::TargetAsleep) && target.kind() == ChainTarget::Kind::Mover && live.isSomewhere()) {
 			if (const auto* doing = world->getComponent<Action>(target.entity()); doing != nullptr && doing->asleep()) {
 				return true;
 			}
@@ -2090,11 +2089,11 @@ namespace ecs {
 		// A creature followed by a `go` has not left; one a `do` acts on has when it is no longer where the step began, or,
 		// with `beyond`, once it is farther than that from him.
 		if (!names(ends, assets::EndEvent::TargetLeft) || doStep == nullptr || target.kind() != ChainTarget::Kind::Mover ||
-			live == nullptr) {
+			!live.isSomewhere()) {
 			return false;
 		}
-		return step.leftBeyond.has_value() ? world::distanceMeters(live->point, actor.position) > *step.leftBeyond
-										   : world::distanceMeters(live->point, progress.targetAtStepStart) > kSameSpotMeters;
+		return step.leftBeyond.has_value() ? world::distanceMeters(live, actor.position) > *step.leftBeyond
+										   : world::distanceMeters(live, progress.targetAtStepStart) > kSameSpotMeters;
 	}
 
 	uint32_t ActionSystem::heldUnits(const ChainActor& actor, uint32_t item) {

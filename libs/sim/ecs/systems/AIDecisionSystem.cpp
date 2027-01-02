@@ -1091,8 +1091,8 @@ namespace ecs {
 		sourceReach.noteStand(position);
 		// A creature that has walked out of the place there was no way to may be reached again.
 		sourceReach.forgetMovedCreatures([this](EntityID creature) -> std::optional<world::WorldPoint> {
-			const auto* at = world->isAlive(creature) ? world->getComponent<Location>(creature) : nullptr;
-			return at != nullptr ? std::optional(at->point) : std::nullopt;
+			const world::WorldPoint at = world->isAlive(creature) ? placeOf(*world, creature) : world::WorldPoint{};
+			return at.isSomewhere() ? std::optional(at) : std::nullopt;
 		});
 		std::erase_if(sourceReach.waysToProve, [this](const SourceReachMemo::WayToProve& way) {
 			const auto* at = world->isAlive(way.container) ? world->getComponent<Location>(way.container) : nullptr;
