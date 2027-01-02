@@ -27,6 +27,9 @@ class OrbitCamera {
     // World-space camera position.
     glm::vec3 position() const;
 
+    // Unit direction to the light: it rides with the camera, up and to the right of the view.
+    glm::vec3 lightDirection() const;
+
     // Set the closest orbit distance (planet radii). GlobeView picks this from
     // the grid subdivision so a single tile can reach ~50 px even at high n.
     void setMinDistance(float minDist);

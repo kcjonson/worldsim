@@ -278,9 +278,10 @@ namespace construction::snap_guides {
 	/// Squaring on an existing edge from `start` to `end`: the nearest crossing, within
 	/// edgeSnapRadiusMeters of the cursor, of a captured shape line with the edge, at
 	/// the crossing minimum angle or more, on the edge (strictly inside it when
-	/// `strictInterior`). Generation order breaks ties.
+	/// `strictInterior`). Generation order breaks ties. A shape of one point, begun on an
+	/// edge, has the line square to that edge, which joins the study's lines here.
 	[[nodiscard]] std::optional<SquaredPoint>
-	squareOntoEdge(const GuideContext& context, const GuideStudy& study, Vec2d start, Vec2d end, bool strictInterior);
+	squareOntoEdge(const GuideContext& context, GuideStudy& study, Vec2d start, Vec2d end, bool strictInterior);
 
 	/// The guide a result draws for `line`, from its node to `to`, with its right-angle
 	/// marker.

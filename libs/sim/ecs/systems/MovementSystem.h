@@ -47,6 +47,10 @@ public:
     [[nodiscard]] float groundSpeedScale(world::WorldPoint position) const;
 
 private:
+    /// Called at the first look that finds a mover on the spot he was on. Against a built wall, as when another mover pushed him
+    /// off his line past a door's post, he asks for his route again from there; that counts nothing towards giving it up.
+    void askAgainFromTheWall(EntityID entity, world::WorldPoint point, MovementTarget& target, NavPath& route);
+
     /// Called for a mover told to walk kStallLooks metres who has not left the spot he is on. He learns the built walls he
     /// is against, as sight teaches them, and the AI asks for his route again for that. Knowing them all, he stands and
     /// his route is asked for again once; held on the same spot again, it is answered as no known way,
