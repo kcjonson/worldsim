@@ -201,7 +201,7 @@ TEST(UnionRegions, NearCollinearCrossingSliverCollapsesButStaysSimple) {
 	// Simplification must drop the rounded slivers and leave a simple ring with
 	// area matching the true union (A plus the 60,000 x 1,000 bump above it).
 	const Ring a = square(0, 0, 100000, 100000);
-	const Ring b = {{4000, 99000}, {80000, 99030}, {80000, 101000}, {20000, 101000}};
+	const Ring b = {{20000, 99000}, {80000, 99030}, {80000, 101000}, {20000, 101000}};
 
 	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
