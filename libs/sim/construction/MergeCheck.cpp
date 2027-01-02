@@ -157,6 +157,26 @@ namespace construction {
 			}
 		}
 
+		// Two that a short wall of a merge joins end to end, side by side no further than it reaches, are as shut there as
+		// two that meet at a corner.
+		const auto joinedAtTheirEnds = [&](const Line& first, const Line& second) {
+			const auto endsAt = [](const Line& line, const Vec2i64& place) { return line.start == place || line.end == place; };
+			if (std::ranges::none_of(walls, [&](const WallSegment* wall) {
+					const Line link = lineOf(after, *wall);
+					return wall->madeByMerge && ((endsAt(first, link.start) && endsAt(second, link.end)) || (endsAt(first, link.end) && endsAt(second, link.start)));
+				})) {
+				return false;
+			}
+			const Vec2d	 run = world::differenceMillimeters(first.start, first.end);
+			const double length = lengthOf(first);
+			const auto	 along = [&](const Vec2i64& point) {
+				  const Vec2d offset = world::differenceMillimeters(first.start, point);
+				  return (offset.x * run.x + offset.y * run.y) / length;
+			};
+			const auto [low, high] = std::minmax({along(second.start), along(second.end)});
+			return std::min(high, length) - std::max(low, 0.0) <= static_cast<double>(joinReach(first.half, second.half));
+		};
+
 		std::optional<std::vector<std::pair<Line, Line>>> gapsBefore;
 		for (const auto& [first, second] : gapsIn(after, structure, walls, true)) {
 			const auto was = [&](const std::pair<Line, Line>& gap) {
@@ -173,7 +193,7 @@ namespace construction {
 			// The short walls a merge puts in fill what is between others: beside one is no way through.
 			const bool filled = lengthOf(first) <= 2.0 * static_cast<double>(joinReach(first.half, first.half)) ||
 								lengthOf(second) <= 2.0 * static_cast<double>(joinReach(second.half, second.half));
-			if (filled) {
+			if (filled || joinedAtTheirEnds(first, second)) {
 				continue;
 			}
 			if (!gapsBefore) {
@@ -191,19 +211,22 @@ namespace construction {
 		}
 
 		const assets::ConstraintConfig& constraints = assets::ConstructionRegistry::Get().constraints();
-		// A door taken at the least margin may have lost a rounding more since.
+		// A door taken at the least margin may have lost a rounding more since, and the little that a short wall leaning over
+		// the corner takes: the door stands where it did. Before is judged by the same, so merges one after another take no
+		// more between them than one may.
+		constexpr std::int64_t kLeanMm = 20;
 		assets::ConstraintConfig rounded = constraints;
-		rounded.openingMarginMeters -= static_cast<float>(kRoundingMm) / static_cast<float>(geometry::kMillimetersPerMeter);
+		rounded.openingMarginMeters -= static_cast<float>(kRoundingMm + kLeanMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 		const ConstructionValidator		judge(rounded, after, structure.frame);
-		const ConstructionValidator		judgeBefore(constraints, before, stood.frame);
+		const ConstructionValidator		judgeBefore(rounded, before, stood.frame);
 		return after.openings().size() == before.openings().size() && std::ranges::all_of(after.openings(), [&](const Opening& opening) {
-			const auto holds = [&](const ConstructionValidator& judging, const ConstructionWorld& world, const assets::ConstraintConfig& rules) {
+			const auto holds = [&](const ConstructionValidator& judging, const ConstructionWorld& world) {
 				const Opening& there = *world.getOpening(opening.id);
 				return holdsAfterSplit(
-					judging.validateOpening(there.segment, there.t, there.type, there.material, there.thicknessPreset, there.id), static_cast<double>(rules.openingMarginMeters)
+					judging.validateOpening(there.segment, there.t, there.type, there.material, there.thicknessPreset, there.id), static_cast<double>(rounded.openingMarginMeters)
 				);
 			};
-			return after.getSegment(opening.segment)->structure != structure.id || holds(judge, after, rounded) || !holds(judgeBefore, before, constraints);
+			return after.getSegment(opening.segment)->structure != structure.id || holds(judge, after) || !holds(judgeBefore, before);
 		});
 	}
 
