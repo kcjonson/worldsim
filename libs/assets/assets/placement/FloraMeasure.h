@@ -17,8 +17,6 @@
 
 #include <polygon/Polygon.h> // geometry::Ring
 
-#include <glm/vec2.hpp>
-
 #include <cstddef>
 #include <cstdint>
 #include <functional>

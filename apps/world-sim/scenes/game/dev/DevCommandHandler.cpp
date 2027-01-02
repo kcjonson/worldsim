@@ -2102,11 +2102,11 @@ namespace world_sim {
 			for (size_t i = 0; i < trees.size(); ++i) {
 				const assets::FloraTreeSighting& t = trees[i];
 				const glm::vec2					 at(devMetersFromLanding(t.point));
-				// x and y round-trip exactly, so a position read back names the same tree; the distance stays at two decimals.
+				// x and y round-trip exactly, so near the landing a position read back names the same tree; far off the point does.
 				json << (i == 0 ? "" : ",") << "{\"def\":\"" << jsonEscape(t.defName) << "\",\"x\":" << std::defaultfloat
 					 << std::setprecision(std::numeric_limits<float>::max_digits10) << at.x << ",\"y\":" << at.y
 					 << std::fixed << std::setprecision(2) << ",\"ageClass\":\"" << jsonEscape(t.ageClass) << "\",\"variant\":" << t.variant
-					 << ",\"distance\":" << t.distance << "}";
+					 << ",\"distance\":" << t.distance << ",\"point\":" << devPointJson(t.point) << "}";
 			}
 			json << "]}";
 			return {.body = json.str()};
@@ -2147,7 +2147,7 @@ namespace world_sim {
 
 		std::ostringstream json;
 		json << std::fixed << std::setprecision(2) << "{\"rect\":[" << rect.low.x << "," << rect.low.y << "," << rect.high.x << ","
-			 << rect.high.y << "],\"rectAreaM2\":" << m.areaM2 << ",\"measuredAreaM2\":" << m.measuredAreaM2
+			 << rect.high.y << "],\"middle\":" << devPointJson(middle) << ",\"rectAreaM2\":" << m.areaM2 << ",\"measuredAreaM2\":" << m.measuredAreaM2
 			 << ",\"trees\":" << m.treeCount
 			 << ",\"treesPer1000m2\":" << m.treesPerThousandM2 << ",\"canopyCover\":" << std::setprecision(4) << m.canopyCover
 			 << std::setprecision(2) << ",\"woodPer1000m2\":" << m.woodPerThousandM2 << ",\"defs\":[";

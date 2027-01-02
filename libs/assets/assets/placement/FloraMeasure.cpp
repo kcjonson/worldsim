@@ -6,6 +6,8 @@
 #include <boolean/RingBoolean.h>
 #include <predicates/Predicates.h>
 
+#include <glm/vec2.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <map>
