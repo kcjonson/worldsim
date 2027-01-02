@@ -609,7 +609,12 @@ namespace ecs {
 		}
 		const auto* own = world->getComponent<AgentRadius>(actor.entity);
 		const float radius = own != nullptr ? own->radiusMeters : 0.0F;
-		return groundBoxOverlap(frame.meters(actor.position), {}, frame.meters(crate), thingGround(target.entity())) >= -(radius + kGapMeters);
+		if (groundBoxOverlap(frame.meters(actor.position), {}, frame.meters(crate), thingGround(target.entity())) < -(radius + kGapMeters)) {
+			return false;
+		}
+		// A crate packed up against a wall covers ground beyond it.
+		const auto* navigation = world->tryGetSystem<NavigationSystem>();
+		return navigation == nullptr || !navigation->wallBlocksReach(actor.position, crate);
 	}
 
 	std::optional<world::WorldPoint> ActionSystem::sightedAt(const ChainActor& actor, EntityID creature) const {

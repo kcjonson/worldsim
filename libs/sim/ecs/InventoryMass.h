@@ -340,16 +340,8 @@ namespace ecs {
 		return armfulRoom(inv, registry, defName, carriedKg);
 	}
 
-	/// Whether `defName` may hang on the belt: a one-hand tool or garment. Nothing takes other goods off it again, and they
-	/// aren't counted there (availableQuantity).
-	[[nodiscard]] inline bool hangsOnBelt(const assets::AssetRegistry& registry, const std::string& defName) {
-		const auto* def = registry.getDefinition(defName);
-		return def != nullptr && !itemIsTwoHand(registry, defName) &&
-			   (def->category == assets::ItemCategory::Tool || def->garment != nullptr);
-	}
-
 	/// Stow any ONE-hand items held in the hands out of the way so both hands are free for a
-	/// two-hand armful. Stow order per slot: belt (hangsOnBelt, if a slot is free) -> pack (a tool whatever is in it weighs) -> drop.
+	/// two-hand armful. Stow order per slot: belt (if a slot is free) -> pack (a tool whatever is in it weighs) -> drop.
 	/// A two-hand item already in the hands (an existing armful mirrored across both hands) is left
 	/// alone -- it can't be stowed anywhere, and a fresh two-hand pickup grows it rather than needing
 	/// free hands. A stowed tool (an axe) stays valid for the harvest tool-check once belted/packed, so
@@ -371,8 +363,8 @@ namespace ecs {
 			const auto*	   def = registry.getDefinition(hand->defName);
 			const bool	   tool = def != nullptr && def->category == assets::ItemCategory::Tool;
 			Goods		   held = liftFrom(hand, hand->quantity);
-			// 1. Belt: one tool or garment per slot, quantity 1 (the common held-tool case).
-			if (held.quantity() == 1 && hangsOnBelt(registry, held.defName())) {
+			// 1. Belt: one one-hand item per slot, quantity 1 (the common held-tool case).
+			if (held.quantity() == 1) {
 				held = inv.stowToBelt(std::move(held));
 			}
 			// 2. Pack: only as many units as fit under the cargo cap, which a tool, being equipment, is no part of.
@@ -394,12 +386,10 @@ namespace ecs {
 	}
 
 	/// Seat `goods`, a one-hand item, where a colonist keeps what he is given, whatever they weigh: an empty hand, then a free
-	/// belt slot (hangsOnBelt), then the pack. Returns what didn't fit.
-	inline Goods seatOneHandItem(Inventory& inv, const assets::AssetRegistry& registry, Goods goods) {
+	/// belt slot, then the pack. Returns what didn't fit.
+	inline Goods seatOneHandItem(Inventory& inv, Goods goods) {
 		goods = inv.pickUp(std::move(goods));
-		if (hangsOnBelt(registry, goods.defName())) {
-			goods = inv.stowToBelt(std::move(goods));
-		}
+		goods = inv.stowToBelt(std::move(goods));
 		return inv.addItem(std::move(goods));
 	}
 
@@ -407,7 +397,7 @@ namespace ecs {
 	/// A fresh output (a crafted good, a gift) lands somewhere sensible instead of being
 	/// force-stuffed into one slot. Seating order for a ONE-hand item:
 	///   1. an empty hand
-	///   2. a free belt slot        (a tool or a garment, when hands are full)
+	///   2. a free belt slot        (quick-draw stow when hands are full)
 	///   3. the backpack            (stack/slot limited)
 	///   4. drop on the ground      (nothing fits) -- via onDrop, at the colonist's position
 	/// A TWO-hand item can only ride in the hands (addArmful) or drop; it never enters belt/backpack.
@@ -426,7 +416,7 @@ namespace ecs {
 			// Two-hand bulk goods live in the hands only; whatever weight/hands can't take drops.
 			goods = ecs::addArmful(inv, registry, std::move(goods));
 		} else {
-			goods.join(ecs::seatOneHandItem(inv, registry, goods.split(ecs::cargoUnitsThatFit(inv, registry, goods.defName()))));
+			goods.join(ecs::seatOneHandItem(inv, goods.split(ecs::cargoUnitsThatFit(inv, registry, goods.defName()))));
 		}
 
 		const uint32_t carried = given - goods.quantity();

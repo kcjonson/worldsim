@@ -6645,6 +6645,30 @@ namespace ecs::test {
 			NavigationSystem*				nav = nullptr;
 		};
 
+		// A crate packed up against a wall covers ground beyond it, where nobody can lift it.
+		TEST_F(ChainEntryMeshTest, ACrateIsNotLiftedThroughAWall) {
+			actionSystem->setThingGround([](EntityID) { return GroundBox{.center = {0.0F, -0.375F}, .half = {0.5F, 0.375F}}; });
+			const auto commit = construction.commitSegment(
+				construction::test::landingFrame(), {3000, -350}, {9000, -350}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+			);
+			ASSERT_TRUE(commit.ok());
+			for (const auto segment : commit.createdSegments) {
+				construction.setSegmentState(segment, construction::FoundationState::Built);
+			}
+			const glm::vec2 at{6.0F, 0.0F};
+			const EntityID	colonist = createColonist();
+			ecs::setPosition(*world, colonist, kLanding + at + glm::vec2{0.0F, -2.0F});
+			world->addComponent<AgentRadius>(colonist, AgentRadius{.radiusMeters = 0.3F});
+			settle();
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, kLanding + at);
+			world->addComponent<Appearance>(crate, Appearance{"Crate"});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(12.0F, 0.0F)});
+			ASSERT_TRUE(startChainAt(colonist, "place", 0, entityTarget(crate, at), {.destination = placeTarget({12.0F, 0.0F})}));
+			ASSERT_TRUE(runUntil([&] { return startedCount("pickup_packaged") == 1U; }));
+			EXPECT_GT(world::offset(kLanding + at, world->getComponent<ecs::Location>(colonist)->point).y, -0.35F) << "across the wall from it";
+		}
+
 		/// ChainEntryMeshTest whose colony's goals offer kGatheringWork.
 		class ChainMeshGatheringTest : public ChainEntryMeshTest {
 		  protected:

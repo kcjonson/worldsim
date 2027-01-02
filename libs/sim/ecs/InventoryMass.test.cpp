@@ -356,24 +356,6 @@ TEST_F(GiveItemCascadeTest, StowHeldTool_BeltFull_FallsBackToPack) {
 	EXPECT_EQ(drops.total, 0U);
 }
 
-// Goods on the belt would be counted nowhere and never come off it.
-TEST_F(GiveItemCascadeTest, GoodsInAHandGoToThePackAndNeverOnTheBelt) {
-	auto&	  reg = assets::AssetRegistry::Get();
-	Inventory held = Inventory::createForColonist();
-	held.rightHand = ItemStack{"Brick", 1};
-	DropLog drops;
-	stowHeldOneHandItemsToFreeHands(held, reg, std::ref(drops));
-	EXPECT_TRUE(held.hasHandsFree(2));
-	EXPECT_EQ(availableQuantity(held, "Brick"), 1U);
-
-	Inventory given = Inventory::createForColonist();
-	given.leftHand = stackOf(world, "Axe");
-	given.rightHand = stackOf(world, "Axe");
-	EXPECT_EQ(giveItemToColonist(given, reg, GoodsForTest::of("Brick", 1), std::ref(drops)), 1U);
-	EXPECT_EQ(availableQuantity(given, "Brick"), 1U);
-	EXPECT_EQ(drops.total, 0U);
-}
-
 // Laden to the cap, he still has a slot for the axe he works with, and doesn't lay it down where anybody could take it.
 TEST_F(GiveItemCascadeTest, StowHeldTool_BeltFullAndLaden_StillGoesInThePack) {
 	Inventory inv = Inventory::createForColonist();

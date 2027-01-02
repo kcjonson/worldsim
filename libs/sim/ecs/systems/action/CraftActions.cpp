@@ -72,7 +72,7 @@ namespace ecs {
 		// waits for the player to place it. A TOOL is nobody's until somebody's work fetches it, and
 		// one on the crafter would be the crafter's: it goes into storage within reach, else beside the
 		// station. Everything else (raw materials) goes through the canonical "give to colonist"
-		// cascade: an empty hand, then the backpack, then a loose ground drop --
+		// cascade: an empty hand, then a belt slot, then the backpack, then a loose ground drop --
 		// weight-respecting at every step. Keying on category
 		// (not handsRequired) is deliberate: Wood is also two-hand but must stay a carryable
 		// resource, not become a packaged install.
