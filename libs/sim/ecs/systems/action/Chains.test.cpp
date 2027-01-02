@@ -9279,22 +9279,28 @@ namespace ecs::test {
 		auto&		 time = world->getSystem<TimeSystem>();
 		const auto&	 weather = world->getSystem<WeatherSystem>();
 		const auto	 meanOf = [&](std::int64_t day) { return weather.dailyMeanTemperature(kLanding, time.middayOf(day)); };
-		const auto	 today = time.gameDay();
-		std::int64_t warmer = today;
-		while (warmer < today + 400 && meanOf(warmer) < meanOf(today) + 0.2) {
+		// The landing may be on the warmest day of the year, as it is in the south of this planet.
+		const auto	 landed = time.gameDay();
+		std::int64_t coldest = landed;
+		for (std::int64_t day = landed; day < landed + 400; ++day) {
+			coldest = meanOf(day) < meanOf(coldest) ? day : coldest;
+		}
+		std::int64_t warmer = coldest;
+		while (warmer < coldest + 400 && meanOf(warmer) < meanOf(coldest) + 0.2) {
 			++warmer;
 		}
-		ASSERT_LT(warmer, today + 400) << "every day is as warm here";
+		ASSERT_LT(warmer, coldest + 400) << "every day is as warm here";
 		assets::AssetDefinition plant = *assets::AssetRegistry::Get().getDefinition(kCrop);
-		plant.cultivation->sowAtLeastC = static_cast<float>(meanOf(today) + 0.1);
+		plant.cultivation->sowAtLeastC = static_cast<float>(meanOf(coldest) + 0.1);
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(plant));
 
+		time.skipTime(static_cast<double>(coldest - landed) * time.gameDaySeconds());
 		drawTilled(10, 1, 10);
 		setSeedIn(*world, seedStore, 5);
 		run(3.0F);
 		EXPECT_FALSE(strips->openStrips(store->all().front().entity, fields::StripWork::Sow).empty());
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
-		time.skipTime(static_cast<double>(warmer - today) * time.gameDaySeconds());
+		time.skipTime(static_cast<double>(warmer - coldest) * time.gameDaySeconds());
 		run(3.0F);
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 1U);
 	}

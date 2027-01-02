@@ -68,8 +68,9 @@
 //   nobody is through his 10 m strip before the last has come to his.
 // Each round begins with everybody at his work and where he stands for it. The run fails if somebody doesn't get there, or in
 // case 2 if not all twenty looked at their ground. range(1) at 1 has them sow fields tilled beforehand, each fetching the
-// seed for his strip from a storage container of his own 5 m off. Logging is silenced (QuietLogs): an unquieted run prints a line for every
-// tuft turned under and every action begun, inside what is timed.
+// seed for his strip from a storage container of his own 5 m off. That isn't run in case 2: a sower looks at his ground by the
+// same code as a tiller, and at the shipped pace is through his strip before the last has come to his. Logging is silenced
+// (QuietLogs): an unquieted run prints a line for every tuft turned under and every action begun, inside what is timed.
 
 #include "AIDecisionSystem.h"
 #include "../PlaceKeys.test.h"
@@ -1519,7 +1520,8 @@ namespace {
 				world.registerSystem<ecs::WeatherSystem>(ecs::test::planetAt(120, 0));
 				world.registerSystem<ecs::CropSystem>().setFields(&hectares.store, &hectares.worked);
 				for (const fields::Field& field : hectares.store.all()) {
-					hectares.worked.join(fields::axesOf(field), {{field.ring, {}}});
+					const fields::RowAxes drawn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
+					hectares.worked.join(fields::axesOf(field), {fields::movedToRows(drawn, fields::axesOf(field), field.ring).value()});
 				}
 			}
 			strips.setFields(&hectares.store, &hectares.worked);
@@ -1547,7 +1549,8 @@ namespace {
 			strips.setStripsCutPerUpdate(100'000);
 			const auto isCut = [&] {
 				return std::ranges::all_of(hectares.entities, [&](ecs::EntityID field) {
-					return sows ? !strips.openStrips(field, fields::StripWork::Sow).empty() : strips.openStrips(field).size() == 1000U;
+					// 95 of 1.05 m across a hectare are whole, and what is left at its edge is narrower.
+					return sows ? strips.openStrips(field, fields::StripWork::Sow).size() >= 950U : strips.openStrips(field).size() == 1000U;
 				});
 			};
 			for (int update = 0; update < kMostUpdates && !isCut(); ++update) {
