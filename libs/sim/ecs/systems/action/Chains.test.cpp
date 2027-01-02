@@ -8369,6 +8369,46 @@ namespace ecs::test {
 		EXPECT_TRUE(stripOf(colonist).has_value());
 	}
 
+	// Without it whoever lifts the last wood off a field, which makes it clear, puts it down there again to till.
+	TEST_F(ChainFieldAndBoxTest, TheFieldsLastWoodIsBroughtInBeforeWhoeverHoldsItTills) {
+		for (const bool isHauling : {true, false}) { // or it is in his arms from a cut, and no claim takes it anywhere yet
+			SCOPED_TRACE(isHauling);
+			TearDown();
+			SetUp();
+			constexpr uint32_t kWood = 5;
+			uint32_t		   putDown = 0;
+			ai->setDropResourceCallback(countedDrops([&putDown](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
+				putDown += quantity;
+			}));
+			drawField(10, 1);
+			bool isClear = false;
+			strips->setIsClear([&isClear](EntityID) { return isClear; });
+			run(0.5F);
+			const EntityID colonist = createFieldhand({1.0F, 0.5F});
+			const EntityID box = ruledContainer(colonist, {-3.0F, 6.0F}, "Timber", 0, StoragePriority::Medium);
+			if (isHauling) {
+				pileAt(colonist, {2.0F, 0.5F}, "Timber", kWood, kWood);
+				settle();
+				ASSERT_TRUE(runUntil([&] { return ecs::availableQuantity(inventory(colonist), "Timber") == kWood; }));
+			} else {
+				ASSERT_EQ(ecs::liftArmful(inventory(colonist), assets::AssetRegistry::Get(), "Timber", kWood), kWood);
+			}
+			isClear = true;
+			strips->update(0.0F);
+			ASSERT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 1U);
+			ASSERT_EQ(ecs::availableQuantity(inventory(box), "Timber"), 0U);
+			decideAtOnce(colonist);
+			EXPECT_TRUE(runUntil([&] {
+				const bool isIn = ecs::availableQuantity(inventory(box), "Timber") == kWood;
+				EXPECT_TRUE(isIn || !stripOf(colonist).has_value());
+				return isIn || stripOf(colonist).has_value();
+			}));
+			EXPECT_EQ(putDown, 0U);
+			EXPECT_TRUE(dropped.empty());
+			EXPECT_TRUE(runUntil([&] { return isTilling(colonist); }));
+		}
+	}
+
 	// Without it two colonists walk to one strip, or the second stands by while others are open.
 	TEST_F(ChainStripTest, OneStripGoesToOneOfTwoColonistsAndTwoStripsToBoth) {
 		drawField(10, 2);

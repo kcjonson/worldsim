@@ -1,6 +1,6 @@
 # Scenario 65: Till a field
 
-**Status:** draft
+**Status:** played, but for step 2
 **Last verified:** 2027-01-01
 
 Colonists till a drawn field strip by strip, walking along with the work, and what is tilled stays tilled. Specs: [farming.md](../../design/game-systems/world/farming.md), [ground-state-and-strips.md](../../technical/ground-state-and-strips.md#the-work).
@@ -28,10 +28,10 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 ## Steps
 
 1. Click the field (again if a plant takes the first click) and set `time?speed=1`: within seconds the panel reads `Tilled: 0%` under `State`.
-2. `time?speed=3`: while `State` reads `Clearing:` with anything at all, nobody tills. Once it reads `Clear` they do. Each walks slowly along a row, facing along it, with dark soil that follows at their feet and grass still standing ahead; no soil blinks or goes when a strip is finished or left. No two are on one strip, and `Tilled` rises.
+2. `time?speed=3`: while `State` reads `Clearing:` with anything at all, nobody tills. Once it reads `Clear` they do, and whoever has the last of the wood in hand brings it to storage first, or sets it down off the field: none of it lies on the field again. Each walks slowly along a row, facing along it, with dark soil that follows at their feet and grass still standing ahead; no soil blinks or goes when a strip is finished or left. No two are on one strip, and `Tilled` rises.
 3. The card of one tilling reads `Tilling`, and its meter fills from one end of the strip to the other. They go on to the end of it, and only then to another.
 4. Pause while one is in the middle of a strip, and `need?colonist=<id>&need=Hunger&value=5`. Resume: they leave to eat, the soil ends where they stopped, and somebody goes on from there.
-5. See which way one tilling walks along the row, as the next strip may run the other way. Pause, and `give?material=SmallStone&n=1&where=loose&at=<x>,<y>` about 2 m ahead of them, on their row. Resume: they end that strip short of it, whoever is on another strip goes on to its end, and nobody begins a new one while the panel reads `Clearing: 1 loose item`. Nobody stands on the stone. Once it is carried off the field, they till again, the ground it lay on too.
+5. See which way one tilling walks along the row, as the next strip may run the other way. Pause, and `give?material=SmallStone&n=1&where=loose&at=<x>,<y>` about 2 m ahead of them, on their row. Resume: they end that strip short of it, and may pick it up themself; whoever is on another strip goes on to its end, and nobody begins a new one while the panel reads `Clearing: 1 loose item`. Nobody stands on the stone. Once it is carried off the field, they till again, the ground it lay on too.
 6. Open the work table (P): Food has Farming, and that has Plant. `work-priority?colonist=everyone&row=plant&set=forbid`: nobody begins another strip, and `Tilled` comes to a stop. Set it to `inherit`: they till again.
 7. With about half of it tilled, click Turn rows and drag the grip to straight south: whoever was tilling stops at once, what is tilled stays with its furrows, and the new ones run the new way. `Tilled` goes on from about where it was.
 8. Wait until nobody tills: all of the field is dark soil to its outline, with furrows of both directions and no grass, and the panel reads `Tilled: 100%`. A tree standing just off the field whose trunk takes ground on it keeps its half metre of grass, and the panel at 99%: have it felled (Orders, Chop) and the rest is tilled.
