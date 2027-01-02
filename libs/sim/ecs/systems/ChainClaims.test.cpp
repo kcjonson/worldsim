@@ -6561,6 +6561,7 @@ namespace ecs::test {
 		for (uint32_t seed = 1; seed <= 30; ++seed) {
 			SCOPED_TRACE(::testing::Message() << "seed " << seed);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			uint32_t dropped = 0;
 			const auto drop = countedDrops([&](const std::string&, world::WorldPoint, uint32_t quantity, world::WorldPoint) { dropped += quantity; });
 			ai->setDropResourceCallback(drop);
