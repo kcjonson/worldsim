@@ -54,6 +54,7 @@ namespace ecs {
 		/// the epoch moved, those recorded before it moved go once they are kVerdictMinTicks old, however
 		/// many times it moves meanwhile.
 		void keep(const Key& now, std::uint64_t tick) {
+			std::erase_if(tried, [tick](const TriedPlaces& site) { return tick - site.tick >= kTriedTicks; });
 			if (!key.has_value() || key->beliefVersion != now.beliefVersion) {
 				forgetAll();
 				key			 = now;
@@ -265,6 +266,53 @@ namespace ecs {
 		[[nodiscard]] const PlaceKeyChangeLog& verdictChanges() const { return changes; }
 		void								   keepVerdictChanges() { changes.keep(); }
 
+		/// The places at a building site he couldn't get to or was held short of lately. Kept apart from the
+		/// verdicts: in a busy colony those on the first places go before he has tried the last, and he would go between them for
+		/// ever. For the same reason neither the epoch nor his belief moving forgets them.
+		struct TriedPlaces {
+			EntityID					   site = kInvalidEntity;
+			std::uint64_t				   tick = 0; ///< the AI update the last was added in
+			std::vector<world::WorldPoint> places;
+		};
+
+		/// How long after the last they are kept, in AI updates: time to walk to the far side of the site and be held there too.
+		static constexpr std::uint64_t kTriedTicks = ticks::updatesFor(120.0);
+
+		/// Nearer than this to one he tried is that place again: the nearest to him is worked out from where he stands, so it
+		/// moves a little with him. A site's other places mostly lie farther apart.
+		static constexpr double kSamePlaceMeters = 0.25;
+
+		[[nodiscard]] bool hasTried(EntityID site, world::WorldPoint place) const {
+			const auto found = std::ranges::find(tried, site, &TriedPlaces::site);
+			return found != tried.end() && std::ranges::any_of(found->places, [&](const world::WorldPoint& each) {
+				return world::distanceMeters(each, place) < kSamePlaceMeters;
+			});
+		}
+
+		/// He got no nearer to `place` at `site`. False when he had tried it already: he is sent to one again only with no other
+		/// left, so the site is to be given up, and its places are forgotten here.
+		[[nodiscard]] bool noteTried(EntityID site, world::WorldPoint place, std::uint64_t tick) {
+			if (hasTried(site, place)) {
+				forgetTried(site);
+				return false;
+			}
+			auto at = std::ranges::lower_bound(tried, site, {}, &TriedPlaces::site);
+			if (at == tried.end() || at->site != site) {
+				at = tried.insert(at, TriedPlaces{.site = site});
+			}
+			at->tick = tick;
+			at->places.push_back(place);
+			return true;
+		}
+
+		/// The site is given up, or there is no way to any place left.
+		void forgetTried(EntityID site) {
+			std::erase_if(tried, [site](const TriedPlaces& each) { return each.site == site; });
+		}
+
+		/// By site.
+		[[nodiscard]] std::span<const TriedPlaces> placesTried() const { return tried; }
+
 		/// Moves with each of those changes and each to the fields' ends, so a query's recorded wait can tell by one compare.
 		[[nodiscard]] std::uint64_t rulingsVersion() const { return changes.version() + fieldChanges; }
 
@@ -394,6 +442,7 @@ namespace ecs {
 		std::uint8_t		  refusals = 0; // in a row, up to kRefusalsToMeasure
 		std::vector<FieldEnds> fields;		// by field
 		std::uint64_t		  fieldChanges = 0;
+		std::vector<TriedPlaces> tried; // by site
 		std::optional<Key>	 key;
 		std::vector<Verdict> verdicts; // sorted by target
 		PlaceKeyChangeLog	 changes;

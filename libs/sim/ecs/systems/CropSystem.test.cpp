@@ -257,4 +257,33 @@ namespace ecs {
 		EXPECT_NEAR(farm.squareMeters(GroundState::Worked), 16.0, 1.0e-6);
 	}
 
+	// Without it crops ripen inside a house, what stands beside it goes with them, or all of it goes in one update.
+	TEST_F(CropSystemTest, WhatStandsUnderAFloorEndsOnePatchAnUpdateAndTheRestStands) {
+		Farm			 farm(planetAt(120, 0), testPlanetClock());
+		const PlantingId covered = farm.sow(1, quick);
+		const PlantingId halfCovered = farm.sow(2, quick);
+		const PlantingId beside = farm.sow(3, quick);
+		const auto		 sownHalf = std::ranges::find(farm.worked.patches(), fields::GroundUse{GroundState::Sown, halfCovered}, &fields::GroundPatch::use);
+		ASSERT_NE(sownHalf, farm.worked.patches().end());
+		const fields::RowAxes rows = sownHalf->rows;
+		const std::vector<geometry::RegionPolygon> lastMeter{{{{9000, 0}, {10'000, 0}, {10'000, 1000}, {9000, 1000}}, {}}};
+		EXPECT_EQ(farm.crops.reap(halfCovered, rows, lastMeter, 0.5), 0U);
+		const std::int64_t owed = farm.crops.plantings().get(halfCovered)->owed;
+		ASSERT_GT(owed, 0);
+
+		// Each is ten metres by one; this takes the first whole and half the second's width.
+		farm.crops.endUnder(construction::test::landingFrame(), {{{-1000, 1000}, {11'000, 1000}, {11'000, 4500}, {-1000, 4500}}, {}});
+		EXPECT_NEAR(farm.squareMeters(GroundState::Sown), 29.0, 0.01);
+		farm.step(1);
+		EXPECT_NEAR(farm.squareMeters(GroundState::Sown), 19.0, 0.01);
+		EXPECT_EQ(farm.crops.plantings().get(covered), nullptr);
+		farm.step(2);
+		EXPECT_NEAR(farm.worked.squareMetersSown(halfCovered), 4.5, 0.01);
+		EXPECT_NEAR(farm.worked.squareMetersSown(beside), 10.0, 0.01);
+		EXPECT_NEAR(farm.squareMeters(GroundState::Worked), 15.5, 0.01);
+		ASSERT_NE(farm.crops.plantings().get(halfCovered), nullptr);
+		EXPECT_EQ(farm.crops.plantings().get(halfCovered)->owed, owed);
+		EXPECT_TRUE(farm.crops.floors().empty());
+	}
+
 } // namespace ecs

@@ -570,6 +570,31 @@ TEST(MemoryQueries, SourceReachMemoHoldsVerdictsUntilTheyMayNoLongerHold) {
 	EXPECT_EQ(memo.verdictCount(), 0U);
 }
 
+// The places tried at a site are kept whatever moves, until kTriedTicks after the last, and go when one is tried again.
+TEST(MemoryQueries, SourceReachMemoKeepsThePlacesTriedAtASite) {
+	ecs::SourceReachMemo	  memo;
+	constexpr uint64_t		  kAge = ecs::SourceReachMemo::kTriedTicks;
+	constexpr ecs::EntityID	  kSite = 7;
+	constexpr ecs::EntityID	  kOtherSite = 8;
+	ecs::SourceReachMemo::Key now{.connectivityEpoch = 3, .beliefVersion = 5};
+	const world::WorldPoint	  first = kLanding;
+	const world::WorldPoint	  second = kLanding + glm::vec2{0.5F, 0.0F};
+	EXPECT_TRUE(memo.noteTried(kSite, first, 0));
+	EXPECT_TRUE(memo.hasTried(kSite, kLanding + glm::vec2{0.1F, 0.0F})) << "he was pushed a little";
+	EXPECT_FALSE(memo.hasTried(kSite, second));
+	EXPECT_FALSE(memo.hasTried(kOtherSite, first));
+	EXPECT_TRUE(memo.noteTried(kSite, second, 10));
+	EXPECT_TRUE(memo.noteTried(kOtherSite, first, 0));
+
+	now = {.connectivityEpoch = 4, .beliefVersion = 6};
+	memo.keep(now, kAge);
+	EXPECT_FALSE(memo.hasTried(kOtherSite, first)) << "long ago";
+	EXPECT_TRUE(memo.hasTried(kSite, first)) << "the last was later";
+	EXPECT_FALSE(memo.noteTried(kSite, first, kAge)) << "none is left";
+	EXPECT_FALSE(memo.hasTried(kSite, second));
+	EXPECT_TRUE(memo.placesTried().empty());
+}
+
 // Three refusals in a row ask for a walk over his ground, and what that finds is held: that he is shut in as a verdict is,
 // that he is not for kVerdictMinTicks. Neither does a refusal say anything itself.
 TEST(MemoryQueries, SourceReachMemoHoldsHowFarHisGroundReaches) {
