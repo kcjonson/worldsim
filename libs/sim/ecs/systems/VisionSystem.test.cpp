@@ -272,7 +272,8 @@ TEST_F(VisionSystemTest, ASleeperSeesNothingUntilHeWakes) {
 	PlacementExecutor	executor(AssetRegistry::Get());
 	const glm::vec2		known{3.0F, 0.0F};
 	const glm::vec2		later{0.0F, 3.0F};
-	placeTargets(executor, {{20.0F, 20.0F}});
+	// A thing is missed only on ground whose chunk is placed, and more than one chunk may meet here.
+	placeNothingElsewhere(executor);
 	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -761,6 +762,14 @@ TEST_F(SolidDoorTest, SearchingOnChangesIsSearchingAtEveryPass) {
 	};
 	// From here on each walks straight at a wide trunk, with nothing else about until it comes in reach.
 	constexpr int kFirstAlone = 4;
+	constexpr std::int64_t kWideHalfMm = 900;
+	// To the nearest of a wide trunk's outline, which is laid by the north where it stands.
+	const auto metersToTrunk = [&](const world::WorldPoint& from, const world::WorldPoint& trunkMiddle) {
+		const world::Frame there = world::Frame::at(trunkMiddle);
+		const geometry::Vec2i64 eye = there.millimeters(from);
+		const auto past = [&](std::int64_t along) { return static_cast<float>(std::max<std::int64_t>(std::abs(along) - kWideHalfMm, 0)) / 1'000.0F; };
+		return std::hypot(past(eye.x), past(eye.y));
+	};
 	int			  keptBuilds = 0;
 	int			  newBuilds = 0;
 	bool		  reachedTrunk = false;
@@ -782,11 +791,14 @@ TEST_F(SolidDoorTest, SearchingOnChangesIsSearchingAtEveryPass) {
 			float	  step = 0.0F;
 		};
 		std::vector<Walker> walkers;
+		std::vector<world::WorldPoint> trunksAhead;
 		for (int walker = 0; walker < 8; ++walker) {
 			walkers.push_back({.at = walker == 0 ? kWest : anywhere()});
 			if (walker >= kFirstAlone) {
 				walkers.back() = {.at = {1'000.0F, 200.0F * static_cast<float>(walker)}, .step = 0.03F * static_cast<float>(walker)};
-				const NavigationSystem::SolidChange ahead = trunkAt(walkers.back().at + glm::vec2(40.0F, 0.0F), 2'000 + walker, 900);
+				const glm::vec2 trunk = walkers.back().at + glm::vec2(40.0F, 0.0F);
+				const NavigationSystem::SolidChange ahead = trunkAt(trunk, 2'000 + walker, kWideHalfMm);
+				trunksAhead.push_back(kLanding + trunk);
 				onChange.vision.takeSolids({&ahead, 1}, -1'000'000'000);
 				always.vision.takeSolids({&ahead, 1}, -1'000'000'000);
 			}
@@ -852,7 +864,7 @@ TEST_F(SolidDoorTest, SearchingOnChangesIsSearchingAtEveryPass) {
 					EXPECT_EQ(*one->polygon, *other->polygon);
 				}
 				if (static_cast<int>(walker) >= kFirstAlone) {
-					const float toTrunk = 1'000.0F + 40.0F - 0.9F - walkers[walker].at.x;
+					const float toTrunk = metersToTrunk(kLanding + walkers[walker].at, trunksAhead[walker - kFirstAlone]);
 					const float reach = static_cast<float>(onChange.vision.sightBodies(onChange.walkers[walker])->reachMm) / 1'000.0F;
 					if (std::abs(toTrunk - reach) > 0.01F) {
 						EXPECT_EQ(one->polygon != nullptr, toTrunk < reach) << toTrunk << " m away with " << reach << " m of reach";
