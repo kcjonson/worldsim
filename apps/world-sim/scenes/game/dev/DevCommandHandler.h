@@ -274,7 +274,9 @@ namespace world_sim {
 		// sow?id=<field>&area=<square metres>&degreeDays=<n>&daysSinceRipe=<n>: sows so much of the field's Tilled ground with its
 		// crop, taking no seed (TillCommand.h), and with either of the last two sets all it has sown today as far on as that.
 		DevRefusal devSow(const DevCall& cmd);
-		// flora?rect=x0,y0,x1,y1 (metres from the landing, default the camera's view): the trees in the rect
+		// pixel?at=<coordinate> or pixel?x=&y= (the window's logical pixels): a place and its pixel (cameraPixelJson).
+		app::DevResponse devPixel(const DevCall& cmd);
+		// flora?rect=x0,y0,x1,y1[@anchor] (metres from the landing or the anchor, default the camera's view): the trees in the rect
 		// per def and age class, canopy cover, and expected wood (assets::measureFlora). With
 		// age=<name>&near=x,y (and optionally def=) it lists the nearest trees of that age class
 		// instead (assets::nearestTreesOfAge). A route, not a state view, because a state

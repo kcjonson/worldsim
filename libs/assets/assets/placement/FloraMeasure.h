@@ -1,6 +1,6 @@
 #pragma once
 
-// Measures the trees in a world rect: count and density per def, canopy cover, and
+// Measures the trees on an area of ground: count and density per def, canopy cover, and
 // expected wood. The dev flora view (DevCommandHandler) is a thin caller; the maths
 // is here so it is testable without a renderer or a running game.
 //
@@ -34,24 +34,10 @@ namespace assets {
 	inline constexpr const char* kTreeGroup = "trees";
 
 	// Largest rect measured in one call, along each side.
-	inline constexpr float kFloraMaxSpanMeters = 500.0F;
-
-	// Furthest east or south of the landing, either sign, a flora query accepts: 2^24 m, where
-	// a float stops holding whole metres. It leaves room for the
-	// crown padding and the near search half-size added to a query before it is gathered.
-	inline constexpr float kFloraMaxCoordMeters = 16777216.0F;
+	inline constexpr double kFloraMaxSpanMeters = 500.0;
 
 	// Most trees one nearest-of-age query lists.
 	inline constexpr size_t kFloraNearestMax = 20;
-
-	struct FloraRect {
-		float minX = 0.0F;
-		float minY = 0.0F;
-		float maxX = 0.0F;
-		float maxY = 0.0F;
-
-		[[nodiscard]] double area() const { return static_cast<double>(maxX - minX) * static_cast<double>(maxY - minY); }
-	};
 
 	// What the measure needs from a def: whether it is a tree (isTreeDef), the wood one
 	// tree yields, and its age class names in index order (empty when it has none).
@@ -82,17 +68,16 @@ namespace assets {
 
 	// One tree a nearest-of-age query found.
 	struct FloraTreeSighting {
-		std::string defName;
-		glm::vec2	position{0.0F, 0.0F};
-		std::string ageClass;
-		uint16_t	variant = 0;
-		double		distance = 0.0;
+		std::string		  defName;
+		world::WorldPoint point;
+		std::string		  ageClass;
+		uint16_t		  variant = 0;
+		double			  distance = 0.0;
 	};
 
 	struct FloraMeasurement {
-		FloraRect rect;
-		double	  rectAreaM2 = 0.0;
-		// The part of the rect inside loaded chunks; densities and cover are over this.
+		double areaM2 = 0.0;
+		// The part of the area inside loaded chunks; densities and cover are over this.
 		double						 measuredAreaM2 = 0.0;
 		uint32_t					 treeCount = 0;
 		double						 treesPerThousandM2 = 0.0;
@@ -102,15 +87,6 @@ namespace assets {
 		std::vector<FloraDefMeasure> otherTallOccluders; // the rest, by defName; not in the totals or the cover
 	};
 
-	// Whether the point is finite and within kFloraMaxCoordMeters of the landing on both axes.
-	// Check it before converting a query position to a chunk.
-	[[nodiscard]] bool floraPointWithinWorld(float x, float y);
-
-	// Whether `rect` can be measured: both corners within the world (floraPointWithinWorld),
-	// above zero on both axes (so not inverted), and each side at most kFloraMaxSpanMeters.
-	// Check it before gathering anything for the rect.
-	[[nodiscard]] bool floraRectWithinLimits(const FloraRect& rect);
-
 	// Whether the def is in the kTreeGroup placement group.
 	[[nodiscard]] bool isTreeDef(const AssetDefinition& def);
 
@@ -118,32 +94,26 @@ namespace assets {
 	// one, else of its per-harvest amount; 0 when it does not yield Wood.
 	[[nodiscard]] double woodPerTree(const AssetDefinition& def);
 
-	// Measures `entities` over `rect`, whose metres, and `loadedAreas`', are east and south of `origin`.
-	// `loadedAreas` are the disjoint squares placement
-	// holds data for (loaded chunks); only their overlap with the rect is measured.
-	// Entities that are not tall occluders are skipped. A tall occluder is counted when
-	// its position is inside the rect and a loaded area, in `defs` when its def is a
-	// tree and in `otherTallOccluders` otherwise. Every tree passed adds its crown to the
-	// cover, so pass the trees near the rect, not only in it. A def missing from
-	// `traits` is not a tree. A rect that fails floraRectWithinLimits is a precondition
-	// violation: it measures nothing and returns a default-constructed (empty)
-	// measurement, never a truncated one.
+	// Measures the trees of `entities` on `area`, a ring of corners in millimetres east and south of `middle`, a place in or
+	// by it, as `loaded` is: the outlines of the chunks placement holds data for, apart from each other. Only the part of
+	// the area on them is measured. `entities` are of those chunks alone.
+	// Entities that are not tall occluders are skipped. A tall occluder is counted when it stands on the area, in `defs`
+	// when its def is a tree and in `otherTallOccluders` otherwise. Every tree passed adds its crown to the cover, so pass
+	// the trees near the area, not only on it. A def missing from `traits` is not a tree.
 	[[nodiscard]] FloraMeasurement measureFlora(
-		world::WorldPoint									   origin,
-		const FloraRect&									   rect,
-		const std::vector<FloraRect>&						   loadedAreas,
+		world::WorldPoint									   middle,
+		const geometry::Ring&								   area,
+		const std::vector<geometry::Ring>&					   loaded,
 		const std::vector<PlacementExecutor::PlacedHit>&	   entities,
 		const std::unordered_map<std::string, FloraDefTraits>& traits,
 		const CrownLookup&									   crowns
 	);
 
-	// The trees among `entities` whose age class is named `ageClass`, nearest to `near` (metres east and south of
-	// `origin`, as the sightings' positions are) first,
+	// The trees among `entities` whose age class is named `ageClass`, nearest to `near` first,
 	// at most `limit`. With `defName` set, only trees of that def. A tree is what measureFlora
 	// counts as one.
 	[[nodiscard]] std::vector<FloraTreeSighting> nearestTreesOfAge(
-		world::WorldPoint									   origin,
-		glm::vec2											   near,
+		world::WorldPoint									   near,
 		const std::string&									   ageClass,
 		const std::string&									   defName,
 		size_t											   limit,

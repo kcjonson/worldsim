@@ -6,6 +6,8 @@
 #include <ecs/components/Location.h>
 #include <world/coordinates/WorldGrid.h>
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cctype>
 #include <cerrno>
@@ -263,6 +265,40 @@ namespace world_sim {
 			start = semicolon + 1;
 		}
 		return answer;
+	}
+
+	DevRect parseDevRect(std::string_view text, const EntityPlace& entityPlace) {
+		const std::size_t					at = text.find('@');
+		const std::vector<std::string_view> parts = splitCommas(text.substr(0, at));
+		std::array<double, 4>				sides{};
+		bool								wellFormed = parts.size() == sides.size();
+		for (std::size_t side = 0; wellFormed && side < sides.size(); ++side) {
+			const std::optional<double> value = parseNumber(parts[side]);
+			wellFormed = value.has_value();
+			sides[side] = value.value_or(0.0);
+		}
+		if (!wellFormed) {
+			return {.error = "'" + std::string(text) + "' is not a rectangle: give x0,y0,x1,y1 in metres, optionally followed by @ and an anchor"};
+		}
+		DevCoordinate corner;
+		if (at != std::string_view::npos) {
+			std::string						error;
+			const std::optional<DevAnchor> anchor = parseAnchor(text.substr(at + 1), error);
+			if (!anchor) {
+				return {.error = error};
+			}
+			corner.anchor = *anchor;
+		}
+		DevRect rect{.low = {std::min(sides[0], sides[2]), std::min(sides[1], sides[3])}, .high = {std::max(sides[0], sides[2]), std::max(sides[1], sides[3])}};
+		for (const glm::dvec2 offset : {rect.low, {rect.high.x, rect.low.y}, rect.high, {rect.low.x, rect.high.y}}) {
+			corner.offsetMeters = offset;
+			const DevPoint point = resolveDevCoordinate(corner, entityPlace);
+			if (!point.point) {
+				return {.error = point.error};
+			}
+			rect.corners.push_back(*point.point);
+		}
+		return rect;
 	}
 
 	namespace {

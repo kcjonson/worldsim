@@ -163,16 +163,14 @@ namespace world_sim {
 			return "{\"error\":\"" + jsonEscape(message) + "\"}";
 		}
 
-		// A box that holds a chunk's ground, in metres east and south of the landing.
-		assets::FloraRect groundFromLanding(world::ChunkCoordinate chunk) {
-			glm::dvec2 low(std::numeric_limits<double>::max());
-			glm::dvec2 high(std::numeric_limits<double>::lowest());
-			for (const world::WorldPoint corner : world::WorldGrid::active().outline(chunk)) {
-				const glm::dvec2 meters = devMetersFromLanding(corner);
-				low = glm::min(low, meters);
-				high = glm::max(high, meters);
+		// Points in millimetres east and south of `middle`.
+		geometry::Ring millimetersFrom(world::WorldPoint middle, const world::PointRing& points) {
+			geometry::Ring ring;
+			for (const world::WorldPoint& point : points) {
+				const glm::dvec2 meters = world::offsetExact(middle, point);
+				ring.push_back({std::llround(meters.x * 1000.0), std::llround(meters.y * 1000.0)});
 			}
-			return {static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(high.x), static_cast<float>(high.y)};
+			return ring;
 		}
 
 		app::DevResponse badRequest(const std::string& message) {
@@ -399,6 +397,8 @@ namespace world_sim {
 			}
 			return app::DevResponse{.body = visibilityJson(offset)};
 		});
+
+		route("pixel", {DevParam::text("at"), DevParam::number("x"), DevParam::number("y")}, [this](const DevCall& cmd) { return devPixel(cmd); });
 
 		const auto view = [&](const char* what, void (DevCommandHandler::*serialize)(std::ostringstream&)) {
 			registrations.push_back(server.stateProvider(what, [this, serialize] {
@@ -2002,29 +2002,59 @@ namespace world_sim {
 		return app::DevResponse{.body = out.str()};
 	}
 
+	app::DevResponse DevCommandHandler::devPixel(const DevCall& cmd) {
+		const bool byPixel = hasParam(cmd, "x") && hasParam(cmd, "y");
+		if (hasParam(cmd, "x") != hasParam(cmd, "y") || byPixel == hasParam(cmd, "at")) {
+			return badRequest("pixel: give at=<coordinate>, or x= and y= in the window's logical pixels");
+		}
+		int width = 0;
+		int height = 0;
+		cedar::Primitives::getLogicalViewport(width, height);
+		DevPoint place;
+		if (byPixel) {
+			const float x = std::strtof(param(cmd, "x").c_str(), nullptr);
+			const float y = std::strtof(param(cmd, "y").c_str(), nullptr);
+			if (x < 0.0F || y < 0.0F || x > static_cast<float>(width) || y > static_cast<float>(height)) {
+				return badRequest("pixel: that pixel is outside the window, " + std::to_string(width) + " by " + std::to_string(height));
+			}
+			place.point = m_ctx.camera->screenToWorld(x, y, width, height, m_ctx.pixelsPerMeter);
+		} else {
+			place = pointParam(cmd, "at");
+			if (!place.point) {
+				return badRequest("pixel: " + place.error);
+			}
+		}
+		const std::string json = cameraPixelJson(*m_ctx.camera, *place.point, m_ctx.pixelsPerMeter, width, height);
+		return json.empty() ? badRequest("pixel: that place is too far from the camera to have a pixel") : app::DevResponse{.body = json};
+	}
+
 	app::DevResponse DevCommandHandler::devFlora(const DevCall& cmd) {
 		// Far past any crown (the largest planned is 4.9 m across), so every tree whose
 		// crown reaches into the rect is gathered for the cover.
-		constexpr float kCrownReachMeters = 10.0F;
+		constexpr double kCrownReachMeters = 10.0;
 		// How far from near= the nearest-of-age query looks.
-		constexpr float kNearSearchMeters = 200.0F;
+		constexpr double kNearSearchMeters = 200.0;
 
-		// The placed statics over a rect, with the ground of the chunks placement holds data for.
-		std::vector<assets::FloraRect>					  loadedAreas;
+		// The placed statics in the box round an area and so far past it, with the outlines of the chunks placement holds data for.
+		std::vector<geometry::Ring>						  loaded;
 		std::vector<assets::PlacementExecutor::PlacedHit> entities;
-		const auto gather = [&](const assets::FloraRect& area) {
-			const world::PointRing corners{
-				devPointFromLanding(glm::dvec2(area.minX, area.minY)),
-				devPointFromLanding(glm::dvec2(area.maxX, area.minY)),
-				devPointFromLanding(glm::dvec2(area.maxX, area.maxY)),
-				devPointFromLanding(glm::dvec2(area.minX, area.maxY)),
-			};
+		const auto gather = [&](world::WorldPoint middle, const world::PointRing& area, double past) {
+			glm::dvec2 low(0.0);
+			glm::dvec2 high(0.0);
+			for (const world::WorldPoint& corner : area) {
+				const glm::dvec2 at = world::offsetExact(middle, corner);
+				low = glm::min(low, at);
+				high = glm::max(high, at);
+			}
+			low -= past;
+			high += past;
+			const world::PointRing corners{middle + low, middle + glm::dvec2(high.x, low.y), middle + high, middle + glm::dvec2(low.x, high.y)};
 			const world::CornerBox box = world::boxRound(corners);
 			for (const world::ChunkCoordinate& coord : world::WorldGrid::active().chunksCovering(corners)) {
 				if (m_ctx.placementIndex->getChunkIndex(coord) == nullptr) {
 					continue;
 				}
-				loadedAreas.push_back(groundFromLanding(coord));
+				loaded.push_back(millimetersFrom(middle, world::WorldGrid::active().outline(coord)));
 				const std::vector<assets::PlacementExecutor::PlacedHit> hits = m_ctx.placementIndex->placedIn(coord, box.low, glm::vec2(box.size));
 				entities.insert(entities.end(), hits.begin(), hits.end());
 			}
@@ -2060,25 +2090,21 @@ namespace world_sim {
 				return badRequest("flora: " + nearPoint.error);
 			}
 			const glm::vec2 nearMeters(devMetersFromLanding(*nearPoint.point));
-			const float		  nearX = nearMeters.x;
-			const float		  nearY = nearMeters.y;
-			if (!assets::floraPointWithinWorld(nearX, nearY)) {
-				return badRequest("flora: near must be within 16777216 m of the landing on both axes");
-			}
 			const std::string defName = param(cmd, "def");
-			gather({nearX - kNearSearchMeters, nearY - kNearSearchMeters, nearX + kNearSearchMeters, nearY + kNearSearchMeters});
+			gather(*nearPoint.point, {*nearPoint.point}, kNearSearchMeters);
 			describeDefs();
 			const std::vector<assets::FloraTreeSighting> trees =
-				assets::nearestTreesOfAge(devLandingPoint(), {nearX, nearY}, age, defName, assets::kFloraNearestMax, entities, traits);
+				assets::nearestTreesOfAge(*nearPoint.point, age, defName, assets::kFloraNearestMax, entities, traits);
 
 			std::ostringstream json;
-			json << std::fixed << std::setprecision(2) << "{\"age\":\"" << jsonEscape(age) << "\",\"near\":[" << nearX << "," << nearY
+			json << std::fixed << std::setprecision(2) << "{\"age\":\"" << jsonEscape(age) << "\",\"near\":[" << nearMeters.x << "," << nearMeters.y
 				 << "],\"def\":\"" << jsonEscape(defName) << "\",\"searchHalfSizeM\":" << kNearSearchMeters << ",\"trees\":[";
 			for (size_t i = 0; i < trees.size(); ++i) {
 				const assets::FloraTreeSighting& t = trees[i];
+				const glm::vec2					 at(devMetersFromLanding(t.point));
 				// x and y round-trip exactly, so a position read back names the same tree; the distance stays at two decimals.
 				json << (i == 0 ? "" : ",") << "{\"def\":\"" << jsonEscape(t.defName) << "\",\"x\":" << std::defaultfloat
-					 << std::setprecision(std::numeric_limits<float>::max_digits10) << t.position.x << ",\"y\":" << t.position.y
+					 << std::setprecision(std::numeric_limits<float>::max_digits10) << at.x << ",\"y\":" << at.y
 					 << std::fixed << std::setprecision(2) << ",\"ageClass\":\"" << jsonEscape(t.ageClass) << "\",\"variant\":" << t.variant
 					 << ",\"distance\":" << t.distance << "}";
 			}
@@ -2086,41 +2112,42 @@ namespace world_sim {
 			return {.body = json.str()};
 		}
 
-		assets::FloraRect rect;
+		DevRect			  rect;
+		world::WorldPoint middle;
 		if (hasParam(cmd, "rect")) {
-			float x0 = 0.0F;
-			float y0 = 0.0F;
-			float x1 = 0.0F;
-			float y1 = 0.0F;
-			if (std::sscanf(param(cmd, "rect").c_str(), "%f,%f,%f,%f", &x0, &y0, &x1, &y1) != 4 || !std::isfinite(x0) ||
-				!std::isfinite(y0) || !std::isfinite(x1) || !std::isfinite(y1)) {
-				return badRequest("flora: rect must be x0,y0,x1,y1 in metres from the landing");
+			rect = parseDevRect(param(cmd, "rect"), entityLocations(*m_ctx.world));
+			if (rect.corners.empty()) {
+				return badRequest("flora: " + rect.error);
 			}
-			rect = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1)};
+			middle = world::lerp(rect.corners[0], rect.corners[2], 0.5);
 		} else {
-			int w = 0;
-			int h = 0;
-			cedar::Primitives::getLogicalViewport(w, h);
-			const world::GroundBox visible = m_ctx.camera->visibleGround(w, h, m_ctx.pixelsPerMeter).boxFrom(devLandingPoint());
-			const glm::vec2		   low(visible.low);
-			const glm::vec2		   high = low + glm::vec2(visible.size);
-			rect = {low.x, low.y, high.x, high.y};
+			int width = 0;
+			int height = 0;
+			cedar::Primitives::getLogicalViewport(width, height);
+			const world::VisibleGround visible = m_ctx.camera->visibleGround(width, height, m_ctx.pixelsPerMeter);
+			middle = m_ctx.camera->center();
+			rect.corners.assign(visible.corners.begin(), visible.corners.end());
+			const glm::dvec2 center = devMetersFromLanding(middle);
+			const glm::dvec2 half = glm::abs(world::offsetExact(middle, visible.corners[2]));
+			rect.low = center - half;
+			rect.high = center + half;
 		}
-		if (!assets::floraRectWithinLimits(rect)) {
-			return badRequest("flora: rect sides must be above 0 and at most 500 m, and every coordinate within 16777216 m of the landing");
+		const glm::dvec2 sides = rect.high - rect.low;
+		if (sides.x <= 0.0 || sides.y <= 0.0 || sides.x > assets::kFloraMaxSpanMeters || sides.y > assets::kFloraMaxSpanMeters) {
+			return badRequest("flora: rect sides must be above 0 and at most 500 m");
 		}
 
-		gather({rect.minX - kCrownReachMeters, rect.minY - kCrownReachMeters, rect.maxX + kCrownReachMeters, rect.maxY + kCrownReachMeters});
+		gather(middle, rect.corners, kCrownReachMeters);
 		describeDefs();
 		const assets::FloraMeasurement m =
-			assets::measureFlora(devLandingPoint(), rect, loadedAreas, entities, traits, [&registry](const assets::PlacedEntity& tree) {
+			assets::measureFlora(middle, millimetersFrom(middle, rect.corners), loaded, entities, traits, [&registry](const assets::PlacedEntity& tree) {
 				const assets::AssetSilhouette* sil = registry.getSilhouette(tree.templateId);
 				return sil != nullptr && sil->valid ? &sil->rings : nullptr;
 			});
 
 		std::ostringstream json;
-		json << std::fixed << std::setprecision(2) << "{\"rect\":[" << m.rect.minX << "," << m.rect.minY << "," << m.rect.maxX << ","
-			 << m.rect.maxY << "],\"rectAreaM2\":" << m.rectAreaM2 << ",\"measuredAreaM2\":" << m.measuredAreaM2
+		json << std::fixed << std::setprecision(2) << "{\"rect\":[" << rect.low.x << "," << rect.low.y << "," << rect.high.x << ","
+			 << rect.high.y << "],\"rectAreaM2\":" << m.areaM2 << ",\"measuredAreaM2\":" << m.measuredAreaM2
 			 << ",\"trees\":" << m.treeCount
 			 << ",\"treesPer1000m2\":" << m.treesPerThousandM2 << ",\"canopyCover\":" << std::setprecision(4) << m.canopyCover
 			 << std::setprecision(2) << ",\"woodPer1000m2\":" << m.woodPerThousandM2 << ",\"defs\":[";
