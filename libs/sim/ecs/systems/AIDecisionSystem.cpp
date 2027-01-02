@@ -1699,7 +1699,7 @@ namespace ecs {
 	std::vector<world::WorldPoint> AIDecisionSystem::endsOfStrips(EntityID field) const {
 		std::vector<world::WorldPoint> ends;
 		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
-			for (const fields::StripWork work : {fields::StripWork::Till, fields::StripWork::Sow}) {
+			for (const fields::StripWork work : {fields::StripWork::Till, fields::StripWork::Sow, fields::StripWork::Reap}) {
 				for (const OpenStrip& strip : strips->openStrips(field, work)) {
 					ends.push_back(strip.firstEnd);
 					ends.push_back(strip.lastEnd);

@@ -124,6 +124,8 @@ namespace ecs {
 					return GoalType::Seed;
 				case assets::WorkGoal::Sow:
 					return GoalType::Sow;
+				case assets::WorkGoal::Reap:
+					return GoalType::Reap;
 				case assets::WorkGoal::Root:
 				case assets::WorkGoal::Care:
 					break;
@@ -1030,7 +1032,7 @@ namespace ecs {
 				.takeSeconds = takes && actingEntry->duration == assets::ActionDuration::Seconds ? actingEntry->seconds : 0.0F,
 				.cutSkill = takes && actingEntry->duration == assets::ActionDuration::FromDurability ? &actingEntry->skill : nullptr,
 				// Nothing is brought back from a strip.
-				.ranksByTrip = weighsTrip && work.goal != assets::WorkGoal::Till && work.goal != assets::WorkGoal::Sow,
+				.ranksByTrip = weighsTrip && !assets::isWorkedInStrips(work.goal),
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
 				.withdraws = withdraws,
