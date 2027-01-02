@@ -45,7 +45,8 @@ namespace assets {
 			world::SurfaceFieldParams				   field; // as the ground was painted
 		};
 		/// The jobs run on the keeper's workers, and the processor follows the keeper's changes from the chunks it holds now
-		/// on. A chunk is laid out the same whichever scene, and whichever load, places it.
+		/// on, leaving those already placed as they are. A chunk is laid out the same whichever scene, and whichever load,
+		/// places it.
 		explicit AsyncChunkProcessor(Args args)
 			: with(std::move(args)),
 			  plants(
@@ -85,6 +86,11 @@ namespace assets {
 						drop(change.name);
 						break;
 					case world::globe::GroundChangeKind::Ready:
+						// The loading scene's processor placed it for the game's.
+						if (isPlaced(change.name)) {
+							break;
+						}
+						[[fallthrough]];
 					case world::globe::GroundChangeKind::Remade:
 						drop(change.name);
 						place(change.name);
@@ -118,6 +124,11 @@ namespace assets {
 			uint64_t								   version = 0; // of the ground it is placed on
 			uint64_t								   turn = 0;	// in the order they were queued
 		};
+
+		// Whether its things stand on the ground it has now.
+		[[nodiscard]] bool isPlaced(world::ChunkCoordinate chunk) const {
+			return with.ground.isPlaced(chunk, world::globe::GroundScope::All) && with.placement.getChunkIndex(chunk) != nullptr;
+		}
 
 		void place(world::ChunkCoordinate chunk) {
 			using world::globe::GroundScope;
