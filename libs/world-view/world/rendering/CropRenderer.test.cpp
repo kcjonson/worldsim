@@ -377,6 +377,76 @@ namespace {
 		EXPECT_TRUE(renderer->blocksOf(patch).empty());
 	}
 
+	// Without it a plant stands on behind its reaper, comes back for some frames once the strip is done, or is gone for good from
+	// ground that was hardly begun.
+	TEST_F(CropRendererTest, AStandGoesAsItsReaperPassesItAndNoneComesBack) {
+		const PlantingId planting = sow(0, rectangle(0, 0, 20'000, 3000));
+		plantings.setGrowth(planting, {.degreeDays = 320.0});
+		settle(*renderer);
+		const std::size_t		 patch = patchOf(planting);
+		const std::vector<Place> all = listedIn(*renderer, patch);
+		// Those left of the second of the field's strips once it is cut as far as that.
+		const auto past = [&all](std::int64_t cutTo) {
+			std::vector<Place> left = all;
+			std::erase_if(left, [cutTo](const Place& place) {
+				const auto middleOf = [](std::int64_t at) {
+					return (at / kStandMm * kStandMm) + (kStandMm / 2);
+				};
+				const std::int64_t across = middleOf(std::get<3>(place));
+				return middleOf(std::get<2>(place)) < cutTo && across > 1000 && across < 2000;
+			});
+			return left;
+		};
+		const auto reapFrom = [&](std::int64_t from, double millimeters) {
+			const fields::Stretch stretch{
+				.strip =
+					{.field = 1,
+					 .rowMillidegrees = rows.rowMillidegrees,
+					 .band = 1,
+					 .work = fields::StripWork::Reap,
+					 .patch = static_cast<std::uint32_t>(patch)},
+				.worker = 1,
+				.rows = rows,
+				.ground = rectangle(from, 1000, 10'000, 2000).front(),
+				.outline = rectangle(0, 0, 20'000, 3000).front().outer,
+				.from = from,
+				.to = 10'000,
+				.crop = crop,
+			};
+			worked.begin(stretch);
+			EXPECT_TRUE(worked.moveOn(1, stretch.strip, millimeters));
+			return stretch.strip;
+		};
+		const auto finish = [&](const fields::StripKey& strip) {
+			worked.end(strip);
+			const auto cut = [&](const fields::Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground) {
+				worked.move(stretch.rows, ground, sownWith(planting), kWorked);
+			};
+			EXPECT_EQ(worked.joinEnded(cut), strip);
+		};
+
+		const fields::StripKey first = reapFrom(0, 1000.0);
+		frame(*renderer);
+		EXPECT_EQ(listedIn(*renderer, patch), past(1000));
+		EXPECT_LT(past(1000).size(), all.size());
+		ASSERT_TRUE(worked.moveOn(1, first, 2240.0));
+		frame(*renderer);
+		EXPECT_EQ(listedIn(*renderer, patch), past(3240));
+		finish(first);
+		for (int each = 0; each < 10; ++each) {
+			frame(*renderer);
+			ASSERT_EQ(listedIn(*renderer, patch), past(3240)) << "frame " << each;
+		}
+		EXPECT_EQ(past(3240), laidOut(planting));
+
+		const fields::StripKey second = reapFrom(3240, 15.0); // past the middle of a stand, and too little to cut
+		frame(*renderer);
+		EXPECT_EQ(listedIn(*renderer, patch), past(3255));
+		finish(second);
+		settle(*renderer);
+		EXPECT_EQ(listedIn(*renderer, patch), past(3240));
+	}
+
 	// Without it a ripe field far off is bare soil, its plants go all at once, or ones out of view are sent.
 	TEST_F(CropRendererTest, StandsFadeWithZoomAndTheirColourTakesTheSoil) {
 		const PlantingId planting = sow(0, rectangle(0, 0, 10'000, 10'000));

@@ -6,7 +6,8 @@
 // into blocks of ground, in metres from a block's middle along its rows, and only blocks in view are sent.
 //
 // A patch is listed again when its ground changes or a day moves a stand of it to another stage: a few blocks a frame, one
-// patch after another, and the lists before draw until all the new ones are there. Meshes come from the registry's templates,
+// patch after another, and the lists before draw until all the new ones are there. A stand a reaper has passed is taken out of
+// the lists there are, so it goes at their feet and never comes back. Meshes come from the registry's templates,
 // which the load makes for every stage of every crop, and go to the GPU one a frame once the crop is first sown, which is
 // before it sprouts. Main thread only.
 
@@ -117,11 +118,23 @@ namespace worldview {
 			std::uint32_t			   stands = 0; // with those not up yet
 		};
 
+		/// A stretch whose stands have gone as far as it was last seen to have come.
+		struct Reaped {
+			fields::Stretch				 stretch;
+			std::int64_t				 slots = 0; // whose middles it had passed, counted from the rows' origin
+			std::optional<std::uint64_t> endedAt;	// the patch's revision when it was gone: lists from then on are without its ground
+		};
+
 		struct Patch {
 			std::optional<Lists>			shown;
 			std::optional<Lists>			next;
 			std::vector<fields::StandBlock> toList; // for `next`
+			std::vector<Reaped>				reaped;
+			bool							isToBeListedAgain = false; // stands are out of `shown` on ground that was not cut after all
 		};
+
+		void		followReaping(const fields::WorkedGround& worked);
+		static void takeOutPassed(Lists& lists, const fields::Stretch& stretch);
 
 		/// Uploads one more of the crop's meshes.
 		void uploadNext(Crop& crop, const assets::AssetDefinition& plant) const;
