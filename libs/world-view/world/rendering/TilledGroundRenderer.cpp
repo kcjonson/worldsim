@@ -92,6 +92,11 @@ namespace worldview {
 			};
 		}
 
+		/// What the ground of a stretch that is drawn becomes.
+		fields::GroundState madeBy(const fields::Stretch& stretch) {
+			return stretch.strip.work == fields::StripWork::Reap ? fields::GroundState::Worked : fields::GroundState::Tilled;
+		}
+
 		bool isSameStretch(const fields::Stretch& one, const fields::Stretch& other) {
 			return one.strip == other.strip && one.from == other.from && one.to == other.to && one.rows == other.rows &&
 				   one.ground == other.ground;
@@ -213,7 +218,7 @@ namespace worldview {
 			if (isMoved && rowsInView(shown.stretch.rows, shown.drawn.origin, shown.drawn.reachMeters, frame)) {
 				cutToReached(shown);
 			}
-			add(shown.drawn, shown.stretch.rows, fields::GroundState::Tilled, bare);
+			add(shown.drawn, shown.stretch.rows, madeBy(shown.stretch), bare);
 		}
 		drawInView();
 	}
@@ -230,7 +235,7 @@ namespace worldview {
 			}
 		}
 		for (const fields::Stretch& stretch : worked.stretches()) {
-			if (stretch.strip.work != fields::StripWork::Till) {
+			if (stretch.strip.work == fields::StripWork::Sow) {
 				continue; // it is drawn as the ground it is, till it is Sown
 			}
 			const bool isShown =
@@ -238,7 +243,7 @@ namespace worldview {
 			if (!isShown) {
 				ShownStretch& added = stretches.emplace_back();
 				added.stretch = stretch;
-				added.whole = buildTilledGroundMesh({&stretch.ground, 1}).value_or(TilledGroundMesh{});
+				added.whole = buildTilledGroundMesh({&stretch.ground, 1}, stubbleOn(madeBy(stretch))).value_or(TilledGroundMesh{});
 				added.drawn.origin = added.whole.origin;
 				added.drawn.reachMeters = added.whole.reachMeters;
 			}
@@ -247,12 +252,12 @@ namespace worldview {
 
 	void TilledGroundRenderer::keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds) {
 		const auto joined = std::ranges::find_if(grounds, [&shown](const fields::GroundPatch& each) {
-			return each.rows == shown.stretch.rows && each.use.state == fields::GroundState::Tilled;
+			return each.rows == shown.stretch.rows && each.use.state == madeBy(shown.stretch);
 		});
 		if (joined == grounds.end()) {
 			return; // too little was worked
 		}
-		// All of them: the ground may have been Worked until now, or be sown already.
+		// All of them: the ground may have been Worked or Sown until now, or be sown already.
 		std::vector<Awaited> awaited = notYetDrawn(grounds);
 		if (awaited.empty()) {
 			return;
@@ -261,7 +266,7 @@ namespace worldview {
 		keep({
 			.mesh = std::move(shown.drawn),
 			.rows = shown.stretch.rows,
-			.state = fields::GroundState::Tilled,
+			.state = madeBy(shown.stretch),
 			.joinedTo = static_cast<std::size_t>(std::distance(grounds.begin(), joined)),
 			.awaited = std::move(awaited),
 		});
@@ -388,6 +393,8 @@ namespace worldview {
 		const TilledGroundMesh part = partBetween(shown.whole, low, high);
 		uploadAll(part.soil, shown.drawn.soil);
 		uploadAll(part.furrows, shown.drawn.furrows);
+		uploadAll(part.straws, shown.drawn.straws);
+		shown.drawn.strawBoxes = part.strawBoxes;
 		shown.cutAt = reached;
 	}
 

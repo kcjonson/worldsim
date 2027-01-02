@@ -100,7 +100,7 @@ namespace ecs {
 		}
 		void add(StateHash& hash, const MoverKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const AnimalKey& key) { hash.addAll(key.chunk.key(), key.group, key.number); }
-		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment, key.work); }
+		void add(StateHash& hash, const fields::StripKey& key) { hash.addAll(key.field, key.rowMillidegrees, key.band, key.segment, key.work, key.patch); }
 		void add(StateHash& hash, const EntityKey& key) { hash.add(key.entity); }
 		void add(StateHash& hash, const SpotIndex& index) { hash.add(index.value); }
 		void add(StateHash& hash, const DrawIndex& index) { hash.add(index.value); }
@@ -656,7 +656,7 @@ namespace ecs {
 			uint64_t sum = 0;
 			for (const GoalType type :
 				 {GoalType::Haul, GoalType::Harvest, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged,
-				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed, GoalType::Sow}) {
+				  GoalType::Marked, GoalType::Field, GoalType::Till, GoalType::Seed, GoalType::Sow, GoalType::Reap}) {
 				GoalTaskRegistry::Get().forEachGoalOfType(type, [&sum](const GoalTask& goal) {
 					StateHash hash(goal.id);
 					add(hash, goal);
@@ -847,7 +847,7 @@ namespace ecs {
 					add(into, stretch.ground);
 					add(into, stretch.outline);
 					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded, stretch.crop, stretch.seedUnits);
-					into.addAll(stretch.size.widthMm, stretch.size.lengthMm);
+					into.addAll(stretch.size.widthMm, stretch.size.lengthMm, stretch.reapedSquareMeters, stretch.unitsPerSquareMeter);
 				});
 			}
 			return hash.value();

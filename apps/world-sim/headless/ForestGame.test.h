@@ -14,15 +14,18 @@
 #include <worldgen/globe/PlaceLatLon.h>
 #include <worldgen/orbit/PlanetClock.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 
 namespace world_sim::testing {
 
-	inline std::shared_ptr<const worldgen::GeneratedWorld> forest() {
+	/// Its mean temperature in tenths of a degree, the same all year.
+	inline std::shared_ptr<const worldgen::GeneratedWorld> forest(std::int16_t meanTemperature = 0) {
 		using worldgen::WorldField;
 		const auto planet =
 			world::globe::test_support::makeUniform(world::WorldGrid::active().planet(), worldgen::Biome::TemperateDeciduousForest);
+		std::ranges::fill(planet->data.temperatureMean, meanTemperature);
 		planet->validFields |= static_cast<std::uint32_t>(WorldField::FlowAccum) | static_cast<std::uint32_t>(WorldField::Downhill) |
 							   static_cast<std::uint32_t>(WorldField::Precipitation) |
 							   static_cast<std::uint32_t>(WorldField::TemperatureMean) |

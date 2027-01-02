@@ -323,8 +323,9 @@ namespace ecs {
 						   world::chunkText(animal.chunk);
 				},
 				[](const fields::StripKey& strip) {
+					const std::string patch = strip.work == fields::StripWork::Reap ? " on patch " + std::to_string(strip.patch) : std::string();
 					return "strip " + std::to_string(strip.segment) + " of band " + std::to_string(strip.band) + " in rows at " +
-						   std::to_string(strip.rowMillidegrees) + " of field " + std::to_string(strip.field);
+						   std::to_string(strip.rowMillidegrees) + patch + " of field " + std::to_string(strip.field);
 				}
 			);
 		}

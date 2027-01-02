@@ -455,7 +455,18 @@ namespace ecs::test {
   <work id="till" goal="till" category="tilling" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
   <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
-  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" stubbleSquareMetersPerHour="144" skill="Farming"/></action>
+</colonyWork>)";
+		/// Reaping what is ripe, and tilling again where it stood.
+		constexpr const char* kReapAndTillWork = R"(<colonyWork>
+  <row id="reaping" label="Reaping"/>
+  <work id="till" goal="till" category="reaping" rung="committed_work"><source query="ripe_strip"/><chain id="till"/></work>
+  <work id="reap_field" goal="reap" category="reaping" rung="committed_work"><source query="ripe_strip"/><chain id="reap_strip"/></work>
+  <query id="ripe_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/><weigh fact="past_ripe" by="600"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <chain id="reap_strip"><go to="source"/><do action="cut_strip" claims="use"/></chain>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" stubbleSquareMetersPerHour="144" skill="Farming"/></action>
+  <action id="cut_strip" label="Cut" interruptable="true" pays="along"><reap squareMetersPerHour="36" skill="Farming"/></action>
 </colonyWork>)";
 		/// Tilling at the real rate beside stocking on its own rung, as shipped.
 		constexpr const char* kTillAndStockWork = R"(<colonyWork>
@@ -8117,7 +8128,14 @@ namespace ecs::test {
 				return drawOutline(metersRectangle(0, 0, length, width), static_cast<std::size_t>(length / 10 * width));
 			}
 			uint64_t drawOutline(const geometry::Ring& outline, std::size_t stripCount) {
-				const fields::FieldStore::Added added = store->add(frame, outline, 0);
+				const EntityID field = addField(outline, 0);
+				EXPECT_TRUE(runUntil([&] { return strips->openStrips(field).size() == stripCount; }, 10.0F));
+				const std::vector<const GoalTask*> goals = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till);
+				EXPECT_EQ(goals.size(), 1U);
+				return goals.empty() ? 0 : goals.front()->id;
+			}
+			EntityID addField(const geometry::Ring& outline, std::int32_t rowMillidegrees) {
+				const fields::FieldStore::Added added = store->add(frame, outline, rowMillidegrees);
 				EXPECT_EQ(added.refusal, "");
 				EXPECT_EQ(store->setCrop(added.id, crop), "");
 				const EntityID field = world->createEntity();
@@ -8130,10 +8148,7 @@ namespace ecs::test {
 				root.status = GoalStatus::Blocked;
 				GoalTaskRegistry::Get().createGoal(std::move(root));
 				ground = {{.corners = frame.ring(outline), .known = true}};
-				EXPECT_TRUE(runUntil([&] { return strips->openStrips(field).size() == stripCount; }, 10.0F));
-				const std::vector<const GoalTask*> goals = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Till);
-				EXPECT_EQ(goals.size(), 1U);
-				return goals.empty() ? 0 : goals.front()->id;
+				return field;
 			}
 
 			struct Meters {
@@ -8448,6 +8463,42 @@ namespace ecs::test {
 			std::int16_t swing = 0; // of the year's warmth about 12 C, in tenths of a degree
 		};
 
+		/// What stands ripe is reaped, and none of a field is left to till. Each pile that is set down is kept with its place.
+		class ChainReapingTest : public ChainSowingTest {
+		  protected:
+			struct Pile {
+				uint32_t  units = 0;
+				glm::vec2 at{0.0F};
+			};
+			ChainReapingTest() { tillWork = kReapAndTillWork; }
+			void SetUp() override {
+				ChainSowingTest::SetUp();
+				reaped.clear();
+				strips->setDropResourceCallback(countedDrops([this](const std::string&, world::WorldPoint at, uint32_t units, world::WorldPoint) {
+					reaped.push_back({.units = units, .at = world::offset(kLanding, at)});
+				}));
+			}
+
+			/// Sown today, all of it or from one place along the rows to another.
+			fields::PlantingId sowGround(std::int64_t lowX, std::int64_t highX, std::int64_t width) {
+				return crops->sow(store->all().front(), {{metersRectangle(lowX, 0, highX, width), {}}});
+			}
+			void ripen(fields::PlantingId planting, double daysSinceRipe = 0.0) {
+				crops->setGrowth(planting, {.degreeDays = kRipeDegreeDays, .daysSinceRipe = daysSinceRipe});
+			}
+			fields::PlantingId drawRipe(std::int64_t length, std::int64_t width, double daysSinceRipe = 0.0) {
+				drawTilled(length, width, length);
+				const fields::PlantingId planting = sowGround(0, length, width);
+				ripen(planting, daysSinceRipe);
+				return planting;
+			}
+			[[nodiscard]] uint32_t unitsReaped() const {
+				return std::accumulate(reaped.begin(), reaped.end(), 0U, [](uint32_t sum, const Pile& pile) { return sum + pile.units; });
+			}
+
+			std::vector<Pile> reaped;
+		};
+
 		/// One who tills a long field, a storage container and a pile for it near by.
 		class ChainFieldAndBoxTest : public ChainTillingTest {
 		  protected:
@@ -8701,21 +8752,34 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !till().has_value() || till()->status != OptionStatus::Selected; }, 3.0F));
 	}
 
-	// Without it a narrow strip takes as long as a whole one, skill does nothing, or work goes at another pace in long updates.
+	// Without it a narrow strip takes as long as a whole one, skill does nothing, ground that was reaped is as slow as any, or work
+	// goes at another pace in long updates.
 	TEST_F(ChainTillingTest, AStripTakesTheTimeItsAreaSays) {
 		struct Case {
 			std::int64_t widthMm;
 			float		 level;
 			int			 updates; // for the same 300 game seconds
 			double		 millimeters;
+			std::int64_t reapedMm = 0; // of the width, where a crop has been cut
 		};
 		for (const Case& each : std::initializer_list<Case>{
-				 {1000, 10.0F, 50, 3000.0}, {1000, 10.0F, 1, 3000.0}, {600, 10.0F, 50, 5000.0}, {1000, 0.0F, 50, 3000.0 / 1.8}
+				 {1000, 10.0F, 50, 3000.0},
+				 {1000, 10.0F, 1, 3000.0},
+				 {600, 10.0F, 50, 5000.0},
+				 {1000, 0.0F, 50, 3000.0 / 1.8},
+				 {1000, 0.0F, 50, 12'000.0 / 1.8, 1000},
+				 {1000, 10.0F, 50, 4800.0, 500},
 			 }) {
 			SCOPED_TRACE(each.millimeters);
 			TearDown();
 			SetUp();
 			drawOutline({{0, 0}, {10'000, 0}, {10'000, each.widthMm}, {0, each.widthMm}}, 1);
+			if (each.reapedMm > 0) {
+				const fields::RowAxes						rows = fields::axesOf(store->all().front());
+				const std::vector<geometry::RegionPolygon> stubble{{{{0, 0}, {10'000, 0}, {10'000, each.reapedMm}, {0, each.reapedMm}}, {}}};
+				worked.join(rows, stubble);
+				worked.move(rows, stubble, {.state = fields::GroundState::Tilled}, {.state = fields::GroundState::Worked});
+			}
 			const EntityID colonist = createFieldhand({-3.0F, 0.3F});
 			world->addComponent<Skills>(colonist).setLevel("Farming", each.level);
 			settle();
@@ -9175,12 +9239,192 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return sown() > 2.99; }, 60.0F));
 		ASSERT_EQ(seedIn(container) + seedIn(sowers[0]) + seedIn(sowers[1]) + seedIn(sowers[2]), 0U) << "each brought one for 0.3";
 
+		putSeedIn(seedStore, 1); // which none of them knows of
 		worked.join(fields::axesOf(store->all().front()), {{metersRectangle(0, 3, 10, 4), {}}});
 		ASSERT_TRUE(runUntil([&] { return sown() > 9.9; }, 60.0F));
+		putSeedIn(seedStore, 0);
 		run(5.0F);
 		EXPECT_NEAR(sown(), 10.0, 0.05) << "three units' ground, and no more";
 		EXPECT_FALSE(strips->mayBeginStrip(field, fields::StripWork::Sow));
 		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
+	}
+
+	// Without it grain is made or lost where a strip gives part of a unit, where somebody is called away or the rows are turned under
+	// them, or between several.
+	TEST_F(ChainReapingTest, APlantingGivesTheSameHoweverItIsCutUp) {
+		enum class Broken : std::uint8_t { Never, EachTime, ByTurnedRows };
+		struct Case {
+			int			reapers;
+			Broken		broken;
+			std::size_t leastPiles;
+		};
+		for (const Case& each :
+			 {Case{1, Broken::Never, 3}, Case{1, Broken::EachTime, 8}, Case{1, Broken::ByTurnedRows, 3}, Case{4, Broken::Never, 3}}) {
+			SCOPED_TRACE(each.reapers * 10 + static_cast<int>(each.broken));
+			TearDown();
+			SetUp();
+			crop = defineCrop(0.5F, 1.05F);
+			drawRipe(10, 3);
+			std::vector<EntityID> reapers;
+			for (int reaper = 0; reaper < each.reapers; ++reaper) {
+				reapers.push_back(createFieldhand({-3.0F, 0.5F + static_cast<float>(reaper)}));
+			}
+			settle();
+			bool isTurned = false;
+			ASSERT_TRUE(runUntil(
+				[&] {
+					if (each.broken != Broken::Never && !isTurned && isTilling(reapers.front()) &&
+						stretchOf(reapers.front())->workedMm > 1700.0) {
+						if (each.broken == Broken::EachTime) {
+							ecs::setPosition(*world, reapers.front(), kLanding + glm::vec2{-3.0F, 0.5F}); // too far from his work
+						} else {
+							EXPECT_EQ(store->setRows(store->all().front().id, 90'000), "");
+							isTurned = true;
+						}
+					}
+					return crops->plantings().all().empty();
+				},
+				900.0F
+			));
+			EXPECT_EQ(unitsReaped(), 30U);
+			EXPECT_GE(reaped.size(), each.leastPiles);
+			EXPECT_NEAR(squareMeters(fields::GroundState::Worked), 30.0, 0.01);
+			run(1.0F);
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Reap), 0U);
+		}
+	}
+
+	// Without it a harvest waits for the field to be cleared of its own grain, a stretch is strewn in many piles, or what has stood
+	// too long gives as much as ever.
+	TEST_F(ChainReapingTest, EachStretchLeavesOnePileWhateverLiesOnTheField) {
+		for (const double daysSinceRipe : {0.0, 6.0}) {
+			SCOPED_TRACE(daysSinceRipe);
+			TearDown();
+			SetUp();
+			const fields::PlantingId planting = drawRipe(20, 1, daysSinceRipe);
+			const double			 rate = crops->unitsPerSquareMeter(planting);
+			ASSERT_TRUE(daysSinceRipe == 0.0 ? rate == 1.0 : rate > 0.1 && rate < 0.9) << rate;
+			strips->setIsClear([](EntityID) { return false; });
+			createFieldhand({-3.0F, 0.5F});
+			settle();
+			ASSERT_TRUE(runUntil([&] { return crops->plantings().all().empty(); }, 200.0F));
+			ASSERT_EQ(reaped.size(), 2U);
+			EXPECT_EQ(unitsReaped(), static_cast<uint32_t>(20.0 * rate + 0.001));
+			for (const Pile& pile : reaped) {
+				EXPECT_NEAR(std::remainder(pile.at.x, 10.0F), 0.0F, 0.1F) << "where the stretch ended";
+				EXPECT_NEAR(pile.at.y, 0.5F, 0.1F);
+			}
+		}
+	}
+
+	// Without it what is not ripe yet is cut with what is.
+	TEST_F(ChainReapingTest, OnlyTheRipePlantingOfAFieldIsReaped) {
+		drawTilled(10, 2, 10);
+		ripen(sowGround(0, 5, 2));
+		auto& time = world->getSystem<TimeSystem>();
+		time.skipTime(time.gameDaySeconds());
+		world->update(kTick);
+		const fields::PlantingId green = sowGround(5, 10, 2);
+		createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return crops->plantings().all().size() == 1; }, 120.0F));
+		run(5.0F);
+		EXPECT_EQ(unitsReaped(), 10U);
+		EXPECT_NEAR(sown(), 10.0, 0.01);
+		EXPECT_NE(crops->plantings().get(green), nullptr);
+	}
+
+	// Without it a strip of one planting is taken for that of the other beside it, and its grain is counted at the other's yield.
+	TEST_F(ChainReapingTest, TwoRipePlantingsSideBySideEachGiveTheirOwn) {
+		drawTilled(10, 2, 10);
+		const fields::PlantingId older = sowGround(0, 5, 2);
+		auto&					 time = world->getSystem<TimeSystem>();
+		time.skipTime(time.gameDaySeconds());
+		world->update(kTick);
+		const fields::PlantingId newer = sowGround(5, 10, 2);
+		ASSERT_NE(older, newer);
+		ripen(older, 6.0);
+		ripen(newer);
+		const double rate = crops->unitsPerSquareMeter(older);
+		ASSERT_TRUE(rate > 0.1 && rate < 0.9) << rate;
+		createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return crops->plantings().all().empty(); }, 200.0F));
+		EXPECT_EQ(reaped.size(), 4U);
+		EXPECT_EQ(unitsReaped(), 10U + static_cast<uint32_t>(10.0 * rate + 0.001));
+	}
+
+	// Without it what somebody has cut is lost when the rest of the planting dies back under them, or they go on at nothing.
+	TEST_F(ChainReapingTest, WhatWasCutIsKeptWhenThePlantingDiesBack) {
+		const fields::PlantingId planting = drawRipe(10, 1);
+		const EntityID			 colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 3200); }, 60.0F));
+		const auto cut = static_cast<uint32_t>(stretchOf(colonist)->workedMm / 1000.0);
+		ripen(planting, 1000.0);
+		run(1.0F);
+		EXPECT_EQ(action(colonist).workedStrip(), nullptr);
+		EXPECT_TRUE(worked.stretches().empty());
+		EXPECT_TRUE(crops->plantings().all().empty());
+		EXPECT_NEAR(squareMeters(fields::GroundState::Worked), 10.0, 0.01);
+		ASSERT_EQ(reaped.size(), 1U);
+		EXPECT_EQ(reaped.front().units, cut);
+	}
+
+	// Without it a crop goes with its field, or a field drawn over it in other rows leaves it standing.
+	TEST_F(ChainReapingTest, WhatOutlivedItsFieldIsReapedFromTheNextDrawnOverIt) {
+		drawRipe(10, 2);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		settle();
+		ASSERT_EQ(store->remove(store->all().front().id), "");
+		run(5.0F);
+		EXPECT_NEAR(sown(), 20.0, 0.01);
+		EXPECT_FALSE(stripOf(colonist).has_value()) << "it is nobody's work";
+
+		addField(metersRectangle(0, 0, 10, 2), 30'000);
+		ASSERT_TRUE(runUntil([&] { return crops->plantings().all().empty(); }, 180.0F));
+		EXPECT_EQ(unitsReaped(), 20U);
+	}
+
+	// Without it somebody tills beside what still stands, which leaves slivers, or over the grain that lies there.
+	TEST_F(ChainReapingTest, TheGroundIsTilledOnceAllIsReapedAndCarriedOff) {
+		crop = defineCrop(0.5F, 1.05F);
+		drawRipe(10, 2);
+		putSeedIn(seedStore, 1000);
+		bool isCarriedOff = false;
+		strips->setIsClear([&](EntityID) { return sown() > 0.0 || isCarriedOff; });
+		createFieldhand({-3.0F, 0.5F});
+		createFieldhand({-3.0F, 1.5F});
+		settle();
+		run(kTick);
+		ASSERT_TRUE(runUntil(
+			[&] {
+				EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+				return crops->plantings().all().empty() || HasFailure();
+			},
+			120.0F
+		));
+		run(5.0F);
+		EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Till), 0U);
+		isCarriedOff = true;
+		EXPECT_TRUE(runUntil([&] { return squareMeters(fields::GroundState::Tilled) > 19.99; }, 60.0F));
+		EXPECT_NEAR(squareMeters(fields::GroundState::Worked), 0.0, 0.01);
+	}
+
+	// Without it what was tilled before waits beside ground nobody may till yet, until the last of a ripe planting is gone.
+	TEST_F(ChainReapingTest, TilledGroundIsSownWhileWhatIsRipeHoldsUpTheTilling) {
+		crop = defineCrop(0.5F, 1.05F);
+		drawField(10, 3);
+		const EntityID field = store->all().front().entity;
+		till(0, 10, 1);
+		run(2.0F);
+		ASSERT_TRUE(strips->mayBeginStrip(field));
+		ASSERT_TRUE(strips->openStrips(field, fields::StripWork::Sow).empty()) << "5 cm of it is still to be tilled";
+		ripen(sowGround(0, 5, 1));
+		run(2.0F);
+		EXPECT_FALSE(strips->mayBeginStrip(field));
+		EXPECT_FALSE(strips->openStrips(field, fields::StripWork::Sow).empty());
+		EXPECT_TRUE(strips->mayBeginStrip(field, fields::StripWork::Sow));
 	}
 
 	// Without it whoever has no room for seed walks to the container for none, over and over, and holds a strip all the while.

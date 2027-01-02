@@ -65,8 +65,8 @@ namespace ecs {
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Harvest cuts toward the
 	/// one item it names, and a Marked works the one thing a mark is on (MarkRegistry), a site's clearing included. A Field
 	/// is the root of a field's own work, and is never worked itself. A Seed gathers the seed of a field's crop, and a
-	/// Sow puts it in the ground that was tilled.
-	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Field, Till, Seed, Sow };
+	/// Sow puts it in the ground that was tilled. Reap cuts what has ripened there.
+	enum class GoalType : uint8_t { Haul, Harvest, Craft, Build, Deconstruct, PlacePackaged, Marked, Field, Till, Seed, Sow, Reap };
 
 	/// Goal status for task hierarchy and dependency tracking
 	enum class GoalStatus : uint8_t {
@@ -84,7 +84,7 @@ namespace ecs {
 		BuildGoalSystem,	// PlacePackaged goals
 		ConstructionGoalSystem, // Foundation lifecycle: deliver Harvest/Haul, Build goals; a field's root and its Seed goal
 		MarkRegistry,			// One Marked goal per mark
-		StripSystem,			// A field's Till and Sow goals
+		StripSystem,			// A field's Till, Sow, and Reap goals
 	};
 
 	/// A blueprint's footprint: the foundation's ring (CCW) and holes (CW), held as world points and read in the frame at

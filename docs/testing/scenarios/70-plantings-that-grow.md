@@ -19,6 +19,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings`,
 2. `ground?pts=-46,0;-36,0;-36,4;-46,4` reads `buildable` true at all four. If not, shift every x (or y) below by the same amount.
 3. `field?pts=-46,0;-36,0;-36,4;-46,4&rows=0` answers the field's `id`. It is 40 m².
 4. `give?material=AxePrimitive&n=1&where=colonist&slot=hands&at=<a colonist's place>`, as a tree may stand on the field.
+5. `work-priority?colonist=everyone&row=harvest_crops&set=forbid`, as what ripens would be harvested.
 
 Nothing grows or ends while the game is paused. "Skip a day" is `time?skip=1d`, a few seconds of `time?speed=1`, and `time?speed=0`. A planting is read in `what=construction`, under the field's `plantings`. Keep the field in view at zoom 3 or closer, and look at it where a step says so.
 

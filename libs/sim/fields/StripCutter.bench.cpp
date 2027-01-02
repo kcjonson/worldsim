@@ -18,6 +18,7 @@
 #include <iterator>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -57,7 +58,9 @@ namespace {
 		for (std::int32_t band = bands.first; band < bands.end; ++band) {
 			const IndexRange segments = cutter.segments(band);
 			for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
-				const StripKey key{.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment};
+				const StripKey key{
+					.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = fields::segmentNumber(segment)
+				};
 				if (!cutter.open(key).empty()) {
 					open.push_back(key);
 				}
@@ -170,6 +173,52 @@ namespace {
 		state.SetLabel(subject.label());
 	}
 
+	// Every strip to reap of a field half sown and half ripe, each strip's neighbours of the other planting, with the cutter for it.
+	void BM_CutAFieldToReap(benchmark::State& state) {
+		constexpr GroundUse kTilled{.state = GroundState::Tilled};
+		constexpr GroundUse kGreen{.state = GroundState::Sown, .planting = 1};
+		constexpr GroundUse kRipe{.state = GroundState::Sown, .planting = 2};
+		const Field			field = fieldOf(state.range(0), state.range(1));
+		const RowAxes		rows = axesOf(field);
+		WorkedGround		worked;
+		Ground				green;
+		Ground				ripe;
+		{
+			const StripCutter cutter(field, worked, kStrips);
+			for (const StripKey& key : openStrips(field, worked)) {
+				std::ranges::move(cutter.open(key), std::back_inserter((key.band + key.segment) % 2 == 0 ? green : ripe));
+			}
+		}
+		for (const auto& [ground, use] : {std::pair(&green, kGreen), std::pair(&ripe, kRipe)}) {
+			worked.join(rows, *ground);
+			worked.move(rows, *ground, kTilled, use);
+		}
+		const auto	found = std::ranges::find(worked.patches(), kRipe, &GroundPatch::use);
+		const auto	patch = static_cast<std::size_t>(std::distance(worked.patches().begin(), found));
+		std::size_t open = 0;
+		for (auto _ : state) {
+			const StripCutter cutter(field, worked, patch, kStrips);
+			open = 0;
+			const IndexRange bands = cutter.bands(StripWork::Reap);
+			for (std::int32_t band = bands.first; band < bands.end; ++band) {
+				const IndexRange segments = cutter.segments(band, StripWork::Reap);
+				for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
+					const StripKey key{
+						.field = field.entity,
+						.rowMillidegrees = field.rowMillidegrees,
+						.band = band,
+						.segment = fields::segmentNumber(segment),
+						.work = StripWork::Reap,
+						.patch = static_cast<std::uint32_t>(patch)
+					};
+					open += cutter.open(key).empty() ? 0U : 1U;
+				}
+			}
+			benchmark::DoNotOptimize(open);
+		}
+		state.SetLabel(std::to_string(open) + " strips");
+	}
+
 	void fieldsOfEverySize(benchmark::internal::Benchmark* benchmark) {
 		benchmark->ArgNames({"m2", "corners", "worked"})->ArgsProduct({{1000, 5000, 10'000, 50'000}, {4, 1000}, {Nothing, HalfDone, AnotherWay}});
 	}
@@ -180,4 +229,8 @@ BENCHMARK(BM_MakeTheCutter)->Apply(fieldsOfEverySize)->Unit(benchmark::kMicrosec
 BENCHMARK(BM_CutOneStrip)->Apply(fieldsOfEverySize)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_CutAStretch)->Apply(fieldsOfEverySize)->Unit(benchmark::kMicrosecond);
 BENCHMARK(BM_CutTheField)->Apply(fieldsOfEverySize)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_CutAFieldToReap)
+	->ArgNames({"m2", "corners"})
+	->ArgsProduct({{1000, 5000, 10'000, 50'000}, {4, 1000}})
+	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_JoinAStretch)->Apply(fieldsOfEverySize)->Unit(benchmark::kMicrosecond);

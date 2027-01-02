@@ -31,8 +31,8 @@ namespace ecs {
 		static_assert(kSleepQualityFact < assets::kFacts.size(), "the sim provides the sleep_quality fact");
 
 		/// Each effect row's element, in `assets::EffectRow`'s order.
-		constexpr std::array<const char*, 14> kEffectElements =
-			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till", "sow"};
+		constexpr std::array<const char*, 15> kEffectElements =
+			{"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till", "sow", "reap"};
 		static_assert(kEffectElements.size() == std::variant_size_v<assets::EffectRow>, "an element for every effect");
 
 		/// The capabilities whose things need components a `<spawn>` on the ground does not build.
@@ -72,7 +72,8 @@ namespace ecs {
 			if (std::holds_alternative<assets::WorkEffect>(row)) {
 				return Performs::Work;
 			}
-			if (std::holds_alternative<assets::TillEffect>(row) || std::holds_alternative<assets::SowEffect>(row)) {
+			if (std::holds_alternative<assets::TillEffect>(row) || std::holds_alternative<assets::SowEffect>(row) ||
+				std::holds_alternative<assets::ReapEffect>(row)) {
 				return Performs::Strip;
 			}
 			return Performs::Nothing;
@@ -156,10 +157,18 @@ namespace ecs {
 				return UndressRow{.gear = undress->gear};
 			}
 			if (const auto* till = std::get_if<assets::TillEffect>(&row)) {
-				return StripRow{.work = fields::StripWork::Till, .squareMetersPerHour = till->squareMetersPerHour, .skill = till->skill};
+				return StripRow{
+					.work = fields::StripWork::Till,
+					.squareMetersPerHour = till->squareMetersPerHour,
+					.stubbleSquareMetersPerHour = till->stubbleSquareMetersPerHour,
+					.skill = till->skill
+				};
 			}
 			if (const auto* sow = std::get_if<assets::SowEffect>(&row)) {
 				return StripRow{.work = fields::StripWork::Sow, .squareMetersPerHour = sow->squareMetersPerHour, .skill = sow->skill};
+			}
+			if (const auto* reap = std::get_if<assets::ReapEffect>(&row)) {
+				return StripRow{.work = fields::StripWork::Reap, .squareMetersPerHour = reap->squareMetersPerHour, .skill = reap->skill};
 			}
 			return std::nullopt;
 		}

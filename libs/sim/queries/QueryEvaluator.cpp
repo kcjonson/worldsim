@@ -224,7 +224,8 @@ namespace queries {
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
 			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
 				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby || factIndex == fact::kTripSeconds ||
-				factIndex == fact::kIdlePlaceDistance || factIndex == fact::kStorageDistance || factIndex == fact::kOnBlueprint) {
+				factIndex == fact::kIdlePlaceDistance || factIndex == fact::kStorageDistance || factIndex == fact::kOnBlueprint ||
+				factIndex == fact::kPastRipe) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -1051,6 +1052,10 @@ namespace queries {
 			if (factIndex == fact::kStorageDistance) {
 				const ecs::OpenStrip* strip = stripOf(candidate);
 				return strip != nullptr ? strip->storageMeters : 0.0F;
+			}
+			if (factIndex == fact::kPastRipe) {
+				const ecs::OpenStrip* strip = stripOf(candidate);
+				return strip != nullptr && strip->isPastRipe ? 1.0F : 0.0F;
 			}
 			if (factIndex == fact::kMarked) {
 				return candidate.thing() != nullptr && world.marks != nullptr && world.marks->marked(*candidate.thing()) ? 1.0F : 0.0F;
@@ -2925,8 +2930,8 @@ namespace queries {
 			consideredStrip = nullptr;
 		}
 
-		/// Whether a strip farther off, farther from storage, or with less ground never scores better, whatever else it is: only
-		/// then is OpenStrips::Block::atBest the best of its block.
+		/// Whether a strip farther off, farther from storage, with less ground, or not past ripe never scores better, whatever else it
+		/// is: only then is OpenStrips::Block::atBest the best of its block.
 		[[nodiscard]] bool fartherStripsScoreNoBetter() const {
 			for (std::size_t index = 0; index < rows.size(); ++index) {
 				const uint16_t factIndex = rows[index].fact;
@@ -2934,7 +2939,8 @@ namespace queries {
 					continue;
 				}
 				const bool isOfStrips = factIndex == fact::kDistance || factIndex == fact::kTripSeconds || factIndex == fact::kStorageDistance;
-				if (!isOfStrips || evaluator.rowWeights[index] > 0.0F) {
+				const float weight = evaluator.rowWeights[index];
+				if (factIndex == fact::kPastRipe ? weight < 0.0F : !isOfStrips || weight > 0.0F) {
 					return false;
 				}
 			}

@@ -171,9 +171,39 @@ namespace assets {
 			return consume != nullptr && consume->upTo ? consume->need : std::nullopt;
 		}
 
+		/// The goal an effect row's work on a strip is for; none for any other row.
+		std::optional<WorkGoal> stripGoalOf(const EffectRow& row) {
+			return std::holds_alternative<TillEffect>(row)	 ? std::optional(WorkGoal::Till)
+				   : std::holds_alternative<SowEffect>(row)	 ? std::optional(WorkGoal::Sow)
+				   : std::holds_alternative<ReapEffect>(row) ? std::optional(WorkGoal::Reap)
+															 : std::nullopt;
+		}
+
+		/// The first action of a chain, or of one it runs, that works a strip for a goal other than `goal`; null for none. It
+		/// walks the runs, so no chain may run itself.
+		const ActionEntry* stripActionNotFor(const EntryLibrary& library, EntryHandle<ChainEntry> chain, WorkGoal goal) {
+			if (!chain.valid()) {
+				return nullptr;
+			}
+			for (const ChainStep& step : library.chains[chain.index].steps) {
+				if (const auto* doStep = std::get_if<DoStep>(&step.step); doStep != nullptr && doStep->action.handle.valid()) {
+					for (const ActionEntry* action : performedBy(library, library.actions[doStep->action.handle.index])) {
+						if (std::ranges::any_of(action->effects, [goal](const EffectRow& row) {
+								return stripGoalOf(row).value_or(goal) != goal;
+							})) {
+							return action;
+						}
+					}
+				} else if (const ActionEntry* const nested = stripActionNotFor(library, nestedChain(step), goal); nested != nullptr) {
+					return nested;
+				}
+			}
+			return nullptr;
+		}
+
 		/// Whether `work` takes a strip of its field as its source.
 		bool worksStrip(const EntryLibrary& library, const WorkEntry& work) {
-			return (work.goal == WorkGoal::Till || work.goal == WorkGoal::Sow) && work.source && work.source->handle.valid() &&
+			return isWorkedInStrips(work.goal) && work.source && work.source->handle.valid() &&
 				   std::ranges::all_of(library.queries[work.source->handle.index].from, [](const FromRow& from) {
 					   return from.source == CandidateSource::GoalStrips;
 				   });
@@ -824,6 +854,13 @@ namespace assets::entry_loading {
 		const std::string claimsANeed =
 			" names an inbound or in_flight claim; its goods are left where they were cut, on their way to no goal";
 		for (const WorkEntry& work : library.work) {
+			if (const ActionEntry* const other = anyCycle ? nullptr : stripActionNotFor(library, work.chain.handle, work.goal)) {
+				fail(
+					work.file + ": " + entryLabel("work", work.id) + " <chain> " + inQuotes(work.chain.written) + " performs " +
+					inQuotes(other->id) + ", whose <till>, <sow>, or <reap> is not for goal " +
+					inQuotes(kWorkGoalNames[static_cast<std::size_t>(work.goal)])
+				);
+			}
 			if (const uint32_t own = work.chain.handle.index; !anyCycle && work.chain.handle.valid() && cuts(firstActionOf(library, own)) &&
 															  endsInADrop(own) && claimTotal(claimTotal, own).second > 0) {
 				fail(work.file + ": " + entryLabel("work", work.id) + " <chain> " + inQuotes(work.chain.written) + claimsANeed);
@@ -1248,11 +1285,17 @@ namespace assets::entry_loading {
 				}
 			}
 		}
+		std::vector<int> startsForAStrip(library.chains.size(), 0);
 		for (const WorkEntry& work : library.work) {
-			if (!worksStrip(library, work) || !work.chain.handle.valid() || runs[work.chain.handle.index] != 1) {
+			if (worksStrip(library, work) && work.chain.handle.valid()) {
+				++startsForAStrip[work.chain.handle.index];
+			}
+		}
+		for (std::size_t index = 0; index < library.chains.size(); ++index) {
+			if (startsForAStrip[index] == 0 || startsForAStrip[index] != runs[index]) {
 				continue;
 			}
-			const std::vector<ChainStep>& steps = library.chains[work.chain.handle.index].steps;
+			const std::vector<ChainStep>& steps = library.chains[index].steps;
 			const auto*					  have = !steps.empty() ? std::get_if<HaveStep>(&steps.front().step) : nullptr;
 			if (have != nullptr && have->fetch.handle.valid()) {
 				++runsForAStrip[have->fetch.handle.index];

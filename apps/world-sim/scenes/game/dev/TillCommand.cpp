@@ -44,7 +44,12 @@ namespace world_sim {
 			for (std::int32_t band = bands.first; band < bands.end; ++band) {
 				const fields::IndexRange segments = cutter.segments(band);
 				for (std::int32_t segment = segments.first; segment < segments.end; ++segment) {
-					const fields::StripKey key{.field = field.entity, .rowMillidegrees = field.rowMillidegrees, .band = band, .segment = segment};
+					const fields::StripKey key{
+						.field = field.entity,
+						.rowMillidegrees = field.rowMillidegrees,
+						.band = band,
+						.segment = fields::segmentNumber(segment)
+					};
 					for (const geometry::RegionPolygon& piece : groundOf(key)) {
 						const double area = areaOf({piece});
 						const double left = squareMeters - done;

@@ -41,7 +41,7 @@ The code that hard-wires what a creature can do and how each thing is done:
   `startPlacePackagedAction`) and the `Action` factories. The `ActionRowTarget` variant stays, with one
   struct per kind of thing a row acts on (`TakeSource`, `PutReceiver`, `WorkedBlueprint`, `CraftAtStation`,
   `PackagedThing`, `WorkedStrip`): it holds the target of the one row of a `do`'s action that acts on one (`take`, `put`,
-  `work`, `craft`, `install`, `till`, or `sow`). A row names no target and the `do` fills it, so the variant is not a list
+  `work`, `craft`, `install`, `till`, `sow`, or `reap`). A row names no target and the `do` fills it, so the variant is not a list
   a modder's data extends.
 - The hand-written leg sequencing: `Task::chainStep`, `ActionSystem::headToDeposit`,
   `ActionSystem::carryHarvestIn`, and the PlacePackaged legs.
@@ -841,8 +841,9 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 | `<kill>` | ends the target creature (a `huntable` one) and leaves its yield where it fell, as a loose pile storage hauls, and completes its mark. With `workFrom="durability"` the action lasts the creature's durability over the skill's rate. It starts only beside the creature; `holds="target"` keeps the creature still while it runs. A target already gone takes nothing |
 | `<wear>` | puts on the garment the creature holds, for the reason its change of clothes gives; what it clashes with comes off and goes where it goes ([Changing clothes](#changing-clothes)). A garment no longer held takes nothing |
 | `<undress what>` | takes off the garment the creature has on, which goes where it goes. One no longer on takes nothing. With `what="gear"` it takes off every pack and piece of armour the creature has on instead, whatever the step's target, and lays them down beside it ([Gear laid by to sleep](#gear-laid-by-to-sleep)) |
-| `<till squareMetersPerHour skill>` | tills the strip of a field the step acts on, from the end the creature was offered or from where its work there stopped, walking along with it ([The moving action](./ground-state-and-strips.md#the-moving-action)). The rate is that of level 10 in `skill`. The action is open-ended and ends at the end of the strip |
+| `<till squareMetersPerHour stubbleSquareMetersPerHour skill>` | tills the strip of a field the step acts on, from the end the creature was offered or from where its work there stopped, walking along with it ([The moving action](./ground-state-and-strips.md#the-moving-action)). The rates are those of level 10 in `skill`, the second for ground a crop was harvested from, which may be left out and is then the first. The action is open-ended and ends at the end of the strip |
 | `<sow squareMetersPerHour skill>` | sows the strip of a field the step acts on, as `<till>` tills one, with the crop its field grows. It uses a unit of the seed the chain brought as it begins the ground that unit sows, and ends at the end of the strip or where the seed runs out ([Sowing](./crops.md#sowing)) |
+| `<reap squareMetersPerHour skill>` | reaps the strip of a field the step acts on, as `<till>` tills one, of a ripe planting. When the work on it ends, however it ends, what it gave goes down there as one pile ([Harvest](./crops.md#harvest)) |
 
 Giving a thought is not an action effect: a chain gives one with a `<think>` step, and a thought type
 reacts to an action with its own `actionStarts` and `actionFinishes` sources, which name action entry
@@ -863,7 +864,7 @@ finish.
   [Game clock](../design/features/game-clock.md)); `workFrom="durability" skill="Harvesting"`, the target's
   durability over the work rate that skill gives, 10 a game minute untrained; `workFrom="job"`, the station's current job's work amount
   at the fixed rate of 100 work ticks a game minute, with no `skill`; or nothing, with an open-ended effect
-  (`<work>`, `<till>`, `<sow>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
+  (`<work>`, `<till>`, `<sow>`, `<reap>`, a `<restore>` with `upTo`, or a `<consume>` with `upTo`), so the action runs until its bound.
   An open-ended action has one bound. A skill is named as the sim names it, case included.
 - An action with no effect row is time alone (a dawdle, a linger, an argument): it lasts its `seconds`,
   changes nothing, and finishes, so a behavior that is only time spent needs no effect standing in. One with
@@ -1092,8 +1093,9 @@ Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-b
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
 | `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
-| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills or sows, the walk to a strip for the ground it has open; 0 for any other asker |
+| `trip_seconds` | item | 0 and up | for work that fetches the goal's item, what getting it from the candidate costs, in game seconds, walk and work together ([What a source costs](#what-a-source-costs)), and for work that tills, sows, or reaps, the walk to a strip for the ground it has open; 0 for any other asker |
 | `storage_distance` | item | 0 m and up | straight-line metres from a strip of a field to the nearest shared storage container; 0 with none, and for any other candidate |
+| `past_ripe` | item | 0 or 1 | whether what stands on a strip of a field is past ripe and losing its yield; 0 for any other candidate |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
 one fact, `fits_meal_time`; no query asks what hour it is.
@@ -1775,7 +1777,7 @@ per goal, item, and work entry to every colony member.
 ```
 
 - `goal` names the goal type the entry serves (`haul`, `harvest`, `clear`, `craft`, `build`,
-  `deconstruct`, `place_packaged`, `till`, `seed`, `sow`, `care`, with `need` naming the need for a care goal), or `root`
+  `deconstruct`, `place_packaged`, `till`, `seed`, `sow`, `reap`, `care`, with `need` naming the need for a care goal), or `root`
   for any root goal (the carry-in). The engine offers the entry once per goal of that type and, for
   goals that take items, once per item the goal still wants; `goal` in the entry's queries is that
   item.

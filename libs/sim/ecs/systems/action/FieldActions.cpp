@@ -1,4 +1,4 @@
-// Tilling or sowing a strip of a field (docs/technical/ground-state-and-strips.md, The moving action).
+// Tilling, sowing, or reaping a strip of a field (docs/technical/ground-state-and-strips.md, The moving action).
 
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
@@ -137,16 +137,20 @@ namespace ecs {
 		}
 		const auto&	 row = std::get<StripRow>(started.values->effects[started.values->boundRow]);
 		const auto*	 skills = world->getComponent<Skills>(actor.entity);
-		const double squareMetersPerSecond =
-			row.squareMetersPerHour / kSecondsPerHour * skillFactor(skills != nullptr ? skills->getLevel(row.skill) : 0.0F);
 		const auto	 length = static_cast<double>(std::abs(stretch->to - stretch->from));
 		const double squareMeters = geometry::regionAreaSquareMeters(stretch->ground);
+		const double stubble = std::min(stretch->reapedSquareMeters, squareMeters);
+		// Ground that was worked before goes faster, and a strip with both goes all along at the rate of the two together.
+		const double hours =
+			(squareMeters - stubble) / row.squareMetersPerHour + (stubble > 0.0 ? stubble / row.stubbleSquareMetersPerHour : 0.0);
 		const auto	 middle = stretch->middleAhead();
 		const auto	 place = fields::placeOf(stretch->rows, middle);
 		started.rowTarget = WorkedStrip{
 			.strip = *key,
-			.millimetersPerSecond = squareMetersPerSecond * length / squareMeters,
-			.millimetersPerSeed = seed.has_value() ? length / (squareMeters * seed->unitsPerSquareMeter) : 0.0,
+			.millimetersPerSecond =
+				length / (hours * kSecondsPerHour) * skillFactor(skills != nullptr ? skills->getLevel(row.skill) : 0.0F),
+			.millimetersPerSeed =
+				seed.has_value() && key->work == fields::StripWork::Sow ? length / (squareMeters * seed->unitsPerSquareMeter) : 0.0,
 			.ahead = world::offset(
 				fields::placeOf(stretch->rows, {stretch->from, middle.y}), fields::placeOf(stretch->rows, {stretch->to, middle.y})
 			),

@@ -272,6 +272,8 @@ struct ChainOffer {
 	std::optional<PlaceKey> pileSetOutFor;
 	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
 	std::optional<std::size_t> awaitingRoomAt;
+	/// Sowing for which he knows no seed he can get, and which what the field is owed begins without any.
+	bool isOnCredit = false;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
 	uint32_t sourceLeft = 0;
 	/// While he gathers for the root, this kind of goods or others of his load: the units another trip would be for, were he to

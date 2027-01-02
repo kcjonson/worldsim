@@ -89,10 +89,11 @@ namespace ecs {
 		bool gear = false;
 	};
 
-	/// A `<till>` or a `<sow>` row: the strip of a field the step acts on, worked along its rows.
+	/// A `<till>`, a `<sow>`, or a `<reap>` row: the strip of a field the step acts on, worked along its rows.
 	struct StripRow {
 		fields::StripWork work = fields::StripWork::Till;
 		float			  squareMetersPerHour = 0.0F;
+		float			  stubbleSquareMetersPerHour = 0.0F; // tilling alone: of Worked ground
 		std::string		  skill;
 	};
 
@@ -100,7 +101,7 @@ namespace ecs {
 	using EffectRow =
 		std::variant<RestoreRow, ConsumeRow, TakeRow, PutRow, WorkRow, CraftRow, SpawnRow, InstallRow, KillRow, WearRow, UndressRow, StripRow>;
 
-	/// What an open-ended action runs until: its `<work>` reaching its bound, its `<till>` or `<sow>` the end of
+	/// What an open-ended action runs until: its `<work>` reaching its bound, its `<till>`, `<sow>`, or `<reap>` the end of
 	/// the strip, or the `<restore>` or `<consume>` with an upTo bringing its need there.
 	enum class ActionBound : uint8_t { None, Work, Restore, Consume, Strip };
 

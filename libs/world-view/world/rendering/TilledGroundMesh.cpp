@@ -450,6 +450,10 @@ namespace worldview {
 			const float highMeters = metersFrom(whole.origin, static_cast<double>(high), 0.0).x;
 			part.soil = partOf(whole.soil, lowMeters, highMeters);
 			part.furrows = partOf(whole.furrows, lowMeters, highMeters);
+			part.straws = partOf(whole.straws, lowMeters, highMeters);
+			for (const cedar::TessellatedMesh& chunk : part.straws) {
+				part.strawBoxes.push_back(cedar::computeBounds(chunk));
+			}
 		}
 		return part;
 	}

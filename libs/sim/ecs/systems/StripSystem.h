@@ -1,22 +1,27 @@
 #pragma once
 
 // StripSystem - the strips of each field a colonist could work now (docs/technical/ground-state-and-strips.md, Keeping
-// them): those to till, and those of Tilled ground to sow. It hears what lies on a field from RegionClearing's tiles and what
-// has been worked from WorkedGround, and cuts again only the strips under what changed, a fixed number an update. While a field
-// has one that may be begun or one claimed it has a Till or a Sow goal, under its Field goal, so whoever takes the last one
-// keeps their goal to the end of it. A strip may be begun while the field is clear of all that its clearing counts: to till
-// while the field's share of the seed in storage covers more than is tilled of it and unsown, and to sow while the day is warm
-// enough and there is seed for it. Strips to sow are seldom as wide as those to till, so one is on offer only when nothing
-// beside its Tilled ground is about to be tilled too. It also begins the stretches colonists work, ends each once its worker
-// no longer claims the strip, and joins one of the ended an update, in which nothing but that strip is cut; it looks at the
-// ground for them as they come to it, and keeps what they find in their way closed until it is gone; it keeps the part of a
-// unit of seed each field is owed; and it shares out how much of the ground at strips' ends is asked about in an update.
+// them): those to till, those of Tilled ground to sow, and those to reap, of what stands ripe there. It hears what lies on a
+// field from RegionClearing's tiles and what has been worked from WorkedGround, and cuts again only the strips under what
+// changed, a fixed number an update. While a field has one that may be begun or one claimed it has a Till, a Sow, or a Reap
+// goal, under its Field goal, so whoever takes the last one keeps their goal to the end of it. A strip may be begun while
+// the field is clear of all that its clearing counts: to till while the field's share of the seed in storage covers more
+// than is tilled of it and unsown, and to sow while the day is warm enough and there is seed for it. Strips to sow are
+// seldom as wide as those to till, so one is on offer only when nothing beside its Tilled ground is about to be tilled too.
+// Nothing that lies on a field holds up reaping, and no strip of it to till is begun while any is left to reap. Those to
+// reap lie in the rows their plants were sown in, whichever field had them then, each of one patch of ground and so of one
+// planting; what one gives is set down where its work ends. It also begins the stretches colonists work, ends each once its
+// worker no longer claims the strip, and joins one of the ended an update, in which nothing but that strip is cut; it looks
+// at the ground for them as they come to it, and keeps what they find in their way closed until it is gone; it keeps the
+// part of a unit of seed each field is owed; and it shares out how much of the ground at strips' ends is asked about in an
+// update.
 //
 // Priority 59: after ConstructionSystem (58), which reads the tiles, and before the decision (60). RoomDetectionSystem has
 // 59 too, and systems of one priority run in no set order; neither reads anything of the other's.
 
 #include "RegionClearing.h"
 
+#include "../DropResourceCallback.h"
 #include "../EntityID.h"
 #include "../FieldSeed.h"
 #include "../GoalTaskRegistry.h"
@@ -83,6 +88,8 @@ namespace ecs {
 		void setTakenNow(TakenNow newTakenNow) { takenNow = std::move(newTakenNow); }
 		/// How the grass on ground about to be worked goes (RegionClearing::turnUnder); without it there is none.
 		void setTurnUnder(TurnUnder newTurnUnder) { turnUnder = std::move(newTurnUnder); }
+		/// How what is reaped is set down, a stretch's at a time; without it that is lost.
+		void setDropResourceCallback(DropResourceCallback callback) { onDropResource = std::move(callback); }
 
 		/// In key order. Good until the next update. Of those to sow, the ones on offer.
 		[[nodiscard]] std::span<const OpenStrip>
@@ -96,8 +103,8 @@ namespace ecs {
 		/// to the far end of that length. `from` is the end he was offered and not where he stands, which may be nearer another.
 		/// The strip is cut first, so it may end elsewhere than when he chose it. True as well when he is at work on it already,
 		/// and then he goes on from Stretch::reached(). False when nothing is open there, somebody else is at work on it, ground
-		/// worked there is still to be joined, or the field isn't clear. A sower has brought `seedUnits`, and takes of the field's
-		/// credit what the ground needs beyond them.
+		/// worked there is still to be joined, or the field isn't clear, which reaping doesn't ask. A sower has brought `seedUnits`,
+		/// and takes of the field's credit what the ground needs beyond them.
 		bool beginStretch(EntityID worker, const fields::StripKey& key, const world::WorldPoint& from, std::uint32_t seedUnits = 0);
 		/// The work of `worker` on that strip; null for none, or once it has ended. Good until the next is begun or joined.
 		[[nodiscard]] const fields::Stretch* stretchOf(EntityID worker, const fields::StripKey& key) const;
@@ -122,12 +129,13 @@ namespace ecs {
 		/// have come. Ground something lies on is still to work, so a field with a rock on it stays short of 100. Nullopt until all of
 		/// it has been cut once as its rows lie now.
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
-		/// Whether anybody who holds no strip of that field may take one: it is clear and has a crop. To till, it has all been cut once,
-		/// and its share of the seed on hand covers more than is tilled of it and unsown. To sow, it has all been cut once too, the day's
+		/// Whether anybody who holds no strip of that field may take one. To reap, whenever there are strips to. Else it is clear and
+		/// has a crop. To till, it has all been cut once, its share of the seed on hand covers more than is tilled of it and unsown,
+		/// and nothing is left to reap but strips found to have both ends off the mesh. To sow, it has all been cut once too, the day's
 		/// mean is warm enough, and storage has some of its seed or its credit covers a unit's ground, or all there is to sow if that is
 		/// less. As of the last update.
 		[[nodiscard]] bool mayBeginStrip(EntityID field, fields::StripWork work = fields::StripWork::Till) const;
-		/// Whether `worker`, who holds that strip, may keep it: he is at work on it, or its field is clear.
+		/// Whether `worker`, who holds that strip, may keep it: he is at work on it, its field is clear, or it is to be reaped.
 		[[nodiscard]] bool mayKeepStrip(EntityID worker, const fields::StripKey& key) const;
 		struct SeedShare {
 			std::uint32_t onHand = 0;		  // units, for all the fields that take it
@@ -151,6 +159,9 @@ namespace ecs {
 		/// The units `worker` is to bring to sow a strip from that end of it: as many as its ground there takes, less the
 		/// credit that is free for him. None when there is no seed on hand and that credit begins the strip, if not all of it.
 		[[nodiscard]] std::uint32_t seedToBring(EntityID worker, const OpenStrip& strip, const world::WorldPoint& end) const;
+		/// Whether `worker` may sow that strip from that end with no seed on them: the credit that is free for them covers a unit's
+		/// ground, or all there is if that is less.
+		[[nodiscard]] bool mayBeginOnCredit(EntityID worker, const OpenStrip& strip, const world::WorldPoint& end) const;
 		/// The seed on hand of each crop grown. Counted again when a field or a shared container has come, gone, or changed, and
 		/// every kUpdatesBetweenCounts updates, as nothing tells of what is put into a container.
 		struct SeedCount {
@@ -177,6 +188,7 @@ namespace ecs {
 			for (const auto& [field, strips] : stripsOf) {
 				add(field, strips.till.open);
 				add(field, strips.sow.open);
+				add(field, strips.reap.open);
 			}
 		}
 		[[nodiscard]] std::int32_t groundAsksLeft() const { return asks.left; }
@@ -226,14 +238,26 @@ namespace ecs {
 				halfMetres.clear();
 			}
 		};
+		/// Ground with a planting to reap, by its place in WorkedGround::patches().
+		struct RipePatch {
+			fields::StripSize				   size;
+			bool							   isInReach = false; // it may lie on the field: if not, it has no strips there
+			bool							   isOpened = false;  // its strips have been queued to be cut
+			bool							   isPastRipe = false;
+			std::uint64_t					   revision = 0; // of the patch, when its strips were last queued to be cut
+			std::optional<fields::StripCutter> cutter;		 // kept as the field's own is
+		};
 		struct FieldStrips {
 			fields::RowAxes							  rows;
+			geometry::TreeBox						  box;		// round the field, in its rows
 			std::uint32_t							  crop = 0; // what it is sown with: no strips for sowing without
 			fields::StripSizes						  sizes{fields::StripSize{}};
 			std::vector<Tile>						  tiles;
 			std::map<fields::StripKey, std::uint64_t> closed; // the half metres closed, of each strip whose tiles are all known
 			WorkStrips								  till;
 			WorkStrips								  sow;
+			WorkStrips								  reap;
+			std::map<std::uint32_t, RipePatch>		  ripe;
 			StripAreas								  unworked; // neither Tilled nor Sown, closed or open
 			StripAreas								  sown;
 			std::int64_t							  warmthDay = std::numeric_limits<std::int64_t>::min(); // that isWarm is of
@@ -241,19 +265,43 @@ namespace ecs {
 			bool									  isCutOnce = false;
 			std::set<fields::StripKey>				  toSort; // those to sow that may have to wait now, or no longer
 			fields::StripKey						  lastAskedOfWaiting;
-			bool									  isTillingDue = false;	 // the field and its seed allow it
+			bool									  isTillingDue = false;	 // the field and its seed allow it, and nothing is left to reap
 			bool									  isTillingHeld = false; // until those to sow are sorted for it
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to
 
-			[[nodiscard]] WorkStrips&		of(fields::StripWork work) { return work == fields::StripWork::Sow ? sow : till; }
-			[[nodiscard]] const WorkStrips& of(fields::StripWork work) const { return work == fields::StripWork::Sow ? sow : till; }
+			[[nodiscard]] WorkStrips& of(fields::StripWork work) {
+				return work == fields::StripWork::Till ? till : work == fields::StripWork::Sow ? sow : reap;
+			}
+			[[nodiscard]] const WorkStrips& of(fields::StripWork work) const {
+				return work == fields::StripWork::Till ? till : work == fields::StripWork::Sow ? sow : reap;
+			}
+			[[nodiscard]] const fields::StripSize& sizeOf(const fields::StripKey& key) const {
+				return key.work == fields::StripWork::Reap ? ripe.at(key.patch).size : sizes.of(key.work);
+			}
+			/// Whether that strip can be cut: every tile under it has been read, or its planting is to be reaped.
+			[[nodiscard]] bool isKnown(const fields::StripKey& key) const {
+				return key.work == fields::StripWork::Reap ? ripe.contains(key.patch) : closed.contains(key);
+			}
 		};
 
 		void endStretches();
+		/// Whether that work is still to be done, whoever does it.
+		[[nodiscard]] bool isStillWanted(const fields::Stretch& stretch) const;
 		void dropLostFields();
 		/// Ground sown with another crop has other strips, for other seed.
 		void followCrops();
+		/// The strips of plantings that are gone go, and those of one that has begun to lose its yield say so.
+		void followPlantings();
+		/// Finds what has ripened on each field. In every update, as tilling waits for it from then on.
+		void findRipe();
+		[[nodiscard]] RipePatch ripePatchOn(const fields::Field& field, const FieldStrips& strips, std::uint32_t index) const;
+		/// Queues the strips of it: of one patch an update.
+		void openNextPatch();
+		/// What a stretch that ended did is cut, and what that gives is set down where he came to.
+		void reapGround(const fields::Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground);
+		/// Ground tilled beside what still stands would leave slivers, as strips to reap are seldom as wide as those to till.
+		[[nodiscard]] bool isLeftToReap(EntityID field, const FieldStrips& strips) const;
 		/// What a stretch that ended did is sown, and the seed left of it goes to the field's credit.
 		void sowGround(const fields::Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground);
 		/// Whether the ground has changed in this update, by a stretch joined now or by what others have done since the last. Each is
@@ -277,6 +325,8 @@ namespace ecs {
 		/// Its open ground, which `strips` has from then on.
 		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
 		[[nodiscard]] bool					 isAnyQueued(EntityID field) const;
+		/// Or of a later field, where it has none.
+		[[nodiscard]] std::set<fields::StripKey>::const_iterator firstQueued(EntityID field) const;
 		void lookAtStorage();
 		void lookAtGround();
 		void lookAtSeed();
@@ -335,7 +385,10 @@ namespace ecs {
 		/// Whether a stretch of the same work that is ended and not yet joined, in whatever rows, lies over that strip.
 		[[nodiscard]] bool isUnderEnded(const FieldStrips& strips, const fields::StripKey& key) const;
 
+		/// For tilling and sowing.
 		const fields::StripCutter&				 cutterOf(const fields::Field& field, FieldStrips& strips);
+		const fields::StripCutter&				 cutterFor(FieldStrips& strips, const fields::StripKey& key);
+		[[nodiscard]] const fields::RowAxes&	 rowsOf(const FieldStrips& strips, const fields::StripKey& key) const;
 		[[nodiscard]] const fields::Field*		 fieldOf(EntityID entity) const;
 		[[nodiscard]] float						 storageMetersFrom(const OpenStrip& strip) const;
 		void									 forgetQueued(EntityID field); // and what was found closed
@@ -346,6 +399,7 @@ namespace ecs {
 		IsClear							isClear;
 		TakenNow						takenNow;
 		TurnUnder						turnUnder;
+		DropResourceCallback			  onDropResource;
 		std::map<EntityID, FieldStrips> stripsOf;
 		std::map<EntityID, SeedCredit>	credits;
 		std::set<fields::StripKey>		queue;	 // to be cut, each in its field's `closed` and none with a stretch

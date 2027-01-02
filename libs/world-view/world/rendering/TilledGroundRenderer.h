@@ -7,8 +7,8 @@
 // (world::GroundTurn), as flat ground is. Each use of the ground has its look from <TilledGround> in
 // construction/rendering.xml, whose tones need no mesh made again. Main thread only.
 //
-// A stretch being worked draws the same way, as far as work has come. Its mesh is made once, here, and cut again when work
-// has moved by half a pixel.
+// A stretch being tilled or reaped draws the same way, as far as work has come, as what it will be: a reaped one has its
+// stubble right behind the reaper. Its mesh is made once, here, and cut again when work has moved by half a pixel.
 //
 // Ground that passes from one patch to another always has soil. Each patch's mesh is laid by itself, so one that is replaced
 // is kept under the rest until every patch that changed by then is drawn with its change. A stretch lies over the patches,
