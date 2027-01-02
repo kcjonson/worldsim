@@ -3767,11 +3767,12 @@ namespace ecs {
 		return leftAfterDeliveries.back();
 	}
 
-	uint32_t AIDecisionSystem::roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item) {
+	uint32_t AIDecisionSystem::roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool refills) {
 		const Task& task = decision.currentTask;
 		const bool	goesForItNext =
 			decision.nextBefore.has_value() && decision.nextBefore->rootGoalId == root.id && decision.nextBefore->item == item;
-		if (const std::optional<uint32_t> known = readingOf(item).roomLater; known.has_value() && !goesForItNext) {
+		const bool endsForIt = goesForItNext || (refills && !task.chain.goal.stocks);
+		if (const std::optional<uint32_t> known = readingOf(item).roomLater; known.has_value() && !endsForIt) {
 			return *known;
 		}
 		const Inventory& carried = decision.forWork();
@@ -3788,7 +3789,7 @@ namespace ecs {
 				if (stocked == nullptr || stocked->owner != GoalOwner::StorageGoalSystem || claimedCargo(task, into, goods) == 0) {
 					continue;
 				}
-				if (goesForItNext || (gathersFor(task, into, goods) && (hasPackRoom || liftForWork(decision, goods) > 0))) {
+				if (endsForIt || (gathersFor(task, into, goods) && (hasPackRoom || liftForWork(decision, goods) > 0))) {
 					room = std::max(room, liftOnceDelivered(decision, goods, item));
 				}
 			}
@@ -3797,7 +3798,13 @@ namespace ecs {
 		for (const SuspendedWork& record : task.load) {
 			readClaims(record.claims);
 		}
-		if (!goesForItNext) {
+		// Goods for plain stocking lose their claims when other work takes him.
+		for (const AbandonedCargo& noted : task.abandoned) {
+			if (endsForIt && noted.bound.stocks) {
+				room = std::max(room, liftOnceDelivered(decision, noted.itemDefNameId, item));
+			}
+		}
+		if (!endsForIt) {
 			readingOf(item).roomLater = room;
 		}
 		return room;
@@ -4196,7 +4203,7 @@ namespace ecs {
 									   : std::numeric_limits<uint32_t>::max();
 		// Goods he could go for once what he holds is in are looked for though he has no room for them now, but only where they
 		// could change what he does (findSourceOf).
-		const uint32_t roomLater = toContainer && (cuts || picksUp) && carryRoom == 0 ? roomIfHisTripEnds(decision, root, item) : 0U;
+		const uint32_t roomLater = toContainer && (cuts || picksUp) && carryRoom == 0 ? roomIfHisTripEnds(decision, root, item, offer.goal.refills) : 0U;
 		// A kind he has none of yet joins the load he gathers for the storage container. Its best source is offered whether he can
 		// carry all it gives or not, as one that doesn't join may be what he does next (rankGatheringLegs).
 		const bool hasSome = (cuts || picksUp) && gathersFor(decision.currentTask, root.id, item);

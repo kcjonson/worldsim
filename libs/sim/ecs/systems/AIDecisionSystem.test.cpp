@@ -9096,10 +9096,12 @@ namespace ecs::test {
 			EXPECT_TRUE(running(colonist, need == "bladder" ? "human/relieve_bladder" : "human/relieve_bowels")) << need;
 			const glm::vec2 spot = world::offset(kLanding, task->chain.stepTarget.position);
 			EXPECT_LE(glm::distance(spot, world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point)), 20.0F) << need;
-			EXPECT_GT(waterDistanceMeters(spot), 1.5) << need;
+			EXPECT_GT(waterDistanceMeters(spot), kSpotOffWaterMeters) << need;
 			EXPECT_FALSE(task->reason.ends_with("(using ground)")) << need << ": " << task->reason;
 		}
 
+		/// He is to relieve himself more than 1.5 m off water, and may stop a reach short of the spot, on the water's side.
+		static constexpr double kSpotOffWaterMeters = 1.5 + static_cast<double>(ActionSystem::kActionReachMeters);
 		/// The seeds the spot tests ask over, and the points each draws.
 		static constexpr uint32_t	 kSeeds = 32;
 		static constexpr std::size_t kDrawn = 16;
@@ -9126,12 +9128,12 @@ namespace ecs::test {
 	}
 
 	// The north bank of the south river is noisy, so the probes are placed by the measured distance to water at x 0, 0.25 m
-	// either side of the 1.5 m line, where many of the points drawn round him fall on the shore or in the river: every
-	// spot kept is more than 1.5 m from water.
-	TEST_F(RelievingSpotTest, KeepsMoreThanOneAndAHalfMetersOffWater) {
+	// either side of the line, where many of the points drawn round him fall on the shore or in the river: wherever he
+	// stops for a spot kept, within his reach of it, is more than 1.5 m from water.
+	TEST_F(RelievingSpotTest, HeStopsMoreThanOneAndAHalfMetersOffWater) {
 		makeColonistBetweenRivers();
 		float shoreLine = 12.0F;
-		while (shoreLine < kRiverY && waterDistanceMeters({0.0F, shoreLine}) >= 1.5) {
+		while (shoreLine < kRiverY && waterDistanceMeters({0.0F, shoreLine}) >= kSpotOffWaterMeters) {
 			shoreLine += 0.01F;
 		}
 		const glm::vec2 offShore{0.0F, shoreLine - 0.25F};
@@ -9140,15 +9142,15 @@ namespace ecs::test {
 		const double	onShoreMeters = waterDistanceMeters(onShore);
 		RecordProperty("offShoreWaterMm", static_cast<int>(offShoreMeters * 1000.0));
 		RecordProperty("onShoreWaterMm", static_cast<int>(onShoreMeters * 1000.0));
-		ASSERT_GT(offShoreMeters, 1.6) << "the off-shore probe is too near the line";
-		ASSERT_LT(onShoreMeters, 1.4) << "the on-shore probe is too near the line";
+		ASSERT_GT(offShoreMeters, kSpotOffWaterMeters + 0.1) << "the off-shore probe is too near the line";
+		ASSERT_LT(onShoreMeters, kSpotOffWaterMeters - 0.1) << "the on-shore probe is too near the line";
 		ASSERT_GT(onShoreMeters, 0.0) << "the on-shore probe is in the water";
 
 		std::size_t kept = 0;
 		for (const glm::vec2 probe : {offShore, onShore}) {
 			for (uint32_t seed = 1; seed <= kSeeds; ++seed) {
 				for (const queries::QueryCandidate& spot : spotsFromMemory(knowerOf({}, {}), probe, seed)) {
-					EXPECT_GT(waterDistanceMeters(world::offset(kLanding, spot.position)), 1.5) << seed << " at (" << world::offset(kLanding, spot.position).x << ", " << world::offset(kLanding, spot.position).y << ")";
+					EXPECT_GT(waterDistanceMeters(world::offset(kLanding, spot.position)), kSpotOffWaterMeters) << seed << " at (" << world::offset(kLanding, spot.position).x << ", " << world::offset(kLanding, spot.position).y << ")";
 					++kept;
 				}
 			}

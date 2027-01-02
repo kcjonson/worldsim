@@ -9,7 +9,9 @@
 #include <construction/StructureFrame.h>
 #include <fields/CropGrowth.h>
 #include <polygon/Region.h>
+#include <world/coordinates/Frame.h>
 
+#include <cmath>
 #include <cstdint>
 #include <sstream>
 #include <string>
@@ -18,10 +20,6 @@
 namespace world_sim {
 
 	namespace {
-
-		double toMeters(double millimeters) {
-			return millimeters / static_cast<double>(geometry::kMillimetersPerMeter);
-		}
 
 		std::string idsJson(const std::vector<std::uint64_t>& ids) {
 			std::string out = "[";
@@ -162,10 +160,11 @@ namespace world_sim {
 			const auto* end = segment != nullptr ? world.getVertex(segment->v1) : nullptr;
 			if (start != nullptr && end != nullptr) {
 				const double			along = static_cast<double>(opening.t);
-				const glm::dvec2		from = devMetersFromLanding(start->point);
 				const geometry::Vec2i64 run = construction::millimetersBetween(start->point, end->point);
-				out << ",\"x\":" << jsonNumber(from.x + toMeters(static_cast<double>(run.x) * along))
-					<< ",\"y\":" << jsonNumber(from.y + toMeters(static_cast<double>(run.y) * along));
+				const glm::dvec2		at = devMetersFromLanding(world::Frame::at(start->point).point(
+					   geometry::Vec2i64{std::llround(static_cast<double>(run.x) * along), std::llround(static_cast<double>(run.y) * along)}
+				   ));
+				out << ",\"x\":" << jsonNumber(at.x) << ",\"y\":" << jsonNumber(at.y);
 			}
 
 			if (opening.entity != ecs::kInvalidEntity) {

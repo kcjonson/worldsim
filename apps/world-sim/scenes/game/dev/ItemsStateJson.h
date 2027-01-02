@@ -4,6 +4,7 @@
 // garment's colours, whose it is, and where it is, and what uniqueItemFaults says of them.
 
 #include <ecs/EntityID.h>
+#include <ecs/PlacedItemIndex.h>
 #include <outfits/PutOnFor.h>
 
 #include <span>
@@ -28,6 +29,10 @@ namespace world_sim {
 
 	/// What `inventory` has on, innermost first, as `[{"garment","id","material","colors"},...]`: `worn` in `what=colonists`.
 	std::string wornJson(const ecs::World& world, const ecs::Inventory& inventory);
+
+	/// A placed item's `"useAreas":[ring,...]` and `"standing":[ring,...]`, where a colonist may stand in them as last
+	/// worked out, outer rings of `[x,y]` in metres from the landing: fields of `what=placement`.
+	std::string useAreaFields(const ecs::PlacedItemIndex::Entry& item);
 
 	/// `onTheirWay` are the items in drops waiting for the end of the tick.
 	std::string itemsStateJson(const ecs::World& world, std::span<const ecs::EntityID> onTheirWay);

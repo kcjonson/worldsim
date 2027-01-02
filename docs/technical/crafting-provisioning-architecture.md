@@ -141,6 +141,8 @@ open dialog follows it. An input is obtainable when it is
   remembers it or in a storage container the colony knows, whatever minimum it keeps, near enough and with a way to it
   (`ObtainableTools`, `libs/sim/ecs/systems/ObtainableTools.h`). A tool somebody else holds is that
   colonist's and unblocks nothing, and neither does a harvestable a human outside the colony remembers.
+  Where the cut takes a tool, a member the player forbids that work counts only when everybody who
+  remembers the harvestable is forbidden it: then the tool is not what is wrong.
 
 What another station's store holds is that station's and counts nowhere else. Neither does anything in a
 storage container nobody has seen.

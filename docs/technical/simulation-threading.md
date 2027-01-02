@@ -158,7 +158,7 @@ Parts, measured before this design:
 | All of AI, one colonist chopping, 4,047 marks | 0.36 ms a frame | busy machine (PR 775) |
 | Sight, 50 colonists in a base | 14 ms for each second of play | benchmark ([Player Visibility](./player-visibility.md), 6.8) |
 
-Today's whole simulation, all before this design too. `world-sim-benchmarks` on an idle machine, 2026-12-27, the middle of three runs that agree within about 2%, at commit 89e107a25. A frame is 1/60 s of real time and nothing is drawn. The console log was on, so writing it is in the times. Each update was then a frame, so at 10x it covered ten times the play; now ten times as many come.
+The whole simulation before this design. `world-sim-benchmarks` on an idle machine, 2026-12-27, the middle of three runs that agree within about 2%, at commit 89e107a25. A frame is 1/60 s of real time and nothing is drawn. The console log was on, so writing it is in the times. Each update was then a frame, so at 10x it covered ten times the play; now ten times as many come.
 
 | Colonists | Deer | Speed | Mean frame | 99th percentile | AI | Sight | Colonists' decisions a frame | Of those, changed anything |
 |---|---|---|---|---|---|---|---|---|
@@ -175,11 +175,35 @@ Today's whole simulation, all before this design too. `world-sim-benchmarks` on 
 | 1 | 30 | 10x | 0.98 ms | 2.42 ms | 0.48 ms | 0.31 ms | 0.86 | 0.01 |
 | 1 | 100 | 10x | 1.87 ms | 5.41 ms | 0.56 ms | 0.80 ms | 0.86 | 0.01 |
 
+Of these:
+
 - One of 30 or 50 colonists costs 153 to 185 us a frame, and one deer 10 to 13 us.
 - AI is more than half of the frame with 10 colonists or more, and sight most of the rest. A look has since come to ask only about what could be new or gone ([Vision Architecture](./vision-architecture.md), D4); by the same benchmark, a pass of sight over 50 colonists went from 9.3 to 2.0 ms at 1x and from 12.0 to 4.6 ms at 10x, of which building the sight shapes is 1.3 and 2.9 ms (2026-12-28).
 - At 1x, with 50 colonists, about 1 decision in 200 changes anything. At 10x it is about 1 in 18: a frame there covers ten times the play.
 
-A tick has 5 ms at 10x. Estimated work for each tick, much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.
+The same with the steady tick and entities that sleep until woken, still all on one thread: 2027-01-02, idle before and after, the middle of three runs, at commit 0d62c403f. Sowing and harvesting fields came later and aren't in it.
+
+| Colonists | Speed | Mean frame | 99th percentile | AI | Sight | Colonists' decisions a frame | Of those, changed anything |
+|---|---|---|---|---|---|---|---|
+| 1 | 1x | 0.01 ms | 0.04 ms | under 0.01 ms | under 0.01 ms | 0.001 | 0.001 |
+| 10 | 1x | 0.06 ms | 0.44 ms | 0.01 ms | 0.02 ms | 0.07 | 0.01 |
+| 30 | 1x | 0.31 ms | 1.54 ms | 0.10 ms | 0.09 ms | 0.42 | 0.04 |
+| 50 | 1x | 0.59 ms | 2.49 ms | 0.18 ms | 0.19 ms | 0.78 | 0.15 |
+| 1 | 10x | 0.10 ms | 0.36 ms | 0.02 ms | 0.01 ms | 0.08 | 0.01 |
+| 10 | 10x | 1.16 ms | 1.98 ms | 0.26 ms | 0.37 ms | 2.0 | 0.43 |
+| 30 | 10x | 3.33 ms | 4.91 ms | 0.65 ms | 1.17 ms | 6.0 | 1.7 |
+| 50 | 10x | 5.59 ms | 7.93 ms | 1.05 ms | 2.11 ms | 9.9 | 2.7 |
+| 50, in eight walled rooms | 1x | 0.78 ms | 3.34 ms | 0.24 ms | 0.31 ms | 0.83 | 0.11 |
+| 50, in eight walled rooms | 10x | 7.44 ms | 10.8 ms | 1.10 ms | 3.67 ms | 9.9 | 2.6 |
+
+- AI is now about a fifth of the frame at 10x with 50 colonists, and sight more than a third, half of it in rooms.
+- At 1x only one frame in three has an update, where each had one before, so part of the drop there is the steady tick's. At 10x a frame now has three or four updates instead of one long one, and costs less all the same.
+- At 10x about 1 decision in 4 changes something.
+- An update with 30 colonists takes about 1.0 ms, and with 50 about 1.7 ms, or 2.2 ms in rooms.
+
+What deer cost since they are updated in turns is in [Far Simulation](./far-simulation.md), 3.1.
+
+A tick has 5 ms at 10x. Estimated work for each tick, made before the second table and much of it guesswork: about 2 ms for 30 colonists, 3 ms for two colonies of 30, and 8 ms for five places with 150 colonists between them. The last needs the work spread over about 8 cores, or play runs slower than 10x. The mesh comes on top.
 
 ### Getting the numbers
 

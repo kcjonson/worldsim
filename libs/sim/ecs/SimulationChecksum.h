@@ -10,8 +10,8 @@
 // - the counters for the next entity, goal, and claim ids
 // - what systems keep for themselves from one update to the next (timers, which doors stand open, how far a pass over the movers has
 //   come, which owned things wait to be hauled), but for the marks, the jobs held for colonists who are
-//   dressing, how far the looks at the ground at the ends of fields' strips have come, and how far the look for
-//   ways to fields has
+//   dressing, how far the looks at the ground at the ends of fields' strips have come, how far the look for
+//   ways to fields has, and what came of each look for a cutter's own way to a pile
 // - what is only drawn, shown, or read by the drawing tools
 // - caches, indexes, and version numbers, and the nav mesh, but for the revision of a colonist's thoughts, which their
 //   lines are drawn by
