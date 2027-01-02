@@ -399,7 +399,7 @@ namespace ecs {
 					 extent.add({1.0, 0.0});
 					 memo.recordGround({.at = pointFromLanding(kPlaces[0]), .tick = 7, .extent = extent});
 				 },
-				 [](SourceReachMemo& memo) { static_cast<void>(memo.noteTried({}, pointFromLanding(kPlaces[0]), 0)); },
+				 [](SourceReachMemo& memo) { static_cast<void>(memo.noteTried(7, pointFromLanding(kPlaces[0]), 0)); },
 				 [](SourceReachMemo& memo) { memo.putOffField(7, 0); },
 				 [](SourceReachMemo& memo) { memo.putOffField(7, 1); },
 				 [](SourceReachMemo& memo) { memo.recordFieldEnds(7, pointFromLanding(kPlaces[0]), 0, {}); },

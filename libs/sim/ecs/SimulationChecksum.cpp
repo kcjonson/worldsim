@@ -260,8 +260,7 @@ namespace ecs {
 						   into.addAll(field.field, field.at, field.tick, field.noWayTo, field.isPutOff, field.dueAt, field.stoodAt);
 					   });
 					   addEach(hash, memo.placesTried(), [](StateHash& into, const SourceReachMemo::TriedPlaces& site) {
-						   add(into, site.site);
-						   into.addAll(site.tick, site.places);
+						   into.addAll(site.site, site.tick, site.places);
 					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);

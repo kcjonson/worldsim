@@ -678,8 +678,11 @@ namespace ecs {
 		std::vector<world::WorldPoint> stands =
 			deliveryStands(*world, constructionWorld, navigation, target.entity(), target.position, who, SourceChoices::kCapacity);
 		const PlaceKey site = verdictKeyOf(target.identity, target.position);
+		// Standing on the site he has nowhere to get to.
 		if (const auto* reach = world->getComponent<SourceReachMemo>(actor.entity)) {
-			std::erase_if(stands, [&](const world::WorldPoint& stand) { return reach->hasTried(site, stand); });
+			std::erase_if(stands, [&](const world::WorldPoint& stand) {
+				return stand != actor.position && reach->hasTried(target.entity(), stand);
+			});
 		}
 		if (stands.empty()) {
 			return;

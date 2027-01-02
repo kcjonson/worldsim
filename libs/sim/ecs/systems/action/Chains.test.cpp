@@ -6790,7 +6790,6 @@ namespace ecs::test {
 				return things;
 			}
 
-			/// Where `hauler` stands as the first sticks reach `site`.
 			/// A built door in `wall`, locked.
 			construction::OpeningId lockedDoorIn(construction::SegmentId wall) {
 				const construction::OpeningId door = construction.addOpening(wall, 0.5F, "Door", "Wood", "Regular");
@@ -6812,6 +6811,8 @@ namespace ecs::test {
 				}
 			}
 
+
+			/// Where `hauler` stands as the first sticks reach `site`.
 			glm::vec2 standsAsHeDelivers(EntityID hauler, const Root& site) {
 				EXPECT_TRUE(runUntil([&] { return deliveredTo(site, "Stick") > 0U; }, 60.0F)) << "nothing was delivered";
 				return position(hauler);
@@ -7100,6 +7101,22 @@ namespace ecs::test {
 			180.0F
 		)) << "he goes between the same places for ever";
 		EXPECT_GT(epochs.size(), 5U);
+	}
+
+	// On the site already he puts them down where he stands, though he was held short of a place beside it a moment ago.
+	TEST_F(ChainDeliveryTest, AHaulerOnTheSiteDeliversWhereHeStandsBesideAPlaceHeTried) {
+		const Root	   site = squareSite(2);
+		const EntityID hauler = createTester({8.0F, 0.0F});
+		pileAt(hauler, {9.0F, 0.0F}, "Stick", 2, 2);
+		// Wherever he lifts them from, he tried a place within kSamePlaceMeters of it.
+		for (int column = -6; column <= 6; ++column) {
+			for (int row = -6; row <= 6; ++row) {
+				const world::WorldPoint place = fromLanding(9.0F + 0.3F * static_cast<float>(column), 0.3F * static_cast<float>(row));
+				EXPECT_TRUE(world->getComponent<SourceReachMemo>(hauler)->noteTried(site.site, place, 0));
+			}
+		}
+		settle();
+		EXPECT_LT(glm::distance(standsAsHeDelivers(hauler, site), glm::vec2{9.0F, 0.0F}), 1.0F) << "he walked off to the middle";
 	}
 
 	// A floor round a courtyard: from the courtyard he delivers at its side, and the courtyard is no part of the floor.
