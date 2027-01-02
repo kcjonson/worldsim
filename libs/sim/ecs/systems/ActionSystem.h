@@ -514,8 +514,8 @@ private:
 	[[nodiscard]] const std::string& toolFetched(const ChainProgress& fetching) const;
 	/// Aims the walk to `target`, a site that takes deliveries anywhere (DeliveryStands.h), at the stand nearest him, and
 	/// names every stand for its route to pick from (Task::sourceChoices), each under the site's own verdict key. A stand he
-	/// was held short of, which has a verdict itself, is left out; with none left he heads for the site's own place. Any
-	/// other target is left alone.
+	/// has tried (SourceReachMemo::hasTried) is left out; with none left he heads for the site's own place. Any other target is
+	/// left alone.
 	void chooseDeliveryStands(const ChainActor& actor, ChainTarget& target) const;
 
 	/// A `go` walked to `target`: the claims the `do` after it names are taken on it. False (logged) when they cannot be.

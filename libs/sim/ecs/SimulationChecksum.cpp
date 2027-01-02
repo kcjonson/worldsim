@@ -259,6 +259,9 @@ namespace ecs {
 					   addEach(hash, memo.fieldsLookedOver(), [](StateHash& into, const SourceReachMemo::FieldEnds& field) {
 						   into.addAll(field.field, field.at, field.tick, field.noWayTo, field.isPutOff, field.dueAt, field.stoodAt);
 					   });
+					   addEach(hash, memo.placesTried(), [](StateHash& into, const SourceReachMemo::TriedPlaces& site) {
+						   into.addAll(site.site, site.tick, site.places);
+					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
 						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion, way.askedFrom);

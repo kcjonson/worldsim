@@ -2116,21 +2116,27 @@ namespace ecs {
 							 (why == RouteFailure::NoStandPoint || (why == RouteFailure::NoKnownWay && task.routeBeliefVersion == memory.beliefVersion));
 		if (verdict) {
 			const SourceReachMemo::Key now{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion};
-			if (task.sourceChoices.empty()) {
-				const PlaceKey key = verdictKeyOf(task);
+			const ChainProgress& chain = task.chain;
+			// Of a site that takes deliveries anywhere only that place is out, and the verdict is the site's once he has tried all.
+			const bool bringsToSite = chain.active() && chain.stepTarget.entity() == chain.destination.entity() &&
+									  takesDeliveriesAnywhere(*world, chain.destination.entity());
+			const PlaceKey key = bringsToSite ? ecs::verdictKeyOf(chain.destination.identity, chain.destination.position) : verdictKeyOf(task);
+			if (task.sourceChoices.empty() && !(bringsToSite && memo->noteTried(chain.destination.entity(), chain.stepTarget.position, m_tick))) {
 				if (const EntityID creature = creatureOfVerdictKey(key); creature != kInvalidEntity) {
 					memo->recordCreatureVerdict(creature, task.chain.stepTarget.position, now, m_tick);
 				} else {
 					memo->recordVerdict(key, now, m_tick);
 				}
-				const ChainProgress& chain = task.chain;
-				const bool			 bringsOwned = chain.active() && chain.entryKind == ChainEntryKind::Work && chain.goal.uniqueItem != kInvalidEntity &&
+				const bool bringsOwned = chain.active() && chain.entryKind == ChainEntryKind::Work && chain.goal.uniqueItem != kInvalidEntity &&
 										 chain.stepTarget.entity() != kInvalidEntity && chain.stepTarget.entity() == chain.destination.entity();
 				if ((installsWork(task) || bringsOwned) && !memo->hasWayToProve(key)) {
 					const EntityID container = bringsOwned ? chain.destination.entity() : kInvalidEntity;
 					const auto*	   at = world->getComponent<Location>(container);
 					memo->waysToProve.push_back({.target = key, .container = container, .at = at != nullptr ? at->point : world::WorldPoint{}});
 				}
+			}
+			if (bringsToSite && !task.sourceChoices.empty()) {
+				memo->forgetTried(chain.destination.entity());
 			}
 			for (const SourceChoice& choice : task.sourceChoices) {
 				memo->recordVerdict(verdictKey(choice.sourceKey, choice.target), now, m_tick);
