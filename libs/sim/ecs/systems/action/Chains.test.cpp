@@ -8614,30 +8614,46 @@ namespace ecs::test {
 		EXPECT_EQ(stretchOf(second)->to, 10'000);
 	}
 
-	// Without it he is sent to a pile laid in his way over and over, or its ground is never tilled once it is gone.
-	TEST_F(ChainTillingTest, APileLaidInHisWayIsWorkedRoundAndItsGroundOnceItIsGone) {
+	// Without it he is sent to a pile laid in his way over and over, or the rest is never tilled once it is gone.
+	TEST_F(ChainTillingTest, APileLaidInHisWayEndsHisStripAndTheRestIsTilledOnceItIsGone) {
 		drawField(10, 1);
 		std::vector<GroundTaken> lying{{.position = kLanding + glm::vec2{5.2F, 0.5F}, .outline = {}}};
 		strips->setTakenNow([&lying](EntityID, const world::PointRing&) { return lying; });
+		bool isCounted = false;
+		strips->setIsClear([&](EntityID) { return !isCounted || lying.empty(); });
 		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
 		settle();
 		std::set<std::uint64_t> tries;
+		const auto				noteTry = [&] {
+			 if (action(colonist).workedStrip() != nullptr) {
+				 tries.insert(task(colonist).instanceId);
+			 }
+		};
+		ASSERT_TRUE(runUntil([&] {
+			noteTry();
+			return hasReached(colonist, 3000);
+		}));
+		isCounted = true;
 		ASSERT_TRUE(runUntil(
 			[&] {
-				if (action(colonist).workedStrip() != nullptr) {
-					tries.insert(task(colonist).instanceId);
-				}
-				return tilledSquareMeters() > 9.49;
+				noteTry();
+				return tilledSquareMeters() > 4.99;
 			},
 			60.0F
-		));
-		EXPECT_EQ(tries.size(), 2U) << "up to it, and past it";
-		run(3.0F);
-		EXPECT_NEAR(tilledSquareMeters(), 9.5, 0.01);
+		)) << "he goes on up to it";
+		runUntil(
+			[&] {
+				noteTry();
+				return false;
+			},
+			5.0F
+		);
+		EXPECT_EQ(tries.size(), 1U);
+		EXPECT_NEAR(tilledSquareMeters(), 5.0, 0.01);
 		EXPECT_FALSE(stripOf(colonist).has_value());
 
 		lying.clear();
-		EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 9.99; }));
+		EXPECT_TRUE(runUntil([&] { return tilledSquareMeters() > 9.99; }, 60.0F));
 	}
 
 	// Without it he stops where he arrives beside a strip's end that he can't stand on, over and over.

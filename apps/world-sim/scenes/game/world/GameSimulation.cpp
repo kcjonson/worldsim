@@ -325,6 +325,7 @@ namespace world_sim {
 		auto& stripSystem = ecsWorld.getSystem<ecs::StripSystem>();
 		stripSystem.setFields(&fieldStore, &worked);
 		stripSystem.setGroundTaken([&constructionSystem](ecs::EntityID field) { return constructionSystem.groundTaken(field); });
+		stripSystem.setIsClear([&constructionSystem](ecs::EntityID field) { return constructionSystem.isClear(field); });
 		stripSystem.setTakenNow([&constructionSystem](ecs::EntityID field, const world::PointRing& about) {
 			return constructionSystem.takenNow(field, about);
 		});

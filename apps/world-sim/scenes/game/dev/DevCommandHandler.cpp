@@ -1915,6 +1915,9 @@ namespace world_sim {
 		if (field == nullptr) {
 			return refuse("till: no field #" + id);
 		}
+		if (!m_ctx.world->getSystem<ecs::ConstructionSystem>().isClear(field->entity)) {
+			return refuse("till: field #" + id + " isn't clear, or hasn't been looked over yet");
+		}
 		const Tilled tilled =
 			till(*field, m_ctx.simulation->workedGround(), store.config().strips, std::strtod(param(cmd, "area").c_str(), nullptr));
 		return {.okFields = ",\"area\":" + jsonNumber(tilled.squareMeters) + ",\"corners\":" + std::to_string(tilled.corners)};
@@ -1929,6 +1932,9 @@ namespace world_sim {
 		}
 		if (!ecs::seedOf(field->crop).has_value()) {
 			return refuse("sow: field #" + id + " has no crop");
+		}
+		if (!m_ctx.world->getSystem<ecs::ConstructionSystem>().isClear(field->entity)) {
+			return refuse("sow: field #" + id + " isn't clear, or hasn't been looked over yet");
 		}
 		const auto number = [&cmd](const char* name) {
 			return hasParam(cmd, name) ? std::strtod(param(cmd, name).c_str(), nullptr) : 0.0;

@@ -359,7 +359,7 @@ namespace {
 			const world::Frame	 frame = world::Frame::at(corner);
 			const geometry::Ring ring{{0, 0}, {5000, 0}, {5000, 5000}, {0, 5000}};
 			const ecs::FieldLeft left = entities.getSystem<ecs::ConstructionSystem>().wouldClear(frame.ring(ring));
-			if (left.isKnown && left.standing.empty() && left.loose == 0 &&
+			if (left.isClear() &&
 				fields::makeField(entities, game.running().fields(), game.running().drawnAreas(), frame, ring, 0).refusal.empty()) {
 				field = game.running().fields().get(1);
 			}
