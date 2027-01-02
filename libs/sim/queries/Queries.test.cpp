@@ -1467,6 +1467,7 @@ namespace queries::test {
 		constexpr float	   kSecondsPerMeter = 30.0F;
 		constexpr uint32_t kHuge = 60;
 		std::mt19937	   generator(1866);
+		std::mt19937	   lifts(1921);
 		const auto		   below = [&generator](uint32_t end) { return static_cast<uint32_t>(generator() % end); };
 		const auto		   point = [&](uint32_t extent) {
 			return glm::vec2{static_cast<float>(below(20 * extent)) / 10.0F, static_cast<float>(below(20 * extent)) / 10.0F} -
@@ -1542,6 +1543,9 @@ namespace queries::test {
 					.carriesSome = below(2) == 0,
 					.mostAddedSeconds = below(3) == 0 ? 30.0F * kSecondsPerMeter : kUnbounded,
 				};
+				if (lifts() % 3 == 0) {
+					asked.supply->mostLifted = 1 + static_cast<uint32_t>(lifts() % 20);
+				}
 				const uint32_t carries = below(3) == 0 ? 1 + below(5) : kHuge * 2;
 				const auto	   tooMuch = [carries](const QueryCandidate& candidate) { return candidate.claimQuantity > carries; };
 				asked.refusal = CandidateRefusal::of(tooMuch);

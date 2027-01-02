@@ -4163,6 +4163,11 @@ namespace ecs {
 				offer.supply->mostAddedSeconds = mostMeters * decision.secondsPerMeter;
 				// With no cost on distance there is no limit, and no margin past it.
 				offer.supply->keptMarginSeconds = std::isinf(mostMeters) ? 0.0F : (onHisWayMeters - mostMeters) * decision.secondsPerMeter;
+				// As rankGatheringLegs has it. What he has some of already goes by topUpCarry.
+				if (!hasSome && carryRoom < std::min(offer.goal.quantity, room) &&
+					carryRoom < liftOnceDelivered(decision, gathered.kinds.front(), item)) {
+					offer.supply->mostLifted = carryRoom;
+				}
 			}
 			if (gathering) {
 				const uint32_t carries = hasSome ? item : gathered.kinds.front();

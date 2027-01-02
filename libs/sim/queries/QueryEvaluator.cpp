@@ -1695,7 +1695,9 @@ namespace queries {
 			}
 			if (limitsAdded() && !candidate.fallback) {
 				const bool kept = request.keepKey.has_value() && candidate.identity == ecs::TargetIdentity{*request.keepKey};
-				below = below || !joinsLoad(*candidate.trip, kept ? request.supply->keptMarginSeconds : 0.0F);
+				below = below || !joinsLoad(*candidate.trip, kept ? request.supply->keptMarginSeconds : 0.0F) ||
+						((candidate.kind() == CandidateKind::StorageContainer || isPile(candidate)) &&
+						 candidate.claimQuantity > request.supply->mostLifted);
 			}
 			// The kept thing's margin, in the score this query gives a metre of the walk to it.
 			if (request.keepMarginMeters > 0.0F && request.keepKey.has_value() &&

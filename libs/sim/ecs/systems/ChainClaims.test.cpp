@@ -6981,6 +6981,38 @@ namespace ecs::test {
 		}
 	}
 
+	// With room left for three sticks, twenty near him are better come back for, and hide no two a little farther on.
+	TEST_F(HaulingScoreTest, APileHeCantLiftAllOfHidesNoSmallerOneThatFits) {
+		for (const bool smaller : {false, true}) {
+			SCOPED_TRACE(smaller ? "a small one behind it" : "alone");
+			startOver();
+			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0);
+			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
+			remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+			lay(hauler, {20.0F, 0.0F}, stoneId, 1);
+			ASSERT_TRUE(lift(hauler, "Stone"));
+			Inventory&	his = *world->getComponent<Inventory>(hauler[0]);
+			const auto& registry = assets::AssetRegistry::Get();
+			const auto	sticksThatFit = [&] { return ecs::pickupUnitsThatFit(his, registry, "Stick", ecs::carriedCargoMassKg(his, registry)); };
+			for (his.carryCapacityKg = 0.0F; sticksThatFit() < 3;) {
+				his.carryCapacityKg += 0.05F;
+			}
+			ASSERT_EQ(sticksThatFit(), 3U);
+			lay(hauler, {23.0F, 0.0F}, stickId, 20);
+			if (smaller) {
+				lay(hauler, {26.0F, 0.0F}, stickId, 2);
+			}
+			letEverybodyDecide();
+			ASSERT_EQ(goesForAnother(hauler[0], "Stone"), smaller);
+			if (smaller) {
+				EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(26.0F, 0.0F));
+				ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") > 0U; }));
+				EXPECT_EQ(carried(hauler[0], "Stick") + stored(box, "Stick"), 2U);
+			}
+		}
+	}
+
 	// A load goes into the container it set out for, which is short of nothing, but for the kind another is short of: that is
 	// weighed there, and goes on.
 	TEST_F(HaulingScoreTest, AKindAnotherContainerIsShortOfGoesOnFromOneThatIsNot) {
