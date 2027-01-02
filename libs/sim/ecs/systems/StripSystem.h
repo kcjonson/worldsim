@@ -241,13 +241,15 @@ namespace ecs {
 		/// Ground with a planting to reap, by its place in WorkedGround::patches().
 		struct RipePatch {
 			fields::StripSize				   size;
-			bool							   isInReach = false; // of the field: with none it has no strips
+			bool							   isInReach = false; // it may lie on the field: if not, it has no strips there
+			bool							   isOpened = false;  // its strips have been queued to be cut
 			bool							   isPastRipe = false;
 			std::uint64_t					   revision = 0; // of the patch, when its strips were last queued to be cut
 			std::optional<fields::StripCutter> cutter;		 // kept as the field's own is
 		};
 		struct FieldStrips {
 			fields::RowAxes							  rows;
+			geometry::TreeBox						  box;		// round the field, in its rows
 			std::uint32_t							  crop = 0; // what it is sown with: no strips for sowing without
 			fields::StripSizes						  sizes{fields::StripSize{}};
 			std::vector<Tile>						  tiles;
@@ -291,10 +293,11 @@ namespace ecs {
 		void followCrops();
 		/// The strips of plantings that are gone go, and those of one that has begun to lose its yield say so.
 		void followPlantings();
-		/// Queues the strips of ground that has ripened in or under a field: of one patch an update.
+		/// Finds what has ripened on each field. In every update, as tilling waits for it from then on.
 		void findRipe();
-		/// Whether any of it is in reach of the field.
-		bool openPatch(const fields::Field& field, FieldStrips& strips, std::uint32_t index);
+		[[nodiscard]] RipePatch ripePatchOn(const fields::Field& field, const FieldStrips& strips, std::uint32_t index) const;
+		/// Queues the strips of it: of one patch an update.
+		void openNextPatch();
 		/// What a stretch that ended did is cut, and what that gives is set down where he came to.
 		void reapGround(const fields::Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground);
 		/// Ground tilled beside what still stands would leave slivers, as strips to reap are seldom as wide as those to till.
@@ -322,6 +325,8 @@ namespace ecs {
 		/// Its open ground, which `strips` has from then on.
 		std::vector<geometry::RegionPolygon> cut(FieldStrips& strips, const fields::StripKey& key);
 		[[nodiscard]] bool					 isAnyQueued(EntityID field) const;
+		/// Or of a later field, where it has none.
+		[[nodiscard]] std::set<fields::StripKey>::const_iterator firstQueued(EntityID field) const;
 		void lookAtStorage();
 		void lookAtGround();
 		void lookAtSeed();

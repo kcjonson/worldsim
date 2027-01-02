@@ -103,10 +103,18 @@ namespace ecs {
 	}
 
 	void OpenStrips::setPastRipe(std::uint32_t patch, bool isPastRipe) {
-		for (OpenStrip& strip : strips) {
-			strip.isPastRipe = strip.key.patch == patch ? isPastRipe : strip.isPastRipe;
+		for (Block& block : inBlocks) {
+			bool isOfPatch = false;
+			for (const std::uint32_t index : block.strips) {
+				if (OpenStrip& strip = strips[index]; strip.key.patch == patch) {
+					strip.isPastRipe = isPastRipe;
+					isOfPatch = true;
+				}
+			}
+			if (isOfPatch) {
+				measure(block);
+			}
 		}
-		std::ranges::for_each(inBlocks, [this](Block& block) { measure(block); });
 		++changes;
 	}
 

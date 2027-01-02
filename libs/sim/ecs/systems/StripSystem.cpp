@@ -244,10 +244,11 @@ namespace ecs {
 		if (!isJoined) {
 			readTiles();
 			lookAgain();
-			findRipe();
-			cutNext();
 		}
+		findRipe();
 		if (!isJoined) {
+			openNextPatch();
+			cutNext();
 			for (auto& [field, strips] : stripsOf) {
 				if (queue.empty()) {
 					strips.cutter.reset();
@@ -710,7 +711,7 @@ namespace ecs {
 					each = strips.ripe.erase(each);
 					continue;
 				}
-				if (const bool isPastRipe = crops->isPastRipe(planting); isPastRipe != patch.isPastRipe) {
+				if (const bool isPastRipe = patch.isInReach && crops->isPastRipe(planting); isPastRipe != patch.isPastRipe) {
 					patch.isPastRipe = isPastRipe;
 					strips.reap.open.setPastRipe(index, isPastRipe);
 				}
@@ -730,35 +731,52 @@ namespace ecs {
 				continue;
 			}
 			for (auto& [entity, strips] : stripsOf) {
-				if (!strips.ripe.contains(index) && openPatch(*fieldOf(entity), strips, index)) {
-					return;
+				if (!strips.ripe.contains(index)) {
+					strips.ripe.emplace(index, ripePatchOn(*fieldOf(entity), strips, index));
 				}
 			}
 		}
 	}
 
-	bool StripSystem::openPatch(const fields::Field& field, FieldStrips& strips, std::uint32_t index) {
-		const auto&				   crops = world->getSystem<CropSystem>();
+	StripSystem::RipePatch StripSystem::ripePatchOn(const fields::Field& field, const FieldStrips& strips, std::uint32_t index) const {
 		const fields::GroundPatch& patch = worked->patches()[index];
-		const std::uint32_t		   crop = crops.plantings().get(patch.use.planting)->sowing.crop;
-		const assets::Cultivation& grown = *assets::AssetRegistry::Get().getDefinitionById(crop)->cultivation;
-		const fields::RowAxes	   drawnIn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
-		RipePatch&				   ripe = strips.ripe[index];
-		ripe.size = fields::sowingSize(fieldStore->config().strips, fields::standMillimeters(grown));
-		ripe.isInReach = fields::canMeet(field.frame, patch.rows.frame) && fields::movedToRows(drawnIn, patch.rows, field.ring).has_value();
-		ripe.isPastRipe = crops.isPastRipe(patch.use.planting);
-		ripe.revision = patch.revision;
-		strips.reap.mayBegin = true; // whatever lies on the field
-		if (!ripe.isInReach) {
-			return false;
+		const auto				   isOnField = [&](const geometry::RegionPolygon& polygon) {
+			const auto moved = fields::movedToRows(patch.rows, strips.rows, ringOf(fields::boxOf(polygon.outer)));
+			return moved.has_value() && fields::boxOf(moved->outer).meets(strips.box);
+		};
+		const fields::RowAxes drawnIn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
+		RipePatch			  ripe;
+		ripe.isInReach = fields::canMeet(field.frame, patch.rows.frame) && std::ranges::any_of(patch.ground, isOnField) &&
+						 fields::movedToRows(drawnIn, patch.rows, field.ring).has_value();
+		if (ripe.isInReach) {
+			const auto&				   crops = world->getSystem<CropSystem>();
+			const std::uint32_t		   crop = crops.plantings().get(patch.use.planting)->sowing.crop;
+			const assets::Cultivation& grown = *assets::AssetRegistry::Get().getDefinitionById(crop)->cultivation;
+			ripe.size = fields::sowingSize(fieldStore->config().strips, fields::standMillimeters(grown));
+			ripe.isPastRipe = crops.isPastRipe(patch.use.planting);
 		}
-		const fields::StripCutter& cutter = ripe.cutter.emplace(field, *worked, index, ripe.size);
-		for (const geometry::RegionPolygon& polygon : patch.ground) {
-			for (const StripKey& key : cutter.keysTouching(fields::boxOf(polygon.outer), StripWork::Reap)) {
-				queueCut(strips, key);
+		return ripe;
+	}
+
+	void StripSystem::openNextPatch() {
+		for (auto& [entity, strips] : stripsOf) {
+			for (auto& [index, ripe] : strips.ripe) {
+				if (!ripe.isInReach || ripe.isOpened) {
+					continue;
+				}
+				const fields::GroundPatch& patch = worked->patches()[index];
+				ripe.isOpened = true;
+				ripe.revision = patch.revision;
+				strips.reap.mayBegin = true; // whatever lies on the field
+				const fields::StripCutter& cutter = ripe.cutter.emplace(*fieldOf(entity), *worked, index, ripe.size);
+				for (const geometry::RegionPolygon& polygon : patch.ground) {
+					for (const StripKey& key : cutter.keysTouching(fields::boxOf(polygon.outer), StripWork::Reap)) {
+						queueCut(strips, key);
+					}
+				}
+				return;
 			}
 		}
-		return true;
 	}
 
 	void StripSystem::reapGround(const fields::Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground) {
@@ -784,15 +802,28 @@ namespace ecs {
 	}
 
 	bool StripSystem::isLeftToReap(EntityID field, const FieldStrips& strips) const {
-		const auto isReaped = [field](const StripKey& key) {
-			return key.work == StripWork::Reap && key.field == field;
+		const auto isToOpen = [](const auto& each) {
+			return each.second.isInReach && !each.second.isOpened;
 		};
 		const auto isReachable = [&strips](const OpenStrip& strip) {
 			return !strips.reap.open.isOffMesh(strip.key);
 		};
-		return std::ranges::any_of(strips.reap.open.all(), isReachable) ||
-			   std::ranges::any_of(worked->stretches(), isReaped, &fields::Stretch::strip) ||
-			   (!strips.ripe.empty() && std::ranges::any_of(queue, isReaped));
+		const auto isReaped = [field](const fields::Stretch& stretch) {
+			return stretch.strip.work == StripWork::Reap && stretch.strip.field == field;
+		};
+		if (std::ranges::any_of(strips.ripe, isToOpen) || std::ranges::any_of(strips.reap.open.all(), isReachable) ||
+			std::ranges::any_of(worked->stretches(), isReaped)) {
+			return true;
+		}
+		if (strips.ripe.empty()) {
+			return false;
+		}
+		for (auto queued = firstQueued(field); queued != queue.end() && queued->field == field; ++queued) {
+			if (queued->work == StripWork::Reap) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void StripSystem::sowGround(const fields::Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground) {
@@ -847,7 +878,7 @@ namespace ecs {
 			for (auto& [index, patch] : strips.ripe) {
 				patch.cutter.reset();
 				const fields::GroundPatch& ground = worked->patches()[index];
-				if (!patch.isInReach || patch.revision == ground.revision) {
+				if (!patch.isOpened || patch.revision == ground.revision) {
 					continue;
 				}
 				patch.revision = ground.revision;
@@ -889,7 +920,9 @@ namespace ecs {
 			}
 			const auto [found, isNew] = stripsOf.try_emplace(field.entity);
 			if (isNew) {
+				const fields::RowAxes drawnIn{.frame = field.frame, .origin = {}, .rowMillidegrees = 0};
 				found->second.rows = fields::axesOf(field);
+				found->second.box = fields::boxOf(fields::movedToRows(drawnIn, found->second.rows, field.ring).value().outer);
 				found->second.sizes = fieldStore->config().strips;
 				found->second.storageVersion = storageVersion;
 			}
@@ -1429,8 +1462,12 @@ namespace ecs {
 	}
 
 	bool StripSystem::isAnyQueued(EntityID field) const {
-		const auto first = queue.lower_bound({.field = field, .rowMillidegrees = std::numeric_limits<std::int32_t>::min()});
+		const auto first = firstQueued(field);
 		return first != queue.end() && first->field == field;
+	}
+
+	std::set<StripKey>::const_iterator StripSystem::firstQueued(EntityID field) const {
+		return queue.lower_bound({.field = field, .rowMillidegrees = std::numeric_limits<std::int32_t>::min()});
 	}
 
 	void StripSystem::forgetQueued(EntityID field) {
