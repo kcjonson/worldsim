@@ -144,7 +144,18 @@ The ground a mover walks on, sparse or detailed, follows from where it is ([Low 
 
 People from elsewhere (section 2) are not in it yet: they come with records.
 
-**Dropped, and why.** This section first had a mover out of sight leave all that, its place worked out from its route and when it set out whenever something asked, with a time set for its next look at who is near. That is cheaper still for one that walks or stands for long. But every reader of a place would have had to ask for it, each thing that ends a route would have had to wake it, and its place would have had to be written back before anyone could see it. Turns keep one place, always written down and at most half a second old, and the cost falls to about a tenth, which is enough for the 300 animals of [Wild Animals](./wild-animals.md). If a lot more are ever wanted, this is where to look again.
+**Dropped, and why.** This section first had a mover out of sight leave all that, its place worked out from its route and when it set out whenever something asked, with a time set for its next look at who is near. That is cheaper still for one that walks or stands for long. But every reader of a place would have had to ask for it, each thing that ends a route would have had to wake it, and its place would have had to be written back before anyone could see it. Turns keep one place, always written down and at most half a second old, and the cost is low enough for the 300 animals of [Wild Animals](./wild-animals.md). If a lot more are ever wanted, this is where to look again.
+
+**Cost**, on 2027-01-01: the quickstart landing, one colonist, the deer spread round him at 8 m apart, so that 20 to 25 are within his reach. One run each on a machine that was mostly idle before and after, in milliseconds a frame of 1/60 s, over the same game without deer (`BM_WholeGame`).
+
+| Deer | Speed | All updated every time | In turns |
+|---|---|---|---|
+| 100 | 1x | 0.28 | 0.13 |
+| 100 | 10x | 2.82 | 1.23 |
+| 300 | 1x | not measured | 0.29 |
+| 300 | 10x | not measured | 2.65 |
+
+A far deer costs about a quarter of a near one. Of the 2.65 ms, what they see takes 0.86, the nav system 0.59, and decisions 0.48.
 
 ## 4. Another colony
 
