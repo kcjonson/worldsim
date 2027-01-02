@@ -5120,11 +5120,14 @@ namespace ecs {
 			return {weighedCostPerUnit(back, perUnit, back.wanted), perUnit};
 		};
 		const bool wasRefused = std::ranges::find(chainRefusals, decision.entity, &ChainRefusal::creature) != chainRefusals.end();
-		if (asksSource && (offer.topUpCarry.has_value() || wasRefused)) {
+		const bool passesOver = asksSource && (offer.topUpCarry.has_value() || wasRefused);
+		if (passesOver) {
 			request.refusal = queries::CandidateRefusal::of(refuses);
-			if (offer.supply.has_value() && offer.returnWanted.has_value()) {
-				request.comingBack = queries::CandidateCosts::of(comingBack);
-			}
+		}
+		// What is refused, or ranked below as more than he can lift, he may still come back for.
+		const bool ranksByLift = asksSource && offer.supply.has_value() && offer.supply->mostLifted < std::numeric_limits<uint32_t>::max();
+		if ((passesOver || ranksByLift) && offer.supply.has_value() && offer.returnWanted.has_value()) {
+			request.comingBack = queries::CandidateCosts::of(comingBack);
 		}
 		queries::QueryWorld queryWorld = queryWorldOf(decision);
 		if (evaluator->readsStorageContainers(query)) {

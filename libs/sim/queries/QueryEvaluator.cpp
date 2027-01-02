@@ -610,9 +610,22 @@ namespace queries {
 				record->reserved = result.reserved;
 				record->reservedBy = result.reservedBy;
 			}
-			if (result.refused.has_value() && request.comingBack.asked()) {
-				findCheapestBack(result.refused->fallback, result.refused->preferClass);
-				result.cheapestBack = cheapestBack[result.refused->preferClass];
+			// More than he can lift ranks below a pick that fits, and is no less what he could come back for.
+			const QueryCandidate* const target = result.target();
+			const bool belowToo = request.supply.has_value() && request.supply->mostLifted < std::numeric_limits<uint32_t>::max() &&
+								  target != nullptr && !target->fallback && target->preferClass == 0;
+			if (request.comingBack.asked() && (result.refused.has_value() || belowToo)) {
+				const uint8_t preferClass = result.refused.has_value() ? result.refused->preferClass : 1;
+				findCheapestBack(result.refused.has_value() && result.refused->fallback, preferClass);
+				result.cheapestBack = cheapestBack[preferClass];
+				if (belowToo && preferClass == 0) {
+					findCheapestBack(false, 1);
+					for (std::size_t measure = 0; measure < result.cheapestBack.size(); ++measure) {
+						if (cheapestBackCost[1][measure] < cheapestBackCost[0][measure]) {
+							result.cheapestBack[measure] = cheapestBack[1][measure];
+						}
+					}
+				}
 				result.visits = visits;
 			}
 			return result;
@@ -1696,8 +1709,7 @@ namespace queries {
 			if (limitsAdded() && !candidate.fallback) {
 				const bool kept = request.keepKey.has_value() && candidate.identity == ecs::TargetIdentity{*request.keepKey};
 				below = below || !joinsLoad(*candidate.trip, kept ? request.supply->keptMarginSeconds : 0.0F) ||
-						((candidate.kind() == CandidateKind::StorageContainer || isPile(candidate)) &&
-						 candidate.claimQuantity > request.supply->mostLifted);
+						(isPile(candidate) && candidate.claimQuantity > request.supply->mostLifted);
 			}
 			// The kept thing's margin, in the score this query gives a metre of the walk to it.
 			if (request.keepMarginMeters > 0.0F && request.keepKey.has_value() &&

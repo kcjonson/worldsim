@@ -45,8 +45,8 @@ namespace queries {
 		/// How much more than that the source he is already on his way to may add: goods others take on for the destination
 		/// after he set out must not turn him back.
 		float keptMarginSeconds = 0.0F;
-		/// With that limit, the most units a pile or a storage container may have for him and still be one he adds from: he comes
-		/// back for more than he can lift beside his load.
+		/// With that limit, the most units a pile may have for him and still be one he adds from: he comes back for more than he
+		/// can lift beside his load.
 		uint32_t mostLifted = std::numeric_limits<uint32_t>::max();
 	};
 
