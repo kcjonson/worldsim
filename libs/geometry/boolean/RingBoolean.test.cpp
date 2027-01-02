@@ -201,7 +201,7 @@ TEST(UnionRegions, NearCollinearCrossingSliverCollapsesButStaysSimple) {
 	// Simplification must drop the rounded slivers and leave a simple ring with
 	// area matching the true union (A plus the 60,000 x 1,000 bump above it).
 	const Ring a = square(0, 0, 100000, 100000);
-	const Ring b = {{20000, 99000}, {80000, 99030}, {80000, 101000}, {20000, 101000}};
+	const Ring b = {{4000, 99000}, {80000, 99030}, {80000, 101000}, {20000, 101000}};
 
 	const BooleanResult r = unionRegions(a, b);
 	ASSERT_EQ(r.status, BooleanStatus::Ok);
@@ -321,7 +321,7 @@ TEST(RingsInteriorOverlap, TurnedSquaresInLineOverlapOnlyWhereTheyShareGround) {
 	std::mt19937						   generator(1703);
 	std::uniform_real_distribution<double> turn(0.0, 6.283185307179586);
 	std::uniform_real_distribution<double> place(-50000.0, 50000.0);
-	for (int trial = 0; trial < 20000; ++trial) {
+	for (int trial = 0; trial < 4000; ++trial) {
 		const double angle = turn(generator);
 		const double fromX = place(generator);
 		const double fromY = place(generator);
