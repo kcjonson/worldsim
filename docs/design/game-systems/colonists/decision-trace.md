@@ -26,7 +26,7 @@ The Decision Trace system captures **why** a colonist chose their current task a
 
 ### Component: DecisionTrace
 
-Added to colonists alongside Task component. Updated each time AIDecisionSystem re-evaluates: at once on an event (no task, arrival, a need crossing into critical, a route failing) and otherwise every 0.5 s; see [AI Behavior](./ai-behavior.md#when-a-colonist-decides). `lastEvaluationTime` stamps each one.
+Added to colonists alongside Task component. Updated each time AIDecisionSystem re-evaluates: at once on an event (no task, arrival, a need crossing into critical, a route failing) and otherwise now and then, unless he is at work; see [AI Behavior](./ai-behavior.md#when-a-colonist-decides). `evaluatedAt` stamps each one.
 
 ```cpp
 struct EvaluatedOption {
@@ -59,8 +59,8 @@ struct DecisionTrace {
     // All evaluated options, sorted by priority (highest first)
     std::vector<EvaluatedOption> options;
 
-    // Timestamp of last evaluation
-    float lastEvaluationTime;
+    // The AI update it was last built in
+    std::uint64_t evaluatedAt;
 
     // Summary of selection
     std::string selectionSummary;  // "Selected Drink: Thirst more urgent than Hunger"
@@ -99,7 +99,7 @@ void AIDecisionSystem::update(float deltaTime) {
          world->view<Location, NeedsComponent, Memory, Task, DecisionTrace>()) {
 
         if (!shouldReEvaluate(task, needs)) {
-            task.timeSinceEvaluation += deltaTime;
+            task.updatesSinceEvaluation += 1;
             continue;
         }
 
@@ -109,7 +109,7 @@ void AIDecisionSystem::update(float deltaTime) {
         // Select best option from trace
         selectTaskFromTrace(entity, task, trace);
 
-        task.timeSinceEvaluation = 0.0f;
+        task.restartDecisionTimer();
     }
 }
 
@@ -121,7 +121,7 @@ void AIDecisionSystem::buildDecisionTrace(
     DecisionTrace& trace
 ) {
     trace.options.clear();
-    trace.lastEvaluationTime = currentGameTime();
+    trace.evaluatedAt = m_tick;
 
     // Every need is met by chains: each chain the creature's <satisfiedBy> rows name for a need below seek is one
     // option, its first `go`'s query picking the target (addNeedOptions); a need at or above seek is a Satisfied row.

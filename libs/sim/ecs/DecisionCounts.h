@@ -12,7 +12,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace ecs {
 
@@ -76,7 +75,7 @@ namespace ecs {
 		}
 		~DecisionTally() {
 			++count.made;
-			if (mover.task.timeSinceEvaluation == std::numeric_limits<float>::max() || doing() != before) {
+			if (mover.task.decisionAskedFor.has_value() || doing() != before) {
 				++count.changed;
 			}
 			if (timed) {

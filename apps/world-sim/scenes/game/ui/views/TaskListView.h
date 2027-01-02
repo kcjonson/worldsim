@@ -47,7 +47,7 @@ namespace world_sim {
 		ecs::EntityID		   lastColonistId{};
 		bool				   lastControlled = false;
 		bool				   built = false;
-		float				   lastEvaluationTime = -1.0F;
+		std::uint64_t		   evaluatedAt = 0;
 		sitka::Ref<sitka::Text>	   title;
 		sitka::Ref<sitka::Component> list;
 		sitka::Ref<StatusTextLine> actionLine; // null while the colonist has no Action to show

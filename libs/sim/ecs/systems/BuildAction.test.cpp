@@ -680,6 +680,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ecs::Location>(standing)->point, kLanding + glm::vec2(2.0F, 0.35F)) << "a controlled colonist is the player's to move";
 		EXPECT_EQ(world->getComponent<ecs::Location>(crossing)->point, kLanding + glm::vec2(1.0F, 0.1F)) << "nobody is moved while the wall waits";
 		EXPECT_TRUE(world->getComponent<Action>(builder)->interruptable) << "waiting is no work to commit to";
+		EXPECT_TRUE(world->getComponent<Action>(builder)->waiting);
 
 		ecs::setPosition(*world, standing, fromLanding(2.0F, 0.45F));
 		world->update(0.5F);
