@@ -5,6 +5,7 @@
 #include "../polygon/Polygon.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <set>
@@ -311,6 +312,37 @@ TEST(RingsInteriorOverlap, RingEntersThroughSharedEdge) {
 	Ring a = square(0, 0, 100, 100);
 	Ring b = {{80, 20}, {120, 20}, {120, 60}, {80, 60}};
 	EXPECT_TRUE(ringsInteriorOverlap(a, b));
+}
+
+// Two 4 m squares turned alike with their edges in line, their corners on whole millimetres: one moved along the other by
+// less than its side overlaps it and joins it, and one moved by its whole side only touches it.
+TEST(RingsInteriorOverlap, TurnedSquaresInLineOverlapOnlyWhereTheyShareGround) {
+	constexpr double					   kSide = 4000.0;
+	std::mt19937						   generator(1703);
+	std::uniform_real_distribution<double> turn(0.0, 6.283185307179586);
+	std::uniform_real_distribution<double> place(-50000.0, 50000.0);
+	for (int trial = 0; trial < 20000; ++trial) {
+		const double angle = turn(generator);
+		const double fromX = place(generator);
+		const double fromY = place(generator);
+		const auto	 movedBy = [&](double along) {
+			 Ring ring;
+			 for (const auto& [x, y] : {std::pair{along, 0.0}, {along + kSide, 0.0}, {along + kSide, kSide}, {along, kSide}}) {
+				 ring.push_back(
+					 {std::llround(fromX + x * std::cos(angle) - y * std::sin(angle)), std::llround(fromY + x * std::sin(angle) + y * std::cos(angle))}
+				 );
+			 }
+			 return ring;
+		};
+		const Ring first = movedBy(0.0);
+		for (const double overlap : {1000.0, 10.0}) {
+			const Ring second = movedBy(kSide - overlap);
+			ASSERT_TRUE(ringsInteriorOverlap(first, second)) << trial << ": " << overlap << " mm at " << angle;
+			ASSERT_TRUE(ringsInteriorOverlap(second, first)) << trial << ": " << overlap << " mm at " << angle;
+			ASSERT_TRUE(unionRegions(first, second).ok()) << trial << ": " << overlap << " mm at " << angle;
+		}
+		ASSERT_FALSE(ringsInteriorOverlap(first, movedBy(kSide))) << trial << ": touching at " << angle;
+	}
 }
 
 TEST(RingsInteriorOverlap, SharedEdgeStretchOnlyNoInterior) {

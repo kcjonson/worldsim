@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <span>
 #include <utility>
@@ -18,22 +20,8 @@ namespace geometry {
 
 	namespace {
 
-		// Base offset for ring B's edge provenance so A's and B's edges occupy
-		// disjoint index ranges in the shared arrangement (A: i, B: kBBase + j).
-		// Classification reads the representative point, not provenance, but keeping
-		// the ranges disjoint is cheap and aids debugging.
-		constexpr std::int64_t kBBase = 1'000'000'000LL;
-
 		bool ringsValid(const RegionRings& region) {
 			return std::all_of(region.begin(), region.end(), [](const Ring& ring) { return ring.size() >= 3 && isSimple(ring).pass; });
-		}
-
-		void appendRingSegments(const RegionRings& region, std::int64_t base, std::vector<InputSegment>& out) {
-			for (const Ring& ring : region) {
-				for (std::size_t i = 0; i < ring.size(); ++i) {
-					out.push_back({ring[i], ring[(i + 1) % ring.size()], base++});
-				}
-			}
 		}
 
 		std::vector<Ring> ringsOf(const RegionRings& region) {
@@ -361,6 +349,64 @@ namespace geometry {
 			return region;
 		}
 
+		// Corners on whole millimetres lie up to 0.71 mm off a turned edge, so two edges in line can cross into each other by
+		// up to 1.42 mm.
+		constexpr double kRoundingOverlapMm = 1.5;
+
+		double distanceToOutline(Vec2d point, const RegionRings& region) {
+			double nearest = std::numeric_limits<double>::max();
+			for (const Ring& ring : region) {
+				for (std::size_t i = 0; i < ring.size(); ++i) {
+					const Vec2i64& from = ring[i];
+					const Vec2i64& to = ring[(i + 1) % ring.size()];
+					const double   alongX = static_cast<double>(to.x - from.x);
+					const double   alongY = static_cast<double>(to.y - from.y);
+					const double   offX = point.x - static_cast<double>(from.x);
+					const double   offY = point.y - static_cast<double>(from.y);
+					const double   share = std::clamp((offX * alongX + offY * alongY) / (alongX * alongX + alongY * alongY), 0.0, 1.0);
+					nearest = std::min(nearest, std::hypot(offX - share * alongX, offY - share * alongY));
+				}
+			}
+			return nearest;
+		}
+
+		// Whether the region is anywhere wider than what rounding alone makes two touching shapes share: asked at the middle
+		// of every span inside it, on a line across between each two heights its corners stand at.
+		bool isWiderThanRounding(const RegionRings& region) {
+			std::vector<std::int64_t> heights;
+			for (const Ring& ring : region) {
+				for (const Vec2i64& corner : ring) {
+					heights.push_back(corner.y);
+				}
+			}
+			std::sort(heights.begin(), heights.end());
+			heights.erase(std::unique(heights.begin(), heights.end()), heights.end());
+			std::vector<double> crossings;
+			for (std::size_t band = 1; band < heights.size(); ++band) {
+				const double y = (static_cast<double>(heights[band - 1]) + static_cast<double>(heights[band])) * 0.5;
+				crossings.clear();
+				for (const Ring& ring : region) {
+					for (std::size_t i = 0; i < ring.size(); ++i) {
+						const Vec2i64& from = ring[i];
+						const Vec2i64& to = ring[(i + 1) % ring.size()];
+						const double   fromY = static_cast<double>(from.y);
+						const double   toY = static_cast<double>(to.y);
+						if ((fromY < y) != (toY < y)) {
+							crossings.push_back(static_cast<double>(from.x) + (y - fromY) / (toY - fromY) * static_cast<double>(to.x - from.x));
+						}
+					}
+				}
+				std::sort(crossings.begin(), crossings.end());
+				for (std::size_t i = 0; i + 1 < crossings.size(); i += 2) {
+					if (crossings[i + 1] - crossings[i] >= kRoundingOverlapMm &&
+						distanceToOutline({(crossings[i] + crossings[i + 1]) * 0.5, y}, region) * 2.0 >= kRoundingOverlapMm) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 	} // namespace
 
 	std::vector<std::vector<Ring>> snapRounded(std::vector<std::vector<Ring>> groups) {
@@ -410,37 +456,8 @@ namespace geometry {
 			return false;
 		}
 
-		// Witness-based and connectivity-independent: the interiors overlap iff some
-		// bounded face of the combined arrangement has its (exact, strictly-interior)
-		// representative point inside both rings. The point is a genuine witness in
-		// both open interiors, so this is exact regardless of how the components
-		// connect. Edge- or vertex-only contact produces no face interior to both, so
-		// the legal snapped-adjacent case correctly returns false.
-		std::vector<InputSegment> segs;
-		appendRingSegments(a, 0, segs);
-		appendRingSegments(b, kBBase, segs);
-
-		const Arrangement	arr	 = buildArrangement(segs);
-		const HalfEdgeMesh	mesh = extractFaces(arr);
-		for (const Face& face : mesh.faces) {
-			if (face.outer || !face.representativePoint) {
-				continue;
-			}
-			const Vec2i64 p = *face.representativePoint;
-			if (pointInRegion(p, a) == PointInPolygon::Inside && pointInRegion(p, b) == PointInPolygon::Inside) {
-				return true;
-			}
-		}
-		if (a.holes().empty() && b.holes().empty()) {
-			return false;
-		}
-		// A face's cycle leaves out the holes in it, so its point can lie in one: ask the ground the two share.
 		const std::vector<RegionPolygon> shared = regionWhere({ringsOf(a), ringsOf(b)}, 2, FillRule::NonZero, OutlineDetail::Exact);
-		return std::any_of(shared.begin(), shared.end(), [](const RegionPolygon& piece) {
-			const Vec2d	  inside = interiorPoint(piece);
-			const Vec2i64 witness{std::llround(inside.x), std::llround(inside.y)};
-			return pointInRegion(witness, piece) == PointInPolygon::Inside;
-		});
+		return std::any_of(shared.begin(), shared.end(), [](const RegionPolygon& piece) { return isWiderThanRounding(piece); });
 	}
 
 	BooleanResult unionRegions(const RegionRings& a, const RegionRings& b) {
