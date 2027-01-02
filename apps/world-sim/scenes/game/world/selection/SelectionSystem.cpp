@@ -441,17 +441,16 @@ std::vector<ThingUnder> SelectionSystem::placedUnder(world::WorldPoint point) co
 	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 	auto&							   assetRegistry = assets::AssetRegistry::Get();
 	const float						   queryRadius = std::max(assetRegistry.maxReachMeters(), kSelectionRadius);
-	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius)) {
-		const assets::PlacedEntity* placedEntity = hit.entity;
-		// Only what can be used or has something to say (not grass/decorative)
-		const auto* def = assetRegistry.getDefinition(placedEntity->defName);
-		if (def == nullptr || (!def->capabilities.hasAny() && def->note.empty())) {
-			continue;
-		}
+	// Only what can be used or has something to say (not grass/decorative)
+	const auto isSelectable = [&assetRegistry](const assets::PlacedEntity& entity) {
+		const assets::AssetDefinition* def = assetRegistry.getDefinitionById(entity.defNameId);
+		return def != nullptr && (def->capabilities.hasAny() || !def->note.empty());
+	};
+	for (const assets::PlacementExecutor::PlacedHit& hit : placementExecutor->placedNear(point, queryRadius, isSelectable)) {
 		if (visibility != nullptr && !visibility->isSeen(hit.point)) {
 			continue;
 		}
-		ThingUnder thing{hit.point, *placedEntity};
+		ThingUnder thing{hit.point, *hit.entity};
 		if (!placedUnderClick(thing, view, worldPos, kSelectionRadius)) {
 			continue;
 		}

@@ -175,8 +175,9 @@ namespace assets {
 
 		/// The entities within `radius` metres of `center`, edge included, column by column of cells from the
 		/// box round the circle, each cell's in the order they were filed. `center` is in the chunk's frame and may lie
-		/// outside the chunk.
-		[[nodiscard]] std::vector<const PlacedEntity*> queryRadius(glm::dvec2 center, float radius) const;
+		/// outside the chunk. With `isWanted`, only those it holds for.
+		[[nodiscard]] std::vector<const PlacedEntity*>
+		queryRadius(glm::dvec2 center, float radius, const std::function<bool(const PlacedEntity&)>& isWanted = {}) const;
 
 		/// Whether an entity of `defName` lies within `radius` metres of `center`, edge included.
 		[[nodiscard]] bool hasNearby(glm::dvec2 center, float radius, const std::string& defName) const;

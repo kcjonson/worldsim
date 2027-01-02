@@ -709,16 +709,12 @@ namespace world_sim {
 	bool PlacementSystem::nothingPlacedBlocks(world::WorldPoint point) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		const float					 reach = nav::placedObstacleReachMeters(registry);
+		const auto					 isInReach = [&](const assets::PlacementExecutor::PlacedHit& hit) {
+			  return glm::length(world::Frame::at(point).meters(hit.point)) <=
+					 nav::colliderOfIndexedEntity(registry, *hit.entity)->reachMeters() * std::abs(hit.entity->scale);
+		};
 		return placementExecutor != nullptr &&
-			   std::ranges::none_of(placementExecutor->placedNear(point, reach), [&](const assets::PlacementExecutor::PlacedHit& hit) {
-				   const auto* def = registry.getDefinition(hit.entity->defName);
-				   if (def == nullptr) {
-					   return false;
-				   }
-				   const assets::CollisionShape& collision = def->collisionFor(hit.entity->traits.ageClass);
-				   return collision.blocks() &&
-						  glm::length(world::Frame::at(point).meters(hit.point)) <= collision.reachMeters() * std::abs(hit.entity->scale);
-			   });
+			   std::ranges::none_of(nav::placedObstaclesNear(*placementExecutor, registry, point, reach), isInReach);
 	}
 
 	void PlacementSystem::dropPiles(
