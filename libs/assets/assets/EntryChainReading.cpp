@@ -91,6 +91,11 @@ namespace assets::entry_loading {
 						where + (given.empty() ? " names nothing to have" : " names more than one thing to have (" + joined(given) + ")") +
 						"; give exactly one of " + joined(kHaveNames)
 					);
+				} else if (given.front() == "item" && std::string_view(stepNode.attribute("item").value()) == "seed") {
+					have.item = ItemArgument{.kind = ItemArgument::Kind::Seed, .written = "seed"};
+					if (kind != FileKind::Work) {
+						failAt(where + " item \"seed\" is that of the crop a work option's field grows, which only a chain in work/ has");
+					}
 				} else if (given.front() == "item") {
 					have.item = itemArgument(stepNode, "item", where, false);
 				} else if (given.front() == "capability") {

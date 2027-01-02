@@ -79,6 +79,8 @@ namespace ecs {
 		/// Null until it has been asked about.
 		[[nodiscard]] const Ground* groundAt(std::size_t strip, std::size_t end) const;
 		const Ground&				askGround(std::size_t strip, std::size_t end, const NavigationSystem& navigation, GroundAsks& asks);
+		/// Whether both ends of that strip have been asked about, and nobody could stand at either.
+		[[nodiscard]] bool isOffMesh(const fields::StripKey& key) const;
 		/// Whether any end asked about so far is on ground joined to that.
 		[[nodiscard]] bool isAnyJoinedTo(geometry::nav::ComponentLabel his) const;
 		[[nodiscard]] bool isLookedOver() const { return endsAsked == 2 * strips.size(); }

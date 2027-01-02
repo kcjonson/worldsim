@@ -4,6 +4,7 @@
 #include "WeatherSystem.h"
 
 #include "../SimulationChecksum.h"
+#include "../TestClimate.test.h"
 #include "../TestPlanet.test.h"
 #include "../TestPlanetClock.test.h"
 #include "../World.h"
@@ -14,11 +15,7 @@
 #include <fields/FieldStore.h>
 #include <fields/FieldTestSupport.h>
 #include <fields/WorkedGround.h>
-#include <world/coordinates/WorldGrid.h>
-#include <world/globe/GroundTestWorld.h>
-#include <worldgen/data/Biome.h>
 #include <worldgen/data/GeneratedWorld.h>
-#include <worldgen/data/WorldData.h>
 #include <worldgen/orbit/PlanetOrbit.h>
 
 #include <gtest/gtest.h>
@@ -36,6 +33,7 @@ namespace ecs {
 
 		using fields::GroundState;
 		using fields::PlantingId;
+		using test::planetAt;
 
 		constexpr double kDay = kSimulationSecondsPerGameDay;
 		// At 12 C a day adds 12 degree-days to either on a planet with Earth's year, give or take a hundredth.
@@ -58,18 +56,6 @@ namespace ecs {
 			};
 			registry.registerTestDefinition(std::move(plant));
 			return registry.getDefNameId(name);
-		}
-
-		// Land all over, its mean and half its yearly swing in tenths of a degree.
-		std::shared_ptr<const worldgen::GeneratedWorld> planetAt(std::int16_t mean, std::int16_t swing) {
-			using worldgen::WorldField;
-			auto made =
-				world::globe::test_support::makeUniform(world::WorldGrid::active().planet(), worldgen::Biome::TemperateDeciduousForest);
-			std::ranges::fill(made->data.temperatureMean, mean);
-			std::ranges::fill(made->data.temperatureRange, swing);
-			made->validFields |=
-				static_cast<std::uint32_t>(WorldField::TemperatureMean) | static_cast<std::uint32_t>(WorldField::TemperatureRange);
-			return made;
 		}
 
 		// A world where things are sown by hand, and time is skipped.

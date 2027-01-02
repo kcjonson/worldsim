@@ -1699,9 +1699,11 @@ namespace ecs {
 	std::vector<world::WorldPoint> AIDecisionSystem::endsOfStrips(EntityID field) const {
 		std::vector<world::WorldPoint> ends;
 		if (const auto* strips = world->tryGetSystem<StripSystem>()) {
-			for (const OpenStrip& strip : strips->openStrips(field)) {
-				ends.push_back(strip.firstEnd);
-				ends.push_back(strip.lastEnd);
+			for (const fields::StripWork work : {fields::StripWork::Till, fields::StripWork::Sow}) {
+				for (const OpenStrip& strip : strips->openStrips(field, work)) {
+					ends.push_back(strip.firstEnd);
+					ends.push_back(strip.lastEnd);
+				}
 			}
 		}
 		// Two strips of a row meet in one end.
@@ -2193,7 +2195,7 @@ namespace ecs {
 		};
 		std::optional<float>  best;
 		bool				  mayCraft = false;
-		std::vector<uint32_t> fetched; // the items he could fetch for a site
+		std::vector<uint32_t> fetched; // the items he could fetch for a site or a strip
 		for (const EvaluatedOption& option : options) {
 			if (option.status != OptionStatus::Available || option.tier != m_rungs.committedWork ||
 				option.chainOffer >= chainOffers.size() || refillOf(option) != nullptr) {
@@ -2201,8 +2203,11 @@ namespace ecs {
 			}
 			const GoalTask* root = GoalTaskRegistry::Get().getGoal(chainOffers[option.chainOffer].goal.rootGoalId);
 			mayCraft = mayCraft || (root != nullptr && root->type == GoalType::Craft);
-			if (root != nullptr && root->type == GoalType::Build && chainOffers[option.chainOffer].goal.item != 0) {
-				fetched.push_back(chainOffers[option.chainOffer].goal.item);
+			const ChainGoal& served = chainOffers[option.chainOffer].goal;
+			const GoalTask*	 goal = GoalTaskRegistry::Get().getGoal(served.goalId);
+			const bool		 sows = goal != nullptr && goal->type == GoalType::Sow;
+			if (served.item != 0 && (sows || (root != nullptr && root->type == GoalType::Build))) {
+				fetched.push_back(served.item);
 			}
 			best = std::max(best.value_or(option.score), option.score);
 		}

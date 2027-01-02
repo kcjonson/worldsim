@@ -141,6 +141,10 @@ namespace ecs {
 		if (root == 0 || cargo == 0) {
 			return std::nullopt; // the goods held are not this chain's yet
 		}
+		// Seed is for the strip he was sowing and not for a delivery he could take up again.
+		if (const GoalTask* served = GoalTaskRegistry::Get().getGoal(root); served != nullptr && served->type == GoalType::Field) {
+			return std::nullopt;
+		}
 		auto record = handOverCargo(task, root, item);
 		if (!record) {
 			return std::nullopt;

@@ -105,12 +105,15 @@ namespace assets::entry_loading {
 			static constexpr std::array<std::string_view, 1> kWhat = {"gear"};
 			return UndressEffect{.gear = choice(node, "what", label, kWhat, false).has_value()};
 		}
-		if (element == "till") {
+		if (element == "till" || element == "sow") {
 			attributesOnly(node, {"squareMetersPerHour", "skill"}, label);
-			return TillEffect{
-				.squareMetersPerHour = boundedNumber(node, "squareMetersPerHour", label, 0.0F, std::numeric_limits<float>::max(), true),
-				.skill = required(node, "skill", label)
-			};
+			const float squareMetersPerHour =
+				boundedNumber(node, "squareMetersPerHour", label, 0.0F, std::numeric_limits<float>::max(), true);
+			const std::string skill = required(node, "skill", label);
+			if (element == "sow") {
+				return SowEffect{.squareMetersPerHour = squareMetersPerHour, .skill = skill};
+			}
+			return TillEffect{.squareMetersPerHour = squareMetersPerHour, .skill = skill};
 		}
 		attributesOnly(node, {}, label);
 		if (element == "put") {
@@ -157,8 +160,8 @@ namespace assets::entry_loading {
 			if (effectNode.type() != pugi::node_element) {
 				continue;
 			}
-			static constexpr std::array<std::string_view, 13> kEffects = {
-				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till"
+			static constexpr std::array<std::string_view, 14> kEffects = {
+				"restore", "consume", "take", "put", "work", "craft", "spawn", "install", "damage", "kill", "wear", "undress", "till", "sow"
 			};
 			if (!indexIn(kEffects, effectNode.name())) {
 				failAt(label + ": unknown element <" + std::string(effectNode.name()) + ">");
@@ -174,7 +177,7 @@ namespace assets::entry_loading {
 		const bool timeAlone = index == 0 && !unknownEffect;
 
 		const bool openEnded = std::ranges::any_of(entry.effects, [](const EffectRow& row) {
-			if (std::holds_alternative<WorkEffect>(row) || std::holds_alternative<TillEffect>(row)) {
+			if (std::holds_alternative<WorkEffect>(row) || std::holds_alternative<TillEffect>(row) || std::holds_alternative<SowEffect>(row)) {
 				return true;
 			}
 			if (const auto* restore = std::get_if<RestoreEffect>(&row)) {
@@ -196,7 +199,7 @@ namespace assets::entry_loading {
 				label,
 				node,
 				hasSeconds ? "seconds" : "workFrom",
-				"left out; an open-ended action (a <work> or <till> effect or an upTo bound) runs until its bound"
+				"left out; an open-ended action (a <work>, <till>, or <sow> effect or an upTo bound) runs until its bound"
 			);
 		} else if (hasSeconds) {
 			entry.duration = ActionDuration::Seconds;

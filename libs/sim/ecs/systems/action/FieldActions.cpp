@@ -1,20 +1,27 @@
-// Tilling a strip of a field (docs/technical/ground-state-and-strips.md, The moving action).
+// Tilling or sowing a strip of a field (docs/technical/ground-state-and-strips.md, The moving action).
 
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
+#include "../ChainClaims.h"
 #include "../NavigationSystem.h"
 #include "../StripSystem.h"
 #include "../TimeSystem.h"
 
 #include "../../EntityPosition.h"
+#include "../../FieldSeed.h"
+#include "../../Goods.h"
+#include "../../Ownership.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
+#include "../../components/Inventory.h"
 #include "../../components/Location.h"
 #include "../../components/Movement.h"
 #include "../../components/PlayerControlled.h"
 #include "../../components/Skills.h"
+#include "../../components/Task.h"
 
+#include <assets/AssetRegistry.h>
 #include <fields/FieldConfig.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
@@ -112,19 +119,23 @@ namespace ecs {
 
 	} // namespace
 
-	ActionSystem::DoStart ActionSystem::buildTill(const ChainActor& actor, const ChainTarget& target, Action& started) {
+	ActionSystem::DoStart ActionSystem::buildStripWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
 		const auto* key = std::get_if<fields::StripKey>(&target.identity);
 		auto*		strips = world->tryGetSystem<StripSystem>();
 		if (key == nullptr || strips == nullptr) {
-			LOG_WARNING(Engine, "[Chain] %s tills, and its target is no strip of a field", started.values->id.c_str());
+			LOG_WARNING(Engine, "[Chain] %s works a strip, and its target is no strip of a field", started.values->id.c_str());
 			return DoStart::Refused;
 		}
 		const fields::Stretch* stretch =
-			strips->beginStretch(actor.entity, *key, target.position) ? strips->stretchOf(actor.entity, *key) : nullptr;
+			strips->beginStretch(actor.entity, *key, target.position, taskCargo(actor.task)) ? strips->stretchOf(actor.entity, *key) : nullptr;
 		if (stretch == nullptr) {
 			return DoStart::Ended;
 		}
-		const auto&	 row = std::get<TillRow>(started.values->effects[started.values->boundRow]);
+		const std::optional<CropSeed> seed = seedOf(stretch->crop);
+		if (key->work == fields::StripWork::Sow && (!seed.has_value() || seed->item != actor.task.chain.goal.item)) {
+			return DoStart::Ended; // another crop was chosen on his way
+		}
+		const auto&	 row = std::get<StripRow>(started.values->effects[started.values->boundRow]);
 		const auto*	 skills = world->getComponent<Skills>(actor.entity);
 		const double squareMetersPerSecond =
 			row.squareMetersPerHour / kSecondsPerHour * skillFactor(skills != nullptr ? skills->getLevel(row.skill) : 0.0F);
@@ -135,6 +146,7 @@ namespace ecs {
 		started.rowTarget = WorkedStrip{
 			.strip = *key,
 			.millimetersPerSecond = squareMetersPerSecond * length / squareMeters,
+			.millimetersPerSeed = seed.has_value() ? length / (squareMeters * seed->unitsPerSquareMeter) : 0.0,
 			.ahead = world::offset(
 				fields::placeOf(stretch->rows, {stretch->from, middle.y}), fields::placeOf(stretch->rows, {stretch->to, middle.y})
 			),
@@ -144,14 +156,32 @@ namespace ecs {
 		return DoStart::Started;
 	}
 
-	void ActionSystem::advanceTill(float gameSeconds, const Actor& actor, Action& action) {
+	bool ActionSystem::spendSeed(EntityID worker, const fields::StripKey& strip) {
+		auto* task = world->getComponent<Task>(worker);
+		auto* inventory = world->getComponent<Inventory>(worker);
+		if (task == nullptr || inventory == nullptr || taskCargo(*task) == 0) {
+			return false;
+		}
+		const uint32_t item = task->chain.goal.item;
+		if (spend(*world, removeShared(*world, *inventory, assets::AssetRegistry::Get().getDefName(item), 1)) == 0) {
+			return false;
+		}
+		cargoGone(*task, item, 1);
+		if (chainWiring.appendClaims) {
+			chainWiring.appendClaims(worker, *task);
+		}
+		world->getSystem<StripSystem>().spendSeed(strip);
+		return true;
+	}
+
+	void ActionSystem::advanceStripWork(float gameSeconds, const Actor& actor, Action& action) {
 		action.state = ActionState::InProgress;
 		if (gameSeconds <= 0.0F) {
 			return;
 		}
-		WorkedStrip&		   till = *action.workedStrip();
+		WorkedStrip&		   work = *action.workedStrip();
 		auto&				   strips = world->getSystem<StripSystem>();
-		const fields::Stretch* stretch = strips.stretchOf(actor.entity, till.strip);
+		const fields::Stretch* stretch = strips.stretchOf(actor.entity, work.strip);
 		if (stretch == nullptr) {
 			endChainOf(actor.entity, "its work on the strip is over");
 			return;
@@ -162,12 +192,12 @@ namespace ecs {
 		const double metersPerSecond = walkingSpeed(*world, actor.entity) / kClockRate;
 		double		 secondsLeft = gameSeconds;
 		double		 metersLeft = secondsLeft * metersPerSecond;
-		if (!till.isAtStart) {
-			const double apart = world::distanceMeters(actor.position, till.stand);
-			const double went = stepToward(*world, actor.entity, till.stand, metersLeft);
+		if (!work.isAtStart) {
+			const double apart = world::distanceMeters(actor.position, work.stand);
+			const double went = stepToward(*world, actor.entity, work.stand, metersLeft);
 			const bool	 isThere = apart - went < kAtStartMeters;
-			if (!isThere && apart < till.metersToStart) {
-				till.metersToStart = apart;
+			if (!isThere && apart < work.metersToStart) {
+				work.metersToStart = apart;
 				return;
 			}
 			if (!isThere && apart - went > reach) {
@@ -178,7 +208,7 @@ namespace ecs {
 				endChainOf(actor.entity, "it can't get near enough to begin on the strip");
 				return;
 			}
-			till.isAtStart = true;
+			work.isAtStart = true;
 			if (went > 0.0) {
 				metersLeft -= went;
 				secondsLeft -= went / metersPerSecond;
@@ -188,44 +218,61 @@ namespace ecs {
 		const std::vector<Disc> controlled = controlledBut(*world, actor.entity, stretch->rows);
 		const double			way = stretch->to < stretch->from ? -1.0 : 1.0;
 		const auto				length = static_cast<double>(std::abs(stretch->to - stretch->from));
-		const double			stripStart = strips.halfMetreBox(till.strip, 0).lowX;
+		const double			stripStart = StripSystem::halfMetreBox(*stretch, 0).lowX;
 		while (secondsLeft > 0.0 && action.state != ActionState::Complete) {
-			if (world::distanceMeters(placeOf(*world, actor.entity), till.stand) > reach) {
+			if (world::distanceMeters(placeOf(*world, actor.entity), work.stand) > reach) {
 				endChainOf(actor.entity, "it is too far from its work on the strip");
 				return;
 			}
 			const double place = static_cast<double>(stretch->from) + way * stretch->workedMm;
 			const auto	 halfMetre =
 				static_cast<std::int32_t>(std::floor((place + way * kRoundingMm - stripStart) / static_cast<double>(fields::kHalfMetreMm)));
-			const geometry::TreeBox box = strips.halfMetreBox(till.strip, halfMetre);
+			const geometry::TreeBox box = StripSystem::halfMetreBox(*stretch, halfMetre);
 			if (std::ranges::any_of(controlled, [&box](const Disc& disc) { return disc.overlaps(box); })) {
 				break;
 			}
-			if (halfMetre != till.halfMetre) {
+			// Each unit is spent as the ground it sows is begun.
+			double paidTo = length;
+			if (work.millimetersPerSeed > 0.0) {
+				const bool isAnyPaidFor = stretch->seedUnits > CropSeed::kSlackUnits;
+				paidTo = isAnyPaidFor ? std::min((stretch->seedUnits + CropSeed::kSlackUnits) * work.millimetersPerSeed, length) : 0.0;
+				if (paidTo - stretch->workedMm < kRoundingMm) {
+					if (!spendSeed(actor.entity, work.strip)) {
+						action.state = ActionState::Complete;
+					}
+					continue;
+				}
+			}
+			if (halfMetre != work.halfMetre) {
 				if (!strips.enterHalfMetre(*stretch, halfMetre)) {
-					endChainOf(actor.entity, "something lies on the ground it was to till");
+					endChainOf(actor.entity, "something lies on the ground it was to work");
 					return;
 				}
-				till.halfMetre = halfMetre;
+				work.halfMetre = halfMetre;
 			}
-			const double toEdge = std::min(std::abs((way < 0.0 ? box.lowX : box.highX) - place), length - stretch->workedMm);
-			const double inTime = secondsLeft * till.millimetersPerSecond;
-			if (!strips.moveOn(actor.entity, till.strip, std::min(toEdge, inTime))) {
+			const double toEdge = std::min(std::abs((way < 0.0 ? box.lowX : box.highX) - place), paidTo - stretch->workedMm);
+			const double inTime = secondsLeft * work.millimetersPerSecond;
+			if (!strips.moveOn(actor.entity, work.strip, std::min(toEdge, inTime))) {
 				endChainOf(actor.entity, "its work on the strip is over");
 				return;
 			}
-			secondsLeft = inTime > toEdge ? secondsLeft - toEdge / till.millimetersPerSecond : 0.0;
+			secondsLeft = inTime > toEdge ? secondsLeft - toEdge / work.millimetersPerSecond : 0.0;
 			if (length - stretch->workedMm < kRoundingMm) {
 				action.state = ActionState::Complete;
 			}
 			// Within the loop, so that a long tick takes him the way many short ones do.
-			if (stretch->workedMm - till.standMm >= kStandEveryMm) {
+			if (stretch->workedMm - work.standMm >= kStandEveryMm) {
 				const world::WorldPoint at = placeOf(*world, actor.entity);
-				till.stand =
-					standFor(*world, actor.entity, at, fields::placeOf(stretch->rows, stretch->middleAhead())).value_or(till.stand);
-				till.standMm = stretch->workedMm;
+				work.stand =
+					standFor(*world, actor.entity, at, fields::placeOf(stretch->rows, stretch->middleAhead())).value_or(work.stand);
+				work.standMm = stretch->workedMm;
 			}
-			metersLeft -= stepToward(*world, actor.entity, till.stand, metersLeft);
+			metersLeft -= stepToward(*world, actor.entity, work.stand, metersLeft);
+		}
+		// What is left of his seed goes the way of any goods whose delivery ended.
+		if (auto* task = world->getComponent<Task>(actor.entity);
+			task != nullptr && action.state == ActionState::Complete && work.millimetersPerSeed > 0.0) {
+			task->abandonCargo();
 		}
 	}
 

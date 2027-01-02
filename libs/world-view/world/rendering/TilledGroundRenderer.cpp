@@ -230,6 +230,9 @@ namespace worldview {
 			}
 		}
 		for (const fields::Stretch& stretch : worked.stretches()) {
+			if (stretch.strip.work != fields::StripWork::Till) {
+				continue; // it is drawn as the ground it is, till it is Sown
+			}
 			const bool isShown =
 				std::ranges::any_of(stretches, [&stretch](const ShownStretch& shown) { return shown.stretch.strip == stretch.strip; });
 			if (!isShown) {

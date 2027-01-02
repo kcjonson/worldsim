@@ -915,6 +915,12 @@ namespace ecs::test {
 			ASSERT_TRUE(task.claims.push(Claim::inbound(box, definitions.getDefNameId(kSeed), 5)));
 			ASSERT_TRUE(task.claims.push(Claim::inFlight(toStorage, definitions.getDefNameId(kSeed), 5)));
 			EXPECT_FALSE(openIn(history->table()).contains("foraging")) << "five more on their way to storage";
+			task.claims.clear();
+			EXPECT_TRUE(openIn(history->table()).contains("foraging"));
+			const uint64_t fieldGoal = goals.getGoalsOfType(GoalType::Field).front()->id;
+			ASSERT_TRUE(task.claims.push(Claim::inbound(store.get(added.id)->entity, definitions.getDefNameId(kSeed), 5)));
+			ASSERT_TRUE(task.claims.push(Claim::inFlight(fieldGoal, definitions.getDefNameId(kSeed), 5)));
+			EXPECT_FALSE(openIn(history->table()).contains("foraging")) << "the other five in a sower's hands";
 		}
 
 		// A feller carrying in what he cut is still on the one cut, whether it is for a bench or a container's minimum; what a
