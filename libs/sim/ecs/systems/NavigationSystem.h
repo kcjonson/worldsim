@@ -192,9 +192,12 @@ class NavigationSystem : public ISystem {
 	// live.
 	[[nodiscard]] std::optional<RouteAnswer> takeRouteAnswer(nav::RouteTicket ticket);
 	// Nav still holds the ticket: it is being searched, or its answer waits to be taken. False for a
-	// ticket taken, cancelled, dropped (kUntakenAnswerTicks, or a door setting changed), or never
-	// issued: it will never answer, so whoever holds it asks again or gives up. Two lookups.
+	// ticket taken, cancelled, dropped (kUntakenAnswerTicks, a door setting changed, or the snap moved the
+	// mover), or never issued: it will never answer, so whoever holds it asks again or gives up. Two lookups.
 	[[nodiscard]] bool routeTicketLive(nav::RouteTicket ticket) const;
+	// Whether a route of `mover`'s can start at `point`, as he believes the ground: with false, no known way from there says
+	// nothing of the goals. No search.
+	[[nodiscard]] bool canStartFrom(world::WorldPoint point, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 	// Drops the request, its search, and its answer.
 	void cancelRoute(nav::RouteTicket ticket);
 	// An answer not taken this many ticks after it became takeable means the asker is gone (a mover
@@ -563,7 +566,8 @@ class NavigationSystem : public ISystem {
 	// from an earlier tick (no new route came), it steps out to the nearest spot within 4 m, ring by
 	// ring, where its disc is clear, the straight step there crosses no wall or water, and the spot is
 	// not behind its heading (the leg it steers along, else its velocity); with none, the snap holds
-	// it, and walking on (collision does not push it back) takes it out ahead.
+	// it, and walking on (collision does not push it back) takes it out ahead. The tickets of one it
+	// moves are dropped, as they were asked from inside the obstacle.
 	void snapMovers();
 
 	world::globe::GroundKeeper*					  ground = nullptr;

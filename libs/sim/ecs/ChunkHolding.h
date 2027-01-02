@@ -39,7 +39,7 @@ namespace ecs {
 	void holdAsItem(World& world, EntityID entity);
 
 	/// Crate an item where it stands: it holds as a Crate until it is installed. The placed item index has it at its target,
-	/// or nowhere, at once.
+	/// or nowhere, at once. Whoever remembers the item there knows the crate (Memory::knownCrates).
 	void package(World& world, EntityID entity, Packaged packaged);
 
 	/// Install a crated item at `at`, turned to `turnRadians` when given: no longer Packaged, it holds as Furniture.

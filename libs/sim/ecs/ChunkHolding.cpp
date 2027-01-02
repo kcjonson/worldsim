@@ -1,11 +1,13 @@
 #include "ChunkHolding.h"
 
 #include "EntityPosition.h"
+#include "PlaceKey.h"
 #include "PlacedItemIndex.h"
 #include "UniqueItems.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Location.h"
+#include "components/Memory.h"
 #include "components/Structure.h"
 #include "components/StructureBlueprint.h"
 #include "components/Transform.h"
@@ -48,6 +50,21 @@ namespace ecs {
 			const Location* location = world.getComponent<Location>(entity);
 			assert(location != nullptr && "a chunk holder stands somewhere: setPosition first");
 			return location->point;
+		}
+
+		// Whoever remembers the item where it stands knows it as a crate there, as if they had watched it packed; nobody else
+		// learns of it. They go on remembering the item too, until they next see the place.
+		void rememberAsCrate(World& world, EntityID entity) {
+			const Appearance* appearance = world.getComponent<Appearance>(entity);
+			if (appearance == nullptr) {
+				return;
+			}
+			const PlaceKey place = placeKey(locationOf(world, entity), assets::AssetRegistry::Get().getDefNameId(appearance->defName));
+			for (auto [holder, memory] : world.view<Memory>()) {
+				if (memory.getWorldEntity(place) != nullptr) {
+					memory.rememberCrate(entity, place);
+				}
+			}
 		}
 
 	} // namespace
@@ -107,6 +124,7 @@ namespace ecs {
 			*existing = packaged;
 		} else {
 			world.addComponent<Packaged>(entity, packaged);
+			rememberAsCrate(world, entity);
 		}
 		holdAsItem(world, entity);
 		auto* items = world.tryGetSystem<PlacedItemSystem>();

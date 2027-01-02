@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <unordered_set>
+#include <vector>
 
 namespace ecs {
 
@@ -15,6 +16,8 @@ class World;
 /// 1. Scans for Packaged entities with targetPosition (awaiting placement)
 /// 2. Creates their PlacePackaged goals in GoalTaskRegistry, and moves a goal to the spot its thing was given since
 /// 3. Removes goals when placement is complete or the target is cleared
+/// 4. Has ConstructionSystem look over the spots just given, so that a goal whose spot is taken is Blocked before it is
+///    offered (followPlacements)
 ///
 /// So the work is offered at the decision the player's spot is first seen by, and taken back at the one it is
 /// cancelled by.
@@ -40,6 +43,8 @@ class BuildGoalSystem : public ISystem {
 	size_t activeGoalCount = 0;
 	/// The packaged things this system's goals name, kept between updates so its storage is reused.
 	std::unordered_set<EntityID> packagesWithGoals;
+	/// Those given a spot, or another, this update.
+	std::vector<EntityID> placed;
 };
 
 } // namespace ecs

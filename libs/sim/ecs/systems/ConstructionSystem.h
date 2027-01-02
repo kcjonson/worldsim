@@ -209,7 +209,12 @@ namespace ecs {
 
 		/// Set the callback that answers where a packaged item moved off a site completed at once goes. Wired to the same
 		/// rule GameScene gives AIDecisionSystem for a colonist setting one down.
-		void setPackagedSetDownCallback(SetDownSpotCallback callback) { m_packagedSetDown = std::move(callback); }
+		void setPackagedSetDownCallback(SetDownSpotCallback callback) {
+			clearing.setPackagedSetDown(callback);
+			m_packagedSetDown = std::move(callback);
+		}
+		/// The ground a pile or a crate covers as it is drawn, about its point. Unset: its point alone.
+		void setThingGround(RegionClearing::ThingGround ground) { clearing.setThingGround(std::move(ground)); }
 
 		/// A structure was built: what waited on it (a foundation's walls, a wall's openings) is on offer at the next update,
 		/// before anyone decides. The rest wait for the poll, which keeps its update.
@@ -218,6 +223,15 @@ namespace ecs {
 		/// The last of `site`'s materials is in: at the next update, before anyone decides, its building is on offer, a
 		/// foundation's ground bared for it. The rest wait for the poll, as above.
 		void materialsDelivered(EntityID site) { suppliedSites.push_back(site); }
+
+		/// Look over the spots `crates` are to be installed at now: what lies on one is marked to be carried off, and its
+		/// PlacePackaged goal is Blocked until it is. All are followed before any is marked, so what is carried off one is not
+		/// set down on another. A crate with no placement, or none that covers ground, is let go of.
+		void followPlacements(std::span<const EntityID> crates);
+		/// That for one, and whether it may be installed: nothing else lies on its spot.
+		[[nodiscard]] bool followPlacement(EntityID crate);
+		/// Let go of the spot `crate` was to be installed at, with the marks on it. Called before its goal is removed.
+		void dropPlacement(EntityID crate);
 
 		/// Drop the marks and every construction goal `owner` holds, root and children. A blueprint still there has its goals
 		/// made anew at the next poll, from what it is then.

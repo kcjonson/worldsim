@@ -286,6 +286,7 @@ namespace ecs {
 			world::WorldPoint at;						  ///< where that stood
 			std::uint64_t	  ticket = 0;				  ///< of the route asked since
 			std::uint64_t	  beliefVersion = 0;		  ///< it was asked under
+			world::WorldPoint askedFrom;				  ///< where he stood then
 		};
 		std::vector<WayToProve> waysToProve;
 

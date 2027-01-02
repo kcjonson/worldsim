@@ -867,7 +867,9 @@ private:
 	/// is not taken, and he decides again at once. No known way: he stops (NavState::CantFindWayTo,
 	/// failRoute), a verdict on every target. Ground on its way: not a failure, he waits (AwaitingMesh)
 	/// and asks again once awaitedGroundDue. No known way for a colonist the snap holds inside a
-	/// placed obstacle is "not now": he stands (awaitingSnap) until the snap lets go.
+	/// placed obstacle is "not now": he stands (awaitingSnap) until the snap lets go. One that came without a search,
+	/// from a point no route can start at any more (Task::routeAskedFrom), is asked again from where he stands now, or
+	/// fails with no verdict (StartBlocked) when none can start there either.
 	void takeRouteAnswer(EntityID entity, struct Task& task, world::WorldPoint position, const struct Memory& memory,
 						 struct MovementTarget& movementTarget);
 
@@ -907,7 +909,7 @@ private:
 	enum class RouteFailure : std::uint8_t {
 		NoStandPoint, // nowhere to stand beside the target: a verdict on it
 		NoKnownWay,	  // the route's answer: a verdict on every target, unless his belief moved since it was asked
-		SnapHeld	  // the snap held him past the wait: his start was the problem, no verdict
+		StartBlocked  // no route can start where he stands, or the snap held him past the wait: no verdict
 	};
 
 	/// The route stands as failed: stopped, CantFindWayTo, and, by `why`, a verdict on every target it was

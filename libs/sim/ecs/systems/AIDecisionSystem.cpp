@@ -654,7 +654,7 @@ namespace ecs {
 					}
 				}
 				if (task.awaitingSnap && task.routeTicket == 0) {
-					failRoute(entity, task, memory, movementTarget, RouteFailure::SnapHeld);
+					failRoute(entity, task, memory, movementTarget, RouteFailure::StartBlocked);
 				}
 			} else {
 				task.snapWaitDecisions = 0;
@@ -1532,6 +1532,7 @@ namespace ecs {
 		task.routeBeliefVersion = memory.beliefVersion;
 		task.routeAskedAt		= m_elapsedTime;
 		task.routeAskedGroundEpoch = m_navSystem->awaitedGroundEpoch();
+		task.routeAskedFrom		   = position;
 		if (!walking) {
 			movementTarget.active = false;
 			setNavState(entity, task, NavState::AwaitingRoute);
@@ -1648,6 +1649,17 @@ namespace ecs {
 			movementTarget.active	   = false;
 			task.awaitingSnap		 = true;
 			setNavState(entity, task, NavState::AwaitingRoute);
+			return;
+		}
+		// Something may have come to stand where he asked from. He asks again only from a point a route can start at, so an
+		// answer to that is of the goals, unless the ground or his belief changes under him once more.
+		const geometry::nav::BeliefFilter belief{&memory.knownSegments, &memory.knownOpenings};
+		if (answer->expansions == 0 && !m_navSystem->canStartFrom(task.routeAskedFrom, belief, entity)) {
+			if (m_navSystem->canStartFrom(position, belief, entity)) {
+				requestRoute(entity, task, position, memory, movementTarget, true);
+			} else {
+				failRoute(entity, task, memory, movementTarget, RouteFailure::StartBlocked);
+			}
 			return;
 		}
 		// One refused with no search is a mover something holds fast (NavigationSystem::refusedRoute), or has no ground at an end.
@@ -2077,7 +2089,7 @@ namespace ecs {
 			);
 		}
 		// Walls read open to the draw, so shut in by them he draws points well enough and finds no way to any.
-		if (task.chain.searches() && why != RouteFailure::SnapHeld) {
+		if (task.chain.searches() && why != RouteFailure::StartBlocked) {
 			noteSearchMiss(task);
 		}
 		setNavState(entity, task, NavState::CantFindWayTo);

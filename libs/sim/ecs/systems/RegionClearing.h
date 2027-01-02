@@ -1,17 +1,19 @@
 #pragma once
 
 // RegionClearing - keeps ground clear through marks (MarkRegistry): a building site's, a field's, a part of a floor's
-// being taken up, and a built door's doorway. A region goes by the entity it belongs to. Every look at a site, a floor, or a
-// doorway reads its ground in full, and all the looks of one pass share one walk over the loose piles and crates. Between
-// passes only what the last look found is kept. A field can be of any size, so it is looked over a tile at a time, each
-// tile's marks matched as it is read, and what is placed on one is read again only once something it was read from moved
-// (fields-architecture.md, Rounds over the fields).
+// being taken up, a built door's doorway, and the spot a crate is to be installed at. A region goes by the entity it
+// belongs to. Every look at any but a field reads its ground in full, and all the looks of one pass share one walk over
+// the loose piles and crates. Between passes only what the last look found is kept. A field can be of any size, so it is
+// looked over a tile at a time, each tile's marks matched as it is read, and what is placed on one is read again only
+// once something it was read from moved (fields-architecture.md, Rounds over the fields).
 
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
 #include "../GroundOffSites.h"
 #include "../MarkRegistry.h"
+#include "../SetDownSpotCallback.h"
 #include "../SpawnedThings.h"
+#include "../components/ResourceStack.h"
 
 #include <assets/placement/RemovalCursor.h>
 #include <globe/SpaceGrid.h>
@@ -24,6 +26,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace world::globe {
@@ -46,7 +49,6 @@ namespace ecs {
 
 	class MarkSystem;
 	class World;
-	struct ResourceStack;
 
 	/// How far past a foundation site's ring its scan for blockers reads: the farthest any placed collider reaches, so a
 	/// trunk standing outside with its foot on the site is found. A site holds its chunks out to it, so no chunk its scan
@@ -121,16 +123,24 @@ namespace ecs {
 			}
 		}
 
+		/// The ground a pile or a crate covers as it is drawn, about its point. Unset: its point alone.
+		using ThingGround = std::function<GroundBox(EntityID thing)>;
+		void setThingGround(ThingGround newThingGround) { thingGround = std::move(newThingGround); }
+		/// Where a crate set down at a point lands.
+		void setPackagedSetDown(SetDownSpotCallback callback) { packagedSetDown = std::move(callback); }
+
 		/// Round a pass over every region. What a cancelled site changes during one has the set-down spots found again at
 		/// the next, since others were judged before it.
 		void beginPass(World& world);
 		void endPass();
 
-		/// Look over the ground of `owner`, a building site (its blueprint's) or a part of a floor.
+		/// Look over the ground of `owner`, a building site (its blueprint's), a part of a floor, or the rectangle a crate is to
+		/// be installed on.
 		///
 		/// On a site stands every harvestable on it (FootprintBounds::overlappedBy), placed flora and spawned harvestables
 		/// alike, those outside the ring with a body over it included. Loose is a crate, or a pile or a placed thing that can
 		/// be carried, that the blueprint asks for no more of. On a part of a floor only piles and crates are looked for.
+		/// A placement is held by every other crate, pile, and placed thing that can be carried whose ground is on the rectangle.
 		Left follow(World& world, EntityID owner, const FootprintBounds& outline, MarkedFor purpose);
 
 		/// Before a round over the fields: note where the piles and crates lie.
@@ -159,6 +169,7 @@ namespace ecs {
 
 		/// Let go every mark `owner` holds, and forget its ground.
 		void drop(World& world, EntityID owner);
+		[[nodiscard]] bool isFollowed(EntityID owner) const { return regions.contains(owner); }
 
 		/// Have what lies in a built door's doorway carried off, as from a site (doors.md).
 		void clearDoorways(World& world);
@@ -190,19 +201,25 @@ namespace ecs {
 			bool				  isPlaced = false; // every chunk under it
 			std::vector<GroundTaken> taken;			 // on a field's tile alone, by loose goods and plants that are entities
 
+			std::optional<GroundBox> spot = std::nullopt; // a placement's rectangle, in the outline's frame
+
 			/// Whether `point` is on the part looked at.
 			[[nodiscard]] bool holds(const world::WorldPoint& point) const;
+			/// Whether something lying at `point` and covering `covered` is on a placement's rectangle.
+			[[nodiscard]] bool isCoveredBy(const world::WorldPoint& point, const GroundBox& covered) const;
 		};
 		/// What the set-down spots depend on. The nav mesh's epoch counts for a thing with no spot alone.
 		struct SpotTriggers {
 			std::uint64_t structures = 0;
 			std::uint64_t fields = 0;
 			std::uint64_t closedDoors = 0;
+			std::uint64_t placements = 0;
 			std::uint64_t meshEpoch = 0;
 
 			/// Whether the ground to set a thing down on is what it was at `other`, but for the mesh.
 			[[nodiscard]] bool isSameGround(const SpotTriggers& other) const {
-				return structures == other.structures && fields == other.fields && closedDoors == other.closedDoors;
+				return structures == other.structures && fields == other.fields && closedDoors == other.closedDoors &&
+					   placements == other.placements;
 			}
 		};
 
@@ -308,10 +325,13 @@ namespace ecs {
 		bool isSeenToByOthers(const World& world, const ResourceStack& stack, uint32_t defNameId, const world::WorldPoint& at);
 		/// Whether ordinary hauling takes shared goods of `defNameId` lying at `at` to storage, a pile's or a placed thing.
 		bool isTakenToStorage(const World& world, uint32_t defNameId, const world::WorldPoint& at);
-		/// Any but one to be installed there or where it lies. One in somebody's arms is still where he lifted it, until he
-		/// sets it down or carries it to its placement: work begun before then would have him set it down off that ground,
-		/// metres away.
+		/// Any but one to be installed there or where it lies; on a placement, any but its own. One in somebody's arms is
+		/// still where he lifted it, until he sets it down or carries it to its placement: work begun before then would have
+		/// him set it down off that ground, metres away.
 		void findCrate(World& world, Region& region, const Lying& crate) const;
+		/// Whether `crate`, carried to `at`, would land on the spot another is to be installed at.
+		[[nodiscard]] bool landsOnAPlacement(EntityID crate, const world::WorldPoint& at) const;
+		[[nodiscard]] GroundBox groundOf(EntityID thing) const { return thingGround ? thingGround(thing) : GroundBox{}; }
 		/// The plants that are entities on a building site or a field, whose box is `around`.
 		void findSpawned(World& world, Region& region, const geometry::globe::SpaceBox& around);
 		/// What the placement index holds on a building site or a field. On a field's tile it goes by what readFrom gives and
@@ -343,7 +363,11 @@ namespace ecs {
 		/// What passOverRemovals has read. Held only while a field is followed, since the executor keeps what is unread.
 		assets::RemovalCursor				   removals;
 
+		ThingGround							   thingGround;
+		SetDownSpotCallback					   packagedSetDown;
+
 		std::map<EntityID, Region>		  regions; // all but the fields
+		std::uint64_t					  placementsVersion = 0; // moves as a placement is followed, moved, or let go
 		LooseThings						  passLoose;
 		std::map<EntityID, FollowedField> followedFields;
 		/// The round's own: wouldClear walks `passLoose` anew as the player draws, which must decide no mark.

@@ -229,6 +229,7 @@ namespace ecs {
 						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.awaitingSnap,
 						   task.snapWaitDecisions, task.routeFailureDecided
 					   );
+					   hash.add(task.routeAskedFrom);
 					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {
 						   into.addAll(choice.target, choice.goal);
 						   add(into, choice.sourceKey);
@@ -259,7 +260,7 @@ namespace ecs {
 					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
-						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
+						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion, way.askedFrom);
 					   });
 					   addEach(hash, memo.queryRoundWidening, [](StateHash& into, const SourceReachMemo::QueryWidening& widening) {
 						   into.addAll(widening.query, widening.times);

@@ -4603,19 +4603,26 @@ namespace ecs {
 		if (failed == decision.sourceReach.waysToProve.end() || !end.has_value()) {
 			return end;
 		}
+		const geometry::nav::BeliefFilter				   belief{&decision.memory.knownSegments, &decision.memory.knownOpenings};
 		const std::optional<NavigationSystem::RouteAnswer> answer = m_navSystem->takeRouteAnswer(failed->ticket);
 		// An answer under a belief he has left since says nothing, and the route is asked again.
-		const bool wayFound = answer.has_value() && answer->outcome == nav::RouteOutcome::Routed && failed->beliefVersion == decision.memory.beliefVersion;
-		if (wayFound) {
+		const bool holds = answer.has_value() && failed->beliefVersion == decision.memory.beliefVersion;
+		if (holds && answer->outcome == nav::RouteOutcome::Routed) {
 			decision.sourceReach.waysToProve.erase(failed);
-		} else if (answer.has_value() && failed->beliefVersion == decision.memory.beliefVersion) {
+			return end;
+		}
+		// Nor does one that failed only for want of a start, as something has come to stand where he asked from.
+		const bool isStartBlocked = holds && answer->outcome == nav::RouteOutcome::NoKnownWay && answer->expansions == 0 &&
+									!m_navSystem->canStartFrom(failed->askedFrom, belief, decision.entity);
+		if (holds && !isStartBlocked) {
 			// Under the epoch it was searched in, so one that is already out of date lapses.
 			decision.sourceReach.recordVerdict(failed->target, {.connectivityEpoch = answer->labelEpoch, .beliefVersion = decision.memory.beliefVersion}, m_tick);
-		} else if (!m_navSystem->routeTicketLive(failed->ticket)) {
-			failed->ticket = m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, {&decision.memory.knownSegments, &decision.memory.knownOpenings}, decision.entity);
+		} else if (!m_navSystem->routeTicketLive(failed->ticket) && m_navSystem->canStartFrom(here, belief, decision.entity)) {
+			failed->ticket = m_navSystem->requestRoute(here, {&*end, 1}, decision.agentRadius, belief, decision.entity);
 			failed->beliefVersion = decision.memory.beliefVersion;
+			failed->askedFrom = here;
 		}
-		return wayFound ? end : std::nullopt;
+		return std::nullopt;
 	}
 
 	float AIDecisionSystem::metersWorth(float points) {

@@ -1590,6 +1590,7 @@ namespace ecs {
 						const glm::vec2 spot  = standing + r * glm::vec2{std::cos(angle), std::sin(angle)};
 						if (clearFor(frame, spot, radius, closed) && reachable(spot)) {
 							setPosition(*world, entity, frame.place(spot));
+							routes.dropAskedBy(entity);
 							snapped		   = true;
 						}
 					}
@@ -1612,6 +1613,7 @@ namespace ecs {
 						stopped = true;
 					} else if (clearFor(frame, p, radius, closed)) {
 						setPosition(*world, entity, frame.place(p));
+						routes.dropAskedBy(entity);
 						path->current  = next;
 						path->toCorner = std::numeric_limits<float>::max();
 						moved		   = true;
@@ -1843,6 +1845,11 @@ namespace ecs {
 
 	bool NavigationSystem::routeTicketLive(nav::RouteTicket ticket) const {
 		return routes.isLive(ticket);
+	}
+
+	bool NavigationSystem::canStartFrom(world::WorldPoint point, const gnav::BeliefFilter& belief, EntityID mover) const {
+		join();
+		return geometry::globe::standingTriangle(mesh.view(), point.place(), beliefFrom(point, belief, mover).belief) >= 0;
 	}
 
 	void NavigationSystem::cancelRoute(nav::RouteTicket ticket) {

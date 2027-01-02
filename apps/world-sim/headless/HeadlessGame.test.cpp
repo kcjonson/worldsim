@@ -19,12 +19,14 @@
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
@@ -37,6 +39,7 @@
 #include <fields/RowAxes.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Polygon.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/Frame.h>
 #include <worldgen/data/GeneratedWorld.h>
 
@@ -52,6 +55,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -410,6 +414,110 @@ namespace {
 		EXPECT_EQ(marked.size(), 8U) << "a thing set down on the field again has a mark of its own";
 		EXPECT_EQ(onTheField(), 0);
 		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
+	}
+
+	// Two pieces of furniture given each other's places, by the game's own rule for setting a crate down.
+	TEST(HeadlessGameTest, TwoPiecesOfFurnitureTradePlaces) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
+		HeadlessGame game({.data = data, .planet = planet, .game = {.start = startOfTwo(*planet), .orders = {}}, .workers = Workers::WaitedFor});
+		ecs::World&	 entities = game.entities();
+		game.step();
+		const ecs::EntityID box = put(game, "StorageBox");
+		game.step();
+		const ecs::EntityID shelf = put(game, "Shelf");
+		game.step();
+		ASSERT_TRUE(box != ecs::kInvalidEntity && shelf != ecs::kInvalidEntity);
+		const world::WorldPoint boxAt = entities.getComponent<ecs::Location>(box)->point;
+		const world::WorldPoint shelfAt = entities.getComponent<ecs::Location>(shelf)->point;
+		ecs::package(entities, box, ecs::Packaged{.targetPosition = shelfAt, .targetRotation = 0.0F});
+		ecs::package(entities, shelf, ecs::Packaged{.targetPosition = boxAt, .targetRotation = 0.0F});
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
+
+		const auto isSetUp = [&](ecs::EntityID item) { return !entities.hasComponent<ecs::Packaged>(item); };
+		const auto isOnACrate = [&](ecs::EntityID item, ecs::EntityID other) {
+			const auto* crate = entities.getComponent<ecs::Packaged>(other);
+			return isSetUp(item) && crate != nullptr && !crate->beingCarried &&
+				   world::distanceMeters(entities.getComponent<ecs::Location>(item)->point, entities.getComponent<ecs::Location>(other)->point) < 0.5;
+		};
+		for (std::uint32_t step = 0; step < ticks::updatesFor(300.0) && !(isSetUp(box) && isSetUp(shelf)); ++step) {
+			game.step();
+			ASSERT_FALSE(isOnACrate(box, shelf) || isOnACrate(shelf, box)) << "step " << step;
+		}
+		ASSERT_TRUE(isSetUp(box) && isSetUp(shelf));
+		EXPECT_EQ(entities.getComponent<ecs::Location>(box)->point, shelfAt);
+		EXPECT_EQ(entities.getComponent<ecs::Location>(shelf)->point, boxAt);
+	}
+
+	// The first is set up over the ground she stands on, which says nothing of the next: she is moved off it and goes on.
+	TEST(HeadlessGameTest, TwoCratesAreSetUpOneAfterTheOther) {
+		const GameData		 data;
+		HeadlessGame::Args args = world_sim::testing::forestGame(data);
+		// WaitedFor brings the Shelf into the mesh before the update she asks for her next route in. In the game that is an
+		// update late, so she asks from where it now stands.
+		args.workers = Workers::LandWhenDone;
+		HeadlessGame game(std::move(args));
+		ecs::World&	 entities = game.entities();
+		const auto&	 navigation = entities.getSystem<ecs::NavigationSystem>();
+		game.step();
+
+		constexpr glm::vec2 kShelfGoal{5.0F, 0.0F};
+		constexpr glm::vec2 kBoxCrate{6.0F, 1.8F};
+		constexpr glm::vec2 kBoxGoal{0.0F, -3.0F};
+		const auto			fits = [&game](const char* defName, const world::WorldPoint& at) {
+			 return !game.items().refusalAt(defName, at, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
+		};
+		std::optional<world::WorldPoint> spot;
+		for (int index = 0; index < 200 && !spot.has_value(); ++index) {
+			const world::WorldPoint at =
+				game.home() + glm::vec2(static_cast<float>(index % 15) * 2.0F - 14.0F, static_cast<float>(index / 15) * 2.0F + 4.0F);
+			if (fits("Shelf", at) && fits("Shelf", at + kShelfGoal) && fits("StorageBox", at + kBoxCrate) && fits("StorageBox", at + kBoxGoal)) {
+				spot = at;
+			}
+		}
+		ASSERT_TRUE(spot.has_value());
+		const ecs::EntityID shelf = game.items().spawnEntity("Shelf", *spot, 0);
+		const ecs::EntityID box = game.items().spawnEntity("StorageBox", *spot + kBoxCrate, 0);
+		ASSERT_TRUE(shelf != ecs::kInvalidEntity && box != ecs::kInvalidEntity);
+		const auto whereIs = [&entities](ecs::EntityID entity) { return entities.getComponent<ecs::Location>(entity)->point; };
+		const auto isSetUp = [&entities](ecs::EntityID item) { return !entities.hasComponent<ecs::Packaged>(item); };
+		ecs::package(entities, shelf, ecs::Packaged{});
+		ecs::package(entities, box, ecs::Packaged{});
+
+		// She sees both crates before either has a spot.
+		const ecs::EntityID ann = firstColonist(entities);
+		for (std::uint32_t step = 0; step < ticks::updatesFor(1.0); ++step) {
+			ecs::setPosition(entities, ann, *spot + glm::vec2(1.0F, 2.0F));
+			game.step();
+		}
+		const world::WorldPoint shelfAt = *spot + kShelfGoal;
+		const world::WorldPoint boxAt = *spot + kBoxGoal;
+		ecs::package(entities, shelf, ecs::Packaged{.targetPosition = shelfAt, .targetRotation = 0.0F});
+		ecs::package(entities, box, ecs::Packaged{.targetPosition = boxAt, .targetRotation = 0.0F});
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::Fast);
+
+		for (std::uint32_t step = 0; step < ticks::updatesFor(30.0) && !isSetUp(shelf); ++step) {
+			game.step();
+		}
+		ASSERT_TRUE(isSetUp(shelf));
+		ASSERT_FALSE(isSetUp(box));
+		// The Shelf is 1 m by 0.4 m.
+		const glm::vec2 stands = world::offset(shelfAt, whereIs(ann));
+		ASSERT_TRUE(std::abs(stands.x) < 0.5F && std::abs(stands.y) < 0.2F) << "test setup: she stands outside it, at " << stands.x << ", " << stands.y;
+		ASSERT_FALSE(navigation.placedObstacleInNavMesh(shelf)) << "test setup: the mesh has it before she picks her next work";
+
+		for (std::uint32_t step = 0; step < ticks::updatesFor(60.0) && !isSetUp(box); ++step) {
+			game.step();
+			const auto* memo = entities.getComponent<ecs::SourceReachMemo>(ann);
+			ASSERT_NE(memo, nullptr);
+			if (!HasFailure()) {
+				EXPECT_TRUE(memo->verdictCount() == 0 && memo->waysToProve.empty())
+					<< "she holds a failed route against the box, step " << step;
+			}
+		}
+		EXPECT_TRUE(isSetUp(box));
+		EXPECT_EQ(whereIs(shelf), shelfAt);
+		EXPECT_EQ(whereIs(box), boxAt);
 	}
 
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
