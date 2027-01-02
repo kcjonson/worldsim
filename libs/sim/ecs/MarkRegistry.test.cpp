@@ -133,6 +133,34 @@ namespace ecs::test {
 		EXPECT_EQ(keepCrate(23, 0), 23U) << "the first is gone, and another lies there";
 	}
 
+	// Without it two fields, each with a crate at the line between them, take the mark from each other at every look, and whoever
+	// carries one off loses his goal each time.
+	TEST_F(MarkRegistryTest, OfTwoCratesOnOneSpotOfTwoRegionsOneIsMarkedAtATime) {
+		const glm::vec2	 at{2.0F, 2.0F};
+		const MarkRegion low = region(kLowSite, buildRoot(GoalType::Field));
+		const MarkRegion high = region(kHighSite, buildRoot(GoalType::Field));
+		const auto		 look = [&](const MarkRegion& field, EntityID crate) {
+			std::vector<RegionThing> things = bushesAt({at});
+			things.front().crate = crate;
+			registry.keepRegion(field, things, 0.0);
+			return goalOf(markAt(at));
+		};
+		ASSERT_NE(look(low, 21), nullptr);
+		const uint64_t goalId = markAt(at)->goalId;
+		for (int round = 0; round < 2; ++round) {
+			ASSERT_NE(look(high, 22), nullptr);
+			EXPECT_EQ(markAt(at)->goalId, goalId);
+			EXPECT_EQ(goalOf(markAt(at))->destinationEntity, 21U);
+			ASSERT_NE(look(low, 21), nullptr);
+			EXPECT_EQ(markAt(at)->goalId, goalId);
+		}
+		registry.keepRegion(low, {}, 1.0);
+		const GoalTask* const next = look(high, 22);
+		ASSERT_NE(next, nullptr);
+		EXPECT_EQ(next->destinationEntity, 22U) << "the first is gone";
+		EXPECT_EQ(registry.regionMarkCount(kHighSite), 1U);
+	}
+
 	// A region joining a mark the player placed keeps his kind and moves the mark's goal under the region's root in place:
 	// the same goal, so a cut under way on it carries on. Its wait is read again for its new owner.
 	TEST_F(MarkRegistryTest, ARegionJoiningThePlayersMarkKeepsHisKindAndItsGoal) {
