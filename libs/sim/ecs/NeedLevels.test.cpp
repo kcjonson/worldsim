@@ -211,7 +211,7 @@ namespace ecs::test {
 				return lost;
 			}
 
-			[[nodiscard]] float gameMinutes(float seconds) { return seconds * world.getSystem<TimeSystem>().gameTimeScale() / static_cast<float>(kSimulationSecondsPerGameMinute); }
+			[[nodiscard]] float gameMinutes(float seconds) { return seconds * kClockRate / static_cast<float>(kSimulationSecondsPerGameMinute); }
 
 			conditions::ConditionVocabulary vocabulary;
 			conditions::RowConditions		rowConditions;
@@ -439,7 +439,7 @@ namespace ecs::test {
 		EXPECT_EQ(modNeeds.slotOf(needs(), loaded.library.findNeed("wonder").value()), slot);
 		EXPECT_EQ(needs().labelOf(slot), "Wonder");
 
-		const float gameMinutes = 10.0F * time.gameTimeScale() / static_cast<float>(kSimulationSecondsPerGameMinute);
+		const float gameMinutes = 10.0F * kClockRate / static_cast<float>(kSimulationSecondsPerGameMinute);
 		world.update(10.0F);
 		EXPECT_FLOAT_EQ(needs().at(slot).value, 100.0F - (0.02F * gameMinutes)) << "NeedsDecaySystem drains it at its own rate";
 

@@ -28,6 +28,7 @@
 #include "scenes/game/dev/WorkRowsJson.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/GameSimulation.h"
+#include "scenes/game/world/GameTicks.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/orders/OrderTool.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -2675,8 +2676,6 @@ namespace world_sim {
 			switch (state) {
 				case ecs::NavState::Traveling:
 					return "Traveling";
-				case ecs::NavState::Rerouting:
-					return "Rerouting";
 				case ecs::NavState::SearchingLKP:
 					return "SearchingLKP";
 				case ecs::NavState::LookingForWayIn:
@@ -2715,7 +2714,7 @@ namespace world_sim {
 		}
 		if (const auto* task = m_ctx.world->getComponent<ecs::Task>(colonist)) {
 			out << ",\"nav\":{\"taskState\":\"" << taskStateName(task->state) << "\",\"state\":\"" << navStateName(task->navState)
-				<< "\",\"routeTicket\":" << task->routeTicket << ",\"routeWaitTicks\":" << task->routeWaitTicks
+				<< "\",\"routeTicket\":" << task->routeTicket
 				<< ",\"awaitingSnap\":" << (task->awaitingSnap ? "true" : "false");
 			if (m_ctx.navigation != nullptr) {
 				out << ",\"snapHolds\":" << (m_ctx.navigation->snapHolds(colonist) ? "true" : "false");
@@ -3136,6 +3135,10 @@ namespace world_sim {
 			<< ",\"yearSeconds\":" << timeSystem.yearSeconds() << ",\"simulationSeconds\":" << timeSystem.simulationSeconds()
 			<< ",\"speed\":" << static_cast<int>(timeSystem.speed()) << ",\"paused\":" << (timeSystem.isPaused() ? "true" : "false")
 			<< ",\"clockRate\":" << ecs::kClockRate;
+		if (m_ctx.ticks != nullptr) {
+			// Play against real time over the last second, which falls behind the speed chosen on a machine that can't keep up.
+			out << ",\"timesNormalReached\":" << m_ctx.ticks->timesNormalReached();
+		}
 		if (m_ctx.nightShade != nullptr) {
 			// The night shade's opacity as last drawn: 0 by day.
 			out << ",\"light\":{\"alpha\":" << m_ctx.nightShade->lastAlpha() << "}";

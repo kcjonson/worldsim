@@ -117,6 +117,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 using ecs::test::fromLanding;
@@ -970,7 +971,7 @@ namespace ecs::test {
 		EXPECT_FALSE(getTask(colonist)->isActive());
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 
-		for (std::uint32_t update = 0; update < ConstructionSystem::kUpdateFrameInterval; ++update) {
+		for (std::uint32_t update = 0; update < ConstructionSystem::kPassUpdates; ++update) {
 			sites.update(0.016F);
 		}
 		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(crate);
@@ -1184,6 +1185,20 @@ namespace ecs::test {
 		ASSERT_NE(placement, options.end());
 		EXPECT_EQ(placement->status, OptionStatus::Reserved);
 		EXPECT_EQ(placement->reservedBy, installer);
+	}
+
+	// Any way off its spot, however short, it is picked up first.
+	TEST_F(ChainClaimsTest, ACrateCloseToItsSpotIsLiftedBeforeItIsInstalled) {
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.4F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(placingLeg(colonist), 0U);
+		act(colonist, {3.0F, 0.0F});
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(crate));
 	}
 
 	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
@@ -6444,8 +6459,8 @@ namespace ecs::test {
 
 				if (next == Next::Better || next == Next::OffAndBetter) {
 					lay(hauler, coat ? glm::vec2{22.0F, 1.0F} : glm::vec2{1.0F, 1.0F}, stickId, 1);
-					for (int frame = 0; frame < 60; ++frame) {
-						world->getSystem<StorageGoalSystem>().update(0.016F);
+					for (std::uint32_t update = 0; update < StorageGoalSystem::kPassUpdates; ++update) {
+						world->getSystem<StorageGoalSystem>().update(ticks::kSeconds);
 					}
 				}
 				if (next == Next::Off || next == Next::OffAndUrgent || next == Next::OffAndBetter) {
@@ -7985,8 +8000,8 @@ namespace ecs::test {
 
 		/// One poll of the stations, with nobody doing anything meanwhile.
 		void pollStations() {
-			for (int frame = 0; frame < 60; ++frame) {
-				world->getSystem<CraftingGoalSystem>().update(0.016F);
+			for (std::uint32_t update = 0; update < CraftingGoalSystem::kPassUpdates; ++update) {
+				world->getSystem<CraftingGoalSystem>().update(ticks::kSeconds);
 			}
 		}
 
@@ -8445,8 +8460,8 @@ namespace ecs::test {
 			if (!wayThere) {
 				memo.recordVerdict(island, {}, 0);
 			}
-			for (int frame = 0; frame < 60; ++frame) {
-				world->getSystem<CraftingGoalSystem>().update(0.016F);
+			for (std::uint32_t update = 0; update < CraftingGoalSystem::kPassUpdates; ++update) {
+				world->getSystem<CraftingGoalSystem>().update(ticks::kSeconds);
 			}
 		};
 		for (const bool wayThere : {false, true, false, true, false}) {
@@ -8929,7 +8944,7 @@ namespace ecs::test {
 			// or has just run.
 			const float			elapsed = action.elapsed;
 			const std::uint32_t toPass = how == SiteTaken::BeforeThePass ? 0U : 1U;
-			while ((updates + toPass) % ConstructionSystem::kUpdateFrameInterval != 0) {
+			while ((updates + toPass) % ConstructionSystem::kPassUpdates != 0) {
 				action.elapsed = 0.0F;
 				update();
 			}
@@ -12441,48 +12456,44 @@ namespace ecs::test {
 	};
 
 	TEST_F(CrowdedTargetTest, TwoCarriersBothDepositAtOneStation) {
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast}) {
-			SCOPED_TRACE(static_cast<int>(speed));
-			time->setSpeed(speed);
-			GoalTaskRegistry::Get().clear();
-			assets::RecipeRegistry::Get().clear();
-			const glm::vec2 stationPos{0.0F, 6.0F};
-			const EntityID	station = world->createEntity();
-			ecs::setPosition(*world, station, kLanding + stationPos);
-			assets::RecipeDef recipe;
-			recipe.defName = "Recipe_Kit";
-			recipe.label = recipe.defName;
-			recipe.inputs.push_back({"Stone", 2});
-			recipe.inputs.push_back({"Stick", 1});
-			recipe.workAmount = assets::kTestRecipeWorkAmount;
-			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
-			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
-			world->addComponent<Inventory>(station, Inventory::createForStorage());
-			GoalTask craft;
-			craft.type = GoalType::Craft;
-			craft.owner = GoalOwner::CraftingGoalSystem;
-			craft.destinationEntity = station;
-			craft.destinationPosition = kLanding + stationPos;
-			craft.status = GoalStatus::Blocked;
-			GoalTaskRegistry::Get().createGoal(std::move(craft));
+		GoalTaskRegistry::Get().clear();
+		assets::RecipeRegistry::Get().clear();
+		const glm::vec2 stationPos{0.0F, 6.0F};
+		const EntityID	station = world->createEntity();
+		ecs::setPosition(*world, station, kLanding + stationPos);
+		assets::RecipeDef recipe;
+		recipe.defName = "Recipe_Kit";
+		recipe.label = recipe.defName;
+		recipe.inputs.push_back({"Stone", 2});
+		recipe.inputs.push_back({"Stick", 1});
+		recipe.workAmount = assets::kTestRecipeWorkAmount;
+		assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
+		world->addComponent<Inventory>(station, Inventory::createForStorage());
+		GoalTask craft;
+		craft.type = GoalType::Craft;
+		craft.owner = GoalOwner::CraftingGoalSystem;
+		craft.destinationEntity = station;
+		craft.destinationPosition = kLanding + stationPos;
+		craft.status = GoalStatus::Blocked;
+		GoalTaskRegistry::Get().createGoal(std::move(craft));
 
-			// Equally far on either side, so they come in together.
-			const EntityID stoneCarrier = walker({-4.0F, 6.0F});
-			const EntityID stickCarrier = walker({4.0F, 6.0F});
-			addItem(*world->getComponent<Inventory>(stoneCarrier), "Stone", 2);
-			addItem(*world->getComponent<Inventory>(stickCarrier), "Stick", 1);
+		// Equally far on either side, so they come in together.
+		const EntityID stoneCarrier = walker({-4.0F, 6.0F});
+		const EntityID stickCarrier = walker({4.0F, 6.0F});
+		addItem(*world->getComponent<Inventory>(stoneCarrier), "Stone", 2);
+		addItem(*world->getComponent<Inventory>(stickCarrier), "Stick", 1);
 
-			const auto* store = world->getComponent<Inventory>(station);
-			const bool	delivered =
-				runUntil([&] { return store->getQuantity("Stone") == 2 && store->getQuantity("Stick") == 1; });
-			EXPECT_TRUE(delivered) << "station holds " << store->getQuantity("Stone") << " stone and " << store->getQuantity("Stick")
-								   << " stick; the carriers stand "
-								   << glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(stoneCarrier)->point), stationPos) << " m and "
-								   << glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(stickCarrier)->point), stationPos) << " m from it";
-			world->destroyEntity(stoneCarrier);
-			world->destroyEntity(stickCarrier);
-			world->destroyEntity(station);
-		}
+		const auto* store = world->getComponent<Inventory>(station);
+		const bool	delivered =
+			runUntil([&] { return store->getQuantity("Stone") == 2 && store->getQuantity("Stick") == 1; });
+		EXPECT_TRUE(delivered) << "station holds " << store->getQuantity("Stone") << " stone and " << store->getQuantity("Stick")
+							   << " stick; the carriers stand "
+							   << glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(stoneCarrier)->point), stationPos) << " m and "
+							   << glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(stickCarrier)->point), stationPos) << " m from it";
+		world->destroyEntity(stoneCarrier);
+		world->destroyEntity(stickCarrier);
+		world->destroyEntity(station);
 	}
 
 	TEST_F(CrowdedTargetTest, ThreeThirstyColonistsAllDrinkAtOneShorePoint) {
@@ -12490,31 +12501,27 @@ namespace ecs::test {
 		water.defName = "Water";
 		water.label = "Water";
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(water));
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast}) {
-			SCOPED_TRACE(static_cast<int>(speed));
-			time->setSpeed(speed);
-			const glm::vec2		   shore{0.0F, 6.0F};
-			std::vector<EntityID> drinkers;
-			for (const glm::vec2 start : {glm::vec2{-4.0F, 6.0F}, glm::vec2{4.0F, 6.0F}, glm::vec2{0.0F, 2.0F}}) {
-				const EntityID colonist = walker(start);
-				makeHuman(colonist);
-				world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 8.0F;
-				remember(colonist, shore, "Water", assets::CapabilityType::Drinkable);
-				drinkers.push_back(colonist);
-			}
+		const glm::vec2		   shore{0.0F, 6.0F};
+		std::vector<EntityID> drinkers;
+		for (const glm::vec2 start : {glm::vec2{-4.0F, 6.0F}, glm::vec2{4.0F, 6.0F}, glm::vec2{0.0F, 2.0F}}) {
+			const EntityID colonist = walker(start);
+			makeHuman(colonist);
+			world->getComponent<NeedsComponent>(colonist)->get("thirst").value = 8.0F;
+			remember(colonist, shore, "Water", assets::CapabilityType::Drinkable);
+			drinkers.push_back(colonist);
+		}
 
-			const bool allDrank = runUntil([&] {
-				return std::all_of(drinkers.begin(), drinkers.end(), [&](EntityID colonist) {
-					return world->getComponent<NeedsComponent>(colonist)->get("thirst").value > 50.0F;
-				});
+		const bool allDrank = runUntil([&] {
+			return std::all_of(drinkers.begin(), drinkers.end(), [&](EntityID colonist) {
+				return world->getComponent<NeedsComponent>(colonist)->get("thirst").value > 50.0F;
 			});
-			EXPECT_TRUE(allDrank);
-			for (const EntityID colonist : drinkers) {
-				EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("thirst").value, 50.0F)
-					<< "colonist " << colonist << " stands " << glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), shore)
-					<< " m from the shore point";
-				world->destroyEntity(colonist);
-			}
+		});
+		EXPECT_TRUE(allDrank);
+		for (const EntityID colonist : drinkers) {
+			EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get("thirst").value, 50.0F)
+				<< "colonist " << colonist << " stands " << glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), shore)
+				<< " m from the shore point";
+			world->destroyEntity(colonist);
 		}
 	}
 
@@ -12709,6 +12716,119 @@ namespace ecs::test {
 			EXPECT_GE(structure->workDone, structure->workTotal) << "the site is built";
 			EXPECT_LE(lifts, crateWithin ? 0 : 1);
 			EXPECT_TRUE(world->hasComponent<Packaged>(crate));
+		}
+	}
+
+	// In a wall he knows of no route can start, which says nothing of the crate: he asks once a decision, and goes as soon as
+	// he is out of it.
+	TEST_F(ClaimsOnRealRoutesTest, AColonistInsideAWallHoldsNothingAgainstTheCrate) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   wall = construction.commitSegment(
+			construction::test::landingFrame(), {0, -2000}, {0, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+		);
+		ASSERT_TRUE(wall.ok());
+		for (const auto id : wall.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+			world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+		}
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const world::WorldPoint spot = fromLanding(6.0F, 0.0F);
+		const EntityID			crate = world->createEntity();
+		ecs::setPosition(*world, crate, spot);
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		ASSERT_EQ(getTask(colonist)->navState, NavState::CantFindWayTo);
+
+		const auto holdsNothing = [&] {
+			const SourceReachMemo& memo = *world->getComponent<SourceReachMemo>(colonist);
+			return memo.verdictCount() == 0 && memo.waysToProve.empty();
+		};
+		EXPECT_TRUE(holdsNothing());
+		const std::uint64_t asked = nav->routeStats().requests;
+		constexpr int		kTicks = 50; // 5 s, ten decisions on the interval
+		for (int tick = 0; tick < kTicks; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
+		}
+		EXPECT_GE(nav->routeStats().requests - asked, 5U) << "he stopped asking";
+		EXPECT_LE(nav->routeStats().requests - asked, 12U) << "he asks oftener than he decides";
+
+		ecs::setPosition(*world, colonist, fromLanding(1.0F, 0.0F));
+		for (int tick = 0; tick < 600 && world->hasComponent<Packaged>(crate); ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
+		}
+		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+	}
+
+	// A wall comes to stand where he asked from for the way to a crate he once found none to, before the answer is in. That says
+	// nothing of the crate: he asks again once he stands where a route can start, and sets it up.
+	TEST_F(ClaimsOnRealRoutesTest, AWayAskedForFromWhereAWallNowStandsIsNoVerdictOnTheCrate) {
+		for (const bool isOffItAlready : {false, true}) {
+			SCOPED_TRACE(isOffItAlready);
+			const float				north = isOffItAlready ? 40.0F : 0.0F;
+			const auto				northMillimeters = static_cast<std::int64_t>(north) * 1000;
+			const world::WorldPoint from = fromLanding(0.0F, north);
+			const world::WorldPoint beside = fromLanding(1.0F, north);
+			const world::WorldPoint spot = fromLanding(6.0F, north);
+			const EntityID			colonist = createColonist({0.0F, north});
+			// He knows of the wall before it is built, so its building leaves his belief as it was.
+			const auto wall = construction.commitSegment(
+				construction::test::landingFrame(), {0, northMillimeters - 2000}, {0, northMillimeters + 2000}, "Wood", "Standard",
+				construction::kInvalidFoundation, construction.version()
+			);
+			ASSERT_TRUE(wall.ok());
+			for (const auto id : wall.createdSegments) {
+				world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+			}
+			nav->finishPendingBuilds();
+			ASSERT_TRUE(nav->hasMesh());
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, spot);
+			world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+			const auto memo = [&]() -> SourceReachMemo& { return *world->getComponent<SourceReachMemo>(colonist); };
+			const auto canStart = [&] {
+				const Memory& memory = *world->getComponent<Memory>(colonist);
+				return nav->canStartFrom(from, {&memory.knownSegments, &memory.knownOpenings}, colonist);
+			};
+			memo().waysToProve.push_back({.target = verdictKeyOf(EntityKey{crate}, spot)});
+			ASSERT_TRUE(canStart());
+			decide(colonist);
+			ASSERT_FALSE(running(colonist, "place_packaged"));
+			ASSERT_EQ(memo().waysToProve.size(), 1U);
+			const std::uint64_t ticket = memo().waysToProve.front().ticket;
+			ASSERT_TRUE(nav->routeTicketLive(ticket));
+			ASSERT_TRUE(memo().waysToProve.front().askedFrom == from);
+
+			for (const auto id : wall.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+			nav->finishPendingBuilds();
+			ASSERT_FALSE(canStart()) << "test setup: the wall isn't where he asked from";
+			ASSERT_TRUE(nav->routeTicketLive(ticket)) << "test setup: the wall came after the answer";
+			ASSERT_EQ(memo().waysToProve.front().beliefVersion, world->getComponent<Memory>(colonist)->beliefVersion);
+
+			for (int tick = 0; tick < 50 && !isOffItAlready; ++tick) {
+				ecs::setPosition(*world, colonist, from);
+				world->update(kTick);
+				ASSERT_EQ(memo().verdictCount(), 0U) << "tick " << tick;
+				ASSERT_EQ(memo().waysToProve.size(), 1U) << "tick " << tick;
+				ASSERT_TRUE(memo().waysToProve.front().ticket == ticket) << "he asked from inside the wall, tick " << tick;
+			}
+			EXPECT_EQ(nav->routeTicketLive(ticket), isOffItAlready) << "he never took the answer";
+
+			ecs::setPosition(*world, colonist, beside);
+			for (int tick = 0; tick < 600 && world->hasComponent<Packaged>(crate); ++tick) {
+				world->update(kTick);
+				ASSERT_EQ(memo().verdictCount(), 0U) << "tick " << tick;
+			}
+			EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+			EXPECT_TRUE(memo().waysToProve.empty());
+			world->destroyEntity(colonist);
 		}
 	}
 
@@ -13547,12 +13667,10 @@ namespace ecs::test {
 		bool		stops; // or the decision lets him finish
 	};
 
-	/// Somebody well into a long craft or cut, at 1x and at 10x.
+	/// Somebody well into a long craft or cut.
 	class WhileHeActsTest : public WorkTableDecisionTest {
 	  protected:
-		static constexpr float kUpdate = 0.025F;
-
-		void setSpeed(GameSpeed speed) { world->getSystem<TimeSystem>().setSpeed(speed); }
+		static constexpr float kUpdate = ticks::kSeconds;
 
 		[[nodiscard]] uint64_t decisions() const { return ai->decisionCounts().total(MoverKind::Colonist).made; }
 		[[nodiscard]] uint64_t decisionsFor(DecisionCause cause) const { return ai->decisionCounts().of(MoverKind::Colonist, cause).made; }
@@ -13605,14 +13723,13 @@ namespace ecs::test {
 		}
 	};
 
-	class CanceledWorkTest : public WhileHeActsTest, public ::testing::WithParamInterface<std::tuple<CanceledWork, GameSpeed>> {};
+	class CanceledWorkTest : public WhileHeActsTest, public ::testing::WithParamInterface<CanceledWork> {};
 
-	// What takes his work from him stops him in the update after it, whatever the speed and however lately he looked for
+	// What takes his work from him stops him in the update after it, however lately he looked for
 	// better. Where he may finish all the same he is asked once, and not at every update.
 	TEST_P(CanceledWorkTest, StopsInTheNextUpdateOrIsAskedOnce) {
-		const auto& [work, speed] = GetParam();
+		const CanceledWork& work = GetParam();
 		const EntityID colonist = work.crafts ? crafter() : cutter();
-		setSpeed(speed);
 		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
 		Task& task = *getTask(colonist);
 		switch (work.cancel) {
@@ -13636,7 +13753,7 @@ namespace ecs::test {
 				break;
 		}
 		ai->resetDecisionCounts();
-		constexpr int kUpdates = 20;
+		constexpr int kUpdates = 10;
 		EXPECT_EQ(updatesUntilHeStops(colonist, kUpdates), work.stops ? 1 : kUpdates);
 		EXPECT_LE(decisionsFor(DecisionCause::WorkLost), 1U);
 		EXPECT_EQ(decisionsFor(DecisionCause::WorkLost) + decisionsFor(DecisionCause::LeftColony) + decisionsFor(DecisionCause::WorkTableChanged), 1U);
@@ -13645,42 +13762,28 @@ namespace ecs::test {
 	INSTANTIATE_TEST_SUITE_P(
 		EachCancel,
 		CanceledWorkTest,
-		::testing::Combine(
-			::testing::Values(
+		::testing::Values(
 				CanceledWork{"craft_row_off", true, Cancel::RowOff, true}, CanceledWork{"craft_left_colony", true, Cancel::LeftColony, true},
 				CanceledWork{"craft_bumped", true, Cancel::Bumped, true}, CanceledWork{"craft_goal_gone", true, Cancel::GoalGone, false},
 				CanceledWork{"craft_nowhere_to_stand", true, Cancel::NowhereToStand, true}, CanceledWork{"cut_row_off", false, Cancel::RowOff, true},
 				CanceledWork{"cut_left_colony", false, Cancel::LeftColony, true}, CanceledWork{"cut_bumped", false, Cancel::Bumped, true},
 				CanceledWork{"cut_goal_gone", false, Cancel::GoalGone, false}, CanceledWork{"cut_root_gone", false, Cancel::RootGone, false},
 				CanceledWork{"cut_nowhere_to_stand", false, Cancel::NowhereToStand, false}
-			),
-			::testing::Values(GameSpeed::Normal, GameSpeed::VeryFast)
 		),
-		[](const auto& info) {
-			return std::string(std::get<0>(info.param).name) + (std::get<1>(info.param) == GameSpeed::Normal ? "_1x" : "_10x");
-		}
+		[](const auto& info) { return std::string(info.param.name); }
 	);
 
-	// At work he looks for better every half second of play, at any speed.
+	// At work he looks for better every half second of play.
 	TEST_F(WhileHeActsTest, HeLooksForBetterWorkEveryHalfSecondOfPlay) {
 		const EntityID colonist = crafter();
-		struct Pace {
-			GameSpeed speed;
-			uint64_t  looks;
-		};
-		for (const Pace pace : {Pace{GameSpeed::Normal, 2U}, Pace{GameSpeed::VeryFast, 20U}}) {
-			SCOPED_TRACE(pace.looks);
-			setSpeed(GameSpeed::Normal);
-			ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
-			setSpeed(pace.speed);
-			ai->resetDecisionCounts();
-			for (int update = 0; update < 40; ++update) {
-				world->update(kUpdate);
-			}
-			EXPECT_TRUE(running(colonist, "craft_at_station"));
-			EXPECT_EQ(decisionsFor(DecisionCause::Look), pace.looks);
-			EXPECT_EQ(decisions(), pace.looks) << "and decides for nothing else";
+		ASSERT_NO_FATAL_FAILURE(untilHeHasLooked());
+		ai->resetDecisionCounts();
+		for (int update = 0; update < 20; ++update) {
+			world->update(kUpdate);
 		}
+		EXPECT_TRUE(running(colonist, "craft_at_station"));
+		EXPECT_EQ(decisionsFor(DecisionCause::Look), 2U);
+		EXPECT_EQ(decisions(), 2U) << "and decides for nothing else";
 	}
 
 	// The decision that finds an action begun is made in the next update, once for each action.
@@ -13709,9 +13812,9 @@ namespace ecs::test {
 		};
 		set(colonist, "fell_trees", kWorkForbidden);
 		EXPECT_EQ(decisionsOver(1), 1U);
-		EXPECT_EQ(decisionsOver(10), 0U);
+		EXPECT_EQ(decisionsOver(5), 0U);
 		set(colonist, "fell_trees", workPriorityOn());
-		EXPECT_EQ(decisionsOver(10), 1U);
+		EXPECT_EQ(decisionsOver(4), 1U);
 		set(colonist, "fell_trees", workPriorityAt(1));
 		EXPECT_EQ(decisionsOver(5), 0U);
 		EXPECT_TRUE(running(colonist, "craft_at_station"));

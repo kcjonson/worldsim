@@ -80,6 +80,7 @@ namespace ecs {
 			case MarkedFor::BuildSite:
 			case MarkedFor::FloorRemoval:
 			case MarkedFor::Field:
+			case MarkedFor::Placement:
 				break;
 		}
 		return 0;
@@ -409,9 +410,10 @@ namespace ecs {
 		}
 		const GoalTask* parent = getGoal(*goal.parentGoalId);
 		const GoalType	root = parent != nullptr ? parent->type : GoalType::Build;
-		goal.marked->purpose = root == GoalType::Deconstruct ? MarkedFor::FloorRemoval
-							   : root == GoalType::Field	 ? MarkedFor::Field
-															 : MarkedFor::BuildSite;
+		goal.marked->purpose = root == GoalType::Deconstruct	? MarkedFor::FloorRemoval
+							   : root == GoalType::Field		? MarkedFor::Field
+							   : root == GoalType::PlacePackaged ? MarkedFor::Placement
+																 : MarkedFor::BuildSite;
 	}
 
 	void GoalTaskRegistry::removeGoal(uint64_t goalId) {

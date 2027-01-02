@@ -64,7 +64,7 @@
 // cross-layer signal on the same callback pattern ActionSystem already uses.
 //
 // Priority 58: after BuildGoalSystem (57), before AIDecisionSystem (60), so a
-// freshly emitted goal is visible the same frame the AI evaluates.
+// freshly emitted goal is visible in the same update the AI evaluates in.
 
 #include "../DropResourceCallback.h"
 #include "../EntityID.h"
@@ -139,7 +139,9 @@ namespace ecs {
 	class ConstructionSystem : public ISystem {
 	  public:
 		/// The updates from one pass over the sites to the next.
-		static constexpr std::uint32_t kUpdateFrameInterval = ticks::updatesFor(0.5);
+		static constexpr std::uint32_t kPassUpdates = ticks::updatesFor(0.5);
+		/// The most tiles of the fields looked over in one update: with one alone a large field takes seconds to get round.
+		static constexpr int kTilesPerUpdate = 3;
 
 		ConstructionSystem() = default;
 
@@ -207,15 +209,29 @@ namespace ecs {
 
 		/// Set the callback that answers where a packaged item moved off a site completed at once goes. Wired to the same
 		/// rule GameScene gives AIDecisionSystem for a colonist setting one down.
-		void setPackagedSetDownCallback(SetDownSpotCallback callback) { m_packagedSetDown = std::move(callback); }
+		void setPackagedSetDownCallback(SetDownSpotCallback callback) {
+			clearing.setPackagedSetDown(callback);
+			m_packagedSetDown = std::move(callback);
+		}
+		/// The ground a pile or a crate covers as it is drawn, about its point. Unset: its point alone.
+		void setThingGround(RegionClearing::ThingGround ground) { clearing.setThingGround(std::move(ground)); }
 
 		/// A structure was built: what waited on it (a foundation's walls, a wall's openings) is on offer at the next update,
-		/// before anyone decides. The rest wait for the poll, which keeps its frame.
+		/// before anyone decides. The rest wait for the poll, which keeps its update.
 		void structureBuilt() { structureCompleted = true; }
 
 		/// The last of `site`'s materials is in: at the next update, before anyone decides, its building is on offer, a
 		/// foundation's ground bared for it. The rest wait for the poll, as above.
 		void materialsDelivered(EntityID site) { suppliedSites.push_back(site); }
+
+		/// Look over the spots `crates` are to be installed at now: what lies on one is marked to be carried off, and its
+		/// PlacePackaged goal is Blocked until it is. All are followed before any is marked, so what is carried off one is not
+		/// set down on another. A crate with no placement, or none that covers ground, is let go of.
+		void followPlacements(std::span<const EntityID> crates);
+		/// That for one, and whether it may be installed: nothing else lies on its spot.
+		[[nodiscard]] bool followPlacement(EntityID crate);
+		/// Let go of the spot `crate` was to be installed at, with the marks on it. Called before its goal is removed.
+		void dropPlacement(EntityID crate);
 
 		/// Drop the marks and every construction goal `owner` holds, root and children. A blueprint still there has its goals
 		/// made anew at the next poll, from what it is then.
@@ -244,7 +260,7 @@ namespace ecs {
 		/// the smaller ring no longer has picks afresh at his next decision.
 		void followReshapedFoundation(EntityID blueprintEntity);
 
-		/// Cancel blueprint `blueprintEntity` now, in the caller's frame, the way a cancel order with no work
+		/// Cancel blueprint `blueprintEntity` now, in the caller's update, the way a cancel order with no work
 		/// to undo is carried out on a tick (removeCancelled): marked demolishing, everything delivered to it
 		/// dropped at its site, its goals dropped, and the deconstructed callback taking it out of the
 		/// topology, a wall's openings with it. Work done on it is lost, as for any cancelled blueprint. A
@@ -272,6 +288,9 @@ namespace ecs {
 	  private:
 		/// Bring the goals of the site `entity` up to date; false when it is to have none.
 		bool keepSiteGoals(EntityID entity, const Structure& structure, StructureBlueprint& blueprint, ColonySupply& supply);
+		/// Look over the round's next tiles, up to kTilesPerUpdate and none after one that had to be read from the ground or
+		/// had set-down spots looked for, so that no update has two of the dear ones.
+		void lookOverTiles();
 		/// Keep the root goal of the field the round is at, and its marks to what lies on its next tile.
 		void lookOverNextTile();
 		/// The goal of the field's crop's seed, under its root; none with no crop.
@@ -321,8 +340,8 @@ namespace ecs {
 		wallStandsFor(const Structure& structure, const construction::BuiltSeamClosures& builtClosures) const;
 
 		/// Work out every Available wall umbrella's sides again when what they depend on has changed (a
-		/// segment or an opening built, added, or removed, or a door locked or unlocked), checked every frame rather than every
-		/// kUpdateFrameInterval: a wall completing beside one being built can close its loop.
+		/// segment or an opening built, added, or removed, or a door locked or unlocked), checked every update rather than every
+		/// kPassUpdates: a wall completing beside one being built can close its loop.
 		void refreshWallStands();
 		/// The segments and openings by id and built state, and the doors locked, hashed: what a wall's sides depend on.
 		[[nodiscard]] std::uint64_t wallSidesInputs() const;
@@ -470,8 +489,8 @@ namespace ecs {
 		std::vector<EntityID> suppliedSites;
 		std::vector<EntityID> itemsOrderedApart; // as the last poll found them
 
-		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
-		std::uint32_t m_frameCounter = 0;
+		// Throttle like the other goal systems: lifecycle changes are slow relative to updates.
+		std::uint32_t m_updatesSincePass = 0;
 	};
 
 	/// The footprint of every foundation that is not built yet (a blueprint being cleared, awaiting

@@ -132,7 +132,7 @@ class DoorSystem : public ISystem {
 	void set(Door& door, bool isOpen);
 	void forgetChanges();
 	void needWhereBodiesStand();
-	void needWhereRoutesGo(float scaledDeltaTime);
+	void needWhereRoutesGo(float deltaTime);
 	void needAhead(const world::WorldPoint& at, double reachMeters, const NavPath& path, const Route& route);
 	void listDoors(const world::WorldPoint& at, const NavPath& path, Route& route) const;
 	void closeUnneeded();

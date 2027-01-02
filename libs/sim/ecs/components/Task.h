@@ -9,7 +9,6 @@
 #include "ChainProgress.h"
 #include "Needs.h"
 
-#include <ticks/Tick.h>
 #include <world/coordinates/WorldPoint.h>
 
 #include <algorithm>
@@ -277,11 +276,10 @@ enum class TaskState : uint8_t {
 };
 
 /// Navigation belief state - what the colonist believes about its route.
-/// Drives the info panel vocabulary ("Going to", "Re-routing", "Finding a way", "Can't find a way").
+/// Drives the info panel vocabulary ("Going to", "Finding a way", "Can't find a way").
 /// SearchingLKP and LookingForWayIn are reserved for deferred search behaviors.
 enum class NavState : uint8_t {
-	Traveling,      // Route planned and being followed
-	Rerouting,      // Walking his route while its replacement is overdue (kFindingWayTicks)
+	Traveling,      // Route planned and being followed, also while its replacement is asked for (routeTicket)
 	SearchingLKP,   // (reserved) searching last-known position
 	LookingForWayIn, // (reserved) searching for an entrance to a building
 	CantFindWayTo,  // Nav knows no way to the target; colonist is stopped
@@ -302,6 +300,8 @@ struct Task {
 	std::uint64_t routeAskedGroundEpoch = 0;
 	// AIDecisionSystem's clock when the route was last asked for.
 	float routeAskedAt = 0.0F;
+	// Where he stood then. No known way from a point no route can start at is no verdict on the target.
+	world::WorldPoint routeAskedFrom;
 	// The route asked of NavigationSystem::requestRoute and not yet answered; 0 for none. Survives
 	// clear(): the AI cancels it (NavigationSystem::cancelRoute) once the task it was asked for ends.
 	std::uint64_t routeTicket = 0;
@@ -310,11 +310,6 @@ struct Task {
 	// The goal routeTicket was asked for. An answer for any other goal (the target moved on while it was
 	// out) is not applied.
 	world::WorldPoint routeGoal;
-	// Ticks the route has been out (or the snap has held him). Standing, the panel says "Finding a way"
-	// from kFindingWayTicks on, so the usual two-tick wait doesn't flicker; walking his old route, he
-	// shows "Re-routing" from then on.
-	std::uint16_t routeWaitTicks = 0;
-	static constexpr std::uint16_t kFindingWayTicks = ticks::updatesFor(1.0 / 6.0);
 	// No known way from where the snap holds him inside a placed obstacle: he asks again once the snap lets
 	// go or the ground he waits on may have changed (routeAskedGroundEpoch), and after kSnapWaitDecisions interval
 	// decisions still held, his route fails.
@@ -556,10 +551,10 @@ struct Task {
 		navState = NavState::Traveling;
 		routeAskedGroundEpoch = 0;
 		routeAskedAt = 0.0F;
+		routeAskedFrom = {};
 		sourceChoices.clear();
 		routeBeliefVersion = 0;
 		routeGoal = {};
-		routeWaitTicks = 0;
 		awaitingSnap = false;
 		obstructedTarget.reset();
 		standsInUseArea = false;

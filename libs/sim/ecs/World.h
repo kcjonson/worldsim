@@ -16,8 +16,6 @@
 #include <functional>
 #include <type_traits>
 #include <memory>
-#include <typeindex>
-#include <unordered_map>
 #include <vector>
 
 namespace ecs {
@@ -190,8 +188,11 @@ public:
         system->setWorld(this);
         T& ref = *system;
 
-        auto typeIndex = std::type_index(typeid(T));
-        systemMap[typeIndex] = system.get();
+        const std::size_t number = TypeNumber<ISystem>::of<T>();
+        if (number >= systemsByType.size()) {
+            systemsByType.resize(number + 1, nullptr);
+        }
+        systemsByType[number] = system.get();
         systems.push_back(std::move(system));
         sorted = false;
 
@@ -201,17 +202,17 @@ public:
     /// Get a registered system by type
     template <typename T>
     [[nodiscard]] T& getSystem() {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        assert(it != systemMap.end() && "System not registered");
-        return *static_cast<T*>(it->second);
+        T* system = tryGetSystem<T>();
+        assert(system != nullptr && "System not registered");
+        return *system;
     }
 
     /// Get a registered system by type (const)
     template <typename T>
     [[nodiscard]] const T& getSystem() const {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        assert(it != systemMap.end() && "System not registered");
-        return *static_cast<const T*>(it->second);
+        const T* system = tryGetSystem<T>();
+        assert(system != nullptr && "System not registered");
+        return *system;
     }
 
     /// Get a registered system by type, or nullptr if it isn't registered.
@@ -220,14 +221,14 @@ public:
     /// register that collaborator.
     template <typename T>
     [[nodiscard]] T* tryGetSystem() {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        return it == systemMap.end() ? nullptr : static_cast<T*>(it->second);
+        const std::size_t number = TypeNumber<ISystem>::of<T>();
+        return number < systemsByType.size() ? static_cast<T*>(systemsByType[number]) : nullptr;
     }
 
     template <typename T>
     [[nodiscard]] const T* tryGetSystem() const {
-        auto it = systemMap.find(std::type_index(typeid(T)));
-        return it == systemMap.end() ? nullptr : static_cast<const T*>(it->second);
+        const std::size_t number = TypeNumber<ISystem>::of<T>();
+        return number < systemsByType.size() ? static_cast<const T*>(systemsByType[number]) : nullptr;
     }
 
     /// Update all systems in priority order
@@ -236,8 +237,7 @@ public:
         sortSystemsIfNeeded();
 
 #if ECS_ENABLE_SYSTEM_TIMING
-        systemTimings.clear();
-        // Note: capacity is retained from previous frames, no allocation after first frame
+        systemTimings.resize(systems.size());
 
         for (size_t index = 0; index < systems.size(); ++index) {
             SystemCost& cost = costs[index];
@@ -250,7 +250,8 @@ public:
             ++cost.updates;
             cost.updateMilliseconds += milliseconds;
             cost.longestUpdateMilliseconds = std::max(cost.longestUpdateMilliseconds, milliseconds);
-            systemTimings.push_back({cost.name, static_cast<float>(milliseconds)});
+            systemTimings[index].name = cost.name;
+            systemTimings[index].durationMs += static_cast<float>(milliseconds);
         }
         for (size_t index = 0; index < systems.size(); ++index) {
             const auto start = std::chrono::steady_clock::now();
@@ -287,10 +288,11 @@ public:
         return entityDraws(seed, entity, updates, purpose, index);
     }
 
-    /// Get timing information from last update (for profiling)
+    /// What each system has taken since clearSystemTimings, in the order they run.
     [[nodiscard]] const std::vector<SystemTiming>& getSystemTimings() const {
         return systemTimings;
     }
+    void clearSystemTimings() { systemTimings.clear(); }
 
     /// What each system has cost since resetSystemCosts, in the order they run.
     [[nodiscard]] const std::vector<SystemCost>& systemCosts() const { return costs; }
@@ -340,10 +342,11 @@ private:
             return;
         }
 
-        std::sort(systems.begin(), systems.end(),
-                  [](const std::unique_ptr<ISystem>& a, const std::unique_ptr<ISystem>& b) {
-                      return a->priority() < b->priority();
-                  });
+        // Those of one priority run in the order they were registered.
+        std::stable_sort(systems.begin(), systems.end(),
+                         [](const std::unique_ptr<ISystem>& a, const std::unique_ptr<ISystem>& b) {
+                             return a->priority() < b->priority();
+                         });
 
         costs.clear();
         for (const auto& system : systems) {
@@ -359,7 +362,7 @@ private:
     LiveAnimals animalsByKey;
     std::vector<std::function<void(EntityID)>> destroyObservers;
     std::vector<std::unique_ptr<ISystem>> systems;
-    std::unordered_map<std::type_index, ISystem*> systemMap;
+    std::vector<ISystem*> systemsByType; // By TypeNumber; null for one not registered
     std::vector<SystemTiming> systemTimings;
     std::vector<SystemCost> costs;
     SystemCost* runningCost = nullptr;

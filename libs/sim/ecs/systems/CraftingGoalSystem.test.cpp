@@ -45,7 +45,7 @@ using ecs::test::kLanding;
 namespace ecs::test {
 
 // The updates from one pass over the stations to the next.
-constexpr std::uint32_t kPass = CraftingGoalSystem::updateFrameInterval;
+constexpr std::uint32_t kPass = CraftingGoalSystem::kPassUpdates;
 
 class CraftingGoalSystemTest : public ::testing::Test {
   protected:
@@ -1086,10 +1086,10 @@ TEST_F(MultiSystemGoalTest, ACategoryShortOfItsMinimumAsksForWhatOtherStorageHol
 TEST_F(MultiSystemGoalTest, AContainerOrderedApartAsksForNothingUntilItIsTakenBack) {
 	const EntityID container = createStorage({0.0F, 0.0F});
 	auto&		   registry = GoalTaskRegistry::Get();
-	runUpdates(StorageGoalSystem::updateFrameInterval);
+	runUpdates(StorageGoalSystem::kPassUpdates);
 	ASSERT_NE(registry.getGoalByDestination(container), nullptr);
 	world->addComponent<StructureBlueprint>(container, StructureBlueprint{}).demolishing = true;
-	runUpdates(StorageGoalSystem::updateFrameInterval);
+	runUpdates(StorageGoalSystem::kPassUpdates);
 	EXPECT_EQ(registry.goalCount(), 0U);
 
 	GoalTask deconstruct;
@@ -1098,14 +1098,14 @@ TEST_F(MultiSystemGoalTest, AContainerOrderedApartAsksForNothingUntilItIsTakenBa
 	deconstruct.destinationEntity = container;
 	deconstruct.destinationPosition = kLanding;
 	const uint64_t deconstructId = registry.createGoal(std::move(deconstruct));
-	runUpdates(StorageGoalSystem::updateFrameInterval);
+	runUpdates(StorageGoalSystem::kPassUpdates);
 	ASSERT_NE(registry.getGoal(deconstructId), nullptr) << "another system's goal";
 	EXPECT_EQ(registry.getGoal(deconstructId)->type, GoalType::Deconstruct);
 	EXPECT_EQ(registry.goalCount(), 1U);
 
 	registry.removeGoal(deconstructId);
 	world->removeComponent<StructureBlueprint>(container);
-	runUpdates(StorageGoalSystem::updateFrameInterval);
+	runUpdates(StorageGoalSystem::kPassUpdates);
 	EXPECT_NE(registry.getGoalByDestination(container), nullptr);
 }
 

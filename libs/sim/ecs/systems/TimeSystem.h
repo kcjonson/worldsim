@@ -5,8 +5,8 @@
 // It runs first (priority 10) and keeps the one planet time, game seconds since the first landing, from which the
 // day, the time of day and the sun at any place follow through the orbit library
 // (docs/design/features/game-clock.md, docs/technical/planet-orbit-and-rotation.md section 10). It also holds the
-// player's speed and gives other systems the two multipliers they scale a frame's real deltaTime by: speedScale()
-// for walking and what follows a walk, gameTimeScale() for everything on game time.
+// player's speed for whoever decides how many updates run (world_sim::GameTicks). No system may read it: an update is
+// the same at every speed.
 
 #include "../ClockTime.h"
 #include "../ISystem.h"
@@ -30,7 +30,11 @@ enum class GameSpeed {
 	VeryFast = 3  // 10x
 };
 
-/// Game seconds per real second at 1x: one real second is one game minute, on every planet.
+/// The seconds of play in a real second at `speed`: none when paused.
+[[nodiscard]] double timesNormal(GameSpeed speed);
+
+/// Game seconds in a second of play: a second of play is one game minute, on every planet. What walks goes by the seconds of
+/// play alone; actions, needs, and the clock go by this.
 inline constexpr float kClockRate = 60.0F;
 
 /// TimeSystem::simulationSeconds() counts game seconds.
@@ -83,21 +87,13 @@ class TimeSystem : public ISystem {
 	[[nodiscard]] worldgen::LatLon latLonAt(world::WorldPoint point) const { return worldgen::globe::latLonOf(point.place()); }
 	[[nodiscard]] worldgen::SunState sunAt(world::WorldPoint point) const;
 
-	/// Game seconds since the colony started: every frame's deltaTime * gameTimeScale(), the time actions,
+	/// Game seconds since the colony started: every update's deltaTime * kClockRate, the time actions,
 	/// needs and timers run on, plus any skipTime or advanceToClock. Stops while paused and never goes back. It
 	/// is the planet time since landing, so the clock and the sun follow it.
 	[[nodiscard]] double simulationSeconds() const { return elapsedSimulationSeconds; }
-	/// simulationSeconds() without the clock rate: real seconds at the player's speed. What is timed against
+	/// simulationSeconds() without the clock rate: seconds of play. What is timed against
 	/// a walk rather than the clock (a forest ring's arrival in sight) reads it.
 	[[nodiscard]] double walkingSeconds() const { return elapsedSimulationSeconds / static_cast<double>(kClockRate); }
-
-	// --- Time Scale (for other systems) ---
-	/// The player's speed: 0 paused, then 1, 3 or 10. Walking, the physics under it, and the vision that
-	/// follows a walk scale the frame's real seconds by this alone, so a walk keeps its on-screen pace.
-	[[nodiscard]] float speedScale() const;
-	/// Game seconds per real second this frame, speedScale() * kClockRate. Everything on game time (actions,
-	/// needs, the clock) scales the frame's real seconds by it.
-	[[nodiscard]] float gameTimeScale() const { return speedScale() * kClockRate; }
 
 	// --- DEV/TEST time control ---
 	/// Advance planet time by gameSeconds. No-op for <= 0.
@@ -114,8 +110,6 @@ class TimeSystem : public ISystem {
 
 	GameSpeed currentSpeed = GameSpeed::Normal;
 	GameSpeed previousSpeed = GameSpeed::Normal;  // For pause/resume
-
-	static constexpr float kSpeedMultipliers[] = {0.0F, 1.0F, 3.0F, 10.0F};
 };
 
 class World;

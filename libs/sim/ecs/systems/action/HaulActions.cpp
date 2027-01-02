@@ -269,6 +269,14 @@ namespace ecs {
 			}
 			return false;
 		}
+		// Something was put on its spot meanwhile: it waits as a crate until that is carried off.
+		if (auto* constructionSystem = world->tryGetSystem<ConstructionSystem>(); constructionSystem != nullptr &&
+			world->hasComponent<Packaged>(packagedEntity) && !constructionSystem->followPlacement(packagedEntity)) {
+			if (carried) {
+				setDownPackage(*world, inventory, action.startPosition, onSetDownSpot);
+			}
+			return false;
+		}
 		if (carried) {
 			if (!inventory.leftHand.has_value() && !inventory.rightHand.has_value()) {
 				LOG_WARNING(

@@ -1,9 +1,5 @@
-// Movement integrates at the player's speed: PhysicsSystem scales the integration step by
-// TimeSystem::speedScale, never the clock rate (so fast-forward moves colonists faster,
-// and a walk keeps its on-screen pace however fast the game clock runs),
-// and MovementSystem caps each step to the current target so the larger fast-forward step can't
-// overshoot the arrival threshold. These tests pin all three behaviors, with the still-arrives-at-10x
-// case guarding the overshoot/ping-pong regression that the step cap exists to prevent.
+// A walk runs in seconds of play, never at the clock's rate, and a step is capped at the current target, so a stride longer
+// than the arrival threshold stops on it.
 
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
@@ -87,59 +83,40 @@ class MovementTimeScaleTest : public ::testing::Test {
 constexpr float kDt = 0.05F;
 constexpr glm::vec2 kTarget{9.5F, 0.0F};
 
-// A walk runs at the speed alone, never the clock rate (game-clock.md, Walking is the exception): a real
-// second walks 2 m at 1x and 20 m at 10x while the game clock runs 60 and 600 game seconds.
-TEST_F(MovementTimeScaleTest, WalkingKeepsItsOnScreenPaceWhateverTheClockRate) {
-	constexpr int		kTicksPerRealSecond = 20;
-	constexpr glm::vec2 kFarAway{100.0F, 0.0F};
-	const auto			walkedInOneRealSecond = [&](GameSpeed speed) {
-		 timeSystem->setSpeed(speed);
-		 const EntityID mover = createMover({0.0F, 0.0F}, kFarAway);
-		 for (int i = 0; i < kTicksPerRealSecond; ++i) {
-			 world->update(kDt);
-		 }
-		 return world::offset(kLanding, world->getComponent<ecs::Location>(mover)->point).x;
-	};
-	const double clockBefore = timeSystem->simulationSeconds();
-	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::Normal), 2.0F, 1e-3F);
-	EXPECT_NEAR(timeSystem->simulationSeconds() - clockBefore, 60.0, 1e-3) << "the clock ran a game minute meanwhile";
-	EXPECT_NEAR(walkedInOneRealSecond(GameSpeed::VeryFast), 20.0F, 1e-2F);
-}
+// Half a second of play at once, a metre's stride: what a quick mover covers in few updates.
+constexpr float kLongDt = 0.5F;
 
-// The game clock runs kClockRate game seconds a real second at 1x, times the player's speed.
-TEST_F(MovementTimeScaleTest, GameClockRunsSixtyTimesTheSpeed) {
-	const std::pair<GameSpeed, float> expected[] = {
-		{GameSpeed::Paused, 0.0F}, {GameSpeed::Normal, 60.0F}, {GameSpeed::Fast, 180.0F}, {GameSpeed::VeryFast, 600.0F}};
-	for (const auto& [speed, gameSecondsPerRealSecond] : expected) {
-		timeSystem->setSpeed(speed);
-		EXPECT_FLOAT_EQ(timeSystem->gameTimeScale(), gameSecondsPerRealSecond);
+// A walk never runs at the clock's rate (game-clock.md, Walking is the exception): a second of play walks 2 m while the
+// clock runs a game minute, whatever speed the player has set.
+TEST_F(MovementTimeScaleTest, WalkingKeepsItsPaceWhateverTheClockRateOrTheSpeed) {
+	timeSystem->setSpeed(GameSpeed::VeryFast);
+	const EntityID mover = createMover({0.0F, 0.0F}, {100.0F, 0.0F});
+	const double   clockBefore = timeSystem->simulationSeconds();
+	for (int i = 0; i < 20; ++i) {
+		world->update(kDt);
 	}
-	timeSystem->setSpeed(GameSpeed::Normal);
-	const double before = timeSystem->simulationSeconds();
-	world->update(kDt);
-	EXPECT_NEAR(timeSystem->simulationSeconds() - before, static_cast<double>(kDt) * 60.0, 1e-6) << "dt * 60 at 1x";
+	EXPECT_NEAR(world::offset(kLanding, world->getComponent<ecs::Location>(mover)->point).x, 2.0F, 1e-3F);
+	EXPECT_NEAR(timeSystem->simulationSeconds() - clockBefore, 60.0, 1e-3);
 }
 
-// Regression guard: at 10x the per-tick step (~1.0 m) dwarfs the 0.1 m arrival threshold, so without
+// Regression guard: a step of a metre dwarfs the 0.1 m arrival threshold, so without
 // the step cap the mover would overshoot and circle its target forever, never registering Arrived
 // (which would freeze chopping/crafting at fast speeds). Assert it both arrives and stops on target.
-TEST_F(MovementTimeScaleTest, FastForwardStillArrivesWithoutOvershoot) {
-	timeSystem->setSpeed(GameSpeed::VeryFast);
+TEST_F(MovementTimeScaleTest, ALongStrideStillArrivesWithoutOvershoot) {
 	auto entity = createMover({0.0F, 0.0F}, kTarget);
 
-	const int ticks = runToArrival(entity, kDt, 200);
-	ASSERT_GT(ticks, 0) << "10x movement must still arrive, not ping-pong around the goal";
+	const int ticks = runToArrival(entity, kLongDt, 200);
+	ASSERT_GT(ticks, 0) << "it must still arrive, not ping-pong around the goal";
 
 	const auto* location = world->getComponent<Location>(entity);
 	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), kTarget), 0.1F) << "Stops on the target, not short or past it";
 }
 
 // The in-game path: MovementSystem follows a NavPath's waypoints (the direct-movement branch above is
-// only the headless no-NavigationSystem fallback). At 10x the step cap must still land on each corner,
+// only the headless no-NavigationSystem fallback). With a long stride the step cap must still land on each corner,
 // so the mover advances through the intermediates and registers Arrived rather than cutting a corner or
 // circling the goal.
-TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
-	timeSystem->setSpeed(GameSpeed::VeryFast);
+TEST_F(MovementTimeScaleTest, ALongStrideFollowsNavPathAndArrives) {
 	const glm::vec2 goal{6.0F, 3.0F};
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 
@@ -148,8 +125,8 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 	path.valid	   = true;
 	world->addComponent<NavPath>(entity, path);
 
-	const int ticks = runToArrival(entity, kDt, 400);
-	ASSERT_GT(ticks, 0) << "10x NavPath movement must advance through the waypoints and arrive";
+	const int ticks = runToArrival(entity, kLongDt, 400);
+	ASSERT_GT(ticks, 0) << "it must advance through the waypoints and arrive";
 
 	const auto* location = world->getComponent<Location>(entity);
 	EXPECT_LT(glm::distance(world::offset(kLanding, location->point), goal), 0.1F + test::kPlaceRoundingMeters) << "stops on the final waypoint";
@@ -160,8 +137,7 @@ TEST_F(MovementTimeScaleTest, FastForwardFollowsNavPathAndArrives) {
 // stride is spent along the route through every corner it reaches, so the mover never overshoots a
 // corner and steps back to it, and covers speed times dt each tick.
 TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
-	timeSystem->setSpeed(GameSpeed::Normal);
-	constexpr float kLongDt = 0.1F;
+	constexpr float kTwoUpdates = 0.1F;
 	const glm::vec2 goal{3.0F, 0.0F};
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 	NavPath			path;
@@ -174,9 +150,9 @@ TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 
 	const auto* location = world->getComponent<Location>(entity);
 	glm::vec2 last = world::offset(kLanding, location->point);
-	const float stride = 2.0F * kLongDt;
+	const float stride = 2.0F * kTwoUpdates;
 	for (int i = 0; i < 12; ++i) {
-		world->update(kLongDt);
+		world->update(kTwoUpdates);
 		ASSERT_GE(world::offset(kLanding, location->point).x, last.x) << "tick " << i << ": stepped back";
 		EXPECT_NEAR(glm::distance(world::offset(kLanding, location->point), last), stride, 0.05F * stride) << "tick " << i;
 		last = world::offset(kLanding, location->point);
@@ -184,16 +160,15 @@ TEST_F(MovementTimeScaleTest, DenseCornersAreWalkedWithoutSteppingBack) {
 	EXPECT_GT(world::offset(kLanding, location->point).x, 1.1F) << "through the corners at full speed";
 }
 
-// The route keeps his clearance, so he walks it to its corners, sharp or not, a hairpin's a few centimetres apart too, at
-// every speed: each place he stands is on it.
+// The route keeps his clearance, so he walks it to its corners, sharp or not, a hairpin's a few centimetres apart too, with
+// any stride: each place he stands is on it.
 TEST_F(MovementTimeScaleTest, CornersAreNotCut) {
 	const std::vector<std::vector<glm::vec2>> routes{
 		{{0.0F, 0.0F}, {1.03F, 0.0F}, {1.03F, 1.07F}, {2.0F, 1.6F}, {1.1F, 1.7F}, {3.0F, 3.0F}},
 		{{0.003F, 0.0F}, {1.0F, 0.0F}, {0.95F, 0.05F}, {0.95F, 3.0F}},
 	};
 	for (const std::vector<glm::vec2>& route : routes) {
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::Fast, GameSpeed::VeryFast}) {
-			timeSystem->setSpeed(speed);
+		for (const float seconds : {0.02F, kDt, kLongDt}) {
 			const EntityID entity = createMover(route.front(), route.back());
 			world->addComponent<NavPath>(entity, NavPath{.waypoints = test::pointsFromLanding(route), .valid = true});
 			const auto offRoute = [&] {
@@ -208,8 +183,8 @@ TEST_F(MovementTimeScaleTest, CornersAreNotCut) {
 			};
 			int tick = 0;
 			for (; tick < 400 && world->getComponent<MovementTarget>(entity)->active; ++tick) {
-				world->update(1.0F / 60.0F);
-				EXPECT_LE(offRoute(), 2.0F * test::kPlaceRoundingMeters) << "speed " << static_cast<int>(speed) << ", tick " << tick;
+				world->update(seconds);
+				EXPECT_LE(offRoute(), 2.0F * test::kPlaceRoundingMeters) << seconds << " s" << ", tick " << tick;
 			}
 			EXPECT_LT(tick, 400) << "arrives";
 		}
@@ -236,10 +211,9 @@ TEST_F(MovementTimeScaleTest, ACornerHeIsKeptOffIsPassedBy) {
 	}
 }
 
-// At 10x the stride is a metre a tick: it runs through dense corners and stops on the goal, never
+// A metre's stride runs through dense corners and stops on the goal, never
 // past it.
-TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
-	timeSystem->setSpeed(GameSpeed::VeryFast);
+TEST_F(MovementTimeScaleTest, ALongStrideThroughDenseCornersStopsOnTheGoal) {
 	const glm::vec2 goal{3.0F, 0.0F};
 	auto			entity = createMover({0.0F, 0.0F}, goal);
 	NavPath			path;
@@ -254,7 +228,7 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 	float last = world::offset(kLanding, location->point).x;
 	const int	ticks = [&] {
 		  for (int i = 1; i <= 100; ++i) {
-			  world->update(kDt);
+			  world->update(kLongDt);
 			  EXPECT_GE(world::offset(kLanding, location->point).x, last) << "tick " << i;
 			  EXPECT_LE(world::offset(kLanding, location->point).x, goal.x + test::kPlaceRoundingMeters) << "tick " << i << ": past the goal";
 			  last = world::offset(kLanding, location->point).x;
@@ -271,7 +245,6 @@ TEST_F(MovementTimeScaleTest, FastForwardThroughDenseCornersStopsOnTheGoal) {
 // A mover is held only when it is told to walk and gets nowhere: one walking very slowly, and one waiting for ground to
 // be meshed, keep their routes however long it takes.
 TEST_F(MovementTimeScaleTest, SlowWalkOrAWaitForGroundKeepsItsRoute) {
-	timeSystem->setSpeed(GameSpeed::Normal);
 	const glm::vec2 goal{6.0F, 0.0F};
 	const EntityID	entity = createMover({0.0F, 0.0F}, goal, 0.02F);
 	NavPath			path;
@@ -299,7 +272,6 @@ TEST_F(MovementTimeScaleTest, SlowWalkOrAWaitForGroundKeepsItsRoute) {
 // Held on his way to a creature that walks on, he is held all the same and gives the route up. Sent after another creature,
 // he starts the count over.
 TEST_F(MovementTimeScaleTest, HeldOnTheWayToACreatureThatWalksOnHeGivesTheRouteUp) {
-	timeSystem->setSpeed(GameSpeed::Normal);
 	const EntityID entity = createMover({0.0F, 0.0F}, {20.0F, 0.0F});
 	NavPath		   path;
 	path.waypoints = test::pointsFromLanding({{20.0F, 0.0F}});
@@ -359,7 +331,6 @@ TEST_F(MovementTimeScaleTest, SingleWaypointIsWalkedStraight) {
 	ASSERT_TRUE(builtLater.ok());
 	world->getSystem<MovementSystem>().setConstructionWorld(&floors);
 
-	timeSystem->setSpeed(GameSpeed::Normal);
 	const auto walkTicks = [&](float y, float firstStepMeters) {
 		const glm::vec2 goal = kTarget + glm::vec2{0.0F, y};
 		auto			entity = createMover({0.0F, y}, goal);
@@ -440,7 +411,6 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 	}
 	ASSERT_NE(sandY, 0.0F) << "two sand rows 4 m apart";
 
-	timeSystem->setSpeed(GameSpeed::Normal);
 	const auto walkTicks = [&](glm::vec2 start, float firstStepMeters) {
 		const glm::vec2 goal = start + kTarget;
 		auto			entity = createMover(start, goal);
@@ -492,7 +462,6 @@ TEST_F(MovementTimeScaleTest, TerrainSetsThePaceAndABuiltFloorWinsOverIt) {
 // A kilometre in tens of thousands of steps comes out as long as the steps and straight: what a step rounds off is
 // never lost, so where he stands is all the steps he was given, to the nanometre a point is kept in.
 TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirection) {
-	timeSystem->setSpeed(GameSpeed::Normal);
 	constexpr float	 kTick = 1.0F / 60.0F;
 	constexpr double kWalkMeters = 1000.0;
 	constexpr double kWithinMeters = 0.002;
@@ -529,7 +498,6 @@ TEST_F(MovementTimeScaleTest, AKilometreWalkedInSmallStepsIsAKilometreInItsDirec
 // heading -Y shows its back (_up). Guards the inverted quantization that rendered the back of the
 // head while walking toward the viewer.
 TEST_F(MovementTimeScaleTest, FacingFollowsScreenDirection) {
-	timeSystem->setSpeed(GameSpeed::Normal);
 	const struct {
 		glm::vec2		  target;
 		CardinalDirection expected;

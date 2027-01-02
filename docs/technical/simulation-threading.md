@@ -1,6 +1,6 @@
 # Simulation threading
 
-**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". A carried crate is drawn, picked, outlined, and marked by the same record. An order given on an animal names the animal, and its mark keeps where it truly stands. The picture shows the newest update until there are ticks. Each entity's random numbers are its own too, by the number of the update until there are ticks. True [pause](#pause) is built. The rest is not built.
+**Status:** approved by Kevin, 2026-12-26. Step 1 of the [order of work](#order-of-work) is built. Of step 2, movers are drawn from a record of the last updates and not from the simulation, and so is everything on the screen that follows one: picking, the selection outline, the badges over heads and hunted animals, the box of an order tool, the lit ground of the sight cover, the minimap's dots, and "go to". A carried crate is drawn, picked, outlined, and marked by the same record. An order given on an animal names the animal, and its mark keeps where it truly stands. Each entity's random numbers are its own too, by the number of the update. True [pause](#pause) is built, and so is the steady tick, called an update in the code: the world moves in steps of 0.05 s of play, the picture lies between them 50 ms behind, and play slows down when they don't fit ([Main Loop Timing](./main-loop-timing.md#updates-and-frames)). That is step 2. The rest is not built.
 **Created:** 2026-12-26
 **Companions:** [Main Loop Timing](./main-loop-timing.md) (what runs each frame today), [ECS Patterns](./ecs-patterns.md), [Low Resolution Mesh](./low-resolution-mesh.md) (versions of the nav mesh), [Far Simulation](./far-simulation.md), [Wild Animals](./wild-animals.md), [Multiplayer Architecture](./multiplayer-architecture.md)
 
@@ -20,9 +20,9 @@ The rest is proposed.
 
 ## Today
 
-- The simulation runs once for each frame drawn, on the main thread, one system after another. There is no tick. Some work is counted in frames, so it runs twice as often at 120 frames a second as at 60, and at 10x colonists who walk or wait decide less often for each hour of play.
+- The simulation runs in ticks of 50 ms of play, on the main thread, one system after another, as many in a frame as are due. Before step 2 it ran once for each frame drawn, whatever the speed.
 - At the game's pause the simulation is not updated ([Pause](#pause)).
-- A colonist who is working looks for better work every half second of play. Whether his work still holds is checked every frame.
+- A colonist who is working looks for better work every half second of play. Whether his work still holds is checked every tick.
 - Each decision sees what the one before it claimed, and takes effect at once.
 - Some calls that look like reads write: a question to the nav mesh can wait for a worker and change routes.
 - The same game doesn't play out the same way twice, though [Far Simulation](./far-simulation.md) (2.1) promises it.
@@ -158,7 +158,7 @@ Parts, measured before this design:
 | All of AI, one colonist chopping, 4,047 marks | 0.36 ms a frame | busy machine (PR 775) |
 | Sight, 50 colonists in a base | 14 ms for each second of play | benchmark ([Player Visibility](./player-visibility.md), 6.8) |
 
-Today's whole simulation, all before this design too. `world-sim-benchmarks` on an idle machine, 2026-12-27, the middle of three runs that agree within about 2%, at commit 89e107a25. A frame is 1/60 s of real time and nothing is drawn. The console log was on, so writing it is in the times.
+Today's whole simulation, all before this design too. `world-sim-benchmarks` on an idle machine, 2026-12-27, the middle of three runs that agree within about 2%, at commit 89e107a25. A frame is 1/60 s of real time and nothing is drawn. The console log was on, so writing it is in the times. Each update was then a frame, so at 10x it covered ten times the play; now ten times as many come.
 
 | Colonists | Deer | Speed | Mean frame | 99th percentile | AI | Sight | Colonists' decisions a frame | Of those, changed anything |
 |---|---|---|---|---|---|---|---|---|
@@ -192,7 +192,7 @@ build/apps/world-sim/headless/RelWithDebInfo/world-sim-benchmarks.exe --benchmar
 node scripts/machine-load.mjs
 ```
 
-A frame there is 1/60 s of real time. What each case reports:
+A frame there is 1/60 s of real time, and runs the updates due in it with no limit on their time: one in every third at 1x, three or four in each at 10x. What each case reports:
 
 | Counter | What it is |
 |---|---|
@@ -214,7 +214,7 @@ A running game answers the same, for whatever is on the screen, in Debug and Rel
 
 ### Checking a game against itself
 
-`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers (the session's seed and the count of updates), routes, positions, memories, people (skills, attributes, traits, and work done), needs (mood, thoughts, and episodes with them), tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update now and after each tick later. `/api/state?what=checksum` answers it for the running game.
+`ecs::checksumOf` (`SimulationChecksum.h`) sums the simulation's state in parts: clock, random numbers (the session's seed and the count of updates), routes, positions, memories, people (skills, attributes, traits, and work done), needs (mood, thoughts, and episodes with them), tasks, inventories, goals, and construction. The same state gives the same sums whatever order it is held in, so two runs of one game can be compared update by update, and the parts that differ say where it began. It isn't kept up as the game runs: whoever compares calls it, after each update. `/api/state?what=checksum` answers it for the running game.
 
 It leaves out, so a difference that begins there shows only in what comes of it:
 
@@ -226,9 +226,9 @@ It leaves out, so a difference that begins there shows only in what comes of it:
 
 `world-sim --record-orders=<file>` writes what the player orders and when. It compares what he can change before each update, and in each paused frame, with what it saw last, so no order has to report itself. A change it has no words for (whose a garment or a tool is, for one) is a line that says `unrecorded`, and the first one is logged as a warning: a game with such a line won't play out the same. Two kinds of change get no such line: one the checksum leaves out (outfits and conditions excepted, which it watches), and one to a part of the simulation that an order in the same frame changes too. The file named is written over. A later game in the same run gets a file of its own, `orders-2.txt` after `orders.txt`, or the first number no file has; each file's name is logged as its recording begins. The flag is there only in builds with the dev server.
 
-`world-sim-replay <file>` plays a recording twice without a window, by a fixed step, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
+`world-sim-replay <file>` plays a recording twice without a window, each order before the update it was given before, and says where each part first differed. Without a file it plays a Quick Start with made-up work; `--help` lists the rest.
 
-What it shows today (step 1): two runs of the made-up game part after about 3 seconds, and soon differ in nearly everything. The first cause is **the frame a chunk's plants land on**. They are placed on other threads and join the world whenever that is done, and a colonist who sees a bush a frame later decides something else. With `--wait-for-workers`, which holds each step until that work is done, the same game plays out the same. A frame of another length still gives another game. Both are step 2's and 5's to end.
+What it shows today (step 1): two runs of the made-up game part after about 3 seconds, and soon differ in nearly everything. The first cause is **the frame a chunk's plants land on**. They are placed on other threads and join the world whenever that is done, and a colonist who sees a bush a frame later decides something else. With `--wait-for-workers`, which holds each update until that work is done, the same game plays out the same, at any speed and frame rate. Landing that work on a set tick is step 5's.
 
 ## The prototype
 

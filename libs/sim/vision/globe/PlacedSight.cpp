@@ -106,6 +106,10 @@ namespace vision::globe {
 		layOut(found->outline, eye, out);
 	}
 
+	void PlacedSight::forgetGone(std::uint64_t seenTo) {
+		std::erase_if(gone, [seenTo](const GoneRing& ring) { return ring.goneAt <= seenTo; });
+	}
+
 	PlacedSight::PlacedSight(const geometry::globe::Planet& planet, geometry::globe::SightBodies& bodies)
 		: planet(planet),
 		  bodies(bodies) {}
@@ -183,9 +187,9 @@ namespace vision::globe {
 			PlacedShape& placedShape = shapes[static_cast<std::size_t>(slot)];
 			if (placed.kind == BodyKind::Opaque) {
 				bodies.remove(placedShape.body);
-			} else {
-				gone.push_back({placed.serial, std::move(placedShape.outline), std::move(placedShape.defName)});
 			}
+			// An opaque one too: it may have been soft in somebody's last look.
+			gone.push_back({placed.serial, changes + 1, std::move(placedShape.outline), std::move(placedShape.defName)});
 			grid.erase(slot);
 			placed.serial = 0;
 			placedShape = {};

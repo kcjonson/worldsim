@@ -22,6 +22,8 @@ namespace world::globe {
 		switch (scope) {
 			case GroundScope::Simulation:
 				return isSimulated;
+			case GroundScope::Movers:
+				return isNearMover;
 			case GroundScope::View:
 				return isViewed;
 			case GroundScope::All:
@@ -67,6 +69,7 @@ namespace world::globe {
 				now.isPlaced = change.before.isPlaced && now.version == change.before.version;
 				now.isViewed = loading.isHeldBy(name, HoldKind::View);
 				now.isSimulated = loading.isHeldByOtherThan(name, HoldKind::View);
+				now.isNearMover = loading.isHeldBy(name, HoldKind::Mover);
 				known[name] = now;
 			} else if (found != known.end()) {
 				known.erase(found);

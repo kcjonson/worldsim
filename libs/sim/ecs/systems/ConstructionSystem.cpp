@@ -30,16 +30,23 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/ItemOverlays.h>
+#include <assets/PartsAsset.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <fields/FieldStore.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/CornerBox.h>
+#include <world/coordinates/Frame.h>
 #include <world/coordinates/WorldGrid.h>
 
 #include <cedar/utils/Log.h>
 
+#include <glm/common.hpp>
+#include <glm/vec2.hpp>
+
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -54,6 +61,47 @@ namespace ecs {
 		/// The floor of a part ordered away may be worked: it was bare, and is not looked over again. `goal` is the order's.
 		bool floorWorkOpen(const StructureBlueprint& order, const GoalTask* goal) {
 			return order.teardownBegun || (goal != nullptr && goal->status == GoalStatus::Available);
+		}
+
+		/// The rectangle round the colliders and flat parts of `crate`'s item, turned and put where it is to be installed.
+		/// None with no spot, or for an item without parts.
+		std::optional<FootprintBounds> placementOutline(const World& world, EntityID crate) {
+			const auto* packaged = world.getComponent<Packaged>(crate);
+			const auto* appearance = world.getComponent<Appearance>(crate);
+			if (packaged == nullptr || appearance == nullptr || !packaged->targetPosition.has_value()) {
+				return std::nullopt;
+			}
+			const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(appearance->defName);
+			if (definition == nullptr || definition->parts == nullptr) {
+				return std::nullopt;
+			}
+			glm::vec2  lowest{std::numeric_limits<float>::max()};
+			glm::vec2  highest{std::numeric_limits<float>::lowest()};
+			const auto takeIn = [&](const std::vector<glm::vec2>& outline) {
+				for (const glm::vec2 corner : outline) {
+					lowest = glm::min(lowest, corner);
+					highest = glm::max(highest, corner);
+				}
+			};
+			for (const assets::CollisionShape& collider : definition->partsColliders) {
+				takeIn(collider.pointsMeters);
+			}
+			for (const assets::PartPlacement& placement : definition->parts->placements) {
+				if (const assets::PartDefinition& part = definition->parts->parts[placement.part]; part.flat()) {
+					takeIn(assets::placedRing(part.footprint, placement.offsetMeters, placement.turnRadians));
+				}
+			}
+			if (lowest.x >= highest.x || lowest.y >= highest.y) {
+				return std::nullopt;
+			}
+			const auto*		   rotation = world.getComponent<Rotation>(crate);
+			const float		   turnRadians = packaged->targetRotation.value_or(rotation != nullptr ? rotation->radians : 0.0F);
+			const world::Frame frame = world::Frame::at(*packaged->targetPosition);
+			world::PointRing   ring;
+			for (const glm::vec2 corner : assets::placedRing({lowest, {highest.x, lowest.y}, highest, {lowest.x, highest.y}}, {0.0F, 0.0F}, turnRadians)) {
+				ring.push_back(frame.point(corner));
+			}
+			return FootprintBounds{ring};
 		}
 	} // namespace
 
@@ -101,8 +149,8 @@ namespace ecs {
 		refreshWallStands();
 		emptyItemsBeingTakenApart();
 
-		m_frameCounter++;
-		if (m_frameCounter < kUpdateFrameInterval) {
+		m_updatesSincePass++;
+		if (m_updatesSincePass < kPassUpdates) {
 			if (structureCompleted) {
 				structureCompleted = false;
 				openHostedSites();
@@ -110,10 +158,10 @@ namespace ecs {
 			if (!suppliedSites.empty()) {
 				startSuppliedSites();
 			}
-			lookOverNextTile();
+			lookOverTiles();
 			return;
 		}
-		m_frameCounter = 0;
+		m_updatesSincePass = 0;
 		structureCompleted = false;
 		suppliedSites.clear();
 		sitesAwaitingHost.clear();
@@ -156,9 +204,25 @@ namespace ecs {
 			letGoOf(stale);
 		}
 
+		std::vector<EntityID> crates;
+		for (auto [crate, packaged, location] : world->view<Packaged, Location>()) {
+			if (packaged.targetPosition.has_value()) {
+				crates.push_back(crate);
+			}
+		}
+		followPlacements(crates);
+
 		clearing.clearDoorways(*world);
 		clearing.endPass();
 		bareSites();
+	}
+
+	void ConstructionSystem::lookOverTiles() {
+		const auto			dearLooks = [this] { return clearing.placedReads() + clearing.setDownSearches(); };
+		const std::uint64_t before = dearLooks();
+		for (int tile = 0; tile < kTilesPerUpdate && fieldLookedOver.has_value() && dearLooks() == before; ++tile) {
+			lookOverNextTile();
+		}
 	}
 
 	void ConstructionSystem::lookOverNextTile() {
@@ -475,6 +539,52 @@ namespace ecs {
 				Engine, "[Construction] Moved packaged entity %u off a site completed at once, to %s",
 				static_cast<uint32_t>(move.item), pointText(setDownAt).c_str()
 			);
+		}
+	}
+
+	void ConstructionSystem::followPlacements(std::span<const EntityID> crates) {
+		struct Followed {
+			EntityID crate = kInvalidEntity;
+			uint64_t goalId = 0;
+			bool	 isClear = true;
+		};
+		auto&				  registry = GoalTaskRegistry::Get();
+		std::vector<Followed> followed;
+		for (const EntityID crate : crates) {
+			const GoalTask* goal = registry.getGoalByDestination(crate);
+			if (goal == nullptr || goal->type != GoalType::PlacePackaged) {
+				dropPlacement(crate);
+				continue;
+			}
+			Followed&							 each = followed.emplace_back(Followed{.crate = crate, .goalId = goal->id});
+			const std::optional<FootprintBounds> outline =
+				m_constructionWorld != nullptr ? placementOutline(*world, crate) : std::nullopt;
+			if (outline.has_value()) {
+				each.isClear = clearing.follow(*world, crate, *outline, MarkedFor::Placement).nothingLoose;
+			} else {
+				dropPlacement(crate);
+			}
+		}
+		for (const Followed& each : followed) {
+			if (clearing.isFollowed(each.crate)) {
+				clearing.mark(*world, each.crate, each.goalId);
+			}
+			const GoalStatus status = each.isClear ? GoalStatus::Available : GoalStatus::Blocked;
+			if (registry.getGoal(each.goalId)->status != status) {
+				registry.updateGoal(each.goalId, [status](GoalTask& goal) { goal.status = status; });
+			}
+		}
+	}
+
+	bool ConstructionSystem::followPlacement(EntityID crate) {
+		followPlacements(std::span(&crate, 1));
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(crate);
+		return goal == nullptr || goal->type != GoalType::PlacePackaged || goal->status != GoalStatus::Blocked;
+	}
+
+	void ConstructionSystem::dropPlacement(EntityID crate) {
+		if (clearing.isFollowed(crate)) {
+			clearing.drop(*world, crate);
 		}
 	}
 

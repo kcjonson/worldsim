@@ -140,7 +140,9 @@ namespace geometry {
 					const std::int64_t apartX = stepX == 0 ? remainderX : determinant - remainderX;
 					const std::int64_t apartY = stepY == 0 ? remainderY : determinant - remainderY;
 					const Int128	   apart = Int128::product(apartX, apartX) + Int128::product(apartY, apartY);
-					if ((!found || apart < nearestApart) && insideOffsets(halfPlanes, candidate)) {
+					// Most fail one of the two edges that cross here, which is quick to ask.
+					if ((!found || apart < nearestApart) && !outsideSide(halfPlanes, candidate, first) && !outsideSide(halfPlanes, candidate, second) &&
+						insideOffsets(halfPlanes, candidate)) {
 						found = true;
 						nearest = candidate;
 						nearestApart = apart;

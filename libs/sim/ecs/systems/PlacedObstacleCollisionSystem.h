@@ -18,8 +18,8 @@
 // push would overshoot the navmesh boundary the path keeps to and the two would fight.
 //
 // Runs at priority 270, after CollisionSystem (250) does agent-agent separation
-// and WallCollisionSystem (260), so an agent pushed into an obstacle this frame is
-// corrected the same frame. Before ActionSystem (350). Writes only through ecs::setPosition;
+// and WallCollisionSystem (260), so an agent pushed into an obstacle this update is
+// corrected in it. Before ActionSystem (350). Writes only through ecs::setPosition;
 // Velocity stays PhysicsSystem's. A position-only correction is enough for a
 // safety net and avoids fighting the mover.
 //
@@ -32,7 +32,7 @@
 // obstacle.
 //
 // The PlacementExecutor and the NavigationSystem are injected by the caller (either null => no-op).
-// Obstacles are gathered LOCALLY per agent each frame from placement (no caching): the chunks around
+// Obstacles are gathered LOCALLY per agent each update from placement (no caching): the chunks around
 // the agent, out to nav::placedObstacleReachMeters, for entities whose def has a blocking collider,
 // and, the same way, from the ECS entities with a collider NavigationSystem::colliderEntities holds.
 

@@ -198,7 +198,7 @@ namespace ecs {
 		[[nodiscard]] uint64_t clock(const World& world) {
 			StateHash hash;
 			if (const auto* time = world.tryGetSystem<TimeSystem>()) {
-				hash.addAll(time->simulationSeconds(), time->speed());
+				hash.add(time->simulationSeconds());
 			}
 			return hash.value();
 		}
@@ -226,9 +226,10 @@ namespace ecs {
 				   }) +
 				   sumOver<Task>(world, [](StateHash& hash, const Task& task) {
 					   hash.addAll(
-						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.routeWaitTicks, task.awaitingSnap,
+						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.awaitingSnap,
 						   task.snapWaitDecisions, task.routeFailureDecided
 					   );
+					   hash.add(task.routeAskedFrom);
 					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {
 						   into.addAll(choice.target, choice.goal);
 						   add(into, choice.sourceKey);
@@ -259,7 +260,7 @@ namespace ecs {
 					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
-						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
+						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion, way.askedFrom);
 					   });
 					   addEach(hash, memo.queryRoundWidening, [](StateHash& into, const SourceReachMemo::QueryWidening& widening) {
 						   into.addAll(widening.query, widening.times);

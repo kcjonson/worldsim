@@ -1,7 +1,6 @@
 #include "RegionClearing.h"
 
 #include "AIDecisionSystem.h"
-#include "ActionSystem.h"
 #include "ConstructionSystem.h"
 #include "DoorSystem.h"
 #include "Doorway.h"
@@ -26,6 +25,7 @@
 #include "nav/NavInputBuilder.h"
 
 #include <construction/ConstructionWorld.h>
+#include <construction/ItemClearance.h>
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/PlacementExecutor.h>
@@ -55,12 +55,33 @@ namespace ecs {
 		constexpr std::int64_t kRoundingMillimeters = 10;
 		constexpr float		   kRoundingMeters = static_cast<float>(kRoundingMillimeters) / geometry::kMillimetersPerMeter;
 
-		/// One tile is read and marked in one update: 400 m2 in thick growth, all of it marked for the first time, is to
+		/// No more than one tile is read and marked in one update: 400 m2 in thick growth, all of it marked for the first time, is to
 		/// stay under half a millisecond (BM_FieldClearing).
 		constexpr std::int64_t kTileMillimeters = 20'000;
 		/// What the last tile of a row may be longer by: a box comes out a little off the lengths drawn, being laid in the
 		/// frame of its outline's first corner, and a tile for that alone would cost an update.
 		constexpr std::int64_t kLongerMillimeters = 1'000;
+
+		// More than any pile or crate reaches from its point.
+		constexpr float kThingReachMeters = 3.0F;
+
+		// Ground set down flush with a placement is not on it.
+		constexpr float kFlushMeters = static_cast<float>(construction::kFlushToleranceMm) * 1e-3F + 1e-3F;
+
+		// Off a placement's rectangle by this, a crate's point leaves all of the crate off it, whichever side it is on.
+		constexpr float kPlacementRoomMeters = 0.75F;
+
+		/// The rectangle with these corners, in `frame`.
+		GroundBox boxWith(const world::Frame& frame, const world::PointRing& corners) {
+			const glm::vec2 first = frame.meters(corners[0]);
+			const glm::vec2 second = frame.meters(corners[1]);
+			const glm::vec2 third = frame.meters(corners[2]);
+			return {
+				.center = (first + third) * 0.5F,
+				.half = glm::vec2(glm::distance(first, second), glm::distance(second, third)) * 0.5F,
+				.along = glm::normalize(second - first),
+			};
+		}
 
 		std::int64_t tilesAlong(std::int64_t millimeters) {
 			return std::max<std::int64_t>((millimeters - kLongerMillimeters + kTileMillimeters - 1) / kTileMillimeters, 1);
@@ -163,6 +184,7 @@ namespace ecs {
 			.structures = constructionWorld != nullptr ? constructionWorld->version() : 0,
 			.fields = fieldStore != nullptr ? fieldStore->outlinesVersion() : 0,
 			.closedDoors = navigation != nullptr ? navigation->closedDoorsRevision() : 0,
+			.placements = placementsVersion,
 			.meshEpoch = navigation != nullptr ? navigation->navMesh().epoch() : 0,
 		};
 	}
@@ -180,10 +202,17 @@ namespace ecs {
 	}
 
 	RegionClearing::Left RegionClearing::follow(World& world, EntityID owner, const FootprintBounds& outline, MarkedFor purpose) {
+		const bool isPlacement = purpose == MarkedFor::Placement;
+		if (const auto known = regions.find(owner); isPlacement && (known == regions.end() || !known->second.outline.sameOutline(outline))) {
+			++placementsVersion;
+		}
 		Region& region =
 			regions.insert_or_assign(
 					   owner, Region{.owner = owner, .outline = outline, .purpose = purpose, .standing = {}, .loose = {}}
 			).first->second;
+		if (isPlacement) {
+			region.spot = boxWith(outline.frame, outline.ring);
+		}
 		read(world, region, lookAtLoose(world));
 		return {.nothingStanding = region.standing.empty() && region.isPlaced, .nothingLoose = region.loose.empty()};
 	}
@@ -199,6 +228,11 @@ namespace ecs {
 			}
 		}
 		return outline.contains(point);
+	}
+
+	bool RegionClearing::Region::isCoveredBy(const world::WorldPoint& point, const GroundBox& covered) const {
+		return spot.has_value() && outline.frame.reaches(point) &&
+			   groundBoxesMeet({0.0F, 0.0F}, *spot, outline.frame.meters(point), covered, -kFlushMeters);
 	}
 
 	void RegionClearing::beginFieldRound(World& world) {
@@ -458,8 +492,13 @@ namespace ecs {
 
 	void RegionClearing::read(World& world, Region& region, const LooseThings& looseThings) {
 		findUnkept(world, region, looseThings);
-		const bool holdsPlaced = region.purpose == MarkedFor::BuildSite || region.purpose == MarkedFor::Field;
-		addPlaced(world, region, holdsPlaced ? findPlaced(world, region) : Placed{});
+		const bool isPlacement = region.purpose == MarkedFor::Placement;
+		const bool holdsPlaced = isPlacement || region.purpose == MarkedFor::BuildSite || region.purpose == MarkedFor::Field;
+		Placed	   placed = holdsPlaced ? findPlaced(world, region) : Placed{};
+		if (isPlacement) {
+			placed.standing.clear(); // the player was let place it over what grows there
+		}
+		addPlaced(world, region, placed);
 	}
 
 	void RegionClearing::findUnkept(World& world, Region& region, const LooseThings& looseThings) {
@@ -474,8 +513,11 @@ namespace ecs {
 											  ? boxCorners(region.outline.frame, region.tile->low, region.tile->end, 0.0F)
 											  : region.outline.ring;
 			around = boxOf(ring);
+			const bool						isPlacement = region.purpose == MarkedFor::Placement;
+			const geometry::globe::SpaceBox reached = isPlacement ? widened(around, kThingReachMeters) : around;
 			findLoose(world, looseThings, [&](const Lying& each) -> Region* {
-				if (!each.box.meets(around) || !region.holds(each.point)) {
+				if (!each.box.meets(reached) ||
+					!(isPlacement ? region.isCoveredBy(each.point, groundOf(each.thing)) : region.holds(each.point))) {
 					return nullptr;
 				}
 				const auto* location = world.getComponent<Location>(each.thing);
@@ -580,10 +622,13 @@ namespace ecs {
 		if (marks == nullptr || !marks->crateKind().valid() || packaged == nullptr || appearance == nullptr) {
 			return;
 		}
-		// A crate this near its placement counts as there already (haveMet), so nobody would lift it.
-		if (const auto& bound = packaged->targetPosition;
-			bound.has_value() &&
-			(region.outline.contains(*bound) || world::distanceMeters(*bound, crate.point) <= ActionSystem::kSameSpotMeters)) {
+		const auto& bound = packaged->targetPosition;
+		// One that lies just where it goes is set up there, and leaves other ground then. A crate can cover more than what is in
+		// it, so off another's spot it goes all the same.
+		const bool isLeft = region.purpose == MarkedFor::Placement
+								? crate.thing == region.owner
+								: packaged->isAtTarget(crate.point) || (bound.has_value() && region.outline.contains(*bound));
+		if (isLeft) {
 			return;
 		}
 		const uint32_t defNameId = assets::AssetRegistry::Get().getDefNameId(appearance->defName);
@@ -747,7 +792,7 @@ namespace ecs {
 		for (ReadFrom::Chunk& chunk : now.chunks) {
 			const assets::SpatialIndex* index = placementExecutor->getChunkIndex(chunk.coord);
 			chunk.isPlaced = index != nullptr && ground->isPlaced(chunk.coord, world::globe::GroundScope::Simulation);
-			chunk.index = index != nullptr ? index->membershipVersion() : 0;
+			chunk.index = chunk.isPlaced ? index->membershipVersion() : 0;
 		}
 		return now;
 	}
@@ -845,16 +890,30 @@ namespace ecs {
 		for (const OnRegion& thing : region.loose) {
 			const Mark*						 mark = marks.registry().find(placeKey(thing.position, thing.defNameId));
 			std::optional<world::WorldPoint> setDownAt = mark != nullptr && !groundChanged ? mark->setDownAt : std::nullopt;
-			const bool						 foundNone =
-				mark != nullptr && !groundChanged && !meshChanged && std::ranges::find(mark->regions, region.owner) != mark->regions.end();
+			// Where it lands goes by what lies about, which nothing tells of, so it is asked at every look.
+			const bool landsSomewhere =
+				region.purpose == MarkedFor::Placement && thing.crate != kInvalidEntity && packagedSetDown != nullptr;
+			const bool foundNone =
+				!landsSomewhere && mark != nullptr && !groundChanged && !meshChanged && std::ranges::find(mark->regions, region.owner) != mark->regions.end();
 			if (!setDownAt.has_value() && !foundNone) {
 				++setDownSearchCount;
 				if (!offSites.has_value()) {
-					// A doorway is mostly indoors: the floor beside it will do.
-					const bool offFloors = region.purpose != MarkedFor::Doorway;
-					offSites.emplace(groundKeptClear(*constructionWorld, fieldStore), *constructionWorld, kSetDownMarginMeters, offFloors);
+					// A doorway or a placement is mostly indoors: the floor beside it will do.
+					const bool offFloors = region.purpose != MarkedFor::Doorway && region.purpose != MarkedFor::Placement;
+					std::vector<FootprintBounds> keptClear = groundKeptClear(*constructionWorld, fieldStore);
+					for (const auto& [owner, other] : regions) {
+						if (other.purpose == MarkedFor::Placement) {
+							keptClear.emplace_back(siteCorners(other.outline, kPlacementRoomMeters));
+						}
+					}
+					offSites.emplace(keptClear, *constructionWorld, kSetDownMarginMeters, offFloors);
 				}
 				setDownAt = offSites->nearest(thing.position, world.tryGetSystem<NavigationSystem>());
+			}
+			// Carried there it would only have to be carried off again, for good: it waits until there is room for it.
+			if (landsSomewhere && setDownAt.has_value() && !world.getComponent<Packaged>(thing.crate)->beingCarried &&
+				landsOnAPlacement(thing.crate, *setDownAt)) {
+				setDownAt.reset();
 			}
 			things.push_back({
 				.kind = thing.crate != kInvalidEntity ? marks.crateKind() : marks.regionKindOf(thing.defNameId),
@@ -867,8 +926,21 @@ namespace ecs {
 		return things;
 	}
 
+	bool RegionClearing::landsOnAPlacement(EntityID crate, const world::WorldPoint& at) const {
+		const world::WorldPoint lands = packagedSetDown(at);
+		const GroundBox			covered = groundOf(crate);
+		return std::ranges::any_of(regions, [&](const auto& each) {
+			return each.first != crate && each.second.isCoveredBy(lands, covered);
+		});
+	}
+
 	void RegionClearing::drop(World& world, EntityID owner) {
-		regions.erase(owner);
+		if (const auto known = regions.find(owner); known != regions.end()) {
+			if (known->second.purpose == MarkedFor::Placement) {
+				++placementsVersion;
+			}
+			regions.erase(known);
+		}
 		followedFields.erase(owner);
 		if (followedFields.empty()) {
 			removals = {};

@@ -742,7 +742,7 @@ namespace ecs::test {
 		const EntityID				  supplied = doorOn(wall({0.0F, 8.0F}, {4.0F, 8.0F}, true));
 		world->getComponent<StructureBlueprint>(supplied)->required = {{"Wood", 3}};
 		const auto statusOf = [](EntityID site) { return GoalTaskRegistry::Get().getGoalByDestination(site)->status; };
-		for (int poll = 0; poll < 30; ++poll) {
+		for (std::uint32_t update = 0; update < ConstructionSystem::kPassUpdates; ++update) {
 			world->update(0.0F);
 		}
 		ASSERT_EQ(statusOf(door), GoalStatus::Blocked) << "its wall is not built";
@@ -769,7 +769,7 @@ namespace ecs::test {
 		const EntityID site = waitingFoundation(0);
 		const EntityID other = waitingFoundation(20000);
 		const auto statusOf = [](EntityID each) { return GoalTaskRegistry::Get().getGoalByDestination(each)->status; };
-		for (int poll = 0; poll < 30; ++poll) {
+		for (std::uint32_t update = 0; update < ConstructionSystem::kPassUpdates; ++update) {
 			world->update(0.0F);
 		}
 		ASSERT_EQ(statusOf(site), GoalStatus::Blocked);
@@ -819,7 +819,7 @@ namespace ecs::test {
 		ecs::setPosition(*world, crate, fromLanding(22.0F, 2.0F));
 		world->addComponent<Appearance>(crate, Appearance{"Test_Shelf"});
 		world->addComponent<Packaged>(crate, Packaged{});
-		for (int poll = 0; poll < 30; ++poll) {
+		for (std::uint32_t update = 0; update < ConstructionSystem::kPassUpdates; ++update) {
 			world->update(0.0F);
 		}
 		const auto marksOf = [&](EntityID site) { return marks.registry().regionMarkCount(site); };

@@ -132,6 +132,7 @@
 #include <utility>
 #include <vector>
 #include <ecs/TestPlanetClock.test.h>
+#include <ticks/Tick.h>
 
 #include "OpenLand.test.h"
 
@@ -1120,28 +1121,23 @@ namespace ecs::test {
 		EXPECT_EQ(task->state, TaskState::Moving);
 	}
 
-	// Strolling, he looks for better every half second of play at any speed.
+	// Strolling, he looks for better every half second of play.
 	TEST_F(AIDecisionSystemTest, AStrollerLooksForBetterEveryHalfSecondOfPlay) {
 		const EntityID colonist = createHuman({0.0F, 0.0F});
 		for (Need& need : getNeeds(colonist)->all()) {
 			need.value = 100.0F;
 		}
-		auto& time = world->getSystem<TimeSystem>();
 		auto& decisions = world->getSystem<AIDecisionSystem>();
-		for (const auto& [speed, looks] : {std::pair(GameSpeed::Normal, 2U), std::pair(GameSpeed::VeryFast, 20U)}) {
-			SCOPED_TRACE(looks);
-			requestDecision(*getTask(colonist));
-			world->update(0.025F);
-			ASSERT_TRUE(wandering(colonist));
-			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
-			time.setSpeed(speed);
-			decisions.resetDecisionCounts();
-			for (int update = 0; update < 40; ++update) {
-				world->update(0.025F);
-			}
-			EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Look).made, looks);
-			EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, looks);
+		requestDecision(*getTask(colonist));
+		world->update(ticks::kSeconds);
+		ASSERT_TRUE(wandering(colonist));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+		decisions.resetDecisionCounts();
+		for (int update = 0; update < 20; ++update) {
+			world->update(ticks::kSeconds);
 		}
+		EXPECT_EQ(decisions.decisionCounts().of(MoverKind::Colonist, DecisionCause::Look).made, 2U);
+		EXPECT_EQ(decisions.decisionCounts().total(MoverKind::Colonist).made, 2U);
 	}
 
 	// =============================================================================
@@ -3828,7 +3824,6 @@ namespace ecs::test {
 		executor.storeChunkResult(std::move(chunk));
 
 		auto& time = world->getSystem<TimeSystem>();
-		time.setSpeed(GameSpeed::VeryFast);
 		std::vector<EntityID> pendingRemoval;
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([&](uint32_t defNameId, world::WorldPoint point, double now) {
 			return worldSourceRegrowingUntil(executor, defNameId, point, now);
@@ -3857,9 +3852,9 @@ namespace ecs::test {
 		setNeedValue(colonist, "energy", 100.0F);
 		setNeedValue(colonist, "bladder", 100.0F);
 
-		// 0.1 s frames at 10x: one game minute a frame, against an hour of regrowth.
+		constexpr float kGameMinute = 1.0F; // of play, against an hour of regrowth
 		for (int frame = 0; frame < 55; ++frame) {
-			world->update(0.1F);
+			world->update(kGameMinute);
 			ASSERT_FALSE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
 		}
 		EXPECT_TRUE(getTask(colonist)->isActive()) << "it took another option rather than standing idle";
@@ -3870,14 +3865,14 @@ namespace ecs::test {
 
 		bool harvested = false;
 		for (int frame = 0; frame < 20 && !harvested; ++frame) {
-			world->update(0.1F);
+			world->update(kGameMinute);
 			harvested = ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest");
 		}
 		ASSERT_TRUE(harvested) << "the bush is harvested once it is ready";
 		EXPECT_GE(time.simulationSeconds(), 60.0) << "and not before its regrowth time";
 
 		for (int frame = 0; frame < 20 && bushReady(); ++frame) {
-			world->update(0.1F);
+			world->update(kGameMinute);
 		}
 		EXPECT_FALSE(bushReady()) << "the harvest took the bush, starting its next regrowth";
 		EXPECT_TRUE(
@@ -6247,7 +6242,6 @@ namespace ecs::test {
 	// finishes it afterwards, the work kept across every meal, drink, and night.
 	TEST_F(LongCraftTest, ACraftLongerThanADayIsSleptThroughAndFinished) {
 		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
-		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
 		queueLongCraft(36.0F);
 		const EntityID colonist = crafterAtWork();
 		getNeeds(colonist)->get("energy").value = 40.0F;
@@ -6257,7 +6251,7 @@ namespace ecs::test {
 		bool		sleptMidJob = false;
 		int			ticks	   = 0;
 		for (; ticks < 20000 && world->getComponent<WorkQueue>(station)->hasPendingWork(); ++ticks) {
-			world->update(kTick);
+			world->update(10.0F * kTick); // a game minute
 			if (!world->getComponent<WorkQueue>(station)->hasPendingWork()) {
 				break;
 			}
@@ -6469,31 +6463,26 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), kSpot), 1.0F) << "back at the spot he was sent to";
 	}
 
-	// An order given while he acts is taken up in the next update, and one dropped mid-work stops him in the next, at 1x and
-	// at 10x.
+	// An order given while he acts is taken up in the next update, and one dropped mid-work stops him in the next.
 	TEST_F(LongOrderTest, AnOrderGivenOrDroppedIsCaughtInTheNextUpdate) {
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-			auto& time = world->getSystem<TimeSystem>();
-			time.setSpeed(speed);
-			const EntityID colonist = humanAtHisOrder();
-			world->update(kTick);
-			const uint64_t first = getTask(colonist)->instanceId;
-			orderToDawdle(colonist, kStart);
-			world->update(kTick);
-			EXPECT_NE(getTask(colonist)->instanceId, first) << "he went on with the order it replaced";
-			EXPECT_TRUE(running(colonist, "dawdle_at_target"));
-			EXPECT_FALSE(dawdling(colonist));
+		const EntityID colonist = humanAtHisOrder();
+		world->update(kTick);
+		const uint64_t first = getTask(colonist)->instanceId;
+		orderToDawdle(colonist, kStart);
+		world->update(kTick);
+		EXPECT_NE(getTask(colonist)->instanceId, first) << "he went on with the order it replaced";
+		EXPECT_TRUE(running(colonist, "dawdle_at_target"));
+		EXPECT_FALSE(dawdling(colonist));
 
-			for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
-				world->update(kTick);
-			}
-			ASSERT_TRUE(dawdling(colonist));
+		for (int tick = 0; tick < 400 && !dawdling(colonist); ++tick) {
 			world->update(kTick);
-			world->removeComponent<PlayerOrder>(colonist);
-			world->update(kTick);
-			EXPECT_FALSE(running(colonist, "dawdle_at_target")) << "he went on with an order he no longer has";
-			world->destroyEntity(colonist);
 		}
+		ASSERT_TRUE(dawdling(colonist));
+		world->update(kTick);
+		world->removeComponent<PlayerOrder>(colonist);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "dawdle_at_target")) << "he went on with an order he no longer has";
+		world->destroyEntity(colonist);
 	}
 
 	// Already very thirsty when the order is given, he starts it at once, and stays at it: he took the job on very thirsty,
@@ -7442,7 +7431,6 @@ namespace ecs::test {
 	// until he is worn out again, and so on, each for hours at a stretch.
 	TEST_F(SearchForASourceTest, WornOutAndDyingOfThirstHeSleepsAndSearchesByTurns) {
 		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
-		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
 		const EntityID colonist = createActingColonist(kStart);
 		needAt(colonist, "thirst", 2.0F);
 		needAt(colonist, "energy", 5.0F);
@@ -7453,7 +7441,7 @@ namespace ecs::test {
 				needAt(colonist, other, 90.0F);
 			}
 			const float energy = getNeeds(colonist)->get("energy").value;
-			world->update(kTick);
+			world->update(10.0F * kTick); // a game minute
 			const std::string turn = searching(colonist) ? "searches" : running(colonist, "human/sleep") ? "sleeps" : "";
 			if (turn.empty() || (!turns.empty() && turns.back() == turn)) {
 				continue;
@@ -7474,7 +7462,6 @@ namespace ecs::test {
 	// With work on offer all along, he starts looking once, as the thirst turns urgent, and keeps at it down to nothing.
 	TEST_F(SearchForASourceTest, HeKeepsAtTheSearchAsTheNeedFalls) {
 		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
-		world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
 		const EntityID colonist = createActingColonist(kStart);
 		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
 		needAt(colonist, "thirst", 24.9F);
@@ -7485,7 +7472,7 @@ namespace ecs::test {
 			for (const char* other : {"hunger", "energy", "bladder", "digestion"}) {
 				needAt(colonist, other, 90.0F);
 			}
-			world->update(kTick);
+			world->update(10.0F * kTick); // a game minute
 			if (!getTask(colonist)->isActive()) {
 				ASSERT_LT(++idle, 7) << "he stands about at update " << tick;
 				continue;
@@ -7693,9 +7680,8 @@ namespace ecs::test {
 		/// Steps his action until `gameSeconds` of it have run, short of its end.
 		void sleepFor(EntityID colonist, float gameSeconds) {
 			const Action& action = *world->getComponent<Action>(colonist);
-			const float	  scale = world->getSystem<TimeSystem>().gameTimeScale();
 			for (int step = 0; step < 200 && action.isActive() && action.elapsed < gameSeconds; ++step) {
-				world->update(std::min(stepThrough(action, kTick), ((gameSeconds - action.elapsed) / scale) + kTick));
+				world->update(std::min(stepThrough(action, kTick), ((gameSeconds - action.elapsed) / kClockRate) + kTick));
 			}
 		}
 
@@ -12001,16 +11987,16 @@ namespace ecs::test {
 			const Task& task = *getTask(colonist);
 			if (task.routeTicket != 0 && task.routeTicket != ticket && running(colonist, "common/drink_at_water")) {
 				named.push_back(task.sourceChoices.empty() ? 1U : task.sourceChoices.size());
+				if (named.size() == 2) {
+					const auto& memo = *world->getComponent<SourceReachMemo>(colonist);
+					EXPECT_TRUE(std::ranges::all_of(ringed, [&](glm::vec2 at) { return memo.hasVerdict(placeKey(kLanding + at, kWaterDefId)); }));
+				}
 			}
 			ticket = task.routeTicket;
 		}
 		ASSERT_EQ(named.size(), 2U) << "the waters took other than two requests";
 		EXPECT_EQ(named[0], kNearestOfCount) << "the first request names the nearest few";
 		EXPECT_EQ(named[1], 1U) << "the next names the one left";
-		const auto* memo = world->getComponent<SourceReachMemo>(colonist);
-		for (const glm::vec2 at : ringed) {
-			EXPECT_TRUE(memo->hasVerdict(placeKey(kLanding + at, kWaterDefId)));
-		}
 		EXPECT_GT(getNeeds(colonist)->get("thirst").value, 50.0F) << "never drank at the next one";
 	}
 
@@ -12084,7 +12070,7 @@ namespace ecs::test {
 			epoch = nav->connectivityEpoch();
 			EXPECT_FALSE(cutting && followingRoute(colonist)) << "walking for the sealed cut, tick " << i;
 		}
-		EXPECT_GE(epochMoves, 50) << "the epoch did not keep moving";
+		EXPECT_GE(epochMoves, 30) << "the epoch did not keep moving";
 		ASSERT_GE(askedAt.size(), 1U) << "the cut was never asked for";
 		if (askedAt.size() > 1) {
 			EXPECT_GE(askedAt[1] - askedAt[0], SourceReachMemo::kVerdictMinTicks) << "asked again before the verdict was old enough";
@@ -12332,16 +12318,16 @@ namespace ecs::test {
 			const Task& task = *getTask(colonist);
 			if (task.routeTicket != 0 && task.routeTicket != ticket && unwinding(colonist)) {
 				named.push_back(task.sourceChoices.empty() ? 1U : task.sourceChoices.size());
+				if (named.size() == 2) {
+					const auto& memo = *world->getComponent<SourceReachMemo>(colonist);
+					EXPECT_TRUE(std::ranges::all_of(ringed, [&](glm::vec2 at) { return memo.hasVerdict(placeKey(kLanding + at, kWaterDefId)); }));
+				}
 			}
 			ticket = task.routeTicket;
 		}
 		ASSERT_EQ(named.size(), 2U) << "the waters took other than two requests";
 		EXPECT_EQ(named[0], kNearestOfCount) << "the first request names the nearest few";
 		EXPECT_EQ(named[1], 1U) << "the next names the one left";
-		const auto* memo = world->getComponent<SourceReachMemo>(colonist);
-		for (const glm::vec2 at : ringed) {
-			EXPECT_TRUE(memo->hasVerdict(placeKey(kLanding + at, kWaterDefId)));
-		}
 		EXPECT_GT(getNeeds(colonist)->get("recreation").value, 50.0F) << "never relaxed at the next one";
 	}
 
@@ -13435,6 +13421,51 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_TRUE(followingRoute(colonist)) << "released, he never set off";
+	}
+
+	// A rock comes to stand where he asked from, just after he asked, as furniture does that he sets up over his own feet. The
+	// snap moves him out, or he was off that spot already: he asks once more from where he is and goes, with nothing held
+	// against the water.
+	TEST_F(AIDecisionHarvestStandTest, AnObstacleWhereHeAskedFromIsNoVerdictOnHisTarget) {
+		const std::string boulder = registerBoulder(0.5F);
+		for (const bool isOffItAlready : {false, true}) {
+			SCOPED_TRACE(isOffItAlready);
+			const glm::vec2 from{20.0F, isOffItAlready ? 60.0F : 20.0F};
+			const glm::vec2 water = from + glm::vec2{15.0F, 0.0F};
+			const EntityID	colonist = createHuman(from);
+			satisfyAllNeeds(*getNeeds(colonist));
+			addItem(*world->getComponent<Inventory>(colonist), "Berry", 1);
+			setNeedValue(colonist, "thirst", 30.0F);
+			addKnownEntity(colonist, water, kWaterDefId, assets::CapabilityType::Drinkable);
+			nav->finishPendingBuilds();
+			for (int i = 0; i < kRouteAnswerTicks && getTask(colonist)->routeTicket == 0; ++i) {
+				world->update(kTick);
+			}
+			ASSERT_NE(getTask(colonist)->routeTicket, 0U);
+			ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+			const std::uint64_t	  asked = nav->routeStats().requests;
+			const world::WorldPoint askedFrom = getTask(colonist)->routeAskedFrom;
+			ASSERT_TRUE(askedFrom == world->getComponent<Location>(colonist)->point);
+
+			const EntityID rock = world->createEntity();
+			ecs::setPosition(*world, rock, askedFrom + glm::vec2{0.2F, 0.0F});
+			world->addComponent<Appearance>(rock, Appearance{boulder});
+			if (isOffItAlready) {
+				ecs::setPosition(*world, colonist, askedFrom + glm::vec2{0.0F, 2.0F});
+			}
+			for (int i = 0; i < 2 * kRouteAnswerTicks && !followingRoute(colonist); ++i) {
+				world->update(kTick);
+				const SourceReachMemo& memo = *world->getComponent<SourceReachMemo>(colonist);
+				ASSERT_EQ(memo.verdictCount(), 0U) << "update " << i;
+				ASSERT_EQ(memo.refusalsInARow(), 0U) << "update " << i;
+				ASSERT_NE(getTask(colonist)->navState, NavState::CantFindWayTo) << "update " << i;
+			}
+			EXPECT_TRUE(followingRoute(colonist)) << "he never set off";
+			EXPECT_FALSE(nav->isValidPosition(askedFrom)) << "test setup: the rock isn't where he asked from";
+			EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+			EXPECT_EQ(nav->routeStats().requests, asked + 1);
+			world->destroyEntity(colonist);
+		}
 	}
 
 	// Held by a snap that never frees him, he is not left awaiting for good: after a few decisions his
@@ -14982,9 +15013,7 @@ namespace ecs::test {
 		rememberWalls(colonist, walls);
 		nav->finishPendingBuilds();
 
-		const auto expectShutIn = [&](GameSpeed speed) {
-			world->getSystem<TimeSystem>().setSpeed(speed);
-			SCOPED_TRACE(world->getSystem<TimeSystem>().speedScale());
+		const auto expectShutIn = [&] {
 			const int	  failedFirst = strollsOver(colonist, kFirstRouteFrames, kFrame).failed;
 			const Strolls shut = strollsOver(colonist, kFrames, kFrame);
 			EXPECT_LE(failedFirst + shut.failed, 1) << "a point past the walls was drawn again";
@@ -14994,8 +15023,7 @@ namespace ecs::test {
 				EXPECT_LE(std::max(std::abs(to.x), std::abs(to.y)), kDiscInside);
 			}
 		};
-		expectShutIn(GameSpeed::Normal);
-		expectShutIn(GameSpeed::VeryFast);
+		expectShutIn();
 
 		const construction::OpeningId door = construction.addOpening(walls[0], 0.5F, "Door", "Wood", "Regular");
 		ASSERT_NE(door, construction::kInvalidOpening);
@@ -15005,9 +15033,8 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		{
 			SCOPED_TRACE("behind a locked door");
-			expectShutIn(GameSpeed::VeryFast);
+			expectShutIn();
 		}
-		world->getSystem<TimeSystem>().setSpeed(GameSpeed::Normal);
 		ASSERT_TRUE(construction.setDoorSetting(door, construction::DoorSetting::Ordinary));
 		EXPECT_TRUE(std::ranges::any_of(strollsOver(colonist, 600).walked, [&](glm::vec2 to) {
 			return std::max(std::abs(to.x), std::abs(to.y)) > kHalf;
@@ -15028,7 +15055,7 @@ namespace ecs::test {
 		constexpr float	 kDiscInside = 2.5F - 0.1F - 0.3F; // half the wall and his radius
 		constexpr float	 kFrame = 1.0F / 60.0F;
 		constexpr int	 kFrames = 3600;
-		constexpr int	 kStandingAStroll = 6; // updates; about 3 with no bushes known, at either speed
+		constexpr int	 kStandingAStroll = 6; // updates; about 3 with no bushes known
 		const uint32_t	 bush = registerBerryBush(assets::AssetRegistry::Get());
 		const std::vector<construction::SegmentId> walls = buildRoom();
 		const EntityID colonist = createHuman({0.0F, 0.0F});
@@ -15055,19 +15082,16 @@ namespace ecs::test {
 			}
 			return false;
 		};
-		for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
-			world->getSystem<TimeSystem>().setSpeed(speed);
-			const Strolls shut = strollsOver(colonist, kFrames, kFrame, moveTheEpoch);
-			SCOPED_TRACE(::testing::Message() << "at " << world->getSystem<TimeSystem>().speedScale() << "x: " << shut.refused
-											  << " routes refused, stood " << static_cast<float>(shut.standing) * kFrame << " s of "
-											  << static_cast<float>(kFrames) * kFrame << ", " << shut.walked.size() << " strolls");
-			EXPECT_GE(shut.walked.size(), 5U);
-			EXPECT_LE(shut.standing, kStandingAStroll * static_cast<int>(shut.walked.size())) << "he stands about";
-			for (const glm::vec2 to : shut.walked) {
-				EXPECT_LE(std::max(std::abs(to.x), std::abs(to.y)), kDiscInside);
-			}
+		const Strolls shut = strollsOver(colonist, kFrames, kFrame, moveTheEpoch);
+		SCOPED_TRACE(::testing::Message() << shut.refused
+										  << " routes refused, stood " << static_cast<float>(shut.standing) * kFrame << " s of "
+										  << static_cast<float>(kFrames) * kFrame << ", " << shut.walked.size() << " strolls");
+		EXPECT_GE(shut.walked.size(), 5U);
+		EXPECT_LE(shut.standing, kStandingAStroll * static_cast<int>(shut.walked.size())) << "he stands about";
+		for (const glm::vec2 to : shut.walked) {
+			EXPECT_LE(std::max(std::abs(to.x), std::abs(to.y)), kDiscInside);
 		}
-		EXPECT_TRUE(!GetParam().epochMoves || epochMoves >= 100) << "test setup: the epoch moved " << epochMoves << " times";
+		EXPECT_TRUE(!GetParam().epochMoves || epochMoves >= 50) << "test setup: the epoch moved " << epochMoves << " times";
 	}
 
 	INSTANTIATE_TEST_SUITE_P(
@@ -15527,7 +15551,6 @@ namespace ecs::test {
 			 SetUp();
 			 world->getSystem<MovementSystem>().setConstructionWorld(&construction);
 			 world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
-			 world->getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast);
 			 const std::vector<construction::SegmentId> walls =
 				 buildWalls(std::array<geometry::Vec2i64, 4>{{{-4000, -4000}, {4000, -4000}, {4000, 4000}, {-4000, 4000}}}, true);
 			 if (withMiddle) {

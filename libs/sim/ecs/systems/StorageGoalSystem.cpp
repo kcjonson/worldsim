@@ -159,13 +159,12 @@ namespace ecs {
 			return;
 		}
 
-		// Throttle: only update every N frames
-		frameCounter++;
+		updatesSincePass++;
 		const uint64_t owners = world->revisionOf<Owner>();
-		if (frameCounter < updateFrameInterval && owners == ownersSeen) {
+		if (updatesSincePass < kPassUpdates && owners == ownersSeen) {
 			return;
 		}
-		frameCounter = 0;
+		updatesSincePass = 0;
 		ownersSeen = owners;
 		listOwnedHauls();
 		noteMinimums();

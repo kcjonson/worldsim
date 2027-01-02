@@ -1384,7 +1384,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 |---|---|
 | `<go query="..."/>` or `<go to="..."/>` | walks to the target a query picks, or to a target the option already has: `target` (an order's or a low-mood behavior's), `source` (the work option's source), `destination` (the goal's destination) |
 | `<do action="..."/>` | performs an action, or an action group's member for the target, where the creature stands; `on` names the thing it works on when that is not the step it walked to (`on="destination"`); `when` skips it when false as it is reached |
-| `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
+| `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target and the work is not a mark's, which carries it off; otherwise it runs the named chain, which gets it |
 | `<have tool="source" fetch="..."/>` | a goal: met when he has the tool the option's source takes to cut in a hand, on the belt, or in the pack, or it takes none; otherwise it runs the named chain, which gets one. The first step of a chain a work entry names, and nowhere else ([A cut whose tool he goes for](#a-cut-whose-tool-he-goes-for)) |
 | `<think thought="..." to="self"/>` | gives a thought to `self`, `target` (a creature with a mood), or `witnesses` (every other creature with a mood that sees the step; a sleeper sees nothing) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
@@ -1868,7 +1868,8 @@ The gathering and the pull, with their texts:
   is forbidden. Left out, it ranks as any other (`EvaluatedOption::leadRank`).
   A placement whose route to the thing or its spot found no known way is not offered again until a route asked in the
   background finds one (`SourceReachMemo::waysToProve`). That route is asked by a decision that would offer it, once
-  the verdict lapses, so at most every 300 AI updates unless his belief moves.
+  the verdict lapses, so at most every 300 AI updates unless his belief moves. One that failed only because something had
+  come to stand where he asked from leaves no verdict: he asks again at a decision made where a route can start.
 - `stopsWhenWithdrawn="true"` ends the work at once when its own goal or its root goal goes, an uninterruptable action
   under way included (a marked cut whose mark the player took off, or a site's mark its region let go). Left out, an uninterruptable action finishes, as a build or a
   teardown does.
@@ -2660,7 +2661,7 @@ completion is cleared.
 
 A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
 spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
-carries, or one with no spot, offers nothing (for a crate marked to be carried off, whose work is `carry_off_crate`, the
+carries, one with no spot, or one whose spot something lies on (its goal is `Blocked`), offers nothing (for a crate marked to be carried off, whose work is `carry_off_crate`, the
 spot is the ground its mark names, with no turn, and nothing is offered to a creature that hasn't seen it there), and for a thing the creature carries the option
 reads its entry's `carrying` text, on the entry's rung as before he lifted it. The install puts it down at that destination, position and turn together. A work
 chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option

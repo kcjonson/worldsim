@@ -67,6 +67,7 @@
 #include <polygon/Region.h>
 #include <predicates/Predicates.h>
 #include <test-support/RepoRoot.h>
+#include <ticks/Tick.h>
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
@@ -107,6 +108,9 @@ namespace ecs::test {
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
 		constexpr const char* kRock = "Rock_ClearTestRock";
 		constexpr const char* kDigSite = "Misc_ClearTestDigSite";
+
+		/// Updates from one look at the sites to the next.
+		constexpr int kPoll = static_cast<int>(ConstructionSystem::kPassUpdates);
 
 		/// An 8 m square with its south-east quarter notched out: the floor is x 0-8 by y 0-4 and x 0-4 by y 4-8.
 		geometry::Ring lShapedRing() {
@@ -443,6 +447,53 @@ namespace ecs::test {
 				world->addComponent<Packaged>(crate, Packaged{.targetPosition = test::pointFromLanding(target)});
 				return crate;
 			}
+			/// From here a crate given a spot is set up there, each thing covers its ground, and what is carried is set down.
+			void startPlacing() {
+				world->registerSystem<BuildGoalSystem>();
+				placeBareChunk({4.0F, 4.0F});
+				layDrops();
+				layCrates();
+				construction->setThingGround([this](EntityID thing) {
+					return world->hasComponent<Packaged>(thing) ? GroundBox{.center = {0.0F, -0.375F}, .half = {0.5F, 0.375F}} : GroundBox{};
+				});
+			}
+			/// A shelf in its crate at `at`, 1.2 m by 0.6 m once it is set up at `target`.
+			EntityID furnitureAt(glm::vec2 at, std::optional<glm::vec2> target = std::nullopt) {
+				const EntityID			crate = crateAt(at, target);
+				assets::AssetDefinition shelf;
+				shelf.defName = kShelf;
+				shelf.label = "Shelf";
+				shelf.assetType = assets::AssetType::Parts;
+				shelf.capabilities.craftable = assets::CraftableCapability{}; // a thing with no capability is never remembered
+				shelf.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+				shelf.partsColliders.push_back(
+					{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+				);
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(shelf));
+				return crate;
+			}
+			/// That shelf set up at `at`.
+			EntityID installedAt(glm::vec2 at) {
+				const EntityID shelf = furnitureAt(at);
+				ecs::install(*world, shelf, kLanding + at, 0.0F);
+				return shelf;
+			}
+			[[nodiscard]] bool knowsCrate(EntityID colonist, EntityID crate) const {
+				const PlaceKey place = placeKey(world->getComponent<ecs::Location>(crate)->point, assets::AssetRegistry::Get().getDefNameId(kShelf));
+				return world->getComponent<Memory>(colonist)->knowsCrate(crate, place);
+			}
+			[[nodiscard]] bool isSetUp(EntityID crate) const { return !world->hasComponent<Packaged>(crate); }
+			/// Whether `crate`, lying where it does, covers ground a shelf at `spot` does.
+			[[nodiscard]] bool liesOn(EntityID crate, glm::vec2 spot) const {
+				const auto* packaged = world->getComponent<Packaged>(crate);
+				return packaged != nullptr && !packaged->beingCarried &&
+					   groundBoxesMeet(spot, {.half = {0.6F, 0.3F}}, whereLies(crate), {.center = {0.0F, -0.375F}, .half = {0.5F, 0.375F}}, -0.01F);
+			}
+			[[nodiscard]] static GoalStatus placementStatus(EntityID crate) {
+				const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(crate);
+				return goal != nullptr ? goal->status : GoalStatus::NoSource;
+			}
+
 			/// He has seen `crate` where it lies.
 			void sees(EntityID colonist, EntityID crate) {
 				world->getComponent<Memory>(colonist)->rememberCrate(
@@ -2077,6 +2128,285 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return !world->hasComponent<Packaged>(crate); })) << "no claim is left on it";
 	}
 
+	// Two pieces of furniture trade places: one is carried aside first, and neither is ever set up on the other's crate.
+	TEST_F(FootprintClearingTest, TwoCratesEachBoundForTheOthersPlaceAreBothSetUp) {
+		startPlacing();
+		struct Swap {
+			float		row = 0.0F;
+			float		offMeters = 0.0F; // how far each crate lies from where the other goes
+			std::size_t colonists = 1;
+		};
+		std::vector<EntityID> colonists;
+		for (const Swap& swap : {Swap{.row = -10.0F}, Swap{.row = -16.0F, .offMeters = 0.4F}, Swap{.row = -22.0F, .colonists = 2}}) {
+			SCOPED_TRACE(swap.row);
+			const glm::vec2 left{15.0F, swap.row};
+			const glm::vec2 right{20.0F, swap.row};
+			const glm::vec2 off{swap.offMeters, 0.0F};
+			const EntityID	first = furnitureAt(left + off, right);
+			const EntityID	second = furnitureAt(right + off, left);
+			world->update(0.016F);
+			EXPECT_EQ(placementStatus(first), GoalStatus::Blocked) << "before anyone is offered it";
+			EXPECT_EQ(placementStatus(second), GoalStatus::Blocked);
+			while (colonists.size() < swap.colonists) {
+				colonists.push_back(createColonist({12.0F, swap.row}, {}));
+			}
+			for (const EntityID colonist : colonists) {
+				sees(colonist, first);
+				sees(colonist, second);
+			}
+			bool setUpOnACrate = false;
+			EXPECT_TRUE(runUntil([&] {
+				setUpOnACrate = setUpOnACrate || (isSetUp(first) && liesOn(second, right)) || (isSetUp(second) && liesOn(first, left));
+				return isSetUp(first) && isSetUp(second);
+			}));
+			EXPECT_FALSE(setUpOnACrate);
+			EXPECT_EQ(world->getComponent<ecs::Location>(first)->point, kLanding + right);
+			EXPECT_EQ(world->getComponent<ecs::Location>(second)->point, kLanding + left);
+			runUntil([] { return false; }, 60);
+			EXPECT_EQ(marks->registry().find(keyOf(left + off, kShelf)), nullptr);
+			EXPECT_EQ(marks->registry().find(keyOf(right + off, kShelf)), nullptr);
+		}
+	}
+
+	// Whoever knew where a piece stood knows its crate there, with nobody there to see it packed, so a swap out of sight is
+	// carried out. Nobody else learns of either.
+	TEST_F(FootprintClearingTest, KnownFurnitureTradesPlacesWithNobodySeeingItsCrates) {
+		startPlacing();
+		const glm::vec2 left{15.0F, -10.0F};
+		const glm::vec2 right{20.0F, -10.0F};
+		const EntityID	first = installedAt(left);
+		const EntityID	second = installedAt(right);
+		const EntityID	knower = createColonist({12.0F, -10.0F}, {});
+		const EntityID	halfKnower = createColonist({12.0F, -12.0F}, {});
+		const EntityID	stranger = createColonist({12.0F, -14.0F}, {});
+		remember(*world->getComponent<Memory>(knower), left, kShelf);
+		remember(*world->getComponent<Memory>(knower), right, kShelf);
+		remember(*world->getComponent<Memory>(halfKnower), left, kShelf);
+
+		ecs::package(*world, first, Packaged{.targetPosition = kLanding + right, .targetRotation = 0.0F});
+		ecs::package(*world, second, Packaged{.targetPosition = kLanding + left, .targetRotation = 0.0F});
+		EXPECT_TRUE(knowsCrate(knower, first) && knowsCrate(knower, second)) << "before time runs";
+		EXPECT_TRUE(knowsCrate(halfKnower, first));
+		EXPECT_FALSE(knowsCrate(halfKnower, second));
+		EXPECT_TRUE(world->getComponent<Memory>(stranger)->knownCrates.empty());
+
+		EXPECT_TRUE(runUntil([&] { return isSetUp(first) && isSetUp(second); }));
+		EXPECT_EQ(world->getComponent<ecs::Location>(first)->point, kLanding + right);
+		EXPECT_EQ(world->getComponent<ecs::Location>(second)->point, kLanding + left);
+		EXPECT_TRUE(world->getComponent<Memory>(stranger)->knownCrates.empty());
+	}
+
+	// A crate lying just where it goes can still reach onto the spot beside it. Set up first it is out of the way, and carried
+	// off first it comes back once; either way both pieces end set up.
+	TEST_F(FootprintClearingTest, ACrateAtItsOwnSpotReachingOntoAnothersEndsWithBothSetUp) {
+		startPlacing();
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const EntityID				colonist = createColonist({12.0F, -10.0F}, {});
+		float						row = -10.0F;
+		for (const char* const forbidden : {"hauling", "furniture_install"}) {
+			SCOPED_TRACE(forbidden);
+			const bool		isCarriedOff = std::string(forbidden) == "furniture_install";
+			const glm::vec2 spot{15.0F, row};
+			const glm::vec2 beside = spot + glm::vec2{0.0F, 0.65F};
+			row -= 10.0F;
+			const EntityID there = furnitureAt(beside, beside);
+			const EntityID bound = furnitureAt({20.0F, spot.y}, spot);
+			ASSERT_TRUE(liesOn(there, spot));
+			sees(colonist, there);
+			sees(colonist, bound);
+			const auto workRow = library.findWorkRow(forbidden);
+			setWorkPriority(*world, library.workRows, colonist, workRow, kWorkForbidden);
+			world->update(0.016F);
+			EXPECT_EQ(placementStatus(bound), GoalStatus::Blocked);
+			EXPECT_EQ(placementStatus(there), GoalStatus::Available);
+
+			int	 lifts = 0;
+			bool wasHeld = false;
+			bool setUpOnACrate = false;
+			const auto watched = [&](const auto& done) {
+				return runUntil([&] {
+					const bool isHeld = holdsCrate(colonist, there);
+					lifts += isHeld && !wasHeld ? 1 : 0;
+					wasHeld = isHeld;
+					setUpOnACrate = setUpOnACrate || (isSetUp(bound) && liesOn(there, spot));
+					return done();
+				});
+			};
+			if (isCarriedOff) {
+				EXPECT_TRUE(watched([&] { return lifts == 1 && !wasHeld; }));
+				EXPECT_FALSE(isSetUp(there));
+				EXPECT_FALSE(liesOn(there, spot));
+				setWorkPriority(*world, library.workRows, colonist, workRow, workPriorityAt(5));
+			}
+			EXPECT_TRUE(watched([&] { return isSetUp(there) && isSetUp(bound); }));
+			EXPECT_EQ(lifts, isCarriedOff ? 2 : 0) << "off the spot, and back to its own";
+			EXPECT_FALSE(setUpOnACrate);
+			EXPECT_EQ(world->getComponent<ecs::Location>(there)->point, kLanding + beside);
+			EXPECT_EQ(world->getComponent<ecs::Location>(bound)->point, kLanding + spot);
+			setWorkPriority(*world, library.workRows, colonist, workRow, workPriorityAt(5));
+		}
+	}
+
+	// Whatever lies on the spot is carried off first, whoever's it is: a crate that only reaches onto it, a pile, and
+	// somebody's own coat. The placement keeps its goal meanwhile, and nothing is lost.
+	TEST_F(FootprintClearingTest, APlacementWaitsForWhatLiesOnItsSpot) {
+		assets::AssetDefinition coat;
+		coat.defName = "Coat";
+		coat.label = "Coat";
+		coat.capabilities.carryable = assets::CarryableCapability{1};
+		coat.itemProperties = assets::ItemProperties{};
+		coat.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(coat));
+		followDestroyedHoldersAndOwners(*world);
+		startPlacing();
+		const glm::vec2 spot{15.0F, -10.0F};
+		const glm::vec2 pebbles = spot + glm::vec2{0.2F, 0.1F};
+		const glm::vec2 coatAt = spot + glm::vec2{-0.3F, 0.0F};
+		const EntityID	waiting = furnitureAt(spot + glm::vec2{1.0F, 0.0F});
+		const EntityID	clearOfIt = furnitureAt(spot + glm::vec2{-1.3F, 0.0F});
+		const EntityID	bound = furnitureAt({20.0F, -10.0F}, spot);
+		pileAt(pebbles, "Pebble", 7);
+		const EntityID item = world->getComponent<ResourceStack>(pileAt(coatAt, "Coat", 1))->uniqueItem;
+		const EntityID owner = world->createEntity();
+		setOwner(*world, item, owner);
+
+		world->update(0.016F);
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(bound);
+		ASSERT_NE(goal, nullptr);
+		const uint64_t goalId = goal->id;
+		EXPECT_FALSE(runUntil([&] { return placementStatus(bound) != GoalStatus::Blocked; }, 200));
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(bound)->id, goalId);
+		EXPECT_EQ(marks->registry().regionMarkCount(bound), 3U);
+
+		const EntityID colonist = createColonist({12.0F, -10.0F}, {});
+		for (const EntityID crate : {waiting, clearOfIt, bound}) {
+			sees(colonist, crate);
+		}
+		remember(*world->getComponent<Memory>(colonist), pebbles, "Pebble");
+		remember(*world->getComponent<Memory>(colonist), coatAt, "Coat");
+		ASSERT_TRUE(runUntil([&] { return isSetUp(bound); }));
+		EXPECT_FALSE(liesOn(waiting, spot));
+		EXPECT_FALSE(isSetUp(waiting));
+		EXPECT_LT(glm::distance(whereLies(clearOfIt), spot + glm::vec2(-1.3F, 0.0F)), 0.01F) << "off the spot, it is left";
+		uint32_t pebblesLaid = 0;
+		for (const Laid& each : laid) {
+			EXPECT_GT(glm::distance(each.at, spot), 0.6F);
+			pebblesLaid += each.quantity;
+		}
+		EXPECT_EQ(pebblesLaid, 8U) << "the seven and the coat";
+		ASSERT_TRUE(world->isAlive(item));
+		EXPECT_EQ(ownerOf(*world, item), owner);
+	}
+
+	// A crate's own spot is never cleared of it. Exactly there it is set up as it lies, and any way off it is lifted first.
+	TEST_F(FootprintClearingTest, ACrateOnItsOwnSpotIsSetUp) {
+		startPlacing();
+		const EntityID colonist = createColonist({12.0F, -10.0F}, {});
+		for (const float off : {0.0F, 0.4F, 0.8F}) {
+			SCOPED_TRACE(off);
+			const glm::vec2 spot{15.0F, -10.0F - off * 10.0F};
+			const glm::vec2 from = spot + glm::vec2{off, 0.0F};
+			const EntityID	crate = furnitureAt(from, spot);
+			sees(colonist, crate);
+			bool wasLifted = false;
+			bool wasMarked = false;
+			EXPECT_TRUE(runUntil([&] {
+				wasLifted = wasLifted || holdsCrate(colonist, crate);
+				wasMarked = wasMarked || marks->registry().find(keyOf(from, kShelf)) != nullptr;
+				return isSetUp(crate);
+			}));
+			EXPECT_EQ(wasLifted, off > 0.0F);
+			EXPECT_FALSE(wasMarked);
+			EXPECT_EQ(world->getComponent<ecs::Location>(crate)->point, kLanding + spot);
+		}
+	}
+
+	// Carrying off is hauling: with nobody to haul, a swap waits as it is, and goes on once somebody may.
+	TEST_F(FootprintClearingTest, ASwapWaitsWhileNobodyMayHaul) {
+		startPlacing();
+		const glm::vec2				left{15.0F, -10.0F};
+		const glm::vec2				right{20.0F, -10.0F};
+		const EntityID				first = furnitureAt(left, right);
+		const EntityID				second = furnitureAt(right, left);
+		const EntityID				colonist = createColonist({12.0F, -10.0F}, {});
+		const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+		const auto					hauling = library.findWorkRow("hauling");
+		setWorkPriority(*world, library.workRows, colonist, hauling, WorkPrioritySetting{.forbidden = true});
+		sees(colonist, first);
+		sees(colonist, second);
+		EXPECT_FALSE(runUntil(
+			[&] { return isSetUp(first) || isSetUp(second) || holdsCrate(colonist, first) || holdsCrate(colonist, second); }, 600
+		));
+		setWorkPriority(*world, library.workRows, colonist, hauling, workPriorityAt(5));
+		EXPECT_TRUE(runUntil([&] { return isSetUp(first) && isSetUp(second); }));
+	}
+
+	// Something put on the spot while he sets the crate up keeps it a crate, out of his hands, until that is gone.
+	TEST_F(FootprintClearingTest, SomethingPutOnTheSpotDuringTheSetUpKeepsItACrate) {
+		startPlacing();
+		const glm::vec2 spot{15.0F, -10.0F};
+		const EntityID	crate = furnitureAt({20.0F, -10.0F}, spot);
+		const EntityID	colonist = createColonist({12.0F, -10.0F}, {});
+		sees(colonist, crate);
+		ASSERT_TRUE(runUntil([&] {
+			return holdsCrate(colonist, crate) && world->getComponent<Action>(colonist)->isActive() &&
+				   glm::distance(world::offset(kLanding, world->getComponent<ecs::Location>(colonist)->point), spot) < 0.5F;
+		}));
+		const EntityID pile = pileAt(spot, "Pebble");
+		ASSERT_TRUE(runUntil([&] { return !holdsCrate(colonist, crate); }));
+		ASSERT_FALSE(isSetUp(crate));
+		EXPECT_FALSE(world->getComponent<Packaged>(crate)->beingCarried);
+		EXPECT_EQ(placementStatus(crate), GoalStatus::Blocked);
+
+		sees(colonist, crate);
+		remember(*world->getComponent<Memory>(colonist), spot, "Pebble");
+		EXPECT_TRUE(runUntil([&] { return isSetUp(crate); }));
+		EXPECT_FALSE(world->isAlive(pile));
+	}
+
+	// What is carried off a spot indoors goes beside it, on the same floor; and a canceled placement lets its marks go.
+	TEST_F(FootprintClearingTest, WhatIsCarriedOffAPlacementStaysOnItsFloorAndACanceledOneLetsGo) {
+		startPlacing();
+		const construction::CommitResult floor =
+			topology.commitFoundation(construction::test::landingFrame(), {{20000, 0}, {30000, 0}, {30000, 10000}, {20000, 10000}}, "wood");
+		ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+		const glm::vec2 spot{25.0F, 5.0F};
+		pileAt(spot, "Pebble");
+		const EntityID crate = furnitureAt({25.0F, -10.0F}, spot);
+		world->update(0.016F);
+		const Mark* mark = marks->registry().find(keyOf(spot, "Pebble"));
+		ASSERT_NE(mark, nullptr);
+		ASSERT_TRUE(mark->setDownAt.has_value());
+		EXPECT_LT(glm::distance(world::offset(kLanding, *mark->setDownAt), spot), 3.0F);
+
+		world->getComponent<Packaged>(crate)->targetPosition.reset();
+		world->update(0.016F);
+		EXPECT_EQ(marks->registry().find(keyOf(spot, "Pebble")), nullptr);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(crate), nullptr);
+	}
+
+	// Where the only ground to be had for a crate is the spot it is in the way of, it isn't carried round for good: it waits
+	// until there is other ground.
+	TEST_F(FootprintClearingTest, ACrateThatWouldLandOnTheSpotAgainIsLeftUntilThereIsRoom) {
+		startPlacing();
+		const glm::vec2 spot{15.0F, -10.0F};
+		const EntityID	inTheWay = furnitureAt(spot);
+		const EntityID	bound = furnitureAt({20.0F, -10.0F}, spot);
+		bool			isRoom = false;
+		construction->setPackagedSetDownCallback([&](world::WorldPoint at) { return isRoom ? at : kLanding + spot; });
+		const EntityID colonist = createColonist({12.0F, -10.0F}, {});
+		sees(colonist, inTheWay);
+		sees(colonist, bound);
+		EXPECT_FALSE(runUntil([&] { return isSetUp(bound) || holdsCrate(colonist, inTheWay); }, 300));
+		const Mark* mark = marks->registry().find(keyOf(spot, kShelf));
+		ASSERT_NE(mark, nullptr);
+		EXPECT_EQ(mark->wait, MarkWait::NoSpot);
+
+		isRoom = true;
+		EXPECT_TRUE(runUntil([&] { return isSetUp(bound); }));
+		EXPECT_FALSE(liesOn(inTheWay, spot));
+	}
+
 	// A packaged storage container with goods in it, set down off a site completed at once, is listed where it now
 	// lies in the storage container list.
 	TEST_F(FootprintClearingTest, APackagedStorageContainerSetDownOffTheSiteIsListedWhereItNowLies) {
@@ -2356,10 +2686,10 @@ namespace ecs::test {
 			}
 
 			void poll(EntityID held = kInvalidEntity) {
-				runUntil([] { return false; }, 31, held);
+				runUntil([] { return false; }, kPoll + 1, held);
 			}
 
-			/// Updates of the construction system alone: its polls are the 30th, the 60th, and so on, and a round over the
+			/// Updates of the construction system alone: every `kPoll`th polls the sites, and a round over the
 			/// fields begins with the update after one.
 			void step(int updates) {
 				for (int update = 0; update < updates; ++update) {
@@ -2603,9 +2933,9 @@ namespace ecs::test {
 				placeAroundTheSite(things);
 				(void)drawField({{12'000, 0}, {60'000, 0}, {60'000, 10'000}, {12'000, 10'000}});
 				(void)drawField({{12'000, 20'000}, {60'000, 20'000}, {60'000, 30'000}, {12'000, 30'000}});
-				for (int update = 0; update < 70; ++update) {
+				for (int update = 0; update < 3 * kPoll; ++update) {
 					step(1);
-					if (update == 31) {
+					if (update == kPoll + 1) {
 						pileAt({55.0F, 25.0F}, "Pebble");
 					}
 					if (isDrawing) {
@@ -2912,16 +3242,16 @@ namespace ecs::test {
 		EXPECT_EQ(construction->setDownSearches(), searches);
 	}
 
-	// Without it a wide field is read in one frame, a thing on the line between two tiles is missed or counted twice, or the
+	// Without it a wide field is read in one update, a thing on the line between two tiles is missed or counted twice, or the
 	// panel tells the count of half a field.
-	TEST_F(FieldClearingTest, AWideFieldIsLookedOverATileAnUpdate) {
+	TEST_F(FieldClearingTest, AWideFieldIsReadATileAnUpdate) {
 		std::vector<Placed> trees;
 		for (const glm::vec2 at : {glm::vec2{13.0F, 1.0F}, {31.999F, 5.0F}, {32.0F, 6.0F}, {32.001F, 7.0F}, {40.0F, 20.0F}, {52.0F, 19.999F}, {71.0F, 29.0F}}) {
 			trees.push_back(placed(kTree, at));
 		}
 		placeAroundTheSite(trees, {40.0F, 15.0F});
 		const EntityID field = drawField({{12'000, 0}, {72'000, 0}, {72'000, 30'000}, {12'000, 30'000}});
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U) << "never in the update the sites are polled in";
 		step(1);
 		EXPECT_GE(marks->registry().regionMarkCount(field), 1U);
@@ -2934,6 +3264,44 @@ namespace ecs::test {
 		EXPECT_TRUE(left.isKnown);
 		ASSERT_EQ(left.standing.size(), 1U);
 		EXPECT_EQ(left.standing.front().count, trees.size());
+	}
+
+	// Without it a large field takes three times as long to get round, or one update has two of the dear tiles.
+	TEST_F(FieldClearingTest, ThreeTilesAnUpdateAreLookedOverButNoneAfterADearOne) {
+		if (construction::tooCloseToPole(kLanding)) {
+			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
+		}
+		const std::array<glm::vec2, 4> trees{{{22.0F, 5.0F}, {42.0F, 5.0F}, {62.0F, 5.0F}, {82.0F, 5.0F}}}; // one on each tile
+		std::vector<Placed>			   standing;
+		for (const glm::vec2 at : trees) {
+			standing.push_back(placed(kTree, at));
+		}
+		placeAroundTheSite(standing, {52.0F, 5.0F}, 45.0F);
+		const EntityID field = drawField({{12'000, 0}, {92'000, 0}, {92'000, 10'000}, {12'000, 10'000}});
+		// With the marks let go, a tile's tree is marked again once the tile is looked over.
+		const auto markedAfterOneMore = [&] {
+			step(1);
+			std::vector<bool> marked;
+			std::ranges::transform(trees, std::back_inserter(marked), [&](glm::vec2 at) { return fieldMark(field, at) != nullptr; });
+			return marked;
+		};
+		using Marked = std::vector<bool>;
+		step(kPoll + 4); // each is read for the first time
+		step(kPoll - 4);
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, true, true, false}));
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, true, true, true}));
+
+		step(kPoll - 2);
+		ASSERT_TRUE(executor.removeEntity((kLanding + trees[1]).chunk(), kLanding + trees[1], kTree));
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, false, false})) << "the second was read";
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, true, true}));
+
+		pileAt({24.0F, 5.0F}, "Pebble");
+		step(kPoll - 2);
+		marks->registry().dropRegion(field);
+		EXPECT_EQ(markedAfterOneMore(), Marked({true, false, false, false})) << "ground was looked for to set the stones down on";
 	}
 
 	// Without it a thing gone since its field's round began is marked where it was, or one that came to a tile already read
@@ -2949,7 +3317,7 @@ namespace ecs::test {
 		const glm::vec2 before{62.0F, 5.0F};
 		const glm::vec2 after{16.0F, 5.0F};
 		const EntityID	pile = pileAt(before, "Pebble");
-		step(31);
+		step(kPoll + 1);
 		ASSERT_NE(fieldMark(field, near), nullptr);
 		for (const glm::vec2 felled : {near, far}) {
 			ASSERT_TRUE(executor.removeEntity((kLanding + felled).chunk(), kLanding + felled, kTree));
@@ -2958,7 +3326,7 @@ namespace ecs::test {
 		step(2);
 		EXPECT_EQ(fieldMark(field, far), nullptr);
 		EXPECT_EQ(fieldMark(field, before, "Pebble"), nullptr);
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(fieldMark(field, near), nullptr) << "felled once its tile was read";
 		EXPECT_NE(fieldMark(field, after, "Pebble"), nullptr);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 1U);
@@ -2981,11 +3349,11 @@ namespace ecs::test {
 		placeAroundTheSite({placed(kTree, east)}, {border + 45.0F, 8.0F});
 		ASSERT_EQ(executor.getChunkIndex((kLanding + beyond).chunk()), nullptr);
 		const EntityID field = drawField({{middle - 15'000, 0}, {middle + 15'000, 0}, {middle + 15'000, 16'000}, {middle - 15'000, 16'000}});
-		step(32);
+		step(kPoll + 2);
 		EXPECT_NE(fieldMark(field, east), nullptr);
 		EXPECT_FALSE(construction->leftOn(field).isKnown);
 		placeAroundTheSite({placed(kTree, beyond)}, {border - 45.0F, 8.0F});
-		step(30);
+		step(kPoll);
 		EXPECT_NE(fieldMark(field, beyond), nullptr);
 		EXPECT_TRUE(construction->leftOn(field).isKnown);
 	}
@@ -3008,7 +3376,7 @@ namespace ecs::test {
 		const EntityID first = crateAt(west);
 		const EntityID second = crateAt(east);
 		const auto	   goalOnThem = [&] { return GoalTaskRegistry::Get().getGoal(fieldMark(field, west, kShelf)->goalId); };
-		step(31);
+		step(kPoll + 1);
 		ASSERT_NE(fieldMark(field, west, kShelf), nullptr);
 		const uint64_t goalId = goalOnThem()->id;
 		EXPECT_EQ(goalOnThem()->destinationEntity, first);
@@ -3020,11 +3388,11 @@ namespace ecs::test {
 		EXPECT_EQ(construction->leftOn(field).loose, 2U);
 
 		ecs::setPosition(*world, first, kLanding + glm::vec2{4.0F, -4.0F});
-		step(32);
+		step(kPoll + 2);
 		ASSERT_NE(fieldMark(field, west, kShelf), nullptr);
 		EXPECT_EQ(goalOnThem()->destinationEntity, second);
 		ecs::setPosition(*world, second, kLanding + glm::vec2{4.0F, -4.0F});
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(marks->registry().regionMarkCount(field), 0U);
 	}
 
@@ -3033,8 +3401,9 @@ namespace ecs::test {
 		if (construction::tooCloseToPole(kLanding)) {
 			GTEST_SKIP() << "nobody draws a field this near a pole, and north turns along it, so it has other tiles";
 		}
-		const EntityID field = drawField({{12'000, 0}, {592'000, 0}, {592'000, 10'000}, {12'000, 10'000}}); // 29 tiles
-		step(58);
+		const EntityID field = drawField({{12'000, 0}, {192'000, 0}, {192'000, 10'000}, {12'000, 10'000}});
+		ASSERT_EQ(kPoll, 10) << "the field's nine tiles end just before the second poll";
+		step(2 * kPoll - 2);
 		const glm::vec2 lying{14.0F, 5.0F};
 		pileAt(lying, "Pebble");
 		step(2);
@@ -3043,7 +3412,7 @@ namespace ecs::test {
 		EXPECT_NE(fieldMark(field, lying, "Pebble"), nullptr);
 	}
 
-	// Without it many small fields are read in one frame, or one taken away has the round skip those after it or stop.
+	// Without it many small fields are read in one update, or one taken away has the round skip those after it or stop.
 	TEST_F(FieldClearingTest, ManyFieldsAreLookedOverOneByOneThoughOneGoes) {
 		std::vector<glm::vec2>	  trees;
 		std::vector<geometry::Ring> rings;
@@ -3056,7 +3425,7 @@ namespace ecs::test {
 		for (const geometry::Ring& ring : rings) {
 			fields.push_back(drawField(ring));
 		}
-		step(30);
+		step(kPoll);
 		for (std::size_t index = 0; index < fields.size(); ++index) {
 			if (index == 2) {
 				EXPECT_EQ(fields::removeField(*world, store, store.all()[index].id), "");
@@ -3380,11 +3749,11 @@ namespace ecs::test {
 			}
 		};
 		const EntityID field = drawField({{12'000, 0}, {52'000, 0}, {52'000, 20'000}, {12'000, 20'000}});
-		stepBoth(32);
+		stepBoth(kPoll + 2);
 		ASSERT_EQ(construction->groundTaken(field).size(), 2U);
 		EXPECT_FALSE(construction->groundTaken(field)[0].known) << "its chunk isn't placed";
 		placeAroundTheSite({placed(kTree, {32.1F, 5.0F})}, {32.0F, 10.0F});
-		stepBoth(29);
+		stepBoth(kPoll - 1);
 		EXPECT_TRUE(construction->groundTaken(field)[0].known);
 		EXPECT_FALSE(construction->groundTaken(field)[1].known) << "not read since";
 		stepBoth(1);
@@ -3853,7 +4222,7 @@ namespace ecs::test {
 		const glm::vec2 stone{23.0F, 5.0F};
 		placeAroundTheSite({placed("Pebble", stone)});
 		const EntityID field = drawField();
-		step(31);
+		step(kPoll + 1);
 		ASSERT_NE(fieldMark(field, stone, "Pebble"), nullptr);
 		const std::optional<world::WorldPoint> before = fieldMark(field, stone, "Pebble")->setDownAt;
 		ASSERT_TRUE(before.has_value());
@@ -3862,12 +4231,12 @@ namespace ecs::test {
 		ASSERT_TRUE(over.ok());
 		const FootprintBounds covered{topology.get(over.id)->ring};
 		ASSERT_TRUE(covered.contains(*before));
-		step(30);
+		step(kPoll);
 		const std::optional<world::WorldPoint> after = fieldMark(field, stone, "Pebble")->setDownAt;
 		ASSERT_TRUE(after.has_value());
 		EXPECT_FALSE(covered.contains(*after));
 		const std::uint64_t searches = construction->setDownSearches();
-		step(30);
+		step(kPoll);
 		EXPECT_EQ(construction->setDownSearches(), searches) << "looked for again with nothing changed";
 	}
 

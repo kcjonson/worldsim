@@ -1,7 +1,7 @@
 #pragma once
 
 // Player visibility (player-visibility.md 3.3, sight-softening.md 6): feeds the seen record from every
-// player colonist's sight each frame and answers what the player may see. A colonist is an entity
+// player colonist's sight each update and answers what the player may see. A colonist is an entity
 // with the Colonist tag and Memory; his sight is what VisionSystem used on its last pass. Off the
 // polygon path he holds a leg, the hull of the forest shapes he walked with, pending until it ends.
 // On the polygon path each new shape goes into the record cut to its rim, swept back along his walk

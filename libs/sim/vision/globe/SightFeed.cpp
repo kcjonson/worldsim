@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 namespace vision::globe {
@@ -178,7 +179,7 @@ namespace vision::globe {
 			openLeg(seen, id, at, at.origin(), sides, std::nullopt);
 			return;
 		}
-		// What is drawn round him this frame has to be in the next leg.
+		// What is drawn round him now has to be in the next leg.
 		const auto drawn = [&] {
 			return ease.has_value() ? std::optional(Sides{ease->eye, rangesOfOffsets(ease->drawn())}) : std::nullopt;
 		};
@@ -327,10 +328,12 @@ namespace vision::globe {
 		const Ring	forest = geometry::forestShape({0, 0}, drawnRanges);
 		SideOffsets newest{};
 		for (std::size_t side = 0; side < kSightSides; ++side) {
-			const auto along = [side](const Vec2i64& corner) {
-				return geometry::kSightSideNormals[side][0] * corner.x + geometry::kSightSideNormals[side][1] * corner.y;
-			};
-			newest[side] = geometry::floorDiv(along(*std::ranges::max_element(forest, {}, along)), geometry::kSightSideNormalScale);
+			const auto& [normalX, normalY] = geometry::kSightSideNormals[side];
+			std::int64_t farthest = std::numeric_limits<std::int64_t>::min();
+			for (const Vec2i64& corner : forest) {
+				farthest = std::max(farthest, (normalX * corner.x) + (normalY * corner.y));
+			}
+			newest[side] = geometry::floorDiv(farthest, geometry::kSightSideNormalScale);
 		}
 		Ease next{
 			.buildRevision = build.buildRevision,

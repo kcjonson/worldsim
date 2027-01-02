@@ -29,6 +29,8 @@
 #include <construction/ConstructionPoints.test.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/OpaqueOpenings.test.h>
+#include <ticks/Tick.h>
+#include <vision/SeenRules.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/globe/GroundKeeper.h>
 #include <world/globe/MadeUpGround.h>
@@ -58,7 +60,6 @@ using ecs::test::kLanding;
 
 namespace {
 
-	constexpr float		  kFrame = 1.0F / 60.0F;
 	constexpr float		  kFieldHalfMeters = 75.0F;
 	constexpr int		  kPlantKinds = 12;
 	constexpr const char* kGrass = "Test_LooksGrass"; // nothing anybody could know
@@ -104,11 +105,11 @@ namespace {
 			: random(seed),
 			  ground(ground),
 			  hasDoors(seed % 2 == 0),
-			  framesPerPass(seed % 3 == 0 ? 5 : 1) {
+			  updatesPerPass(seed % 3 == 0 ? static_cast<int>(vision::kSightPassUpdates) : 1) {
 			vision.setGround(&ground);
 			vision.setPlacementData(&executor);
 			vision.setConstructionWorld(&walls);
-			vision.setUpdateInterval(static_cast<std::uint32_t>(framesPerPass));
+			vision.setUpdateInterval(static_cast<std::uint32_t>(updatesPerPass));
 			doors.setConstructionWorld(&walls);
 			vision.addDiscoveryObserver([this](const VisionSystem::Discovery& discovery) {
 				EXPECT_EQ(discovery.kind, VisionSystem::DiscoveryKind::NewKind);
@@ -307,7 +308,7 @@ namespace {
 			for (Walker& walker : colonists) {
 				walker.heading += between(-0.4F, 0.4F);
 				const int pace = within(0, 19);
-				// Mostly at the player's speeds from 1x to 10x, one in five standing, and now and then somewhere else at once.
+				// Mostly at a walk or far quicker, one in five standing, and now and then somewhere else at once.
 				const float step = pace < 4 ? 0.0F : pace < 11 ? 0.17F : 1.7F;
 				walker.at += step * glm::vec2(std::cos(walker.heading), std::sin(walker.heading));
 				if (within(0, 199) == 0 || std::abs(walker.at.x) > kFieldHalfMeters || std::abs(walker.at.y) > kFieldHalfMeters) {
@@ -324,23 +325,26 @@ namespace {
 
 		// --- The comparing ---
 
-		// One frame, whose looks are taken only once every framesPerPass.
+		// One update, and a search by whoever looked in it: each does once every updatesPerPass.
 		void tick() {
-			world.update(kFrame);
-			++frames;
+			world.update(ticks::kSeconds);
+			++updates;
+			search();
 		}
-		// The first frame there is is a pass.
-		[[nodiscard]] bool isPassOver() const { return frames % framesPerPass == 1 % framesPerPass; }
+		// Everybody looks in the first update there is, and once more by the next of these.
+		[[nodiscard]] bool isPassOver() const { return updates % updatesPerPass == 1 % updatesPerPass; }
 
-		// Runs a pass and searches as he did.
+		// Updates until everybody has looked.
 		void pass() {
 			do {
 				tick();
 			} while (!isPassOver());
-			search();
 		}
 		void search() {
 			for (auto [colonist, location, memory] : world.view<Location, Memory>()) {
+				if (vision.lastLookAt(colonist) != time.simulationSeconds()) {
+					continue;
+				}
 				const std::optional<VisionSystem::SightShape> shape = vision.sightShape(colonist);
 				ASSERT_TRUE(shape.has_value());
 				look(colonist, expected.at(colonist), location.point, memory.sightRadius, &*shape);
@@ -394,7 +398,7 @@ namespace {
 		std::mt19937_64				random;
 		world::globe::GroundKeeper& ground;
 		bool						hasDoors = false;
-		int							framesPerPass = 1;
+		int							updatesPerPass = 1;
 
 		assets::PlacementExecutor		executor{assets::AssetRegistry::Get()};
 		construction::ConstructionWorld walls;
@@ -676,7 +680,7 @@ namespace {
 		}
 
 		std::uint64_t plantsSown = 0;
-		int			  frames = 0;
+		int			  updates = 0;
 
 		construction::OpeningId				 door = construction::kInvalidOpening;
 		std::vector<construction::SegmentId> looseWalls;
@@ -729,7 +733,6 @@ TEST_P(LooksComparedBySeedTest, EverybodyKnowsWhatAPlainSearchFinds) {
 			}
 			field.tick();
 		} while (!field.isPassOver());
-		field.search();
 		field.compare();
 	}
 }

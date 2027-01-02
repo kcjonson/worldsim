@@ -162,7 +162,7 @@ namespace ecs {
 				worked.begin(stretch);
 			};
 			std::vector<std::pair<ChecksumPart, std::function<void()>>> changes = {
-				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().setSpeed(GameSpeed::VeryFast); }},
+				{ChecksumPart::Clock, [&] { world.getSystem<TimeSystem>().skipTime(1.0); }},
 				{ChecksumPart::Routes, [&] { world.getComponent<MovementTarget>(mover)->active = false; }},
 				{ChecksumPart::Positions, [&] { setPosition(world, mover, pointFromLanding({1.001F, 2.0F})); }},
 				{ChecksumPart::Memories, [&] { world.getComponent<Memory>(mover)->rememberWorldEntity(pointFromLanding({9.0F, 9.0F}), 3, 1); }},
@@ -276,6 +276,7 @@ namespace ecs {
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().at = pointFromLanding(kPlaces[0]); },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().ticket = 7; },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().askedFrom = pointFromLanding(kPlaces[0]); },
 				 [](SourceReachMemo& memo) { static_cast<void>(memo.noteRefusal({}, 0)); },
 				 [](SourceReachMemo& memo) { memo.recordGround({}); },
 				 [](SourceReachMemo& memo) { memo.recordGround({.at = pointFromLanding(kPlaces[0])}); },
@@ -328,6 +329,7 @@ namespace ecs {
 			// Worked out at another state of the work table, they forbid nothing.
 			changes.emplace_back(ChecksumPart::Tasks, [&] { world.getComponent<DecisionTrace>(mover)->needsOff.tableRevision += 1; });
 			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
+			edits.operator()<Task>(ChecksumPart::Routes, {[](Task& task) { task.routeAskedFrom = pointFromLanding(kPlaces[0]); }});
 			edits.operator()<Task>(
 				ChecksumPart::Tasks,
 				{[](Task& task) { task.searchMisses += 1; },

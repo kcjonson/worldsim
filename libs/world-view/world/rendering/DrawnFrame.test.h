@@ -23,10 +23,11 @@ namespace worldview::test {
 
 	inline void drawFrame(ecs::World& world, DrawnMovers& movers, DynamicEntityRenderSystem& render, float seconds) {
 		const ecs::TimeSystem& time = world.getSystem<ecs::TimeSystem>();
+		const double		   played = static_cast<double>(seconds) * ecs::timesNormal(time.speed());
 		if (!time.isPaused()) {
-			world.update(seconds);
+			world.update(static_cast<float>(played));
 		}
-		showNow(world, movers, static_cast<double>(seconds) * time.speedScale());
+		showNow(world, movers, played);
 		render.collect(world, movers);
 	}
 

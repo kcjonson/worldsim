@@ -182,7 +182,7 @@ namespace {
 		ASSERT_EQ(addItem(world.addComponent<Inventory>(box, Inventory::createForStorage()), "Test_Stick", 7), 7U);
 		ASSERT_TRUE(orderApart(world, box));
 		const auto poll = [this] {
-			for (std::uint32_t update = 0; update < ConstructionSystem::kUpdateFrameInterval; ++update) {
+			for (std::uint32_t update = 0; update < ConstructionSystem::kPassUpdates; ++update) {
 				world.update(0.016F);
 			}
 		};

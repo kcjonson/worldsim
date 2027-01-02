@@ -2,7 +2,7 @@
 // building, deer beside them, and walled rooms to haul into. docs/technical/simulation-threading.md (Cost) says how these fill its table.
 //
 // Each run lands anew and plays kSettleSeconds before it counts, so the mesh round the landing is made and everybody has
-// something to do. The counters are per frame, and per mover and frame where they say so; those are timed on frames of
+// something to do. A frame runs every update due in it, however long they take. The counters are per frame, and per mover and frame where they say so; those are timed on frames of
 // their own after the rest, since timing each mover costs something too.
 
 #include "HeadlessGame.h"
@@ -31,10 +31,11 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr float		  kStepSeconds = 1.0F / 60.0F;
+		constexpr double	  kFrameSeconds = 1.0 / 60.0;
 		constexpr std::size_t kSettleSteps = 20 * 60;
 		constexpr std::size_t kCountedSteps = 30 * 60;
 		constexpr std::size_t kMoverSteps = 10 * 60;
+		constexpr double	  kBudgetMilliseconds = 12.0; // kMostUpdateMilliseconds in GameScene.cpp
 
 		struct Shared {
 			GameData										data;
@@ -83,8 +84,7 @@ namespace world_sim {
 				HeadlessGame game(
 					{.data = shared().data,
 					 .planet = shared().planet,
-					 .game = {.start = *shared().start, .orders = {}},
-					 .stepSeconds = kStepSeconds}
+					 .game = {.start = *shared().start, .orders = {}}}
 				);
 				if (const std::string why = giveWork(game, {.colonists = colonists, .deer = deer, .rooms = rooms}); !why.empty()) {
 					state.SkipWithError(why);
@@ -94,16 +94,17 @@ namespace world_sim {
 				auto&		decisions = entities.getSystem<ecs::AIDecisionSystem>();
 				entities.getSystem<ecs::TimeSystem>().setSpeed(speed);
 				for (std::size_t step = 0; step < kSettleSteps; ++step) {
-					game.step();
+					game.frame(kFrameSeconds);
 				}
 
 				entities.resetSystemCosts();
 				decisions.resetDecisionCounts();
 				std::vector<double> frames;
 				frames.reserve(kCountedSteps);
+				int updates = 0;
 				for (std::size_t step = 0; step < kCountedSteps; ++step) {
 					const auto start = std::chrono::steady_clock::now();
-					game.step();
+					updates += game.frame(kFrameSeconds);
 					frames.push_back(ecs::millisecondsSince(start));
 				}
 				double all = 0.0;
@@ -114,6 +115,10 @@ namespace world_sim {
 				std::ranges::sort(frames);
 				state.counters["frame_ms"] = all / static_cast<double>(kCountedSteps);
 				state.counters["frame_p99_ms"] = frames[frames.size() * 99 / 100];
+				state.counters["updates_a_second"] = updates / (static_cast<double>(kCountedSteps) * kFrameSeconds);
+				// Here every update due is run. In the game such a frame would leave some out, and play would slow down.
+				state.counters["frames_over_budget_%"] =
+					100.0 * static_cast<double>(frames.end() - std::ranges::upper_bound(frames, kBudgetMilliseconds)) / static_cast<double>(frames.size());
 				for (const ecs::SystemCost& cost : entities.systemCosts()) {
 					state.counters[std::string("ms/") + cost.name] =
 						(cost.updateMilliseconds + cost.endTickMilliseconds) / static_cast<double>(kCountedSteps);
@@ -132,7 +137,7 @@ namespace world_sim {
 				entities.resetSystemCosts();
 				decisions.resetDecisionCounts();
 				for (std::size_t step = 0; step < kMoverSteps; ++step) {
-					game.step();
+					game.frame(kFrameSeconds);
 				}
 				double colonistMilliseconds = 0.0;
 				double deerMilliseconds = 0.0;

@@ -1248,7 +1248,7 @@ TEST(CoverPieces, PlacedRingsDrawWhatTheirBodiesWould) {
 				pieces += first.pieces.size();
 			}
 		}
-		placed.forgetGone();
+		placed.forgetGone(placed.version());
 	}
 	EXPECT_GT(pieces, 1'000U);
 }

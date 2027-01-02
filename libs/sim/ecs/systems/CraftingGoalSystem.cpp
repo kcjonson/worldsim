@@ -152,9 +152,8 @@ namespace ecs {
 			return;
 		}
 
-		// Throttle: only update every N frames
-		frameCounter++;
-		if (frameCounter < updateFrameInterval) {
+		updatesSincePass++;
+		if (updatesSincePass < kPassUpdates) {
 			if (!craftedStations.empty()) {
 				ColonySupply   supply(*world);
 				CraftMaterials materials(*world);
@@ -165,7 +164,7 @@ namespace ecs {
 			}
 			return;
 		}
-		frameCounter = 0;
+		updatesSincePass = 0;
 		craftedStations.clear();
 		checkUnseenGoods();
 

@@ -15,7 +15,7 @@
 
 namespace ecs {
 
-	/// Priority 12: after ThoughtSystem, so the target counts this frame's held thoughts.
+	/// Priority 12: after ThoughtSystem, so the target counts this update's held thoughts.
 	class MoodSystem : public ISystem {
 	  public:
 		explicit MoodSystem(const assets::MoodConfig& moodConfig);

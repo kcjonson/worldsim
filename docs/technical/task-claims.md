@@ -1233,7 +1233,10 @@ re-sees the target on arrival, within sight range. All of these log at debug lev
 A colonist who believes he cannot reach his destination does not hold the work. When his route fails
 (`NavState::CantFindWayTo`) he decides again once, at once (see [AI Behavior](../design/game-systems/colonists/ai-behavior.md#when-a-colonist-decides)), and that decision
 records a verdict on the target in `SourceReachMemo`, under the connectivity epoch and his belief
-version. The
+version. A route that failed only because none can start where he stood when he asked leaves no verdict
+([nav-mesh-variable-resolution.md](./nav-mesh-variable-resolution.md), section 4.6), and neither does the background
+route that would prove a way to a packaged thing, its spot, or a storage container he once found none to
+(`SourceReachMemo::waysToProve`). With a verdict, the
 work is then not offered to him: its option reads NoSource, he takes something else, and the switch
 retires his claims toward that root. Another colonist who can reach the destination is offered the
 fetch or the cut. Holding in-flight for goods that cannot arrive would stall the root for everyone.

@@ -19,12 +19,14 @@
 #include <ecs/StorageChanges.h>
 #include <ecs/UniqueItems.h>
 #include <ecs/WorkPriorities.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Location.h>
 #include <ecs/components/Movement.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/WorkQueue.h>
@@ -37,6 +39,7 @@
 #include <fields/RowAxes.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Polygon.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/Frame.h>
 #include <worldgen/data/GeneratedWorld.h>
 
@@ -52,6 +55,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -248,7 +252,7 @@ namespace {
 	TEST(RecordedGameTest, ReadsBackAsItWasWritten) {
 		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
 		const RecordedStart									  start = startOfTwo(*planet);
-		const RecordedOrder order{.seconds = 0.1 + 0.2, .line = {.verb = "craft", .values = {{"thing", "A = 50% b"}, {"only", ""}}}};
+		const RecordedOrder order{.updates = 12'345, .line = {.verb = "craft", .values = {{"thing", "A = 50% b"}, {"only", ""}}}};
 
 		std::istringstream	text(textOf(start) + textOf(order));
 		const RecordingRead read = readRecording(text);
@@ -257,11 +261,13 @@ namespace {
 		EXPECT_EQ(read.game->start.party[0].name, "Ann = 1%");
 		EXPECT_EQ(read.game->start.clockStart.clockSecondsAtStart, start.clockStart.clockSecondsAtStart);
 		ASSERT_EQ(read.game->orders.size(), 1U);
-		EXPECT_EQ(read.game->orders[0].seconds, order.seconds);
+		EXPECT_EQ(read.game->orders[0].updates, order.updates);
 		EXPECT_EQ(read.game->orders[0].line.values, order.line.values);
 
-		std::istringstream noStart("1 speed to=2\n");
+		std::istringstream noStart("1 mark kind=hunt\n");
 		EXPECT_FALSE(readRecording(noStart).game.has_value());
+		std::istringstream old("game sessionSeed=7 worldSeed=1\n0.5 speed to=2\n");
+		EXPECT_EQ(readRecording(old).problem, "line 1: another version of the game recorded it, in a form this one can't play");
 	}
 
 	TEST(RecordedGameTest, WhoseAnItemIsHasNoOrder) {
@@ -300,9 +306,9 @@ namespace {
 		const RecordedStart									  start = startOfTwo(*planet);
 		const ecs::AnimalKey								  farDeer(start.drop.chunk(), 0, 0);
 		const ecs::AnimalKey								  nearDeer(start.drop.chunk(), 0, 1);
-		const auto											  order = [&](const char* verb, double seconds) {
+		const auto											  order = [&](const char* verb, std::uint64_t updates) {
 			   return RecordedOrder{
-				   .seconds = seconds,
+				   .updates = updates,
 				   .line = {
 					   .verb = verb,
 					   .values = {
@@ -314,7 +320,7 @@ namespace {
 		HeadlessGame game({
 			.data = data,
 			.planet = planet,
-			.game = {.start = start, .orders = {order("mark", 0.0), order("unmark", 0.5)}},
+			.game = {.start = start, .orders = {order("mark", 0), order("unmark", 10)}},
 			.workers = Workers::WaitedFor,
 		});
 		ecs::World&		   entities = game.entities();
@@ -373,7 +379,6 @@ namespace {
 		};
 		ASSERT_EQ(onTheField(), 8);
 
-		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 		const ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
 		const auto				 endWalksAtTheEdge = [&] {
 			int ended = 0;
@@ -409,6 +414,110 @@ namespace {
 		EXPECT_EQ(marked.size(), 8U) << "a thing set down on the field again has a mark of its own";
 		EXPECT_EQ(onTheField(), 0);
 		EXPECT_EQ(marks.regionMarkCount(owner), 0U);
+	}
+
+	// Two pieces of furniture given each other's places, by the game's own rule for setting a crate down.
+	TEST(HeadlessGameTest, TwoPiecesOfFurnitureTradePlaces) {
+		const GameData										  data;
+		const std::shared_ptr<const worldgen::GeneratedWorld> planet = world_sim::testing::forest();
+		HeadlessGame game({.data = data, .planet = planet, .game = {.start = startOfTwo(*planet), .orders = {}}, .workers = Workers::WaitedFor});
+		ecs::World&	 entities = game.entities();
+		game.step();
+		const ecs::EntityID box = put(game, "StorageBox");
+		game.step();
+		const ecs::EntityID shelf = put(game, "Shelf");
+		game.step();
+		ASSERT_TRUE(box != ecs::kInvalidEntity && shelf != ecs::kInvalidEntity);
+		const world::WorldPoint boxAt = entities.getComponent<ecs::Location>(box)->point;
+		const world::WorldPoint shelfAt = entities.getComponent<ecs::Location>(shelf)->point;
+		ecs::package(entities, box, ecs::Packaged{.targetPosition = shelfAt, .targetRotation = 0.0F});
+		ecs::package(entities, shelf, ecs::Packaged{.targetPosition = boxAt, .targetRotation = 0.0F});
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
+
+		const auto isSetUp = [&](ecs::EntityID item) { return !entities.hasComponent<ecs::Packaged>(item); };
+		const auto isOnACrate = [&](ecs::EntityID item, ecs::EntityID other) {
+			const auto* crate = entities.getComponent<ecs::Packaged>(other);
+			return isSetUp(item) && crate != nullptr && !crate->beingCarried &&
+				   world::distanceMeters(entities.getComponent<ecs::Location>(item)->point, entities.getComponent<ecs::Location>(other)->point) < 0.5;
+		};
+		for (std::uint32_t step = 0; step < ticks::updatesFor(300.0) && !(isSetUp(box) && isSetUp(shelf)); ++step) {
+			game.step();
+			ASSERT_FALSE(isOnACrate(box, shelf) || isOnACrate(shelf, box)) << "step " << step;
+		}
+		ASSERT_TRUE(isSetUp(box) && isSetUp(shelf));
+		EXPECT_EQ(entities.getComponent<ecs::Location>(box)->point, shelfAt);
+		EXPECT_EQ(entities.getComponent<ecs::Location>(shelf)->point, boxAt);
+	}
+
+	// The first is set up over the ground she stands on, which says nothing of the next: she is moved off it and goes on.
+	TEST(HeadlessGameTest, TwoCratesAreSetUpOneAfterTheOther) {
+		const GameData		 data;
+		HeadlessGame::Args args = world_sim::testing::forestGame(data);
+		// WaitedFor brings the Shelf into the mesh before the update she asks for her next route in. In the game that is an
+		// update late, so she asks from where it now stands.
+		args.workers = Workers::LandWhenDone;
+		HeadlessGame game(std::move(args));
+		ecs::World&	 entities = game.entities();
+		const auto&	 navigation = entities.getSystem<ecs::NavigationSystem>();
+		game.step();
+
+		constexpr glm::vec2 kShelfGoal{5.0F, 0.0F};
+		constexpr glm::vec2 kBoxCrate{6.0F, 1.8F};
+		constexpr glm::vec2 kBoxGoal{0.0F, -3.0F};
+		const auto			fits = [&game](const char* defName, const world::WorldPoint& at) {
+			 return !game.items().refusalAt(defName, at, 0, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
+		};
+		std::optional<world::WorldPoint> spot;
+		for (int index = 0; index < 200 && !spot.has_value(); ++index) {
+			const world::WorldPoint at =
+				game.home() + glm::vec2(static_cast<float>(index % 15) * 2.0F - 14.0F, static_cast<float>(index / 15) * 2.0F + 4.0F);
+			if (fits("Shelf", at) && fits("Shelf", at + kShelfGoal) && fits("StorageBox", at + kBoxCrate) && fits("StorageBox", at + kBoxGoal)) {
+				spot = at;
+			}
+		}
+		ASSERT_TRUE(spot.has_value());
+		const ecs::EntityID shelf = game.items().spawnEntity("Shelf", *spot, 0);
+		const ecs::EntityID box = game.items().spawnEntity("StorageBox", *spot + kBoxCrate, 0);
+		ASSERT_TRUE(shelf != ecs::kInvalidEntity && box != ecs::kInvalidEntity);
+		const auto whereIs = [&entities](ecs::EntityID entity) { return entities.getComponent<ecs::Location>(entity)->point; };
+		const auto isSetUp = [&entities](ecs::EntityID item) { return !entities.hasComponent<ecs::Packaged>(item); };
+		ecs::package(entities, shelf, ecs::Packaged{});
+		ecs::package(entities, box, ecs::Packaged{});
+
+		// She sees both crates before either has a spot.
+		const ecs::EntityID ann = firstColonist(entities);
+		for (std::uint32_t step = 0; step < ticks::updatesFor(1.0); ++step) {
+			ecs::setPosition(entities, ann, *spot + glm::vec2(1.0F, 2.0F));
+			game.step();
+		}
+		const world::WorldPoint shelfAt = *spot + kShelfGoal;
+		const world::WorldPoint boxAt = *spot + kBoxGoal;
+		ecs::package(entities, shelf, ecs::Packaged{.targetPosition = shelfAt, .targetRotation = 0.0F});
+		ecs::package(entities, box, ecs::Packaged{.targetPosition = boxAt, .targetRotation = 0.0F});
+		entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::Fast);
+
+		for (std::uint32_t step = 0; step < ticks::updatesFor(30.0) && !isSetUp(shelf); ++step) {
+			game.step();
+		}
+		ASSERT_TRUE(isSetUp(shelf));
+		ASSERT_FALSE(isSetUp(box));
+		// The Shelf is 1 m by 0.4 m.
+		const glm::vec2 stands = world::offset(shelfAt, whereIs(ann));
+		ASSERT_TRUE(std::abs(stands.x) < 0.5F && std::abs(stands.y) < 0.2F) << "test setup: she stands outside it, at " << stands.x << ", " << stands.y;
+		ASSERT_FALSE(navigation.placedObstacleInNavMesh(shelf)) << "test setup: the mesh has it before she picks her next work";
+
+		for (std::uint32_t step = 0; step < ticks::updatesFor(60.0) && !isSetUp(box); ++step) {
+			game.step();
+			const auto* memo = entities.getComponent<ecs::SourceReachMemo>(ann);
+			ASSERT_NE(memo, nullptr);
+			if (!HasFailure()) {
+				EXPECT_TRUE(memo->verdictCount() == 0 && memo->waysToProve.empty())
+					<< "she holds a failed route against the box, step " << step;
+			}
+		}
+		EXPECT_TRUE(isSetUp(box));
+		EXPECT_EQ(whereIs(shelf), shelfAt);
+		EXPECT_EQ(whereIs(box), boxAt);
 	}
 
 	TEST(HeadlessGameTest, ARecordedGameIsPlayedAgain) {
@@ -552,8 +661,6 @@ namespace {
 					shows(ecs::ChecksumPart::Construction, [&] {
 						EXPECT_TRUE(game.plans().demolishBuilding(built.segments().front().hostFoundation).given);
 					});
-				} else if (step == 30) {
-					entities.getSystem<ecs::TimeSystem>().setSpeed(ecs::GameSpeed::VeryFast);
 				} else if (step == 60) {
 					ecs::MarkRegistry& marks = entities.getSystem<ecs::MarkSystem>().registry();
 					const auto chosen = std::ranges::find_if(marks.all(), [](const auto& each) { return each.second.byPlayer; });
@@ -568,7 +675,7 @@ namespace {
 				}
 				recorder->beforeUpdate();
 				game.step();
-				recorder->afterUpdate(1.0F / 60.0F);
+				recorder->afterUpdate();
 				played.push_back(game.checksum());
 			}
 
@@ -603,7 +710,7 @@ namespace {
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
-				 {"foundation", 2}, {"place", 5}, {"speed", 1}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
+				 {"foundation", 2}, {"place", 5}, {"unmark", 1}, {"control", 1}, {"move", 1}, {"release", 1}, {"craft", 2},
 				 {"uncraft", 1}, {"store", 1}, {"communal", 1}, {"owner", 1}, {"priority", 1}, {"pack", 1}, {"wall", 2}, {"opening", 1}, {"door", 2}, {"demolish", 4},
 				 {"field", 2}, {"field_rows", 1}, {"field_crop", 2}, {"field_name", 2}, {"field_remove", 1}
 			 }) {
@@ -614,6 +721,37 @@ namespace {
 		const Playthrough again = playThrough(args(*recording.game), kSteps);
 		EXPECT_EQ(again.refusals, std::vector<std::string>{});
 		EXPECT_TRUE(sameSums(played, again.sums));
+
+		// However long the frames are and whatever the speed, each update is the one it was.
+		struct Pace {
+			const char*			name;
+			ecs::GameSpeed		speed;
+			std::vector<double> frames; // seconds, over and over
+		};
+		for (const Pace& pace : {
+				 Pace{"1x at 144 frames a second", ecs::GameSpeed::Normal, {1.0 / 144.0}},
+				 Pace{"10x in uneven frames", ecs::GameSpeed::VeryFast, {1.0 / 30.0, 1.0 / 144.0, 1.0 / 60.0, 0.09, 1.0 / 240.0}}
+			 }) {
+			SCOPED_TRACE(pace.name);
+			HeadlessGame game(args(*recording.game));
+			game.entities().getSystem<ecs::TimeSystem>().setSpeed(pace.speed);
+			const std::uint64_t began = game.entities().updateNumber();
+			std::size_t			most = 0;
+			std::size_t			done = 0;
+			for (std::size_t frame = 0; done < played.size(); ++frame) {
+				const int updates = game.frame(pace.frames[frame % pace.frames.size()]);
+				most = std::max(most, static_cast<std::size_t>(updates));
+				done = game.entities().updateNumber() - began;
+				if (updates == 0 || done > played.size()) {
+					continue;
+				}
+				for (const ecs::ChecksumPart part : game.checksum().partsUnlike(played[done - 1])) {
+					ADD_FAILURE() << ecs::checksumPartName(part) << " differs after update " << done;
+				}
+				ASSERT_FALSE(HasFailure());
+			}
+			EXPECT_EQ(most > 1, pace.speed == ecs::GameSpeed::VeryFast) << most << " updates in a frame";
+		}
 	}
 
 	// Nothing moves in a pause but what the player orders, and the game after it is the one where he gave the same orders
@@ -652,7 +790,7 @@ namespace {
 				const bool stands = clock.isPaused();
 				recorder->beforeUpdate();
 				game.step();
-				recorder->afterUpdate(stands ? 0.0 : static_cast<double>(1.0F / 60.0F));
+				recorder->afterUpdate();
 				if (!stands) {
 					paused.push_back(game.checksum());
 				}
@@ -725,7 +863,7 @@ namespace {
 			EXPECT_NE(order.line.verb, kUnrecordedVerb) << textOf(order);
 		}
 		for (const auto& [verb, times] : std::map<std::string, int>{
-				 {"speed", 2}, {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"field_crop", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
+				 {"control", 1}, {"move", 1}, {"demolish", 2}, {"door", 1}, {"field", 1}, {"field_crop", 1}, {"take_apart", 3}, {"cancel_take_apart", 1}
 			 }) {
 			EXPECT_EQ(given[verb], times) << verb;
 		}

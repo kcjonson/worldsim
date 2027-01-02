@@ -11,6 +11,7 @@
 
 #include <ecs/ChunkHolds.h>
 #include <ecs/EntityPosition.h>
+#include <ticks/Tick.h>
 #include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPoint.h>
 #include <world/globe/MadeUpGround.h>
@@ -2156,7 +2157,7 @@ TEST_F(DrawingCloseTest, ASiteHoldsTheChunksItsScanReadsAndOnlyItsOutlineOnceBui
 
 	// Built, it never scans again: it holds only the chunks under its plain outline.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
-	for (std::uint32_t frame = 0; frame < ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
+	for (std::uint32_t frame = 0; frame < ecs::ConstructionSystem::kPassUpdates; ++frame) {
 		seen.world.update(0.016F);
 	}
 	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(site)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
@@ -2194,7 +2195,7 @@ TEST_F(DrawingCloseTest, AWallAcrossABorderHoldsBothChunksAndIsABuildingOnceBuil
 
 	// Free build completes every blueprint on the system's next pass.
 	seen.world.getSystem<ecs::ConstructionSystem>().setFreeBuild(true);
-	for (std::uint32_t frame = 0; frame < ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
+	for (std::uint32_t frame = 0; frame < ecs::ConstructionSystem::kPassUpdates; ++frame) {
 		seen.world.update(0.016F);
 	}
 	ASSERT_EQ(seen.world.getComponent<ecs::StructureBlueprint>(wall)->phase, ecs::StructureBlueprint::BuildPhase::Complete);
@@ -2601,10 +2602,13 @@ namespace {
 			return target;
 		}
 
-		void runConstruction(int frames) {
+		/// Updates from one look at the sites to the next.
+		static constexpr int kPoll = static_cast<int>(ecs::ConstructionSystem::kPassUpdates);
+
+		void runConstruction(int updates) {
 			auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
-			for (int frame = 0; frame < frames; ++frame) {
-				construction.update(0.016F);
+			for (int update = 0; update < updates; ++update) {
+				construction.update(ticks::kSeconds);
 			}
 		}
 
@@ -2759,7 +2763,7 @@ TEST_F(DrawingCutTest, APlanNobodyHasWorkedOnIsGoneAsItIsCanceled) {
 	EXPECT_TRUE(built.foundations().empty());
 	EXPECT_EQ(dropped(), brought);
 
-	runConstruction(60);
+	runConstruction(2 * kPoll);
 	EXPECT_EQ(dropped(), brought);
 	blueprintFloor();
 }
@@ -3161,7 +3165,7 @@ TEST_F(DrawingJoiningWallTest, JoiningWallsThatWouldLeadToNothingAreLeftOut) {
 		}
 		const std::vector<construction::SegmentId> old = joiningWallsAt({0.0F, 0.0F});
 		ASSERT_EQ(old.size(), 2U);
-		runConstruction(61);
+		runConstruction(2 * kPoll + 1);
 		for (const construction::SegmentId wall : old) {
 			const auto* site = goalOn(drawing->world().getSegment(wall)->entity);
 			ASSERT_NE(site, nullptr);
@@ -3568,7 +3572,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	EXPECT_EQ(site().required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}))
 		<< "untouched until the floor goes";
 
-	runConstruction(30);
+	runConstruction(kPoll);
 	const auto* goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(order);
 	ASSERT_NE(goal, nullptr);
 	EXPECT_EQ(goal->type, ecs::GoalType::Deconstruct);
@@ -3579,7 +3583,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	// The door and the walls taken down, as their demolition work leaves them.
 	ASSERT_TRUE(drawing->world().removeSegment(straddling));
 	ASSERT_TRUE(drawing->world().removeSegment(inCut));
-	runConstruction(30);
+	runConstruction(kPoll);
 	goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(order);
 	ASSERT_NE(goal, nullptr);
 	EXPECT_EQ(goal->status, ecs::GoalStatus::Available) << "the wall on the kept floor does not hold it";
@@ -4213,7 +4217,7 @@ TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 	const auto outcome = drawing->foundations().applyModify(target, pointsFromLanding({{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}), true);
 	ASSERT_TRUE(outcome.ok) << outcome.reason;
 	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
-	runConstruction(30);
+	runConstruction(kPoll);
 	ASSERT_NE(ecs::GoalTaskRegistry::Get().getGoalByDestination(outcome.entity), nullptr);
 
 	EXPECT_EQ(drawing->cancelRemoval(target), outcome.entity);
@@ -4227,7 +4231,7 @@ TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, kFloorAreaRounding);
 
 	seen.world.destroyEntity(outcome.entity);
-	runConstruction(30);
+	runConstruction(kPoll);
 	std::size_t orders = 0;
 	for (auto [entity, structure] : seen.world.view<ecs::Structure>()) {
 		orders += structure.kind == ecs::StructureKind::FloorRemoval ? 1 : 0;
@@ -4260,7 +4264,7 @@ namespace {
 			ASSERT_TRUE(outcome.ok) << outcome.reason;
 			removal = outcome.removal;
 			order = outcome.entity;
-			runConstruction(30);
+			runConstruction(kPoll);
 			ASSERT_TRUE(demolishing(wallEntity(inCut)));
 			ASSERT_TRUE(demolishing(wallEntity(straddling)));
 			ASSERT_TRUE(demolishing(openingEntity(door))) << "the door on a wall coming down follows it";
@@ -4300,7 +4304,7 @@ TEST_F(DrawingRemovalCancelTest, ARemovalRecordsTheOrdersItGaveAndNoOther) {
 TEST_F(DrawingRemovalCancelTest, CancelledBeforeAnyWallWorkEveryWallAndOpeningStaysAsItWas) {
 	const float wallWork = blueprintOf(wallEntity(inCut)).workTotal;
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
-	runConstruction(60);
+	runConstruction(2 * kPoll);
 
 	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
 		const ecs::StructureBlueprint& kept = blueprintOf(entity);
@@ -4359,7 +4363,7 @@ TEST_F(DrawingRemovalCancelTest, WhatThePlayerOrdersDownHimselfStaysOrdered) {
 	EXPECT_TRUE(record->openingsOrderedDown.empty()) << "the door on his wall is his too";
 
 	drawing->cancelRemovalForPlayer(removal);
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_TRUE(demolishing(wallEntity(playerOrdered)));
 	EXPECT_NE(goalOn(wallEntity(playerOrdered)), nullptr);
 	EXPECT_TRUE(demolishing(wallEntity(straddling)));
@@ -4371,7 +4375,7 @@ TEST_F(DrawingRemovalCancelTest, ADoorThePlayerOrdersOutHimselfStaysOrdered) {
 	EXPECT_TRUE(drawing->demolishOpening(door).given);
 	EXPECT_TRUE(drawing->world().getRemoval(removal)->openingsOrderedDown.empty());
 	drawing->cancelRemovalForPlayer(removal);
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_TRUE(demolishing(openingEntity(door)));
 	EXPECT_FALSE(demolishing(wallEntity(straddling)));
 }
@@ -4421,12 +4425,12 @@ TEST_F(DrawingRemovalCancelTest, CancelledThenCutAgainThenCancelledAgainKeepsIts
 	const construction::FloorRemoval* record = drawing->world().getRemoval(again.removal);
 	EXPECT_EQ(record->wallsOrderedDown, (std::vector<construction::SegmentId>{inCut, straddling}));
 	EXPECT_EQ(record->openingsOrderedDown, (std::vector<construction::OpeningId>{door}));
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_TRUE(demolishing(wallEntity(inCut)));
 	EXPECT_TRUE(demolishing(openingEntity(door)));
 
 	ASSERT_EQ(drawing->cancelRemovalForPlayer(again.removal), again.entity);
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_TRUE(drawing->world().removals().empty());
 	for (const ecs::EntityID entity : {wallEntity(inCut), wallEntity(straddling), openingEntity(door)}) {
 		EXPECT_FALSE(demolishing(entity));
@@ -4449,7 +4453,7 @@ TEST_F(DrawingRemovalCancelTest, AWallAlreadyComingDownFinishesAndAnUntouchedOne
 	ASSERT_TRUE(blueprintOf(wallEntity(inCut)).teardownBegun);
 
 	EXPECT_EQ(drawing->cancelRemovalForPlayer(removal), order);
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_TRUE(demolishing(wallEntity(inCut)));
 	EXPECT_FALSE(demolishing(wallEntity(straddling)));
 	EXPECT_FALSE(demolishing(openingEntity(door)));
@@ -4474,7 +4478,7 @@ TEST_F(DrawingRemovalCancelTest, ADoorAlreadyComingOutFinishesAndItsUntouchedWal
 	ASSERT_TRUE(blueprintOf(openingEntity(door)).teardownBegun);
 
 	drawing->cancelRemovalForPlayer(removal);
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_TRUE(demolishing(openingEntity(door)));
 	ASSERT_NE(goalOn(openingEntity(door)), nullptr);
 	EXPECT_EQ(goalOn(openingEntity(door))->status, ecs::GoalStatus::Available);
@@ -4483,7 +4487,7 @@ TEST_F(DrawingRemovalCancelTest, ADoorAlreadyComingOutFinishesAndItsUntouchedWal
 	for (int tick = 0; tick < 2000 && drawing->world().getOpening(door) != nullptr; ++tick) {
 		actions().update(0.1F);
 	}
-	runConstruction(30);
+	runConstruction(kPoll);
 	EXPECT_EQ(drawing->world().getOpening(door), nullptr);
 	ASSERT_NE(drawing->world().getSegment(straddling), nullptr);
 	EXPECT_FALSE(demolishing(wallEntity(straddling)));
@@ -4649,7 +4653,7 @@ TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextP
 
 	auto& constructionSystem = seen.world.getSystem<ecs::ConstructionSystem>();
 	// Two passes.
-	for (std::uint32_t frame = 0; frame < 2 * ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
+	for (std::uint32_t frame = 0; frame < 2 * ecs::ConstructionSystem::kPassUpdates; ++frame) {
 		constructionSystem.update(0.016F);
 	}
 	EXPECT_EQ(site.phase, ecs::StructureBlueprint::BuildPhase::UnderConstruction);
@@ -4666,7 +4670,7 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	site.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
 	auto& constructionSystem = seen.world.getSystem<ecs::ConstructionSystem>();
 	// Two passes.
-	for (std::uint32_t frame = 0; frame < 2 * ecs::ConstructionSystem::kUpdateFrameInterval; ++frame) {
+	for (std::uint32_t frame = 0; frame < 2 * ecs::ConstructionSystem::kPassUpdates; ++frame) {
 		constructionSystem.update(0.016F);
 	}
 	const ecs::EntityID siteEntity = drawing->world().get(target)->entity;

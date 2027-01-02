@@ -12,6 +12,8 @@ namespace world_sim {
 
 		constexpr std::string_view kReserved = " %=\r\n\t";
 		constexpr int			   kHexadecimal = 16;
+		// The first ones had none, and gave an order's time in seconds.
+		constexpr std::string_view kVersion = "2";
 
 		std::string escaped(std::string_view text) {
 			constexpr std::string_view kDigits = "0123456789ABCDEF";
@@ -179,6 +181,7 @@ namespace world_sim {
 			.verb = "game",
 			.values =
 				{
+					{"version", std::string(kVersion)},
 					{"sessionSeed", std::to_string(start.sessionSeed)},
 					{"worldSeed", std::to_string(start.worldSeed)},
 					{"drop", pointValue(start.drop)},
@@ -198,7 +201,7 @@ namespace world_sim {
 	}
 
 	std::string textOf(const RecordedOrder& order) {
-		return numberValue(order.seconds) + ' ' + textOf(order.line);
+		return std::to_string(order.updates) + ' ' + textOf(order.line);
 	}
 
 	RecordingRead readRecording(std::istream& from) {
@@ -216,6 +219,9 @@ namespace world_sim {
 			const std::string where = "line " + std::to_string(number) + ": ";
 			if (words[0] == "game") {
 				const RecordedLine line = readLine(words, 0);
+				if (line.value("version") != kVersion) {
+					return {.game = std::nullopt, .problem = where + "another version of the game recorded it, in a form this one can't play"};
+				}
 				const auto		   sessionSeed = parsed<std::uint64_t>(line.value("sessionSeed"));
 				const auto		   worldSeed = parsed<std::uint64_t>(line.value("worldSeed"));
 				const auto		   drop = readPoint(line.value("drop"));
@@ -240,11 +246,11 @@ namespace world_sim {
 				}
 				game.start.party.push_back(std::move(*member));
 			} else {
-				const auto seconds = readNumber(words[0]);
-				if (!seconds || words.size() < 2) {
+				const auto updates = parsed<std::uint64_t>(words[0]);
+				if (!updates || words.size() < 2) {
 					return {.game = std::nullopt, .problem = where + "neither a start nor an order"};
 				}
-				game.orders.push_back({.seconds = *seconds, .line = readLine(words, 1)});
+				game.orders.push_back({.updates = *updates, .line = readLine(words, 1)});
 			}
 		}
 		if (!started) {
