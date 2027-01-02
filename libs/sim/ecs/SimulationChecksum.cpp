@@ -827,6 +827,11 @@ namespace ecs {
 						planting.growth.daysSinceRipe, planting.owed
 					);
 				});
+				addEach(hash, crops->floors(), [](StateHash& into, const CropSystem::Floor& floor) {
+					add(into, floor.rows);
+					add(into, floor.ground);
+					into.add(floor.patchesLookedAt);
+				});
 			}
 			return hash.value();
 		}

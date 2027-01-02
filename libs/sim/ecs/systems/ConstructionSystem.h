@@ -478,6 +478,7 @@ namespace ecs {
 		/// carried are gone by then (their marks hold the site until they are), but for a site completed at once, where a
 		/// loose pile or a placed stone is dropped again just outside; with no drop path wired it stays where it is.
 		/// A packaged item lying there is set down just outside too. Every other placed static (groundcover, a rock) is removed.
+		/// What was sown there, in a field since removed, ends (CropSystem::endUnder).
 		void bareSites();
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);

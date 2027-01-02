@@ -1,6 +1,7 @@
 #include "ConstructionSystem.h"
 
 #include "ColonySupply.h"
+#include "CropSystem.h"
 #include "Doorway.h"
 #include "NavigationSystem.h"
 
@@ -420,6 +421,11 @@ namespace ecs {
 		removeStaticsFromSites();
 		movePilesOffSites(sitesCompletedAtOnce);
 		movePackagedOffSites(sitesCompletedAtOnce);
+		if (auto* crops = world->tryGetSystem<CropSystem>()) {
+			for (const FootprintBounds& site : m_sitesEnteringConstruction) {
+				crops->endUnder(site.frame, site.millimeters);
+			}
+		}
 		sitesCompletedAtOnce.clear();
 		m_sitesEnteringConstruction.clear();
 	}

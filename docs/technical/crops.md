@@ -243,7 +243,7 @@ Nothing is said of where the plant grows, what temperature it wants, when it wil
 
 ## Recorder, checksum, and later a save
 
-The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` has each field's crop and seed credit, the plantings in id order, and the last day ticked; `ChecksumPart::Ground` gains the planting on a patch. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
+The recorder gains `field_crop` (field, crop). All else is colonists' work, and a replay does it again. `ChecksumPart::Fields` has each field's crop and seed credit, the plantings in id order, the last day ticked, and the floors under which plants are still to end; `ChecksumPart::Ground` gains the planting on a patch. Seed amounts and stands are worked out, so they aren't hashed. A save is the same list.
 
 ## Cost
 
@@ -262,7 +262,7 @@ The recorder gains `field_crop` (field, crop). All else is colonists' work, and 
 - **The crop changes while strips are held.** Whoever is sowing ends at the next tick. What they sowed stays, as a planting of the old crop.
 - **The field is removed mid-strip.** As step 2 has it: the ground done stays done, and a reaper's grain is set down.
 - **Rows turned with plants standing.** The plants keep their own rows until they are cut. New sowing follows the field.
-- **A foundation built over plants** whose field is gone. The planting under it goes, with nothing given. Its ground is Worked.
+- **A foundation built over plants** whose field is gone. The part of a planting under it goes as building starts, when its site's groundcover does, with nothing given, and that ground is Worked. Until then the site may be cancelled, and the plants stand. What is outside it grows on and dies back, and a planting covered whole is gone. One patch is cut an update. Tilled and Worked ground under a floor stays as it is. (`CropSystem::endUnder`)
 
 ## What changes in the earlier designs
 
@@ -319,7 +319,7 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 ### 6. Colonists harvest, and sow again
 
-**Built (WOR-1898).** The Reap goal and its strips, the `<reap>` effect, the `past_ripe` fact, tilling Worked ground, the Harvest Crops row, and plants that go as they are reaped. One rule is not built yet: a foundation built over plants whose field is gone doesn't end their planting (WOR-2006).
+**Built (WOR-1898).** The Reap goal and its strips, the `<reap>` effect, the `past_ripe` fact, tilling Worked ground, the Harvest Crops row, and plants that go as they are reaped. A foundation ends what stands under it of a field since removed (WOR-2006).
 
 - **Files:** as 5, less the seed, with the `reap` effect, the `past_ripe` fact, tilling Worked ground, and the Harvest Crops row.
 - **Tests:** the total is the same for one worker or ten, whole strips or broken ones; grain past ripe gives less; one pile a stretch; a planting that dies back under a reaper; a removed field dies back, and a new field over it is harvested; the whole loop twice from wild seed, with no hand from the player after the crop is chosen; stands and stubble in every frame while a stretch is reaped and joined. [Scenario 72, From wild seed to a second sowing](../testing/scenarios/72-from-wild-seed-to-a-second-sowing.md).
