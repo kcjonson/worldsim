@@ -1,6 +1,6 @@
 # Scenario 71: Sow a field
 
-**Status:** played, but for steps 5 to 7 as they now read  
+**Status:** played  
 **Last verified:** 2027-01-01
 
 Two colonists bring seed from storage and sow a tilled field, strip by strip, one is called away, and there is too little seed for all of it. Spec: [crops.md](../../technical/crops.md#sowing).
@@ -34,7 +34,7 @@ The field, its `plantings`, and its `stripsToSow` are in `what=construction`; wh
 3. Look at one who sows: they walk along the row at a slow walk, and their card reads `Sowing`. When they finish, that strip's furrows are nearly flat, and `plantings` has one planting, of `CropOne`, whose `area` grows strip by strip.
 4. Best in a run of its own with 20 grains in step 2, as the first 12 are soon sown. Pause while one is in the middle of a strip, and `need?colonist=<id>&need=Hunger&value=5`. Resume: they leave to eat, and the soil is flat as far as they came. The grain they have left stays with them as food, and they may eat it. Somebody goes on from where they stopped.
 5. Run until nobody sows and the box has no grain. The `area` sown is between 22 and 24 m², less 2 m² for each grain kept in step 4: what is left of the last grains is under 2 m²'s worth. Near the end a Hand may walk to a strip without going to the box first, and sow a few metres of it. The rest is still tilled, a strip begun last ends in a straight edge across the rows, and both Hands do other things. The panel still reads `Tilled: 100%` (99% is right too).
-6. `give?material=CropOneGrain&n=20&where=storage&at=-30,2`: they fetch again, and sow the rest. `stripsToSow` comes to 0, all of the field is flat soil, and the `area` of its plantings together is about 40. Up to 1 m² under a trunk at the field's edge may stay unsown: the `till` verb tills it, and colonists don't.
+6. `give?material=CropOneGrain&n=20&where=storage&at=-30,2`: they fetch again, and sow the rest. `stripsToSow` comes to 0, all of the field is flat soil, and the `area` of its plantings together is about 40. About 1 m² under a trunk at the field's edge may stay unsown: the `till` verb tills it, and colonists don't.
 7. Add up the grain in the log's `Withdrew` lines, and take off what was kept or eaten in step 4. It is half the `area` sown, rounded up, and at most one more: 20 or 21 for all 40 m².
 
 ---
