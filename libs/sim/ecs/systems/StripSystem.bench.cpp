@@ -6,13 +6,21 @@
 // - 1: its rows are turned.
 // - 2: nothing, and 1,000 updates are run.
 // - 3: twenty at work stop at once, on a field whose every strip is worked for part of its length.
+// - 4: seed comes into storage for such a field, so tilling opens once the strips to sow are taken back to wait for it, and
+//   then it goes again, and they are put back on offer. The updates are all those.
 // The time is of all the updates until one cuts nothing. It tells how many those were, the dearest of them in microseconds,
 // and the strips open at the end, and fails when none is.
 
 #include "StripSystem.h"
 
+#include "CropSystem.h"
+#include "TimeSystem.h"
+#include "WeatherSystem.h"
+
 #include "../FieldSeed.test.h"
 #include "../GoalTaskRegistry.h"
+#include "../TestClimate.test.h"
+#include "../TestPlanetClock.test.h"
 #include "../World.h"
 
 #include <construction/ConstructionPoints.test.h>
@@ -44,11 +52,12 @@ namespace {
 	using namespace ecs;
 	using Microseconds = std::chrono::duration<double, std::micro>;
 
-	enum class Before : std::uint8_t { Nothing, RowsTurned, Settled, WorkStopped };
+	enum class Before : std::uint8_t { Nothing, RowsTurned, Settled, WorkStopped, TillingOpens };
 
 	constexpr std::int64_t kTileMm = 20'000;
 	constexpr std::int64_t kTrunkMm = 200; // from its middle to each side
 	constexpr int		   kSettledUpdates = 1000;
+	constexpr int		   kMostUpdatesToSort = 10'000;
 	constexpr std::size_t  kWorkers = 20;
 
 	geometry::Ring square(const geometry::Vec2i64& low, std::int64_t side) {
@@ -137,8 +146,14 @@ namespace {
 			const fields::FieldId id = store.add(frame, square({0, 0}, side), 17'000).id;
 			const EntityID		  field = world.createEntity();
 			store.setEntity(id, field);
-			(void)store.setCrop(id, ecs::test::defineCrop());
-			ecs::test::seedStoreAt(world, frame.point(geometry::Vec2i64{-5000, 0}), 1'000'000);
+			(void)store.setCrop(id, ecs::test::defineCrop(0.5F, 1.05F));
+			const bool	   opens = before == Before::TillingOpens;
+			const EntityID seed = ecs::test::seedStoreAt(world, frame.point(geometry::Vec2i64{-5000, 0}), opens ? 0 : 1'000'000);
+			if (opens) {
+				world.registerSystem<TimeSystem>(testPlanetClock());
+				world.registerSystem<WeatherSystem>(ecs::test::planetAt(120, 0));
+				world.registerSystem<CropSystem>().setFields(&store, &worked);
+			}
 			auto& strips = world.registerSystem<StripSystem>();
 			strips.setFields(&store, &worked);
 			std::map<EntityID, std::vector<TileGround>> tilesOn{{field, tiles}};
@@ -152,7 +167,7 @@ namespace {
 				tilesOn[entity] = {{.corners = frame.ring(square(corner, kTileMm)), .known = true}};
 			}
 			strips.setGroundTaken([&tilesOn](EntityID on) { return std::span<const TileGround>(tilesOn.at(on)); });
-			if (before == Before::WorkStopped) {
+			if (before == Before::WorkStopped || opens) {
 				workInPart(store.all().front(), store.config().strips, worked);
 				(void)worked.takeJoined(); // long since
 			}
@@ -172,7 +187,26 @@ namespace {
 				return total;
 			};
 			double micros = run(1);
-			if (before != Before::Nothing) {
+			if (opens) {
+				const auto		  onOffer = [&] { return strips.openStrips(field, fields::StripWork::Sow).size(); };
+				const std::size_t all = onOffer();
+				dearest = 0.0;
+				updates = 0.0;
+				micros = 0.0;
+				ecs::test::setSeedIn(world, seed, 1'000'000);
+				while (!strips.mayBeginStrip(field) && updates < kMostUpdatesToSort) {
+					micros += run(static_cast<int>(updates) + 1);
+				}
+				const std::size_t left = onOffer();
+				ecs::test::setSeedIn(world, seed, 0);
+				while (onOffer() < all && updates < kMostUpdatesToSort) {
+					micros += run(static_cast<int>(updates) + 1);
+				}
+				if (all == 0 || left > all / 2 || onOffer() < all) {
+					state.SkipWithError("the strips to sow weren't taken back and put on offer again");
+					break;
+				}
+			} else if (before != Before::Nothing) {
 				if (before == Before::RowsTurned) {
 					(void)store.setRows(id, 61'000);
 				} else if (before == Before::WorkStopped) {
@@ -199,6 +233,7 @@ namespace {
 		->Args({10'000, 500, static_cast<std::int64_t>(Before::WorkStopped), 0})
 		->Args({50'000, 2500, static_cast<std::int64_t>(Before::WorkStopped), 0})
 		->Args({100'000, 5000, static_cast<std::int64_t>(Before::Nothing), 0})
+		->Args({30'000, 0, static_cast<std::int64_t>(Before::TillingOpens), 0})
 		->UseManualTime()
 		->Unit(benchmark::kMillisecond);
 	// So little of a settled run is timed that the library, left to choose, would cut the field afresh thousands of times.

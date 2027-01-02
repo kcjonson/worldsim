@@ -170,7 +170,7 @@ namespace ecs::test {
 			{"craft", FromJob, 0.0F, true, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
 			{"deposit", Seconds, 60.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
 			{"till", OpenEnded, 0.0F, true, true, Pays::Along, "Farming", ActionBound::Strip, kNone, {"till Farming 2"}},
-			{"sow", OpenEnded, 0.0F, true, true, Pays::Along, "Farming", ActionBound::Strip, kNone, {"sow Farming 60"}},
+			{"sow", OpenEnded, 0.0F, true, false, Pays::Along, "Farming", ActionBound::Strip, kNone, {"sow Farming 60"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);

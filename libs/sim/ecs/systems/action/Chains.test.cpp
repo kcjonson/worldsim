@@ -9123,7 +9123,8 @@ namespace ecs::test {
 	}
 
 	// Without it a strip is sown with ground in it still to be tilled, which is then a sliver left for a trip of its own, or
-	// what was tilled waits for good beside ground there is no seed for.
+	// what was tilled waits for good beside ground there is no seed for. Or he fetches seed for the edge of a strip that was
+	// tilled first, and not for what has been tilled since.
 	TEST_F(ChainSowingTest, SowingKeepsBehindTillingAndStopsAtNothingTilled) {
 		struct Case {
 			uint32_t	seed = 0;
@@ -9148,9 +9149,11 @@ namespace ecs::test {
 			seedFor(colonist, each.seed);
 			settle();
 			std::size_t						begun = 0;
+			uint32_t						fetchedFirst = 0;
 			std::optional<fields::StripKey> last;
 			ASSERT_TRUE(runUntil(
 				[&] {
+					fetchedFirst = begun == 0 ? std::max(fetchedFirst, seedIn(colonist)) : fetchedFirst;
 					const fields::Stretch*				  stretch = stretchOf(colonist);
 					const std::optional<fields::StripKey> now =
 						stretch != nullptr && stretch->strip.work == fields::StripWork::Sow ? std::optional(stretch->strip) : std::nullopt;
@@ -9161,6 +9164,9 @@ namespace ecs::test {
 				300.0F
 			));
 			EXPECT_EQ(begun, each.stretches);
+			if (each.seed == 30) {
+				EXPECT_EQ(fetchedFirst, 6U) << "for 10.5 square metres, the one strip on offer";
+			}
 			run(1.0F);
 			EXPECT_NEAR(sown(), each.squareMeters, 0.01);
 			EXPECT_NEAR(squareMeters(fields::GroundState::Tilled), 0.0, 0.01);

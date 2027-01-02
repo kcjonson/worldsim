@@ -1,6 +1,7 @@
 #include "StripSystem.h"
 
 #include "AIDecisionSystem.h"
+#include "ChainClaims.h"
 #include "CropSystem.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
@@ -38,6 +39,11 @@ namespace ecs {
 
 		// The clearing's round reads one an update, so this falls behind only when rows are turned.
 		constexpr std::size_t kTilesReadPerUpdate = 4;
+
+		// Of those to sow: how many are asked an update whether they wait for tilling, and how many put on offer or taken back,
+		// each of which costs more the more strips the field has.
+		constexpr std::size_t kStripsSortedPerUpdate = 200;
+		constexpr std::size_t kStripsMovedPerUpdate = 8;
 
 		constexpr double kSquareMillimetersPerSquareMeter = 1.0e6;
 
@@ -474,12 +480,13 @@ namespace ecs {
 		}
 		const auto					  counted = seeds.onHand.find(seed->item);
 		const std::uint32_t			  onHand = counted != seeds.onHand.end() ? counted->second : unitsInStorage(*world, seed->item);
-		const std::vector<SharedSeed> shares = shareSeed(seed->item, onHand);
+		const std::vector<SharedSeed> shares = shareSeed(seed->item, onHand, {});
 		const auto its = std::ranges::find_if(shares, [&](const SharedSeed& share) { return share.field->id == field.id; });
 		return SeedShare{.onHand = onHand, .squareMeters = its != shares.end() ? its->covered : 0.0};
 	}
 
-	std::vector<StripSystem::SharedSeed> StripSystem::shareSeed(std::uint32_t item, std::uint32_t units) const {
+	std::vector<StripSystem::SharedSeed>
+	StripSystem::shareSeed(std::uint32_t item, std::uint32_t units, const std::map<EntityID, std::uint32_t>& carried) const {
 		const std::map<EntityID, double> underWay = squareMetersUnderWay();
 		std::vector<SharedSeed>			 shares;
 		auto							 left = static_cast<double>(units);
@@ -495,9 +502,18 @@ namespace ecs {
 				const bool	 isKnown = found != stripsOf.end() && found->second.isCutOnce;
 				const double tilled =
 					isKnown ? std::max(squareMetersWorked(field, found->second, underWay) - found->second.sown.squareMeters(), 0.0) : 0.0;
-				const double paidFor = std::clamp(squareMetersPaidFor(field, *seed), 0.0, squareMetersUnsown(field));
-				shares.push_back({.field = &field, .unitsPerSquareMeter = seed->unitsPerSquareMeter, .tilled = tilled, .covered = paidFor});
-				cover(shares.back(), tilled - paidFor);
+				const double unsown = squareMetersUnsown(field);
+				const double paidFor = std::clamp(squareMetersPaidFor(field, *seed), 0.0, unsown);
+				const auto	 his = carried.find(field.entity);
+				const double inHands = his != carried.end() ? std::min(his->second / seed->unitsPerSquareMeter, unsown - paidFor) : 0.0;
+				shares.push_back({
+					.field = &field,
+					.unitsPerSquareMeter = seed->unitsPerSquareMeter,
+					.tilled = tilled,
+					.covered = paidFor + inHands,
+					.fromStorage = inHands,
+				});
+				cover(shares.back(), tilled - shares.back().covered);
 			}
 		}
 		for (SharedSeed& share : shares) {
@@ -842,9 +858,10 @@ namespace ecs {
 			.lastSquareMeters = static_cast<float>(ends.highSquareMeters),
 		};
 		strip.storageMeters = storageMetersFrom(strip);
-		if (key.work == StripWork::Sow && its.open.find(key) == nullptr) {
-			its.waiting.insert_or_assign(key, strip); // until it is sorted
+		if (key.work == StripWork::Sow && its.open.find(key) == nullptr && isBesideTilling(strips, key)) {
+			its.waiting.insert_or_assign(key, strip);
 		} else {
+			its.waiting.erase(key);
 			its.open.put(strip);
 		}
 		return ground;
@@ -904,14 +921,17 @@ namespace ecs {
 	}
 
 	void StripSystem::lookAtSeed() {
-		if (--seeds.updatesLeft <= 0 || fieldsCounted != fieldStore->version() || storageCounted != storageVersion) {
+		// What was just taken from storage would else be counted there and in his hands.
+		std::map<EntityID, std::uint32_t> carried = seedInSowersHands();
+		if (--seeds.updatesLeft <= 0 || fieldsCounted != fieldStore->version() || storageCounted != storageVersion || carried != seedCarried) {
+			seedCarried = std::move(carried);
 			countSeed();
 		}
 		for (auto& [entity, strips] : stripsOf) {
 			strips.till.mayBegin = false;
 		}
 		for (const auto& [item, units] : seeds.onHand) {
-			for (const SharedSeed& share : shareSeed(item, units)) {
+			for (const SharedSeed& share : shareSeed(item, units, seedCarried)) {
 				if (const auto found = stripsOf.find(share.field->entity); found != stripsOf.end()) {
 					found->second.till.mayBegin =
 						found->second.isCutOnce && isFieldClear(share.field->entity) &&
@@ -944,23 +964,52 @@ namespace ecs {
 				sortAgain(found->second, key);
 			}
 		}
+		std::size_t sorted = 0;
+		std::size_t moved = 0;
 		for (auto& [entity, strips] : stripsOf) {
-			if (strips.wasTillingOpen != strips.till.mayBegin) {
-				strips.wasTillingOpen = strips.till.mayBegin;
-				if (strips.till.mayBegin) {
+			if (strips.isTillingDue != strips.till.mayBegin) {
+				strips.isTillingDue = strips.till.mayBegin;
+				strips.isTillingHeld = strips.isTillingDue;
+				if (strips.isTillingDue) {
 					for (const OpenStrip& strip : strips.sow.open.all()) {
-						strips.toSort.insert(strip.key);
+						strips.toSort.insert(strips.toSort.end(), strip.key);
 					}
 				} else {
 					for (const auto& [key, strip] : strips.sow.waiting) {
-						strips.toSort.insert(key);
+						strips.toSort.insert(strips.toSort.end(), key);
 					}
 				}
 			}
-			for (const StripKey& key : std::exchange(strips.toSort, {})) {
-				sortToSow(strips, key);
+			// Nothing tells when the ends of a strip to till are found to be off the mesh, so one that waits is asked again an update.
+			if (!strips.sow.waiting.empty()) {
+				auto next = strips.sow.waiting.upper_bound(strips.lastAskedOfWaiting);
+				next = next != strips.sow.waiting.end() ? next : strips.sow.waiting.begin();
+				strips.lastAskedOfWaiting = next->first;
+				strips.toSort.insert(next->first);
 			}
+			while (!strips.toSort.empty() && sorted < kStripsSortedPerUpdate && moved < kStripsMovedPerUpdate) {
+				const StripKey key = *strips.toSort.begin();
+				strips.toSort.erase(strips.toSort.begin());
+				moved += sortToSow(strips, key) ? 1U : 0U;
+				++sorted;
+			}
+			strips.isTillingHeld = strips.isTillingHeld && !strips.toSort.empty();
+			strips.till.mayBegin = strips.isTillingDue && !strips.isTillingHeld;
 		}
+	}
+
+	std::map<EntityID, std::uint32_t> StripSystem::seedInSowersHands() const {
+		std::map<EntityID, std::uint32_t> units;
+		visitClaims([&](EntityID worker, const StripKey& strip) {
+			const Task* task = strip.work == StripWork::Sow ? world->getComponent<Task>(worker) : nullptr;
+			if (task != nullptr && chainItem(*task) == seedItemOf(strip.field)) {
+				if (const std::uint32_t cargo = taskCargo(*task); cargo > 0) {
+					units[strip.field] += cargo;
+				}
+			}
+			return true;
+		});
+		return units;
 	}
 
 	void StripSystem::sortAgain(FieldStrips& strips, const StripKey& changed) {
@@ -976,31 +1025,37 @@ namespace ecs {
 		}
 	}
 
-	void StripSystem::sortToSow(FieldStrips& strips, const StripKey& key) const {
+	bool StripSystem::sortToSow(FieldStrips& strips, const StripKey& key) const {
 		WorkStrips& sow = strips.sow;
 		if (!std::ranges::binary_search(heldStrips, key) && isBesideTilling(strips, key)) {
-			if (const OpenStrip* strip = sow.open.find(key)) {
-				sow.waiting.insert_or_assign(key, *strip);
-				sow.open.erase(key);
+			const OpenStrip* strip = sow.open.find(key);
+			if (strip == nullptr) {
+				return false;
 			}
-			return;
+			sow.waiting.insert_or_assign(key, *strip);
+			sow.open.erase(key);
+			return true;
 		}
-		if (const auto found = sow.waiting.find(key); found != sow.waiting.end()) {
-			found->second.storageMeters = storageMetersFrom(found->second); // storage may have changed while it waited
-			sow.open.put(found->second);
-			sow.waiting.erase(found);
+		const auto found = sow.waiting.find(key);
+		if (found == sow.waiting.end() || queue.contains(key)) { // its ground has changed, and the cut sorts it again
+			return false;
 		}
+		found->second.storageMeters = storageMetersFrom(found->second); // storage may have changed while it waited
+		sow.open.put(found->second);
+		sow.waiting.erase(found);
+		return true;
 	}
 
 	// Ground to till that something lies between, a wall say, doesn't count: nobody who sows here may have a way to it. What is
-	// closed doesn't either, as the corner of a stump's half metre that a wider strip takes in.
+	// closed doesn't either, as the corner of a stump's half metre that a wider strip takes in, nor a strip with both ends off
+	// the mesh.
 	bool StripSystem::isBesideTilling(const FieldStrips& strips, const StripKey& key) const {
 		const auto own = strips.sow.halfMetres.find(key);
 		return own != strips.sow.halfMetres.end() &&
 			   std::ranges::any_of(stripsAcross(strips.sizes, key, StripWork::Till), [&](const StripKey& beside) {
 				   const auto toTill = strips.till.halfMetres.find(beside);
 				   return toTill != strips.till.halfMetres.end() && (toTill->second & own->second) != 0 &&
-						  (strips.till.mayBegin || std::ranges::binary_search(heldStrips, beside));
+						  ((strips.isTillingDue && !strips.till.open.isOffMesh(beside)) || std::ranges::binary_search(heldStrips, beside));
 			   });
 	}
 

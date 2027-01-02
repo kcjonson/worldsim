@@ -237,7 +237,9 @@ namespace ecs {
 			bool									  isWarm = false;
 			bool									  isCutOnce = false;
 			std::set<fields::StripKey>				  toSort; // those to sow that may have to wait now, or no longer
-			bool									  wasTillingOpen = false; // when they were last sorted
+			fields::StripKey						  lastAskedOfWaiting;
+			bool									  isTillingDue = false;	 // the field and its seed allow it
+			bool									  isTillingHeld = false; // until those to sow are sorted for it
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to
 
@@ -279,21 +281,26 @@ namespace ecs {
 		/// Puts on offer the strips to sow that nothing is about to be tilled in, and takes back the others, but for those
 		/// somebody holds: what was tilled later in one sown early would be a sliver left for another trip. They wait only while
 		/// the field may be tilled, or somebody has the strip beside them, so what seed or ground stops short of is sown as it is.
+		/// A fixed number an update. Tilling that opens waits until that is done, so none that is still on offer is beside it.
 		void keepSowingBehindTilling();
 		/// That strip has been cut, or is held or let go: those to sow that this may concern are to be sorted again.
 		static void		   sortAgain(FieldStrips& strips, const fields::StripKey& changed);
-		void			   sortToSow(FieldStrips& strips, const fields::StripKey& key) const;
+		/// Whether it was put on offer or taken back.
+		bool			   sortToSow(FieldStrips& strips, const fields::StripKey& key) const;
 		[[nodiscard]] bool isBesideTilling(const FieldStrips& strips, const fields::StripKey& key) const;
 		struct SharedSeed {
 			const fields::Field* field = nullptr;
 			double				 unitsPerSquareMeter = 0.0;
 			double				 tilled = 0.0; // square metres, and unsown; none until the field has been cut once
 			double				 covered = 0.0;
-			double				 fromStorage = 0.0; // of `covered`, by seed on hand and not by what is paid for
+			double				 fromStorage = 0.0; // of `covered`, by seed on hand or carried and not by what is paid for
 		};
 		/// How `units` of the seed `item` are shared among the fields that take it: what is tilled of each comes first, in the order
-		/// they were drawn, and then the rest of each, in that order.
-		[[nodiscard]] std::vector<SharedSeed> shareSeed(std::uint32_t item, std::uint32_t units) const;
+		/// they were drawn, and then the rest of each, in that order. What `carried` has for a field is that field's already.
+		[[nodiscard]] std::vector<SharedSeed>
+		shareSeed(std::uint32_t item, std::uint32_t units, const std::map<EntityID, std::uint32_t>& carried) const;
+		/// By field, the seed its sowers have on them for it.
+		[[nodiscard]] std::map<EntityID, std::uint32_t> seedInSowersHands() const;
 		[[nodiscard]] bool mayBeginSowing(EntityID field, FieldStrips& strips);
 		/// Whether the mean of this day where the field is lets its crop be sown. Worked out once a day.
 		[[nodiscard]] bool isWarmEnough(const fields::Field& field, FieldStrips& strips) const;
@@ -340,6 +347,7 @@ namespace ecs {
 		SeedCount						seeds;
 		std::uint64_t					fieldsCounted = 0; // FieldStore::version and storageVersion when the seed was counted
 		std::uint64_t					storageCounted = 0;
+		std::map<EntityID, std::uint32_t> seedCarried; // seedInSowersHands then
 		std::size_t						stripsCutPerUpdate = kStripsCutPerUpdate;
 		std::size_t						stripsCutCount = 0;
 		GroundAsks						asks;
