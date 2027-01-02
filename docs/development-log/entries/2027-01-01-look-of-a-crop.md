@@ -6,7 +6,7 @@ What is sown can be seen (WOR-1896): plants stand in rows through their stages, 
 
 ## Details
 
-- `CropRenderer` draws stands as groundcover is drawn, from lists of places worked out from the ground and the planting. It lists one block of 64 m a frame, and only where a stand changed stage or the ground changed.
+- `CropRenderer` draws stands as groundcover is drawn, from lists of places worked out from the ground and the planting. It lists four blocks a frame, of 32 by 32 slots, and only where a stand changed stage or the ground changed.
 - Its meshes are the templates the load already makes to check a crop, so a stage first needed in play builds nothing. They go to the GPU one a frame when the crop is first sown.
 - Stands fade with zoom as short flora does, by one function now (`assets::shortFloraAlpha`), and the soil takes their average colour as they go.
 - Stubble is the furrows' mesh in a straw colour. Straws of their own would be some 640,000 vertices a hectare.
@@ -21,6 +21,6 @@ What is sown can be seen (WOR-1896): plants stand in rows through their stages, 
 
 ## Next Steps
 
-- What a ripe hectare in view costs to draw, and whether the plant needs detail levels
+- A perf baseline of a ripe hectare in view, on an idle machine. Timed on a busy one it needs no detail levels
 - The furrows of sown ground and the stubble, from one labelled sheet
 - WOR-1883: colonists sow (item 5)

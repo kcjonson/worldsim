@@ -243,22 +243,22 @@ namespace {
 	}
 
 	// Without it every day lists every field again, a large one in a single frame, or a field blinks as its stage changes.
-	TEST_F(CropRendererTest, OnlyWhatChangedIsListedAgainABlockAFrameWhileTheOldListsStay) {
-		const PlantingId first = sow(0, rectangle(0, 0, 130'000, 60'000));
-		const PlantingId second = sow(1, rectangle(0, 64'000, 130'000, 124'000));
+	TEST_F(CropRendererTest, OnlyWhatChangedIsListedAgainFourBlocksAFrameWhileTheOldListsStay) {
+		const PlantingId first = sow(0, rectangle(0, 0, 72'000, 30'000));
+		const PlantingId second = sow(1, rectangle(0, 32'000, 72'000, 62'000));
 		plantings.setGrowth(first, {.degreeDays = 120.0});
 		plantings.setGrowth(second, {.degreeDays = 120.0});
 		settle(*renderer);
-		EXPECT_EQ(renderer->blocksListed(), 6U) << "three along each";
+		EXPECT_EQ(renderer->blocksListed(), 20U) << "two rows of five in each, 32 stands a side";
 
 		plantings.setGrowth(first, {.degreeDays = 130.0});
 		plantings.setGrowth(second, {.degreeDays = 130.0});
 		settle(*renderer);
-		EXPECT_EQ(renderer->blocksListed(), 6U) << "no stand came to another stage";
+		EXPECT_EQ(renderer->blocksListed(), 20U) << "no stand came to another stage";
 
 		const std::vector<Place> before = listedIn(*renderer, patchOf(first));
 		plantings.setGrowth(first, {.degreeDays = 198.0});
-		for (std::uint64_t listed = 7; listed < 9; ++listed) {
+		for (const std::uint64_t listed : {24U, 28U}) {
 			frame(*renderer);
 			EXPECT_EQ(renderer->blocksListed(), listed);
 			EXPECT_EQ(listedIn(*renderer, patchOf(first)), before);
@@ -266,11 +266,11 @@ namespace {
 		frame(*renderer);
 		EXPECT_EQ(listedIn(*renderer, patchOf(first)), laidOut(first));
 		settle(*renderer);
-		EXPECT_EQ(renderer->blocksListed(), 9U) << "the other planting's are as they were";
+		EXPECT_EQ(renderer->blocksListed(), 30U) << "the other planting's are as they were";
 
-		worked.move(rows, rectangle(0, 64'000, 9000, 124'000), sownWith(second), kWorked);
+		worked.move(rows, rectangle(0, 32'000, 9000, 62'000), sownWith(second), kWorked);
 		settle(*renderer);
-		EXPECT_EQ(renderer->blocksListed(), 12U);
+		EXPECT_EQ(renderer->blocksListed(), 40U);
 
 		const std::size_t patch = patchOf(first);
 		worked.endPlanting(first);

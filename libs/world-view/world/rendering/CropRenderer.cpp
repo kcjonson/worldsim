@@ -22,10 +22,14 @@ namespace worldview {
 
 	namespace {
 
-		constexpr std::int64_t kBlockMm = 64'000;
+		// Of a block. Small enough that close up most of a field is out of view and isn't sent.
+		constexpr std::int32_t kSlotsASide = 32;
 
-		// What a mesh has room for in one draw: a block of stands a metre wide. More go in several.
-		constexpr std::uint32_t kInstancesADraw = 4096;
+		// What a mesh has room for in one draw.
+		constexpr std::uint32_t kStandsInABlock = kSlotsASide * kSlotsASide;
+
+		// At most 4096 stands are listed in one.
+		constexpr std::size_t kBlocksAFrame = 4;
 
 		const cedar::TessellatedMesh* templateOf(const assets::AssetDefinition& crop, assets::TreeTraits traits) {
 			return assets::AssetRegistry::Get().getTemplate(crop.defName, traits);
@@ -34,15 +38,16 @@ namespace worldview {
 		// The blocks that hold all stands on `ground`. They are counted from the rows' origin, so a patch that grows keeps those
 		// it has.
 		std::vector<fields::StandBlock> blocksOver(const std::vector<geometry::RegionPolygon>& ground, std::int64_t standMm) {
-			const auto				 each = static_cast<std::int32_t>(std::max<std::int64_t>(1, kBlockMm / standMm));
 			const fields::StandBlock all = fields::blockOver(ground, standMm);
-			const auto				 firstAt = [each](std::int32_t place) {
-				  return static_cast<std::int32_t>(geometry::floorDiv(place, each)) * each;
+			const auto				 firstAt = [](std::int32_t place) {
+				  return static_cast<std::int32_t>(geometry::floorDiv(place, kSlotsASide)) * kSlotsASide;
 			};
 			std::vector<fields::StandBlock> blocks;
-			for (std::int32_t row = firstAt(all.rows.first); row < all.rows.end; row += each) {
-				for (std::int32_t slot = firstAt(all.slots.first); slot < all.slots.end; slot += each) {
-					blocks.push_back({.rows = {.first = row, .end = row + each}, .slots = {.first = slot, .end = slot + each}});
+			for (std::int32_t row = firstAt(all.rows.first); row < all.rows.end; row += kSlotsASide) {
+				for (std::int32_t slot = firstAt(all.slots.first); slot < all.slots.end; slot += kSlotsASide) {
+					blocks.push_back(
+						{.rows = {.first = row, .end = row + kSlotsASide}, .slots = {.first = slot, .end = slot + kSlotsASide}}
+					);
 				}
 			}
 			return blocks;
@@ -130,14 +135,15 @@ namespace worldview {
 			queue.push_back(index);
 		}
 
-		while (!queue.empty()) {
+		std::size_t left = kBlocksAFrame;
+		while (!queue.empty() && left > 0) {
 			const std::size_t index = queue.front();
 			Patch&			  patch = patches[index];
 			if (!patch.next) {
 				queue.pop_front(); // its planting has gone
 				continue;
 			}
-			if (!patch.toList.empty()) {
+			for (; !patch.toList.empty() && left > 0; --left) {
 				// The ground as it is now: a change since the lists were begun has them made again after this.
 				const assets::AssetDefinition& plant = *registry.getDefinitionById(patch.next->crop);
 				listBlock(*patch.next, grounds[index].ground, plant, patch.toList.back(), frame);
@@ -148,7 +154,6 @@ namespace worldview {
 				patch.shown = std::exchange(patch.next, std::nullopt);
 				queue.pop_front();
 			}
-			break;
 		}
 	}
 
@@ -168,7 +173,7 @@ namespace worldview {
 			if (mesh == nullptr || mesh->vertices.empty()) {
 				return;
 			}
-			handle = cedar::Primitives::uploadInstancedMesh(*mesh, kInstancesADraw);
+			handle = cedar::Primitives::uploadInstancedMesh(*mesh, kStandsInABlock);
 			stage.heightMeters = std::max(stage.heightMeters, cedar::computeBounds(*mesh).height);
 			for (const cedar::Vec2& vertex : mesh->vertices) {
 				stage.reachMeters = std::max(stage.reachMeters, glm::length(glm::vec2(vertex)));

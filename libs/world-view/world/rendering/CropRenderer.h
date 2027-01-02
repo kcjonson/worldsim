@@ -5,8 +5,8 @@
 // (fields/StandLayout.h), so lists are all that is kept, and any of them can be made again at any time. A patch's are split
 // into blocks of ground, in metres from a block's middle along its rows, and only blocks in view are sent.
 //
-// A patch is listed again when its ground changes or a day moves a stand of it to another stage: one block a frame, of one
-// patch at a time, and the lists before draw until all the new ones are there. Meshes come from the registry's templates,
+// A patch is listed again when its ground changes or a day moves a stand of it to another stage: a few blocks a frame, one
+// patch after another, and the lists before draw until all the new ones are there. Meshes come from the registry's templates,
 // which the load makes for every stage of every crop, and go to the GPU one a frame once the crop is first sown, which is
 // before it sprouts. Main thread only.
 
