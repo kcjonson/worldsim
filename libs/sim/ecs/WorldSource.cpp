@@ -43,9 +43,13 @@ namespace ecs {
 		const uint32_t lifted = std::min(quantity, pile.quantity);
 		pile.quantity -= lifted;
 		if (lifted == 0 || pile.uniqueItem == kInvalidEntity) {
-			return Goods{defName, lifted};
+			Goods goods{defName, lifted};
+			goods.askedFor = pile.askedFor;
+			return goods;
 		}
-		return Goods{defName, lifted, {std::exchange(pile.uniqueItem, kInvalidEntity)}};
+		Goods goods{defName, lifted, {std::exchange(pile.uniqueItem, kInvalidEntity)}};
+		goods.askedFor = pile.askedFor;
+		return goods;
 	}
 
 	void layOnPile(ResourceStack& pile, Goods goods) {
@@ -58,6 +62,7 @@ namespace ecs {
 		if (goods.boundFor != kInvalidEntity) {
 			pile.boundFor = goods.boundFor;
 		}
+		pile.askedFor = pile.askedFor || goods.askedFor;
 		const HandedOver laid = goods.handOver(goods.quantity());
 		pile.quantity += laid.quantity;
 		pile.uniqueItem = laid.uniqueItem;

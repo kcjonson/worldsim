@@ -128,7 +128,7 @@ namespace ecs {
 			hash.addAll(
 				source.itemDefName, source.quantity, source.sourcePosition, source.sourceDefName, source.destroySource, source.regrowthTime,
 				source.clears, source.setsAside, source.dropAt, source.leavesGoods, source.sourceStorageId, source.uniqueItem,
-				source.leavesMinimum, source.boundFor, source.asEquipment, source.workPerSecond
+				source.leavesMinimum, source.boundFor, source.askedFor, source.asEquipment, source.workPerSecond
 			);
 		}
 		void add(StateHash& hash, const WorkedBlueprint& work) { hash.addAll(work.targetEntityId, work.skillLevel); }
@@ -230,6 +230,7 @@ namespace ecs {
 						   task.navState, task.routeAskedAt, task.routeTicket != 0, task.routeGoal, task.awaitingSnap,
 						   task.snapWaitDecisions, task.routeFailureDecided
 					   );
+					   hash.add(task.routeAskedFrom);
 					   addEach(hash, task.sourceChoices, [](StateHash& into, const SourceChoice& choice) {
 						   into.addAll(choice.target, choice.goal);
 						   add(into, choice.sourceKey);
@@ -260,7 +261,7 @@ namespace ecs {
 					   });
 					   addEach(hash, memo.waysToProve, [](StateHash& into, const SourceReachMemo::WayToProve& way) {
 						   add(into, way.target);
-						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion);
+						   into.addAll(way.container, way.at, way.ticket != 0, way.beliefVersion, way.askedFrom);
 					   });
 					   addEach(hash, memo.queryRoundWidening, [](StateHash& into, const SourceReachMemo::QueryWidening& widening) {
 						   into.addAll(widening.query, widening.times);
@@ -544,7 +545,7 @@ namespace ecs {
 				   clothesToChange(world);
 		}
 
-		void add(StateHash& hash, const ItemStack& stack) { hash.addAll(stack.defName, stack.quantity, stack.uniqueItem); }
+		void add(StateHash& hash, const ItemStack& stack) { hash.addAll(stack.defName, stack.quantity, stack.uniqueItem, stack.askedFor); }
 		void add(StateHash& hash, const std::optional<ItemStack>& stack) {
 			hash.add(stack.has_value());
 			if (stack.has_value()) {
@@ -573,7 +574,7 @@ namespace ecs {
 					   }
 				   ) +
 				   sumOver<ResourceStack>(
-					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince, pile.boundFor); }
+					   world, [](StateHash& hash, const ResourceStack& pile) { hash.addAll(pile.quantity, pile.uniqueItem, pile.waitingSince, pile.boundFor, pile.askedFor); }
 				   ) +
 				   sumOver<Packaged>(
 					   world,

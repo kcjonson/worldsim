@@ -2618,6 +2618,7 @@ namespace assets {
 		struct Job {
 			AssetDefinition* def = nullptr;
 			TreeTraits		 traits;
+			std::string		 mark; // empty: unmarked
 			bool			 mature = false;
 			size_t			 defIndex = 0; // among the defs with jobs
 			BuiltTemplate	 built;
@@ -2644,6 +2645,9 @@ namespace assets {
 				for (uint16_t v = 0; v < def.ageClasses[a].variants; ++v) {
 					const TreeTraits traits{.ageClass = static_cast<uint8_t>(a), .variant = v};
 					jobs.push_back({.def = &def, .traits = traits, .mature = traits == mature, .defIndex = defIndex});
+					for (const std::string& mark : def.marks) {
+						jobs.push_back({.def = &def, .traits = traits, .mark = mark, .mature = traits == mature, .defIndex = defIndex});
+					}
 				}
 			}
 		}
@@ -2652,21 +2656,28 @@ namespace assets {
 			return;
 		}
 		// The def's mature variant 0 first, so filing the rest finds its routing decided. Ordered by
-		// name otherwise, so ids come out the same every load.
+		// name otherwise, so ids come out the same every load. The marked ones after every unmarked one: a mark that fails
+		// to draw leaves the def's unmarked templates built, and their ids are the same whatever marks are drawn.
 		std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) {
+			if (a.mark.empty() != b.mark.empty()) {
+				return a.mark.empty();
+			}
 			if (a.def->defName != b.def->defName) {
 				return a.def->defName < b.def->defName;
 			}
 			if (a.mature != b.mature) {
 				return a.mature;
 			}
-			return a.traits.ageClass != b.traits.ageClass ? a.traits.ageClass < b.traits.ageClass : a.traits.variant < b.traits.variant;
+			if (a.traits != b.traits) {
+				return a.traits.ageClass != b.traits.ageClass ? a.traits.ageClass < b.traits.ageClass : a.traits.variant < b.traits.variant;
+			}
+			return a.mark < b.mark;
 		});
 
 		const auto			 start = std::chrono::steady_clock::now();
 		foundation::TaskPool pool;
 		const std::vector<size_t> firstFailing = buildToFirstFailure(pool, jobs, defCount, [this](const Job& job) {
-			return buildTemplate(*job.def, job.traits, referenceDetailLevel(job.def->detailLevels), {});
+			return buildTemplate(*job.def, job.traits, referenceDetailLevel(job.def->detailLevels), job.mark);
 		});
 		for (size_t i = 0; i < jobs.size(); ++i) {
 			Job&		 job = jobs[i];
@@ -2674,18 +2685,20 @@ namespace assets {
 			if (i > failing) {
 				continue; // some are built and some not, as the threads had it, so none is filed
 			}
-			if (i == failing && !scriptMissing(*job.def)) { // AssetValidator reports a missing one, the parse a refused one
+			// AssetValidator reports a missing script, the parse a refused one, and checkGeneratorRuns what fails under a mark.
+			if (i == failing && job.mark.empty() && !scriptMissing(*job.def)) {
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
-			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
+			if (job.mark.empty() && job.traits.variant == 0 && job.built.collision.has_value() &&
+				!job.def->collisionFor(job.traits.ageClass).blocks()) {
 				job.def->setCollision(job.traits.ageClass, *job.built.collision);
 			}
-			insertTemplate(*job.def, job.traits, {}, std::move(job.built));
+			insertTemplate(*job.def, job.traits, job.mark, std::move(job.built));
 		}
 		admitCollisionShapes(names);
 		LOG_INFO(
 			Engine,
-			"Prewarmed %zu tree variants in %.1f ms",
+			"Prewarmed %zu tree templates in %.1f ms",
 			jobs.size(),
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
 		);
@@ -2803,8 +2816,7 @@ namespace assets {
 					if (!built(name, traits, {})) {
 						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = rank, .mark = {}});
 					}
-					// The marked templates a def draws, so a first mark builds no Lua on the game thread. Ranked after
-					// every unmarked one: off the load, and behind the silhouettes a click is likelier to want.
+					// Those of the marked templates a def draws, behind the silhouettes a click is likelier to want.
 					for (const std::string& kind : def.marks) {
 						if (!built(name, traits, kind)) {
 							rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = kMarkedRank + rank, .mark = kind});

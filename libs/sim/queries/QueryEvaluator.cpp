@@ -679,7 +679,23 @@ namespace queries {
 
 		void weighRows() {
 			evaluator.rowWeights.assign(rows.size(), 0.0F);
-			distanceAbove = request.withinMeters;
+			// What lies farther from him than the far side of `sourcesNear` is off it.
+			if (request.sourcesNear.has_value()) {
+				const float toMiddle = ecs::metersApart(request.position, request.sourcesNear->at);
+				sourceReach = toMiddle + request.sourcesNear->meters;
+				const auto reachTo = [&](const ecs::PlaceKey& key) {
+					const float meters = ecs::metersApart(request.position, ecs::placeKeyCentre(key));
+					sourceReach = std::max(sourceReach, meters + ecs::kPlaceKeyCentreReachMeters);
+				};
+				std::ranges::for_each(request.neededFromAfar, reachTo);
+				if (request.setOutFor.has_value()) {
+					reachTo(*request.setOutFor);
+				}
+				sourceReach = std::min(sourceReach, request.withinMeters);
+			} else {
+				sourceReach = request.withinMeters;
+			}
+			distanceAbove = sourceReach;
 			uint64_t traits = conditionStamp;
 			for (const std::string& trait : request.traits) {
 				traits = combined(traits, std::hash<std::string_view>{}(trait));
@@ -735,6 +751,14 @@ namespace queries {
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(combined(traits, reading.kinds), request.gateStamp);
 			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16) | (uint64_t{reading.bumps} << 24));
+			if (request.sourcesNear.has_value()) {
+				stamp = combined(stamp, std::hash<world::WorldPoint>{}(request.sourcesNear->at));
+				stamp = combined(stamp, std::bit_cast<std::uint32_t>(request.sourcesNear->meters));
+				for (const ecs::PlaceKey& key : request.neededFromAfar) {
+					stamp = combined(stamp, std::hash<ecs::PlaceKey>{}(key));
+				}
+				stamp = combined(stamp, request.setOutFor.has_value() ? std::hash<ecs::PlaceKey>{}(*request.setOutFor) : 0U);
+			}
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
 				stamp = combined(stamp, goal.goalId);
@@ -1911,13 +1935,19 @@ namespace queries {
 			return horizonFor(seed.bound, seed.meterWeight, wayMeters, fallbackPhase, !fallbackPhase && seed.terms->preferredBelow);
 		}
 
-		/// Whether `candidate` is a source past the request's reach. Which of them is depends on where he stands, so a wait is
-		/// good for that spot alone.
+		[[nodiscard]] bool isNeededFromAfar(const QueryCandidate& candidate) const {
+			const ecs::PlaceKey* key = candidate.thing();
+			return key != nullptr && (*key == request.setOutFor || std::ranges::binary_search(request.neededFromAfar, *key));
+		}
+
+		/// Whether `candidate` is a source past the request's reach, or off its ground. Which of them is past its reach depends on
+		/// where he stands, so a wait is good for that spot alone; which are off its ground doesn't.
 		[[nodiscard]] bool tooFar(const QueryCandidate& candidate) {
 			const bool source = candidate.kind() == CandidateKind::Thing || candidate.kind() == CandidateKind::StorageContainer;
 			const bool past = source && candidate.distance > request.withinMeters;
 			pastReach = pastReach || past;
-			return past;
+			return past || (source && request.sourcesNear.has_value() &&
+							ecs::metersApart(request.sourcesNear->at, candidate.position) > request.sourcesNear->meters && !isNeededFromAfar(candidate));
 		}
 
 		// --- Candidates from memory ---
@@ -2318,7 +2348,7 @@ namespace queries {
 				if (!seed.walked || (preferClass == 0 && !fallbackPhase && seed.terms->preferredBelow)) {
 					continue;
 				}
-				const float reach = std::min(reachOfAdded(seed.through != nullptr ? seed.through->meters : 0.0F), request.withinMeters);
+				const float reach = std::min(reachOfAdded(seed.through != nullptr ? seed.through->meters : 0.0F), sourceReach);
 				seed.next = 0;
 				while (const std::optional<SeedStep> step = nextStepOf(index)) {
 					if (std::sqrt(step->distanceSquared) > reach + kHorizonSlackMeters) {
@@ -3286,7 +3316,9 @@ namespace queries {
 		std::span<const FactRowPlan> rows;
 		/// Which conditional rows apply; 0 when none does.
 		uint64_t conditionStamp = 0;
-		/// The smallest `<exclude fact="distance" above>` among the rows that apply, and the request's reach.
+		/// How far from him a source can be: the request's reach, and the far side of its ground.
+		float sourceReach = kInfinity;
+		/// The smallest `<exclude fact="distance" above>` among the rows that apply, and `sourceReach`.
 		float distanceAbove = kInfinity;
 		/// Something known lay past the request's reach (QueryRequest::withinMeters).
 		bool pastReach = false;

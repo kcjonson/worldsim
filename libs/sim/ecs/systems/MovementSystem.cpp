@@ -145,6 +145,7 @@ void MovementSystem::stall(EntityID entity, const Location& location, MovementTa
     nav->cancelRoute(task->routeTicket);
     task->routeTicket = nav->refusedRoute();
     task->routeGoal = task->targetPosition;
+    task->routeAskedFrom = location.point;
     // Another mover moves on, so with one against him the refusal leaves no verdict on the target.
     task->routeBeliefVersion = byAnotherMover ? kNoBelief : memory->beliefVersion;
 }

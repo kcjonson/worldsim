@@ -61,6 +61,7 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
+#include <ticks/Tick.h>
 
 #include <algorithm>
 #include <array>
@@ -180,9 +181,11 @@ namespace ecs::test {
 						return takeWorldSource(executor, *world, pendingRemoval, defName, at, take, seconds);
 					}
 				);
-				action.setDropResourceCallback(countedDrops([this](
-												   const std::string& defName, world::WorldPoint at, uint32_t quantity, world::WorldPoint
-											   ) { drops.push_back({.defName = defName, .at = at, .quantity = quantity}); }));
+				action.setDropResourceCallback([this](Goods goods, world::WorldPoint at, world::WorldPoint) {
+					Drop drop{.defName = goods.defName(), .at = at, .askedFor = goods.askedFor};
+					drop.quantity = unitsOf(std::move(goods));
+					drops.push_back(std::move(drop));
+				});
 				world->getSystem<AIDecisionSystem>().setDropResourceCallback(countedDrops(
 					[this](const std::string& defName, world::WorldPoint, uint32_t quantity, world::WorldPoint) {
 						if (defName == "Wood") {
@@ -501,6 +504,7 @@ namespace ecs::test {
 				std::string		  defName;
 				world::WorldPoint at;
 				uint32_t		  quantity = 0;
+				bool			  askedFor = false;
 			};
 			std::vector<Drop>		  drops;
 			WildAnimals				  animals;
@@ -1324,6 +1328,54 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return world->getComponent<Inventory>(container)->getQuantity("Wood") == 6; }, 600));
 	}
 
+	// Without it all but the last armful of a marked wood far from storage lies where it was cut.
+	TEST_F(MarkedWorkTest, WhatComesOfAMarkIsHauledInFromAfarAndWhatJustLiesThereIsNot) {
+		playedAFrame = ticks::kSeconds;
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition carryable = *registry.getDefinition("Wood");
+		carryable.capabilities.carryable = assets::CarryableCapability{1};
+		registry.registerTestDefinition(std::move(carryable));
+		const std::vector<glm::vec2> trees{{96.0F, 0.0F}, {99.0F, 0.0F}};
+		plantTrees(trees);
+		const EntityID colonist = createColonist({90.0F, 0.0F}, trees);
+		const EntityID container = wantWood();
+		world->getComponent<StorageConfiguration>(container)->rules[0].minAmount = 0;
+		const uint32_t wood = registry.getDefNameId("Wood");
+		int setDown = 0;
+		std::vector<std::pair<world::WorldPoint, Goods>> landing;
+		world->getSystem<AIDecisionSystem>().setDropResourceCallback([&](Goods goods, world::WorldPoint at, world::WorldPoint) {
+			landing.emplace_back(at, std::move(goods));
+		});
+		const auto landAll = [&] {
+			for (auto& [at, goods] : landing) {
+				makeLoosePile(*world, world->createEntity(), at, std::move(goods));
+				world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, registry.getCapabilityMask(wood));
+				++setDown;
+			}
+			landing.clear();
+		};
+		const auto stored = [&] { return world->getComponent<Inventory>(container)->getQuantity("Wood"); };
+		for (const glm::vec2& tree : trees) {
+			markTree(tree);
+		}
+		EXPECT_TRUE(runUntil([&] {
+			landAll();
+			return stored() == 12;
+		}, ticks::updatesFor(300.0))) << "both armfuls";
+		EXPECT_EQ(setDown, 1) << "the first tree's, before the second";
+
+		const EntityID unasked = world->createEntity();
+		const world::WorldPoint at = fromLanding(96.0F, 3.0F);
+		ecs::setPosition(*world, unasked, at);
+		makeLoosePile(*world, unasked, wood, at, 6);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(at, wood, registry.getCapabilityMask(wood));
+		EXPECT_FALSE(runUntil([&] { return stored() > 12; }, ticks::updatesFor(100.0))) << "nobody asked for it";
+		world->getComponent<ResourceStack>(unasked)->askedFor = true;
+		ecs::storageChanged(*world);
+		EXPECT_TRUE(runUntil([&] { return stored() == 18; }, ticks::updatesFor(200.0)));
+		EXPECT_FALSE(std::ranges::any_of(world->getComponent<Inventory>(container)->items, &ItemStack::askedFor)) << "stored, it is like any other";
+	}
+
 	// A chopper who may haul nothing leaves each marked tree's wood where it fell, and each cut completes its mark.
 	TEST_F(MarkedWorkTest, AMarkedCutWhoseGoodsAreLeftCompletesItsMark) {
 		const std::vector<glm::vec2> trees{{6.0F, 0.0F}, {9.0F, 0.0F}};
@@ -1346,6 +1398,22 @@ namespace ecs::test {
 			EXPECT_TRUE(std::ranges::any_of(drops, [&](const Drop& drop) {
 				return drop.quantity == 6 && world::distanceMeters(drop.at, kLanding + tree) < 2.0;
 			}));
+		}
+	}
+
+	// Without it what is cut to clear a site is hauled in from as far as what the player marked.
+	TEST_F(MarkedWorkTest, WhatIsCutToClearASiteIsNotAskedFor) {
+		const glm::vec2 siteTree{14.0F, 10.0F};
+		const glm::vec2 playerTree{20.0F, 10.0F};
+		plantTrees({siteTree, playerTree});
+		const EntityID colonist = createColonist({10.0F, 10.0F}, {siteTree, playerTree});
+		setPriority(colonist, "hauling", kWorkForbidden);
+		clearTreeForASite(siteTree);
+		markTree(playerTree);
+		ASSERT_TRUE(runUntil([&] { return !treeStands(siteTree) && !treeStands(playerTree) && drops.size() == 2; }));
+		for (const Drop& drop : drops) {
+			const bool isPlayers = world::distanceMeters(drop.at, kLanding + playerTree) < world::distanceMeters(drop.at, kLanding + siteTree);
+			EXPECT_EQ(drop.askedFor, isPlayers);
 		}
 	}
 
@@ -2009,6 +2077,7 @@ namespace ecs::test {
 		EXPECT_EQ(carcassesDropped(), 1U);
 		ASSERT_FALSE(drops.empty());
 		EXPECT_LT(glm::length(world::offset(drops.back().at, fell)), 0.01F) << "the carcass is left where the deer fell";
+		EXPECT_TRUE(drops.back().askedFor);
 		EXPECT_FALSE(marks->registry().marked(animal));
 		EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsDynamicEntity(animal)) << "a dead deer is still remembered";
 		EXPECT_TRUE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Marked).empty());

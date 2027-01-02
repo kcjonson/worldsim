@@ -65,8 +65,9 @@ When a container is given to someone, the shared things in it are hauled to shar
 
 An owned thing is hauled as a shared one is, by the storage rules of the containers that could take it and by the same limits of distance and priority. A shared container takes anybody's things. An owned one takes only its owner's.
 
-- The owner's own container is strongly preferred. It nearly always wins, over a shared one of any level. A Low one can lose to a Critical shared one close by: beside the thing, to one 16 m nearer; 100 m from it, to one 42 m nearer. What stays in shared storage then is fine.
+- The owner's own container is strongly preferred. It nearly always wins, over a shared one of any level. A Low one can lose to a Critical shared one close by: beside the thing, to one 16 m nearer; 50 m from it, to one 23 m nearer. What stays in shared storage then is fine.
 - Things in shared storage are moved to the owner's container by the same preference.
+- Only containers within 50 m of the thing count, or within 2 km when they are short of a minimum ([How far goods come](./hauling-priority.md#how-far-goods-come)).
 - An owned thing in a shared container counts toward its minimum and maximum, like any other.
 - Nothing goes back and forth. Shared storage never pulls a thing out of its owner's container while that container accepts it, short of a minimum or not. Between two shared containers the ordinary rules hold, minimums included. Between two of the same owner's, only a higher level pulls.
 - A minimum doesn't keep a thing from its owner's own container.

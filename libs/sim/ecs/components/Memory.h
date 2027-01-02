@@ -148,8 +148,9 @@ namespace ecs {
 		/// Movers seen, by who each is: a colonist by the entity, a wild animal by its key, which outlasts its entity.
 		std::unordered_map<MoverName, KnownDynamicEntity> knownDynamicEntities;
 
-		/// Crates seen, each by where it lay at the last sighting: a packaged thing is none of what it holds, so it is no world
-		/// entity, and one moved since is not known where it lies now. Vision drops one that is no longer a crate.
+		/// Crates seen, each by where it lay at the last sighting, or where he knew the item to stand as it was packed
+		/// (ecs::package): a packaged thing is none of what it holds, so it is no world entity, and one moved since is not known
+		/// where it lies now. Vision drops one that is no longer a crate.
 		std::unordered_map<EntityID, PlaceKey> knownCrates;
 
 		/// Places he knows to be bare, having taken the last of what lay there or seen it gone, while somebody else in the

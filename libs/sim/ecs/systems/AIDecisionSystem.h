@@ -265,6 +265,10 @@ struct ChainOffer {
 	/// by; and the trip for the source it picked, which rankGatheringLegs compares with the root's other sources.
 	std::optional<queries::SupplyReading> supply;
 	std::optional<queries::SupplyTrip>	  trip;
+	/// The ground its source must lie on, for goods that only stock a storage container; none for anywhere in reach.
+	std::optional<queries::GroundNear> sourcesNear;
+	/// The pile he is on his way to for this very haul, which he may take wherever it lies.
+	std::optional<PlaceKey> pileSetOutFor;
 	/// Its place in the decision's work awaiting room (AIDecisionSystem::awaitingRoomOf); none for any other.
 	std::optional<std::size_t> awaitingRoomAt;
 	/// What a pile or a storage container its source query picked has left for him (QueryCandidate::left).
@@ -867,7 +871,9 @@ private:
 	/// is not taken, and he decides again at once. No known way: he stops (NavState::CantFindWayTo,
 	/// failRoute), a verdict on every target. Ground on its way: not a failure, he waits (AwaitingMesh)
 	/// and asks again once awaitedGroundDue. No known way for a colonist the snap holds inside a
-	/// placed obstacle is "not now": he stands (awaitingSnap) until the snap lets go.
+	/// placed obstacle is "not now": he stands (awaitingSnap) until the snap lets go. One that came without a search,
+	/// from a point no route can start at any more (Task::routeAskedFrom), is asked again from where he stands now, or
+	/// fails with no verdict (StartBlocked) when none can start there either.
 	void takeRouteAnswer(EntityID entity, struct Task& task, world::WorldPoint position, const struct Memory& memory,
 						 struct MovementTarget& movementTarget);
 
@@ -907,7 +913,7 @@ private:
 	enum class RouteFailure : std::uint8_t {
 		NoStandPoint, // nowhere to stand beside the target: a verdict on it
 		NoKnownWay,	  // the route's answer: a verdict on every target, unless his belief moved since it was asked
-		SnapHeld	  // the snap held him past the wait: his start was the problem, no verdict
+		StartBlocked  // no route can start where he stands, or the snap held him past the wait: no verdict
 	};
 
 	/// The route stands as failed: stopped, CantFindWayTo, and, by `why`, a verdict on every target it was
@@ -1738,6 +1744,8 @@ private:
 
 	/// Whether he remembers a pile of `item` that work may take: a carryable item, something of it remembered as carryable.
 	[[nodiscard]] bool knowsPileOf(const ChainDecision& decision, uint32_t item);
+	/// The same of a pile `offer` may take from, where its sources are to lie near.
+	[[nodiscard]] bool knowsPileFor(const ChainDecision& decision, const ChainOffer& offer);
 
 	/// `option` as one he has no room for: it names no source and no holder.
 	static void showNoRoom(EvaluatedOption& option);
@@ -1803,6 +1811,7 @@ private:
 		uint32_t			   item = 0;
 		double				   longestWait = 0.0;
 		std::vector<BoundPile> bound;
+		std::vector<PlaceKey>  awaited; // isAwaitedInStorage, in order
 
 		/// The pile nearest him of those cut for `container`, less those all spoken for or with no way to.
 		[[nodiscard]] std::optional<PlaceKey> nearestFor(EntityID container) const;

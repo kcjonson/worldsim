@@ -390,6 +390,7 @@ namespace ecs {
 			}
 			// Off the live component, so the pile tracks what is left, and back on it what he can't hold.
 			Goods		   goods = liftFromPile(*pile.stack, source.itemDefName, twoHandPile ? requested : std::min(requested, room));
+			goods.askedFor = goods.askedFor && !source.asEquipment;
 			const uint32_t lifted = goods.quantity();
 			goods = twoHandPile ? ecs::addArmful(inventory, harvestRegistry, std::move(goods)) : seat(std::move(goods));
 			added = lifted - goods.quantity();
@@ -438,6 +439,7 @@ namespace ecs {
 				const ResourceDraw draw =
 					m_onDecrementResource(source.sourceDefName, sourceAt, request);
 				Goods drawn = makeGoods(*world, source.itemDefName, draw.removed);
+				drawn.askedFor = source.askedFor;
 				drawn.join(inventory.addItem(drawn.split(packRoom)));
 				added = draw.removed - drawn.quantity();
 				dropUncarried(std::move(drawn));
@@ -485,6 +487,7 @@ namespace ecs {
 					// crafted/holds a one-hand axe, it sits in a hand and would block the lift; stow it
 					// (belt -> pack -> drop) first so the wood goes into the hands rather than dropping.
 					Goods felled = makeGoods(*world, source.itemDefName, source.quantity);
+					felled.askedFor = source.askedFor;
 					if (!source.leavesGoods) {
 						stowHeldToolsForArmful(taker, inventory, colonistPosition);
 						felled = ecs::addArmful(inventory, harvestRegistry, std::move(felled));
@@ -517,6 +520,7 @@ namespace ecs {
 				if ((take > 0 || clears || givesAll) && takeSource(leaves) == SourceState::Ready) {
 					const uint32_t yield = cut || clears ? source.quantity : take;
 					Goods		   goods = makeGoods(*world, source.itemDefName, yield);
+					goods.askedFor = source.askedFor;
 					goods.join(seat(goods.split(take)));
 					added = yield - goods.quantity();
 					dropUncarried(std::move(goods));

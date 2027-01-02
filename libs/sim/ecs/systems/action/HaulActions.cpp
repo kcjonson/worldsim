@@ -52,7 +52,9 @@ namespace ecs {
 				LOG_DEBUG(Engine, "[Action] %s was not put away: it is gone, or its storage container no longer takes it", receiver.itemDefName.c_str());
 				return false;
 			}
-			[[maybe_unused]] const Goods left = world->getComponent<Inventory>(container)->addItem(takeItem(inventory, receiver.uniqueItem));
+			Goods thing = takeItem(inventory, receiver.uniqueItem);
+			thing.askedFor = false;
+			[[maybe_unused]] const Goods left = world->getComponent<Inventory>(container)->addItem(std::move(thing));
 			assert(left.empty() && "a storage container that takes it has room");
 			storageChanged(*world);
 			garmentMoved(*world, receiver.uniqueItem);
@@ -106,7 +108,9 @@ namespace ecs {
 					receiver.itemDefName.c_str(), static_cast<unsigned long long>(stationEntity));
 				return false;
 			}
-			static_cast<void>(stationInv->addItem(removeShared(*world, inventory, receiver.itemDefName, added)));
+			Goods goods = removeShared(*world, inventory, receiver.itemDefName, added);
+			goods.askedFor = false;
+			static_cast<void>(stationInv->addItem(std::move(goods)));
 			settleMaterial(*world, stationEntity, registry.getDefNameId(receiver.itemDefName));
 
 			LOG_INFO(
@@ -175,6 +179,7 @@ namespace ecs {
 			if (added > 0) {
 				Goods						goods = removeShared(*world, inventory, receiver.itemDefName, added);
 				const std::vector<EntityID> items(goods.uniqueItems().begin(), goods.uniqueItems().end());
+				goods.askedFor = false;
 				static_cast<void>(storageInv->addItem(std::move(goods)));
 				storageChanged(*world);
 				for (const EntityID item : items) {
@@ -259,6 +264,14 @@ namespace ecs {
 		// him if he carried it, and a new placement is offered as any is.
 		if (const auto* packaged = world->getComponent<Packaged>(packagedEntity);
 			packaged != nullptr && (packaged->targetPosition != installed.targetPosition || packaged->targetRotation != installed.targetRotation)) {
+			if (carried) {
+				setDownPackage(*world, inventory, action.startPosition, onSetDownSpot);
+			}
+			return false;
+		}
+		// Something was put on its spot meanwhile: it waits as a crate until that is carried off.
+		if (auto* constructionSystem = world->tryGetSystem<ConstructionSystem>(); constructionSystem != nullptr &&
+			world->hasComponent<Packaged>(packagedEntity) && !constructionSystem->followPlacement(packagedEntity)) {
 			if (carried) {
 				setDownPackage(*world, inventory, action.startPosition, onSetDownSpot);
 			}

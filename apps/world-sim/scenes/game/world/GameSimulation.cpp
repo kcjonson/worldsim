@@ -246,6 +246,7 @@ namespace world_sim {
 		aiDecisionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		actionSystem.setSetDownSpotCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
 		constructionSystem.setPackagedSetDownCallback([this](world::WorldPoint at) { return placing->crateSetDownSpot(at); });
+		constructionSystem.setThingGround([this](ecs::EntityID thing) { return placing->groundCoveredBy(thing); });
 		const auto regrowingUntil = [this](uint32_t defNameId, world::WorldPoint at, double now) {
 			return ecs::worldSourceRegrowingUntil(placement, defNameId, at, now);
 		};
@@ -464,7 +465,7 @@ namespace world_sim {
 				return;
 			}
 			for (const auto& [defName, salvageQty] : *salvage) {
-				dropOffStructure(ecs::makeGoods(ecsWorld, defName, salvageQty), dropPos, dropPos);
+				dropOffStructure(ecs::makeSalvage(ecsWorld, defName, salvageQty), dropPos, dropPos);
 			}
 			notices.toast("Demolition complete", "Part of the foundation removed", sitka::ToastSeverity::Info);
 			pendingRemovals.push_back(blueprintEntity);
@@ -481,7 +482,7 @@ namespace world_sim {
 			blueprint != nullptr && !blueprint->delivered.empty()) {
 			const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 			for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
-				dropOffStructure(ecs::makeGoods(ecsWorld, defName, salvageQty), dropPos, dropPos);
+				dropOffStructure(ecs::makeSalvage(ecsWorld, defName, salvageQty), dropPos, dropPos);
 			}
 		}
 

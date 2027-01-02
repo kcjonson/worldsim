@@ -7,6 +7,7 @@
 #include "../ChunkHolding.h"
 #include "../ClothesChange.h"
 #include "../ColonyMembership.h"
+#include "../FieldSeed.test.h"
 #include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
@@ -70,6 +71,7 @@
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "StorageGoalSystem.h"
+#include "StripSystem.h"
 #include "TimeSystem.h"
 #include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
@@ -84,6 +86,9 @@
 #include <ecs/EntityPosition.h>
 #include <ecs/RouteMeters.test.h>
 #include <construction/ConstructionWorld.h>
+#include <fields/FieldStore.h>
+#include <fields/FieldTestSupport.h>
+#include <fields/WorkedGround.h>
 
 #include "../ItemCounts.test.h"
 
@@ -1180,6 +1185,20 @@ namespace ecs::test {
 		ASSERT_NE(placement, options.end());
 		EXPECT_EQ(placement->status, OptionStatus::Reserved);
 		EXPECT_EQ(placement->reservedBy, installer);
+	}
+
+	// Any way off its spot, however short, it is picked up first.
+	TEST_F(ChainClaimsTest, ACrateCloseToItsSpotIsLiftedBeforeItIsInstalled) {
+		const EntityID crate = world->createEntity();
+		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.4F, 0.0F)});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(placingLeg(colonist), 0U);
+		act(colonist, {3.0F, 0.0F});
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(crate));
 	}
 
 	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
@@ -3946,6 +3965,31 @@ namespace ecs::test {
 		EXPECT_EQ(cutting(first) + cutting(second), 1);
 	}
 
+	/// Shipped text and what stands in its place.
+	using Replacement = std::pair<std::string, std::string>;
+
+	/// The shipped priority tuning with each of `replacements` made.
+	static bool loadTuningWith(const std::vector<Replacement>& replacements) {
+		const test_support::TempFolder folder{"priority-tuning"};
+		std::ifstream				   file(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
+		std::string					   tuning{std::istreambuf_iterator<char>(file), {}};
+		for (const auto& [shipped, replacement] : replacements) {
+			const std::size_t at = tuning.find(shipped);
+			if (at == std::string::npos) {
+				return false;
+			}
+			tuning.replace(at, shipped.size(), replacement);
+		}
+		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
+		return assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml");
+	}
+
+	/// Stocking fetches from as far as any work, for what hauling prefers among goods past its own limit.
+	static const Replacement kStockFromAnywhere{"<withinMeters>50</withinMeters>", "<withinMeters>2000</withinMeters>"};
+	static bool stockFromAnywhere() {
+		return loadTuningWith({kStockFromAnywhere});
+	}
+
 	/// Crafts whose materials are in storage. Everything a storage container takes in is put back by its own hauling, so a
 	/// craft's fetch from it that came undone would show as its stock rising again.
 	class CraftFromStorageTest : public ChainFlowTest {
@@ -4563,24 +4607,10 @@ namespace ecs::test {
 		EXPECT_TRUE(leavesMinimum(*world, craft));
 	}
 
-	/// The shipped priority tuning with `shipped` replaced.
-	static bool loadTuningWith(const std::string& shipped, const std::string& replacement) {
-		const test_support::TempFolder folder{"priority-tuning"};
-		std::ifstream				   file(test_support::repoRoot() / "assets" / "config" / "arbitration" / "priority-tuning.xml");
-		std::string					   tuning{std::istreambuf_iterator<char>(file), {}};
-		const std::size_t			   at = tuning.find(shipped);
-		if (at == std::string::npos) {
-			return false;
-		}
-		tuning.replace(at, shipped.size(), replacement);
-		std::ofstream(folder.path() / "priority-tuning.xml") << tuning;
-		return assets::PriorityConfig::Get().loadFromFile(folder.path(), "priority-tuning.xml");
-	}
-
 	// On a rung that bumps, a craft wants 8 of a storage container's 10 while a pull has 5: short by 3, he takes the pull's
 	// share, though its minimum of 5 leaves nothing beyond that share.
 	TEST_F(CraftFromStorageTest, ABumpingCraftCountsTheMinimumAsHisToTake) {
-		ASSERT_TRUE(loadTuningWith(R"(<rung name="committed_work"/>)", R"(<rung name="committed_work" bumps="true"/>)"));
+		ASSERT_TRUE(loadTuningWith({{R"(<rung name="committed_work"/>)", R"(<rung name="committed_work" bumps="true"/>)"}}));
 
 		const EntityID source = storageHolding({3.0F, 0.0F}, "Stick", 10, {});
 		setMinimum(source, "Stick", 5);
@@ -4759,6 +4789,7 @@ namespace ecs::test {
 	// first turns to the lone Stick, the second then to the pile of five, and so on at every decision. The second's own pick
 	// is weighed for all the room, the first having covered the minimum: for five units the pile at (30, 30) would win.
 	TEST_F(CraftFromStorageTest, TwoColonistsFillingOneMinimumKeepTheTripsTheySetOutOn) {
+		ASSERT_TRUE(stockFromAnywhere());
 		const EntityID first = createColonist({-18.0F, 9.0F});
 		const EntityID second = createColonist({-3.0F, -13.0F});
 		ruledStorageContainer(
@@ -5341,6 +5372,31 @@ namespace ecs::test {
 		}
 	}
 
+	// Without it he is shown as having no room for goods nobody would fetch.
+	TEST_F(RefillFirstTest, OnlyAPileHeMayHaulIsOneHeHasNoRoomFor) {
+		for (const float pastBox : {30.0F, 70.0F}) {
+			for (const bool askedFor : {false, true}) {
+				SCOPED_TRACE(::testing::Message() << pastBox << " m from the container, asked for " << askedFor);
+				startOver();
+				registerItem("Log", 2, 2.5F);
+				const uint32_t logId = assets::AssetRegistry::Get().getDefNameId("Log");
+				boxFor({0.0F, 10.0F}, "Wood", 0);
+				boxFor({10.0F, 0.0F}, "Log", 0);
+				const EntityID hauler = createHauler({0.0F, 0.0F});
+				scatterWood(std::array{hauler}, 3);
+				ASSERT_TRUE(lift(std::array{hauler}, "Wood"));
+				const EntityID logs = makePile({10.0F + pastBox, 0.0F}, logId, 4);
+				world->getComponent<ResourceStack>(logs)->askedFor = askedFor;
+				remember(hauler, {10.0F + pastBox, 0.0F}, "Log", assets::CapabilityType::Carryable);
+				letEverybodyDecide();
+				const DecisionTrace& trace = *world->getComponent<DecisionTrace>(hauler);
+				EXPECT_EQ(std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+					return option.chainItem == logId && option.status == OptionStatus::NoRoom;
+				}), pastBox < 50.0F || askedFor);
+			}
+		}
+	}
+
 	// The box that falls short takes the very armful he is gathering for another: he brings it there, and drops none of it.
 	TEST_F(RefillFirstTest, AnArmfulForOneBoxGoesToTheOneThatFallsShortOfIt) {
 		const EntityID woodBox = boxFor({0.0F, 10.0F}, "Wood", 0);
@@ -5609,6 +5665,7 @@ namespace ecs::test {
 				 }) {
 				SCOPED_TRACE(::testing::Message() << each.name << ", the container " << walkIn << " m off");
 				startOver();
+				ASSERT_TRUE(stockFromAnywhere());
 				stoneBox = boxFor({0.0F, 0.0F}, "Stone", 0);
 				const StorageRule sticks{.defName = "Stick", .category = assets::ItemCategory::RawMaterial};
 				const glm::vec2	  coatBox = each.coatBoxPast > 0.0F ? glm::vec2{walkIn + kCoatMeters + each.coatBoxPast, 0.0F} : glm::vec2{0.0F, 1.0F};
@@ -5669,6 +5726,7 @@ namespace ecs::test {
 			  Case{"the player, an armful", Takes::Player, "Wood"}}) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			const EntityID				  box = boxFor({0.0F, 0.0F}, each.item, 0);
 			const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
 			const std::array<EntityID, 1> hauler{createColonist({60.0F, 0.0F})};
@@ -5721,6 +5779,7 @@ namespace ecs::test {
 		for (uint32_t seed = 1; seed <= 150; ++seed) {
 			SCOPED_TRACE(::testing::Message() << "seed " << seed);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			for (const char* bulky : {"Log", "Beam", "Trunk"}) {
 				registerItem(bulky, 2, 2.5F);
 				registerHarvestable(std::string(bulky) + "Bush", bulky, 2, 2);
@@ -5844,6 +5903,7 @@ namespace ecs::test {
 		for (const char* item : {"Stone", "Wood"}) {
 			SCOPED_TRACE(item);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			const EntityID				  box = boxFor({0.0F, 0.0F}, item, 0);
 			const EntityID				  farther = boxFor({0.0F, 30.0F}, item, 0);
 			const EntityID				  nearBox = boxFor({63.0F, 0.0F}, "Stick", 0);
@@ -5925,6 +5985,7 @@ namespace ecs::test {
 			  Case{"a Low one, and they are cut", true, StoragePriority::Low, 0, 0, 0}}) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			registerHarvestable("FullStickBush", "Stick", 12, 12);
 			const EntityID near = boxFor({10.0F, 0.0F}, "Stick", 0, 2);
 			world->getComponent<StorageConfiguration>(near)->rules.back().priority = StoragePriority::Low;
@@ -6691,6 +6752,7 @@ namespace ecs::test {
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			const EntityID box = boxFor({0.0F, 0.0F}, "Stone", 0, each.stoneMinimum);
 			world->getComponent<StorageConfiguration>(box)->rules.push_back({.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
 			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
@@ -7266,6 +7328,7 @@ namespace ecs::test {
 			 }) {
 			SCOPED_TRACE(each.name);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			registerHarvestable("FullStickBush", "Stick", 5, 5);
 			const EntityID box = boxFor({0.0F, 0.0F}, each.byCategory ? "*" : "Stick", 0, each.minimum);
 			addItem(*world->getComponent<Inventory>(box), "Stick", each.held);
@@ -7304,6 +7367,7 @@ namespace ecs::test {
 
 	// Twenty stones 60 m past him cost less a stone than the one at 10 m, but add too much to his walk in: he adds the one.
 	TEST_F(HaulingScoreTest, AFarBiggerPileHidesNoNearOneThatJoinsTheLoad) {
+		ASSERT_TRUE(stockFromAnywhere());
 		const EntityID				  box = boxFor({0.0F, 0.0F}, "Stone", 0);
 		const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
 		remember(hauler[0], {0.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
@@ -7363,6 +7427,7 @@ namespace ecs::test {
 		for (const bool nearer : {false, true}) {
 			SCOPED_TRACE(nearer);
 			startOver();
+			ASSERT_TRUE(stockFromAnywhere());
 			boxFor({0.0F, 0.0F}, "Stone", 0);
 			const std::array<EntityID, 1> hauler{createColonist({20.0F, 0.0F})};
 			lay(hauler, {20.0F, 0.0F}, stoneId, 1);
@@ -7378,7 +7443,7 @@ namespace ecs::test {
 			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
 			EXPECT_EQ(getTask(hauler[0])->chain.source.position, fromLanding(68.0F, 0.0F));
 			// A distance that costs nothing sets no limit.
-			ASSERT_TRUE(loadTuningWith("<factor>300.0</factor>", "<factor>0</factor>"));
+			ASSERT_TRUE(loadTuningWith({{"<factor>300.0</factor>", "<factor>0</factor>"}, kStockFromAnywhere}));
 			letEverybodyDecide();
 			EXPECT_TRUE(goesForAnother(hauler[0], "Stone"));
 		}
@@ -12654,6 +12719,119 @@ namespace ecs::test {
 		}
 	}
 
+	// In a wall he knows of no route can start, which says nothing of the crate: he asks once a decision, and goes as soon as
+	// he is out of it.
+	TEST_F(ClaimsOnRealRoutesTest, AColonistInsideAWallHoldsNothingAgainstTheCrate) {
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const auto	   wall = construction.commitSegment(
+			construction::test::landingFrame(), {0, -2000}, {0, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version()
+		);
+		ASSERT_TRUE(wall.ok());
+		for (const auto id : wall.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+			world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+		}
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const world::WorldPoint spot = fromLanding(6.0F, 0.0F);
+		const EntityID			crate = world->createEntity();
+		ecs::setPosition(*world, crate, spot);
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		ASSERT_EQ(getTask(colonist)->navState, NavState::CantFindWayTo);
+
+		const auto holdsNothing = [&] {
+			const SourceReachMemo& memo = *world->getComponent<SourceReachMemo>(colonist);
+			return memo.verdictCount() == 0 && memo.waysToProve.empty();
+		};
+		EXPECT_TRUE(holdsNothing());
+		const std::uint64_t asked = nav->routeStats().requests;
+		constexpr int		kTicks = 50; // 5 s, ten decisions on the interval
+		for (int tick = 0; tick < kTicks; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
+		}
+		EXPECT_GE(nav->routeStats().requests - asked, 5U) << "he stopped asking";
+		EXPECT_LE(nav->routeStats().requests - asked, 12U) << "he asks oftener than he decides";
+
+		ecs::setPosition(*world, colonist, fromLanding(1.0F, 0.0F));
+		for (int tick = 0; tick < 600 && world->hasComponent<Packaged>(crate); ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(holdsNothing()) << "tick " << tick;
+		}
+		EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+	}
+
+	// A wall comes to stand where he asked from for the way to a crate he once found none to, before the answer is in. That says
+	// nothing of the crate: he asks again once he stands where a route can start, and sets it up.
+	TEST_F(ClaimsOnRealRoutesTest, AWayAskedForFromWhereAWallNowStandsIsNoVerdictOnTheCrate) {
+		for (const bool isOffItAlready : {false, true}) {
+			SCOPED_TRACE(isOffItAlready);
+			const float				north = isOffItAlready ? 40.0F : 0.0F;
+			const auto				northMillimeters = static_cast<std::int64_t>(north) * 1000;
+			const world::WorldPoint from = fromLanding(0.0F, north);
+			const world::WorldPoint beside = fromLanding(1.0F, north);
+			const world::WorldPoint spot = fromLanding(6.0F, north);
+			const EntityID			colonist = createColonist({0.0F, north});
+			// He knows of the wall before it is built, so its building leaves his belief as it was.
+			const auto wall = construction.commitSegment(
+				construction::test::landingFrame(), {0, northMillimeters - 2000}, {0, northMillimeters + 2000}, "Wood", "Standard",
+				construction::kInvalidFoundation, construction.version()
+			);
+			ASSERT_TRUE(wall.ok());
+			for (const auto id : wall.createdSegments) {
+				world->getComponent<Memory>(colonist)->rememberSegment(static_cast<std::uint64_t>(id));
+			}
+			nav->finishPendingBuilds();
+			ASSERT_TRUE(nav->hasMesh());
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, spot);
+			world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+			const auto memo = [&]() -> SourceReachMemo& { return *world->getComponent<SourceReachMemo>(colonist); };
+			const auto canStart = [&] {
+				const Memory& memory = *world->getComponent<Memory>(colonist);
+				return nav->canStartFrom(from, {&memory.knownSegments, &memory.knownOpenings}, colonist);
+			};
+			memo().waysToProve.push_back({.target = verdictKeyOf(EntityKey{crate}, spot)});
+			ASSERT_TRUE(canStart());
+			decide(colonist);
+			ASSERT_FALSE(running(colonist, "place_packaged"));
+			ASSERT_EQ(memo().waysToProve.size(), 1U);
+			const std::uint64_t ticket = memo().waysToProve.front().ticket;
+			ASSERT_TRUE(nav->routeTicketLive(ticket));
+			ASSERT_TRUE(memo().waysToProve.front().askedFrom == from);
+
+			for (const auto id : wall.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+			nav->finishPendingBuilds();
+			ASSERT_FALSE(canStart()) << "test setup: the wall isn't where he asked from";
+			ASSERT_TRUE(nav->routeTicketLive(ticket)) << "test setup: the wall came after the answer";
+			ASSERT_EQ(memo().waysToProve.front().beliefVersion, world->getComponent<Memory>(colonist)->beliefVersion);
+
+			for (int tick = 0; tick < 50 && !isOffItAlready; ++tick) {
+				ecs::setPosition(*world, colonist, from);
+				world->update(kTick);
+				ASSERT_EQ(memo().verdictCount(), 0U) << "tick " << tick;
+				ASSERT_EQ(memo().waysToProve.size(), 1U) << "tick " << tick;
+				ASSERT_TRUE(memo().waysToProve.front().ticket == ticket) << "he asked from inside the wall, tick " << tick;
+			}
+			EXPECT_EQ(nav->routeTicketLive(ticket), isOffItAlready) << "he never took the answer";
+
+			ecs::setPosition(*world, colonist, beside);
+			for (int tick = 0; tick < 600 && world->hasComponent<Packaged>(crate); ++tick) {
+				world->update(kTick);
+				ASSERT_EQ(memo().verdictCount(), 0U) << "tick " << tick;
+			}
+			EXPECT_FALSE(world->hasComponent<Packaged>(crate));
+			EXPECT_TRUE(memo().waysToProve.empty());
+			world->destroyEntity(colonist);
+		}
+	}
+
 	// A crate bound for a room with no door yet, while others' walls go up elsewhere, some of them in his sight: he lifts it
 	// at most once and builds on, and installs it soon after a door opens, with building still to do.
 	TEST_F(ClaimsOnRealRoutesTest, ACrateForARoomWithNoDoorYetWaitsForTheDoorWhileHeBuilds) {
@@ -13263,6 +13441,158 @@ namespace ecs::test {
 		ecs::storageChanged(*world);
 		letHimDecide();
 		EXPECT_FALSE(world->hasComponent<MinimumsBeingMet>(box));
+	}
+
+	/// Goods for a storage container at (200, 0), with somebody who knows of them at (0, 0).
+	class StockingDistanceTest : public RefillAgainstWorkTest {
+	  protected:
+		static constexpr float kBoxAt = 200.0F;
+
+		/// Whether somebody goes for a pile `meters` short of the container, which keeps `minimum` and is empty.
+		[[nodiscard]] bool goesForPile(float meters, uint32_t minimum) {
+			startOver();
+			const EntityID hauler = createColonist({0.0F, 0.0F});
+			boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Critical, minimum);
+			stonesAt(hauler, {kBoxAt - meters, 0.0F});
+			letHimDecide();
+			return running(hauler, "haul_from_pile");
+		}
+
+		/// The same for stones in a Low container.
+		[[nodiscard]] bool goesForStored(float meters, uint32_t minimum) {
+			startOver();
+			const EntityID hauler = createColonist({0.0F, 0.0F});
+			boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Critical, minimum);
+			storageHolding({kBoxAt - meters, 0.0F}, "Stone", 20, {hauler}, StoragePriority::Low);
+			ecs::storageChanged(*world);
+			letHimDecide();
+			return running(hauler, "haul_from_container");
+		}
+	};
+
+	// Without it somebody walks across the map for one stone nobody needs, or a minimum far from everything is never met.
+	TEST_F(StockingDistanceTest, StockingTakesWhatLiesNearTheContainerAndARefillGoesFarther) {
+		EXPECT_TRUE(goesForPile(49.0F, 0)) << "150 m from him, and near the container";
+		EXPECT_FALSE(goesForPile(51.0F, 0));
+		EXPECT_FALSE(goesForPile(199.0F, 0)) << "beside him, and far from the container";
+		EXPECT_TRUE(goesForPile(199.0F, 8));
+		EXPECT_TRUE(goesForStored(49.0F, 0));
+		EXPECT_FALSE(goesForStored(51.0F, 0));
+		EXPECT_TRUE(goesForStored(199.0F, 8));
+	}
+
+	// Without it the far pile, which he meets first, hides the one he may haul.
+	TEST_F(StockingDistanceTest, AFarPileBesideHimDoesNotHideOneNearTheContainer) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		stonesAt(hauler, {kBoxAt - 20.0F, 0.0F});
+		letHimDecide();
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		EXPECT_EQ(getTask(hauler)->chain.source.position, kLanding + glm::vec2(kBoxAt - 20.0F, 0.0F));
+	}
+
+	// Without it a minimum set goes unnoticed while the answer from before it is kept.
+	TEST_F(StockingDistanceTest, AMinimumSetLaterSendsHimFarther) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		letHimDecide();
+		ASSERT_FALSE(running(hauler, "haul_from_pile"));
+		setMinimum(box, "Stone", 8);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "haul_from_pile"));
+	}
+
+	// Without it a trip for one container's minimum goes on for another that is short of nothing.
+	TEST_F(StockingDistanceTest, ATripGoesOnForTheContainerItBeganForAlone) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 8);
+		boxOf({kBoxAt, 5.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		letHimDecide();
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		world->getComponent<StorageConfiguration>(box)->refuseItem("Stone", assets::ItemCategory::RawMaterial);
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+	}
+
+	// Without it the Work table tells of hauling that nobody will do.
+	TEST_F(StockingDistanceTest, TheWorkTableCountsNoneThatIsTooFar) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		world->addComponent<PlayerControlled>(hauler, PlayerControlled{});
+		const EntityID box = boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		stonesAt(hauler, {2.0F, 0.0F});
+		storageHolding({100.0F, 0.0F}, "Stone", 20, {hauler}, StoragePriority::Low);
+		ecs::storageChanged(*world);
+		const auto isCounted = [&] {
+			letHimDecide();
+			const OpenWorkCount count = countOpenWork(*world, ecs::testing::shippedEntries());
+			return std::ranges::any_of(count.work, [&](const OpenWork& each) {
+				const GoalTask* root = GoalTaskRegistry::Get().getGoal(each.rootGoalId);
+				return root != nullptr && root->destinationEntity == box;
+			});
+		};
+		EXPECT_FALSE(isCounted());
+		for (auto [pile, stack] : world->view<ResourceStack>()) {
+			stack.askedFor = true;
+		}
+		EXPECT_TRUE(isCounted());
+		for (auto [pile, stack] : world->view<ResourceStack>()) {
+			stack.askedFor = false;
+		}
+		setMinimum(box, "Stone", 8);
+		EXPECT_TRUE(isCounted());
+		setMinimum(box, "Stone", 0);
+		stonesAt(hauler, {kBoxAt - 20.0F, 0.0F});
+		EXPECT_TRUE(isCounted());
+	}
+
+	// Without it what he holds stays on him for good.
+	TEST_F(StockingDistanceTest, WhatHeHasAlreadyIsBroughtInFromAnywhere) {
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		boxOf({kBoxAt, 0.0F}, 0, StoragePriority::Medium, 0);
+		addItem(*world->getComponent<Inventory>(hauler), "Stone", 3);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "carry_in"));
+	}
+
+	class SeedFromAfarTest : public StockingDistanceTest {
+	  protected:
+		std::optional<fields::FieldStore> store;
+		fields::WorkedGround			  worked;
+	};
+
+	// Without it the seed cut for a field lies by the plants for good, or is fetched from afar with enough in storage.
+	TEST_F(SeedFromAfarTest, SeedAFieldLacksIsHauledInFromAfarAndNoLongerOnceNoneDoes) {
+		const uint32_t	  crop = ecs::test::defineCrop();
+		const std::string seed = ecs::test::kSeed;
+		store.emplace(fields::test::kRules);
+		auto& strips = world->registerSystem<StripSystem>();
+		strips.setFields(&*store, &worked);
+		strips.setGroundTaken([](EntityID) { return std::span<const TileGround>{}; });
+		const auto added = store->add(construction::test::landingFrame(), {{0, 0}, {20'000, 0}, {20'000, 1'000}, {0, 1'000}}, 0);
+		ASSERT_EQ(added.refusal, "");
+		ASSERT_EQ(store->setCrop(added.id, crop), "");
+		store->setEntity(added.id, world->createEntity());
+
+		const EntityID hauler = createColonist({0.0F, 0.0F});
+		const EntityID box = ruledStorageContainer({kBoxAt, 0.0F}, {StorageRule{.defName = seed, .category = assets::ItemCategory::Food}});
+		makePile({kBoxAt - 100.0F, 0.0F}, assets::AssetRegistry::Get().getDefNameId(seed), 5);
+		remember(hauler, {kBoxAt - 100.0F, 0.0F}, ecs::test::kSeed, assets::CapabilityType::Carryable);
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "haul_from_pile"));
+
+		ecs::test::setSeedIn(*world, box, 10); // all the field wants
+		ecs::storageChanged(*world);
+		letHimDecide();
+		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "he turned back halfway";
+
+		getTask(hauler)->clear();
+		letHimDecide();
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
 	}
 
 	struct SwitchedOffWork {
@@ -16001,8 +16331,8 @@ namespace ecs::test {
 			 }},
 			{"working",
 			 [&](EntityID owner) {
-				 makePile({-60.0F, 0.0F}, stoneId, 3);
-				 remember(owner, {-60.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+				 makePile({-40.0F, 0.0F}, stoneId, 3);
+				 remember(owner, {-40.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
 				 return runStill([&] { return running(owner, "haul_from_pile"); });
 			 }},
 		};
@@ -17231,6 +17561,15 @@ namespace ecs::test {
 		const EntityID shared = shelf({5.0F, 2.0F}, StoragePriority::Critical);
 		ASSERT_TRUE(arrives(axe, shared));
 		EXPECT_TRUE(stays(axe));
+	}
+
+	// Without it he crosses the map to put away one thing nobody is waiting for.
+	TEST_F(HaulForOwnerTest, HerAxeIsNotPutAwayInABoxFarFromIt) {
+		const EntityID axe = herAxe({5.0F, 0.0F});
+		shelf({60.0F, 0.0F}, StoragePriority::Critical, ana);
+		EXPECT_TRUE(stays(axe));
+		const EntityID near = shelf({54.0F, 0.0F}, StoragePriority::Low, ana);
+		EXPECT_TRUE(arrives(axe, near));
 	}
 
 	TEST_F(HaulForOwnerTest, NothingMovesBetweenEquals) {

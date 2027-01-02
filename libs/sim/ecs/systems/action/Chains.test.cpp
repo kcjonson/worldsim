@@ -6173,11 +6173,11 @@ namespace ecs::test {
 			bool			stopsTaking = false; // and another storage container beside it takes them
 		};
 		for (const Case& each : {
-				 Case{"Low to Medium, far off", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Nothing},
-				 Case{"the same, with a need on the way", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Need},
-				 Case{"the same, and the player takes him over", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Player},
-				 Case{"it stops taking them", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Nothing, true},
-				 Case{"it stops taking them once the player has let him go", StoragePriority::Low, StoragePriority::Medium, {104.0F, 0.0F}, 0, TakenOffBy::Player, true},
+				 Case{"Low to Medium, far off", StoragePriority::Low, StoragePriority::Medium, {52.0F, 0.0F}, 0, TakenOffBy::Nothing},
+				 Case{"the same, with a need on the way", StoragePriority::Low, StoragePriority::Medium, {52.0F, 0.0F}, 0, TakenOffBy::Need},
+				 Case{"the same, and the player takes him over", StoragePriority::Low, StoragePriority::Medium, {52.0F, 0.0F}, 0, TakenOffBy::Player},
+				 Case{"it stops taking them", StoragePriority::Low, StoragePriority::Medium, {52.0F, 0.0F}, 0, TakenOffBy::Nothing, true},
+				 Case{"it stops taking them once the player has let him go", StoragePriority::Low, StoragePriority::Medium, {52.0F, 0.0F}, 0, TakenOffBy::Player, true},
 				 Case{"Critical to a Low one short of its minimum", StoragePriority::Critical, StoragePriority::Low, {64.0F, 0.0F}, 6, TakenOffBy::Nothing},
 			 }) {
 			SCOPED_TRACE(each.name);

@@ -161,6 +161,9 @@ namespace ecs {
 		/// The storage container whose minimum the cut is for, which what drops of it remembers (ResourceStack::boundFor).
 		EntityID boundFor = kInvalidEntity;
 
+		/// The cut is of what the player marked or ordered, which its goods remember (Goods::askedFor).
+		bool askedFor = false;
+
 		/// A take from a storage container: the SOURCE storage container entity to take items FROM. When non-zero the
 		/// collection removes `quantity` of `itemDefName` from that storage container's Inventory (clamped to the live
 		/// quantity) instead of touching a ground entity; the pile/pool/single-shot ground paths are bypassed. 0 for a

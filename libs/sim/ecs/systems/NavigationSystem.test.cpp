@@ -5155,6 +5155,42 @@ TEST_F(ForwardSnapTest, IdleColonistBesideAWallStaysOnItsSide) {
 	EXPECT_LT(now.x, 10.9F - 0.1F - kAgentRadius) << "on its own side and out of the wall's band";
 }
 
+// An obstacle lands on two movers with a route asked for, one of them walking an older one: both are moved out and their
+// tickets dropped, as they were asked from inside it. One it misses keeps his.
+TEST_F(ForwardSnapTest, AMoverMovedOutLosesTheRouteHeAskedFor) {
+	struct Asker {
+		glm::vec2			   at{0.0F, 0.0F};
+		bool				   walks = false;
+		EntityID			   mover = ecs::kInvalidEntity;
+		nav::RouteTicket	   ticket = nav::kNoRouteTicket;
+	};
+	std::array<Asker, 3> askers{Asker{.at = {20.0F, 0.0F}}, Asker{.at = {20.0F, 20.0F}, .walks = true}, Asker{.at = {0.0F, 20.0F}}};
+	for (Asker& asker : askers) {
+		const glm::vec2 ahead = asker.at + glm::vec2{6.0F, 0.0F};
+		asker.mover = routedColonist(world, asker.at, asker.walks ? std::vector<glm::vec2>{asker.at, ahead} : std::vector<glm::vec2>{});
+	}
+	settle(*sys);
+	for (Asker& asker : askers) {
+		const glm::vec2 goal = asker.at + glm::vec2{6.0F, 3.0F};
+		asker.ticket = sys->requestRoute(kLanding + asker.at, std::array{kLanding + goal}, kAgentRadius, {}, asker.mover);
+	}
+	const auto whereIs = [this](const Asker& asker) { return world::offset(kLanding, world.getComponent<ecs::Location>(asker.mover)->point); };
+	const auto isMoved = [&](const Asker& asker) { return !isNear(whereIs(asker), asker.at); };
+	for (const Asker& asker : {askers[0], askers[1]}) {
+		spawnThing(world, "Test_NavSnapObstacle", asker.at + glm::vec2{0.3F, 0.0F});
+	}
+	for (int tick = 0; tick < 5 && !(isMoved(askers[0]) && isMoved(askers[1])); ++tick) {
+		step(world, *sys);
+	}
+	ASSERT_TRUE(isMoved(askers[0]) && isMoved(askers[1])) << "nothing landed on them";
+	EXPECT_FALSE(sys->routeTicketLive(askers[0].ticket));
+	EXPECT_FALSE(sys->routeTicketLive(askers[1].ticket));
+	EXPECT_FALSE(isMoved(askers[2]));
+	EXPECT_TRUE(sys->routeTicketLive(askers[2].ticket));
+	EXPECT_FALSE(sys->canStartFrom(kLanding + askers[0].at, {}, askers[0].mover));
+	EXPECT_TRUE(sys->canStartFrom(kLanding + whereIs(askers[0]), {}, askers[0].mover));
+}
+
 // --- Colonists away from the others, and colonists moved off their routes -------------------
 
 namespace {

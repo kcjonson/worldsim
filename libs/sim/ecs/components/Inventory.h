@@ -39,6 +39,7 @@ namespace ecs {
 		std::string defName;
 		uint32_t	quantity = 0;
 		EntityID	uniqueItem = kInvalidEntity; ///< the item itself, when its definition stacks to 1 (UniqueItem)
+		bool		askedFor = false;			 ///< Goods::askedFor of some of it, until it is stored
 	};
 
 	/// Up to `quantity` units out of `stack`; whoever holds the stack removes one left at zero.
@@ -46,9 +47,13 @@ namespace ecs {
 		const uint32_t lifted = std::min(quantity, stack.quantity);
 		stack.quantity -= lifted;
 		if (lifted == 0 || stack.uniqueItem == kInvalidEntity) {
-			return Goods{stack.defName, lifted};
+			Goods goods{stack.defName, lifted};
+			goods.askedFor = stack.askedFor;
+			return goods;
 		}
-		return Goods{stack.defName, lifted, {std::exchange(stack.uniqueItem, kInvalidEntity)}};
+		Goods goods{stack.defName, lifted, {std::exchange(stack.uniqueItem, kInvalidEntity)}};
+		goods.askedFor = stack.askedFor;
+		return goods;
 	}
 
 	/// Up to `quantity` units out of a hand or a belt slot, which is emptied at zero.
@@ -66,7 +71,7 @@ namespace ecs {
 	/// Up to `quantity` units of `goods` as a stack of their own.
 	[[nodiscard]] inline ItemStack stackFrom(Goods& goods, uint32_t quantity) {
 		const HandedOver handed = goods.handOver(quantity);
-		return ItemStack{goods.defName(), handed.quantity, handed.uniqueItem};
+		return ItemStack{goods.defName(), handed.quantity, handed.uniqueItem, goods.askedFor};
 	}
 
 	/// True if `defName` must be carried in both hands (so it lives in the hands, not the pack). A
@@ -311,6 +316,7 @@ namespace ecs {
 					break;
 				}
 				if (stack.defName == goods.defName() && stack.quantity < cap) {
+					stack.askedFor = stack.askedFor || goods.askedFor;
 					stack.quantity += goods.handOver(cap - stack.quantity).quantity;
 				}
 			}

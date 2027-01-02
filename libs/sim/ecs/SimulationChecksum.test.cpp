@@ -320,6 +320,7 @@ namespace ecs {
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().at = pointFromLanding(kPlaces[0]); },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().ticket = 7; },
 				 [](SourceReachMemo& memo) { memo.waysToProve.back().beliefVersion = 7; },
+				 [](SourceReachMemo& memo) { memo.waysToProve.back().askedFrom = pointFromLanding(kPlaces[0]); },
 				 [](SourceReachMemo& memo) { static_cast<void>(memo.noteRefusal({}, 0)); },
 				 [](SourceReachMemo& memo) { memo.recordGround({}); },
 				 [](SourceReachMemo& memo) { memo.recordGround({.at = pointFromLanding(kPlaces[0])}); },
@@ -365,13 +366,14 @@ namespace ecs {
 				 [](DecisionTrace& trace) { trace.next->units = 7; },
 				 [](DecisionTrace& trace) { trace.next->source.defNameId = 7; }}
 			);
-			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }, [](ResourceStack& pile) { pile.boundFor = 7; }});
+			edits.operator()<ResourceStack>(ChecksumPart::Inventories, {[](ResourceStack& pile) { pile.waitingSince = 7.0; }, [](ResourceStack& pile) { pile.boundFor = 7; }, [](ResourceStack& pile) { pile.askedFor = true; }});
 			changes.emplace_back(ChecksumPart::Tasks, [&] {
 				world.getComponent<DecisionTrace>(mover)->needsOff = {.needs = 1, .tableRevision = workPrioritiesRevision(world)};
 			});
 			// Worked out at another state of the work table, they forbid nothing.
 			changes.emplace_back(ChecksumPart::Tasks, [&] { world.getComponent<DecisionTrace>(mover)->needsOff.tableRevision += 1; });
 			edits.operator()<ClothesChange>(ChecksumPart::Tasks, {[](ClothesChange& change) { change.steps.emplace_back(); }});
+			edits.operator()<Task>(ChecksumPart::Routes, {[](Task& task) { task.routeAskedFrom = pointFromLanding(kPlaces[0]); }});
 			edits.operator()<Task>(
 				ChecksumPart::Tasks,
 				{[](Task& task) { task.searchMisses += 1; },

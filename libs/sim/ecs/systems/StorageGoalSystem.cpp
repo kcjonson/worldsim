@@ -392,6 +392,7 @@ namespace ecs {
 			++thingsWeighed;
 			const EntityID source = stack.place == ItemPlace::Pile ? kInvalidEntity : stack.holder;
 			std::vector<StorageChoice> choices = storageFor(*world, stack.uniqueItem, source, at->point, kWorkDistanceLimitMeters);
+			std::erase_if(choices, [](const StorageChoice& choice) { return !isInHaulingReach(choice.meters, choice.isShort); });
 			if (!choices.empty()) {
 				hauls.push_back({.item = stack.uniqueItem, .from = {.holder = stack.holder, .place = stack.place}, .choices = std::move(choices)});
 			}

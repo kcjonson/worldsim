@@ -99,6 +99,7 @@ score = distanceFactor      // -300 * log2(1 + d/60): 0 at his feet, -300 at 60 
 | `<Bonuses><RefillAgainstWork>` (`bonus` 60, `missing` 465, `startsAt` 0.25) | `calculateRefillAgainstWork`, `getRefillStartsAt` | no term of the score: what a refill counts for, in place of the below-minimum and cut-for-it terms, when it is weighed against tilling, building, and marked work ([Against other work](./hauling-priority.md#against-other-work)) |
 | `<Bonuses><BoundGoods><bonus>` (1500) | `getBoundGoodsBonus` | the cut-for-it term |
 | `<Bonuses><SameGoods><bonus>` (150) | `getSameGoodsBonus` | the more-of-the-same term |
+| `<Bonuses><Stocking><withinMeters>` (50) | `getStockingMeters` | no term of the score: how far from a storage container lie the goods that hauling takes only to stock it ([How far goods come](./hauling-priority.md#how-far-goods-come)) |
 | `<Bonuses><Waiting>` (`bonusPerHour` 10, `maxBonus` 200) | `calculateWaitingBonus` | the waiting term |
 | `<Bonuses><AddedWalk>` (`tripSaved` 425, `hurry` 2) | `calculateMostAddedMeters` | no term of the score: how far out of his way a hauler with goods in hand goes for more, and how much less far once a container waits only for them ([Filling a load](./hauling-priority.md#filling-a-load)) |
 | `<Bonuses><StoragePriority><weight>` (300) | `getStoragePriorityWeight` | the storage-priority term |
@@ -199,6 +200,7 @@ public:
     float   getRefillStartsAt() const;
     int16_t getBoundGoodsBonus() const;
     int16_t getSameGoodsBonus() const;
+    float   getStockingMeters() const;                     // how far goods come that only stock a container
     float   calculateWaitingBonus(double gameHours) const;
     int16_t getInProgressBonus() const;                    // within-tier hysteresis margin (50)
 
@@ -211,6 +213,7 @@ private:
     RefillAgainstWorkConfig refillAgainstWorkConfig;
     BoundGoodsConfig      boundGoodsConfig;
     SameGoodsConfig       sameGoodsConfig;
+    StockingConfig        stockingConfig;
     WaitingConfig         waitingConfig;
 };
 ```

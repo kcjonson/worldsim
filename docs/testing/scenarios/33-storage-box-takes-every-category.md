@@ -1,7 +1,7 @@
 # Scenario 33: A Storage Box takes every category it holds
 
 **Status:** ready  
-**Last verified:** 2027-01-01, steps 1, 2, 9, and 23 (Waste ticked by `/api/dev/storage`). 2026-12-25, steps 1 to 15 on the round planet. 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, and 9 to 14 on 2026-12-23, step 13 with Boots in place of the Shirt; steps 9, 18, and 19 on 2026-12-27 (Debug, at 6aeac7ef0, before owned things counted in shared storage). 2026-12-27 (Debug), steps 1 to 23, 9 to 23 numbered anew (17 to 19, 21, and 22 were 14 to 16, 18, and 19). 2027-01-01 (RelWithDebInfo), steps 1 to 22, 21 and 22 in a second box
+**Last verified:** 2027-01-01, steps 1, 2, 9, and 23 (Waste ticked by `/api/dev/storage`). 2026-12-25, steps 1 to 15 on the round planet. 2026-12-11, steps 1 to 5 and 7 to 9 on a Quick Start game by dev verbs, step 7 read from a screenshot at 100%; step 6 (berries) is unverified; steps 9 to 11 on 2026-12-22; steps 1, 2, 7, and 9 to 14 on 2026-12-23, step 13 with Boots in place of the Shirt; steps 9, 18, and 19 on 2026-12-27 (Debug, at 6aeac7ef0, before owned things counted in shared storage). 2026-12-27 (Debug), steps 1 to 23, 9 to 23 numbered anew (17 to 19, 21, and 22 were 14 to 16, 18, and 19). 2027-01-01 (RelWithDebInfo), steps 1 to 22, 21 and 22 in a second box. 2027-01-01 (RelWithDebInfo), steps 1 to 6, 8, and 24, the box 58 m off and the trees 75 m, the axe 63 m from its Shelf at 1x, without the Work table
 
 A Storage Box starts with one rule each for raw materials, food, and clothing, and loose raw materials and food are
 hauled to it with no rule added. One step puts a shirt in the box by hand; clothing carried in from the ground is [scenario 48](./48-garments-are-things.md). Spec: [storage-system.md](../../design/features/storage-system.md) (Default Behavior).
@@ -42,7 +42,8 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 21. Click Shirt under Current: the dialog opens on Contents, the Shirt's row in sight with its picture in its own colours, one row an item under Raw Materials, Food, and Clothing, no Owner column, and the bar amber.
 22. Each category's Count is the sum of the rows under it, with a dash under Material. Click Raw Materials: its rows close and its count stays, and they stay closed as `/api/dev/give?material=Berry&n=1&where=storage&at=<BX+4>,<BY>` comes. Click Configuration, then Contents: the dialog keeps its size, and the rows where they were.
 23. `/api/dev/give?material=Misc_BioPile&n=1&where=loose&at=<BX+2>,<BY>` and let a game hour run: the pile stays where it lies. Empty the box of its Wood (`/api/dev/storage?at=<BX+4>,<BY>&item=*&category=RawMaterial&takes=0`, and let Bob carry some out), or spawn a second Storage Box, and tick Waste on it: a colonist brings the pile in, and `what=storage` has `Misc_BioPile` 1.
-24. Exit the game (`/api/control?action=exit`).
+24. Spawn a Storage Box 60 m or more from every other, and `/api/dev/give?material=Stick&n=6&where=loose` 55 m from it and from every other, where Bob has been: a game hour later the sticks lie where they were, and the Work table counts nothing waiting for them. Set that box's Stick Minimum to 6: Bob brings all six. Give six more 40 m from it: with no minimum short, he brings those too. Give him an axe and mark two trees more than 50 m from every box: all their wood ends up in one. Set down a Crafting Area 60 m from a Shelf, with what an axe takes beside it, and order a Primitive Axe there: he brings the finished axe to the Shelf (a Storage Box takes no tools).
+25. Exit the game (`/api/control?action=exit`).
 
 ---
 
