@@ -326,9 +326,9 @@ namespace ecs {
 		const uint32_t	  quantity = held.quantity();
 
 		if (canBackpack) {
-			// One-hand item: try the belt first (quick-draw tool slot), then the backpack, then drop.
+			// One-hand item: a tool or a garment tries the belt first, then the backpack, then drop.
 			// A single belt slot holds one item; only attempt it for the common quantity-1 hand stack.
-			if (quantity == 1) {
+			if (quantity == 1 && ecs::hangsOnBelt(assets::AssetRegistry::Get(), itemName)) {
 				held = inventory.stowToBelt(std::move(held));
 				if (held.empty()) {
 					LOG_DEBUG(Engine, "[Action] Stowed %s from %s hand to belt", itemName.c_str(), handName);

@@ -2613,6 +2613,61 @@ TEST_F(PlacementUnbuiltSiteTest, NothingIsSetDownReachingIntoADoorway) {
 	}
 }
 
+// Let go of beside a part of a floor being taken up, or a step short of its edge, a crate comes off the whole floor, though
+// the floor that stays is the nearest ground clear of what lies there.
+TEST_F(PlacementUnbuiltSiteTest, ACrateCarriedOffACutPartKeepsOffTheFloorThatStays) {
+	ASSERT_TRUE(assets::loadTestViewConfig());
+	construction::ConstructionWorld topology;
+	const auto floor = construction::test::commitFoundation(
+		topology, construction::test::points(geometry::Ring{{4000, 6000}, {7000, 6000}, {7000, 9000}, {4000, 9000}}), "wood"
+	);
+	ASSERT_TRUE(floor.ok());
+	ASSERT_TRUE(topology.setState(floor.id, construction::FoundationState::Built));
+	const geometry::Ring left{{4000, 7500}, {5500, 7500}, {5500, 6000}, {7000, 6000}, {7000, 9000}, {4000, 9000}};
+	const auto			 removal = construction::test::commitRemoval(
+		  topology, floor.id, construction::test::points(geometry::Ring{{4000, 6000}, {5500, 6000}, {5500, 7500}, {4000, 7500}}),
+		  construction::test::points(left)
+	  );
+	ASSERT_TRUE(removal.ok());
+	const ecs::EntityID order = seen.world.createEntity();
+	seen.world.addComponent<ecs::StructureBlueprint>(order, ecs::StructureBlueprint{.demolishing = true});
+	ASSERT_TRUE(topology.setRemovalEntity(removal.id, order));
+	constructionSites = ecs::constructionSiteFootprints(topology);
+	placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
+		.world = &seen.world,
+		.camera = &seen.camera,
+		.placementExecutor = &emptyPlacement.executor,
+		.navigation = navigation,
+		.worldSeed = 7,
+		.callbacks = {},
+		.constructionSites = [&topology] { return ecs::constructionSiteFootprints(topology); },
+		.sitesBeingCleared = [this, &topology] { return ecs::sitesBeingCleared(seen.world, topology); },
+		.partsBeingCleared = [this, &topology] { return ecs::partsBeingCleared(seen.world, topology); }
+	});
+	placement->setConstructionWorld(&topology);
+	const std::vector<glm::vec2> whole{{4.0F, 6.0F}, {7.0F, 6.0F}, {7.0F, 9.0F}, {4.0F, 9.0F}};
+	const auto					 lands = [&](glm::vec2 letGo) {
+		  return worldview::packagedFootprintCenter(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(letGo))));
+	};
+	for (const glm::vec2 letGo : {glm::vec2{5.0F, 5.5F}, glm::vec2{5.4F, 5.5F}, glm::vec2{5.2F, 6.3F}, glm::vec2{3.5F, 7.4F}}) {
+		for (const bool taken : {false, true}) {
+			SCOPED_TRACE(::testing::Message() << letGo.x << ", " << letGo.y << (taken ? ", a crate there" : ""));
+			const ecs::EntityID crate = seen.world.createEntity();
+			if (taken) {
+				ecs::setPosition(seen.world, crate, pointFromLanding(letGo));
+				seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+			}
+			const glm::vec2 spot = lands(letGo);
+			EXPECT_FALSE(construction::ringsMeet(groundBox(spot), whole)) << "crate at (" << spot.x << ", " << spot.y << ")";
+			EXPECT_LT(glm::distance(spot, letGo), 3.0F);
+			seen.world.destroyEntity(crate);
+		}
+	}
+	// On the floor that stays he sets it down where he is.
+	const glm::vec2 inside{6.2F, 8.2F};
+	EXPECT_LT(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside))), inside), 0.001F);
+}
+
 // A colonist standing in a doorway sets a crate down: the wall he stands in reads open to him, so the crate goes to
 // buildable ground on one side rather than to the last resort, which here is the ford.
 TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround) {

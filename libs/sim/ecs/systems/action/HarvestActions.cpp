@@ -217,7 +217,7 @@ namespace ecs {
 			  if (!goods.empty() && !roomForTool(inventory, harvestRegistry, harvestRegistry.getDefNameId(goods.defName()))) {
 				  partWithSpareTool(*world, taker, colonistPosition, m_onDropResource);
 			  }
-			  goods = ecs::seatOneHandItem(inventory, std::move(goods));
+			  goods = ecs::seatOneHandItem(inventory, harvestRegistry, std::move(goods));
 			  if (goods.empty()) {
 				  const auto* task = world->getComponent<Task>(taker);
 				  ownToolEquipped(*world, taker, item, task != nullptr ? std::span<const EntityID>(task->chain.givenUpOnTools) : std::span<const EntityID>{});
