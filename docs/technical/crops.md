@@ -161,7 +161,7 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 
 | | Ground | The goal is there while |
 |---|---|---|
-| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed covers more than is tilled of it, some of it with seed on hand and not by credit alone. None is begun while anything on the field is left to reap |
+| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed covers more than is tilled of it, some of it with seed on hand and not by credit alone. None is begun while anything on the field is left to reap ([Harvest](#harvest)) |
 | Sow | Tilled | The field is clear (`RegionClearing::isClear`), the day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a unit's ground or for all that is open, a strip claimed, or a stretch held |
 | Reap | Sown, of a Ripe or PastRipe planting | There is any |
 
@@ -209,7 +209,7 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 `harvest_crops` has the same shape, with the chain `go`, then `do action="reap"`. `<reap squareMetersPerHour="40" skill="Farming"/>` is the rate by hand. The code says "reap" for this effect and its goal, since `Harvest` already means cutting one plant.
 
 - **Which strip.** Distance and `storage_distance`, as for tilling, and one new fact, `past_ripe`, worth about 20 m. Losing grain outweighs a short walk and is no hard order.
-- **When.** On any day, and whatever lies on the field. Tilling waits until nothing on the field that somebody can get to is left to reap, so one field isn't at two steps at once over the same few strips. With Harvest Crops forbidden to everybody, the ground beside a ripe planting is tilled only once the planting has died back.
+- **When.** On any day, and whatever lies on the field. Tilling waits while anything on the field is left to reap, so one field isn't at two steps at once over the same few strips. Only a strip found to have both ends off the mesh is left out of that; one whose ends are on ground nobody has a way to still holds tilling up. Ground tilled before is sown meanwhile. With Harvest Crops forbidden to everybody, the ground beside a ripe planting is tilled only once the planting has died back. Nobody who carries a load somewhere or holds an armful begins a strip: they bring it in first.
 - **What it gives.** Area cut times `perM2`, less what the planting has lost when the stretch ends. When it ends, however it ends, whole units go down as one pile where the work stopped, as any dropped goods do, and the part left goes to `owed` for the next, so a planting gives the same total however it is cut up. A full strip gives 30 units, and a stack holds 200. If the planting dies back under a reaper, what was cut by then is kept at its last yield, and a part of a unit is lost with the planting. (`CropSystem::reap`, `StripSystem::reapGround`)
 - **Then** hauling takes the piles to storage as it does any goods. Where no container takes them, step 1 has them carried off the field before it is tilled again. A pile left on the field holds up tilling and sowing all over it, and never harvest.
 - **After it** the ground is Worked, and the field wants seed for all of it again. Hauling brings the harvest into storage, so the ground is tilled, and sown when it is warm enough. That is the loop.
