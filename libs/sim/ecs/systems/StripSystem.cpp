@@ -681,6 +681,13 @@ namespace ecs {
 		const auto found = stripsOf.find(joined->field);
 		if (found != stripsOf.end() && found->second.closed.contains(*joined)) {
 			cut(found->second, *joined);
+			if (joined->work == StripWork::Sow) {
+				// Its seed is counted with the stretch no longer, so the ground is counted as Sown from now on.
+				const fields::StripCutter& cutter = cutterOf(*fieldOf(joined->field), found->second);
+				for (const StripKey& under : stripsAcross(found->second.sizes, *joined, StripWork::Till)) {
+					found->second.sown.set(under, squareMetersOf(cutter.groundOf(under, fields::GroundState::Sown)));
+				}
+			}
 		}
 		return true;
 	}
