@@ -13705,10 +13705,11 @@ namespace ecs::test {
 
 		EntityID sticksBox = kInvalidEntity;
 
-		/// Full of sticks, each from a pile where he stands.
-		std::vector<EntityID> fullBuilders(const std::vector<glm::vec2>& at) {
-			sticksBox =
-				ruledStorageContainer(kSticksGoTo, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}});
+		/// Full of sticks, each from a pile where he stands. A `minimum` is what he lifts them for, and others meet it before he builds.
+		std::vector<EntityID> fullBuilders(const std::vector<glm::vec2>& at, uint32_t minimum = 0) {
+			sticksBox = ruledStorageContainer(
+				kSticksGoTo, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum}}
+			);
 			std::vector<EntityID> builders;
 			for (const glm::vec2 place : at) {
 				builders.push_back(createColonist(place));
@@ -13716,6 +13717,13 @@ namespace ecs::test {
 				remember(builders.back(), place, "Stick", assets::CapabilityType::Carryable);
 			}
 			EXPECT_TRUE(runStill([&] { return std::ranges::all_of(builders, [&](EntityID each) { return carried(each, "Stick") > 0; }); }, 600));
+			if (minimum > 0) {
+				addItem(*world->getComponent<Inventory>(sticksBox), "Stick", minimum);
+				ecs::storageChanged(*world);
+				for (const EntityID builder : builders) {
+					getTask(builder)->clear(); // as after a need, or he would finish the delivery
+				}
+			}
 			std::vector<glm::vec2> spots;
 			for (const EntityID builder : builders) {
 				Inventory& his = *world->getComponent<Inventory>(builder);
@@ -13741,11 +13749,13 @@ namespace ecs::test {
 			float meters;
 			bool  knowsStones;
 			bool  leaves;
+			uint32_t sticksMinimum = 0;
 		};
-		for (const Case& each : {Case{20.0F, true, true}, Case{20.0F, false, false}, Case{240.0F, true, true}, Case{290.0F, true, false}}) {
-			SCOPED_TRACE(::testing::Message() << each.meters << (each.knowsStones ? "" : ", no stones"));
+		for (const Case& each :
+			 {Case{20.0F, true, true}, Case{20.0F, false, false}, Case{240.0F, true, true}, Case{240.0F, true, true, 20}, Case{290.0F, true, false}}) {
+			SCOPED_TRACE(::testing::Message() << each.meters << (each.knowsStones ? "" : ", no stones") << ", minimum " << each.sticksMinimum);
 			startOver();
-			const EntityID builder = fullBuilders({{0.0F, 0.0F}}).front();
+			const EntityID builder = fullBuilders({{0.0F, 0.0F}}, each.sticksMinimum).front();
 			boxOf({each.meters, 0.0F}, 0, StoragePriority::Medium);
 			if (each.knowsStones) {
 				stonesAt(builder, {each.meters * 0.5F, 0.0F});
@@ -13768,6 +13778,36 @@ namespace ecs::test {
 			if (each.meters < 100.0F) {
 				EXPECT_TRUE(runUntil([&] { return running(builder, "haul_from_pile"); })) << "and then he goes for the stones";
 			}
+		}
+	}
+
+	// With room there for some of the sticks he would be as full after as before.
+	TEST_F(FullPackRefillTest, WhatTakesOnlySomeMakesNoRoom) {
+		const EntityID builder = fullBuilders({{0.0F, 0.0F}}).front();
+		world->getComponent<StorageConfiguration>(sticksBox)->setRule(
+			StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .maxAmount = 5}
+		);
+		ecs::storageChanged(*world);
+		boxOf({20.0F, 0.0F}, 0, StoragePriority::Medium);
+		stonesAt(builder, {10.0F, 0.0F});
+		letHimDecide();
+		EXPECT_TRUE(running(builder, "build"));
+	}
+
+	// The sticks go where they would go anyway, and that walk is the one weighed.
+	TEST_F(FullPackRefillTest, TheWalkToTheContainerHeWouldChooseCounts) {
+		for (const float farAway : {100.0F, 290.0F}) {
+			SCOPED_TRACE(farAway);
+			startOver();
+			const EntityID builder = fullBuilders({{0.0F, 0.0F}}).front();
+			const EntityID critical = ruledStorageContainer(
+				{0.0F, -farAway}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Critical}}
+			);
+			boxOf({20.0F, 0.0F}, 0, StoragePriority::Medium);
+			stonesAt(builder, {10.0F, 0.0F});
+			letHimDecide();
+			EXPECT_EQ(getTask(builder)->chain.destination.entity() == critical, farAway < 200.0F);
+			EXPECT_EQ(running(builder, "build"), farAway > 200.0F);
 		}
 	}
 

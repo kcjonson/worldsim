@@ -464,7 +464,7 @@ namespace ecs {
 			}
 			hash.addAll(
 				chain.goal.goalId, chain.goal.rootGoalId, chain.goal.item, chain.goal.quantity, chain.goal.cargo, chain.goal.expectedYield,
-				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.stocks, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
+				chain.goal.heldAtOffer, chain.goal.carried, chain.goal.refills, chain.goal.stocks, chain.goal.makesRoom, chain.goal.uniqueItem, chain.goal.owner, chain.stepStartedAt,
 				chain.takenItem, chain.takenQuantity, chain.takenUniqueItem, chain.afterSharedTool, chain.givenUpOnTools, chain.carriesOff,
 				chain.goodsTaken, chain.goodsClaimed, chain.heldItem, chain.heldAtStart, chain.liesDown, chain.targetAtStepStart
 			);
