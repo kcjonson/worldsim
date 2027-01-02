@@ -150,6 +150,26 @@ TEST_F(DevCoordinateTest, AListResolvesInOrderAndOneBadItemRefusesIt) {
 	EXPECT_NE(broken.error.find("'oops'"), std::string::npos);
 }
 
+TEST_F(DevCoordinateTest, ARectanglesCornersAreMeasuredFromItsAnchor) {
+	const char* const		 far = world::test::testPlace().latitude < 0.0 ? "latlon:45,-150" : "latlon:-60,-150";
+	const world::WorldPoint	 anchor = resolved(far);
+	const world_sim::DevRect rect = world_sim::parseDevRect(std::string("20,16,-12,8@") + far, {});
+	ASSERT_EQ(rect.corners.size(), 4U) << rect.error;
+	EXPECT_EQ(rect.low, glm::dvec2(-12.0, 8.0));
+	EXPECT_EQ(rect.high, glm::dvec2(20.0, 16.0));
+	EXPECT_EQ(rect.corners[0], anchor + glm::dvec2(-12.0, 8.0));
+	EXPECT_EQ(rect.corners[1], anchor + glm::dvec2(20.0, 8.0));
+	EXPECT_EQ(rect.corners[2], anchor + glm::dvec2(20.0, 16.0));
+	EXPECT_EQ(rect.corners[3], anchor + glm::dvec2(-12.0, 16.0));
+	EXPECT_EQ(world_sim::parseDevRect("1,2,3,4", {}).corners.at(0), ecs::test::fromLanding(1.0, 2.0));
+
+	for (const char* const broken : {"", "1,2,3", "1,2,3,4,5", "1,2,x,4", "1,2,inf,4", "1,2,3,4@", "1,2,3,4@nowhere", "1,2,3,4@entity:5", "0,0,1e30,1"}) {
+		const world_sim::DevRect refused = world_sim::parseDevRect(broken, {});
+		EXPECT_TRUE(refused.corners.empty()) << broken;
+		EXPECT_FALSE(refused.error.empty()) << broken;
+	}
+}
+
 TEST_F(DevCoordinateTest, AViewPrintsTheChunkTheMetresFromItsMiddleAndFromTheLanding) {
 	for (const world::WorldPoint point : {ecs::test::fromLanding(1036.5, -3.25), resolved("latlon:-60,170")}) {
 		const auto					 json = nlohmann::json::parse(world_sim::devPointJson(point));

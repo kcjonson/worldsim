@@ -646,6 +646,7 @@ namespace construction {
 		// One wall where two run on in one line from a corner a merge made: the ends such a wall was drawn to have nothing
 		// else at them. Both must be built, or neither, so it is tried again as walls are finished.
 		void straighten() {
+			takeOutBends();
 			std::vector<VertexId> joints;
 			for (Vertex& vertex : world.vertices_) {
 				if (vertex.madeByMerge) {
@@ -994,6 +995,9 @@ namespace construction {
 		void handOver(const WallSegment& wall, const WallSegment* stands, WallHandover::Reason reason) {
 			const auto [entity, share] = materialsOf(wall);
 			const ecs::EntityID keeper = stands != nullptr ? materialsOf(*stands).first : ecs::kInvalidEntity;
+			if (reason == WallHandover::Reason::RunsOn && keeper == ecs::kInvalidEntity) {
+				reason = WallHandover::Reason::PutInAfresh; // a short wall of this merge, which has no entity yet
+			}
 			if (entity != keeper && entity != ecs::kInvalidEntity) {
 				changes.handovers.push_back(
 					{.reason = reason,
@@ -1626,6 +1630,66 @@ namespace construction {
 			return run;
 		}
 
+		// Short walls of a merge that bent round a corner of the floor run straight once the floor goes on past it.
+		void takeOutBends() {
+			std::vector<VertexId> bends;
+			for (const Vertex& vertex : world.vertices_) {
+				if (vertex.segments.size() == 2 && std::ranges::all_of(vertex.segments, [this](SegmentId id) { return world.getSegment(id)->madeByMerge; })) {
+					bends.push_back(vertex.id);
+				}
+			}
+			for (const VertexId bend : bends) {
+				takeOutBend(bend);
+			}
+		}
+
+		void takeOutBend(VertexId bend) {
+			const Vertex* vertex = world.getVertex(bend);
+			if (vertex == nullptr || vertex->segments.size() != 2) {
+				return;
+			}
+			const auto [keeper, goes] = std::minmax({vertex->segments[0], vertex->segments[1]});
+			const WallSegment& first = *world.getSegment(keeper);
+			const WallSegment& second = *world.getSegment(goes);
+			const VertexId	   start = otherEnd(first, bend);
+			const VertexId	   end = otherEnd(second, bend);
+			const auto alike = [&](const WallSegment& other) {
+				return other.madeByMerge && other.state == first.state && other.material == first.material && other.thicknessPreset == first.thicknessPreset &&
+					   other.hostFoundation == first.hostFoundation && !sites.wallOrderedDown(other);
+			};
+			if (start == end || !alike(first) || !alike(second) || cornerBetween(start, end) != kInvalidVertex ||
+				!bandContainedInRing(positionOf(start), positionOf(end), halfThicknessMm(first) - kRoundingMm, world.find(first.hostFoundation)->region())) {
+				return;
+			}
+			const auto straight = std::ranges::find_if(world.getVertex(start)->segments, [&](SegmentId id) { return otherEnd(*world.getSegment(id), start) == end; });
+			const bool joined = straight != world.getVertex(start)->segments.end();
+			if (joined && !alike(*world.getSegment(*straight))) {
+				return;
+			}
+			const auto		  before = std::tuple(world, changes, replaced);
+			const StructureId structure = first.structure;
+			// One put in by this merge stays, for what was handed to it has nowhere else to go.
+			std::vector<SegmentId> walls{keeper, goes};
+			if (joined) {
+				walls.insert(walls.begin(), *straight);
+			}
+			const auto		isNew = [&](SegmentId id) { return std::ranges::find(changes.links, id) != changes.links.end(); };
+			const auto		newest = std::ranges::find_if(walls, isNew);
+			const SegmentId stays = newest != walls.end() ? *newest : walls.front();
+			if (stays == keeper || stays == goes) {
+				moveEnd(stays, bend, stays == keeper ? end : start);
+			}
+			std::erase(walls, stays);
+			for (const SegmentId id : walls) {
+				replace(id, stays, WallHandover::Reason::RunsOn);
+				std::erase(changes.links, id);
+			}
+			world.piecesChanged();
+			if (!mergeLosesNothing(std::get<0>(before), world, structure)) {
+				std::tie(world, changes, replaced) = before;
+			}
+		}
+
 		void straightenAt(VertexId joint) {
 			Vertex* vertex = world.findVertex(joint);
 			if (vertex == nullptr) {
@@ -1818,6 +1882,22 @@ namespace construction {
 		}
 	}
 
+	SegmentId ConstructionWorld::ranInto(SegmentId wall, const std::vector<SegmentId>& links, const ReplacedWalls& replaced) const {
+		std::vector<SegmentId> named{wall};
+		while (!named.empty()) {
+			const auto gone = replaced.find(named.back());
+			named.pop_back();
+			if (gone == replaced.end()) {
+				continue;
+			}
+			if (std::ranges::find(links, gone->first) != links.end()) {
+				return standsFor(gone->first, gone->second.middle, replaced);
+			}
+			named.insert(named.end(), gone->second.by.begin(), gone->second.by.end());
+		}
+		return kInvalidSegment;
+	}
+
 	Merged ConstructionWorld::mergeTouching(const SiteStates& sites) {
 		Merged				changes;
 		ReplacedWalls		replaced;
@@ -1865,6 +1945,14 @@ namespace construction {
 					return std::ranges::find(changes.links, wall.id) != changes.links.end();
 				});
 				const WallSegment* afresh = getSegment(handover.afresh);
+				if (afresh == nullptr) {
+					// The one put in may be one wall with an older since, which it ran on into.
+					afresh = getSegment(ranInto(handover.gone, changes.links, replaced));
+					if (afresh != nullptr) {
+						handover.reason = WallHandover::Reason::RunsOn;
+						handover.into = afresh->entity != ecs::kInvalidEntity ? afresh->entity : afresh->splitFrom;
+					}
+				}
 				handover.intoBuilt = afresh != nullptr && isBuilt(*afresh);
 			}
 		}

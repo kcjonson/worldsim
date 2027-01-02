@@ -7,6 +7,8 @@
 
 #include <glm/vec2.hpp>
 
+#include <cmath>
+
 namespace world_sim {
 
 	std::string cameraStateJson(const world::WorldCamera& camera, float pixelsPerMeter, int logicalWidth, int logicalHeight) {
@@ -20,6 +22,15 @@ namespace world_sim {
 			   ",\"window\":{\"width\":" + std::to_string(logicalWidth) + ",\"height\":" + std::to_string(logicalHeight) +
 			   "},\"visible\":{\"minX\":" + jsonNumber(low.x) + ",\"minY\":" + jsonNumber(low.y) +
 			   ",\"maxX\":" + jsonNumber(high.x) + ",\"maxY\":" + jsonNumber(high.y) + "}}";
+	}
+
+	std::string cameraPixelJson(const world::WorldCamera& camera, world::WorldPoint place, float pixelsPerMeter, int logicalWidth, int logicalHeight) {
+		const cedar::Vec2 pixel = camera.worldToScreen(place, logicalWidth, logicalHeight, pixelsPerMeter);
+		if (!std::isfinite(pixel.x) || !std::isfinite(pixel.y)) {
+			return {};
+		}
+		const bool inWindow = pixel.x >= 0.0F && pixel.y >= 0.0F && pixel.x <= static_cast<float>(logicalWidth) && pixel.y <= static_cast<float>(logicalHeight);
+		return "{\"pixel\":[" + jsonNumber(pixel.x) + "," + jsonNumber(pixel.y) + "],\"inWindow\":" + (inWindow ? "true" : "false") + ",\"point\":" + devPointJson(place) + "}";
 	}
 
 } // namespace world_sim

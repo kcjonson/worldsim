@@ -86,6 +86,16 @@ namespace world_sim {
 	/// refuses the whole list.
 	DevPoints parseDevPoints(std::string_view text, const EntityPlace& entityPlace);
 
+	/// An upright rectangle, `x0,y0,x1,y1`, in metres from the landing or from the anchor after an @ (12,8,20,16@entity:42). Its
+	/// corners go round from the north west; its sides and area are true only by the anchor, and the corners anywhere.
+	struct DevRect {
+		glm::dvec2					  low{0.0};
+		glm::dvec2					  high{0.0};
+		std::vector<world::WorldPoint> corners; // none when it is refused
+		std::string					  error;
+	};
+	DevRect parseDevRect(std::string_view text, const EntityPlace& entityPlace);
+
 	/// The landing point, every dev coordinate's anchor when none is named: the one the newest DevLanding living holds,
 	/// nowhere while none does.
 	world::WorldPoint devLandingPoint();

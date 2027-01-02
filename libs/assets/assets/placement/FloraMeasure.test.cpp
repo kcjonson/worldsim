@@ -4,7 +4,6 @@
 #include <world/coordinates/WorldPointTestSupport.h>
 #include <gtest/gtest.h>
 #include <cmath>
-#include <limits>
 
 #include <string>
 #include <unordered_map>
@@ -23,6 +22,14 @@ namespace assets {
 
 		const std::vector<geometry::Ring>* squareCrowns(const PlacedEntity& /*tree*/) {
 			return &kSquareCrown;
+		}
+
+		// In metres, as a ring in millimetres.
+		geometry::Ring box(double lowX, double lowY, double highX, double highY) {
+			const auto mm = [](double meters) {
+				return std::llround(meters * 1000.0);
+			};
+			return {{mm(lowX), mm(lowY)}, {mm(highX), mm(lowY)}, {mm(highX), mm(highY)}, {mm(lowX), mm(highY)}};
 		}
 
 		PlacedEntity tree(const std::string& defName, float x, float y, bool tall = true, uint8_t ageClass = 0) {
@@ -55,7 +62,7 @@ namespace assets {
 		for (const auto& e : world) {
 			entities.push_back({homeChunk(), &e, e.point(homeChunk())});
 		}
-		const FloraRect rect{0.0F, 0.0F, 20.0F, 10.0F};
+		const geometry::Ring rect = box(0, 0, 20, 10);
 
 		const FloraMeasurement all = measureFlora(world::test::origin(), rect, {rect}, entities, traits, squareCrowns);
 		EXPECT_DOUBLE_EQ(all.measuredAreaM2, 200.0);
@@ -74,9 +81,9 @@ namespace assets {
 		EXPECT_EQ(all.otherTallOccluders[0].defName, "Rock");
 		EXPECT_EQ(all.otherTallOccluders[0].count, 1U);
 
-		// Only the west half loaded: the maple is past it, and the area is honest about it.
-		const FloraMeasurement half = measureFlora(world::test::origin(), rect, {{0.0F, 0.0F, 10.0F, 10.0F}}, entities, traits, squareCrowns);
-		EXPECT_DOUBLE_EQ(half.rectAreaM2, 200.0);
+		// Only the west half loaded, with the two oaks on it: the densities and the cover are over that half.
+		const FloraMeasurement half = measureFlora(world::test::origin(), rect, {box(0, 0, 10, 10)}, {entities[0], entities[1]}, traits, squareCrowns);
+		EXPECT_DOUBLE_EQ(half.areaM2, 200.0);
 		EXPECT_DOUBLE_EQ(half.measuredAreaM2, 100.0);
 		EXPECT_EQ(half.treeCount, 2U);
 		EXPECT_DOUBLE_EQ(half.treesPerThousandM2, 20.0);
@@ -91,7 +98,7 @@ namespace assets {
 		const auto						  crowns = [&notched](const PlacedEntity& placed) {
 			   return placed.defName == "Elm" ? &notched : &kSquareCrown;
 		};
-		const auto cover = [&](const std::vector<PlacedEntity>& world, const FloraRect& rect, const std::vector<FloraRect>& loaded) {
+		const auto cover = [&](const std::vector<PlacedEntity>& world, const geometry::Ring& rect, const std::vector<geometry::Ring>& loaded) {
 			std::vector<PlacementExecutor::PlacedHit> entities;
 			for (const auto& e : world) {
 				entities.push_back({homeChunk(), &e, e.point(homeChunk())});
@@ -99,7 +106,7 @@ namespace assets {
 			const FloraMeasurement measured = measureFlora(world::test::origin(), rect, loaded, entities, traits, crowns);
 			return measured.canopyCover * measured.measuredAreaM2;
 		};
-		const FloraRect rect{0.0F, 0.0F, 30.0F, 30.0F};
+		const geometry::Ring rect = box(0, 0, 30, 30);
 		const double	tolerance = 0.01; // m2: outlines are in whole millimetres, simplified by one
 
 		EXPECT_NEAR(cover({tree("Oak", 5.033F, 5.047F)}, rect, {rect}), 4.0, tolerance);
@@ -109,7 +116,7 @@ namespace assets {
 		turned.scale = 1.5F;
 		EXPECT_NEAR(cover({turned}, rect, {rect}), 9.0, tolerance);
 		EXPECT_NEAR(cover({tree("Oak", 0.0F, 30.0F)}, rect, {rect}), 1.0, tolerance);
-		EXPECT_NEAR(cover({tree("Oak", 15.0F, 5.0F)}, rect, {{0.0F, 0.0F, 14.5F, 30.0F}, {15.5F, 0.0F, 30.0F, 30.0F}}), 2.0, tolerance)
+		EXPECT_NEAR(cover({tree("Oak", 15.0F, 5.0F)}, rect, {box(0, 0, 14.5, 30), box(15.5, 0, 30, 30)}), 2.0, tolerance)
 			<< "an unloaded strip under the middle of the crown";
 
 		std::vector<PlacedEntity> ring; // eight crowns round the 1 m x 1 m left at (24.5, 24.5)
@@ -138,7 +145,7 @@ namespace assets {
 		for (const auto& e : world) {
 			entities.push_back({homeChunk(), &e, e.point(homeChunk())});
 		}
-		const FloraRect rect{0.0F, 0.0F, 20.0F, 10.0F};
+		const geometry::Ring rect = box(0, 0, 20, 10);
 
 		const FloraMeasurement m = measureFlora(world::test::origin(), rect, {rect}, entities, traits, squareCrowns);
 		ASSERT_EQ(m.defs.size(), 3U);
@@ -152,44 +159,38 @@ namespace assets {
 		EXPECT_EQ(oak.ageClasses[2].count, 1U);
 		EXPECT_TRUE(m.defs[2].ageClasses.empty()); // Pine has none
 
-		const auto saplings = nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "sapling", "", kFloraNearestMax, entities, traits);
+		const world::WorldPoint near = tree("", 10.0F, 5.0F).point(homeChunk());
+		const auto				saplings = nearestTreesOfAge(near, "sapling", "", kFloraNearestMax, entities, traits);
 		ASSERT_EQ(saplings.size(), 3U);
 		EXPECT_EQ(saplings[0].defName, "Oak");
-		EXPECT_NEAR(saplings[0].position.x, 5.0F, world::test::kPlaceRoundingMeters);
+		EXPECT_EQ(saplings[0].point, world[0].point(homeChunk()));
 		EXPECT_EQ(saplings[1].defName, "Maple");
 		EXPECT_EQ(saplings[2].ageClass, "sapling");
 		EXPECT_NEAR(saplings[2].distance, 8.0, world::test::kPlaceRoundingMeters);
 
-		EXPECT_EQ(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "sapling", "Maple", kFloraNearestMax, entities, traits).size(), 1U);
-		EXPECT_EQ(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "sapling", "", 1, entities, traits).size(), 1U);
-		EXPECT_NEAR(nearestTreesOfAge(world::test::origin(), {10.0F, 5.0F}, "veteran", "", kFloraNearestMax, entities, traits).front().position.x, 9.0F, world::test::kPlaceRoundingMeters);
+		EXPECT_EQ(nearestTreesOfAge(near, "sapling", "Maple", kFloraNearestMax, entities, traits).size(), 1U);
+		EXPECT_EQ(nearestTreesOfAge(near, "sapling", "", 1, entities, traits).size(), 1U);
+		EXPECT_EQ(nearestTreesOfAge(near, "veteran", "", kFloraNearestMax, entities, traits).front().point, world[1].point(homeChunk()));
 	}
 
-	TEST(FloraMeasure, RectLimitsBoundEachSideNotJustTheArea) {
-		EXPECT_TRUE(floraRectWithinLimits({0.0F, 0.0F, 500.0F, 500.0F}));
-		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 100000000.0F, 0.001F})); // ~100,000 m2, but too long
-		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 501.0F, 10.0F}));
-		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 0.0F, 10.0F}));
-		EXPECT_FALSE(floraRectWithinLimits({10.0F, 10.0F, 0.0F, 0.0F}));
+	// Chunks' outlines stand at any angle to the area, and where two meet along a slant the boxes round them overlap. The
+	// ground is measured once all the same, and only what lies on one of them.
+	TEST(FloraMeasure, GroundIsMeasuredByTheChunksOutlinesHoweverTheyStand) {
+		const std::unordered_map<std::string, FloraDefTraits> traits{{"Oak", {.isTree = true}}};
+		const PlacedEntity									  oak = tree("Oak", 10.0F, 10.0F);
+		const geometry::Ring								  west{{-5000, -5000}, {5000, -5000}, {15000, 25000}, {-5000, 25000}};
+		const geometry::Ring								  east{{5000, -5000}, {25000, -5000}, {25000, 25000}, {15000, 25000}};
+		const auto measured = [&](const std::vector<geometry::Ring>& loaded) {
+			return measureFlora(world::test::origin(), box(0, 0, 20, 20), loaded, {{homeChunk(), &oak, oak.point(homeChunk())}}, traits, squareCrowns);
+		};
+		const FloraMeasurement both = measured({west, east});
+		EXPECT_NEAR(both.measuredAreaM2, 400.0, 0.05);
+		EXPECT_NEAR(both.canopyCover * both.measuredAreaM2, 4.0, 0.01);
 
-		// Coordinates are bounded by the world, not just the size: a rect far out is refused.
-		EXPECT_TRUE(floraRectWithinLimits({kFloraMaxCoordMeters - 10.0F, -kFloraMaxCoordMeters, kFloraMaxCoordMeters, -kFloraMaxCoordMeters + 10.0F}));
-		EXPECT_FALSE(floraRectWithinLimits({1e30F, 0.0F, 1e30F + 1e24F, 10.0F}));
-		EXPECT_FALSE(floraRectWithinLimits({0.0F, 0.0F, 10.0F, 2.0F * kFloraMaxCoordMeters}));
-		EXPECT_FALSE(floraRectWithinLimits({-1e30F, 0.0F, -1e30F + 1e24F, 10.0F}));
-
-		EXPECT_TRUE(floraPointWithinWorld(0.0F, 0.0F));
-		EXPECT_TRUE(floraPointWithinWorld(-kFloraMaxCoordMeters, kFloraMaxCoordMeters));
-		EXPECT_FALSE(floraPointWithinWorld(1e30F, 0.0F));
-		EXPECT_FALSE(floraPointWithinWorld(0.0F, -1e30F));
-		EXPECT_FALSE(floraPointWithinWorld(std::nextafter(kFloraMaxCoordMeters, 1e30F), 0.0F));
-		EXPECT_FALSE(floraPointWithinWorld(std::numeric_limits<float>::quiet_NaN(), 0.0F));
-		EXPECT_FALSE(floraPointWithinWorld(0.0F, std::numeric_limits<float>::infinity()));
-
-		// An oversized rect measures nothing.
-		const FloraMeasurement m = measureFlora(world::test::origin(), {0.0F, 0.0F, 100000000.0F, 0.001F}, {}, {}, {}, squareCrowns);
-		EXPECT_EQ(m.rectAreaM2, 0.0);
-		EXPECT_EQ(m.treeCount, 0U);
+		const FloraMeasurement one = measured({west}); // its slanted side runs from (6.667, 0) to (13.333, 20)
+		EXPECT_DOUBLE_EQ(one.areaM2, 400.0);
+		EXPECT_NEAR(one.measuredAreaM2, 200.0, 0.05);
+		EXPECT_NEAR(one.canopyCover * one.measuredAreaM2, 2.0, 0.01);
 	}
 
 } // namespace assets

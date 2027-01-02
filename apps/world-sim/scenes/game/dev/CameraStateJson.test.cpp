@@ -71,3 +71,21 @@ TEST_F(CameraStateJsonTest, TheReadmeFormulasMatchTheCamerasOwnTransform) {
 	EXPECT_NEAR(world.x, 3.5, ecs::test::kPlaceRoundingMeters);
 	EXPECT_NEAR(world.y, -45.25, ecs::test::kPlaceRoundingMeters);
 }
+
+// Far off the camera stands turned from the landing's frame, and the formulas miss; the pixel asked for is the one drawn.
+TEST_F(CameraStateJsonTest, APlacesPixelIsTrueHoweverFarTheLandingIs) {
+	const char* const far = world::test::testPlace().latitude < 0.0 ? "latlon:45,-150" : "latlon:-60,-150";
+	world::WorldCamera camera;
+	camera.setCenter(*world_sim::parseDevPoint(far, {}).point);
+	camera.setZoom(2.0F);
+	const world::WorldPoint place = *world_sim::parseDevPoint(std::string("3.5,-5.25@") + far, {}).point;
+	const auto				answer = nlohmann::json::parse(world_sim::cameraPixelJson(camera, place, kPixelsPerMeter, kWindowWidth, kWindowHeight));
+	const double			tolerance = ecs::test::kPlaceRoundingMeters * 32.0 + 0.01;
+	EXPECT_NEAR(answer.at("pixel").at(0).get<double>(), 640.0 + 3.5 * 32.0, tolerance);
+	EXPECT_NEAR(answer.at("pixel").at(1).get<double>(), 360.0 - 5.25 * 32.0, tolerance);
+	EXPECT_TRUE(answer.at("inWindow").get<bool>());
+	EXPECT_EQ(answer.at("point").at("chunk"), nlohmann::json::array({place.chunk().band, place.chunk().number}));
+
+	const world::WorldPoint outside = *world_sim::parseDevPoint(std::string("300,0@") + far, {}).point;
+	EXPECT_FALSE(nlohmann::json::parse(world_sim::cameraPixelJson(camera, outside, kPixelsPerMeter, kWindowWidth, kWindowHeight)).at("inWindow").get<bool>());
+}

@@ -2036,6 +2036,11 @@ namespace {
 				EXPECT_TRUE(store.mergeTouching({}).keptApart.empty()) << describe(store);
 				expectOneSoundFloor(store, layout.gapsDrawn && eachTime);
 				EXPECT_EQ(gapsIn(store).size(), layout.gapsDrawn && eachTime ? 1U : 0U) << describe(store);
+				// Nothing here needs a short wall to go round a corner of the floor once every house stands.
+				for (const Vertex& corner : store.vertices()) {
+					EXPECT_FALSE(corner.segments.size() == 2 && std::ranges::all_of(corner.segments, [&](SegmentId id) { return store.getSegment(id)->madeByMerge; }))
+						<< "a bend at " << corner.id << describe(store);
+				}
 				EXPECT_EQ(detectRooms(store).size(), rooms) << describe(store);
 			}
 		}
@@ -2188,6 +2193,64 @@ namespace {
 			}
 			allBuilt(store);
 			EXPECT_LE(store.segments().size(), 20U) << describe(store);
+		}
+	}
+
+	// Four houses round a corner, where a joining wall gives way to one the same merge puts in, and that one goes on into
+	// another: what the first held has a wall to go to.
+	TEST_F(FloorMergeTest, WhatAJoiningWallHeldGoesToTheOneThatStandsForIt) {
+		struct Layout {
+			const char*				   what;
+			std::array<const char*, 4> thicknesses; // from the north east, turning by the west
+			double					   lean;		// of the wall line going north, to the east
+			double					   tilt;		// of the one going east, to the north
+			std::vector<std::size_t>   order;
+			bool					   wallsBuilt;
+		};
+		const std::vector<Layout> layouts{
+			{"a bend with an older wall goes", {"Heavy", "Standard", "Light", "Heavy"}, 249, 0, {2, 3, 1, 0}, false},
+			{"an older wall falls on a new one", {"Light", "Light", "Standard", "Standard"}, 490, 168, {1, 3, 2, 0}, true},
+			{"a new wall runs on into an older one", {"Standard", "Light", "Light", "Standard"}, -67, 0, {2, 3, 1, 0}, false},
+		};
+		const std::vector<bool> all{true, true, true, true};
+		for (const Layout& layout : layouts) {
+			SCOPED_TRACE(layout.what);
+			const Vec2d				north{layout.lean, 4000};
+			const Vec2d				east{5000, layout.tilt};
+			const std::vector<Plan> plans{
+				{{{0, 0}, east, {5000, 4000}, north}, all},
+				{{{-5000, 0}, {0, 0}, north, {-5000, 4000}}, all},
+				rectangle(-5000, -4000, 0, 0, all),
+				{{{0, -4000}, {5000, -4000}, east, {0, 0}}, all},
+			};
+			ConstructionWorld		  store;
+			std::vector<FoundationId> floors;
+			for (std::size_t house = 0; house < plans.size(); ++house) {
+				const char* const thickness = layout.thicknesses[house];
+				inset = static_cast<double>(ConstructionRegistry::Get().getThicknessPreset("Wood", thickness)->halfThicknessMm + snap_guides::kFlushInsetSafetyMm);
+				floors.push_back(floorOf(store, plans[house]));
+				wallsOf(store, plans[house], floors.back(), thickness);
+			}
+			if (layout.wallsBuilt) {
+				buildWalls(store);
+			}
+			ecs::EntityID entity = 100;
+			std::size_t	  handed = 0;
+			for (const std::size_t house : layout.order) {
+				for (const WallSegment& wall : std::vector<WallSegment>(store.segments())) {
+					if (wall.entity == ecs::kInvalidEntity) {
+						store.setSegmentEntity(wall.id, entity++);
+					}
+				}
+				store.setState(floors[house], FoundationState::Built);
+				for (const WallHandover& handover : store.mergeTouching({}).handovers) {
+					++handed;
+					EXPECT_TRUE(handover.into != ecs::kInvalidEntity || store.getSegment(handover.afresh) != nullptr)
+						<< "wall " << handover.gone << ", house " << house << describe(store);
+				}
+			}
+			EXPECT_EQ(store.foundations().size(), 1U);
+			EXPECT_GT(handed, 0U);
 		}
 	}
 
