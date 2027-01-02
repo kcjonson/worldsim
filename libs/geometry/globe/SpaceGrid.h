@@ -1,8 +1,8 @@
 #pragma once
 
-#include "../core/IncrementalHashMap.h"
 #include "../core/IntegerDivision.h"
 #include "../core/PagedVector.h"
+#include "PagedKeyMap.h"
 #include "Place.h"
 
 #include <glm/common.hpp>
@@ -84,7 +84,7 @@ namespace geometry::globe {
 			while (boxes.size() <= static_cast<std::size_t>(id)) {
 				boxes.push_back(kNowhere);
 			}
-			boxes[static_cast<std::size_t>(id)] = box;
+			boxes.write(static_cast<std::size_t>(id)) = box;
 			const int level = levelFor(box);
 			++idsAt[static_cast<std::size_t>(level)];
 			forEachFace(box, [&](int face) {
@@ -98,8 +98,8 @@ namespace geometry::globe {
 
 		// For an id that is in it.
 		void erase(std::int32_t id) {
-			SpaceBox& box = boxes[static_cast<std::size_t>(id)];
-			const int level = levelFor(box);
+			const SpaceBox box = boxes[static_cast<std::size_t>(id)];
+			const int	   level = levelFor(box);
 			--idsAt[static_cast<std::size_t>(level)];
 			forEachFace(box, [&](int face) {
 				return forEachCell(level, face, flatOn(face, box), [&](const Cell& cell) {
@@ -107,7 +107,7 @@ namespace geometry::globe {
 					return false;
 				});
 			});
-			box = kNowhere;
+			boxes.write(static_cast<std::size_t>(id)) = kNowhere;
 		}
 
 		// The box an id in it was put in with.
@@ -151,12 +151,12 @@ namespace geometry::globe {
 					}
 					const std::array first{cellAt(level, flat.low[0]), cellAt(level, flat.low[1])};
 					const bool		 found = forEachCell(level, face, flat, [&](const Cell& cell) {
-						  const std::int32_t* list = cells.find(cell.key);
-						  if (list == nullptr) {
+						  std::int32_t at = cells.find(cell.key);
+						  if (at == kNone) {
 							  return false;
 						  }
 						  const Part asked = partIn(cell, level, flat);
-						  for (std::int32_t at = *list; at != kNone;) {
+						  while (at != kNone) {
 							  const Entries& entries = lists[static_cast<std::size_t>(at)];
 							  count(entries.count);
 							  for (std::int32_t slot = 0; slot < entries.count; ++slot) {
@@ -199,13 +199,13 @@ namespace geometry::globe {
 				if (idsAt[static_cast<std::size_t>(level)] == 0) {
 					continue;
 				}
-				const Cell			cell = cellOf(level, face, cellAt(level, flat.low[0]), cellAt(level, flat.low[1]));
-				const std::int32_t* list = cells.find(cell.key);
-				if (list == nullptr) {
+				const Cell	 cell = cellOf(level, face, cellAt(level, flat.low[0]), cellAt(level, flat.low[1]));
+				std::int32_t at = cells.find(cell.key);
+				if (at == kNone) {
 					continue;
 				}
 				const Part asked = partIn(cell, level, flat);
-				for (std::int32_t at = *list; at != kNone;) {
+				while (at != kNone) {
 					const Entries& entries = lists[static_cast<std::size_t>(at)];
 					for (std::int32_t slot = 0; slot < entries.count; ++slot) {
 						const Entry& entry = entries.held[static_cast<std::size_t>(slot)];
@@ -241,7 +241,7 @@ namespace geometry::globe {
 		}
 
 	  private:
-		static constexpr std::int32_t kNone = -1;
+		static constexpr std::int32_t kNone = PagedKeyMap::kNone;
 		static constexpr int		  kLevels = 15;
 		static constexpr int		  kPartBits = 8;
 		static constexpr int		  kLeastPartBits = 3; // of the smallest cells, which are 2 m
@@ -288,11 +288,7 @@ namespace geometry::globe {
 
 		struct Cell {
 			std::array<std::int64_t, 2> at;
-			std::uint32_t				key;
-		};
-
-		struct AsItIs {
-			std::uint64_t operator()(std::uint32_t cell) const { return cell; }
+			std::uint64_t				key;
 		};
 
 		int levelFor(const SpaceBox& box) const {
@@ -331,11 +327,13 @@ namespace geometry::globe {
 			return false;
 		}
 
+		// Sixteen cells to a neighbourhood, 4 by 4, each with four of its slots.
 		static Cell cellOf(int level, int face, std::int64_t first, std::int64_t second) {
-			std::uint64_t mixed = static_cast<std::uint64_t>(first) * 0x9E3779B97F4A7C15U;
-			mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(second)) * 0xC2B2AE3D27D4EB4FU;
-			mixed = (mixed ^ (mixed >> 32U) ^ static_cast<std::uint64_t>(level * 6 + face)) * 0x9E3779B97F4A7C15U;
-			return {{first, second}, static_cast<std::uint32_t>(mixed >> 32U)};
+			const auto			which = static_cast<std::uint64_t>(level * 6 + face);
+			const std::uint64_t round = mixOf(static_cast<std::uint64_t>(first >> 2), static_cast<std::uint64_t>(second >> 2), which);
+			const std::uint64_t own = mixOf(static_cast<std::uint64_t>(first), static_cast<std::uint64_t>(second), which);
+			const auto			within = static_cast<std::uint64_t>(((second & 3) << 2) | (first & 3));
+			return {{first, second}, keyNear(round, (own & ~std::uint64_t{63}) | (within << 2U))};
 		}
 
 		template <typename Visit>
@@ -362,9 +360,9 @@ namespace geometry::globe {
 			return part;
 		}
 
-		void add(std::uint32_t key, const Entry& entry) {
-			std::int32_t* first = cells.find(key);
-			if (first == nullptr || lists[static_cast<std::size_t>(*first)].count == Entries::kMost) {
+		void add(std::uint64_t key, const Entry& entry) {
+			std::int32_t first = cells.find(key);
+			if (first == kNone || lists[static_cast<std::size_t>(first)].count == Entries::kMost) {
 				std::int32_t at = freeList;
 				if (at == kNone) {
 					at = static_cast<std::int32_t>(lists.size());
@@ -372,38 +370,39 @@ namespace geometry::globe {
 				} else {
 					freeList = lists[static_cast<std::size_t>(at)].next;
 				}
-				lists[static_cast<std::size_t>(at)].count = 0;
-				lists[static_cast<std::size_t>(at)].next = first == nullptr ? kNone : *first;
-				if (first == nullptr) {
+				Entries& fresh = lists.write(static_cast<std::size_t>(at));
+				fresh.count = 0;
+				fresh.next = first;
+				if (first == kNone) {
 					cells.insert(key, at);
-					first = cells.find(key);
+				} else {
+					cells.change(key, at);
 				}
-				*first = at;
+				first = at;
 			}
-			Entries& entries = lists[static_cast<std::size_t>(*first)];
+			Entries& entries = lists.write(static_cast<std::size_t>(first));
 			entries.held[static_cast<std::size_t>(entries.count++)] = entry;
 		}
 
-		void take(std::uint32_t key, std::int32_t id) {
-			std::int32_t* first = cells.find(key);
-			assert(first != nullptr);
-			Entries& front = lists[static_cast<std::size_t>(*first)];
-			for (std::int32_t at = *first; at != kNone; at = lists[static_cast<std::size_t>(at)].next) {
-				Entries& entries = lists[static_cast<std::size_t>(at)];
-				for (std::int32_t slot = 0; slot < entries.count; ++slot) {
-					if (entries.held[static_cast<std::size_t>(slot)].id != id) {
+		void take(std::uint64_t key, std::int32_t id) {
+			const std::int32_t first = cells.find(key);
+			assert(first != kNone);
+			for (std::int32_t at = first; at != kNone; at = lists[static_cast<std::size_t>(at)].next) {
+				for (std::int32_t slot = 0; slot < lists[static_cast<std::size_t>(at)].count; ++slot) {
+					if (lists[static_cast<std::size_t>(at)].held[static_cast<std::size_t>(slot)].id != id) {
 						continue;
 					}
-					entries.held[static_cast<std::size_t>(slot)] = front.held[static_cast<std::size_t>(--front.count)];
+					Entries&	front = lists.write(static_cast<std::size_t>(first));
+					const Entry last = front.held[static_cast<std::size_t>(--front.count)];
+					lists.write(static_cast<std::size_t>(at)).held[static_cast<std::size_t>(slot)] = last;
 					if (front.count == 0) {
-						const std::int32_t empty = *first;
 						if (front.next == kNone) {
 							cells.erase(key);
 						} else {
-							*first = front.next;
+							cells.change(key, front.next);
 						}
 						front.next = freeList;
-						freeList = empty;
+						freeList = first;
 					}
 					return;
 				}
@@ -411,12 +410,12 @@ namespace geometry::globe {
 			assert(false && "SpaceGrid: an id that isn't in it");
 		}
 
-		PagedVector<SpaceBox>									boxes; // by id
-		PagedVector<Entries>									lists;
-		std::int32_t											freeList = kNone;
-		IncrementalHashMap<std::uint32_t, std::int32_t, AsItIs> cells; // the first list of each cell that has any
-		std::array<std::int32_t, kLevels>						idsAt{};
-		int														leastLevel = 0;
+		PagedVector<SpaceBox>			  boxes; // by id
+		PagedVector<Entries>			  lists;
+		std::int32_t					  freeList = kNone;
+		PagedKeyMap						  cells; // the first list of each cell that has any
+		std::array<std::int32_t, kLevels> idsAt{};
+		int								  leastLevel = 0;
 	};
 
 } // namespace geometry::globe

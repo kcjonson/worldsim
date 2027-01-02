@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../core/PagedVector.h"
+#include "../core/Shared.h"
+#include "../core/Uncopied.h"
 #include "../nav/MeshComponents.h"
 #include "../nav/NavMesh.h"
 #include "ConstrainedDelaunay.h"
@@ -41,6 +43,10 @@
 // an edge from every look that ends on them, and cutting them all at every look costs more with each.
 //
 // Corridor widths, component labels, and door tags are nav/NavMesh.h's and nav/MeshComponents.h's.
+//
+// All of it is in small pages that copies of a mesh share (core/PagedVector.h). So a copy costs little, and a patch copies
+// the pages it changes. Any number of threads may read a mesh and copy it while none patches that one, and a copy may be
+// patched meanwhile.
 
 namespace geometry::globe {
 
@@ -108,7 +114,7 @@ namespace geometry::globe {
 
 		// Triangle and vertex ids are stable: a patch reuses those it frees, and leaves the rest as they were. Triangles run
 		// counter-clockwise seen from above. A patch leaves their corridor widths to refreshWidths.
-		const std::vector<Place>&			 vertices() const { return places; }
+		const PagedVector<Place>&			 vertices() const { return places; }
 		const PagedVector<nav::NavTriangle>& triangles() const { return tris; }
 		bool								 triangleLive(std::int32_t triangle) const { return live[index(triangle)] != 0; }
 		std::int32_t						 liveTriangleCount() const { return liveTriangles; }
@@ -192,10 +198,14 @@ namespace geometry::globe {
 			std::vector<LinkSource>		sources;			// by line id
 			bool						groundLeft = false; // in a mesh that only grows, both are true when neither is
 			bool						groundRight = false;
-			bool						fixed = false;	   // an edge of the mesh
-			bool						walled = false;	   // while a patch runs: whether it is in the filling
-			std::int32_t				touchedAt = -1;	   // while a patch runs: where the patch keeps how it was
+			bool						fixed = false; // an edge of the mesh
 			std::array<std::int32_t, 2> halfEdges{-1, -1}; // the triangle edges on its left and right, as triangle * 3 + edge
+		};
+
+		// What a patch notes about a link while it runs. Apart from the links, as it looks at many more than it changes.
+		struct LinkNote {
+			std::int32_t touchedAt = -1;   // where the patch keeps how it was
+			bool		 isWalled = false; // whether it is in the filling
 		};
 
 		struct Cover {
@@ -204,20 +214,24 @@ namespace geometry::globe {
 			std::int32_t			 uses = 0;
 		};
 
-		// What buildConstrainedDelaunay works in, which a copied mesh starts without.
 		struct Workspace {
-			CdtWorkspace storage;
-
-			Workspace() = default;
-			Workspace(const Workspace& /*other*/) {}
-			Workspace(Workspace&&) noexcept = default;
-			Workspace& operator=(const Workspace& /*other*/) { return *this; }
-			Workspace& operator=(Workspace&&) noexcept = default;
-			~Workspace() = default;
+			CdtWorkspace	 triangulation;
+			nav::WidthSearch widths;
 		};
 
 		using LinkEnds = std::pair<Place, Place>;
-		static std::size_t hashOf(const LinkEnds& ends) { return std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second); }
+		// A link's key is near its first end's.
+		static std::uint64_t keyOfEnds(const LinkEnds& ends) {
+			return keyNear(neighbourhoodOf(ends.first), std::hash<Place>{}(ends.first) * 31 + std::hash<Place>{}(ends.second));
+		}
+		static std::uint64_t keyOfRings(const std::vector<nav::RingId>& rings);
+		static std::uint64_t keyOfGroup(std::int64_t tag) { return mixOf(static_cast<std::uint64_t>(tag), 0, 0); }
+
+		struct DoorBook {
+			std::vector<std::optional<DoorPortal>>		 doors;
+			std::vector<nav::DoorId>					 freeDoors;
+			std::map<LinkEnds, std::vector<nav::DoorId>> at; // ascending ids
+		};
 
 		static std::size_t index(std::int32_t id) { return static_cast<std::size_t>(id); }
 		static int		   next3(int at) { return at == 2 ? 0 : at + 1; }
@@ -227,6 +241,9 @@ namespace geometry::globe {
 		}
 		// -1 for none.
 		std::int32_t linkWith(const LinkEnds& ends) const;
+		std::int32_t coverWith(const std::vector<nav::RingId>& rings) const;
+		// The outline that carries a blocker group, by the group's tag.
+		nav::RingId	 groupOutline(std::int64_t tag) const;
 		std::int32_t vertexAt(const Place& place) const;
 
 		// Whether these changes can be made in one hole.
@@ -275,40 +292,41 @@ namespace geometry::globe {
 
 		Planet planet;
 
-		std::vector<std::optional<Outline>> outlines;
-		std::vector<nav::RingId>			freeOutlines;
-		SpaceGrid							outlineGrid;
+		PagedVector<Shared<Outline>> outlines; // none for an id nothing has. Each by itself, as a shore can have thousands of corners.
+		PagedVector<nav::RingId>	 freeOutlines;
+		SpaceGrid					 outlineGrid;
 
-		std::vector<Line>		  lines;
-		std::vector<std::int32_t> freeLines;
+		PagedVector<Line>		  lines;
+		PagedVector<std::int32_t> freeLines;
 		SpaceGrid				  lineGrid;
 
-		std::vector<Link>		  links;
-		std::vector<std::int32_t> freeLinks;
+		PagedVector<Link>		  links;
+		PagedVector<LinkNote>	  linkNotes;
+		PagedVector<std::int32_t> freeLinks;
 		SpaceGrid				  groundEdges{8'000}; // the links the ground ends along
-		IdsByHash				  linkAt; // by hashOf its ends
+		IdsByHash				  linkAt;			  // by keyOfEnds
 
-		std::vector<Place>		   places;
-		std::vector<std::int32_t>  placeUses;	 // corners of live triangles
-		std::vector<std::int32_t>  fixedLinksAt; // how many end there
-		std::vector<std::int32_t>  scratchAt;	 // while a patch runs: which place of the filling it is, or -1; refreshWidths' too
-		std::vector<std::uint32_t> freePlaces;
-		IdsByHash				   placeAt;
+		PagedVector<Place>		   places;
+		PagedVector<std::int32_t>  placeUses;	 // corners of live triangles
+		PagedVector<std::int32_t>  fixedLinksAt; // how many end there
+		PagedVector<std::int32_t>  scratchAt;	 // while a patch runs: which place of the filling it is, or -1; refreshWidths' too
+		PagedVector<std::uint32_t> freePlaces;
+		IdsByHash				   placeAt; // by keyOf
 
 		PagedVector<nav::NavTriangle>			 tris;
 		PagedVector<std::array<std::int32_t, 3>> edgeLinks; // -1 for an edge that isn't fixed
 		PagedVector<std::int32_t>				 coverIds;	// -1 for a triangle that isn't live
 		PagedVector<std::uint8_t>				 marks;		// a patch's, or refreshWidths', and zero between them
-		std::vector<std::int32_t>				 freeTriangles;
+		PagedVector<std::int32_t>				 freeTriangles;
 		std::int32_t							 liveTriangles = 0;
 		SpaceGrid								 triangleGrid;
 
-		std::vector<Cover>								 covers;
-		std::vector<std::int32_t>						 freeCovers;
-		std::map<std::vector<nav::RingId>, std::int32_t> coverOf;
+		PagedVector<Cover>		  covers;
+		PagedVector<std::int32_t> freeCovers;
+		IdsByHash				  coverOf; // by keyOfRings
 
-		Workspace	  workspace;
-		std::uint64_t patchEpoch = nav::nextMeshGeneration();
+		Uncopied<Workspace> workspace;
+		std::uint64_t		patchEpoch = nav::nextMeshGeneration();
 
 		// What routes, widths, and labels need.
 		std::int64_t			  maxClearance;
@@ -316,14 +334,9 @@ namespace geometry::globe {
 		PagedVector<std::uint8_t> live; // 1 for a live triangle, by id
 		nav::MeshComponents		  labels;
 
-		// The outline carrying each blocker group, by the group's tag.
-		std::unordered_map<std::int64_t, nav::RingId> blockerGroupOutlines;
+		IdsByHash		 blockerGroupOutlines; // by keyOfGroup of the tag each carries
+		Shared<DoorBook> doorBook = Shared<DoorBook>::of();
 
-		std::vector<std::optional<DoorPortal>>		 doors;
-		std::vector<nav::DoorId>					 freeDoors;
-		std::map<LinkEnds, std::vector<nav::DoorId>> doorsAt; // ascending ids
-
-		nav::WidthSearch		  widthSearch;
 		std::vector<std::int32_t> freshWidthTriangles; // made since refreshWidths
 	};
 
@@ -332,8 +345,12 @@ namespace geometry::globe {
 		using Point = Place;
 
 		const PatchableMesh* mesh = nullptr;
+		const Place* const*	 placePages = nullptr; // vertices()', held here so that a search reads them in as many steps as triangles
 
-		const Place&					 vertex(std::uint32_t id) const { return mesh->vertices()[id]; }
+		const Place& vertex(std::uint32_t id) const {
+			using Pages = PagedVector<Place>;
+			return placePages[id >> Pages::kPageShift][id & Pages::kPageMask];
+		}
 		NavView							 resolved() const { return mesh->view(); }
 		std::int32_t					 locate(const Place& place) const { return mesh->locate(place); }
 		const nav::MeshComponents*		 components() const { return &mesh->components(); }

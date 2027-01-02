@@ -89,7 +89,7 @@ namespace geometry::globe {
 	}
 
 	NavView PatchableMesh::view() const {
-		return {triangleTable(), this};
+		return {triangleTable(), this, places.pageTable()};
 	}
 
 	void PatchableMesh::settle(PatchReport& report) {
@@ -98,7 +98,7 @@ namespace geometry::globe {
 				continue;
 			}
 			freshWidthTriangles.push_back(triangle);
-			if (!doorsAt.empty()) {
+			if (!doorBook->at.empty()) {
 				applyDoorTags(triangle);
 			}
 		}
@@ -120,7 +120,7 @@ namespace geometry::globe {
 		std::vector<std::int32_t> reached;
 		NearLines				  rim;
 		for (const std::int32_t triangle : freshWidthTriangles) {
-			marks[index(triangle)] = kFresh;
+			marks.write(index(triangle)) = kFresh;
 		}
 		for (const std::int32_t triangle : freshWidthTriangles) {
 			for (const std::int32_t neighbor : tris[index(triangle)].neighbor) {
@@ -131,7 +131,7 @@ namespace geometry::globe {
 				const auto						   edge = static_cast<int>(std::ranges::find(back, triangle) - back.begin());
 				rim.add({spotOf(planet, corner(neighbor, edge)), spotOf(planet, corner(neighbor, next3(edge)))});
 				if (marks[index(neighbor)] == 0) {
-					marks[index(neighbor)] = kReached;
+					marks.write(index(neighbor)) = kReached;
 					reached.push_back(neighbor);
 				}
 			}
@@ -144,13 +144,12 @@ namespace geometry::globe {
 		};
 		std::vector<Corner> met;
 		const auto			cornerOf = [&](std::uint32_t vertex) {
-			 std::int32_t& at = scratchAt[vertex];
-			 if (at < 0) {
-				 at = static_cast<std::int32_t>(met.size());
+			 if (scratchAt[vertex] < 0) {
+				 scratchAt.write(vertex) = static_cast<std::int32_t>(met.size());
 				 const PlainVector3 spot = spotOf(planet, places[vertex]);
 				 met.push_back({vertex, spot, rim.distanceTo(spot, reach)});
 			 }
-			 return met[index(at)];
+			 return met[index(scratchAt[vertex])];
 		};
 		for (std::size_t head = 0; head < reached.size(); ++head) {
 			const std::int32_t			triangle = reached[head];
@@ -170,17 +169,17 @@ namespace geometry::globe {
 				}
 				const Corner& next = corners[index(next3(apex))];
 				if (here.distance < reach || next.distance < reach || rim.isWithin({here.spot, next.spot}, reach)) {
-					marks[index(neighbor)] = kReached;
+					marks.write(index(neighbor)) = kReached;
 					reached.push_back(neighbor);
 				}
 			}
 		}
 		for (const Corner& corner : met) {
-			scratchAt[corner.vertex] = -1;
+			scratchAt.write(corner.vertex) = -1;
 		}
 		for (const std::vector<std::int32_t>* marked : {&freshWidthTriangles, &reached}) {
 			for (const std::int32_t triangle : *marked) {
-				marks[index(triangle)] = 0;
+				marks.write(index(triangle)) = 0;
 			}
 		}
 	}
@@ -204,15 +203,17 @@ namespace geometry::globe {
 
 		PatchReport	  report;
 		const NavView read = view();
-		widthSearch.visited.growTo(tris.size());
+		workspace.widths.visited.growTo(tris.size());
 		for (std::size_t first = 0; first < stale.size();) {
 			const std::uint32_t vertex = vertexOf(stale[first]);
 			const ApexView		apex(read, vertex);
 			for (; first < stale.size() && vertexOf(stale[first]) == vertex; ++first) {
 				const std::int32_t		  triangle = stale[first] / 3;
 				const int				  corner = stale[first] % 3;
-				const nav::CorridorWidths widths = nav::corridor::storedWidths(AtApex{apex}, widthSearch, triangle, corner, maxClearance);
-				if (nav::storeCorridorWidths(tris[index(triangle)], corner, widths)) {
+				const nav::CorridorWidths widths =
+					nav::corridor::storedWidths(AtApex{apex}, workspace.widths, triangle, corner, maxClearance);
+				if (!nav::storesCorridorWidths(tris[index(triangle)], corner, widths)) {
+					nav::storeCorridorWidths(tris.write(index(triangle)), corner, widths);
 					report.changes.push_back({triangle, nav::kTriangleWidths});
 				}
 			}
@@ -233,16 +234,19 @@ namespace geometry::globe {
 	}
 
 	bool PatchableMesh::applyDoorTags(std::int32_t triangle) {
-		NavTriangle& at = tris[index(triangle)];
-		bool		 changed = false;
+		bool changed = false;
 		for (int edge = 0; edge < 3; ++edge) {
-			const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
-			const DoorPortal*  door = found != doorsAt.end() ? &*doors[index(found->second.front())] : nullptr;
+			const auto		   found = doorBook->at.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
+			const DoorPortal*  door = found != doorBook->at.end() ? &*doorBook->doors[index(found->second.front())] : nullptr;
 			const std::int64_t opening = door != nullptr ? door->openingId : nav::kNoOpening;
 			const std::int64_t width = door != nullptr ? door->clearWidthMm : nav::kUnconstrainedWidth;
-			changed = changed || at.edgeOpening[index(edge)] != opening || at.edgeClearWidthMm[index(edge)] != width;
-			at.edgeOpening[index(edge)] = opening;
-			at.edgeClearWidthMm[index(edge)] = width;
+			if (const NavTriangle& at = tris[index(triangle)];
+				at.edgeOpening[index(edge)] != opening || at.edgeClearWidthMm[index(edge)] != width) {
+				NavTriangle& tagged = tris.write(index(triangle));
+				tagged.edgeOpening[index(edge)] = opening;
+				tagged.edgeClearWidthMm[index(edge)] = width;
+				changed = true;
+			}
 		}
 		return changed;
 	}
@@ -256,32 +260,36 @@ namespace geometry::globe {
 	}
 
 	void PatchableMesh::editDoors(const PatchEdits& edits, PatchReport& report) {
+		if (edits.doorRemoves.empty() && edits.doorAdds.empty()) {
+			return;
+		}
+		DoorBook&			  book = doorBook.write();
 		std::vector<SpaceBox> edited;
 		for (const DoorId id : edits.doorRemoves) {
-			assert(doors[index(id)]);
-			const DoorPortal door = *doors[index(id)];
+			assert(book.doors[index(id)]);
+			const DoorPortal door = *book.doors[index(id)];
 			for (const LinkEnds& edge : edgesOf(door)) {
-				const auto at = doorsAt.find(edge);
+				const auto at = book.at.find(edge);
 				std::erase(at->second, id);
 				if (at->second.empty()) {
-					doorsAt.erase(at);
+					book.at.erase(at);
 				}
 			}
-			doors[index(id)].reset();
-			freeDoors.push_back(id);
+			book.doors[index(id)].reset();
+			book.freeDoors.push_back(id);
 			edited.push_back(boxRound(planet, std::array{door.a, door.b}));
 		}
 		for (const DoorPortal& door : edits.doorAdds) {
-			auto id = static_cast<DoorId>(doors.size());
-			if (freeDoors.empty()) {
-				doors.emplace_back(door);
+			auto id = static_cast<DoorId>(book.doors.size());
+			if (book.freeDoors.empty()) {
+				book.doors.emplace_back(door);
 			} else {
-				id = freeDoors.back();
-				freeDoors.pop_back();
-				doors[index(id)].emplace(door);
+				id = book.freeDoors.back();
+				book.freeDoors.pop_back();
+				book.doors[index(id)].emplace(door);
 			}
 			for (const LinkEnds& edge : edgesOf(door)) {
-				std::vector<DoorId>& named = doorsAt[edge];
+				std::vector<DoorId>& named = book.at[edge];
 				named.insert(std::ranges::lower_bound(named, id), id);
 			}
 			report.doorsAdded.push_back(id);
@@ -303,8 +311,12 @@ namespace geometry::globe {
 	}
 
 	const std::vector<std::int64_t>* PatchableMesh::blockerGroup(std::int64_t tag) const {
-		const auto found = blockerGroupOutlines.find(tag);
-		return found == blockerGroupOutlines.end() ? nullptr : &outline(found->second).blockerGroup;
+		const RingId ring = groupOutline(tag);
+		return ring < 0 ? nullptr : &outline(ring).blockerGroup;
+	}
+
+	RingId PatchableMesh::groupOutline(std::int64_t tag) const {
+		return blockerGroupOutlines.find(keyOfGroup(tag), [&](RingId ring) { return outline(ring).provenanceId == tag; });
 	}
 
 	std::vector<std::int32_t> PatchableMesh::edgeLinksNear(const SpaceBox& box) const {
@@ -382,8 +394,9 @@ namespace geometry::globe {
 			};
 			const NavTriangle& at = tris[index(triangle)];
 			for (int edge = 0; edge < 3; ++edge) {
-				const auto		   found = doorsAt.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
-				const std::int64_t opening = found == doorsAt.end() ? nav::kNoOpening : doors[index(found->second.front())]->openingId;
+				const auto		   found = doorBook->at.find(std::minmax(corner(triangle, edge), corner(triangle, next3(edge))));
+				const std::int64_t opening =
+					found == doorBook->at.end() ? nav::kNoOpening : doorBook->doors[index(found->second.front())]->openingId;
 				if (at.edgeOpening[index(edge)] != opening) {
 					return wrong("has the wrong door on an edge");
 				}

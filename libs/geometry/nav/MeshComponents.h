@@ -2,6 +2,7 @@
 
 #include "../core/PagedVector.h"
 #include "../core/ScratchArray.h"
+#include "../core/Uncopied.h"
 #include "NavMesh.h"
 
 #include <cstdint>
@@ -32,27 +33,8 @@ namespace geometry::nav {
 		std::int64_t relabelled = 0; // kept triangles whose label changed
 	};
 
-	class MeshComponents {
-	  public:
-		// Brings the labels up to date with a patch: the report's freed, new, and border
-		// triangles, read from the mesh the view shows after it.
-		template <typename Report> void update(const TriangleTable& mesh, const Report& report) { update(mesh, report.changes, report.opens); }
-		void update(const TriangleTable& mesh, std::span<const ChangedTriangle> changes, bool opens);
-
-		ComponentLabel label(std::int32_t t) const;
-		// False when either id is off the mesh or on ground that blocks.
-		bool		   sameComponent(std::int32_t a, std::int32_t b) const;
-		std::int32_t   componentSize(ComponentLabel label) const { return sizes[static_cast<std::size_t>(label)]; }
-
-		// Moves when labels join, split, or are taken for new ground, and on any patch that
-		// may open a way for some mover and belief inside a label (PatchReport::opens of globe/PatchableMesh.h). A
-		// patch that only closes ground and splits nothing leaves it, unless it re-derived a
-		// whole component (that takes a fresh label or empties one). Values never repeat
-		// (nextMeshGeneration).
-		std::uint64_t epoch() const { return connectivityEpoch; }
-		const ComponentUpkeep& lastUpkeep() const { return upkeep; }
-
-	  private:
+	// What an update works in.
+	struct ComponentScratch {
 		struct Attachment {
 			ComponentLabel label = kNoComponent;
 			std::int32_t   group = -1;
@@ -77,22 +59,6 @@ namespace geometry::nav {
 			std::size_t				  head	= 0;
 		};
 
-		std::int32_t   markOf(std::int32_t t) const;
-		void		   setMark(std::int32_t t, std::int32_t value);
-		std::int32_t   findGroup(std::int32_t g);
-		void		   uniteGroups(std::int32_t a, std::int32_t b);
-		ComponentLabel takeLabel();
-		void		   dropTriangles(ComponentLabel label, std::int32_t count);
-		void		   checkSplit(const TriangleTable& view, ComponentLabel label, std::size_t begin, std::size_t end);
-		std::int32_t   relabelRest(const TriangleTable& view, const Piece& rest, std::int32_t root, ComponentLabel to);
-
-		PagedVector<ComponentLabel> labels; // per triangle slot
-		std::vector<std::int32_t>	sizes;	// triangles per label, 0 when free
-		std::vector<ComponentLabel> freeLabels;
-		std::uint64_t				connectivityEpoch = nextMeshGeneration();
-		ComponentUpkeep				upkeep;
-
-		// update scratch
 		ScratchArray<std::uint64_t> marks; // per triangle: stamp << 32 | value
 		std::uint32_t				markStamp = 0;
 		std::vector<std::uint8_t>	lost;	   // per label: lost triangles this update
@@ -108,6 +74,44 @@ namespace geometry::nav {
 		std::vector<std::int32_t>	sideParent;
 		std::vector<std::int32_t>	openMembers;
 		std::vector<std::pair<std::int32_t, std::int32_t>> byRoot;
+	};
+
+	// A copy costs the lists of its pages (PagedVector).
+	class MeshComponents : private Uncopied<ComponentScratch> {
+	  public:
+		// Brings the labels up to date with a patch: the report's freed, new, and border
+		// triangles, read from the mesh the view shows after it.
+		template <typename Report> void update(const TriangleTable& mesh, const Report& report) { update(mesh, report.changes, report.opens); }
+		void update(const TriangleTable& mesh, std::span<const ChangedTriangle> changes, bool opens);
+
+		ComponentLabel label(std::int32_t t) const;
+		// False when either id is off the mesh or on ground that blocks.
+		bool		   sameComponent(std::int32_t a, std::int32_t b) const;
+		std::int32_t   componentSize(ComponentLabel label) const { return sizes[static_cast<std::size_t>(label)]; }
+
+		// Moves when labels join, split, or are taken for new ground, and on any patch that
+		// may open a way for some mover and belief inside a label (PatchReport::opens of globe/PatchableMesh.h). A
+		// patch that only closes ground and splits nothing leaves it, unless it re-derived a
+		// whole component (that takes a fresh label or empties one). Values never repeat
+		// (nextMeshGeneration).
+		std::uint64_t epoch() const { return connectivityEpoch; }
+		const ComponentUpkeep& lastUpkeep() const { return upkeep; }
+
+	  private:
+		std::int32_t   markOf(std::int32_t t) const;
+		void		   setMark(std::int32_t t, std::int32_t value);
+		std::int32_t   findGroup(std::int32_t g);
+		void		   uniteGroups(std::int32_t a, std::int32_t b);
+		ComponentLabel takeLabel();
+		void		   dropTriangles(ComponentLabel label, std::int32_t count);
+		void		   checkSplit(const TriangleTable& view, ComponentLabel label, std::size_t begin, std::size_t end);
+		std::int32_t   relabelRest(const TriangleTable& view, const Piece& rest, std::int32_t root, ComponentLabel to);
+
+		PagedVector<ComponentLabel> labels; // per triangle slot
+		PagedVector<std::int32_t>	sizes;	// triangles per label, 0 when free
+		PagedVector<ComponentLabel> freeLabels;
+		std::uint64_t				connectivityEpoch = nextMeshGeneration();
+		ComponentUpkeep				upkeep;
 	};
 
 } // namespace geometry::nav

@@ -79,7 +79,7 @@ namespace geometry::nav {
 	}
 
 	void MeshComponents::dropTriangles(ComponentLabel l, std::int32_t count) {
-		sizes[static_cast<std::size_t>(l)] -= count;
+		sizes.write(static_cast<std::size_t>(l)) -= count;
 		if (lost[static_cast<std::size_t>(l)] == 0) {
 			lost[static_cast<std::size_t>(l)] = 1;
 			lostLabels.push_back(l);
@@ -94,14 +94,14 @@ namespace geometry::nav {
 		for (std::int32_t k = rest.begin; k < rest.end; ++k) {
 			const Attachment& a = attachments[static_cast<std::size_t>(k)];
 			if (labels[static_cast<std::size_t>(a.tri)] == from && findGroup(a.group) == root) {
-				labels[static_cast<std::size_t>(a.tri)] = to;
+				labels.write(static_cast<std::size_t>(a.tri)) = to;
 				flood.push_back(a.tri);
 			}
 		}
 		for (std::size_t head = 0; head < flood.size(); ++head) {
 			for (const std::int32_t nb : view.triangle(flood[head]).neighbor) {
 				if (nb >= 0 && labels[static_cast<std::size_t>(nb)] == from) {
-					labels[static_cast<std::size_t>(nb)] = to;
+					labels.write(static_cast<std::size_t>(nb)) = to;
 					flood.push_back(nb);
 				}
 			}
@@ -247,7 +247,7 @@ namespace geometry::nav {
 			}
 			const ComponentLabel l = labels[static_cast<std::size_t>(c.id)];
 			if (l != kNoComponent) {
-				labels[static_cast<std::size_t>(c.id)] = kNoComponent;
+				labels.write(static_cast<std::size_t>(c.id)) = kNoComponent;
 				dropTriangles(l, 1);
 			}
 		}
@@ -378,9 +378,9 @@ namespace geometry::nav {
 						if (!rests) {
 							const std::int32_t g = -1 - entry;
 							for (std::int32_t at = groupBegin[static_cast<std::size_t>(g)]; at < groupBegin[static_cast<std::size_t>(g) + 1]; ++at) {
-								labels[static_cast<std::size_t>(groupTris[static_cast<std::size_t>(at)])] = to;
+								labels.write(static_cast<std::size_t>(groupTris[static_cast<std::size_t>(at)])) = to;
 							}
-							sizes[static_cast<std::size_t>(to)] += groupBegin[static_cast<std::size_t>(g) + 1] - groupBegin[static_cast<std::size_t>(g)];
+							sizes.write(static_cast<std::size_t>(to)) += groupBegin[static_cast<std::size_t>(g) + 1] - groupBegin[static_cast<std::size_t>(g)];
 						}
 						continue;
 					}
@@ -391,7 +391,7 @@ namespace geometry::nav {
 					std::int32_t moved = 0;
 					if (p.listed) {
 						for (std::int32_t at = p.begin; at < p.end; ++at) {
-							labels[static_cast<std::size_t>(pieceTris[static_cast<std::size_t>(at)])] = to;
+							labels.write(static_cast<std::size_t>(pieceTris[static_cast<std::size_t>(at)])) = to;
 						}
 						moved = p.end - p.begin;
 					} else {
@@ -403,7 +403,7 @@ namespace geometry::nav {
 					} else {
 						++upkeep.splits;
 					}
-					sizes[static_cast<std::size_t>(to)] += moved;
+					sizes.write(static_cast<std::size_t>(to)) += moved;
 					dropTriangles(p.label, moved);
 					upkeep.relabelled += moved;
 				}

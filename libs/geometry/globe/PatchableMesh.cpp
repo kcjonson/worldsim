@@ -237,10 +237,10 @@ namespace geometry::globe {
 
 		// Remembers how a link was before this patch changes it.
 		void touch(std::int32_t link) {
-			Link& now = mesh.links[index(link)];
-			if (now.touchedAt < 0) {
-				now.touchedAt = static_cast<std::int32_t>(touched.size());
-				const int turn = turnOf(now);
+			if (mesh.linkNotes[index(link)].touchedAt < 0) {
+				mesh.linkNotes.write(index(link)).touchedAt = static_cast<std::int32_t>(touched.size());
+				const Link& now = mesh.links[index(link)];
+				const int	turn = turnOf(now);
 				touched.push_back(
 					{link, touchedSources.size(), now.sources.size(), now.groundLeft, now.groundRight, now.fixed, turn, turn != 0}
 				);
@@ -252,16 +252,17 @@ namespace geometry::globe {
 			const LinkEnds ends = std::minmax(start, end);
 			std::int32_t   found = mesh.linkWith(ends);
 			if (found < 0) {
-				Link link{ends.first, ends.second};
+				const Link link{ends.first, ends.second};
 				if (mesh.freeLinks.empty()) {
 					found = static_cast<std::int32_t>(mesh.links.size());
-					mesh.links.push_back(std::move(link));
+					mesh.links.push_back(link);
+					mesh.linkNotes.push_back({});
 				} else {
 					found = mesh.freeLinks.back();
 					mesh.freeLinks.pop_back();
-					mesh.links[index(found)] = std::move(link);
+					mesh.links.write(index(found)) = link;
 				}
-				mesh.linkAt.insert(hashOf(ends), found);
+				mesh.linkAt.insert(keyOfEnds(ends), found);
 			}
 			return found;
 		}
@@ -284,7 +285,7 @@ namespace geometry::globe {
 		void takeOff(std::int32_t line, std::span<const Place> chain) {
 			forEachLinkOn(chain, [&](std::int32_t link, bool forward) {
 				touch(link);
-				std::vector<LinkSource>& sources = mesh.links[index(link)].sources;
+				std::vector<LinkSource>& sources = mesh.links.write(index(link)).sources;
 				const auto				 found = std::ranges::lower_bound(sources, LinkSource{line, forward});
 				assert(found != sources.end() && *found == (LinkSource{line, forward}));
 				sources.erase(found);
@@ -294,7 +295,7 @@ namespace geometry::globe {
 		void putOn(std::int32_t line, std::span<const Place> chain) {
 			forEachLinkOn(chain, [&](std::int32_t link, bool forward) {
 				touch(link);
-				std::vector<LinkSource>& sources = mesh.links[index(link)].sources;
+				std::vector<LinkSource>& sources = mesh.links.write(index(link)).sources;
 				sources.insert(std::ranges::lower_bound(sources, LinkSource{line, forward}), LinkSource{line, forward});
 			});
 		}
@@ -306,7 +307,7 @@ namespace geometry::globe {
 		}
 
 		void retire(RingId ring) {
-			Outline& outline = *mesh.outlines[index(ring)];
+			const Outline& outline = *mesh.outlines[index(ring)];
 			for (const std::int32_t line : outline.lines) {
 				takeOff(line, chainOf(line));
 				edited.push_back(spotsOf(line));
@@ -314,12 +315,11 @@ namespace geometry::globe {
 				goneLines.push_back(line);
 			}
 			mesh.outlineGrid.erase(ring);
-			if (const auto group = mesh.blockerGroupOutlines.find(outline.drawn.provenanceId);
-				group != mesh.blockerGroupOutlines.end() && group->second == ring) {
-				mesh.blockerGroupOutlines.erase(group);
+			if (const std::int64_t tag = outline.drawn.provenanceId; nav::isBlockerGroupTag(tag) && mesh.groupOutline(tag) == ring) {
+				mesh.blockerGroupOutlines.erase(keyOfGroup(tag), ring);
 			}
 			gone.push_back({ring, outline.drawn.blocked, outline.box});
-			mesh.outlines[index(ring)].reset();
+			mesh.outlines.write(index(ring)) = {};
 		}
 
 		// Adds what the edges of an outline that comes change to `edited`. Before any comes.
@@ -412,30 +412,34 @@ namespace geometry::globe {
 		}
 
 		void enroll(RingId ring, NavOutline&& drawn) {
-			SnappedOutline snapped(mesh.planet, drawn.ring);
-			const SpaceBox box = boxRound(mesh.planet, drawn.ring);
-			mesh.outlines[index(ring)].emplace(Outline{std::move(drawn), std::move(snapped), box, {}});
-			Outline&				  outline = *mesh.outlines[index(ring)];
+			SnappedOutline	 snapped(mesh.planet, drawn.ring);
+			const SpaceBox	 box = boxRound(mesh.planet, drawn.ring);
+			Shared<Outline>& slot = mesh.outlines.write(index(ring));
+			slot = Shared<Outline>::of(Outline{std::move(drawn), std::move(snapped), box, {}});
+			Outline&				  outline = slot.write();
 			const std::vector<Place>& corners = outline.drawn.ring;
 			outline.lines.reserve(corners.size());
 			for (std::size_t edge = 0; edge < corners.size(); ++edge) {
 				std::int32_t line = kNone;
 				if (mesh.freeLines.empty()) {
 					line = static_cast<std::int32_t>(mesh.lines.size());
-					mesh.lines.emplace_back();
+					mesh.lines.push_back({});
 				} else {
 					line = mesh.freeLines.back();
 					mesh.freeLines.pop_back();
 				}
-				mesh.lines[index(line)] = {ring, static_cast<std::int32_t>(edge)};
+				mesh.lines.write(index(line)) = {ring, static_cast<std::int32_t>(edge)};
 				outline.lines.push_back(line);
 				const SpaceBox lineBox = boxRound(mesh.planet, std::array{corners[edge], corners[(edge + 1) % corners.size()]});
 				mesh.lineGrid.insert(line, lineBox);
 				putOn(line, chainOf(line));
 			}
 			mesh.outlineGrid.insert(ring, box);
-			if (nav::isBlockerGroupTag(outline.drawn.provenanceId)) {
-				mesh.blockerGroupOutlines[outline.drawn.provenanceId] = ring;
+			if (const std::int64_t tag = outline.drawn.provenanceId; nav::isBlockerGroupTag(tag)) {
+				if (const RingId other = mesh.groupOutline(tag); other != kNoRing && other != ring) {
+					mesh.blockerGroupOutlines.erase(keyOfGroup(tag), other);
+				}
+				mesh.blockerGroupOutlines.insert(keyOfGroup(tag), ring);
 			}
 			come.push_back(ring);
 		}
@@ -573,7 +577,7 @@ namespace geometry::globe {
 			takeOff(line, changed(before));
 			putOn(line, changed(chain));
 			const Line& at = mesh.lines[index(line)];
-			mesh.outlines[index(at.ring)]->snapped.setChain(index(at.edge), chain.size() == 2 ? std::vector<Place>{} : chain);
+			mesh.outlines.write(index(at.ring)).write().snapped.setChain(index(at.edge), chain.size() == 2 ? std::vector<Place>{} : chain);
 		}
 
 		// For a mesh that only grows: moves the ground's edge with a line it runs along. A line keeps every place it ran through,
@@ -583,7 +587,7 @@ namespace geometry::globe {
 			auto at = now.begin();
 			forEachLinkOn(before, [&](std::int32_t link, bool forward) {
 				touch(link);
-				const auto						  was = index(mesh.links[index(link)].touchedAt);
+				const auto						  was = index(mesh.linkNotes[index(link)].touchedAt);
 				const std::span<const LinkSource> sources = sourcesOf(touched[was]);
 				const int						  turn = turnOf(touched[was]);
 				if (turn == 0 || sources.empty() || sources.front().line != line) {
@@ -599,7 +603,7 @@ namespace geometry::globe {
 				}
 				forEachLinkOn(std::span(first, at + 1), [&](std::int32_t part, bool partForward) {
 					touch(part);
-					Touched& to = touched[index(mesh.links[index(part)].touchedAt)];
+					Touched& to = touched[index(mesh.linkNotes[index(part)].touchedAt)];
 					to.turn += partForward == forward ? turn : -turn;
 					to.edge = true;
 				});
@@ -611,9 +615,10 @@ namespace geometry::globe {
 		// What was ground is known from the edge it had, wherever that went, and not from the outlines that made it. An edge of
 		// a new outline doesn't cross that, so the whole of it was in ground if any of it was. When all of it is too near the old
 		// edge to tell, it is an edge until settleDoubts.
-		void growGround(Link& link, const Touched& before) {
+		void growGround(const Touched& before) {
+			const Link& link = mesh.links[index(before.link)];
 			if (link.sources.empty()) {
-				link.groundLeft = link.groundRight = false;
+				setGround(before.link, false, false);
 				return;
 			}
 			const auto comes = [&](Side side) {
@@ -621,9 +626,9 @@ namespace geometry::globe {
 					return outline->snapped.holdsBeside(outline->drawn.ring, link.from, link.to, side);
 				});
 			};
-			link.groundLeft = before.turn > 0 || comes(Side::Left);
-			link.groundRight = before.turn < 0 || comes(Side::Right);
-			if (before.turn == 0 && link.groundLeft != link.groundRight) {
+			bool groundLeft = before.turn > 0 || comes(Side::Left);
+			bool groundRight = before.turn < 0 || comes(Side::Right);
+			if (before.turn == 0 && groundLeft != groundRight) {
 				const SpotLine		spots{spotOf(mesh.planet, link.from), spotOf(mesh.planet, link.to)};
 				std::optional<bool> wasGround;
 				forEachClearStretch(spots, kDoubtMillimeters, [&](double start, double end) {
@@ -634,11 +639,20 @@ namespace geometry::globe {
 				if (!wasGround) {
 					doubtful.push_back(before.link);
 				} else if (*wasGround) {
-					link.groundLeft = link.groundRight = true;
+					groundLeft = groundRight = true;
 				}
 			}
-			if (link.groundLeft == link.groundRight) {
-				link.groundLeft = link.groundRight = true;
+			if (groundLeft == groundRight) {
+				groundLeft = groundRight = true;
+			}
+			setGround(before.link, groundLeft, groundRight);
+		}
+
+		void setGround(std::int32_t link, bool left, bool right) {
+			if (const Link& at = mesh.links[index(link)]; at.groundLeft != left || at.groundRight != right) {
+				Link& changed = mesh.links.write(index(link));
+				changed.groundLeft = left;
+				changed.groundRight = right;
 			}
 		}
 
@@ -681,34 +695,34 @@ namespace geometry::globe {
 			if (mesh.onlyGrows) {
 				gatherOldEdge();
 				for (const Touched& before : touched) {
-					growGround(mesh.links[index(before.link)], before);
+					growGround(before);
 				}
 			}
 			for (Touched& before : touched) {
-				Link&	   link = mesh.links[index(before.link)];
-				const bool sameSources = std::ranges::equal(link.sources, sourcesOf(before));
+				const bool sameSources = std::ranges::equal(mesh.links[index(before.link)].sources, sourcesOf(before));
 				if (!mesh.onlyGrows) {
-					const bool sameButNew = sameSources || isSameButNew(link.sources, sourcesOf(before));
-					link.groundLeft = isGround(link, before, Side::Left, sameButNew);
-					link.groundRight = isGround(link, before, Side::Right, sameButNew);
+					const Link& now = mesh.links[index(before.link)];
+					const bool	sameButNew = sameSources || isSameButNew(now.sources, sourcesOf(before));
+					const bool	left = isGround(now, before, Side::Left, sameButNew);
+					const bool	right = isGround(now, before, Side::Right, sameButNew);
+					setGround(before.link, left, right);
 				}
-				link.fixed = mesh.belongs(link);
-				if (before.sourceCount > 0 && !(before.groundLeft && before.groundRight)) {
-					for (const LinkSource& source : sourcesOf(before)) {
-						--mesh.lines[index(static_cast<std::int32_t>(source.line))].openLinks;
-					}
+				if (const bool fixed = mesh.belongs(mesh.links[index(before.link)]); fixed != mesh.links[index(before.link)].fixed) {
+					mesh.links.write(index(before.link)).fixed = fixed;
 				}
-				if (!(link.groundLeft && link.groundRight)) {
-					for (const LinkSource& source : link.sources) {
-						++mesh.lines[index(static_cast<std::int32_t>(source.line))].openLinks;
-					}
+				const Link& link = mesh.links[index(before.link)];
+				const bool	wasOpen = !(before.groundLeft && before.groundRight);
+				const bool	isOpen = !(link.groundLeft && link.groundRight);
+				if (!sameSources || wasOpen != isOpen) {
+					countOpen(wasOpen ? sourcesOf(before) : std::span<const LinkSource>{}, -1);
+					countOpen(isOpen ? std::span(link.sources) : std::span<const LinkSource>{}, 1);
 				}
 				before.changed = (link.fixed || before.fixed) && (link.fixed != before.fixed || link.groundLeft != before.groundLeft ||
 																  link.groundRight != before.groundRight || !sameSources);
 				if (link.fixed != before.fixed) {
 					for (const Place& end : {link.from, link.to}) {
 						const std::uint32_t at = meshPlace(end);
-						mesh.fixedLinksAt[at] += link.fixed ? 1 : -1;
+						mesh.fixedLinksAt.write(at) += link.fixed ? 1 : -1;
 						if (mesh.fixedLinksAt[at] == 0) {
 							bare.push_back(at);
 						}
@@ -720,6 +734,12 @@ namespace geometry::globe {
 				for (Touched& before : touched) {
 					before.changed = before.changed || (before.turn != 0 && !mesh.links[index(before.link)].fixed);
 				}
+			}
+		}
+
+		void countOpen(std::span<const LinkSource> sources, std::int32_t more) {
+			for (const LinkSource& source : sources) {
+				mesh.lines.write(index(static_cast<std::int32_t>(source.line))).openLinks += more;
 			}
 		}
 
@@ -753,9 +773,8 @@ namespace geometry::globe {
 		}
 
 		void take(std::int32_t triangle) {
-			std::uint8_t& taken = mesh.marks[index(triangle)];
-			if (taken == 0) {
-				taken = 1;
+			if (!isTaken(triangle)) {
+				mesh.marks.write(index(triangle)) = 1;
 				hole.push_back(triangle);
 			}
 		}
@@ -833,17 +852,16 @@ namespace geometry::globe {
 		}
 
 		std::uint32_t fillPlace(std::uint32_t vertex) {
-			std::int32_t& at = mesh.scratchAt[vertex];
-			if (at < 0) {
-				at = static_cast<std::int32_t>(fillPlaces.size());
+			if (mesh.scratchAt[vertex] < 0) {
+				mesh.scratchAt.write(vertex) = static_cast<std::int32_t>(fillPlaces.size());
 				fillPlaces.push_back(mesh.places[vertex]);
 				fillVertices.push_back(vertex);
 			}
-			return static_cast<std::uint32_t>(at);
+			return static_cast<std::uint32_t>(mesh.scratchAt[vertex]);
 		}
 
 		// Whether it wasn't among the walls yet.
-		bool wallIn(std::int32_t link) { return !std::exchange(mesh.links[index(link)].walled, true); }
+		bool wallIn(std::int32_t link) { return !std::exchange(mesh.linkNotes.write(index(link)).isWalled, true); }
 
 		void addLink(std::int32_t link) {
 			if (wallIn(link)) {
@@ -897,17 +915,17 @@ namespace geometry::globe {
 			}
 			filling.vertices.reserve(fillPlaces.size() + 4);
 			filling.triangles.reserve(2 * fillPlaces.size() + 2);
-			buildConstrainedDelaunay(mesh.planet, fillPlaces, constraints, mesh.workspace.storage, filling);
+			buildConstrainedDelaunay(mesh.planet, fillPlaces, constraints, mesh.workspace.triangulation, filling);
 		}
 
 		// Takes back what fill did, but for the filling.
 		void empty() {
 			for (const std::uint32_t vertex : fillVertices) {
-				mesh.scratchAt[vertex] = kNone;
+				mesh.scratchAt.write(vertex) = kNone;
 			}
 			for (const Wall& wall : walls) {
 				if (wall.link >= 0) {
-					mesh.links[index(wall.link)].walled = false;
+					mesh.linkNotes.write(index(wall.link)).isWalled = false;
 				}
 			}
 			fillPlaces.clear();
@@ -944,7 +962,8 @@ namespace geometry::globe {
 						}
 						if (wall != nullptr && !std::ranges::binary_search(doubtful, wall->link)) {
 							const Link& link = mesh.links[index(wall->link)];
-							const int	turn = link.touchedAt >= 0 ? touched[index(link.touchedAt)].turn : turnOf(link);
+							const int	touchedAt = mesh.linkNotes[index(wall->link)].touchedAt;
+							const int	turn = touchedAt >= 0 ? touched[index(touchedAt)].turn : turnOf(link);
 							const bool	onLeft = fillPlaces[at.v[edge]] == link.from;
 							(turn == (onLeft ? 1 : -1) ? wasGround : wasNone) = true;
 							continue;
@@ -974,19 +993,17 @@ namespace geometry::globe {
 
 		// A link this patch made an edge is none.
 		void dissolve(std::int32_t id) {
-			Link& link = mesh.links[index(id)];
+			Link& link = mesh.links.write(index(id));
 			link.groundLeft = link.groundRight = true;
 			link.fixed = false;
-			for (const LinkSource& source : link.sources) {
-				--mesh.lines[index(static_cast<std::int32_t>(source.line))].openLinks;
-			}
+			countOpen(link.sources, -1);
 			for (const Place& end : {link.from, link.to}) {
 				const std::uint32_t at = meshPlace(end);
-				if (--mesh.fixedLinksAt[at] == 0) {
+				if (--mesh.fixedLinksAt.write(at) == 0) {
 					bare.push_back(at);
 				}
 			}
-			Touched& before = touched[index(link.touchedAt)];
+			Touched& before = touched[index(mesh.linkNotes[index(id)].touchedAt)];
 			before.changed = before.fixed;
 		}
 
@@ -1066,21 +1083,21 @@ namespace geometry::globe {
 		void remove(std::int32_t triangle) {
 			noteBox(triangle);
 			mesh.triangleGrid.erase(triangle);
-			mesh.marks[index(triangle)] = 0;
+			mesh.marks.write(index(triangle)) = 0;
 			for (int edge = 0; edge < 3; ++edge) {
 				if (const std::int32_t link = mesh.edgeLinks[index(triangle)][index(edge)]; link >= 0) {
-					Link& at = mesh.links[index(link)];
+					Link& at = mesh.links.write(index(link));
 					at.halfEdges[mesh.sideOnLink(at, triangle, edge)] = kNone;
 				}
 			}
 			for (const std::uint32_t at : mesh.tris[index(triangle)].v) {
-				if (--mesh.placeUses[at] == 0) {
+				if (--mesh.placeUses.write(at) == 0) {
 					emptied.push_back(at);
 				}
 			}
 			mesh.dropCover(mesh.coverIds[index(triangle)]);
-			mesh.coverIds[index(triangle)] = kNone;
-			mesh.live[index(triangle)] = 0;
+			mesh.coverIds.write(index(triangle)) = kNone;
+			mesh.live.write(index(triangle)) = 0;
 			--mesh.liveTriangles;
 			note(triangle, nav::kTriangleFreed);
 		}
@@ -1099,9 +1116,9 @@ namespace geometry::globe {
 			} else {
 				at = mesh.freePlaces.back();
 				mesh.freePlaces.pop_back();
-				mesh.places[at] = place;
+				mesh.places.write(at) = place;
 			}
-			mesh.placeAt.insert(std::hash<Place>{}(place), static_cast<std::int32_t>(at));
+			mesh.placeAt.insert(keyOf(place), static_cast<std::int32_t>(at));
 			return at;
 		}
 
@@ -1137,24 +1154,26 @@ namespace geometry::globe {
 				}
 				idOf[at] = id;
 				const std::int32_t cover = coverOfRegion[index(regionOf[at])];
-				++mesh.covers[index(cover)].uses;
-				mesh.coverIds[index(id)] = cover;
-				mesh.live[index(id)] = 1;
+				++mesh.covers.write(index(cover)).uses;
+				mesh.coverIds.write(index(id)) = cover;
+				mesh.live.write(index(id)) = 1;
 				++mesh.liveTriangles;
 				NavTriangle made{};
 				for (std::size_t corner = 0; corner < 3; ++corner) {
 					made.v[corner] = fillVertices[filling.triangles[at].v[corner]];
-					++mesh.placeUses[made.v[corner]];
+					++mesh.placeUses.write(made.v[corner]);
 				}
 				made.edgeOpening = {nav::kNoOpening, nav::kNoOpening, nav::kNoOpening};
 				made.faceBlocker = mesh.covers[index(cover)].tags.blocker;
 				made.faceOpening = mesh.covers[index(cover)].tags.opening;
-				mesh.tris[index(id)] = made;
+				mesh.tris.write(index(id)) = made;
 				mesh.triangleGrid.insert(id, mesh.triangleBox(id));
 				noteBox(id);
 				note(id, nav::kTriangleCreated);
 			}
-			mesh.freeTriangles.insert(mesh.freeTriangles.end(), hole.begin() + static_cast<std::ptrdiff_t>(reused), hole.end());
+			for (; reused < hole.size(); ++reused) {
+				mesh.freeTriangles.push_back(hole[reused]);
+			}
 			for (const std::int32_t cover : coverOfRegion) {
 				if (cover != kNone) {
 					mesh.dropCover(cover);
@@ -1181,7 +1200,7 @@ namespace geometry::globe {
 					if (wall != nullptr && wall->rim >= 0) {
 						const Rim& rim = rims[index(wall->rim)];
 						neighbor = rim.outside;
-						mesh.tris[index(rim.outside)].neighbor[index(rim.outsideEdge)] = idOf[at];
+						mesh.tris.write(index(rim.outside)).neighbor[index(rim.outsideEdge)] = idOf[at];
 						joined[index(wall->rim)] = 1;
 						rimEdges.emplace_back(idOf[at], edge);
 						note(rim.outside, nav::kTriangleBorder);
@@ -1238,13 +1257,13 @@ namespace geometry::globe {
 			sortUnique(emptied);
 			for (const std::uint32_t at : emptied) {
 				if (mesh.placeUses[at] == 0 && mesh.fixedLinksAt[at] == 0) {
-					mesh.placeAt.erase(std::hash<Place>{}(mesh.places[at]), static_cast<std::int32_t>(at));
+					mesh.placeAt.erase(keyOf(mesh.places[at]), static_cast<std::int32_t>(at));
 					mesh.freePlaces.push_back(at);
 				}
 			}
 			for (const Touched& before : touched) {
-				Link& link = mesh.links[index(before.link)];
-				link.touchedAt = kNone;
+				const Link& link = mesh.links[index(before.link)];
+				mesh.linkNotes.write(index(before.link)).touchedAt = kNone;
 				if (const bool was = before.groundLeft != before.groundRight; was != (link.groundLeft != link.groundRight)) {
 					if (was) {
 						mesh.groundEdges.erase(before.link);
@@ -1253,11 +1272,13 @@ namespace geometry::globe {
 					}
 				}
 				if (link.sources.empty()) {
-					mesh.linkAt.erase(hashOf({link.from, link.to}), before.link);
+					mesh.linkAt.erase(keyOfEnds({link.from, link.to}), before.link);
 					mesh.freeLinks.push_back(before.link);
 				}
 			}
-			mesh.freeLines.insert(mesh.freeLines.end(), goneLines.begin(), goneLines.end());
+			for (const std::int32_t line : goneLines) {
+				mesh.freeLines.push_back(line);
+			}
 		}
 
 		PatchableMesh& mesh;
@@ -1472,7 +1493,7 @@ namespace geometry::globe {
 			}
 			auto ring = static_cast<RingId>(outlines.size());
 			if (freeOutlines.empty()) {
-				outlines.emplace_back();
+				outlines.push_back({});
 			} else {
 				ring = freeOutlines.back();
 				freeOutlines.pop_back();
@@ -1535,13 +1556,13 @@ namespace geometry::globe {
 	}
 
 	std::int32_t PatchableMesh::linkWith(const LinkEnds& ends) const {
-		return linkAt.find(hashOf(ends), [&](std::int32_t link) {
+		return linkAt.find(keyOfEnds(ends), [&](std::int32_t link) {
 			return links[index(link)].from == ends.first && links[index(link)].to == ends.second;
 		});
 	}
 
 	std::int32_t PatchableMesh::vertexAt(const Place& place) const {
-		return placeAt.find(std::hash<Place>{}(place), [&](std::int32_t at) { return places[index(at)] == place; });
+		return placeAt.find(keyOf(place), [&](std::int32_t at) { return places[index(at)] == place; });
 	}
 
 	SpaceBox PatchableMesh::triangleBox(std::int32_t triangle) const {
@@ -1615,26 +1636,40 @@ namespace geometry::globe {
 		return std::erase_if(rings, goes) == 0 ? over.tags : tagsOf(rings);
 	}
 
+	std::uint64_t PatchableMesh::keyOfRings(const std::vector<RingId>& rings) {
+		std::uint64_t key = rings.size();
+		for (const RingId ring : rings) {
+			key = mixOf(key, static_cast<std::uint64_t>(ring), 0);
+		}
+		return key;
+	}
+
+	std::int32_t PatchableMesh::coverWith(const std::vector<RingId>& rings) const {
+		return coverOf.find(keyOfRings(rings), [&](std::int32_t cover) { return covers[index(cover)].rings == rings; });
+	}
+
 	// Counts as one use until dropped.
 	std::int32_t PatchableMesh::useCover(const std::vector<RingId>& rings) {
-		const auto [found, added] = coverOf.try_emplace(rings, static_cast<std::int32_t>(covers.size()));
-		if (added) {
+		std::int32_t cover = coverWith(rings);
+		if (cover < 0) {
+			cover = static_cast<std::int32_t>(covers.size());
 			if (freeCovers.empty()) {
-				covers.emplace_back();
+				covers.push_back({});
 			} else {
-				found->second = freeCovers.back();
+				cover = freeCovers.back();
 				freeCovers.pop_back();
 			}
-			covers[index(found->second)] = {rings, tagsOf(rings), 0};
+			covers.write(index(cover)) = {rings, tagsOf(rings), 0};
+			coverOf.insert(keyOfRings(rings), cover);
 		}
-		++covers[index(found->second)].uses;
-		return found->second;
+		++covers.write(index(cover)).uses;
+		return cover;
 	}
 
 	void PatchableMesh::dropCover(std::int32_t cover) {
-		Cover& at = covers[index(cover)];
+		Cover& at = covers.write(index(cover));
 		if (--at.uses == 0) {
-			coverOf.erase(at.rings);
+			coverOf.erase(keyOfRings(at.rings), cover);
 			freeCovers.push_back(cover);
 		}
 	}
@@ -1655,10 +1690,10 @@ namespace geometry::globe {
 	}
 
 	void PatchableMesh::setEdge(std::int32_t triangle, int edge, std::int32_t neighbor, std::int32_t link) {
-		tris[index(triangle)].neighbor[index(edge)] = neighbor;
-		edgeLinks[index(triangle)][index(edge)] = link;
+		tris.write(index(triangle)).neighbor[index(edge)] = neighbor;
+		edgeLinks.write(index(triangle))[index(edge)] = link;
 		if (link >= 0) {
-			Link& along = links[index(link)];
+			Link& along = links.write(index(link));
 			along.halfEdges[sideOnLink(along, triangle, edge)] = triangle * 3 + edge;
 		}
 	}
@@ -1686,9 +1721,9 @@ namespace geometry::globe {
 
 	// `triangle`, (start, end, apex), and the one across its edge, (end, start, far), become (apex, start, far) and (apex, far, end).
 	void PatchableMesh::flip(std::int32_t triangle, int edge) {
-		NavTriangle&	   first = tris[index(triangle)];
+		NavTriangle&	   first = tris.write(index(triangle));
 		const std::int32_t other = first.neighbor[index(edge)];
-		NavTriangle&	   second = tris[index(other)];
+		NavTriangle&	   second = tris.write(index(other));
 		const auto		   back = static_cast<int>(std::ranges::find(second.neighbor, triangle) - second.neighbor.begin());
 		triangleGrid.erase(triangle);
 		triangleGrid.erase(other);
@@ -1710,10 +1745,10 @@ namespace geometry::globe {
 		const std::uint32_t far = second.v[index(previous3(back))];
 		first.v = {apex, start, far};
 		second.v = {apex, far, end};
-		--placeUses[start];
-		--placeUses[end];
-		++placeUses[apex];
-		++placeUses[far];
+		--placeUses.write(start);
+		--placeUses.write(end);
+		++placeUses.write(apex);
+		++placeUses.write(far);
 		setEdge(triangle, 0, apexToStart.neighbor, apexToStart.link);
 		setEdge(triangle, 1, startToFar.neighbor, startToFar.link);
 		setEdge(triangle, 2, other, kNone);
@@ -1721,10 +1756,10 @@ namespace geometry::globe {
 		setEdge(other, 1, farToEnd.neighbor, farToEnd.link);
 		setEdge(other, 2, endToApex.neighbor, endToApex.link);
 		if (startToFar.neighbor >= 0) {
-			std::ranges::replace(tris[index(startToFar.neighbor)].neighbor, other, triangle);
+			std::ranges::replace(tris.write(index(startToFar.neighbor)).neighbor, other, triangle);
 		}
 		if (endToApex.neighbor >= 0) {
-			std::ranges::replace(tris[index(endToApex.neighbor)].neighbor, triangle, other);
+			std::ranges::replace(tris.write(index(endToApex.neighbor)).neighbor, triangle, other);
 		}
 		triangleGrid.insert(triangle, triangleBox(triangle));
 		triangleGrid.insert(other, triangleBox(other));
@@ -1837,7 +1872,7 @@ namespace geometry::globe {
 				}
 			}
 		}
-		if (live != liveTriangles || uses != placeUses) {
+		if (live != liveTriangles || !std::ranges::equal(uses, placeUses)) {
 			return "the counts of triangles are off";
 		}
 		std::vector<std::int32_t> endings(places.size(), 0);
@@ -1898,7 +1933,7 @@ namespace geometry::globe {
 		if (halfEdges != 0) {
 			return "a triangle lies on a link that is gone";
 		}
-		if (endings != fixedLinksAt ||
+		if (!std::ranges::equal(endings, fixedLinksAt) ||
 			!std::ranges::equal(endings, uses, [](std::int32_t ending, std::int32_t used) { return (ending > 0) == (used > 0); })) {
 			return "the mesh's places aren't its fixed links' ends";
 		}
