@@ -60,7 +60,8 @@ namespace worldview {
 			geometry::Vec2i64 middle; // in the rows
 			float			  reachMeters = 0.0F;
 			double			  uprightAtTurn = 0.0; // of the ground on the screen, in radians
-			std::vector<List> lists;			   // by age class, then by variant
+			double			  orderedAtTurn = 0.0;
+			std::vector<List> lists; // by age class, then by variant
 		};
 
 		CropRenderer();

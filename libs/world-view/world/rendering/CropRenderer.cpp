@@ -53,20 +53,25 @@ namespace worldview {
 			return blocks;
 		}
 
-		// Stands the block's stands upright with the ground turned by `turn` and its rows by `rowTurn` more, and puts each list
-		// in the order they then are down the screen.
+		// Stands the block's stands upright with the ground turned by `turn` and its rows by `rowTurn` more.
 		void standUpright(CropRenderer::Block& block, double turn, double rowTurn) {
-			const world::ViewTurn axes(turn + rowTurn);
-			const auto			  down = [&axes](const cedar::InstanceData& instance) {
-				   return axes.toView(glm::vec2(instance.worldPosition)).y;
-			};
 			for (CropRenderer::List& list : block.lists) {
 				for (cedar::InstanceData& instance : list.instances) {
 					instance.rotation = static_cast<float>(-(turn + rowTurn));
 				}
-				std::ranges::sort(list.instances, {}, down);
 			}
 			block.uprightAtTurn = turn;
+		}
+
+		// Puts each list in the order its stands are down the screen, as they stand upright.
+		void putInOrder(CropRenderer::Block& block, double rowTurn) {
+			const world::ViewTurn axes(block.uprightAtTurn + rowTurn);
+			for (CropRenderer::List& list : block.lists) {
+				std::ranges::sort(list.instances, {}, [&axes](const cedar::InstanceData& instance) {
+					return axes.toView(glm::vec2(instance.worldPosition)).y;
+				});
+			}
+			block.orderedAtTurn = block.uprightAtTurn;
 		}
 
 	} // namespace
@@ -244,6 +249,7 @@ namespace worldview {
 		std::ranges::sort(made.lists, {}, [](const List& list) { return std::tuple(list.ageClass, list.variant); });
 		const world::GroundTurn& onScreen = frame.ground();
 		standUpright(made, onScreen.laidFor(onScreen.footing(lists.rows.frame).turn), rowRadians(lists.rows));
+		putInOrder(made, rowRadians(lists.rows));
 		lists.blocks.push_back(std::move(made));
 	}
 
@@ -283,6 +289,7 @@ namespace worldview {
 
 	void CropRenderer::draw(const assets::RenderContext& ctx, RenderStats& stats) {
 		const world::GroundTurn& onScreen = ctx.frame.ground();
+		std::size_t				 left = kBlocksAFrame;
 		for (Patch& patch : patches) {
 			if (!patch.shown) {
 				continue;
@@ -290,7 +297,13 @@ namespace worldview {
 			const fields::RowAxes&	  rows = patch.shown->rows;
 			const std::vector<Stage>& stages = crops.at(patch.shown->crop).stages;
 			const double			  turn = onScreen.footing(rows.frame).turn;
+			const auto				  alphaOf = [&](const List& list) {
+				   return assets::shortFloraAlpha(stages[list.ageClass].heightMeters, ctx.frame.scale());
+			};
 			for (Block& block : patch.shown->blocks) {
+				if (std::ranges::all_of(block.lists, [&](const List& list) { return alphaOf(list) <= 0.0F; })) {
+					continue;
+				}
 				const auto there = rowsInView(rows, block.middle, block.reachMeters, ctx.frame);
 				if (!there ||
 					!ctx.drawBound.meets({there->origin.x, there->origin.x, there->origin.y, there->origin.y}, block.reachMeters)) {
@@ -300,15 +313,21 @@ namespace worldview {
 				if (onScreen.redrawDue(turn, block.uprightAtTurn)) {
 					standUpright(block, onScreen.laidFor(turn), rowRadians(rows));
 				}
+				// Sorting is slow and a turn moves few stands past another, so the rest wait for the next frames.
+				if (block.orderedAtTurn != block.uprightAtTurn && left > 0) {
+					putInOrder(block, rowRadians(rows));
+					--left;
+				}
 				for (const List& list : block.lists) {
-					const Stage& stage = stages[list.ageClass];
-					const float	 alpha = assets::shortFloraAlpha(stage.heightMeters, ctx.frame.scale());
+					const float alpha = alphaOf(list);
 					if (alpha <= 0.0F) {
 						continue;
 					}
 					const auto count = static_cast<std::uint32_t>(list.instances.size());
 					cedar::Primitives::setBakedAlpha(alpha);
-					cedar::Primitives::drawInstanced(stage.variants[list.variant], list.instances.data(), count, there->camera);
+					cedar::Primitives::drawInstanced(
+						stages[list.ageClass].variants[list.variant], list.instances.data(), count, there->camera
+					);
 					stats.entities += count;
 				}
 			}
