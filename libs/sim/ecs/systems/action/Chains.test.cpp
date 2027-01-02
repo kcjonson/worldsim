@@ -9324,6 +9324,22 @@ namespace ecs::test {
 		EXPECT_NEAR(squareMeters(fields::GroundState::Worked), 0.0, 0.01);
 	}
 
+	// Without it what was tilled before waits beside ground nobody may till yet, until the last of a ripe planting is gone.
+	TEST_F(ChainReapingTest, TilledGroundIsSownWhileWhatIsRipeHoldsUpTheTilling) {
+		crop = defineCrop(0.5F, 1.05F);
+		drawField(10, 3);
+		const EntityID field = store->all().front().entity;
+		till(0, 10, 1);
+		run(2.0F);
+		ASSERT_TRUE(strips->mayBeginStrip(field));
+		ASSERT_TRUE(strips->openStrips(field, fields::StripWork::Sow).empty()) << "5 cm of it is still to be tilled";
+		ripen(sowGround(0, 5, 1));
+		run(2.0F);
+		EXPECT_FALSE(strips->mayBeginStrip(field));
+		EXPECT_FALSE(strips->openStrips(field, fields::StripWork::Sow).empty());
+		EXPECT_TRUE(strips->mayBeginStrip(field, fields::StripWork::Sow));
+	}
+
 	// Without it whoever has no room for seed walks to the container for none, over and over, and holds a strip all the while.
 	TEST_F(ChainSowingTest, NobodyWithAFullPackSetsOutToSow) {
 		drawTilled(10, 1, 10);

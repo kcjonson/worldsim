@@ -131,8 +131,9 @@ namespace ecs {
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
 		/// Whether anybody who holds no strip of that field may take one. To reap, whenever there are strips to. Else it is clear and
 		/// has a crop. To till, it has all been cut once, its share of the seed on hand covers more than is tilled of it and unsown,
-		/// and nothing is left to reap. To sow, it has all been cut once too, the day's mean is warm enough, and storage has some of
-		/// its seed or its credit covers a unit's ground, or all there is to sow if that is less. As of the last update.
+		/// and nothing is left to reap but strips found to have both ends off the mesh. To sow, it has all been cut once too, the day's
+		/// mean is warm enough, and storage has some of its seed or its credit covers a unit's ground, or all there is to sow if that is
+		/// less. As of the last update.
 		[[nodiscard]] bool mayBeginStrip(EntityID field, fields::StripWork work = fields::StripWork::Till) const;
 		/// Whether `worker`, who holds that strip, may keep it: he is at work on it, its field is clear, or it is to be reaped.
 		[[nodiscard]] bool mayKeepStrip(EntityID worker, const fields::StripKey& key) const;
@@ -262,7 +263,7 @@ namespace ecs {
 			bool									  isCutOnce = false;
 			std::set<fields::StripKey>				  toSort; // those to sow that may have to wait now, or no longer
 			fields::StripKey						  lastAskedOfWaiting;
-			bool									  isTillingDue = false;	 // the field and its seed allow it
+			bool									  isTillingDue = false;	 // the field and its seed allow it, and nothing is left to reap
 			bool									  isTillingHeld = false; // until those to sow are sorted for it
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to

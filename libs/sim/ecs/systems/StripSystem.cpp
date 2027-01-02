@@ -1172,8 +1172,9 @@ namespace ecs {
 		std::size_t sorted = 0;
 		std::size_t moved = 0;
 		for (auto& [entity, strips] : stripsOf) {
-			if (strips.isTillingDue != strips.till.mayBegin) {
-				strips.isTillingDue = strips.till.mayBegin;
+			const bool isDue = strips.till.mayBegin && !isLeftToReap(entity, strips);
+			if (strips.isTillingDue != isDue) {
+				strips.isTillingDue = isDue;
 				strips.isTillingHeld = strips.isTillingDue;
 				if (strips.isTillingDue) {
 					for (const OpenStrip& strip : strips.sow.open.all()) {
@@ -1199,7 +1200,7 @@ namespace ecs {
 				++sorted;
 			}
 			strips.isTillingHeld = strips.isTillingHeld && !strips.toSort.empty();
-			strips.till.mayBegin = strips.isTillingDue && !strips.isTillingHeld && !isLeftToReap(entity, strips);
+			strips.till.mayBegin = strips.isTillingDue && !strips.isTillingHeld;
 		}
 	}
 
