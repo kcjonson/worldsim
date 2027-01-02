@@ -99,7 +99,7 @@ Routes, new ground, changes to the mesh, and making another colony read a finish
 
 **This is the real limit at 10x.** On the old flat mesh, 50 movers in dense forest at 10x cost 12 ms a frame on average and 159 ms at worst, and 100 kept the one thread that changes the mesh busy 122% of the time. Threads for decisions don't help it. So:
 
-- **Each area of the mesh has storage of its own**, in small pages. Areas are changed side by side and joined in a fixed order. The ground itself is not cut at an area's edge. With today's pages of 4,096 triangles, keeping an old version would copy far too much.
+- **Each area of the mesh has storage of its own**, in small pages. Areas are changed side by side and joined in a fixed order. The ground itself is not cut at an area's edge. The mesh is in pages of about 2 KB, 8 triangles, that its copies share (`libs/geometry/core/PagedVector.h`), so keeping an old version costs only the pages changed since.
 - **Ground is asked for before it is needed.** A colonist takes new ground every 4 m, which is 40 ticks, so it can be made ready and land on a set tick.
 - **A new version every few ticks**, and at once for a wall or a door.
 - **Cheaper trees**: a trunk as one point with a width, where it is now an outline of several corners. To be proven, crowded trees included.
