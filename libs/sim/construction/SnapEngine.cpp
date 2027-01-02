@@ -165,7 +165,7 @@ namespace construction {
 		SnapResult squareEdgeHit(
 			SnapResult			hit,
 			const GuideContext& context,
-			const GuideStudy&	study,
+			GuideStudy&			study,
 			Vec2d				start,
 			Vec2d				end,
 			const Vec2i64&		from,

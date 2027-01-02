@@ -21,3 +21,4 @@ Launch `world-sim --background --no-settings` (RelWithDebInfo); the dev server i
 8. Zoom onto a coast (pointer `move` over the globe first, then `scroll`): land, then a light-blue shallow band, then deep blue. No thin green ring in the water outside the band, and no hexagonal outlines on coasts or inland seas. With Shift held (`ev=keydown,shift` before the scroll, `ev=keyup,shift` after) the wheel zooms the same.
 9. Click Advanced (`advanced_toggle`), pick Default 1024 in the resolution select, then Random (`btn_randomize`) and Regenerate (`btn_wc_regenerate`): a new planet; step 8 holds on it too.
 10. Drag the Axial Tilt handle to the right end (180.0 deg) and click Regenerate: the generation completes, `state` 2 and `globe` true, and the footer reads World ready.
+11. Drag the globe round in a full circle: the light stays up and to the right, and never jumps.
