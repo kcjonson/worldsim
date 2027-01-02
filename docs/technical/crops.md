@@ -1,6 +1,6 @@
 # Crops: seed, sowing, growing, and harvest
 
-**Status:** Settled. Items 1, the plant and its grain, 2, a field's crop and seed for it, 3, plantings that grow, 4, the look of a crop, and 5, sowing, are built; harvest isn't.
+**Status:** Settled, and all six items are built: the plant and its grain, a field's crop and seed for it, plantings that grow, the look of a crop, sowing, and harvest.
 **Created:** 2026-12-27
 **Tracks:** WOR-1883 (Crop One: seed, sowing, growing by warmth, harvest, and sowing again)
 **Related:** [Farming](../design/game-systems/world/farming.md) (what the player sees), [Fields](./fields-architecture.md) (step 1), [Ground state and strips](./ground-state-and-strips.md) (step 2), [Air temperature](./air-temperature.md) (step 3), [Queries and chains](./queries-and-chains.md), [Wild plant spread](../design/game-systems/world/wild-plant-spread.md)
@@ -157,17 +157,17 @@ The entry is `gather_seed`, on `opportunistic_work`, with `wild_seed` for its qu
 
 ## Strip work
 
-`StripKey` gains the work it is for: Till, Sow, or Harvest. `StripSystem` cuts each kind from different ground.
+`StripKey` gains the work it is for: Till, Sow, or Reap. `StripSystem` cuts each kind from different ground.
 
 | | Ground | The goal is there while |
 |---|---|---|
-| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed covers more than is tilled of it, some of it with seed on hand and not by credit alone |
+| Till | Neither Tilled nor Sown | The field is clear, a crop is chosen, and the field's share of the seed covers more than is tilled of it, some of it with seed on hand and not by credit alone. None is begun while anything on the field is left to reap |
 | Sow | Tilled | The field is clear (`RegionClearing::isClear`), the day's mean is at least `sowAtLeastC`, and there is seed on hand, credit for a unit's ground or for all that is open, a strip claimed, or a stretch held |
-| Harvest | Sown, of a Ripe or PastRipe planting | There is any |
+| Reap | Sown, of a Ripe or PastRipe planting | There is any |
 
-Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes, so one usually lies over two or three till strips. Harvest strips follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants.
+Till strips stay 1 m wide. Sow strips are a whole number of rows, as near 1 m as that comes, so one usually lies over two or three till strips. Strips to reap follow the rows of the patch they cut, so turning a field's rows never cuts across standing plants. Their key names that patch, so each is of one planting, and plantings that lie side by side have strips of their own that may overlap as shapes and never as ground. Turning the rows still drops the field's goals, so a reaper in hand is stopped once, sets down the grain, and is offered the rest.
 
-When a stretch ends, its ground leaves the patch it was cut from and joins the patch of its new state. That is only ever ground that was open when the stretch began: what came open beside it since stays as it is. Worked ground is tilled at 8 m2 an hour.
+When a stretch ends, its ground leaves the patch it was cut from and joins the patch of its new state. That is only ever ground that was open when the stretch began: what came open beside it since stays as it is. Worked ground is tilled at 8 m2 an hour (`stubbleSquareMetersPerHour` in `<till>`), and a strip that is part new ground takes the time both parts take.
 
 ### Sowing
 
@@ -209,13 +209,14 @@ When a stretch ends, its ground leaves the patch it was cut from and joins the p
 `harvest_crops` has the same shape, with the chain `go`, then `do action="reap"`. `<reap squareMetersPerHour="40" skill="Farming"/>` is the rate by hand. The code says "reap" for this effect and its goal, since `Harvest` already means cutting one plant.
 
 - **Which strip.** Distance and `storage_distance`, as for tilling, and one new fact, `past_ripe`, worth about 20 m. Losing grain outweighs a short walk and is no hard order.
-- **What it gives.** Area cut times `perM2`, less what the planting has lost by then. The stretch counts its grain as it goes. When the stretch ends, however it ends, whole units go down as one pile at the worker's feet, through `dropPiles`, and the part left goes to `owed` for the next, so a planting gives the same total however it is cut up. A full strip gives 30 units, and a stack holds 200.
+- **When.** On any day, and whatever lies on the field. Tilling waits until nothing on the field that somebody can get to is left to reap, so one field isn't at two steps at once over the same few strips. With Harvest Crops forbidden to everybody, the ground beside a ripe planting is tilled only once the planting has died back.
+- **What it gives.** Area cut times `perM2`, less what the planting has lost when the stretch ends. When it ends, however it ends, whole units go down as one pile where the work stopped, as any dropped goods do, and the part left goes to `owed` for the next, so a planting gives the same total however it is cut up. A full strip gives 30 units, and a stack holds 200. If the planting dies back under a reaper, what was cut by then is kept at its last yield, and a part of a unit is lost with the planting. (`CropSystem::reap`, `StripSystem::reapGround`)
 - **Then** hauling takes the piles to storage as it does any goods. Where no container takes them, step 1 has them carried off the field before it is tilled again. A pile left on the field holds up tilling and sowing all over it, and never harvest.
 - **After it** the ground is Worked, and the field wants seed for all of it again. Hauling brings the harvest into storage, so the ground is tilled, and sown when it is warm enough. That is the loop.
 
 ### In the work table
 
-`sow` joins the Plant row. A new row, Harvest Crops, sits beside it under Farming and matches `harvest_crops`. `gather_seed` joins Foraging, the row that holds gathering food from the wild today.
+`sow` joins the Plant row. A new row, Harvest Crops, sits beside it under Farming and matches `harvest_crops`. `harvest_crops` is on `committed_work`, as tilling and sowing are, so the player sets it before or after them by its row. `gather_seed` joins Foraging, the row that holds gathering food from the wild today.
 
 ## What the player is told
 
@@ -232,12 +233,12 @@ Nothing is said of where the plant grows, what temperature it wants, when it wil
 
 `CropRenderer` (`libs/world-view/world/rendering/`) draws stands as groundcover is drawn: one uploaded mesh for each stage and variant, and lists of places. A patch's lists are split into blocks of 32 slots a side, counted from the rows' origin, so only what is in view is sent, and close up that is a small part of a field. It draws in the short flora pass, after groundcover, so a colonist always covers it.
 
-- **A list is made again** when its patch changes or a day's tick moves a stand to another stage, which is when the slowest stand there can be or the fastest has begun another. Nothing is baked. Four blocks are listed a frame, patches taking turns in the order they changed, and a patch's old lists draw until all its new ones are there. A change that comes meanwhile waits for the next turn. Once harvest has its stretches (item 6), the stands under one are to be left out as `reached` passes them.
+- **A list is made again** when its patch changes or a day's tick moves a stand to another stage, which is when the slowest stand there can be or the fastest has begun another. Nothing is baked. Four blocks are listed a frame, patches taking turns in the order they changed, and a patch's old lists draw until all its new ones are there. A change that comes meanwhile waits for the next turn. The stands under a stretch being reaped are left out as `reached` passes the middle of each one's slot, and stay out until a list without them is there, so none comes back when the stretch is joined.
 - **Meshes** are the registry's templates. The load makes every stage and variant of every crop, so none is made in play. They go to the GPU one a frame once the crop is first sown, before it sprouts.
 - **Upright.** Lists are in metres along the rows, drawn with a camera that has the rows' turn. Each stand is turned back by as much, again when the view has turned by a redraw step, as groundcover is. Lists are then sorted again four blocks a frame, the rest keeping their order until their turn, and none that has faded.
 - **Order.** Each list runs from north to south, so stands of one variant and stage cover each other rightly. Between lists the order is fixed and not by place, so where a stand overlaps its neighbour in the next row, the farther one can lie on top. Groundcover does this today. It is accepted because neighbours are one plant in one set of colours, leaning over each other by part of a metre. It could show in the days when two stages stand mixed, so item 4 is judged there, close up.
 - **An instance is 32 bytes**, so a hectare in view sends about 320 KB a frame. When zoomed out, stands fade at the same sizes on screen as short flora (`shortFloraAlpha`), each stage by its own height. The soil under them takes the stages' average colour by as much as they have faded, weighed by how many stands are at each and how much of a slot one covers. So a ripe field still looks ripe from far off. Detail levels are tags on the one asset ([Asset definitions](./asset-system/asset-definitions.md)), if one is ever needed. None is now: a ripe hectare in view held the full frame rate when it was timed.
-- **Soil.** `TilledGroundRenderer` draws Sown ground with its furrows raked nearly flat, and Worked ground the same with cut straws on it. Worked ground doesn't keep which crop stood on it, so the straws lie along rows a fixed 1 m apart (`stubbleRowMeters`), which are the lines the stands stood on only for a crop whose stands are 1 m wide. The tones are in `rendering.xml`, and ground that changes use is never bare for a frame ([Ground state and strips](./ground-state-and-strips.md#the-look)).
+- **Soil.** `TilledGroundRenderer` draws Sown ground with its furrows raked nearly flat, and Worked ground the same with cut straws on it. A stretch being reaped has its straws up to where the reaper has come. Worked ground doesn't keep which crop stood on it, so the straws lie along rows a fixed 1 m apart (`stubbleRowMeters`), which are the lines the stands stood on only for a crop whose stands are 1 m wide. The tones are in `rendering.xml`, and ground that changes use is never bare for a frame ([Ground state and strips](./ground-state-and-strips.md#the-look)).
 - **Asset manager.** A crop has a grid in its detail pane: a row for each stage, a column for each variant.
 
 ## Recorder, checksum, and later a save
@@ -314,10 +315,12 @@ The plant grows wild and is gathered and eaten like berries. The asset manager s
 
 - **Files:** `StripKey`, `StripSystem`, `StripCutter`, `GoalTaskRegistry`, `action/FieldActions.cpp`, `ActionSystem`, the chain runner and `ChainOptions` for `item="seed"`; `Entries.h` and its readers; `farming.xml` in actions and work; `tree.xml`; the panel; `docs/public/data/`, `docs/technical/queries-and-chains.md`.
 - **Tests:** seed used equals area times rate however the field is split, and two sowers of several strips take at most one unit over; seed running out mid-strip leaves a clean edge; two sowers take no more than their strips want, and come to the same checksum in two runs; the last corner sown on credit, credit sown though more is open than it covers, and nothing tilled for credit alone; a full pack; a stopped sower keeps grain as provisions, and sets down a seed that is no food, with thirst to stop them; the crop changed and the field removed mid-strip; sowing behind tilling, with seed for all of a field and for part; ground tilled beside a sower; too cold, then warm; the credit in the checksum. [Scenario 71, Sow a field](../testing/scenarios/71-sow-a-field.md).
-- **Benchmark:** 20 colonists sowing, for the whole update (`BM_Tilling` with `sows` at 1). **Depends on:** 2, 3, and 4.
+- **Benchmark:** 20 colonists sowing, for the whole update (`BM_Tilling` with `work` at 1). **Depends on:** 2, 3, and 4.
 
 ### 6. Colonists harvest, and sow again
 
+**Built (WOR-1898).** The Reap goal and its strips, the `<reap>` effect, the `past_ripe` fact, tilling Worked ground, the Harvest Crops row, and plants that go as they are reaped.
+
 - **Files:** as 5, less the seed, with the `reap` effect, the `past_ripe` fact, tilling Worked ground, and the Harvest Crops row.
-- **Tests:** the total is the same for one worker or ten, whole strips or broken ones; grain past ripe gives less; one pile a stretch; a planting that dies back under a reaper; a removed field dies back, and a new field over it is harvested; the whole loop twice from wild seed, with no hand from the player after the crop is chosen. A scenario, "From wild seed to a second sowing".
-- **Benchmark:** 20 colonists harvesting, and `StripCutter.bench.cpp` with mixed ground. **Depends on:** 5.
+- **Tests:** the total is the same for one worker or ten, whole strips or broken ones; grain past ripe gives less; one pile a stretch; a planting that dies back under a reaper; a removed field dies back, and a new field over it is harvested; the whole loop twice from wild seed, with no hand from the player after the crop is chosen; stands and stubble in every frame while a stretch is reaped and joined. [Scenario 72, From wild seed to a second sowing](../testing/scenarios/72-from-wild-seed-to-a-second-sowing.md).
+- **Benchmark:** 20 colonists harvesting (`BM_Tilling` with `work` at 2), and `StripCutter.bench.cpp` with mixed ground (`BM_CutAFieldToReap`). **Depends on:** 5.
