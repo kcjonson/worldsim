@@ -167,6 +167,7 @@ namespace ecs {
 				countGoals(GoalType::PlacePackaged, assets::WorkGoal::PlacePackaged);
 				countStrips(GoalType::Till, assets::WorkGoal::Till);
 				countStrips(GoalType::Sow, assets::WorkGoal::Sow);
+				countStrips(GoalType::Reap, assets::WorkGoal::Reap);
 				countSeed();
 				// What a craft or a build needs of the stock is theirs before a storage container's.
 				stockContainers();
@@ -1349,6 +1350,7 @@ namespace ecs {
 				case assets::WorkGoal::Till:
 				case assets::WorkGoal::Seed:
 				case assets::WorkGoal::Sow:
+				case assets::WorkGoal::Reap:
 					return {Field};
 				case assets::WorkGoal::Deconstruct:
 				case assets::WorkGoal::PlacePackaged:

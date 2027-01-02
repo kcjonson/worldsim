@@ -318,13 +318,19 @@ namespace fields {
 		found->seedUnits += 1.0;
 	}
 
+	void WorkedGround::setYield(const StripKey& strip, double unitsPerSquareMeter) {
+		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
+		assert(found != begun.end() && "nobody began that strip");
+		found->unitsPerSquareMeter = unitsPerSquareMeter;
+	}
+
 	void WorkedGround::end(const StripKey& strip) {
 		const auto found = std::ranges::find(begun, strip, &Stretch::strip);
 		assert(found != begun.end() && "nobody began that strip");
 		found->isEnded = true;
 	}
 
-	std::optional<StripKey> WorkedGround::joinEnded(const SowGround& sow) {
+	std::optional<StripKey> WorkedGround::joinEnded(const WorkCrop& workCrop) {
 		const auto ended = std::ranges::find_if(begun, &Stretch::isEnded);
 		if (ended == begun.end()) {
 			return std::nullopt;
@@ -336,7 +342,7 @@ namespace fields {
 		if (stretch.strip.work == StripWork::Till) {
 			join(stretch.rows, ground);
 		} else {
-			sow(stretch, ground);
+			workCrop(stretch, ground);
 		}
 		return stretch.strip;
 	}
@@ -363,6 +369,18 @@ namespace fields {
 			}
 		}
 		return taken;
+	}
+
+	double WorkedGround::squareMetersSown(PlantingId planting) const {
+		double squareMeters = 0.0;
+		for (const GroundPatch& patch : records) {
+			if (patch.use == GroundUse{.state = GroundState::Sown, .planting = planting}) {
+				for (const RegionPolygon& polygon : patch.ground) {
+					squareMeters += geometry::regionAreaSquareMeters(polygon);
+				}
+			}
+		}
+		return squareMeters;
 	}
 
 	void WorkedGround::endPlanting(PlantingId planting) {

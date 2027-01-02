@@ -173,7 +173,7 @@ namespace assets {
 
 		/// Whether `work` takes a strip of its field as its source.
 		bool worksStrip(const EntryLibrary& library, const WorkEntry& work) {
-			return (work.goal == WorkGoal::Till || work.goal == WorkGoal::Sow) && work.source && work.source->handle.valid() &&
+			return isWorkedInStrips(work.goal) && work.source && work.source->handle.valid() &&
 				   std::ranges::all_of(library.queries[work.source->handle.index].from, [](const FromRow& from) {
 					   return from.source == CandidateSource::GoalStrips;
 				   });

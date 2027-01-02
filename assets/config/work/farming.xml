@@ -10,6 +10,11 @@
   takes the seed for one strip from storage, and spends it as the strip is sown. What the field has left over of a unit
   goes first. See /docs/technical/crops.md (Sowing).
 
+  Harvesting what has ripened, strip by strip in the same way, whatever lies on the field and whatever day it is. What is
+  past ripe loses its grain, which is worth about 20 m more of a walk to it. What a strip gives is left where the work on it
+  ended, and is hauled to storage like any item. The ground it stood on is tilled and sown again. See
+  /docs/technical/crops.md (Harvest).
+
   Gathering seed for a field's crop from the wild plants that give it. Of those he knows a colonist cuts the one that is
   the shortest trip, and leaves the seed where he cut it, which is then hauled to storage like any item. See
   /docs/technical/crops.md (The field's crop).
@@ -49,6 +54,17 @@
     <weigh fact="trip_seconds" by="-1"/>
   </query>
 
+  <work id="harvest_crops" goal="reap" category="harvest_crops" rung="committed_work" skill="Farming"
+        label="Harvesting field" card="Harvesting">
+    <source query="ripe_strip"/>
+    <chain id="reap"/>
+  </work>
+
+  <chain id="reap">
+    <go to="source"/>
+    <do action="reap" claims="use"/>
+  </chain>
+
   <work id="gather_seed" goal="seed" category="gathering" rung="opportunistic_work" skill="Farming"
         label="Gathering seed" card="Gathering seed">
     <source query="wild_seed"/>
@@ -64,5 +80,13 @@
     <from goal="strips"/>
     <weigh fact="trip_seconds" by="-1"/>
     <weigh fact="storage_distance" by="-6"/>
+  </query>
+
+  <!-- A metre walked is about 30 s. -->
+  <query id="ripe_strip">
+    <from goal="strips"/>
+    <weigh fact="trip_seconds" by="-1"/>
+    <weigh fact="storage_distance" by="-6"/>
+    <weigh fact="past_ripe" by="600"/>
   </query>
 </colonyWork>

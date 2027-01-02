@@ -19,6 +19,7 @@ namespace ecs {
 		float			  firstSquareMeters = 0.0F; // of the one piece of it that ends there
 		float			  lastSquareMeters = 0.0F;
 		float			  storageMeters = 0.0F; // from the nearer end to the nearest shared storage container; 0 with none
+		bool			  isPastRipe = false;	// to reap alone: what stands there is losing its yield
 
 		/// Where somebody at `from` begins: where work on the strip stopped, and at the nearer end when that is at neither or both.
 		[[nodiscard]] const world::WorldPoint& startFor(const world::WorldPoint& from) const {

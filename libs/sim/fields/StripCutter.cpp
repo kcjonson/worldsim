@@ -110,38 +110,70 @@ namespace fields {
 			  ofField.entity,
 			  axesOf(ofField),
 			  movedToRows({.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0}, axesOf(ofField), ofField.ring).value().outer,
-			  stripSizes
+			  stripSizes,
+			  std::nullopt
+		  ) {
+		keepWorked(ground, outline.front().box);
+	}
+
+	StripCutter::StripCutter(const Field& ofField, const WorkedGround& ground, std::size_t ofPatch, const StripSize& size)
+		: StripCutter(
+			  ofField.entity,
+			  ground.patches()[ofPatch].rows,
+			  movedToRows({.frame = ofField.frame, .origin = {}, .rowMillidegrees = 0}, ground.patches()[ofPatch].rows, ofField.ring)
+				  .value()
+				  .outer,
+			  size,
+			  ofPatch
 		  ) {
 		keepWorked(ground, outline.front().box);
 	}
 
 	StripCutter::StripCutter(const Stretch& stretch, const WorkedGround& ground)
-		: StripCutter(stretch.strip.field, stretch.rows, stretch.outline, stretch.size) {
+		: StripCutter(
+			  stretch.strip.field,
+			  stretch.rows,
+			  stretch.outline,
+			  stretch.size,
+			  stretch.strip.work == StripWork::Reap ? std::optional<std::size_t>(stretch.strip.patch) : std::nullopt
+		  ) {
 		keepWorked(ground, boxOf(areaOf(stretch.strip, stretch.size).ring()));
 	}
 
-	StripCutter::StripCutter(ecs::EntityID ofField, const RowAxes& ofRows, Ring outlineInRows, const StripSizes& stripSizes)
+	StripCutter::StripCutter(
+		ecs::EntityID			   ofField,
+		const RowAxes&			   ofRows,
+		Ring					   outlineInRows,
+		const StripSizes&		   stripSizes,
+		std::optional<std::size_t> ofPatch
+	)
 		: field(ofField),
 		  rows(ofRows),
-		  sizes(stripSizes) {
+		  sizes(stripSizes),
+		  patch(ofPatch) {
 		const auto outlineBox = boxOf(outlineInRows);
 		outline.push_back({.ring = std::move(outlineInRows), .box = outlineBox});
 	}
 
 	void StripCutter::keepWorked(const WorkedGround& ground, const geometry::TreeBox& about) {
-		for (const GroundPatch& patch : ground.patches()) {
-			if (patch.use.state == GroundState::Worked || patch.ground.empty() || !canMeet(rows.frame, patch.rows.frame)) {
+		for (std::size_t index = 0; index < ground.patches().size(); ++index) {
+			const GroundPatch& each = ground.patches()[index];
+			const bool		   isOther = patch.has_value() && each.use.state != GroundState::Worked && index != *patch;
+			if (isOther || each.ground.empty() || !canMeet(rows.frame, each.rows.frame)) {
 				continue;
 			}
-			const auto keep = [&about, &into = patch.use.state == GroundState::Sown ? sown : tilled](const Ring& ring) {
-				if (const geometry::TreeBox box = boxOf(ring); box.meets(about)) {
+			std::vector<BoxedRing>& ofState = each.use.state == GroundState::Sown	  ? sown
+											  : each.use.state == GroundState::Tilled ? tilled
+																					  : reaped;
+			const auto				keep = [&about, &into = ofState](const Ring& ring) {
+				 if (const geometry::TreeBox box = boxOf(ring); box.meets(about)) {
 					into.push_back({.ring = ring, .box = box});
 				}
 			};
-			for (const RegionPolygon& polygon : patch.ground) {
+			for (const RegionPolygon& polygon : each.ground) {
 				std::optional<RegionPolygon> moved;
-				if (patch.rows != rows) {
-					moved = movedToRows(patch.rows, rows, polygon);
+				if (each.rows != rows) {
+					moved = movedToRows(each.rows, rows, polygon);
 					if (!moved) {
 						continue;
 					}
@@ -200,7 +232,14 @@ namespace fields {
 		for (std::int32_t band = std::max(across.first, all.first); band < std::min(across.end, all.end); ++band) {
 			const IndexRange there = segments(band, work);
 			for (std::int32_t segment = std::max(along.first, there.first); segment < std::min(along.end, there.end); ++segment) {
-				keys.push_back({.field = field, .rowMillidegrees = rows.rowMillidegrees, .band = band, .segment = segment, .work = work});
+				keys.push_back({
+					.field = field,
+					.rowMillidegrees = rows.rowMillidegrees,
+					.band = band,
+					.segment = segment,
+					.work = work,
+					.patch = static_cast<std::uint32_t>(patch.value_or(0)),
+				});
 			}
 		}
 		return keys;
@@ -278,6 +317,9 @@ namespace fields {
 		const auto isRound = [&](const BoxedRing& boxed) {
 			return boxed.box.meets(at) && geometry::pointInPolygon(point, boxed.ring) == geometry::PointInPolygon::Inside;
 		};
+		if (work == StripWork::Reap) {
+			return std::ranges::count_if(reaped, isRound) % 2 != 0;
+		}
 		const auto ofTilled = work == StripWork::Till ? std::ranges::count_if(tilled, isRound) : 0;
 		return (ofTilled + std::ranges::count_if(sown, isRound)) % 2 != 0;
 	}
@@ -287,12 +329,33 @@ namespace fields {
 		return std::ranges::any_of(tilled, [&area](const BoxedRing& boxed) { return boxed.box.meets(area); });
 	}
 
+	double StripCutter::squareMetersReaped(const RegionPolygon& piece) const {
+		const geometry::TreeBox box = boxOf(piece.outer);
+		std::vector<Ring>		near;
+		addNear(
+			reaped,
+			{.low = {std::llround(box.lowX), std::llround(box.lowY)}, .high = {std::llround(box.highX), std::llround(box.highY)}},
+			near
+		);
+		if (near.empty()) {
+			return 0.0;
+		}
+		const std::vector<std::vector<Ring>> snapped = geometry::snapRounded({std::move(near), ringsOf(piece)});
+		double								 squareMeters = 0.0;
+		for (const RegionPolygon& each :
+			 geometry::regionOfFills({snapped[0], snapped[1]}, {}, geometry::FillRule::NonZero, geometry::OutlineDetail::Exact)) {
+			squareMeters += geometry::regionAreaSquareMeters(each);
+		}
+		return squareMeters;
+	}
+
 	Ring StripCutter::outlineAbout(const StripKey& key) const {
 		return withoutFarCorners(outline.front().ring, areaOf(key, sizes.of(key.work)));
 	}
 
 	std::vector<RegionPolygon> StripCutter::open(const StripKey& key, std::uint64_t closed) const {
-		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees) {
+		const bool isOfPatch = key.work != StripWork::Reap || patch == std::optional<std::size_t>(key.patch);
+		if (key.field != field || key.rowMillidegrees != rows.rowMillidegrees || !isOfPatch) {
 			return {};
 		}
 		const StripSize&		   size = sizes.of(key.work);
@@ -352,6 +415,9 @@ namespace fields {
 	std::vector<RegionPolygon> StripCutter::openIn(StripWork work, const Vec2i64& low, const Vec2i64& high) const {
 		if (work == StripWork::Sow) {
 			return groundIn(tilled, low, high);
+		}
+		if (work == StripWork::Reap) {
+			return groundIn(sown, low, high);
 		}
 		const Rectangle	  area{.low = low, .high = high};
 		std::vector<Ring> ofField;

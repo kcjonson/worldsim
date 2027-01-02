@@ -321,6 +321,10 @@ namespace ecs {
 				skill = &sown->skill;
 				break;
 			}
+			if (const auto* reaped = std::get_if<assets::ReapEffect>(&effect)) {
+				skill = &reaped->skill;
+				break;
+			}
 		}
 		return skill->empty() ? nullptr : skill;
 	}
@@ -390,7 +394,7 @@ namespace ecs {
 										 (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Take)) != 0;
 			const assets::QueryEntry* source = work.source.has_value() ? &library.queries[work.source->handle.index] : nullptr;
 			const bool				  worksStrip =
-				source != nullptr && (work.goal == assets::WorkGoal::Till || work.goal == assets::WorkGoal::Sow) && picksStrips(*source);
+				source != nullptr && assets::isWorkedInStrips(work.goal) && picksStrips(*source);
 			if (source != nullptr && !takesFromSource && !worksStrip && readsTrips(*source)) {
 				load.errors.push_back(
 					label + " <source> query \"" + work.source->written +

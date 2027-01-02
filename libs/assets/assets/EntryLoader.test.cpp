@@ -683,11 +683,11 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<action id=\"drink\"> has no duration; give seconds, workFrom with skill, or an open-ended effect"},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" seconds="5" interruptable="true" pays="along"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
-		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work>, <till>, or <sow> effect or an upTo bound) runs until its bound, "
+		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work>, <till>, <sow>, or <reap> effect or an upTo bound) runs until its bound, "
 		 "got \"5\""},
 		{std::string(kThirst) +
 			 R"(<action id="sip" seconds="2" interruptable="false"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/></action>)",
-		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work>, <till>, or <sow> effect or an upTo bound) runs until its bound, "
+		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work>, <till>, <sow>, or <reap> effect or an upTo bound) runs until its bound, "
 		 "got \"2\""},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" interruptable="true" pays="end"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
@@ -1338,7 +1338,7 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 		{R"(<work id="w" goal="haul" need="hunger" category="farming" rung="opportunistic_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> need must be left out; it names the need of a care goal, got \"hunger\""},
 		{R"(<work id="w" goal="mine" need="hunger" category="farming" rung="committed_work"><chain id="c"/></work>)",
-		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, seed, sow, "
+		 "<work id=\"w\"> goal must be one of haul, harvest, craft, build, deconstruct, place_packaged, marked, care, root, till, seed, sow, reap, "
 		 "got \"mine\""},
 		{R"(<work id="w" goal="haul" mark="chop" category="farming" rung="committed_work"><chain id="c"/></work>)",
 		 "<work id=\"w\"> mark must be left out; it names the kind of mark a marked goal's work works, got \"chop\""},
@@ -2402,6 +2402,7 @@ TEST_F(ShippedEntriesTest, EveryShippedWorkEntryFallsUnderTheRowItsTaskBelongsTo
 		{{"build"}, {.root = WorkRoot::Build}, "raise_structures"},
 		{{"deconstruct"}, {}, "deconstruct"},
 		{{"till", "sow"}, {.root = WorkRoot::Field}, "plant"},
+		{{"harvest_crops"}, {.root = WorkRoot::Field}, "harvest_crops"},
 		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::Food, .cut = harvest}, "foraging"},
 		{{"gather_seed"}, {.root = WorkRoot::Field, .itemCategory = ItemCategory::RawMaterial, .cut = harvest}, "foraging"},
 		{{"place_packaged"}, {}, "furniture_install"},

@@ -75,10 +75,11 @@ namespace fields {
 		std::int64_t			to = 0;	  // less than `from` when worked the other way
 		/// Of the way to `to`. A tick's work can be under a millimetre, so the fraction is kept.
 		double workedMm = 0.0;
-		bool   isEnded = false; // nobody works it any more
-		/// Sowing alone: what is sown, and the seed spent on it, the field's credit at the start with it.
-		std::uint32_t crop = 0;
-		double		  seedUnits = 0.0;
+		bool		  isEnded = false;			 // nobody works it any more
+		std::uint32_t crop = 0;					 // what is sown or reaped; none for tilling
+		double		  seedUnits = 0.0;			 // sowing alone: what is spent on it, the field's credit at the start with it
+		double		  reapedSquareMeters = 0.0;	 // tilling alone: of its ground, what was Worked, which goes faster
+		double		  unitsPerSquareMeter = 0.0; // reaping alone: what its planting gives now, or gave while it stood
 
 		/// Where along the row work has come to.
 		[[nodiscard]] std::int64_t reached() const;
@@ -107,6 +108,9 @@ namespace fields {
 		/// All the ground `planting` still has becomes Worked, in the axes it is in. For one update alone, as a move is.
 		void endPlanting(PlantingId planting);
 
+		/// What `planting` still stands on; 0 once it has no ground left.
+		[[nodiscard]] double squareMetersSown(PlantingId planting) const;
+
 		/// In the order they were begun, no two on one strip.
 		[[nodiscard]] const std::vector<Stretch>& stretches() const { return begun; }
 		/// Null for none. Good until one is begun or joined.
@@ -117,13 +121,15 @@ namespace fields {
 		[[nodiscard]] bool moveOn(ecs::EntityID worker, const StripKey& strip, double millimeters);
 		/// Spends one more unit of seed on that strip, which has a stretch.
 		void spendSeed(const StripKey& strip);
+		/// What reaping that strip, which has a stretch, gives from now on.
+		void setYield(const StripKey& strip, double unitsPerSquareMeter);
 		/// The strip has a stretch.
 		void end(const StripKey& strip);
-		/// Makes `ground`, in the rows of `stretch`, Sown with its crop (CropSystem::sow).
-		using SowGround = std::function<void(const Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground)>;
-		/// Joins what was worked of the first stretch that is ended, and lets the stretch go. Its strip, or nothing when none is. `sow`
-		/// is asked for one of sowing, with no ground when none was done.
-		std::optional<StripKey> joinEnded(const SowGround& sow);
+		/// Gives `ground`, in the rows of `stretch`, the use that work on a crop makes of it (CropSystem::sow and reap).
+		using WorkCrop = std::function<void(const Stretch& stretch, const std::vector<geometry::RegionPolygon>& ground)>;
+		/// Joins what was worked of the first stretch that is ended, and lets the stretch go. Its strip, or nothing when none is.
+		/// `workCrop` is asked for one of sowing or reaping, with no ground when none was done.
+		std::optional<StripKey> joinEnded(const WorkCrop& workCrop);
 
 		struct Joined {
 			std::size_t		  patch = 0; // among patches()
