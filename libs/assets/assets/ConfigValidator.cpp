@@ -748,6 +748,8 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     requireWidth("Field rowLineWidth", field.rowLineWidth);
 
     requireOpacity("TilledGround furrowStrength", rendering.tilledGround.furrowStrength);
+    requireOpacity("TilledGround sownFurrowStrength", rendering.tilledGround.sownFurrowStrength);
+    requireOpacity("TilledGround stubbleStrength", rendering.tilledGround.stubbleStrength);
 
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);

@@ -915,6 +915,9 @@ namespace assets {
 			readSection("TilledGround", [&](StyleSection& section) {
 				config.tilledGround.soilColor = section.color("soilColor");
 				config.tilledGround.furrowStrength = section.number("furrowStrength");
+				config.tilledGround.sownFurrowStrength = section.number("sownFurrowStrength");
+				config.tilledGround.stubbleColor = section.color("stubbleColor");
+				config.tilledGround.stubbleStrength = section.number("stubbleStrength");
 			});
 			readSection("Wall", [&](StyleSection& section) {
 				config.wall.fallbackColor = section.color("fallbackColor");

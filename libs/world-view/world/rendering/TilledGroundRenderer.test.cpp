@@ -147,7 +147,8 @@ namespace {
 			return lengths.empty() ? 0.0 : lengths.front();
 		}
 
-		/// The same of all ground drawn, the patches first: by its soil, or by its furrows.
+		/// The same of all ground drawn, first what is kept for a patch, then the patches, and then stretches: by its soil, or by
+		/// its furrows.
 		[[nodiscard]] std::vector<double> lengthsDrawn(bool isSoil) const {
 			std::vector<double> lengths;
 			for (const Drawn& mesh : drawn()) {
@@ -185,6 +186,20 @@ namespace {
 				expectLengths(expected);
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
+		}
+
+		/// Whether soil is drawn that many metres along the rows of a patch whose frame and axes are the view's.
+		[[nodiscard]] bool isSoilAt(double along) const {
+			return std::ranges::any_of(drawn(), [along](const Drawn& mesh) {
+				double west = std::numeric_limits<double>::infinity();
+				double east = -west;
+				for (std::size_t vertex = 0; vertex < mesh.vertices.size(); ++vertex) {
+					const double there = mesh.fromCamera(vertex).x;
+					west = std::min(west, there);
+					east = std::max(east, there);
+				}
+				return mesh.isSoil() && west <= along && along <= east;
+			});
 		}
 
 		static constexpr float kStrength = 0.17F; // the shipped rendering.xml's
@@ -352,7 +367,7 @@ namespace {
 		}
 		for (int waited = 0; waited < 5; ++waited) {
 			frame();
-			expectLengths({4.0, 3.0});
+			expectLengths({3.0, 4.0});
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		EXPECT_EQ(builds.load(), 2U) << "tried again with nothing changed";
@@ -439,9 +454,84 @@ namespace {
 		expectLengthsWhileHeld({5.0, 2.0});
 		held = false;
 		ASSERT_TRUE(framesUntilLaid(1));
-		expectLengths({5.0, 2.0}); // the first from its patch now, which has yet to get the second
+		expectLengths({2.0, 5.0}); // the first from its patch now, over the second, which that has yet to get
 		ASSERT_TRUE(framesUntilLaid(2));
 		expectLengths({7.0});
+	}
+
+	// The patch that lost ground and the one that gained it are made apart, and either may be first. Without what is kept, the
+	// grass or the bare terrain flashes where a crop was sown or cut.
+	TEST_F(TilledGroundRendererTest, GroundThatChangesUseHasSoilInEveryFrame) {
+		constexpr fields::GroundUse kTilled{.state = fields::GroundState::Tilled};
+		constexpr fields::GroundUse kSown{.state = fields::GroundState::Sown, .planting = 1};
+		constexpr fields::GroundUse kWorked{.state = fields::GroundState::Worked};
+		const RowAxes				rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		for (const std::size_t late : {0U, 1U, 2U}) {
+			SCOPED_TRACE(late);
+			renderer = std::make_unique<TilledGroundRenderer>([this, late](const TilledGroundKey& key) -> std::optional<TilledGroundMesh> {
+				while (held && key.patch == late) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				return worldview::buildTilledGroundMesh(*key.ground);
+			});
+			worked = {};
+			worked.join(rows, {{rectangle({0, 0}, {8000, 1000}), {}}});
+			ASSERT_TRUE(framesUntilLaid(1));
+
+			held = true;
+			const auto expectSoil = [&](int frames) {
+				for (int waited = 0; waited < frames; ++waited) {
+					frame();
+					ASSERT_TRUE(isSoilAt(2.0) && isSoilAt(6.0)) << "frame " << waited;
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+			};
+			worked.move(rows, {{rectangle({4000, 0}, {8000, 1000}), {}}}, kTilled, kSown);
+			expectSoil(20);
+			worked.move(rows, {{rectangle({4000, 0}, {8000, 1000}), {}}}, kSown, kWorked);
+			expectSoil(20);
+			held = false;
+			const auto giveUp = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+			while (renderer->meshesLaid() < 5 && std::chrono::steady_clock::now() < giveUp) {
+				expectSoil(1);
+			}
+			expectLengths({4.0, 4.0}); // the Tilled and the Worked, with nothing kept
+		}
+	}
+
+	// A sown field is told from a tilled one and a cut one, and one far off takes the colour of what stands on it.
+	TEST_F(TilledGroundRendererTest, EachUseIsTintedAsItsStyleHasIt) {
+		const assets::TilledGroundStyle&		   style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+		const RowAxes							   rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
+		const std::vector<geometry::RegionPolygon> ground{{rectangle({0, 0}, {4000, 1000}), {}}};
+		const fields::GroundUse					   sown{.state = fields::GroundState::Sown, .planting = 1};
+		camera.setZoom(4.0F);
+		worked.join(rows, ground);
+		worked.move(rows, ground, {.state = fields::GroundState::Tilled}, sown);
+		ASSERT_TRUE(framesUntilLaid(2));
+		backend->clearRecord();
+		renderer->draw(worked, view(), std::vector<cedar::Color>{{}, {1.0F, style.soilColor.g, 0.0F, 0.5F}});
+		std::vector<Drawn> meshes = drawn();
+		ASSERT_EQ(meshes.size(), 2U);
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, (1.0F + style.soilColor.r) / 2.0F);
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.g, style.soilColor.g);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, style.sownFurrowStrength);
+
+		worked.move(rows, ground, sown, {.state = fields::GroundState::Worked});
+		ASSERT_TRUE(framesUntilLaid(4));
+		frame();
+		meshes = drawn();
+		ASSERT_EQ(meshes.size(), 2U);
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, style.soilColor.r);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.r, style.stubbleColor.r);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, style.stubbleStrength);
+		camera.setZoom(1.0F);
+		frame();
+		meshes = drawn();
+		ASSERT_EQ(meshes.size(), 1U) << "the soil alone, in the same tone";
+		EXPECT_FLOAT_EQ(
+			meshes[0].instance.colorTint.r, style.soilColor.r + (style.stubbleColor.r - style.soilColor.r) * style.stubbleStrength
+		);
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchIsCutAgainOnceItsEndHasMovedOnTheScreen) {

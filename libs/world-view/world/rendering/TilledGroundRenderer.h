@@ -4,18 +4,21 @@
 // that stands on the ground or is drawn over it. Each patch has one mesh, in metres along its own rows and made again only
 // when the patch's revision moves. It is built off this thread and uploaded a part a frame, and the one before it draws
 // until all of it is there. Panning and zooming build nothing: a patch is placed each frame by its frame's footing
-// (world::GroundTurn), as flat ground is. The soil's colour and the furrows' strength are <TilledGround> in
-// construction/rendering.xml, and need no mesh made again. Main thread only.
+// (world::GroundTurn), as flat ground is. Each use of the ground has its look from <TilledGround> in
+// construction/rendering.xml, which needs no mesh made again. Main thread only.
 //
 // A stretch being worked draws the same way, as far as work has come. Its mesh is made once, here, and cut again when work
-// has moved by half a pixel. Once joined it draws on until its patch's mesh has it too.
+// has moved by half a pixel.
+//
+// Ground that passes from one patch to another, or from a stretch to a patch, always has soil. Each patch's mesh is laid by
+// itself, so one that is replaced is kept under the rest until every patch that changed by then is drawn with its change.
 
 #include "world/rendering/LevelBuilder.h"
 #include "world/rendering/TilledGroundMesh.h"
 
 #include <assets/placement/RenderFrame.h>
+#include <cedar/graphics/Color.h>
 #include <cedar/primitives/InstanceData.h>
-#include <cedar/primitives/WorldCamera.h>
 #include <fields/WorkedGround.h>
 #include <polygon/Region.h>
 
@@ -24,6 +27,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace worldview {
@@ -54,7 +58,9 @@ namespace worldview {
 		explicit TilledGroundRenderer(Builder::BuildFn build);
 
 		/// Every patch and stretch in view, drawn at once: nothing may be queued with the primitives that belongs under it.
-		void draw(const fields::WorkedGround& worked, const assets::RenderFrame& frame);
+		/// `overSoil` has a colour for each patch that lies over its soil where it is Sown, its alpha how much of the soil it
+		/// hides (CropRenderer::overSoil). A patch past its end has bare soil.
+		void draw(const fields::WorkedGround& worked, const assets::RenderFrame& frame, std::span<const cedar::Color> overSoil = {});
 
 		/// How many meshes have taken their place on the ground, for tests.
 		[[nodiscard]] std::uint64_t meshesLaid() const { return laid; }
@@ -76,32 +82,39 @@ namespace worldview {
 			std::uint64_t					drawnRevision = 0;
 		};
 
-		struct Joined {
-			std::size_t	  patch = 0; // among `patches`
-			std::uint64_t revision = 0;
-		};
-
 		struct ShownStretch {
 			fields::Stretch				stretch; // as it was last seen
 			TilledGroundMesh			whole;
 			std::optional<std::int64_t> cutAt; // where along the row `drawn` goes to
 			Uploaded					drawn;
-			std::optional<Joined>		joined; // the first revision of its patch that has it
+		};
+
+		struct Awaited {
+			std::size_t	  patch = 0; // among `patches`
+			std::uint64_t revision = 0;
+		};
+
+		/// What was drawn, on ground that another mesh will have.
+		struct Kept {
+			Uploaded			 mesh;
+			fields::RowAxes		 rows;
+			fields::GroundState	 state = fields::GroundState::Tilled;
+			std::vector<Awaited> awaited;
 		};
 
 		void collectFinished();
 		/// At most kTilledChunkVertices a frame, or one larger mesh.
-		void uploadBuilt();
+		void uploadBuilt(const std::vector<fields::GroundPatch>& grounds);
 		void followStretches(const fields::WorkedGround& worked);
-		/// False once it need not be drawn.
-		[[nodiscard]] bool follow(ShownStretch& shown, const fields::WorkedGround& worked) const;
-		static void		   cutToReached(ShownStretch& shown, float pixelsPerMeter);
-		/// The camera for a mesh that lies in `rows`, or nullopt when none of it is in view.
-		[[nodiscard]] static std::optional<cedar::Primitives::WorldCamera>
-		cameraOver(const Uploaded& mesh, const fields::RowAxes& rows, const assets::RenderFrame& frame);
+		/// Keeps a stretch that is no longer worked, if a patch has it and isn't drawn with it yet.
+		void							   keepJoined(ShownStretch& shown, const std::vector<fields::GroundPatch>& grounds);
+		void							   dropKept(const std::vector<fields::GroundPatch>& grounds);
+		[[nodiscard]] std::vector<Awaited> notYetDrawn(const std::vector<fields::GroundPatch>& grounds) const;
+		static void						   cutToReached(ShownStretch& shown);
 
 		std::vector<Patch>		  patches; // as WorkedGround has them
 		std::vector<ShownStretch> stretches;
+		std::vector<Kept>		  kept;
 		std::deque<std::size_t>	  uploadQueue; // the patches whose mesh is built, the first built first
 		std::uint64_t			  laid = 0;
 		Builder::BuildFn		  build;

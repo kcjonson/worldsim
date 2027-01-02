@@ -229,8 +229,7 @@ namespace worldview {
 
 				// Cutoff with a fade band from kImpostorCutoffPx to 2x that: short
 				// flora hands off to the grass tile texture at that zoom.
-				float screenHeightPx = mesh.maxEntityHeight * pixelsPerWorldMeter;
-				float alpha = std::clamp((screenHeightPx - assets::kImpostorCutoffPx) / assets::kImpostorCutoffPx, 0.0F, 1.0F);
+				const float alpha = assets::shortFloraAlpha(mesh.maxEntityHeight, pixelsPerWorldMeter);
 				if (alpha <= 0.0F) {
 					continue;
 				}
