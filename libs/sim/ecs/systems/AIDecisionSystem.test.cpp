@@ -7302,7 +7302,7 @@ namespace ecs::test {
 	};
 
 	// A carry-in under way gives way to the search, which lets go of its hold on the goods for as long as it lasts, between
-	// one walk and the next too. Water he comes to know of is drunk at once, his record holding again, and then he takes the
+	// one walk and the next too. Water he comes to know of is drunk from, his record holding again, and then he takes the
 	// same carry-in up.
 	TEST_F(SearchForASourceTest, WorkGivesWayToTheSearchAndIsTakenUpAfterHeDrinks) {
 		const EntityID colonist = createActingColonist(kStart);
@@ -7332,9 +7332,10 @@ namespace ecs::test {
 		EXPECT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Order_Pebble"), 2U) << "still on him";
 
 		addKnownShore(colonist, {2.0F, 6.0F});
-		requestDecision(*getTask(colonist));
-		world->update(kTick);
-		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+		for (int tick = 0; tick < 20 && !running(colonist, "common/drink_at_water"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(running(colonist, "common/drink_at_water")) << "within a second, as he looks about on his search";
 		EXPECT_EQ(getTrace(colonist)->needsWithNoSource, 0U);
 		world->update(kTick);
 		EXPECT_EQ(claims.inFlight(craft, pebble, {}), 2U);

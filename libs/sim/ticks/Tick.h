@@ -15,8 +15,9 @@ namespace ticks {
 		return static_cast<std::uint32_t>(seconds * kUpdatesPerSecond + 0.5);
 	}
 
-	/// A clock in whole updates, from the play each update brings. In the game that is always one; a test's longer or shorter
-	/// update counts for what it is.
+	/// A clock in whole updates, from the play each update brings. In the game that is one (the float
+	/// length is a hair over 0.05, which adds an update in months of play); a test's longer or shorter update counts for
+	/// what it is.
 	class Clock {
 	  public:
 		void advance(double seconds) {

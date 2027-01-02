@@ -13807,6 +13807,21 @@ namespace ecs::test {
 		EXPECT_GE(decisionsFor(DecisionCause::Look), 1U) << "with his work done and only waiting, he looks about";
 	}
 
+	// An urgent need he can do nothing for lets him work on, and he takes what meets it up as it comes to be had.
+	TEST_F(WhileHeActsTest, AnUrgentNeedHeCouldNotMeetIsAskedAboutAgain) {
+		const EntityID colonist = crafter();
+		getTask(colonist)->searchAgainAt = 1'000'000; // he has given the search up
+		Need& thirst = world->getComponent<NeedsComponent>(colonist)->get("thirst");
+		thirst.value = thirst.criticalThreshold * 0.5F;
+		for (int update = 0; update < 100; ++update) {
+			world->update(kUpdate);
+		}
+		ASSERT_TRUE(running(colonist, "craft_at_station")) << "test setup: " << getTask(colonist)->reason;
+		remember(colonist, {0.0F, 5.0F}, "Crate", assets::CapabilityType::Drinkable);
+		EXPECT_LE(updatesUntilHeStops(colonist, 40), 11);
+		EXPECT_EQ(getTask(colonist)->chain.needs, ecs::testing::shippedNeeds().bitOf("thirst"));
+	}
+
 	// Work of a higher rung than what he is at takes him off it within a second of its goal opening.
 	TEST_F(WhileHeActsTest, NewWorkWakesWhoeverItCouldOutrank) {
 		const EntityID colonist = createColonist({0.0F, 0.0F});

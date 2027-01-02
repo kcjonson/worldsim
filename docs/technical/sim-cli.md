@@ -582,7 +582,7 @@ latest evaluation. This epic adds:
 - The cause of each evaluation, one per trigger in `AIDecisionSystem::shouldReEvaluate`: `no-task`
   (no active task: never had one, or the last one ended or was cleared), `arrived` (task reached its
   target and no action has begun), `action-started` (the first decision of each action), `look` (1 s
-  of play since the last decision, `AIDecisionSystem::kLookUpdates`, while he idles or walks a wander, 0.5 s in an episode:
+  of play since the last decision, `AIDecisionSystem::kLookUpdates`, while he idles or walks a wander, 0.5 s in an episode or at work with an urgent need unmet:
   the `human/stroll` or `common/wander` chain, a search for food or water included), `work-lost` (something
   newly takes from him what he acts at or strolls for, `AIDecisionSystem::workLosses`; checked every tick,
   asked once), `work-table-changed` (the player forbade or allowed him a row meanwhile),

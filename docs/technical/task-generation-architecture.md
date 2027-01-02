@@ -257,7 +257,7 @@ Compare to old discovery-driven model:
 |-----------|-----------|------|
 | Goal-system poll | Every 30 or 60 frames, per goal system | O(goals x matching sources, via capability index) |
 | Claim index rebuild | Per AI update after which somebody reads it | O(colonists x claims per task) |
-| Per-colonist scoring | Each decision: on an event, or every 0.5 s (of play while the colonist acts or strolls) | O(T_goals), about 200, not about 100,000 |
+| Per-colonist scoring | Each decision: on an event, or every 0.5 s of play (1 s while the colonist strolls, and not while he acts) | O(T_goals), about 200, not about 100,000 |
 | UI aggregation | Every 0.2 s of real time | O(T_goals) sort, small at about 200 tasks |
 
 ---

@@ -226,9 +226,9 @@ He decides at once when:
 
 Waiting for a route is not an event: he stands with his movement off, decides on the interval like any other walk, and a route that comes back adds no decision.
 
-Better work, or an ordinary need, is taken up to half a second of play after it appears, on a walking wander (idle or in search of food or water) as at an action.
+Better work, or an ordinary need, is taken up to a second of play after it appears on a walking wander (idle or in search of food or water). At an action it waits for the action to end, but for what wakes him above.
 
-Everything that persists runs on the interval: a critical need with nothing reachable to serve it, a route that keeps failing, a wait on regrowing food, food another eater holds. A critical need or a failed route no longer re-decides every frame for as long as it lasts. He never freezes either; each interval he looks again and takes whatever has become available.
+Everything that persists runs on the interval: an urgent or critical need with nothing reachable to serve it, at work and asleep too, a route that keeps failing, a wait on regrowing food, food another eater holds. A critical need or a failed route no longer re-decides every frame for as long as it lasts. He never freezes either; each interval he looks again and takes whatever has become available.
 
 ---
 

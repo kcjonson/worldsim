@@ -2502,7 +2502,7 @@ hands or pack (`TakeSource::leavesGoods`), so a full pack neither stops the cut 
 - **A pile no hauler can get to still counts when the chopper can** (`countLying`): he knows of it, his ground joins a place
   to stand beside it, and nobody in the colony has looked for a way to it and found none. Else, with the only hauler on other
   ground, he would cut for ever, as nothing he left there would count. Stored goods count only by who can fetch them.
-- **The place to stand is searched for once.** A colonist at his plant decides every half second of play, with as many piles to ask about
+- **The place to stand is searched for once.** A colonist at his plant may decide time and again, with as many piles to ask about
   as lie short of the need. Whether someone on a given piece of ground can stand to work a spot
   (`NavigationSystem::hasStandPointOn`) turns on the mesh, the placed obstacles in it, and the built walls, not on where on
   that ground he is, so the answer is kept across decisions and colonists. All of them are dropped when any of the three
@@ -2738,7 +2738,7 @@ wanders.
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
   draw and not the point's distance chose it, and when no drawn point fits it is no option at all. A search in that case
   ends the decision instead, for a few decisions.
-- A walking wander decides every half second of play, as an action does. Each decision keeps the
+- A walking wander decides once a second of play. Each decision keeps the
   point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
   on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
   next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
@@ -3027,7 +3027,7 @@ the lesson.
    `WokenSleeperCarriesOutTheNewTask`).
 5. A creature decides at once on no task, on arrival, as an action starts, on losing its work, on a need newly critical, on the first route
    failure, on a landed cut or gathering pickup, or on a requested decision (`requestDecision`),
-   otherwise on the 0.5 s interval (of play while a colonist acts or strolls), and never every frame while a failure persists
+   otherwise on the 0.5 s interval, 1 s while he strolls and not while he acts, and never every frame while a failure persists
    (`CrossingIntoCriticalDecidesAtOnce`, `AColonistWhoseEveryRouteFailsDecidesOnTheInterval`).
 6. A step start that starts nothing ends the task, the target is checked on arrival, and stale memory of
    it is forgotten (`ACutWhoseTreeIsGoneEndsAndTheArmfulIsCarriedIn`,

@@ -1274,6 +1274,12 @@ namespace ecs {
 		if (needChangedSince(task.needLevelsAtDecision, needs)) {
 			return DecisionCause::NeedChanged;
 		}
+		// An urgent need he could do nothing for, and works on with, is asked about again and again: nothing tells him that
+		// food has regrown, a claim on it ended, or a search may go on.
+		const NeedMask unmet = static_cast<NeedMask>(task.urgentNeedsAtDecision & (task.chain.active() ? ~task.chain.needs : ~0));
+		if (unmet != 0 && task.updatesSinceDecision >= kReEvalInterval) {
+			return DecisionCause::Look;
+		}
 		const bool mayBeOutranked = tier > m_rungs.committedWork;
 		return lookIsDue && mayBeOutranked && task.openingsSeen != GoalTaskRegistry::Get().openings() ? std::optional(DecisionCause::WorkOpened)
 																									   : std::nullopt;

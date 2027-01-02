@@ -2168,7 +2168,7 @@ namespace ecs::test {
 		remember(colonist, {0.2F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, "recreation", 25.0F);
 		int		  decisions = 0;
-		float	  last = -1.0F;
+		uint64_t  last = 0;
 		for (int tick = 0; tick < 20; ++tick) {
 			world->update(kTick);
 			const auto at = world->getComponent<DecisionTrace>(colonist)->evaluatedAt;
