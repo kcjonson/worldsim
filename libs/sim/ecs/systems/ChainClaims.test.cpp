@@ -1192,19 +1192,13 @@ namespace ecs::test {
 		const EntityID crate = world->createEntity();
 		ecs::setPosition(*world, crate, fromLanding(3.0F, 0.0F));
 		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.4F, 0.0F)});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(3.5F, 0.0F)});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(placingLeg(colonist), 0U);
-		// Where he lifts it may be near enough to set it up from, and then he does at once.
-		ecs::setPosition(*world, colonist, fromLanding(3.0F, 0.0F));
-		getTask(colonist)->state = TaskState::Arrived;
-		const auto isCarried = [&] { return world->getComponent<Inventory>(colonist)->carryingPackagedEntity == static_cast<uint64_t>(crate); };
-		for (int step = 0; step < 50 && !isCarried() && world->hasComponent<Packaged>(crate); ++step) {
-			actions->update(0.25F);
-		}
-		EXPECT_TRUE(isCarried());
+		act(colonist, {3.0F, 0.0F});
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(crate));
 	}
 
 	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.

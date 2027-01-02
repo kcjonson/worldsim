@@ -273,9 +273,7 @@ TEST_F(VisionSystemTest, ASleeperSeesNothingUntilHeWakes) {
 	const glm::vec2		known{3.0F, 0.0F};
 	const glm::vec2		later{0.0F, 3.0F};
 	// A thing is missed only on ground whose chunk is placed, and more than one chunk may meet here.
-	for (const ChunkCoordinate& chunk : world::test::chunksAround(kLanding.chunk(), 1)) {
-		executor.storeChunkResult(assets::AsyncChunkPlacementResult{.coord = chunk});
-	}
+	placeNothingElsewhere(executor);
 	sys.setGround(ecs::testing::openLand());
 	sys.setPlacementData(&executor);
 	const EntityID observer = spawnObserver(world, {0.0F, 0.0F});
@@ -798,8 +796,9 @@ TEST_F(SolidDoorTest, SearchingOnChangesIsSearchingAtEveryPass) {
 			walkers.push_back({.at = walker == 0 ? kWest : anywhere()});
 			if (walker >= kFirstAlone) {
 				walkers.back() = {.at = {1'000.0F, 200.0F * static_cast<float>(walker)}, .step = 0.03F * static_cast<float>(walker)};
-				const NavigationSystem::SolidChange ahead = trunkAt(walkers.back().at + glm::vec2(40.0F, 0.0F), 2'000 + walker, kWideHalfMm);
-				trunksAhead.push_back(kLanding + (walkers.back().at + glm::vec2(40.0F, 0.0F)));
+				const glm::vec2 trunk = walkers.back().at + glm::vec2(40.0F, 0.0F);
+				const NavigationSystem::SolidChange ahead = trunkAt(trunk, 2'000 + walker, kWideHalfMm);
+				trunksAhead.push_back(kLanding + trunk);
 				onChange.vision.takeSolids({&ahead, 1}, -1'000'000'000);
 				always.vision.takeSolids({&ahead, 1}, -1'000'000'000);
 			}

@@ -1130,9 +1130,9 @@ namespace {
 				double span = std::abs(newest[side] - start[side]);
 				// There a side may only touch the shape, moved by those beside it.
 				if (northTurnsUnderHim()) {
-					const std::size_t before = std::max(beside[side].before, previousBeside[side].before);
-					const std::size_t after = std::max(beside[side].after, previousBeside[side].after);
-					for (std::size_t other = side + geometry::kSightSides - before; other <= side + geometry::kSightSides + after; ++other) {
+					const std::size_t first = side + geometry::kSightSides - std::max(beside[side].before, previousBeside[side].before);
+					const std::size_t last = side + geometry::kSightSides + std::max(beside[side].after, previousBeside[side].after);
+					for (std::size_t other = first; other <= last; ++other) {
 						span = std::max(span, std::abs(newest[other % geometry::kSightSides] - start[other % geometry::kSightSides]));
 					}
 				}
@@ -1148,8 +1148,8 @@ namespace {
 				newest	  = supportsOf(geometry::forestShape({0, 0}, drawnRanges), {0, 0});
 				start	  = now;
 				// A side that only touches the shape starts from farther out than the shape shows.
-				if (const std::optional<vision::SideOffsets> offsets = feed.drawnOffsets(); northTurnsUnderHim() && offsets.has_value()) {
-					std::ranges::transform(*offsets, start.begin(), [](std::int64_t offset) { return static_cast<double>(offset); });
+				if (northTurnsUnderHim()) {
+					std::ranges::transform(feed.drawnOffsets().value(), start.begin(), [](std::int64_t offset) { return static_cast<double>(offset); });
 				}
 				lastBuild = shape.buildRevision;
 			}
@@ -1232,10 +1232,10 @@ TEST(PlayerVisibilitySystem, BrightShapeSeenEaseBoundedAndRecordNearTheShapesHel
 			lastHeld  = at;
 			lastBuild = shape->buildRevision;
 		}
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
-		ASSERT_TRUE(drawn.has_value());
-		expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
-		ease.frame(*shape, *drawnNow(colony, colonist), *colony.visibility.feedOf(colonist), ecs::placeOf(colony.world, colonist), frames, everySide());
+		const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
+		ASSERT_NE(drawn, nullptr);
+		expectDrawnSeen(colony.visibility, *drawn, frames);
+		ease.frame(*shape, *drawn, *colony.visibility.feedOf(colonist), ecs::placeOf(colony.world, colonist), frames, everySide());
 		if (behind.has_value()) {
 			const PlayerVisibilitySystem::DrawnShape* late = colony.visibility.drawnVisible(colonist, *behind);
 			ASSERT_NE(late, nullptr);
@@ -1366,16 +1366,16 @@ TEST(PlayerVisibilitySystem, OpenGroundIntoForestToATallBodyAndOn) {
 		if (paths.empty() || paths.back() != shape->path) {
 			paths.push_back(shape->path);
 		}
-		const std::optional<std::vector<Vec2i64>> drawn = outlineOf(drawnNow(colony, colonist));
-		if (!drawn.has_value()) {
+		const PlayerVisibilitySystem::DrawnShape* drawn = drawnNow(colony, colonist);
+		if (drawn == nullptr) {
 			continue;
 		}
 		if (shape->polygon == nullptr) {
-			expectDrawnSeen(colony.visibility, *drawnNow(colony, colonist), frames);
+			expectDrawnSeen(colony.visibility, *drawn, frames);
 		}
 		// Past the tall body its shadow falls behind him, west, so only the walk up to it is read there.
 		const bool westClear = shape->polygon == nullptr || at.x < 43000;
-		ease.frame(*shape, *drawnNow(colony, colonist), *colony.visibility.feedOf(colonist), ecs::placeOf(colony.world, colonist), frames, westClear ? sidesFacingWest(*shape->eye) : std::vector<std::size_t>{});
+		ease.frame(*shape, *drawn, *colony.visibility.feedOf(colonist), ecs::placeOf(colony.world, colonist), frames, westClear ? sidesFacingWest(*shape->eye) : std::vector<std::size_t>{});
 	}
 	using Path = VisionSystem::SightPath;
 	EXPECT_EQ(paths, (std::vector<Path>{Path::Open, Path::Leg, Path::Polygon, Path::Leg, Path::Open}));
