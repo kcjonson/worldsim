@@ -7047,22 +7047,36 @@ namespace ecs::test {
 
 	// Held short of the middle, where he was sent first, he still has the wall's other places.
 	TEST_F(ChainDeliveryTest, AHaulerHeldShortOfTheMiddleOfASiteGoesToAnotherPlace) {
-		const Root	   site = wallSite({8.0F, -3.0F}, {8.0F, 3.0F}, 2);
-		const EntityID hauler = createTester({0.0F, 0.0F});
-		pileAt(hauler, {2.0F, 0.0F}, "Stick", 2, 2);
+		// Well inside a place key's cell, so the spot he is sent to has the key the site's own place has.
+		const auto isInsideACell = [](float aside) {
+			return std::ranges::all_of(std::array{-0.01F, 0.01F}, [&](float off) {
+				return placeKey(fromLanding(8.0F + aside + off, aside), 0) == placeKey(fromLanding(8.0F + aside, aside), 0) &&
+					   placeKey(fromLanding(8.0F + aside, aside + off), 0) == placeKey(fromLanding(8.0F + aside, aside), 0);
+			});
+		};
+		const std::array asides{0.0F, 0.02F, 0.04F, 0.06F, 0.08F};
+		const auto		 aside = std::ranges::find_if(asides, isInsideACell);
+		ASSERT_NE(aside, asides.end());
+		const glm::vec2 centre{8.0F + *aside, *aside};
+		const Root		site = wallSite(centre - glm::vec2{0.0F, 3.0F}, centre + glm::vec2{0.0F, 3.0F}, 2);
+		const EntityID	hauler = createTester({0.0F, centre.y});
+		pileAt(hauler, {2.0F, centre.y}, "Stick", 2, 2);
 		settle();
 		ASSERT_TRUE(runUntil([&] { return task(hauler).chain.goodsTaken && task(hauler).navState == NavState::Traveling; }, 10.0F));
-		const world::WorldPoint middle = fromLanding(8.0F, 0.0F);
+		const world::WorldPoint middle = fromLanding(centre.x, centre.y);
 		ASSERT_LT(world::distanceMeters(task(hauler).chain.stepTarget.position, middle), 0.05F);
+		bool isGivenUp = false;
 		EXPECT_TRUE(runUntil(
 			[&] {
 				if (position(hauler).x > 4.0F && world::distanceMeters(task(hauler).chain.stepTarget.position, middle) < SourceReachMemo::kSamePlaceMeters) {
-					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, 0.0F});
+					ecs::setPosition(*world, hauler, kLanding + glm::vec2{4.0F, centre.y});
 				}
+				isGivenUp = isGivenUp || hasVerdict(hauler, verdictKeyOf(EntityKey{site.site}, middle));
 				return deliveredTo(site, "Stick") > 0U;
 			},
 			60.0F
-		)) << "the site was given up after one place";
+		)) << "he never went to another place";
+		EXPECT_FALSE(isGivenUp) << "after one place of several";
 	}
 
 	// The connectivity epoch moving every few seconds, as in a busy colony, doesn't bring back the places he tried first.

@@ -760,8 +760,8 @@ only the point nearest him is asked about. A route that fails for all of them pu
 later, for the place chosen, or a walk held short of it, rules out that place alone, the middle like any other
 (`SourceReachMemo::TriedPlaces`), and his next decision asks for the others. With none left he makes for the middle, and
 failing there puts the verdict on the site. The places he tried are kept until two minutes after the last, apart from the
-verdicts: those lapse as the ground changes elsewhere, and he would go between the same few places for ever. An opening takes its materials at its own place, below; so do storage containers and
-stations at theirs.
+verdicts: those lapse as the ground changes elsewhere, and he would go between the same few places for ever. An opening
+takes its materials at its own place, below; so do storage containers and stations at theirs.
 
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
 the band, where no route ends: its delivery, its Build, and a Deconstruct of it or of the wall are routed
