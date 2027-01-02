@@ -4,7 +4,13 @@
 // nav mesh cuts, the clear-ground test reads and placed-obstacle collision pushes against, is
 // NavInputBuilder.h's placedObstacleOutline.
 
+#include <assets/AssetDefinition.h>
+#include <assets/placement/PlacementExecutor.h>
+
+#include <world/coordinates/WorldPoint.h>
+
 #include <cstdint>
+#include <vector>
 
 namespace assets {
 	class AssetRegistry;
@@ -22,5 +28,13 @@ namespace nav {
 	// placement scale of a colliding def. What finds placed obstacles by position (nav limits, static
 	// collision) must look this far, so no collider is missed by construction.
 	[[nodiscard]] float placedObstacleReachMeters(const assets::AssetRegistry& registry);
+
+	// The collider of one filed in an index, as `registry` has its def now; null when it blocks nothing.
+	[[nodiscard]] const assets::CollisionShape* placedObstacleCollider(const assets::AssetRegistry& registry, const assets::PlacedEntity& entity);
+
+	// PlacementExecutor::placedNear's, of those that have one.
+	[[nodiscard]] std::vector<assets::PlacementExecutor::PlacedHit> placedObstaclesNear(
+		const assets::PlacementExecutor& placement, const assets::AssetRegistry& registry, world::WorldPoint center, float radius
+	);
 
 } // namespace nav

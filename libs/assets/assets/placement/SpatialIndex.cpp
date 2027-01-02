@@ -208,12 +208,13 @@ namespace assets {
 		membershipChanged(true);
 	}
 
-	std::vector<const PlacedEntity*> SpatialIndex::queryRadius(glm::dvec2 center, float radius) const {
+	std::vector<const PlacedEntity*>
+	SpatialIndex::queryRadius(glm::dvec2 center, float radius, const std::function<bool(const PlacedEntity&)>& isWanted) const {
 		std::vector<const PlacedEntity*> result;
 		const float						 radiusSq = radius * radius;
 		eachInBox(center - glm::dvec2(radius), glm::dvec2{2.0 * radius}, [&](const PlacedEntity& entity) {
 			const glm::vec2 diff = offsetFrom(center, entity);
-			if (diff.x * diff.x + diff.y * diff.y <= radiusSq) {
+			if (diff.x * diff.x + diff.y * diff.y <= radiusSq && (!isWanted || isWanted(entity))) {
 				result.push_back(&entity);
 			}
 			return true;

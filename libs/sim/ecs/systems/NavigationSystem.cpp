@@ -981,11 +981,9 @@ namespace ecs {
 
 	void NavigationSystem::obstaclesNear(const Place& middle, double meters, std::vector<ObstacleKey>& out) const {
 		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(middle, static_cast<float>(meters))) {
-			const assets::AssetDefinition* def = registry.getDefinition(hit.entity->defName);
-			if (def != nullptr && def->collisionFor(hit.entity->traits.ageClass).blocks()) {
-				out.push_back({hit.point.place(), registry.getDefNameId(hit.entity->defName)});
-			}
+		for (const assets::PlacementExecutor::PlacedHit& hit :
+			 nav::placedObstaclesNear(*placement, registry, middle, static_cast<float>(meters))) {
+			out.push_back({hit.point.place(), hit.entity->defNameId});
 		}
 	}
 

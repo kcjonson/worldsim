@@ -76,6 +76,23 @@ namespace nav {
 		return registry.maxCollisionReachMeters() + padCornerReachMeters() * registry.maxCollidingScale();
 	}
 
+	const assets::CollisionShape* placedObstacleCollider(const assets::AssetRegistry& registry, const assets::PlacedEntity& entity) {
+		const assets::AssetDefinition* def = registry.getDefinitionById(entity.defNameId);
+		if (def == nullptr) {
+			return nullptr;
+		}
+		const assets::CollisionShape& collision = def->collisionFor(entity.traits.ageClass);
+		return collision.blocks() ? &collision : nullptr;
+	}
+
+	std::vector<assets::PlacementExecutor::PlacedHit> placedObstaclesNear(
+		const assets::PlacementExecutor& placement, const assets::AssetRegistry& registry, world::WorldPoint center, float radius
+	) {
+		return placement.placedNear(center, radius, [&registry](const assets::PlacedEntity& entity) {
+			return placedObstacleCollider(registry, entity) != nullptr;
+		});
+	}
+
 	std::span<const assets::CollisionShape> placedObstacleColliders(const assets::AssetDefinition& def, std::uint8_t ageClass) {
 		if (def.parts != nullptr) {
 			return def.partsColliders;

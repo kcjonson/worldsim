@@ -1,4 +1,4 @@
-// A placed entity's collider stands on what is drawn for it.
+// A placed entity's collider stands on what is drawn for it, and is found by position.
 
 #include "PlacedObstacle.h"
 
@@ -6,9 +6,11 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/InstanceTransform.h>
+#include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/SpatialIndex.h>
 #include <ecs/PlaceRounding.test.h>
 #include <ecs/TestPlanet.test.h>
+#include <world/coordinates/WorldGrid.h>
 #include <world/coordinates/WorldPointTestSupport.h>
 
 #include <glm/geometric.hpp>
@@ -23,7 +25,10 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -166,6 +171,73 @@ TEST(PlacedObstacle, ReachCoversEveryPaddedCollider) {
 	const float reach = nav::placedObstacleReachMeters(registry);
 	EXPECT_LE(outlineReach(placed("Test_LargeCollider", 0.7F, 3.0F)), reach + ecs::test::kPlaceRoundingMeters);
 	EXPECT_LE(outlineReach(placed("Test_SmallRangeCollider", 2.0F, 1.0F)), reach + ecs::test::kPlaceRoundingMeters);
+	registry.clearDefinitions();
+}
+
+// What blocks is found among grass on every side of a corner of chunks, whatever its age class, as a look at each thing's
+// def finds it, and a def given another collider counts from then on.
+TEST(PlacedObstacle, WhatBlocksIsFoundAmongGrassAcrossChunks) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	registry.clearDefinitions();
+	assets::AssetDefinition grass;
+	grass.defName = "Test_Grass";
+	registry.registerTestDefinition(grass);
+	const assets::CollisionShape trunk{.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}};
+	assets::AssetDefinition		 tree;
+	tree.defName	= "Test_Tree";
+	tree.ageClasses = {{.name = "seedling"}, {.name = "sapling"}, {.name = "mature"}, {.name = "veteran"}};
+	for (const std::uint8_t ageClass : {1, 2, 3}) {
+		tree.setCollision(ageClass, trunk);
+	}
+	registry.registerTestDefinition(tree);
+
+	const world::WorldPoint corner = world::WorldGrid::active().outline(world::test::origin().chunk()).front();
+	std::map<world::ChunkCoordinate, assets::AsyncChunkPlacementResult> chunks;
+	int																	count = 0;
+	for (float x = -20.0F; x <= 20.0F; x += 0.5F) {
+		for (float y = -20.0F; y <= 20.0F; y += 0.5F) {
+			const world::WorldPoint point = corner + glm::vec2(x, y);
+			const bool				isTree = ++count % 7 == 0;
+			assets::PlacedEntity	entity{.defName = isTree ? "Test_Tree" : "Test_Grass", .offset = assets::ChunkOffset::of(point)};
+			entity.traits.ageClass = static_cast<std::uint8_t>(isTree ? count / 7 % 4 : 0);
+			chunks.try_emplace(point.chunk(), assets::AsyncChunkPlacementResult{.coord = point.chunk()}).first->second.add(entity);
+		}
+	}
+	ASSERT_GE(chunks.size(), 3U);
+	assets::PlacementExecutor placement(registry);
+	for (auto& [chunk, result] : chunks) {
+		placement.storeChunkResult(std::move(result));
+	}
+
+	const auto expectTheSame = [&] {
+		std::size_t total = 0;
+		for (float x = -12.0F; x <= 12.0F; x += 3.0F) {
+			for (float y = -12.0F; y <= 12.0F; y += 3.0F) {
+				for (const float meters : {0.5F, 3.0F, 7.3F}) {
+					const world::WorldPoint					center = corner + glm::vec2(x, y);
+					std::vector<const assets::PlacedEntity*> blocking;
+					for (const assets::PlacementExecutor::PlacedHit& hit : placement.placedNear(center, meters)) {
+						if (registry.getDefinition(hit.entity->defName)->collisionFor(hit.entity->traits.ageClass).blocks()) {
+							blocking.push_back(hit.entity);
+						}
+					}
+					std::vector<const assets::PlacedEntity*> found;
+					for (const assets::PlacementExecutor::PlacedHit& hit : nav::placedObstaclesNear(placement, registry, center, meters)) {
+						found.push_back(hit.entity);
+					}
+					EXPECT_EQ(found, blocking) << x << ", " << y << " within " << meters << " m";
+					total += found.size();
+				}
+			}
+		}
+		return total;
+	};
+	const std::size_t before = expectTheSame();
+	tree.setCollision(2, {});
+	registry.registerTestDefinition(tree);
+	const std::size_t after = expectTheSame();
+	EXPECT_GT(after, 0U);
+	EXPECT_LT(after, before);
 	registry.clearDefinitions();
 }
 

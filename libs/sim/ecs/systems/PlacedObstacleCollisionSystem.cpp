@@ -163,14 +163,6 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 		const glm::vec2 offset = center - position;
 		return glm::dot(offset, offset) <= reach * reach;
 	};
-	const auto collisionNear = [&registry, &near](const assets::PlacedEntity& placed, glm::vec2 position, glm::vec2 center) -> const assets::CollisionShape* {
-		const assets::AssetDefinition* def = registry.getDefinition(placed.defName);
-		if (def == nullptr) {
-			return nullptr;
-		}
-		const assets::CollisionShape& collision = def->collisionFor(placed.traits.ageClass);
-		return collision.blocks() && near(placed, position, collision, center) ? &collision : nullptr;
-	};
 
 	// Two relaxation iterations so an agent wedged between two adjacent obstacles
 	// settles against both (iteration 1 clears the deepest, iteration 2 re-projects
@@ -202,11 +194,11 @@ void PlacedObstacleCollisionSystem::update(float /*deltaTime*/) {
 
 			// --- Gather the nearby obstacles: every placed one whose position is within the padded collision reach ---
 			obstacles.clear();
-			for (const assets::PlacementExecutor::PlacedHit& hit : placement->placedNear(location.point, queryMeters)) {
+			for (const assets::PlacementExecutor::PlacedHit& hit : nav::placedObstaclesNear(*placement, registry, location.point, queryMeters)) {
 				const assets::PlacedEntity&	  placed	= *hit.entity;
 				const glm::vec2				  position	= frame.meters(hit.point);
-				const assets::CollisionShape* collision = collisionNear(placed, position, center);
-				if (collision == nullptr || !detail->placedObstacleInNavMesh(hit.point, placed)) {
+				const assets::CollisionShape* collision = nav::placedObstacleCollider(registry, placed);
+				if (!near(placed, position, *collision, center) || !detail->placedObstacleInNavMesh(hit.point, placed)) {
 					continue;
 				}
 				if (registry.maxCollisionReachMeters() == 0.0F && !warnedZeroReach) {

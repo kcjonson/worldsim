@@ -55,6 +55,7 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -202,8 +203,10 @@ namespace assets {
 		};
 
 		/// The placed entities within `radius` metres of `center`, edge included, from every placed chunk the
-		/// circle reaches, chunk by chunk, each chunk's in its index's order. Valid until an index changes.
-		[[nodiscard]] std::vector<PlacedHit> placedNear(world::WorldPoint center, float radius) const;
+		/// circle reaches, chunk by chunk, each chunk's in its index's order. Valid until an index changes. With `isWanted`,
+		/// only those it holds for, and nothing is made for the rest: most of what is placed is grass.
+		[[nodiscard]] std::vector<PlacedHit>
+		placedNear(world::WorldPoint center, float radius, const std::function<bool(const PlacedEntity&)>& isWanted = {}) const;
 
 		/// The placed entities in the box with low corner `low` and `size` metres east and south, edges included,
 		/// chunk by chunk, each chunk's in its index's order.

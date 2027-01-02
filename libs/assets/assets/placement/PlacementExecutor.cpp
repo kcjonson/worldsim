@@ -223,13 +223,15 @@ namespace assets {
 		return {chunks.begin(), chunks.end()};
 	}
 
-	std::vector<PlacementExecutor::PlacedHit> PlacementExecutor::placedNear(world::WorldPoint center, float radius) const {
+	std::vector<PlacementExecutor::PlacedHit>
+	PlacementExecutor::placedNear(world::WorldPoint center, float radius, const std::function<bool(const PlacedEntity&)>& isWanted) const {
 		std::vector<PlacedHit> hits;
 		std::vector<world::ChunkCoordinate> chunks;
 		world::WorldGrid::active().chunksNear(center, radius, chunks);
 		for (const world::ChunkCoordinate& chunk : chunks) {
 			if (const SpatialIndex* index = getChunkIndex(chunk)) {
-				for (const PlacedEntity* entity : index->queryRadius(world::WorldGrid::active().metersFromMiddle(chunk, center), radius)) {
+				const glm::dvec2 centerInChunk = world::WorldGrid::active().metersFromMiddle(chunk, center);
+				for (const PlacedEntity* entity : index->queryRadius(centerInChunk, radius, isWanted)) {
 					hits.push_back({chunk, entity, entity->point(chunk)});
 				}
 			}
