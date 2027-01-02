@@ -13,6 +13,7 @@
 #include "../components/Task.h"
 
 #include <assets/AssetRegistry.h>
+#include <core/IntegerDivision.h>
 #include <fields/FieldStore.h>
 #include <fields/StandLayout.h>
 #include <fields/WorkedGround.h>
@@ -131,6 +132,47 @@ namespace ecs {
 				}
 			}
 			return ends;
+		}
+
+		/// A bit for each half metre, from the strip's start, that `ground` lies over.
+		std::uint64_t
+		halfMetresUnder(const std::vector<geometry::RegionPolygon>& ground, const StripKey& key, const fields::StripSize& size) {
+			const std::int64_t start = key.segment * size.lengthMm;
+			std::uint64_t	   halfMetres = 0;
+			for (const geometry::RegionPolygon& piece : ground) {
+				const geometry::TreeBox box = fields::boxOf(piece.outer);
+				const std::int64_t		end = geometry::ceilDiv(std::llround(box.highX) - start, fields::kHalfMetreMm);
+				for (std::int64_t each = geometry::floorDiv(std::llround(box.lowX) - start, fields::kHalfMetreMm); each < end; ++each) {
+					halfMetres |= std::uint64_t{1} << static_cast<std::uint64_t>(each);
+				}
+			}
+			return halfMetres;
+		}
+
+		/// Those, and all on either side as far as the nearest closed one.
+		std::uint64_t upToClosed(std::uint64_t halfMetres, std::uint64_t closed) {
+			while (true) {
+				const std::uint64_t wider = (halfMetres | halfMetres << 1U | halfMetres >> 1U) & ~closed;
+				if (wider == halfMetres) {
+					return halfMetres;
+				}
+				halfMetres = wider;
+			}
+		}
+
+		/// The strips for `work` that share ground with that one. Strips of every work are as long, and begin in the same places.
+		std::vector<StripKey> stripsAcross(const fields::StripSizes& sizes, const StripKey& key, StripWork work) {
+			const std::int64_t	  own = sizes.of(key.work).widthMm;
+			const std::int64_t	  width = sizes.of(work).widthMm;
+			const std::int64_t	  end = geometry::ceilDiv((key.band + 1) * own, width);
+			std::vector<StripKey> strips;
+			for (std::int64_t band = geometry::floorDiv(key.band * own, width); band < end; ++band) {
+				StripKey each = key;
+				each.band = static_cast<std::int32_t>(band);
+				each.work = work;
+				strips.push_back(each);
+			}
+			return strips;
 		}
 
 		std::int64_t squaredApart(const Vec2i64& first, const Vec2i64& second) {
@@ -444,6 +486,7 @@ namespace ecs {
 		const auto						 cover = [&left](SharedSeed& share, double squareMeters) {
 			  const double taken = std::min(left, std::max(squareMeters, 0.0) * share.unitsPerSquareMeter);
 			  share.covered += taken / share.unitsPerSquareMeter;
+			  share.fromStorage += taken / share.unitsPerSquareMeter;
 			  left -= taken;
 		};
 		for (const fields::Field& field : fieldStore->all()) {
@@ -476,7 +519,9 @@ namespace ecs {
 	}
 
 	std::uint32_t StripSystem::unitsWanted(const fields::Field& field, const CropSeed& seed) const {
-		return seed.unitsFor(squareMetersUnsown(field) - squareMetersPaidFor(field, seed));
+		// With nothing left to sow, what the field is short by for ground sown beyond its seed is wanted by nobody.
+		const double unsown = squareMetersUnsown(field);
+		return unsown > 0.0 ? seed.unitsFor(unsown - squareMetersPaidFor(field, seed)) : 0U;
 	}
 
 	bool StripSystem::isSeedAwaited(std::uint32_t item) const {
@@ -505,7 +550,7 @@ namespace ecs {
 			}
 			worked->end(stretch.strip);
 			if (const auto found = stripsOf.find(stretch.strip.field); found != stripsOf.end()) {
-				found->second.of(stretch.strip.work).open.erase(stretch.strip); // it would be offered from where the work began
+				found->second.of(stretch.strip.work).withdraw(stretch.strip); // it would be offered from where the work began
 			}
 		}
 	}
@@ -543,7 +588,8 @@ namespace ecs {
 			}
 			const auto isToSow = [&field](const StripKey& key) { return key.work == StripWork::Sow && key.field == field.entity; };
 			endGoal(strips.sow);
-			strips.sow.open.clear();
+			strips.sow.clear();
+			strips.toSort.clear();
 			std::erase_if(strips.closed, [&](const auto& each) { return isToSow(each.first); });
 			std::erase_if(queue, isToSow);
 			std::erase_if(foundInTheWay, [&](const FoundClosed& each) { return isToSow(each.strip); });
@@ -641,8 +687,8 @@ namespace ecs {
 		if (ground.size() != strips.tiles.size()) {
 			strips.tiles.clear();
 			strips.closed.clear();
-			strips.till.open.clear();
-			strips.sow.open.clear();
+			strips.till.clear();
+			strips.sow.clear();
 			strips.unworked = {};
 			strips.sown = {};
 			strips.isCutOnce = false;
@@ -707,7 +753,8 @@ namespace ecs {
 				strips.closed.erase(key);
 				queue.erase(key);
 				if (worked->stretchOn(key) == nullptr) {
-					strips.of(work).open.erase(key);
+					strips.of(work).erase(key);
+					sortAgain(strips, key);
 				}
 				continue;
 			}
@@ -742,7 +789,7 @@ namespace ecs {
 			return;
 		}
 		if (key.work == StripWork::Sow && !cutterOf(*fieldOf(key.field), strips).mayHaveTilled(key)) {
-			strips.sow.open.erase(key);
+			strips.sow.erase(key);
 			return;
 		}
 		queue.insert(key);
@@ -770,11 +817,14 @@ namespace ecs {
 			strips.unworked.set(key, squareMetersOf(closed != 0 ? cutter.open(key) : ground));
 			strips.sown.set(key, squareMetersOf(cutter.groundOf(key, fields::GroundState::Sown)));
 		}
-		OpenStrips& open = strips.of(key.work).open;
+		WorkStrips& its = strips.of(key.work);
+		sortAgain(strips, key);
 		if (ground.empty()) {
-			open.erase(key);
+			its.erase(key);
 			return ground;
 		}
+		const std::uint64_t halfMetres = halfMetresUnder(ground, key, strips.sizes.of(key.work));
+		its.halfMetres[key] = key.work == StripWork::Sow ? upToClosed(halfMetres, closed) : halfMetres;
 		const Ends		   ends = endsOf(ground);
 		const std::int64_t length = strips.sizes.of(key.work).lengthMm;
 		const std::int64_t start = key.segment * length;
@@ -792,7 +842,11 @@ namespace ecs {
 			.lastSquareMeters = static_cast<float>(ends.highSquareMeters),
 		};
 		strip.storageMeters = storageMetersFrom(strip);
-		open.put(strip);
+		if (key.work == StripWork::Sow && its.open.find(key) == nullptr) {
+			its.waiting.insert_or_assign(key, strip); // until it is sorted
+		} else {
+			its.open.put(strip);
+		}
 		return ground;
 	}
 
@@ -855,23 +909,105 @@ namespace ecs {
 		}
 		for (auto& [entity, strips] : stripsOf) {
 			strips.till.mayBegin = false;
-			strips.sow.mayBegin = mayBeginSowing(entity, strips);
 		}
 		for (const auto& [item, units] : seeds.onHand) {
 			for (const SharedSeed& share : shareSeed(item, units)) {
 				if (const auto found = stripsOf.find(share.field->entity); found != stripsOf.end()) {
 					found->second.till.mayBegin =
 						found->second.isCutOnce && isFieldClear(share.field->entity) &&
+						share.fromStorage * share.unitsPerSquareMeter > CropSeed::kSlackUnits &&
 						(share.covered - share.tilled) * share.unitsPerSquareMeter > CropSeed::kSlackUnits;
 				}
 			}
 		}
+		keepSowingBehindTilling();
+		for (auto& [entity, strips] : stripsOf) {
+			strips.sow.mayBegin = mayBeginSowing(entity, strips);
+		}
+	}
+
+	void StripSystem::keepSowingBehindTilling() {
+		std::vector<StripKey> held;
+		visitClaims([&held](EntityID, const StripKey& key) {
+			held.push_back(key);
+			return true;
+		});
+		std::ranges::transform(worked->stretches(), std::back_inserter(held), &fields::Stretch::strip);
+		std::ranges::sort(held);
+		const auto repeated = std::ranges::unique(held);
+		held.erase(repeated.begin(), repeated.end());
+		std::vector<StripKey> changed;
+		std::ranges::set_symmetric_difference(held, heldStrips, std::back_inserter(changed));
+		heldStrips = std::move(held);
+		for (const StripKey& key : changed) {
+			if (const auto found = stripsOf.find(key.field); found != stripsOf.end()) {
+				sortAgain(found->second, key);
+			}
+		}
+		for (auto& [entity, strips] : stripsOf) {
+			if (strips.wasTillingOpen != strips.till.mayBegin) {
+				strips.wasTillingOpen = strips.till.mayBegin;
+				if (strips.till.mayBegin) {
+					for (const OpenStrip& strip : strips.sow.open.all()) {
+						strips.toSort.insert(strip.key);
+					}
+				} else {
+					for (const auto& [key, strip] : strips.sow.waiting) {
+						strips.toSort.insert(key);
+					}
+				}
+			}
+			for (const StripKey& key : std::exchange(strips.toSort, {})) {
+				sortToSow(strips, key);
+			}
+		}
+	}
+
+	void StripSystem::sortAgain(FieldStrips& strips, const StripKey& changed) {
+		if (strips.crop == 0) {
+			return;
+		}
+		if (changed.work == StripWork::Sow) {
+			strips.toSort.insert(changed);
+			return;
+		}
+		for (const StripKey& key : stripsAcross(strips.sizes, changed, StripWork::Sow)) {
+			strips.toSort.insert(key);
+		}
+	}
+
+	void StripSystem::sortToSow(FieldStrips& strips, const StripKey& key) const {
+		WorkStrips& sow = strips.sow;
+		if (!std::ranges::binary_search(heldStrips, key) && isBesideTilling(strips, key)) {
+			if (const OpenStrip* strip = sow.open.find(key)) {
+				sow.waiting.insert_or_assign(key, *strip);
+				sow.open.erase(key);
+			}
+			return;
+		}
+		if (const auto found = sow.waiting.find(key); found != sow.waiting.end()) {
+			found->second.storageMeters = storageMetersFrom(found->second); // storage may have changed while it waited
+			sow.open.put(found->second);
+			sow.waiting.erase(found);
+		}
+	}
+
+	// Ground to till that something lies between, a wall say, doesn't count: nobody who sows here may have a way to it. What is
+	// closed doesn't either, as the corner of a stump's half metre that a wider strip takes in.
+	bool StripSystem::isBesideTilling(const FieldStrips& strips, const StripKey& key) const {
+		const auto own = strips.sow.halfMetres.find(key);
+		return own != strips.sow.halfMetres.end() &&
+			   std::ranges::any_of(stripsAcross(strips.sizes, key, StripWork::Till), [&](const StripKey& beside) {
+				   const auto toTill = strips.till.halfMetres.find(beside);
+				   return toTill != strips.till.halfMetres.end() && (toTill->second & own->second) != 0 &&
+						  (strips.till.mayBegin || std::ranges::binary_search(heldStrips, beside));
+			   });
 	}
 
 	bool StripSystem::mayBeginSowing(EntityID field, FieldStrips& strips) {
 		const fields::Field&		  drawn = *fieldOf(field);
 		const std::optional<CropSeed> seed = seedOf(strips.crop);
-		if (!seed.has_value() || strips.sow.open.all().empty() || !isFieldClear(field) || !isWarmEnough(drawn, strips)) {
+		if (!seed.has_value() || !strips.isCutOnce || strips.sow.open.all().empty() || !isFieldClear(field) || !isWarmEnough(drawn, strips)) {
 			return false;
 		}
 		if (const auto counted = seeds.onHand.find(seed->item); counted != seeds.onHand.end() && counted->second > 0) {

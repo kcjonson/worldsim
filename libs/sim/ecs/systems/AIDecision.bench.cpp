@@ -923,7 +923,7 @@ namespace {
 		void place(ecs::World& world, int count, std::int64_t away, std::int64_t thirdAway) {
 			constexpr std::int64_t kSideMm = 100'000;
 			const world::Frame&	   frame = construction::test::landingFrame();
-			const std::uint32_t	   crop = ecs::test::defineCrop();
+			const std::uint32_t	   crop = ecs::test::defineCrop(0.5F, 1.05F); // as wide as the shipped one
 			for (int index = 0; index < count; ++index) {
 				const std::int64_t			  x = (index % 5) * (kSideMm + 1000);
 				const std::int64_t			  y = ((index == 2 ? thirdAway : away) * 1000) + (index / 5 * (kSideMm + 1000));

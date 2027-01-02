@@ -6,10 +6,11 @@
 // has one that may be begun or one claimed it has a Till or a Sow goal, under its Field goal, so whoever takes the last one
 // keeps their goal to the end of it. A strip may be begun while the field is clear of all that its clearing counts: to till
 // while the field's share of the seed in storage covers more than is tilled of it and unsown, and to sow while the day is warm
-// enough and there is seed for it. It also begins the stretches colonists work, ends each once its worker no longer claims the
-// strip, and joins one of the ended an update, in which nothing but that strip is cut; it looks at the ground for them as they
-// come to it, and keeps what they find in their way closed until it is gone; it keeps the part of a unit of seed each field is
-// owed; and it shares out how much of the ground at strips' ends is asked about in an update.
+// enough and there is seed for it. Strips to sow are seldom as wide as those to till, so one is on offer only when nothing
+// beside its Tilled ground is about to be tilled too. It also begins the stretches colonists work, ends each once its worker
+// no longer claims the strip, and joins one of the ended an update, in which nothing but that strip is cut; it looks at the
+// ground for them as they come to it, and keeps what they find in their way closed until it is gone; it keeps the part of a
+// unit of seed each field is owed; and it shares out how much of the ground at strips' ends is asked about in an update.
 //
 // Priority 59: after ConstructionSystem (58), which reads the tiles, and before the decision (60). RoomDetectionSystem has
 // 59 too, and systems of one priority run in no set order; neither reads anything of the other's.
@@ -81,7 +82,7 @@ namespace ecs {
 		/// How the grass on ground about to be worked goes (RegionClearing::turnUnder); without it there is none.
 		void setTurnUnder(TurnUnder newTurnUnder) { turnUnder = std::move(newTurnUnder); }
 
-		/// In key order. Good until the next update.
+		/// In key order. Good until the next update. Of those to sow, the ones on offer.
 		[[nodiscard]] std::span<const OpenStrip>
 		openStrips(EntityID field, fields::StripWork work = fields::StripWork::Till) const;
 		/// Those, for a query to choose among; null for no field. Good until the next update.
@@ -120,8 +121,8 @@ namespace ecs {
 		/// it has been cut once as its rows lie now.
 		[[nodiscard]] std::optional<int> percentWorked(EntityID field) const;
 		/// Whether anybody who holds no strip of that field may take one: it is clear and has a crop. To till, it has all been cut once,
-		/// and its share of the seed on hand covers more than is tilled of it and unsown. To sow, the day's mean is warm enough, and
-		/// storage has some of its seed or its credit covers all there is to sow. As of the last update.
+		/// and its share of the seed on hand covers more than is tilled of it and unsown. To sow, it has all been cut once too, the day's
+		/// mean is warm enough, and storage has some of its seed or its credit covers all there is to sow. As of the last update.
 		[[nodiscard]] bool mayBeginStrip(EntityID field, fields::StripWork work = fields::StripWork::Till) const;
 		/// Whether `worker`, who holds that strip, may keep it: he is at work on it, or its field is clear.
 		[[nodiscard]] bool mayKeepStrip(EntityID worker, const fields::StripKey& key) const;
@@ -199,9 +200,28 @@ namespace ecs {
 			[[nodiscard]] double squareMeters() const;
 		};
 		struct WorkStrips {
-			OpenStrips	  open;
-			std::uint64_t goalId = 0;
-			bool		  mayBegin = false; // mayBeginStrip
+			OpenStrips open; // on offer
+			/// To sow alone: cut, and not on offer while ground in them is still to be tilled.
+			std::map<fields::StripKey, OpenStrip> waiting;
+			/// A bit for each of a strip's half metres: to till, those with open ground, and to sow, those and all up to the nearest
+			/// closed one on either side.
+			std::map<fields::StripKey, std::uint64_t> halfMetres;
+			std::uint64_t							  goalId = 0;
+			bool									  mayBegin = false; // mayBeginStrip
+
+			void withdraw(const fields::StripKey& key) {
+				open.erase(key);
+				waiting.erase(key);
+			}
+			void erase(const fields::StripKey& key) {
+				withdraw(key);
+				halfMetres.erase(key);
+			}
+			void clear() {
+				open.clear();
+				waiting.clear();
+				halfMetres.clear();
+			}
 		};
 		struct FieldStrips {
 			fields::RowAxes							  rows;
@@ -216,6 +236,8 @@ namespace ecs {
 			std::int64_t							  warmthDay = std::numeric_limits<std::int64_t>::min(); // that isWarm is of
 			bool									  isWarm = false;
 			bool									  isCutOnce = false;
+			std::set<fields::StripKey>				  toSort; // those to sow that may have to wait now, or no longer
+			bool									  wasTillingOpen = false; // when they were last sorted
 			std::optional<fields::StripCutter>		  cutter; // kept until nothing is left to cut, or ground is joined
 			std::uint64_t							  storageVersion = 0; // of the storage its open strips were measured to
 
@@ -254,11 +276,20 @@ namespace ecs {
 		void lookAtGround();
 		void lookAtSeed();
 		void								 countSeed();
+		/// Puts on offer the strips to sow that nothing is about to be tilled in, and takes back the others, but for those
+		/// somebody holds: what was tilled later in one sown early would be a sliver left for another trip. They wait only while
+		/// the field may be tilled, or somebody has the strip beside them, so what seed or ground stops short of is sown as it is.
+		void keepSowingBehindTilling();
+		/// That strip has been cut, or is held or let go: those to sow that this may concern are to be sorted again.
+		static void		   sortAgain(FieldStrips& strips, const fields::StripKey& changed);
+		void			   sortToSow(FieldStrips& strips, const fields::StripKey& key) const;
+		[[nodiscard]] bool isBesideTilling(const FieldStrips& strips, const fields::StripKey& key) const;
 		struct SharedSeed {
 			const fields::Field* field = nullptr;
 			double				 unitsPerSquareMeter = 0.0;
 			double				 tilled = 0.0; // square metres, and unsown; none until the field has been cut once
 			double				 covered = 0.0;
+			double				 fromStorage = 0.0; // of `covered`, by seed on hand and not by what is paid for
 		};
 		/// How `units` of the seed `item` are shared among the fields that take it: what is tilled of each comes first, in the order
 		/// they were drawn, and then the rest of each, in that order.
@@ -303,6 +334,7 @@ namespace ecs {
 		std::map<EntityID, SeedCredit>	credits;
 		std::set<fields::StripKey>		queue;	 // to be cut, each in its field's `closed` and none with a stretch
 		std::deque<FoundClosed>			foundInTheWay;
+		std::vector<fields::StripKey>	heldStrips; // claimed, or with a stretch, as of the last update; in order
 		std::vector<world::WorldPoint>	storage; // every shared container's place, in their order
 		std::uint64_t					storageVersion = 0;
 		SeedCount						seeds;

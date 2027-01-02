@@ -475,6 +475,19 @@ namespace ecs::test {
   <chain id="till"><go to="source"/><do action="turn_soil" claims="use inbound in_flight"/></chain>
   <action id="turn_soil" label="Turn soil" seconds="7200" interruptable="true"><restore need="recreation" amount="5"/></action>
 </colonyWork>)";
+		/// kRealTillWork and kSowWork together.
+		constexpr const char* kTillAndSowWork = R"(<colonyWork>
+  <row id="sowing" label="Sowing"/>
+  <work id="till" goal="till" category="sowing" rung="committed_work"><source query="open_strip"/><chain id="till"/></work>
+  <work id="sow" goal="sow" category="sowing" rung="committed_work"><source query="open_strip"/><chain id="sow"/></work>
+  <query id="open_strip"><from goal="strips"/><weigh fact="trip_seconds" by="-1"/></query>
+  <query id="seed_to_get"><from container="goal"/><weigh fact="trip_seconds" by="-1"/></query>
+  <chain id="till"><go to="source"/><do action="turn_soil" claims="use"/></chain>
+  <chain id="sow"><have item="seed" fetch="get_seed"/><go to="source"/><do action="sow_strip" claims="use inbound in_flight"/></chain>
+  <chain id="get_seed"><go query="seed_to_get"/><do action="withdraw" claims="source_quantity"/></chain>
+  <action id="turn_soil" label="Turn soil" interruptable="true" pays="along"><till squareMetersPerHour="36" skill="Farming"/></action>
+  <action id="sow_strip" label="Sow" interruptable="true" pays="along"><sow squareMetersPerHour="36" skill="Farming"/></action>
+</colonyWork>)";
 		/// Sowing at the pace kRealTillWork tills, the seed for a strip fetched first as shipped.
 		constexpr const char* kSowWork = R"(<colonyWork>
   <row id="sowing" label="Sowing"/>
@@ -9070,17 +9083,121 @@ namespace ecs::test {
 
 	// Without it each stretch rounds its seed up, and a field's last corner waits for a unit it has had already.
 	TEST_F(ChainSowingTest, TheLastCornerIsSownOnWhatTheFieldIsOwed) {
-		drawTilled(10, 1, 1);
+		drawOutline(metersRectangle(0, 0, 1, 5), 5);
+		const auto tillBand = [this](std::int64_t band) {
+			worked.join(fields::axesOf(store->all().front()), {{metersRectangle(0, band, 1, band + 1), {}}});
+		};
+		tillBand(0);
+		setSeedIn(*world, seedStore, 0);
 		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
 		const EntityID container = seedFor(colonist, 1);
 		settle();
 		ASSERT_TRUE(runUntil([&] { return sown() > 0.99; }));
 		EXPECT_EQ(seedIn(colonist) + seedIn(container), 0U);
-		till(1, 2, 1);
+		run(1.0F);
+		EXPECT_FALSE(strips->mayBeginStrip(store->all().front().entity)) << "a strip would be tilled for what is left of a unit";
+		tillBand(1);
 		ASSERT_TRUE(runUntil([&] { return sown() > 1.99; }));
-		till(2, 3, 1);
+		tillBand(2);
 		run(5.0F);
 		EXPECT_NEAR(sown(), 2.0, 0.01) << "the unit is used up";
+	}
+
+	// Without it whoever has no room for seed walks to the container for none, over and over, and holds a strip all the while.
+	TEST_F(ChainSowingTest, NobodyWithAFullPackSetsOutToSow) {
+		drawTilled(10, 1, 10);
+		const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+		const uint32_t slots = std::exchange(inventory(colonist).maxCapacity, 0U);
+		seedFor(colonist, 5);
+		settle();
+		run(3.0F);
+		const std::vector<const GoalTask*> goals = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Sow);
+		ASSERT_EQ(goals.size(), 1U);
+		const std::vector<EvaluatedOption> sowing = optionsOf(colonist, "sow", goals.front()->id);
+		ASSERT_EQ(sowing.size(), 1U);
+		EXPECT_EQ(sowing.front().status, OptionStatus::NoRoom);
+		EXPECT_FALSE(stripOf(colonist).has_value());
+		inventory(colonist).maxCapacity = slots;
+		decideAtOnce(colonist);
+		EXPECT_TRUE(runUntil([&] { return seedIn(colonist) == 5; }));
+	}
+
+	// Without it a strip is sown with ground in it still to be tilled, which is then a sliver left for a trip of its own, or
+	// what was tilled waits for good beside ground there is no seed for.
+	TEST_F(ChainSowingTest, SowingKeepsBehindTillingAndStopsAtNothingTilled) {
+		struct Case {
+			uint32_t	seed = 0;
+			double		squareMeters = 0.0;
+			std::size_t stretches = 0;
+		};
+		for (const Case& each : {Case{30, 30.0, 3}, Case{10, 20.0, 2}}) {
+			SCOPED_TRACE(each.seed);
+			TearDown();
+			tillWork = kTillAndSowWork;
+			SetUp();
+			crop = defineCrop(0.5F, 1.05F);
+			drawField(10, 3);
+			const EntityID field = store->all().front().entity;
+			till(0, 10, 1);
+			run(2.0F);
+			EXPECT_TRUE(strips->mayBeginStrip(field));
+			EXPECT_TRUE(strips->openStrips(field, fields::StripWork::Sow).empty()) << "5 cm of the first is still to be tilled";
+
+			setSeedIn(*world, seedStore, 0);
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			seedFor(colonist, each.seed);
+			settle();
+			std::size_t						begun = 0;
+			std::optional<fields::StripKey> last;
+			ASSERT_TRUE(runUntil(
+				[&] {
+					const fields::Stretch*				  stretch = stretchOf(colonist);
+					const std::optional<fields::StripKey> now =
+						stretch != nullptr && stretch->strip.work == fields::StripWork::Sow ? std::optional(stretch->strip) : std::nullopt;
+					begun += now.has_value() && now != last ? 1U : 0U;
+					last = now;
+					return sown() > each.squareMeters - 0.01;
+				},
+				300.0F
+			));
+			EXPECT_EQ(begun, each.stretches);
+			run(1.0F);
+			EXPECT_NEAR(sown(), each.squareMeters, 0.01);
+			EXPECT_NEAR(squareMeters(fields::GroundState::Tilled), 0.0, 0.01);
+			EXPECT_EQ(strips->seedWanted(field, id(kSeed)), each.squareMeters < 30.0 ? 5U : 0U);
+		}
+	}
+
+	// Without it work goes on for a crop nobody wants any more, or in a field that is gone, or what was done or carried is lost.
+	TEST_F(ChainSowingTest, WhatIsSownAndTheSeedLeftAreKeptWhenTheCropOrTheFieldGoes) {
+		for (const bool isRemoved : {true, false}) {
+			SCOPED_TRACE(isRemoved);
+			TearDown();
+			SetUp();
+			drawTilled(10, 1, 10);
+			const EntityID colonist = createFieldhand({-3.0F, 0.5F});
+			seedFor(colonist, 5);
+			settle();
+			ASSERT_TRUE(runUntil([&] { return hasReached(colonist, 3000); }, 60.0F));
+			const double		  done = static_cast<double>(stretchOf(colonist)->reached()) / 1000.0;
+			const fields::FieldId field = store->all().front().id;
+			ASSERT_EQ(isRemoved ? store->remove(field) : store->setCrop(field, 0), "");
+			world->update(kTick);
+			EXPECT_EQ(action(colonist).workedStrip(), nullptr);
+			run(3.0F);
+			EXPECT_NEAR(sown(), done, 0.01);
+			EXPECT_NEAR(squareMeters(fields::GroundState::Tilled), 10.0 - done, 0.01);
+			ASSERT_EQ(crops->plantings().all().size(), 1U);
+			EXPECT_EQ(crops->plantings().all().front().sowing.crop, crop) << "it grows on";
+			uint32_t seed = seedIn(colonist);
+			for (const auto& [item, units] : dropped) {
+				seed += item == kSeed ? units : 0U;
+			}
+			EXPECT_EQ(seed, 3U);
+			EXPECT_TRUE(worked.stretches().empty());
+			EXPECT_FALSE(stripOf(colonist).has_value());
+			EXPECT_EQ(GoalTaskRegistry::Get().goalCount(GoalType::Sow), 0U);
+		}
 	}
 
 	// Without it two sowers fetch for the same ground, or a replay parts from the game it is of.
