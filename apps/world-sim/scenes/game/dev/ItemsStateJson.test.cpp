@@ -90,7 +90,7 @@ TEST(ItemsStateJson, ListsEachItemWithItsPlaceAndTheFaults) {
 TEST(ItemsStateJson, UseAreasAreInMetresFromTheLanding) {
 	const world_sim::DevLanding landing{ecs::test::kLanding};
 	ecs::PlacedItemIndex::Entry item;
-	item.position = ecs::test::fromLanding(12.0F, 5.0F);
+	item.position = world::Frame::at(ecs::test::kLanding).point(glm::dvec2(300000.0, 5.0));
 	item.frame = world::Frame::at(item.position);
 	item.world.useAreas.push_back({assets::AreaPolygon{.outer = {{-0.5F, 0.25F}, {0.5F, 0.25F}, {0.5F, 0.75F}}, .holes = {}}});
 	item.standing.pieces.push_back({geometry::Ring{{-250000, 500000}, {250000, 500000}, {0, 600000}}, {}});
@@ -99,7 +99,7 @@ TEST(ItemsStateJson, UseAreasAreInMetresFromTheLanding) {
 		 const glm::dvec2 meters = world_sim::devMetersFromLanding(item.frame.point(fromItem));
 		 EXPECT_NEAR(corner.at(0).get<double>(), meters.x, 0.001);
 		 EXPECT_NEAR(corner.at(1).get<double>(), meters.y, 0.001);
-		 EXPECT_GT(glm::length(meters), 10.0);
+		 EXPECT_GT(glm::length(meters), 200000.0);
 	};
 	ASSERT_EQ(json["useAreas"].size(), 1U);
 	ASSERT_EQ(json["useAreas"][0].size(), 3U);

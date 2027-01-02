@@ -371,7 +371,8 @@ namespace geometry {
 		}
 
 		// Whether the region is anywhere wider than what rounding alone makes two touching shapes share: asked at the middle
-		// of every span inside it, on a line across between each two heights its corners stand at.
+		// of every span inside it, on a line across between each two heights its corners stand at. That middle can lie off a
+		// slanting strip's own, where the strip measures as little as half its width.
 		bool isWiderThanRounding(const RegionRings& region) {
 			std::vector<std::int64_t> heights;
 			for (const Ring& ring : region) {
