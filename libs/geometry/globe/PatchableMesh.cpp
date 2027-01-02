@@ -436,7 +436,8 @@ namespace geometry::globe {
 			}
 			mesh.outlineGrid.insert(ring, box);
 			if (const std::int64_t tag = outline.drawn.provenanceId; nav::isBlockerGroupTag(tag)) {
-				if (const RingId other = mesh.groupOutline(tag); other != kNoRing && other != ring) {
+				if (const RingId other = mesh.groupOutline(tag); other != kNoRing) {
+					assert(other != ring); // retire took its entry out
 					mesh.blockerGroupOutlines.erase(keyOfGroup(tag), other);
 				}
 				mesh.blockerGroupOutlines.insert(keyOfGroup(tag), ring);
