@@ -925,6 +925,10 @@ namespace construction::snap_guides {
 			if (distance > radius) {
 				continue;
 			}
+			// Along the edge it began on, a first segment's square line meets that edge at its own start.
+			if (study.shapePoints.size() == 1 && distanceBetween(point, line.node.point) <= kRoundingMeters) {
+				continue;
+			}
 			if (!best || distance < bestDistance - kDistanceTieMeters) {
 				best = SquaredPoint{.point = point, .line = index};
 				bestDistance = distance;

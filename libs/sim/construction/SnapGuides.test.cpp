@@ -409,6 +409,9 @@ TEST_F(SnapGuides, AFirstSegmentAcrossEndsSquareToTheEdgeItBeganOn) {
 				EXPECT_TRUE(end.guides[0].rightAngle);
 			}
 		}
+		// Drawn along the edge it began on, it ends by the pointer, not back on its start.
+		expectPoint(walls.snapWall({begun}, at(3.2, 0.05), wallInput()).point, at(3.2, 0.0).x, at(3.2, 0.0).y, 2e-3F);
+		expectPoint(edges.snap({begun}, at(3.2, 0.05), foundationInput()).point, at(3.2, 0.0).x, at(3.2, 0.0).y, 2e-3F);
 		// Past the edge catch it ends where the pointer is, and with the shape's guides off it does everywhere.
 		const double past = static_cast<double>(snapping.edgeSnapRadiusMeters) + 0.2;
 		EXPECT_GT(distanceFromLine(begun, degrees + 90.0, walls.snapWall({begun}, at(3.0 + past, 5.95), wallInput()).point), 0.1);
