@@ -9255,6 +9255,9 @@ namespace ecs::test {
 			run(0.3F);
 			EXPECT_GE(sown(), 3.0);
 			EXPECT_LT(sown(), 4.0);
+			EXPECT_TRUE(task(colonist).load.empty()) << "seed is no delivery to take up again";
+			ClaimIndex scratch;
+			EXPECT_EQ(ai->claimIndex().findViolation(*world, scratch), std::nullopt);
 			if (isFood) {
 				run(3.0F);
 				EXPECT_EQ(seedIn(colonist), 3U);
