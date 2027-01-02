@@ -477,6 +477,17 @@ public:
 		}
 	}
 
+	/// Visits what came of each look for a cutter's own way to a pile, in no order, for a checksum of the simulation:
+	/// (EntityID cutter, uint32_t item, const PlaceKey& pile, bool hadWay, uint64_t count).
+	template <typename Visit>
+	void visitOwnWaysAsked(Visit&& visit) const {
+		for (const auto& [whose, piles] : ownWaysAsked) {
+			for (const auto& [pile, asked] : piles) {
+				visit(whose.first, whose.second, pile, asked.hadWay, asked.count);
+			}
+		}
+	}
+
 	/// What somebody was refused a way to is looked for a few steps an update, so that no update pays for a whole walk. The ends
 	/// of the strips of each field he had put off when the look began are looked for, or, for the fields looked over before from
 	/// one place, whether he still stands on that ground: through a locked door held open, or set down by the player, he comes to other
@@ -1949,7 +1960,8 @@ private:
 
 	/// A refill, which fills a storage container short of its minimum, goes up to committed_work where it would win over the
 	/// best tilling, sowing, building, or marked work on offer, its shortage counted as
-	/// PriorityConfig::calculateRefillAgainstWork has it. The score it is then picked by is unchanged, so refills rank among themselves as ever. One he is
+	/// PriorityConfig::calculateRefillAgainstWork has it. One he has no room for goes up with the carry-in that makes room for it,
+	/// where it would go before those he has room for. The score it is then picked by is unchanged, so refills rank among themselves as ever. One he is
 	/// bringing goods in for goes up too. Work for a craft on offer or a crate in his hands
 	/// keeps them all down, and the fetch of an item for a site, or of seed for a strip, those of that item.
 	void weighRefillsAgainstWork(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
@@ -1986,9 +1998,9 @@ private:
 	[[nodiscard]] const LeftOnceDelivered& leftOnceDelivered(const ChainDecision& decision, uint32_t delivered);
 
 	/// For `item` toward the storage container of `root`, which he has no room for now: what he could lift of it with the goods
-	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more goods, or he is
-	/// bringing them in to go for this next.
-	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item);
+	/// he holds for storage brought in. 0 unless his trip could end for it: he still has room for more goods, he is
+	/// bringing them in to go for this next, or it `refills` and he is at other work, which he may leave for it (weighRefillsAgainstWork).
+	[[nodiscard]] uint32_t roomIfHisTripEnds(const ChainDecision& decision, const GoalTask& root, uint32_t item, bool refills);
 
 	/// Note in `trace`, its selection made, the work he goes for after the carry-in into storage he selected.
 	void noteNextWork(const ChainDecision& decision, struct DecisionTrace& trace);

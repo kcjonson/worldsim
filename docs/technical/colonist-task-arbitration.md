@@ -266,7 +266,9 @@ Stocking that fills a storage container short of its minimum is on `opportunisti
 `calculateRefillAgainstWork` in place of the below-minimum and cut-for-it terms; the score itself stays, so refills
 rank among themselves as ever. It isn't on `committed_work` for good because it would then come before all other
 stocking, however far off, and before ordinary needs with no other work to do. While work for a craft is on offer, or
-a crate to install is in his hands, none goes up, nor one of an item he could fetch for a site; one he already holds goods for always does. `MinimumsBeingMet` on the container remembers each minimum from when a quarter of it is missing until it is
+a crate to install is in his hands, none goes up, nor one of an item he could fetch for a site; one he already holds goods for always does.
+One his load leaves him no room for is weighed once its source is found, and goes up with the carry-in that makes the room
+when it ranks above every refill he has room for. `MinimumsBeingMet` on the container remembers each minimum from when a quarter of it is missing until it is
 met, with the most that was missing. [Against other work](../design/game-systems/colonists/hauling-priority.md#against-other-work)
 has what the player sees.
 

@@ -15,6 +15,7 @@
 #include "../NearPlaces.test.h"
 #include "../Ownership.h"
 #include "../PlaceKeys.test.h"
+#include "../SimulationChecksum.h"
 #include "../ShippedConfig.test.h"
 #include "../StorageChanges.h"
 #include "../TakeApart.h"
@@ -5521,6 +5522,8 @@ namespace ecs::test {
 			int	 asked = 0;
 			int	 leftOut = 0;
 		};
+
+		static void forgetOwnWays(World& world) { world.getSystem<AIDecisionSystem>().ownWaysAsked.clear(); }
 
 		/// The walks in, in game seconds, of what the last colonist to decide would come back for.
 		static std::vector<float> walksBackIn(World& world) {
@@ -13214,7 +13217,7 @@ namespace ecs::test {
 	};
 	class WoodByHerTest : public ClaimsOnRealRoutesTest, public ::testing::WithParamInterface<WoodByHer> {};
 
-	// The hauler has found no way to any of the wood. What lies in the room with her, this far from her, is found though her look
+	// The hauler has found no way to the wood, but for one pile in the last case. What lies in the room with her, this far from her, is found though her look
 	// has too few steps for all that lies in the closed rooms on either side of it: at once where it is the nearest or
 	// nobody has been refused it, and else after a few counts more.
 	TEST_P(WoodByHerTest, IsFoundPastManyPilesSheCantGetTo) {
@@ -13300,6 +13303,13 @@ namespace ecs::test {
 		EXPECT_EQ(cutting == 0, GetParam().north.has_value());
 		if (GetParam().isFoundAtOnce) {
 			EXPECT_EQ(cuts, 0);
+		}
+		// Which she asks about first next time goes by what came of it this time, so two games that differ there are not the same.
+		// What nobody was refused she counts without a look.
+		if (GetParam().isRefused) {
+			const ecs::SimulationChecksum before = ecs::checksumOf(*world, nullptr, nullptr, nullptr);
+			NoRoomPruning::forgetOwnWays(*world);
+			EXPECT_EQ(before.partsUnlike(ecs::checksumOf(*world, nullptr, nullptr, nullptr)), std::vector{ecs::ChecksumPart::Routes});
 		}
 	}
 
@@ -13686,6 +13696,44 @@ namespace ecs::test {
 		EXPECT_FALSE(running(hauler, "build"));
 		ASSERT_TRUE(runUntil([&] { return stored(box, "Stone") >= kMinimum; }));
 		EXPECT_TRUE(runUntil([&] { return running(hauler, "build"); })) << "and then he builds";
+	}
+
+	// Sticks nobody is short of fill his pack and wait while he builds. An empty container near by is worth leaving the site for, but
+	// he can lift no stone for it, so the sticks go in first. One too far off, or with no stone he knows of, leaves them waiting.
+	TEST_F(RefillAgainstWorkTest, WithAFullPackHeBringsInWhatIsInTheWayOfARefill) {
+		struct Case {
+			float meters;
+			bool  knowsStones;
+			bool  leaves;
+		};
+		for (const Case& each : {Case{20.0F, true, true}, Case{20.0F, false, false}, Case{900.0F, true, false}}) {
+			SCOPED_TRACE(::testing::Message() << each.meters << (each.knowsStones ? "" : ", no stones"));
+			startOver();
+			const EntityID builder = createColonist({0.0F, 0.0F});
+			const EntityID sticks = ruledStorageContainer({0.0F, 30.0F}, {StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial}});
+			Inventory&	   his = *world->getComponent<Inventory>(builder);
+			makePile({0.0F, 0.0F}, stickId, 40);
+			remember(builder, {0.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+			ASSERT_TRUE(runStill([&] { return carried(builder, "Stick") > 0; }, 600));
+			his.maxCapacity = his.usedSlots();
+			ASSERT_EQ(ecs::pickupUnitsThatFit(his, assets::AssetRegistry::Get(), "Stone", 0.0F), 0U);
+			buildSite({0.0F, 1.0F}, {{0.0F, 0.5F}});
+			letHimDecide();
+			ASSERT_TRUE(running(builder, "build"));
+			boxOf({each.meters, 0.0F}, 0, StoragePriority::Medium);
+			if (each.knowsStones) {
+				stonesAt(builder, {each.meters * 0.5F, 0.0F});
+			}
+			letHimDecide();
+			EXPECT_EQ(running(builder, "build"), !each.leaves);
+			EXPECT_EQ(getTask(builder)->chain.destination.entity() == sticks, each.leaves);
+			if (each.leaves) {
+				const auto& next = world->getComponent<DecisionTrace>(builder)->next;
+				ASSERT_TRUE(next.has_value()) << "the others can't see what he goes for";
+				EXPECT_EQ(next->item, stoneId);
+				EXPECT_TRUE(runUntil([&] { return running(builder, "haul_from_pile"); })) << "and then he goes for the stones";
+			}
+		}
 	}
 
 	// The order of the refills themselves is as it was: the one that scores best of those that beat the work.

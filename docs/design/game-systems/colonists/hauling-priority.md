@@ -75,6 +75,7 @@ Skill at that work and the player's numbers move this, as they do between any tw
 - It starts once a quarter of a minimum is missing and goes on until that minimum is met, by the most that was missing in that time. So nobody leaves a field for one berry, and a container far off isn't left half full.
 - Until then it waits for that work like any other stocking, and so does all stocking past the minimum.
 - Who already has goods on them for a container's minimum brings them in first.
+- Where other goods leave no room for a refill worth leaving work for, they bring those in first, and then go for it.
 - What they carry for a building site goes there first, before any container is filled, and a thing to install that is in their hands is installed first.
 - While they can fetch an item for a building site, no container is filled with that item before it: the site would draw it out again.
 - A refill that goes before work goes before needs short of urgent too, as the work does.
