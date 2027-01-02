@@ -408,11 +408,6 @@ class NavigationSystem : public ISystem {
 	[[nodiscard]] std::optional<geometry::globe::GroundExtent>
 	extentWalkedFrom(world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief, EntityID mover) const;
 
-	// Whether `mover` can walk from `from` under `belief` to a place to stand beside `target`, worked out at once
-	// (geometry::globe::ReachFrom). The steps it takes come off `steps`; false when there are too few to tell.
-	[[nodiscard]] bool hasWalkTo(world::WorldPoint target, world::WorldPoint from, float agentRadiusMeters, const geometry::nav::BeliefFilter& belief,
-								 EntityID mover, std::size_t& steps) const;
-
 	// Whether a mover of radius `agentRadiusMeters` stands at `point` as it is: nearestPathablePoint would answer
 	// `point` itself. No search; reads only the walls near it.
 	[[nodiscard]] bool discFitsAt(world::WorldPoint point, float agentRadiusMeters) const;

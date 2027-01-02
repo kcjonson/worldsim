@@ -2504,19 +2504,6 @@ namespace ecs {
 		}
 	}
 
-	bool AIDecisionSystem::knowsNoWayToTarget(const SourceReachMemo& reach, const TargetIdentity& identity, world::WorldPoint position) const {
-		if (knowsNoWayTo(reach, m_navSystem, verdictKeyOf(identity, position))) {
-			return true;
-		}
-		const EntityID placed = entityOf(identity);
-		if (!reach.isShutIn() || placed == kInvalidEntity ||
-			(!world->hasComponent<StorageConfiguration>(placed) && !world->hasComponent<WorkQueue>(placed))) {
-			return false;
-		}
-		const auto* appearance = world->getComponent<Appearance>(placed);
-		return appearance != nullptr && knowsNoWayTo(reach, m_navSystem, placeKey(position, m_registry.getDefNameId(appearance->defName)));
-	}
-
 	void AIDecisionSystem::listWhoCanSupply(EntityID destination, world::WorldPoint at, std::vector<EntityID>& listed) const {
 		listed.clear();
 		struct Ground {
@@ -2553,7 +2540,7 @@ namespace ecs {
 					.label = m_navSystem->componentAt(location.point),
 					.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
 				};
-				if ((reach != nullptr && knowsNoWayToTarget(*reach, EntityKey{destination}, at)) ||
+				if ((reach != nullptr && knowsNoWayTo(*world, *reach, m_navSystem, EntityKey{destination}, at)) ||
 					(!standsBeside(who.label, who.radiusMeters) &&
 					 !sitesReached.nearestStand(*world, m_constructionWorld, *m_navSystem, destination, at, who).has_value())) {
 					continue;
@@ -2570,7 +2557,7 @@ namespace ecs {
 			return true;
 		}
 		const auto* reach = world->getComponent<SourceReachMemo>(colonist);
-		if (reach != nullptr && (knowsNoWayToTarget(*reach, target.identity, target.position) ||
+		if (reach != nullptr && (knowsNoWayTo(*world, *reach, m_navSystem, target.identity, target.position) ||
 								 reach->hasWayToProve(verdictKeyOf(target.identity, target.position)))) {
 			return false;
 		}
@@ -2707,22 +2694,26 @@ namespace ecs {
 				return false;
 			}
 			// One who found no way may have been walled off from the pile and him both, so his own is looked for, past the walls
-			// he knows and past those each of them found in the way.
-			const auto hasWalk = [&](const Memory& knows) {
-				return m_navSystem->hasWalkTo(
-					at, decision.position, decision.agentRadius, {&knows.knownSegments, &knows.knownOpenings}, decision.entity, walkSteps
-				);
+			// he knows and past those each of them knows, by the doors he knows himself.
+			// Too few steps to tell leave the pile out for now: counted, one he can't get to would stop the cutting for good.
+			const auto hasWalk = [&](const Memory& knowsWalls) {
+				WayLook look = waysFrom(decision.position, decision.entity);
+				look.lookFor({at});
+				return look.goOn({&knowsWalls.knownSegments, &decision.memory.knownOpenings}, decision.position, walkSteps) ==
+						   WayLook::Progress::Done &&
+					   look.noWayTo().empty();
 			};
-			bool foundNone = false;
+			bool isOwnFound = false;
 			for (auto [colonist, reach, memory, member] : world->view<SourceReachMemo, Memory, ColonyMember>()) {
-				if (reach.hasVerdict(key)) {
-					foundNone = true;
-					if (!hasWalk(memory)) {
-						return false;
-					}
+				if (!reach.hasVerdict(key)) {
+					continue;
 				}
+				if ((!isOwnFound && !hasWalk(decision.memory)) || !hasWalk(memory)) {
+					return false;
+				}
+				isOwnFound = true;
 			}
-			return !foundNone || hasWalk(decision.memory);
+			return true;
 		};
 		const ClaimExclusion self{.colonist = decision.entity};
 		countedPiles.clear();
@@ -4645,7 +4636,7 @@ namespace ecs {
 	}
 
 	std::optional<world::WorldPoint> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
-		if (decision.haveMesh && knowsNoWayToTarget(decision.sourceReach, target.identity, target.position)) {
+		if (decision.haveMesh && knowsNoWayTo(*world, decision.sourceReach, m_navSystem, target.identity, target.position)) {
 			return std::nullopt;
 		}
 		const world::WorldPoint here = decision.position;
@@ -5416,7 +5407,7 @@ namespace ecs {
 		const auto routeEnd = [&](const ChainTarget& target) {
 			const std::optional<world::WorldPoint> own = chainRouteEnd(decision, target);
 			if (own.has_value() || !decision.haveMesh ||
-				knowsNoWayToTarget(decision.sourceReach, target.identity, target.position)) {
+				knowsNoWayTo(*world, decision.sourceReach, m_navSystem, target.identity, target.position)) {
 				return own;
 			}
 			return sitesReached.nearestStand(

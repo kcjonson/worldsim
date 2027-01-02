@@ -73,6 +73,7 @@
 #include "StorageGoalSystem.h"
 #include "StripSystem.h"
 #include "TimeSystem.h"
+#include "UseRoom.h"
 #include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
@@ -12936,6 +12937,7 @@ namespace ecs::test {
 		const char* name;
 		bool		walledIn = false;
 		bool		chopperWalledIn = false; // with the wood and her tree
+		bool		chopperKnowsADoor = false; // in the walls round the wood
 		bool		inStorage = false;
 		bool		nowhereToStand = false;
 		bool		packaged = false;
@@ -12986,7 +12988,12 @@ namespace ecs::test {
 				}
 			}
 		} else if (wood.walledIn) {
-			wallIn(construction, {10000, -4000}, {18000, 4000}, hauler);
+			const auto west = wallIn(construction, {10000, -4000}, {18000, 4000}, hauler);
+			if (wood.chopperKnowsADoor) {
+				const auto door = construction.addOpening(west.front(), 0.5F, "Door", "Wood", "Regular");
+				ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+				world->getComponent<Memory>(chopper)->rememberOpening(static_cast<std::uint64_t>(door));
+			}
 			for (const auto& wall : construction.segments()) {
 				world->getComponent<Memory>(unaware)->rememberSegment(static_cast<std::uint64_t>(wall.id));
 			}
@@ -13051,6 +13058,7 @@ namespace ecs::test {
 			WoodToFetch{.name = "WalledIn", .walledIn = true, .cuts = true},
 			WoodToFetch{.name = "WalledInAStorageContainer", .walledIn = true, .inStorage = true, .cuts = true},
 			WoodToFetch{.name = "WalledInWithTheChopper", .chopperWalledIn = true, .woodEast = 4.0F, .haulersEast = 20.0F},
+			WoodToFetch{.name = "BehindADoorTheChopperKnows", .walledIn = true, .chopperKnowsADoor = true},
 			WoodToFetch{.name = "NowhereToStand", .nowhereToStand = true, .cuts = true},
 			WoodToFetch{.name = "NobodyCarries", .carries = nullptr},
 			WoodToFetch{.name = "TheHaulerOnOtherGround", .haulersEast = 400.0F},
@@ -13110,14 +13118,16 @@ namespace ecs::test {
 		EXPECT_EQ(lying, 6U);
 	}
 
-	// Shut in with stone to store, he asks for no route to the storage containers outside, one after another.
+	// Shut in with stone to store, he asks for no route to the storage containers outside, one after another. A site is asked
+	// about, as it is worked from all round.
 	TEST_F(ClaimsOnRealRoutesTest, OneShutInTriesNoStorageContainerOutside) {
 		world->registerSystem<StorageGoalSystem>();
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		wallIn(construction, {-4000, -4000}, {4000, 4000}, colonist);
 		constexpr int kContainers = 6;
+		std::vector<EntityID> containers;
 		for (int container = 0; container < kContainers; ++container) {
-			makeStorageContainer({12.0F, -10.0F + (4.0F * static_cast<float>(container))}, StoragePriority::Medium);
+			containers.push_back(makeStorageContainer({12.0F, -10.0F + (4.0F * static_cast<float>(container))}, StoragePriority::Medium));
 		}
 		const EntityID pile = world->createEntity();
 		ecs::setPosition(*world, pile, fromLanding(2.0F, 0.0F));
@@ -13144,6 +13154,12 @@ namespace ecs::test {
 				++hauls;
 			}
 		}
+		ASSERT_TRUE(reach.isShutIn());
+		const EntityID container = containers.front();
+		const world::WorldPoint lies = world->getComponent<Location>(container)->point;
+		EXPECT_TRUE(knowsNoWayTo(*world, reach, nav, EntityKey{container}, lies));
+		world->removeComponent<StorageConfiguration>(container);
+		EXPECT_FALSE(knowsNoWayTo(*world, reach, nav, EntityKey{container}, lies));
 		EXPECT_EQ(hauls, 0);
 		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
