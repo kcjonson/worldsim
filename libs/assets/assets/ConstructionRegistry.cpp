@@ -918,6 +918,8 @@ namespace assets {
 				config.tilledGround.sownFurrowStrength = section.number("sownFurrowStrength");
 				config.tilledGround.stubbleColor = section.color("stubbleColor");
 				config.tilledGround.stubbleStrength = section.number("stubbleStrength");
+				config.tilledGround.stubbleStrawsPerSquareMeter = section.number("stubbleStrawsPerSquareMeter");
+				config.tilledGround.stubbleRowMeters = section.number("stubbleRowMeters");
 			});
 			readSection("Wall", [&](StyleSection& section) {
 				config.wall.fallbackColor = section.color("fallbackColor");

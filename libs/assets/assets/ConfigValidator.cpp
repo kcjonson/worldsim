@@ -750,6 +750,11 @@ std::vector<ValidationError> ConfigValidator::validateRendering(const RenderingC
     requireOpacity("TilledGround furrowStrength", rendering.tilledGround.furrowStrength);
     requireOpacity("TilledGround sownFurrowStrength", rendering.tilledGround.sownFurrowStrength);
     requireOpacity("TilledGround stubbleStrength", rendering.tilledGround.stubbleStrength);
+    // Each straw is four vertices or more of its patch's mesh.
+    const float straws = rendering.tilledGround.stubbleStrawsPerSquareMeter;
+    require(straws >= 0.0F && straws <= 40.0F, "TilledGround stubbleStrawsPerSquareMeter", straws, "in [0, 40]");
+    const float strawRows = rendering.tilledGround.stubbleRowMeters;
+    require(strawRows >= 0.4F && strawRows <= 5.0F, "TilledGround stubbleRowMeters", strawRows, "in [0.4, 5]");
 
     const WallStyle& w = rendering.wall;
     requireWidth("Wall outlineWidthBuilt", w.outlineWidthBuilt);

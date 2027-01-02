@@ -6,10 +6,15 @@
 #include <cedar/vector/Tessellator.h>
 #include <core/IntegerDivision.h>
 #include <polygon/Polygon.h>
+#include <random/SplitMix64.h>
+
+#include <glm/vec2.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <utility>
 
@@ -146,8 +151,10 @@ namespace worldview {
 			}
 		}
 
-		/// Cuts the polygon across its rows at every tone line, and each piece again only where an edge of its own ends.
-		void appendFurrows(const RegionPolygon& polygon, const Vec2i64& origin, std::vector<cedar::TessellatedMesh>& chunks) {
+		/// Cuts the polygon across its rows at every line `apart` millimetres from the last, and each piece again only where an
+		/// edge of its own ends. Calls `take(edges, span, bottom)` with each.
+		template <typename Take>
+		void cutAcrossRows(const RegionPolygon& polygon, std::int64_t apart, const Take& take) {
 			std::vector<Edge>		  edges;
 			std::vector<std::int64_t> lines;
 			for (const Ring& ring : geometry::RegionRings(polygon)) {
@@ -164,7 +171,7 @@ namespace worldview {
 				return;
 			}
 			const auto [lowest, highest] = std::ranges::minmax(lines);
-			for (std::int64_t line = geometry::ceilDiv(lowest, kToneLineMm) * kToneLineMm; line < highest; line += kToneLineMm) {
+			for (std::int64_t line = geometry::ceilDiv(lowest, apart) * apart; line < highest; line += apart) {
 				lines.push_back(line);
 			}
 			std::ranges::sort(lines);
@@ -185,12 +192,12 @@ namespace worldview {
 				const double middle = static_cast<double>(top + lines[index + 1]) / 2.0;
 				std::ranges::sort(met, {}, [&](std::size_t edge) { return edges[edge].alongAt(middle); });
 
-				const bool onToneLine = top % kToneLineMm == 0;
+				const bool onLine = top % apart == 0;
 				next.clear();
 				for (std::size_t pair = 0; pair + 1 < met.size(); pair += 2) {
 					Span			  span{.left = met[pair], .right = met[pair + 1], .top = top};
 					const std::size_t before = openAt[span.left];
-					if (!onToneLine && before < open.size() && open[before].left == span.left && open[before].right == span.right) {
+					if (!onLine && before < open.size() && open[before].left == span.left && open[before].right == span.right) {
 						span.top = open[before].top;
 						open[before].top = top; // it goes on, and ends nothing here
 					}
@@ -198,7 +205,7 @@ namespace worldview {
 				}
 				for (const Span& span : open) {
 					if (span.top < top) {
-						appendFurrow(edges, span, top, origin, chunks);
+						take(edges, span, top);
 					}
 				}
 				std::swap(open, next);
@@ -207,8 +214,130 @@ namespace worldview {
 				}
 			}
 			for (const Span& span : open) {
-				appendFurrow(edges, span, highest, origin, chunks);
+				take(edges, span, highest);
 			}
+		}
+
+		void appendFurrows(const RegionPolygon& polygon, const Vec2i64& origin, std::vector<cedar::TessellatedMesh>& chunks) {
+			cutAcrossRows(polygon, kToneLineMm, [&](const std::vector<Edge>& edges, const Span& span, std::int64_t bottom) {
+				appendFurrow(edges, span, bottom, origin, chunks);
+			});
+		}
+
+		// Of a straw, in millimetres.
+		constexpr double kLeastStrawLength = 70.0;
+		constexpr double kMostStrawLength = 230.0;
+		constexpr double kLeastStrawWidth = 12.0;
+		constexpr double kMostStrawWidth = 20.0;
+
+		// Of the distance between rows, how far to each side of its line a straw's middle is at most.
+		constexpr double kMostOffRow = 0.15;
+		// From the way the rows run, in radians.
+		constexpr double kMostStrawTurn = 50.0 / 180.0 * std::numbers::pi;
+		// Of its most straws, how many the barest length of a row has.
+		constexpr double kLeastShareOfStraws = 0.3;
+
+		struct Straw {
+			std::array<glm::dvec2, 4> corners; // in order round it, in millimetres in the rows
+			float					  tone = 1.0F;
+		};
+
+		// Takes the next few bits of a hash as a number from `low` to `high`.
+		double takeBetween(std::uint64_t& bits, unsigned count, double low, double high) {
+			const std::uint64_t steps = std::uint64_t{1} << count;
+			const auto			step = static_cast<double>(bits % steps);
+			bits >>= count;
+			return std::lerp(low, high, step / static_cast<double>(steps - 1));
+		}
+
+		Straw strawFrom(std::uint64_t bits, std::int64_t row, std::int64_t slot, std::int64_t rowMm) {
+			const auto	 apart = static_cast<double>(rowMm);
+			const double along = (static_cast<double>(slot) + takeBetween(bits, 12, 0.0, 1.0)) * apart;
+			// Two halves, so that most lie near the line.
+			const double off =
+				takeBetween(bits, 10, -kMostOffRow, kMostOffRow) / 2.0 + takeBetween(bits, 10, -kMostOffRow, kMostOffRow) / 2.0;
+			const double across = (static_cast<double>(row) + 0.5 + off) * apart;
+			const double turn = takeBetween(bits, 10, -kMostStrawTurn, kMostStrawTurn);
+			const double halfLength = takeBetween(bits, 10, kLeastStrawLength, kMostStrawLength) / 2.0;
+			const double halfWidth = takeBetween(bits, 6, kLeastStrawWidth, kMostStrawWidth) / 2.0;
+			const auto	 tone = static_cast<float>(takeBetween(bits, 6, 0.7, 1.0));
+
+			const glm::dvec2 middle(along, across);
+			const glm::dvec2 end = glm::dvec2(std::cos(turn), std::sin(turn)) * halfLength;
+			const glm::dvec2 side = glm::dvec2(-std::sin(turn), std::cos(turn)) * halfWidth;
+			return {.corners = {middle - end - side, middle + end - side, middle + end + side, middle - end + side}, .tone = tone};
+		}
+
+		/// Cuts off what of a convex shape `distance`, which is even over the ground, has below 0. `kept` is for its use.
+		template <typename Distance>
+		void cutBelow(const Distance& distance, std::vector<glm::dvec2>& corners, std::vector<glm::dvec2>& kept) {
+			kept.clear();
+			for (std::size_t index = 0; index < corners.size(); ++index) {
+				const glm::dvec2& from = corners[index];
+				const glm::dvec2& to = corners[(index + 1) % corners.size()];
+				const double	  atFrom = distance(from);
+				const double	  atTo = distance(to);
+				if (atFrom >= 0.0) {
+					kept.push_back(from);
+				}
+				if ((atFrom > 0.0 && atTo < 0.0) || (atFrom < 0.0 && atTo > 0.0)) {
+					kept.push_back(from + (to - from) * (atFrom / (atFrom - atTo)));
+				}
+			}
+			std::swap(corners, kept);
+		}
+
+		/// The ground is cut at the lines midway between rows, so each piece has to do with one row.
+		void appendStraws(
+			const RegionPolygon&				 polygon,
+			const Stubble&						 stubble,
+			const Vec2i64&						 origin,
+			std::vector<cedar::TessellatedMesh>& chunks
+		) {
+			const std::int64_t		rowMm = stubble.rowMm;
+			const double			rowMeters = static_cast<double>(rowMm) / kMillimeters;
+			const double			most = static_cast<double>(stubble.strawsPerSquareMeter) * rowMeters * rowMeters;
+			std::vector<glm::dvec2> corners;
+			std::vector<glm::dvec2> kept;
+			cutAcrossRows(polygon, rowMm, [&](const std::vector<Edge>& edges, const Span& span, std::int64_t bottom) {
+				const Edge&			left = edges[span.left];
+				const Edge&			right = edges[span.right];
+				const auto			top = static_cast<double>(span.top);
+				const auto			end = static_cast<double>(bottom);
+				const double		west = std::min(left.alongAt(top), left.alongAt(end)) - kMostStrawLength;
+				const double		east = std::max(right.alongAt(top), right.alongAt(end)) + kMostStrawLength;
+				const std::int64_t	row = geometry::floorDiv(span.top, rowMm);
+				const std::int64_t	last = geometry::floorDiv(std::llround(east), rowMm);
+				const std::uint64_t rowSeed = foundation::splitMix64(static_cast<std::uint64_t>(row));
+				for (std::int64_t slot = geometry::floorDiv(std::llround(west), rowMm); slot <= last; ++slot) {
+					const std::uint64_t slotSeed = foundation::deriveSeed(rowSeed, static_cast<std::uint64_t>(slot));
+					std::uint64_t		bits = slotSeed;
+					const auto			straws = std::llround(most * takeBetween(bits, 12, kLeastShareOfStraws, 1.0));
+					for (std::int64_t index = 0; index < straws; ++index) {
+						const Straw straw =
+							strawFrom(foundation::deriveSeed(slotSeed, static_cast<std::uint64_t>(index)), row, slot, rowMm);
+						corners.assign(straw.corners.begin(), straw.corners.end());
+						cutBelow([&](const glm::dvec2& at) { return at.y - top; }, corners, kept);
+						cutBelow([&](const glm::dvec2& at) { return end - at.y; }, corners, kept);
+						cutBelow([&](const glm::dvec2& at) { return at.x - left.alongAt(at.y); }, corners, kept);
+						cutBelow([&](const glm::dvec2& at) { return right.alongAt(at.y) - at.x; }, corners, kept);
+						if (corners.size() < 3) {
+							continue;
+						}
+						cedar::TessellatedMesh& chunk = withRoomFor(corners.size(), chunks);
+						const std::size_t		first = chunk.vertices.size();
+						for (const glm::dvec2& corner : corners) {
+							chunk.vertices.push_back(metersFrom(origin, corner.x, corner.y));
+							chunk.colors.emplace_back(straw.tone, straw.tone, straw.tone, 1.0F);
+						}
+						for (std::size_t corner = 1; corner + 1 < corners.size(); ++corner) {
+							for (const std::size_t at : {std::size_t{0}, corner, corner + 1}) {
+								chunk.indices.push_back(static_cast<std::uint16_t>(first + at));
+							}
+						}
+					}
+				}
+			});
 		}
 
 		struct Corner {
@@ -268,7 +397,7 @@ namespace worldview {
 
 	} // namespace
 
-	std::optional<TilledGroundMesh> buildTilledGroundMesh(std::span<const RegionPolygon> ground) {
+	std::optional<TilledGroundMesh> buildTilledGroundMesh(std::span<const RegionPolygon> ground, const std::optional<Stubble>& stubble) {
 		TilledGroundMesh mesh;
 		if (ground.empty()) {
 			return mesh;
@@ -291,6 +420,9 @@ namespace worldview {
 			}
 			appendHem(polygon, mesh.origin, mesh.soil);
 			appendFurrows(polygon, mesh.origin, mesh.furrows);
+			if (stubble) {
+				appendStraws(polygon, *stubble, mesh.origin, mesh.straws);
+			}
 		}
 		return mesh;
 	}

@@ -72,7 +72,10 @@ namespace {
 		glm::dvec2								cameraInPatch{0.0};
 		world::ViewTurn							turn;
 
-		[[nodiscard]] bool		 isSoil() const { return instance.colorTint.a == 1.0F; }
+		[[nodiscard]] bool isSoil() const { return instance.colorTint.a == 1.0F; }
+		[[nodiscard]] bool isStraws() const {
+			return instance.colorTint.r == assets::ConstructionRegistry::Get().rendering().tilledGround.stubbleColor.r;
+		}
 		[[nodiscard]] glm::dvec2 fromCamera(std::size_t vertex) const {
 			return turn.toView(glm::dvec2(vertices[vertex].position) - cameraInPatch);
 		}
@@ -106,7 +109,7 @@ namespace {
 				while (held) {
 					std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				}
-				return worldview::buildTilledGroundMesh(*key.ground);
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
 			});
 		}
 
@@ -152,7 +155,7 @@ namespace {
 		[[nodiscard]] std::vector<double> lengthsDrawn(bool isSoil) const {
 			std::vector<double> lengths;
 			for (const Drawn& mesh : drawn()) {
-				if (mesh.isSoil() != isSoil) {
+				if (mesh.isSoil() != isSoil || mesh.isStraws()) {
 					continue;
 				}
 				const auto [west, east] =
@@ -204,8 +207,8 @@ namespace {
 			return std::ranges::any_of(drawn(), [along](const Drawn& mesh) { return mesh.isSoil() && isOver(mesh, along); });
 		}
 
-		/// How strong each of the furrows is that shows there, which are those drawn after the last soil.
-		[[nodiscard]] std::vector<float> furrowsAt(double along) const {
+		/// How strong the furrows and the straws are that show there, which are those drawn after the last soil.
+		[[nodiscard]] std::vector<float> strengthsAt(double along) const {
 			std::vector<float> strengths;
 			for (const Drawn& mesh : drawn()) {
 				if (isOver(mesh, along)) {
@@ -366,7 +369,7 @@ namespace {
 			if (++builds == 2) {
 				return std::nullopt;
 			}
-			return worldview::buildTilledGroundMesh(*key.ground);
+			return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
 		});
 		const RowAxes rows{.frame = construction::test::landingFrame(), .origin = {}, .rowMillidegrees = 0};
 		worked.join(rows, {{rectangle({0, 0}, {4000, 1000}), {}}});
@@ -489,7 +492,7 @@ namespace {
 				while (held && key.patch == late) {
 					std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				}
-				return worldview::buildTilledGroundMesh(*key.ground);
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
 			});
 			worked = {};
 			worked.join(rows, {{rectangle({0, 0}, {8000, 1000}), {}}});
@@ -520,7 +523,9 @@ namespace {
 	// that patch is made again, before or after the Tilled one has it. Without the order of the two, stubble lies over the soil
 	// being tilled, or comes back for some frames once the stretch is joined.
 	TEST_F(TilledGroundRendererTest, WorkedGroundStaysTilledFromTheMomentItIs) {
-		const float stubble = assets::ConstructionRegistry::Get().rendering().tilledGround.stubbleStrength;
+		const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+		const std::vector<float>		 tilled{kStrength};
+		const std::vector<float>		 stubble{style.sownFurrowStrength, style.stubbleStrength};
 		camera.setZoom(4.0F);
 		for (const std::size_t late : {0U, 1U}) {
 			SCOPED_TRACE(late);
@@ -528,7 +533,7 @@ namespace {
 				while (held && key.patch == late) {
 					std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				}
-				return worldview::buildTilledGroundMesh(*key.ground);
+				return worldview::buildTilledGroundMesh(*key.ground, key.stubble);
 			});
 			const fields::Stretch stretch = stretchAlong(4000, 8000);
 			worked = {};
@@ -543,16 +548,16 @@ namespace {
 			worked.begin(stretch);
 			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 3000.0));
 			frame();
-			EXPECT_EQ(furrowsAt(6.0), std::vector<float>{kStrength});
-			EXPECT_EQ(furrowsAt(7.5), std::vector<float>{stubble});
+			EXPECT_EQ(strengthsAt(6.0), tilled);
+			EXPECT_EQ(strengthsAt(7.1), stubble);
 
 			ASSERT_TRUE(worked.moveOn(1, stretch.strip, 1000.0));
 			held = true;
 			finish(stretch.strip);
-			const auto expectTilled = [this, stubble] {
+			const auto expectTilled = [&] {
 				frame();
-				ASSERT_EQ(furrowsAt(6.0), std::vector<float>{kStrength});
-				ASSERT_EQ(furrowsAt(2.0), std::vector<float>{stubble});
+				ASSERT_EQ(strengthsAt(6.0), tilled);
+				ASSERT_EQ(strengthsAt(2.0), stubble);
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			};
 			for (int waited = 0; waited < 20; ++waited) {
@@ -589,17 +594,17 @@ namespace {
 		ASSERT_TRUE(framesUntilLaid(4));
 		frame();
 		meshes = drawn();
-		ASSERT_EQ(meshes.size(), 2U);
+		ASSERT_EQ(meshes.size(), 3U);
 		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, style.soilColor.r);
-		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.r, style.stubbleColor.r);
-		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, style.stubbleStrength);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.r, style.soilColor.r);
+		EXPECT_FLOAT_EQ(meshes[1].instance.colorTint.a, style.sownFurrowStrength);
+		EXPECT_TRUE(meshes[2].isStraws());
+		EXPECT_FLOAT_EQ(meshes[2].instance.colorTint.a, style.stubbleStrength);
 		camera.setZoom(1.0F);
 		frame();
 		meshes = drawn();
-		ASSERT_EQ(meshes.size(), 1U) << "the soil alone, in the same tone";
-		EXPECT_FLOAT_EQ(
-			meshes[0].instance.colorTint.r, style.soilColor.r + (style.stubbleColor.r - style.soilColor.r) * style.stubbleStrength
-		);
+		ASSERT_EQ(meshes.size(), 1U) << "the soil alone";
+		EXPECT_FLOAT_EQ(meshes[0].instance.colorTint.r, style.soilColor.r);
 	}
 
 	TEST_F(TilledGroundRendererTest, AStretchIsCutAgainOnceItsEndHasMovedOnTheScreen) {

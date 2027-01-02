@@ -55,9 +55,12 @@
   <TilledGround>
     <soilColor>#554131FF</soilColor>           <!-- rgb only -->
     <furrowStrength>0.17</furrowStrength>      <!-- how much darker and lighter than the soil they are, from 0 to 1 -->
-    <sownFurrowStrength>0.05</sownFurrowStrength> <!-- the same, on ground sown with a crop -->
-    <stubbleColor>#7D6B42FF</stubbleColor>     <!-- rgb only -->
-    <stubbleStrength>0.35</stubbleStrength>    <!-- how much of the soil the stubble covers, from 0 to 1 -->
+    <sownFurrowStrength>0.05</sownFurrowStrength> <!-- the same, on ground sown with a crop or harvested -->
+    <!-- The cut straws on harvested ground. The last two are read when a patch's mesh is next made. -->
+    <stubbleColor>#B8A068FF</stubbleColor>     <!-- of the palest, rgb only -->
+    <stubbleStrength>0.85</stubbleStrength>    <!-- how much of the soil under it a straw hides, from 0 to 1 -->
+    <stubbleStrawsPerSquareMeter>18</stubbleStrawsPerSquareMeter> <!-- at most, from 0 to 40 -->
+    <stubbleRowMeters>1.0</stubbleRowMeters>   <!-- between the lines they lie along: a stand's width, for every crop -->
   </TilledGround>
 
   <!-- Walls. A wall is drawn with height by the wall views (rendering/view.xml <walls>). -->

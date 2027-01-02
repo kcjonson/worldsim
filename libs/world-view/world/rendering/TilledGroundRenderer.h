@@ -5,7 +5,7 @@
 // when the patch's revision moves. It is built off this thread and uploaded a part a frame, and the one before it draws
 // until all of it is there. Panning and zooming build nothing: a patch is placed each frame by its frame's footing
 // (world::GroundTurn), as flat ground is. Each use of the ground has its look from <TilledGround> in
-// construction/rendering.xml, which needs no mesh made again. Main thread only.
+// construction/rendering.xml, whose tones need no mesh made again. Main thread only.
 //
 // A stretch being worked draws the same way, as far as work has come. Its mesh is made once, here, and cut again when work
 // has moved by half a pixel.
@@ -42,6 +42,8 @@ namespace worldview {
 		std::uint64_t revision = 0;
 		/// What the patch held at that revision, which is not compared.
 		std::shared_ptr<const std::vector<geometry::RegionPolygon>> ground;
+		/// Of Worked ground, nor is this.
+		std::optional<Stubble> stubble;
 
 		bool operator==(const TilledGroundKey& other) const { return patch == other.patch && revision == other.revision; }
 
@@ -72,6 +74,7 @@ namespace worldview {
 			float									reachMeters = 0.0F;
 			std::vector<cedar::InstancedMeshHandle> soil;
 			std::vector<cedar::InstancedMeshHandle> furrows;
+			std::vector<cedar::InstancedMeshHandle> straws;
 		};
 
 		struct Patch {

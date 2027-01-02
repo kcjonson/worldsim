@@ -28,7 +28,7 @@ namespace worldview {
 		constexpr float kFurrowSpacingMeters = static_cast<float>(kFurrowSpacingMm) / static_cast<float>(geometry::kMillimetersPerMeter);
 
 		std::optional<TilledGroundMesh> buildPatch(const TilledGroundKey& key) {
-			return buildTilledGroundMesh(*key.ground);
+			return buildTilledGroundMesh(*key.ground, key.stubble);
 		}
 
 		void uploadAll(const std::vector<cedar::TessellatedMesh>& chunks, std::vector<cedar::InstancedMeshHandle>& handles) {
@@ -52,7 +52,8 @@ namespace worldview {
 		// What ground of one use is tinted with.
 		struct Look {
 			cedar::Color soil;
-			cedar::Color furrows; // its alpha is their strength
+			cedar::Color furrows; // its alpha is their strength, as the straws' is
+			cedar::Color straws;
 		};
 
 		cedar::Color mixed(const cedar::Color& under, const cedar::Color& over, float share) {
@@ -62,22 +63,26 @@ namespace worldview {
 		Look lookOf(fields::GroundState state, const cedar::Color& overSoil, float pixelsPerMeter) {
 			const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
 			const float						 share = furrowShare(pixelsPerMeter);
-			const auto						 look = [](const cedar::Color& soil, const cedar::Color& furrows, float strength) -> Look {
-				  return {.soil = soil, .furrows = {furrows.r, furrows.g, furrows.b, strength}};
+			const cedar::Color straws{style.stubbleColor.r, style.stubbleColor.g, style.stubbleColor.b, style.stubbleStrength * share};
+			const auto		   look = [&straws, share](const cedar::Color& soil, float strength) -> Look {
+				return {.soil = soil, .furrows = {soil.r, soil.g, soil.b, strength * share}, .straws = straws};
 			};
 			const cedar::Color soil{style.soilColor.r, style.soilColor.g, style.soilColor.b};
 			if (state == fields::GroundState::Sown) {
-				const cedar::Color under = mixed(soil, overSoil, overSoil.a);
-				return look(under, under, style.sownFurrowStrength * share);
+				return look(mixed(soil, overSoil, overSoil.a), style.sownFurrowStrength);
 			}
-			if (state == fields::GroundState::Worked) {
-				// What the lines no longer hide as they fade, the soil takes on, so the ground's tone holds.
-				const cedar::Color stubble{style.stubbleColor.r, style.stubbleColor.g, style.stubbleColor.b};
-				const float		   lines = style.stubbleStrength * share;
-				const float		   flat = lines < 1.0F ? 1.0F - (1.0F - style.stubbleStrength) / (1.0F - lines) : 0.0F;
-				return look(mixed(soil, stubble, flat), stubble, lines);
+			return look(soil, state == fields::GroundState::Worked ? style.sownFurrowStrength : style.furrowStrength);
+		}
+
+		std::optional<Stubble> stubbleOn(fields::GroundState state) {
+			if (state != fields::GroundState::Worked) {
+				return std::nullopt;
 			}
-			return look(soil, soil, style.furrowStrength * share);
+			const assets::TilledGroundStyle& style = assets::ConstructionRegistry::Get().rendering().tilledGround;
+			return Stubble{
+				.rowMm = std::llround(style.stubbleRowMeters * static_cast<float>(geometry::kMillimetersPerMeter)),
+				.strawsPerSquareMeter = style.stubbleStrawsPerSquareMeter,
+			};
 		}
 
 		bool isSameStretch(const fields::Stretch& one, const fields::Stretch& other) {
@@ -139,6 +144,11 @@ namespace worldview {
 					drawAll(ground.mesh->furrows, ground.look.furrows, ground.camera);
 				}
 			}
+			for (const InView& ground : inView) {
+				if (ground.look.straws.a > 0.0F) {
+					drawAll(ground.mesh->straws, ground.look.straws, ground.camera);
+				}
+			}
 			inView.clear();
 		};
 		const cedar::Color bare = cedar::Color::transparent();
@@ -164,6 +174,7 @@ namespace worldview {
 					.patch = index,
 					.revision = ground.revision,
 					.ground = std::make_shared<const std::vector<geometry::RegionPolygon>>(ground.ground),
+					.stubble = stubbleOn(ground.use.state),
 				};
 			}
 			if (patch.building) {
@@ -305,7 +316,8 @@ namespace worldview {
 		while (!uploadQueue.empty()) {
 			const std::size_t index = uploadQueue.front();
 			Patch&			  patch = patches[index];
-			if (!upload(patch.built->soil, patch.rising.soil) || !upload(patch.built->furrows, patch.rising.furrows)) {
+			if (!upload(patch.built->soil, patch.rising.soil) || !upload(patch.built->furrows, patch.rising.furrows) ||
+				!upload(patch.built->straws, patch.rising.straws)) {
 				return;
 			}
 			uploadQueue.pop_front();

@@ -1033,6 +1033,10 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<rowLineMinGapPx>0</rowLineMinGapPx>", "rowLineMinGapPx", "Field");
 	expectLookRejected("<furrowStrength>1.5</furrowStrength>", "TilledGround furrowStrength", "TilledGround");
 	expectLookRejected("<stubbleStrength>-1</stubbleStrength>", "TilledGround stubbleStrength", "TilledGround");
+	expectLookRejected(
+		"<stubbleStrawsPerSquareMeter>4000</stubbleStrawsPerSquareMeter>", "TilledGround stubbleStrawsPerSquareMeter", "TilledGround"
+	);
+	expectLookRejected("<stubbleRowMeters>0</stubbleRowMeters>", "TilledGround stubbleRowMeters", "TilledGround");
 	expectLookRejected("<outlineDarken>1.5</outlineDarken>", "Opening outlineDarken", "Opening");
 	expectLookRejected("<jambWidth>0.5</jambWidth>", "Opening jambWidth", "Opening");
 	expectLookRejected("<jambDarken>2</jambDarken>", "Opening jambDarken", "Opening");

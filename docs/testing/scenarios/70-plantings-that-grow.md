@@ -26,12 +26,12 @@ Nothing grows or ends while the game is paused. "Skip a day" is `time?skip=1d`, 
 ## Steps
 
 1. `sow?id=<field>&area=10` is refused: the field has no crop. `field-crop?id=<field>&crop=CropOne`, and the same `sow` is refused again: none of it is tilled.
-2. `till?id=<field>&area=20`, then `sow?id=<field>&area=10`: it answers an `area` within a few hundredths of 10, and a `planting`. Look: the sown half is the same soil with its furrows nearly flat, and nothing stands on it.
+2. `till?id=<field>&area=20`, then `sow?id=<field>&area=10`: it answers an `area` within a few hundredths of 10, and a `planting`. Look: the sown half is the same soil with its furrows nearly flat, and no plant of the crop stands on it. A few tall tufts of grass may still stand on either half: `till` takes none away, and a colonist's tilling does.
 3. The field has one planting, with that `id`, `crop` `CropOne`, `degreeDays` 0, `stage` `Sown`, `shareLeft` 1, and the same `area`. Select the field: it still reads 50% tilled, or 49%. With a tree on the field there is no Tilled row until somebody has felled it, so give a colonist an axe and let it run.
 4. Skip a day: `degreeDays` is still 0, as a planting sown today starts tomorrow. Skip another: it has risen, if the day's mean (`dailyMeanTemperatureC` in `what=time`) is above 0.
 5. `sow?id=<field>&area=5&degreeDays=1400`: there are two plantings, the new one's `daySown` two later, and its `stage` is `Ripening`. Look: upright plants stand in rows on its 5 m² and nowhere else, and the first's ground is bare soil or has sprouts.
 6. Skip days until the second reads `Ripe`, at about 1458 `degreeDays`. That takes one to three warm days. From then on `degreeDays` stays and `daysSinceRipe` rises by 1 a day, with `shareLeft` 1. Look: the plants have gone golden. Zoom out step by step: they fade, and their ground turns their colour instead of going back to bare soil.
-7. `sow?id=<field>&area=5&degreeDays=1500&daysSinceRipe=200`: a third planting, `PastRipe`, with `shareLeft` 0. Run for a second: it is gone, and the panel's tilled percent has fallen by about 12. Look: its ground has pale lines of stubble along the rows, and at no moment showed grass.
+7. `sow?id=<field>&area=5&degreeDays=1500&daysSinceRipe=200`: a third planting, `PastRipe`, with `shareLeft` 0. Run for a second: it is gone, and the panel's tilled percent has fallen by about 12. Look: its ground is as flat as sown soil, with short pale straws lying unevenly along the lines the plants would stand on, none past its edges, and nothing like the bands of tilled soil. They stay put, fade as you zoom out, and at no moment did the ground show grass.
 8. `time?skip=200d`, and run for a few seconds: the second planting is gone too. The first has gone through its stages, and is Ripe or later, or gone.
 9. `field-remove?id=<field>`, and skip a day: no error in the log.
 
