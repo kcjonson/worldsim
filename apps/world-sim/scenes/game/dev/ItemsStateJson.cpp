@@ -91,6 +91,29 @@ namespace world_sim {
 		return json + "]";
 	}
 
+	std::string useAreaFields(const ecs::PlacedItemIndex::Entry& item) {
+		const auto ringOf = [&item](const auto& corners, double unitMeters) {
+			std::string ring = "[";
+			for (const auto& corner : corners) {
+				const glm::dvec2 inFrame = glm::dvec2(static_cast<double>(corner.x), static_cast<double>(corner.y)) * unitMeters;
+				const glm::dvec2 meters = devMetersFromLanding(item.frame.point(inFrame));
+				ring += (ring.size() > 1 ? "," : "") + ("[" + jsonNumber(meters.x)) + "," + jsonNumber(meters.y) + "]";
+			}
+			return ring + "]";
+		};
+		std::string areas;
+		for (const std::vector<assets::AreaPolygon>& area : item.world.useAreas) {
+			for (const assets::AreaPolygon& polygon : area) {
+				areas += (areas.empty() ? "" : ",") + ringOf(polygon.outer, 1.0);
+			}
+		}
+		std::string standing;
+		for (const geometry::RegionPolygon& piece : item.standing.pieces) {
+			standing += (standing.empty() ? "" : ",") + ringOf(piece.outer, 1.0e-6); // held in micrometres
+		}
+		return "\"useAreas\":[" + areas + "],\"standing\":[" + standing + "]";
+	}
+
 	std::string itemsStateJson(const ecs::World& world, std::span<const ecs::EntityID> onTheirWay) {
 		std::map<ecs::EntityID, std::vector<Holding>> holdings;
 		ecs::forEachPlacedStack(world, [&](const ecs::PlacedStack& stack) {

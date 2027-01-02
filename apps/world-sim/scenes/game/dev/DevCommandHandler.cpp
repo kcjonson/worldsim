@@ -242,13 +242,6 @@ namespace world_sim {
 			return std::string(",\"blocked\":") + (use == ecs::UseState::Blocked ? "true" : "false") + ",\"use\":\"" + useStateName(use) + "\"";
 		}
 
-		void ringJson(std::ostringstream& out, const std::vector<glm::vec2>& ring) {
-			out << "[";
-			for (std::size_t i = 0; i < ring.size(); ++i) {
-				out << (i > 0 ? "," : "") << "[" << ring[i].x << "," << ring[i].y << "]";
-			}
-			out << "]";
-		}
 	} // namespace
 
 	std::vector<app::DevServer::Registration> DevCommandHandler::registerWith(app::DevServer& server) {
@@ -1533,31 +1526,10 @@ namespace world_sim {
 				out << ",\"owner\":" << (owner != ecs::kInvalidEntity ? std::to_string(static_cast<unsigned long long>(owner)) : "null")
 					<< ",\"communal\":" << (ecs::isCommunal(*m_ctx.world, entity) ? "true" : "false");
 			}
-			// Its use areas in the world, and where a colonist may stand in them as last worked out (outer rings).
 			const ecs::PlacedItemSystem*	   items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>();
 			const ecs::PlacedItemIndex::Entry* entry = items != nullptr ? items->items().find(entity) : nullptr;
 			if (entry != nullptr && !entry->pending) {
-				out << ",\"useAreas\":[";
-				bool firstRing = true;
-				for (const std::vector<assets::AreaPolygon>& area : entry->world.useAreas) {
-					for (const assets::AreaPolygon& polygon : area) {
-						out << (firstRing ? "" : ",");
-						ringJson(out, polygon.outer);
-						firstRing = false;
-					}
-				}
-				out << "],\"standing\":[";
-				firstRing = true;
-				for (const geometry::RegionPolygon& piece : entry->standing.pieces) {
-					std::vector<glm::vec2> ring;
-					for (const geometry::Vec2i64& point : piece.outer) {
-						ring.emplace_back(static_cast<float>(static_cast<double>(point.x) * 1.0e-6), static_cast<float>(static_cast<double>(point.y) * 1.0e-6));
-					}
-					out << (firstRing ? "" : ",");
-					ringJson(out, ring);
-					firstRing = false;
-				}
-				out << "]";
+				out << "," << useAreaFields(*entry);
 			}
 			out << "}";
 			first = false;

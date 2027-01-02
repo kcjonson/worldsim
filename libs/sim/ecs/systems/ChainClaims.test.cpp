@@ -16202,6 +16202,26 @@ namespace ecs::test {
 		}
 	}
 
+	// The only axe is on one the player forbids to fell, and the other who knows the tree has none: the wood waits on an axe,
+	// as a mark on the tree would. Allowed again, he fells. With both forbidden the axe isn't what is wrong.
+	TEST_F(FetchToolTest, AnAxeOnOneForbiddenToFellCutsNothing) {
+		wantWood(20);
+		const EntityID owner = createFeller({0.0F, 0.0F}, {{10.0F, 0.0F}});
+		const EntityID other = createFeller({0.0F, -3.0F}, {{10.0F, 0.0F}});
+		addItem(*world, *world->getComponent<Inventory>(owner), "Axe", 1);
+		const auto missing = [&] { return collectColonyHarvest(*world, assets::AssetRegistry::Get()).missingToolFor(woodId); };
+		EXPECT_EQ(missing(), "");
+		set(owner, "fell_trees", kWorkForbidden);
+		EXPECT_EQ(missing(), "Axe");
+		EXPECT_FALSE(runStill([&] { return running(owner, "cut_and_carry_in") || running(other, "cut_and_carry_in"); }));
+		EXPECT_FALSE(GoalTaskRegistry::Get().getGoalsOfType(GoalType::Harvest).empty()) << "the cut still stands open";
+		set(other, "fell_trees", kWorkForbidden);
+		EXPECT_EQ(missing(), "");
+		set(owner, "fell_trees", workPriorityOn());
+		EXPECT_EQ(missing(), "");
+		EXPECT_TRUE(runStill([&] { return running(owner, "cut_and_carry_in"); }));
+	}
+
 	// Two who fell and one axe on a Shelf: whoever takes it has it for good, from one tree to the next and while he hauls, and
 	// the other fells nothing until there is another. Then each keeps to his own.
 	TEST_F(FetchToolTest, TwoFellersNeedTwoAxes) {

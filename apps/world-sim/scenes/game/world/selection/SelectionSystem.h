@@ -199,7 +199,7 @@ class SelectionSystem {
 
 	// Broad-phase pick radius only (centroid pre-cull); the precise silhouette test
 	// decides the actual hit. Dynamic ECS types scan globally and pre-cull to it. World
-	// entities query out to AssetRegistry::maxReachMeters instead, so a large canopy far
+	// entities, and ground things and furniture out of their crates, go out to AssetRegistry::maxReachMeters instead, so a large canopy far
 	// from its trunk anchor is still caught before the silhouette test.
 	static constexpr float kSelectionRadius = 2.0F; // meters
 	static constexpr float kPixelsPerMeter = 8.0F;

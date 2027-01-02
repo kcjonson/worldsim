@@ -1044,7 +1044,7 @@ The values a fact reads from tuning are in `assets/config/facts/`, never in C++:
 
 ```xml
 <facts>
-  <fact id="on_shore" within="1.5"/>
+  <fact id="on_shore" within="1.9"/>
   <fact id="waste_nearby" within="8"/>
   <fact id="food_nearby" within="15"/>
   <fact id="sleep_quality" ground="0.5"/>
