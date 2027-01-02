@@ -770,6 +770,7 @@ namespace world_sim {
 			construction::FoundationId			 wallHost = construction::kInvalidFoundation;
 			construction::FoundationId			 modifyTarget = construction::kInvalidFoundation;
 			std::uint64_t						 placedItemsRevision = 0; // the wall trial's item check reads the placed items
+			std::vector<ecs::EntityID>			 orderedDown; // a wall's: the sites being taken down, which no version moves with
 
 			bool operator==(const SnapMemoKey&) const = default;
 		};
@@ -1270,7 +1271,6 @@ namespace world_sim {
 			construction::FoundationId foundation = construction::kInvalidFoundation;
 			WallPointCheck			   check;
 			std::vector<CloseGround>   closesAsked; // the ground every home's check and wallHomeTakes read on the way to the choice
-			std::vector<bool>		   demolishing; // each open home's foundation, which no version moves with
 		};
 		std::optional<WallHomeChoice> wallHomeChoice_;
 

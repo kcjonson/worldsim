@@ -1,6 +1,10 @@
 #include "UseRoom.h"
 
+#include "../World.h"
+#include "../components/Appearance.h"
 #include "../components/SourceReachMemo.h"
+#include "../components/StorageConfiguration.h"
+#include "../components/WorkQueue.h"
 #include "ActionSystem.h"
 #include "NavigationSystem.h"
 #include "PlayerVisibilitySystem.h"
@@ -160,6 +164,22 @@ namespace ecs {
 		}
 		const std::optional<world::WorldPoint> stand = navigation->standPointsBeside(at, memo.hisGround()->at, memo.hisGround()->radius).nearest();
 		return stand.has_value() && memo.isPastHisGround(at, kPlaceKeyCentreReachMeters + world::distanceMeters(at, *stand));
+	}
+
+	bool knowsNoWayTo(
+		const World& world, const SourceReachMemo& memo, const NavigationSystem* navigation, const TargetIdentity& target, world::WorldPoint at
+	) {
+		if (knowsNoWayTo(memo, navigation, verdictKeyOf(target, at))) {
+			return true;
+		}
+		const EntityID placed = entityOf(target);
+		if (!memo.isShutIn() || placed == kInvalidEntity ||
+			(world.getComponent<StorageConfiguration>(placed) == nullptr && world.getComponent<WorkQueue>(placed) == nullptr)) {
+			return false;
+		}
+		const auto* appearance = world.getComponent<Appearance>(placed);
+		return appearance != nullptr &&
+			   knowsNoWayTo(memo, navigation, placeKey(at, assets::AssetRegistry::Get().getDefNameId(appearance->defName)));
 	}
 
 	bool isRouteEndUnknown(

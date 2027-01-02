@@ -9,6 +9,7 @@
 #include "../EntityID.h"
 #include "../PlaceKey.h"
 #include "../PlacedItemIndex.h"
+#include "../TargetIdentity.h"
 
 #include <nav/MeshComponents.h>
 #include <world/coordinates/Frame.h>
@@ -23,6 +24,7 @@ namespace ecs {
 
 	class NavigationSystem;
 	class PlayerVisibilitySystem;
+	class World;
 	struct SourceReachMemo;
 
 	struct UseVerdict {
@@ -73,6 +75,11 @@ namespace ecs {
 	/// route found none, or it is a thing or a storage container past all the ground he can get to, by more than he would stand
 	/// from it. A creature moves, and a site, filed under its point alone, is worked from all round: a route alone tells there.
 	[[nodiscard]] bool knowsNoWayTo(const SourceReachMemo& memo, const NavigationSystem* navigation, const PlaceKey& target);
+
+	/// The same of a target at `at`. A storage container or a station named as an entity has its verdicts under its point alone,
+	/// but is a thing in one place, so one past his ground is told of too.
+	[[nodiscard]] bool knowsNoWayTo(const World& world, const SourceReachMemo& memo, const NavigationSystem* navigation, const TargetIdentity& target,
+									world::WorldPoint at);
 
 	/// Whether that says nothing yet of the way to `target`: he is joined to nothing himself, as inside a placed obstacle, or
 	/// the ground to stand on there isn't meshed.

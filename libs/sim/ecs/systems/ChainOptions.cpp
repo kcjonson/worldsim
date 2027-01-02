@@ -2513,7 +2513,6 @@ namespace ecs {
 		};
 		std::vector<Ground> grounds; // a colony stands on one or two, so each is asked about once
 		const bool			haveMesh = m_navSystem != nullptr && m_navSystem->hasMesh();
-		const PlaceKey		verdict = verdictKeyOf(EntityKey{destination}, at);
 		const auto			isOnWorkForIt = [&](EntityID colonist) {
 			 const auto* task = world->getComponent<Task>(colonist);
 			 const auto	 isForIt = [&](uint64_t rootGoalId) {
@@ -2541,7 +2540,7 @@ namespace ecs {
 					.label = m_navSystem->componentAt(location.point),
 					.radiusMeters = radius != nullptr ? radius->radiusMeters : AgentRadius{}.radiusMeters,
 				};
-				if ((reach != nullptr && knowsNoWayTo(*reach, m_navSystem, verdict)) ||
+				if ((reach != nullptr && knowsNoWayTo(*world, *reach, m_navSystem, EntityKey{destination}, at)) ||
 					(!standsBeside(who.label, who.radiusMeters) &&
 					 !sitesReached.nearestStand(*world, m_constructionWorld, *m_navSystem, destination, at, who).has_value())) {
 					continue;
@@ -2558,8 +2557,8 @@ namespace ecs {
 			return true;
 		}
 		const auto* reach = world->getComponent<SourceReachMemo>(colonist);
-		const PlaceKey key = verdictKeyOf(target.identity, target.position);
-		if (reach != nullptr && (knowsNoWayTo(*reach, m_navSystem, key) || reach->hasWayToProve(key))) {
+		if (reach != nullptr && (knowsNoWayTo(*world, *reach, m_navSystem, target.identity, target.position) ||
+								 reach->hasWayToProve(verdictKeyOf(target.identity, target.position)))) {
 			return false;
 		}
 		const auto* radius = world->getComponent<AgentRadius>(colonist);
@@ -2686,16 +2685,33 @@ namespace ecs {
 			return lying;
 		}
 		findFetchers(decision, item);
+		// For every pile he has to walk over the ground to, together.
+		std::size_t walkSteps = 2000;
 		// What lies where he can get to it himself is enough though no hauler can, or he would cut for ever beside it.
 		const auto hasWayHimself = [&](const PlaceKey& key, world::WorldPoint at) {
 			if (decision.memory.getWorldEntity(key) == nullptr || !standsBesideGoods(decision.hisLabel, decision.agentRadius, at, false) ||
 				knowsNoWayTo(decision.sourceReach, m_navSystem, key)) {
 				return false;
 			}
-			for (auto [colonist, reach, member] : world->view<SourceReachMemo, ColonyMember>()) {
-				if (reach.hasVerdict(key)) {
+			// One who found no way may have been walled off from the pile and him both, so his own is looked for, past the walls
+			// he knows and past those each of them knows, by the doors he knows himself.
+			// Too few steps to tell leave the pile out for now: counted, one he can't get to would stop the cutting for good.
+			const auto hasWalk = [&](const Memory& knowsWalls) {
+				WayLook look = waysFrom(decision.position, decision.entity);
+				look.lookFor({at});
+				return look.goOn({&knowsWalls.knownSegments, &decision.memory.knownOpenings}, decision.position, walkSteps) ==
+						   WayLook::Progress::Done &&
+					   look.noWayTo().empty();
+			};
+			bool isOwnFound = false;
+			for (auto [colonist, reach, memory, member] : world->view<SourceReachMemo, Memory, ColonyMember>()) {
+				if (!reach.hasVerdict(key)) {
+					continue;
+				}
+				if ((!isOwnFound && !hasWalk(decision.memory)) || !hasWalk(memory)) {
 					return false;
 				}
+				isOwnFound = true;
 			}
 			return true;
 		};
@@ -3954,12 +3970,16 @@ namespace ecs {
 		const bool picksUp = offer.gatheringLeg == GatheringLeg::Pile;
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
 		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
-		// carries, one ordered taken apart, or one with no spot, is no work of his, nor one his hands can't be freed for. This holds for any work goal whose destination is a
-		// packaged thing but one to take it apart, which is done where it lies. A mark's goal has its own spot for the thing and no turn, and is done once
-		// the thing no longer lies where it was marked.
+		// carries, one ordered taken apart, or one with no spot, is no work of his, nor one his hands can't be freed for. This
+		// holds for any work goal whose destination is a packaged thing but one to take it apart, which is done where it lies.
+		// Work for what it was before it was packed, whose goal the next poll closes, is none either. A mark's goal has its own
+		// spot for the thing and no turn, and is done once the thing no longer lies where it was marked.
 		const auto* package = goal.type != GoalType::Deconstruct ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
 		const bool	carriesThing = package != nullptr && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
 		if (package != nullptr) {
+			if (!marked && !resolved.installs) {
+				return;
+			}
 			const std::optional<world::WorldPoint> bound = marked ? std::optional(goal.destinationPosition) : package->targetPosition;
 			if (!bound.has_value() || (!carriesThing && (package->beingCarried || isOrderedApart(*world, goal.destinationEntity) ||
 														 !handsCanBeFreed(decision.forWork(), m_registry)))) {
@@ -4620,7 +4640,7 @@ namespace ecs {
 	}
 
 	std::optional<world::WorldPoint> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
-		if (decision.haveMesh && knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
+		if (decision.haveMesh && knowsNoWayTo(*world, decision.sourceReach, m_navSystem, target.identity, target.position)) {
 			return std::nullopt;
 		}
 		const world::WorldPoint here = decision.position;
@@ -5391,7 +5411,7 @@ namespace ecs {
 		const auto routeEnd = [&](const ChainTarget& target) {
 			const std::optional<world::WorldPoint> own = chainRouteEnd(decision, target);
 			if (own.has_value() || !decision.haveMesh ||
-				knowsNoWayTo(decision.sourceReach, m_navSystem, verdictKeyOf(target.identity, target.position))) {
+				knowsNoWayTo(*world, decision.sourceReach, m_navSystem, target.identity, target.position)) {
 				return own;
 			}
 			return sitesReached.nearestStand(
@@ -5407,8 +5427,10 @@ namespace ecs {
 		if (!end.has_value()) {
 			return;
 		}
-		// A destination nothing walks to (a structure worked from a spot beside it) is not tested.
-		const bool walksToDestination = !offer.work.valid() || workChains[offer.work.index].walksToDestination;
+		// A destination nothing walks to (a structure worked from a spot beside it, or one a cut leaves its goods for) is not
+		// tested.
+		const bool walksToDestination =
+			!offer.work.valid() || (workChains[offer.work.index].walksToDestination && !offer.leavesGoods);
 		if (walksToDestination && offer.destination.resolved() &&
 			!destinationReachable(offer.destination.position, first.position, [&](world::WorldPoint) {
 				return routeEnd(offer.destination).has_value();

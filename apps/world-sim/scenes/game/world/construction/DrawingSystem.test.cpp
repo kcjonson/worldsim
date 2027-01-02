@@ -3851,6 +3851,29 @@ TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
 	EXPECT_EQ(kept.committed, 1) << "the floor that stays takes a wall";
 }
 
+// The pointer holds still where a wall would split another that is then ordered down, and back once the order is taken off.
+TEST_F(DrawingCutTest, AStillPointerStopsOfferingAPointOnAWallOrderedDown) {
+	const construction::FoundationId target = builtSite();
+	ASSERT_EQ(drawing->devCommitWalls(pointsFromLanding({{1.0F, 6.0F}, {7.0F, 6.0F}}), "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId bar = drawing->world().segments().back().id;
+	const auto order = [&](bool down) {
+		seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = down;
+	};
+	drawing->activateWallTool();
+	click({3.0F, 2.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	const glm::vec2 still{3.0F, 6.0F};
+	hover(still);
+	ASSERT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
+	order(true);
+	hover(still);
+	EXPECT_FALSE(drawing->snapshot().verdict.valid);
+	EXPECT_EQ(drawing->snapshot().verdict.reason, "the wall is being demolished");
+	order(false);
+	hover(still);
+	EXPECT_TRUE(drawing->snapshot().verdict.valid) << drawing->snapshot().verdict.reason;
+}
+
 // Edge fill keeps the same rules: along an edge whose band reaches the part, or ending in the middle of a wall being
 // demolished, it is refused.
 TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished) {
