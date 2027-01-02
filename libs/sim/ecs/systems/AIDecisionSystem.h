@@ -1945,10 +1945,10 @@ private:
 	void rankGatheringLegs(const ChainDecision& decision, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// A refill, which fills a storage container short of its minimum, goes up to committed_work where it would win over the
-	/// best tilling, building, or marked work on offer, its shortage counted as PriorityConfig::calculateRefillAgainstWork has
-	/// it. The score it is then picked by is unchanged, so refills rank among themselves as ever. One he is
+	/// best tilling, sowing, building, or marked work on offer, its shortage counted as
+	/// PriorityConfig::calculateRefillAgainstWork has it. The score it is then picked by is unchanged, so refills rank among themselves as ever. One he is
 	/// bringing goods in for goes up too. Work for a craft on offer or a crate in his hands
-	/// keeps them all down, and the fetch of an item for a site those of that item.
+	/// keeps them all down, and the fetch of an item for a site, or of seed for a strip, those of that item.
 	void weighRefillsAgainstWork(const ChainDecision& decision, std::vector<struct EvaluatedOption>& options);
 
 	/// Score every option of this decision (rankChainOption), weigh the refills against other work (weighRefillsAgainstWork),
