@@ -8267,6 +8267,52 @@ namespace ecs::test {
 		EXPECT_LE(metersFrom(bo, crate), 2.5F);
 	}
 
+	// Furniture beside him he lies clear of, and not far off; in a room with no such ground he lies where he stands, and doesn't
+	// go out by the door for it.
+	TEST_F(BedOwnerTest, BesideFurnitureHeLiesClearOfIt) {
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+		world->getSystem<AIDecisionSystem>().setConstructionWorld(&construction);
+		assets::AssetDefinition bench = *assets::AssetRegistry::Get().getDefinition("Test_PlacedBed");
+		bench.defName = "Test_Bench";
+		bench.capabilities.sleepable.reset();
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bench));
+		const EntityID item = placeBed(kNear);
+		world->getComponent<Appearance>(item)->defName = "Test_Bench";
+		world->update(kTick);
+		const auto metersFromItsBody = [&](EntityID colonist) {
+			return metersFromBody(
+				*world->getSystem<PlacedItemSystem>().items().find(item), world->getComponent<Location>(colonist)->point
+			);
+		};
+		const auto liesDownAt = [&](glm::vec2 at) {
+			const EntityID bo = sleeper("Bo", at, {});
+			nav->finishPendingBuilds();
+			tire(bo);
+			untilAsleep({bo});
+			return bo;
+		};
+		glm::vec2 beside = kNear;
+		const EntityID probe = sleeper("Cy", beside, {});
+		while (metersFromItsBody(probe) < 0.5F) {
+			beside.x += 0.1F;
+			ecs::setPosition(*world, probe, kLanding + beside);
+		}
+		world->destroyEntity(probe);
+		const EntityID inTheOpen = liesDownAt(beside);
+		EXPECT_GE(metersFromItsBody(inTheOpen), 0.94F);
+		EXPECT_LE(world::distanceMeters(world->getComponent<Location>(inTheOpen)->point, kLanding + beside), 2.0F);
+		world->destroyEntity(inTheOpen);
+
+		const geometry::Vec2i64 middle = geometry::quantize(beside);
+		const std::array<geometry::Vec2i64, 4> corners{{{middle.x - 2500, middle.y - 800}, {middle.x + 800, middle.y - 800}, {middle.x + 800, middle.y + 800}, {middle.x - 2500, middle.y + 800}}};
+		const std::vector<construction::SegmentId> walls = buildWalls(corners, true);
+		const construction::OpeningId door = construction.addOpening(walls[1], 0.5F, "Door", "Wood", "Regular");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		ASSERT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
+		const EntityID indoors = liesDownAt(beside);
+		EXPECT_LT(world::distanceMeters(world->getComponent<Location>(indoors)->point, kLanding + beside), 0.01F);
+	}
+
 	// The whole floor of a room is planned. The ground outside is near, but he lies down there only when he can walk straight
 	// out by a door he knows, and never in the doorway; else he sleeps where he is.
 	TEST_F(BedOwnerTest, OnAPlannedFloorInARoomHeLeavesByTheDoorAlone) {

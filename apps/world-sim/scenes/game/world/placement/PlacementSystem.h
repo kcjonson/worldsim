@@ -197,7 +197,7 @@ class PlacementSystem {
 	[[nodiscard]] std::vector<ecs::FootprintBounds> groundKeptClear(world::WorldPoint at, bool isTakenOff) const;
 
 	/// The floors that stay where a part is being taken up, for somebody at `at` taking a thing off the part: on it or beside
-	/// it, and not well inside what stays.
+	/// it. None for somebody on what stays, as at a bench there.
 	[[nodiscard]] std::vector<ecs::FootprintBounds> floorsLeftBeside(world::WorldPoint at) const;
 
 	/// Whether `defName` may be set up at `point` turned `turnQuanta`: not on a construction site
@@ -282,7 +282,7 @@ class PlacementSystem {
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
 	/// a doorway), off every field but one `at` is well inside (groundKeptClear) and every construction site but one `at` is well inside that is still being cleared, where it is carried off
-	/// again, and while there is other such ground off the floor that stays where a part beside `at` is being taken up
+	/// again, and while there is other such ground within a few metres off the floor that stays where a part beside `at` is being taken up
 	/// (floorsLeftBeside), clear of the piles, crates, and sleepers already down, of every wall, planned or built, and of every placed
 	/// item's reserved region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
 	/// reach, reachable ground clear at its centre (isValidPosition): on top of something, a sleeper last, then over a

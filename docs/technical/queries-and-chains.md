@@ -1503,6 +1503,10 @@ planned, and looks again in this way only when that ground is on a blueprint. No
 sleep or relieve himself is kept while he walks there, and a sleep is kept until it ends, so what the player plans there
 meanwhile doesn't turn him away.
 
+Furniture is kept clear of too: with the body of an installed item within 0.95 m of where he stands, he goes to the nearest
+ground within 2 m, straight out and in the same room, where all of him is clear of every item, sleeper, wall, and blueprint.
+With none he lies where he stands.
+
 ### Claims on steps
 
 A `do` step names the claims it holds with `claims`, from the claim kinds of

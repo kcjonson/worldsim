@@ -120,10 +120,12 @@ namespace world_sim {
 		// From his head, the point an item pins, to his hips.
 		constexpr float kSleeperHeadToHips = 0.8F;
 
-		// The ground of a crate and what is on it, about its middle.
 		// Somebody taking a thing off a field or a site may stop this far short of the spot beside it he makes for.
 		constexpr float kStopsShortMeters = ecs::ActionSystem::kSameSpotMeters;
+		// How far from his hands a crate goes to lie off the floor that stays.
+		constexpr float kOffFloorReachMeters = 3.0F;
 
+		// The ground of a crate and what is on it, about its middle.
 		constexpr ecs::GroundBox kCrateGround{.half = {worldview::kPackagedGroundWidth * 0.5F, worldview::kPackagedGroundDepth * 0.5F}};
 
 		ecs::GroundBox pileGround(const cedar::Rect& itemBounds, float scale, const worldview::PileItem& item, uint32_t quantity) {
@@ -488,8 +490,7 @@ namespace world_sim {
 			const ecs::FootprintBounds part(removal.piece, removal.pieceHoles);
 			ecs::FootprintBounds	   left(removal.outline, removal.outlineHoles);
 			const bool				   besidePart = part.contains(at) || part.metersToEdge(at) <= ecs::kSetDownMarginMeters + kStopsShortMeters;
-			const bool				   standsOnLeft = left.contains(at) && left.metersToEdge(at) > kStopsShortMeters;
-			if (besidePart && !standsOnLeft) {
+			if (besidePart && !left.contains(at)) {
 				floors.push_back(std::move(left));
 			}
 		}
@@ -924,6 +925,9 @@ namespace world_sim {
 		std::optional<glm::vec2> spot;
 		if (!floorsLeft.empty()) {
 			spot = spotOn(reachable, true, ecs::DropSearch::Clear, /*onFloorsLeft=*/false);
+			if (spot.has_value() && glm::distance(*spot, center) > kOffFloorReachMeters) {
+				spot.reset();
+			}
 		}
 		if (!spot.has_value()) {
 			spot = spotOn(reachable, true, ecs::DropSearch::Clear);

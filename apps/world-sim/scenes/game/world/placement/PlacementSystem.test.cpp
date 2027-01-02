@@ -2664,8 +2664,9 @@ TEST_F(PlacementUnbuiltSiteTest, ACrateCarriedOffACutPartKeepsOffTheFloorThatSta
 		}
 	}
 	// On the floor that stays he sets it down where he is.
-	const glm::vec2 inside{6.2F, 8.2F};
-	EXPECT_LT(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside))), inside), 0.001F);
+	for (const glm::vec2 inside : {glm::vec2{6.2F, 8.2F}, glm::vec2{4.7F, 8.4F}}) {
+		EXPECT_LT(glm::distance(metersFromLanding(placement->crateSetDownSpot(pointFromLanding(inside))), inside), 0.001F);
+	}
 }
 
 // A colonist standing in a doorway sets a crate down: the wall he stands in reads open to him, so the crate goes to

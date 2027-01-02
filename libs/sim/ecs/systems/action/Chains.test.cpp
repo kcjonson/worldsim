@@ -3332,6 +3332,37 @@ namespace ecs::test {
 		EXPECT_FALSE(inventory(colonist).carryingPackagedEntity.has_value());
 	}
 
+	// A crate's point is the middle of its ground's south edge. Whichever side he comes from, he lifts it from beside that
+	// ground, and from where he is when he starts out standing in it.
+	TEST_F(ChainsTest, ACrateIsLiftedFromBesideItsGroundOnEverySide) {
+		const GroundBox covered{.center = {0.0F, -0.375F}, .half = {0.5F, 0.375F}};
+		world->getSystem<ActionSystem>().setThingGround([covered](EntityID) { return covered; });
+		const glm::vec2 at{6.0F, 0.0F};
+		for (const glm::vec2 from : {glm::vec2{0.0F, -3.0F}, glm::vec2{0.0F, 3.0F}, glm::vec2{-3.0F, -0.2F}, glm::vec2{3.0F, -0.2F}, glm::vec2{0.0F, -0.4F}}) {
+			SCOPED_TRACE(::testing::Message() << from.x << ", " << from.y);
+			started.clear();
+			const EntityID colonist = createColonist();
+			ecs::setPosition(*world, colonist, kLanding + at + from);
+			world->addComponent<AgentRadius>(colonist, AgentRadius{.radiusMeters = 0.3F});
+			const EntityID crate = world->createEntity();
+			ecs::setPosition(*world, crate, kLanding + at);
+			world->addComponent<Appearance>(crate, Appearance{"Crate"});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = fromLanding(12.0F, 0.0F)});
+			ASSERT_TRUE(startChainAt(colonist, "place", 0, entityTarget(crate, at), {.destination = placeTarget({12.0F, 0.0F})}));
+			ASSERT_TRUE(runUntil([&] { return startedCount("pickup_packaged") == 1U; }));
+			const glm::vec2 stands = world::offset(kLanding + at, world->getComponent<ecs::Location>(colonist)->point);
+			const float		apart = -groundBoxOverlap(stands, {}, {}, covered);
+			if (glm::length(from) > 1.0F) {
+				EXPECT_GT(apart, 0.2F) << "on the crate, at " << stands.x << ", " << stands.y;
+				EXPECT_LE(apart, 0.4F);
+			} else {
+				EXPECT_LT(glm::distance(stands, from), 0.11F);
+			}
+			world->destroyEntity(colonist);
+			world->destroyEntity(crate);
+		}
+	}
+
 	// --- Claims on every exit ---
 
 	TEST_F(ChainsTest, ClaimsGoWithTheChainOnInterruptionFailureAndDestruction) {

@@ -332,28 +332,44 @@ namespace ecs {
 		return pending != entries.end() ? &pending->second : nullptr;
 	}
 
-	float metersFromItem(const PlacedItemIndex::Entry& item, world::WorldPoint point) {
+	namespace {
+		/// How far `asked` lies from `ring`; 0 inside it.
+		[[nodiscard]] float metersFromRing(glm::vec2 asked, const std::vector<glm::vec2>& ring) {
+			float nearest = std::numeric_limits<float>::infinity();
+			bool  inside = false;
+			for (std::size_t index = 0, before = ring.size() - 1; index < ring.size(); before = index++) {
+				const glm::vec2 start = ring[before];
+				const glm::vec2 edge = ring[index] - start;
+				const glm::vec2 from = asked - start;
+				if ((start.y > asked.y) != (ring[index].y > asked.y) && from.x < edge.x * from.y / edge.y) {
+					inside = !inside;
+				}
+				const float squared = glm::dot(edge, edge);
+				const float along = squared > 0.0F ? glm::clamp(glm::dot(from, edge) / squared, 0.0F, 1.0F) : 0.0F;
+				nearest = std::min(nearest, glm::length(from - edge * along));
+			}
+			return inside ? 0.0F : nearest;
+		}
+	} // namespace
+
+	float metersFromBody(const PlacedItemIndex::Entry& item, world::WorldPoint point) {
 		const glm::vec2 asked = item.frame.meters(point);
 		float			nearest = std::numeric_limits<float>::infinity();
-		const auto		measure = [asked, &nearest](const std::vector<glm::vec2>& ring) {
-			 bool inside = false;
-			 for (std::size_t index = 0, before = ring.size() - 1; index < ring.size(); before = index++) {
-				 const glm::vec2 start = ring[before];
-				 const glm::vec2 edge = ring[index] - start;
-				 const glm::vec2 from = asked - start;
-				 if ((start.y > asked.y) != (ring[index].y > asked.y) && from.x < edge.x * from.y / edge.y) {
-					 inside = !inside;
-				 }
-				 const float squared = glm::dot(edge, edge);
-				 const float along = squared > 0.0F ? glm::clamp(glm::dot(from, edge) / squared, 0.0F, 1.0F) : 0.0F;
-				 nearest = std::min(nearest, glm::length(from - edge * along));
-			 }
-			 nearest = inside ? 0.0F : nearest;
-		};
-		std::ranges::for_each(item.world.collider, measure);
-		std::ranges::for_each(item.world.flat, measure);
-		for (const std::vector<assets::AreaPolygon>& area : item.world.useAreas) {
-			std::ranges::for_each(area, measure, &assets::AreaPolygon::outer);
+		for (const auto* rings : {&item.world.collider, &item.world.flat}) {
+			for (const std::vector<glm::vec2>& ring : *rings) {
+				nearest = std::min(nearest, metersFromRing(asked, ring));
+			}
+		}
+		return nearest;
+	}
+
+	float metersFromItem(const PlacedItemIndex::Entry& item, world::WorldPoint point) {
+		const glm::vec2 asked = item.frame.meters(point);
+		float			nearest = metersFromBody(item, point);
+		for (const std::vector<assets::AreaPolygon>& areas : item.world.useAreas) {
+			for (const assets::AreaPolygon& area : areas) {
+				nearest = std::min(nearest, metersFromRing(asked, area.outer));
+			}
 		}
 		return nearest;
 	}

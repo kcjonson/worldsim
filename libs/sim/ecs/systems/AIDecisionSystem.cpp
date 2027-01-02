@@ -2382,8 +2382,7 @@ namespace ecs {
 			uint8_t		handsRequired = (assetDef != nullptr) ? assetDef->handsRequired : 1;
 
 			if (handsRequired == 1) {
-				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
-				// then the backpack. A belt stow moves it from the hand to the belt. A tool the task
+				// 1-handed item, one unit per hand: for each unit try the belt first (hangsOnBelt), then the backpack. A tool the task
 				// carries for a root skips the belt: carried goods are counted in the hands and the pack
 				// (availableQuantity), so there it would be lost to its record and pass for his own. A tool beyond
 				// the task's cargo is equipment and takes the belt.
@@ -2392,7 +2391,7 @@ namespace ecs {
 				for (std::optional<ItemStack>* hand : {&inventory.rightHand, &inventory.leftHand}) {
 					while (hand->has_value() && (*hand)->defName == item && !hisTool(**hand)) {
 						const bool cargoTool = tool && sharedQuantity(*world, inventory, item) <= cargo;
-						if (!cargoTool && inventory.beltHasFreeSlot()) {
+						if (!cargoTool && hangsOnBelt(m_registry, item) && inventory.beltHasFreeSlot()) {
 							[[maybe_unused]] const Goods left = inventory.stowToBelt(liftFrom(*hand, 1));
 							assert(left.empty());
 							LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
@@ -2407,8 +2406,7 @@ namespace ecs {
 					keepGoods();
 					return;
 				}
-				// Belt and backpack full - fall through to drop what is left in hand
-				LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, dropping %s (belt and backpack full)", entityId, item.c_str());
+				LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, dropping %s (no room on him)", entityId, item.c_str());
 			} else {
 				LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, dropping %s (2-handed)", entityId, item.c_str());
 			}

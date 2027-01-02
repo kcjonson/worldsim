@@ -55,7 +55,7 @@ the backpack." No belt, no slots. Each slot holds **exactly one one-hand item** 
 or sidearm).
 
 - Accepts **one-hand items only.** Not pocket items (those go in the pack), not
-  two-hand items.
+  two-hand items, and not goods like a stone or a stick, which would be counted nowhere there.
 - Slots are for fast access and for parking a tool to free a hand (see [Swapping](#swapping-to-free-hands)).
 - No stacking — one item per slot.
 
@@ -77,7 +77,7 @@ room on them, or is put away like anything else that comes off.
 | Item class | Hands | Belt slot | Pack |
 |------------|:-----:|:---------:|:----:|
 | Pocket (0) | ✓ | ✗ | ✓ |
-| One-hand (1) | ✓ | ✓ | ✓ |
+| One-hand (1) | ✓ | ✓ (tools and garments) | ✓ |
 | Two-hand (2) | ✓ (both) | ✗ | ✗ |
 
 "A huge rock can't go on a belt" falls out of this directly: a rock is two-hand,
