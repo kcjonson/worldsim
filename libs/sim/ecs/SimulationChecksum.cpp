@@ -846,7 +846,7 @@ namespace ecs {
 					add(into, stretch.ground);
 					add(into, stretch.outline);
 					into.addAll(stretch.worker, stretch.from, stretch.to, stretch.workedMm, stretch.isEnded, stretch.crop, stretch.seedUnits);
-					into.addAll(stretch.size.widthMm, stretch.size.lengthMm, stretch.unitsPerSquareMeter);
+					into.addAll(stretch.size.widthMm, stretch.size.lengthMm, stretch.reapedSquareMeters, stretch.unitsPerSquareMeter);
 				});
 			}
 			return hash.value();
