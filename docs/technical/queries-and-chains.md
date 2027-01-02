@@ -2366,8 +2366,8 @@ A gathering for a craft or a build site is left alone: it goes on while its next
 
 The other work has to be some he could do (`workOnceDelivered`): offered to him, so with a source he knows, a way there and on
 to where it goes, and his row for it on. One his load leaves him no room for counts if there is room without it, all kinds of it. It is shown
-as no room with no source asked, and its source and the way there are looked for only while his trip could end for it, or he is
-bringing his goods in to go for it (`roomIfHisTripEnds`), and only once it could be what he does. The most it could score is
+as no room with no source asked, and its source and the way there are looked for only while his trip could end for it, he is
+bringing his goods in to go for it, or it is a refill and he is at other work (`roomIfHisTripEnds`), and only once it could be what he does. The most it could score is
 its score with all that goes by the source at its best: the trip no longer than the straight way to its container, the longest
 any pile of it he knows has waited, and the highest number he has for a row it may fall under (`mostWithRoom`). The most
 promising is asked about first, until none left could beat the source he adds from, or the best he could go for next
