@@ -1050,6 +1050,9 @@ namespace ecs {
 		for (std::size_t count = 0; count < stripsCutPerUpdate && !queue.empty(); ++count) {
 			const auto	   queued = firstQueued(field);
 			const StripKey key = queued != queue.end() ? *queued : *queue.begin();
+			if (count > 0 && key.field != field) {
+				return;
+			}
 			field = key.field;
 			nextCut = field + 1;
 			cut(stripsOf.at(field), key);
