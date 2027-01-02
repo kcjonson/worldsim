@@ -1,6 +1,6 @@
 # Scenario 65: Till a field
 
-**Status:** played, but for step 2
+**Status:** played  
 **Last verified:** 2027-01-01
 
 Colonists till a drawn field strip by strip, walking along with the work, and what is tilled stays tilled. Specs: [farming.md](../../design/game-systems/world/farming.md), [ground-state-and-strips.md](../../technical/ground-state-and-strips.md#the-work).
