@@ -5423,8 +5423,10 @@ namespace ecs {
 		if (!end.has_value()) {
 			return;
 		}
-		// A destination nothing walks to (a structure worked from a spot beside it) is not tested.
-		const bool walksToDestination = !offer.work.valid() || workChains[offer.work.index].walksToDestination;
+		// A destination nothing walks to (a structure worked from a spot beside it, or one a cut leaves its goods for) is not
+		// tested.
+		const bool walksToDestination =
+			!offer.work.valid() || (workChains[offer.work.index].walksToDestination && !offer.leavesGoods);
 		if (walksToDestination && offer.destination.resolved() &&
 			!destinationReachable(offer.destination.position, first.position, [&](world::WorldPoint) {
 				return routeEnd(offer.destination).has_value();

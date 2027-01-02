@@ -646,6 +646,9 @@ public:
 	/// forbidden `colonist` to carry them there.
 	[[nodiscard]] bool carryingForbiddenSince(EntityID colonist, const Task& task) const;
 
+	/// The player forbids him carrying `item` in to `root`: the row its carry-in falls under is off.
+	[[nodiscard]] bool carryingForbidden(const struct WorkPriorities* priorities, const GoalTask& root, uint32_t item) const;
+
 	/// The most of its goods `task` puts down at the storage container it brings them to: what that one is short of, and of
 	/// the rest what would not score better elsewhere (unitsElsewhere), as far as it has room for beside what others bring.
 	/// None for any other put, and for food and tools, of which what he kept would pass for his own. `held` is how many he has.
@@ -1633,9 +1636,6 @@ private:
 	/// The player switched the work `task` runs off since he took it: no hold keeps it and no action. What he is bringing
 	/// in is offered still (switchedOff), so he goes on with that.
 	[[nodiscard]] bool runsSwitchedOffWork(EntityID colonist, const Task& task) const;
-
-	/// The player forbids him carrying `item` in to `root`: the row its carry-in falls under is off.
-	[[nodiscard]] bool carryingForbidden(const struct WorkPriorities* priorities, const GoalTask& root, uint32_t item) const;
 
 	/// Some row under which `item` could be carried in, to any root, is on in `priorities`.
 	[[nodiscard]] bool mayCarry(const struct WorkPriorities& priorities, uint32_t item) const;

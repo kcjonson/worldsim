@@ -13164,6 +13164,54 @@ namespace ecs::test {
 		EXPECT_EQ(reach.verdictCount(), 0U);
 	}
 
+	// What she leaves where she cuts it never goes to the storage container by her, so one outside her walls stops neither the
+	// cutting nor its work row.
+	TEST_F(ClaimsOnRealRoutesTest, OneShutInCutsForAStorageContainerOutside) {
+		world->registerSystem<StorageGoalSystem>();
+		registerHarvestable("Oak", "Stone", 6, 6, 100.0F);
+		assets::AssetDefinition oak = *assets::AssetRegistry::Get().getDefinition("Oak");
+		oak.capabilities.harvestable->orderKind = "chop";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(oak));
+		const assets::EntryLibrary& entries = ecs::testing::shippedEntries();
+		const EntityID				chopper = createColonist({0.0F, 0.0F});
+		setWorkPriority(*world, entries.workRows, chopper, entries.findWorkRow("hauling"), kWorkForbidden);
+		const EntityID box = makeStorageContainer({12.0F, 0.0F}, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(box)->setRule(
+			StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30}
+		);
+		wallIn(construction, {-4000, -4000}, {4000, 4000}, chopper);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		remember(chopper, {-2.0F, 0.0F}, "Oak", assets::CapabilityType::Harvestable);
+		// The container's goals are there before she may cut for them.
+		const auto row = entries.findWorkRow("fell_trees");
+		setWorkPriority(*world, entries.workRows, chopper, row, kWorkForbidden);
+		for (int tick = 0; tick < 50; ++tick) {
+			world->update(kTick);
+		}
+		setWorkPriority(*world, entries.workRows, chopper, row, {});
+		Memory&					memory = *world->getComponent<Memory>(chopper);
+		SourceReachMemo&		reach = *world->getComponent<SourceReachMemo>(chopper);
+		const world::WorldPoint at = world->getComponent<Location>(chopper)->point;
+		const float				radius = world->getComponent<AgentRadius>(chopper)->radiusMeters;
+		reach.keep({.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0);
+		reach.recordGround(
+			{.at = at, .radius = radius, .extent = nav->extentWalkedFrom(at, radius, {&memory.knownSegments, &memory.knownOpenings}, chopper)}
+		);
+		ASSERT_TRUE(reach.isShutIn());
+		const OpenWorkCount open = countOpenWork(*world, entries);
+		ASSERT_GT(open.open[row.index], 0U);
+		EXPECT_NE(WorkStalls(*world, entries, open).of(row).stall, WorkStall::Unreachable);
+		bool cut = false;
+		for (int tick = 0; tick < 50 && !cut; ++tick) {
+			world->update(kTick);
+			cut = running(chopper, "cut_and_leave");
+		}
+		EXPECT_TRUE(cut);
+		ASSERT_TRUE(reach.isShutIn());
+		ASSERT_TRUE(knowsNoWayTo(*world, reach, nav, EntityKey{box}, world->getComponent<Location>(box)->point));
+	}
+
 	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
 	// beside it, so it is no source, and no route is asked for it decision after decision.
 	TEST_F(ClaimsOnRealRoutesTest, FoodWithNowhereToStandBesideItIsNoSourceAndNoRouteIsAsked) {

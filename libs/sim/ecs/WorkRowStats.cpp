@@ -1653,8 +1653,12 @@ namespace ecs {
 			} else {
 				way = true;
 			}
-			const auto hasWayTo = [&](const GoalTask* root) {
-				return root != nullptr && hasWayToPlaced(root->destinationEntity, root->destinationPosition);
+			// A cutter who may not carry the goods in leaves them where he cuts them.
+			const auto* decisions = work.source != 0 ? world.tryGetSystem<AIDecisionSystem>() : nullptr;
+			const auto* priorities = world.getComponent<WorkPriorities>(who.entity);
+			const auto	hasWayTo = [&](const GoalTask* root) {
+				return root != nullptr && (hasWayToPlaced(root->destinationEntity, root->destinationPosition) ||
+										   (decisions != nullptr && decisions->carryingForbidden(priorities, *root, work.item)));
 			};
 			way = way && (hasWayTo(&goal) || std::ranges::any_of(work.otherRoots, [&](uint64_t root) {
 							  return hasWayTo(GoalTaskRegistry::Get().getGoal(root));
