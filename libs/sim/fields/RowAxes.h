@@ -26,6 +26,9 @@ namespace fields {
 
 	[[nodiscard]] RowAxes axesOf(const Field& field);
 
+	/// Whether ground kept in one frame can lie on ground kept in the other, each within a structure's reach of its origin.
+	[[nodiscard]] bool canMeet(const world::Frame& frame, const world::Frame& other);
+
 	/// `places`, all within reach of its frame, to the nearest millimetre.
 	[[nodiscard]] geometry::Ring	inRows(const RowAxes& rows, const world::PointRing& places);
 	[[nodiscard]] world::WorldPoint placeOf(const RowAxes& rows, const geometry::Vec2i64& point);

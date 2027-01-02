@@ -2,8 +2,10 @@
 
 #include "FieldStore.h"
 
+#include <globe/StructureJoin.h>
 #include <math/DeterministicMath.h>
 
+#include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 
 #include <numbers>
@@ -69,6 +71,13 @@ namespace fields {
 
 	RowAxes axesOf(const Field& field) {
 		return {.frame = field.frame, .origin = field.ring.front(), .rowMillidegrees = field.rowMillidegrees};
+	}
+
+	bool canMeet(const world::Frame& frame, const world::Frame& other) {
+		constexpr double kSpareMeters = 10.0; // what the flat ground stretches by that far out
+		const auto		 origin = other.origin();
+		return frame.reaches(origin) &&
+			   glm::length(frame.metersExact(origin)) <= 2.0 * geometry::globe::kStructureReachMeters + kSpareMeters;
 	}
 
 	geometry::Ring inRows(const RowAxes& rows, const world::PointRing& places) {

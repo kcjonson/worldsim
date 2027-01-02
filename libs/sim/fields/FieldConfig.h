@@ -1,6 +1,6 @@
 #pragma once
 
-// What a field may be, from assets/config/fields/fields.xml.
+// What a field may be and how its crops grow, from assets/config/fields/fields.xml.
 
 #include <construction/OutlineRules.h>
 
@@ -20,9 +20,16 @@ namespace fields {
 		std::int64_t lengthMm = 10'000; // no more half metres than an integer has bits, which say which are closed
 	};
 
+	/// What holds for every crop, whatever its own figures are.
+	struct GrowthRules {
+		double speed = 1.0;				// times the warmth a crop gathers, and nothing else
+		double ripeHoldFloorDays = 2.0; // the least time a ripe crop keeps its whole yield, however short the year
+	};
+
 	struct FieldConfig {
 		construction::OutlineLimits outline;
 		StripSize					strips;
+		GrowthRules					growth;
 	};
 
 	struct FieldConfigLoad {

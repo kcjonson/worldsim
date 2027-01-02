@@ -5,10 +5,7 @@
 
 #include <boolean/RingBoolean.h>
 #include <core/IntegerDivision.h>
-#include <globe/StructureJoin.h>
 #include <predicates/Predicates.h>
-
-#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -55,14 +52,6 @@ namespace fields {
 				}
 			}
 			return kept;
-		}
-
-		// Whether a patch can lie on a field's ground: each is within a structure's reach of its frame's origin.
-		bool canMeet(const world::Frame& frame, const world::Frame& other) {
-			constexpr double kSpareMeters = 10.0; // what the flat ground stretches by that far out
-			const auto		 origin = other.origin();
-			return frame.reaches(origin) &&
-				   glm::length(frame.metersExact(origin)) <= 2.0 * geometry::globe::kStructureReachMeters + kSpareMeters;
 		}
 
 		std::vector<Ring> ringsOf(const geometry::RegionRings& ground) {
@@ -121,7 +110,7 @@ namespace fields {
 			}
 		};
 		for (const GroundPatch& patch : ground.patches()) {
-			if (!canMeet(rows.frame, patch.rows.frame)) {
+			if (patch.ground.empty() || !canMeet(rows.frame, patch.rows.frame)) {
 				continue;
 			}
 			for (const RegionPolygon& polygon : patch.ground) {
