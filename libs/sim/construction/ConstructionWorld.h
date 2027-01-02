@@ -745,6 +745,8 @@ namespace construction {
 			const ReplacedWalls&							replaced,
 			const std::function<bool(const WallSegment&)>& counts = [](const WallSegment&) { return true; }
 		) const;
+		// The wall that one of `links`, put in for `wall`, is part of now, if that one has gone into another.
+		[[nodiscard]] SegmentId ranInto(SegmentId wall, const std::vector<SegmentId>& links, const ReplacedWalls& replaced) const;
 
 		[[nodiscard]] bool canMerge(const Foundation& older, const Foundation& younger, const SiteStates& sites) const;
 		bool merge(FoundationId into, FoundationId from, const SiteStates& sites, Merged& merged, ReplacedWalls& replaced, std::set<SegmentId>& joining);
