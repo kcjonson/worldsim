@@ -7,6 +7,8 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/ConstructionValidator.h>
 #include <construction/StructureFrame.h>
+#include <fields/CropGrowth.h>
+#include <polygon/Region.h>
 
 #include <cstdint>
 #include <sstream>
@@ -74,7 +76,51 @@ namespace world_sim {
 		return out.str();
 	}
 
-	std::string fieldsJson(const fields::FieldStore& store, const ecs::StripSystem& strips) {
+	namespace {
+
+		std::string stageOf(const assets::AssetDefinition& plant, const fields::Growth& growth, const fields::GrowthPace& pace) {
+			const assets::Cultivation& crop = *plant.cultivation;
+			if (fields::isPastRipe(crop, growth, pace)) {
+				return plant.ageClasses.at(crop.pastRipe).name;
+			}
+			std::size_t begun = fields::stagesBegun(crop, growth.degreeDays);
+			if (begun == crop.stages.size() && !fields::isRipe(crop, growth.degreeDays)) {
+				--begun;
+			}
+			return begun == 0 ? "Sown" : plant.ageClasses.at(crop.stages[begun - 1].ageClass).name;
+		}
+
+		std::string plantingsJson(const fields::Field& field, const ecs::CropSystem& crops, const fields::WorkedGround& worked) {
+			std::string out = "[";
+			for (const fields::Planting& planting : crops.plantings().all()) {
+				if (planting.sowing.field != field.entity) {
+					continue;
+				}
+				double squareMeters = 0.0;
+				for (const fields::GroundPatch& patch : worked.patches()) {
+					if (patch.use.planting == planting.id) {
+						for (const geometry::RegionPolygon& polygon : patch.ground) {
+							squareMeters += geometry::regionAreaSquareMeters(polygon);
+						}
+					}
+				}
+				const assets::AssetDefinition& plant = *assets::AssetRegistry::Get().getDefinitionById(planting.sowing.crop);
+				const fields::GrowthPace	   pace = crops.pace();
+				out += (out.size() > 1 ? "," : "") + ("{\"id\":" + std::to_string(planting.id)) + ",\"crop\":\"" + jsonEscape(plant.defName) +
+					   "\",\"daySown\":" + std::to_string(planting.sowing.day) + ",\"degreeDays\":" + jsonNumber(planting.growth.degreeDays) +
+					   ",\"daysSinceRipe\":" + jsonNumber(planting.growth.daysSinceRipe) + ",\"stage\":\"" +
+					   jsonEscape(stageOf(plant, planting.growth, pace)) +
+					   "\",\"shareLeft\":" + jsonNumber(fields::yieldLeft(*plant.cultivation, planting.growth, pace)) +
+					   ",\"area\":" + jsonNumber(squareMeters) + "}";
+			}
+			return out + "]";
+		}
+
+	} // namespace
+
+	std::string fieldsJson(
+		const fields::FieldStore& store, const ecs::StripSystem& strips, const ecs::CropSystem& crops, const fields::WorkedGround& worked
+	) {
 		std::ostringstream out;
 		out << "[";
 		bool first = true;
@@ -83,7 +129,8 @@ namespace world_sim {
 				<< "\",\"entity\":" << static_cast<unsigned long long>(field.entity)
 				<< ",\"rowDegrees\":" << jsonNumber(field.rowMillidegrees / fields::kMillidegreesPerDegree)
 				<< ",\"crop\":\"" << jsonEscape(assets::AssetRegistry::Get().getDefName(field.crop)) << "\""
-				<< ",\"openStrips\":" << strips.openStrips(field.entity).size() << ",\"corners\":" << cornersJson(field.outline) << "}";
+				<< ",\"openStrips\":" << strips.openStrips(field.entity).size()
+				<< ",\"plantings\":" << plantingsJson(field, crops, worked) << ",\"corners\":" << cornersJson(field.outline) << "}";
 			first = false;
 		}
 		out << "]";
